@@ -64,7 +64,7 @@ const policyLinks = [
     inlineSettings: {
       sources: ['os', 'third_party'], scheduleFrequency: 'weekly', scheduleTime: '02:00', scheduleDayOfWeek: 'sun', scheduleDayOfMonth: 1,
       offlineBehavior: 'queue', rebootPolicy: 'if_required', rebootDelayMinutes: 60, rebootAllowDeferral: true, rebootMaxDeferrals: 3,
-      rebootDeferralMinutes: 60, rebootPromptTitle: WORD, rebootPromptBody: COMPOUND, rebootPromptButton: FOUR_WORDS,
+      rebootDeferralMinutes: 60, rebootPromptTitle: WORD, rebootPromptBody: COMPOUND, rebootPromptButton: 'Restart the computer tonight',
       exclusiveWindowsUpdate: false, rebootSuspendBitLocker: false,
     },
   },
@@ -132,11 +132,12 @@ const scan = (n: number, deviceName: string, status: string, more: Record<string
   id: uid(200 + n), deviceId: uid(110 + n), deviceName, deviceDisplayName: null, ...org, scanType: 'full', status, waitingForDevice: false,
   startedAt: EARLIER, finishedAt: null, threatsFound: 0, durationSeconds: null, failureReason: null, ruleSetErrors: null, sweepId: null, ...more,
 });
-const activeScans = [scan(1, WORD, 'running', { waitingForDevice: true }), scan(2, COMPOUND, 'queued', { ...otherOrg, startedAt: null })];
+const activeScans = [scan(1, WORD, 'running', { waitingForDevice: true }), scan(2, COMPOUND, 'queued', { ...otherOrg, startedAt: null }), scan(6, 'harbour-05', 'queued', { startedAt: null })];
 const endedScans = [
   scan(3, WORD, 'failed', { finishedAt: NOW, durationSeconds: 90900, failureReason: LONG_TEXT }),
   scan(4, COMPOUND, 'completed', { ...otherOrg, finishedAt: NOW, durationSeconds: 5400, threatsFound: 1284 }),
   scan(5, FOUR_WORDS, 'timed_out', { finishedAt: NOW, scanType: 'custom' }),
+  scan(7, 'harbour-06', 'completed', { finishedAt: NOW, durationSeconds: 60 }),
 ];
 // ---- Approvals ----
 const targetDevice = { id: ID.device, hostname: WORD };
@@ -252,7 +253,7 @@ export const operationAnswers: Answers = {
     features: {
       patch: {
         reached: 1284, outranked: 962, restricting: 48, awaitingAdmission: 0,
-        restrictingGroups: [{ id: uid(83), name: WORD }, { id: uid(84), name: COMPOUND }],
+        restrictingGroups: [{ id: uid(83), name: WORD }, { id: uid(84), name: COMPOUND }, { id: uid(85), name: 'Computers of the night shift' }],
       },
     },
   },
@@ -430,8 +431,8 @@ export const operationAnswers: Answers = {
   'GET /orgs/partners/me/settings-inheritance': (url) => ({
     data: { tab: url.searchParams.get('tab') ?? 'company', orgCount: 48, fields: [] },
   }),
-  'GET /auth/passkeys': { passkeys: named({ createdAt: EARLIER, lastUsedAt: NOW }) },
-  'GET /sso/link/options': { data: named({ type: 'oidc', linked: false }) },
+  'GET /auth/passkeys': { passkeys: [...named({ createdAt: EARLIER, lastUsedAt: NOW }), { id: uid(603), name: 'Key of the harbour office', createdAt: EARLIER, lastUsedAt: NOW }] },
+  'GET /sso/link/options': { data: [...named({ type: 'oidc', linked: false }), { id: uid(604), name: 'Sign-in of the harbour office', type: 'oidc', linked: false }] },
   'GET /remote/providers': { providers: named({ enabled: true }), defaultProviderId: uid(601) },
   'GET /users/me/ticket-pushover': { userKeySet: true },
   'GET /users/me/email-preferences': { connectionHealthDigest: true },

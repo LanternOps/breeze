@@ -77,5 +77,5 @@ export const shellAnswers: Answers = {
   'POST /events/ws-ticket': { ticket: 'made-up', expiresInSeconds: 60 },
   'GET /filters': { data: [], total: 0 },
   'GET /devices/query/fields': { data: [] },
-  'GET /devices/options': { data: [{ id: ID.device, hostname: WORD, displayName: COMPOUND, orgId: ID.org, siteId: ID.site, osType: 'windows', status: 'online' }], page: { total: 1, hasMore: false, nextCursor: null } },
+  'GET /devices/options': { data: [{ id: ID.device, hostname: WORD, displayName: COMPOUND, orgId: ID.org, siteId: ID.site, osType: 'windows', status: 'online' }, { id: ID.other, hostname: 'harbour-08', displayName: null, orgId: ID.org, siteId: ID.site, osType: 'windows', status: 'online' }], page: { total: 2, hasMore: false, nextCursor: null } },
 };

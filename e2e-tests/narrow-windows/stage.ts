@@ -40,8 +40,11 @@ export type Stage = {
   errors: string[];
 };
 
-/** Puts the made-up API, the clock and the signed-in person in front of the page. Call before the first `goto`. */
-export async function setStage(page: Page, options: { signedIn: boolean }): Promise<Stage> {
+/**
+ * Puts the made-up API, the clock and the signed-in person in front of the page. Call before the first `goto`.
+ * `refused`: the person of the last visit comes back, and the server no longer knows them.
+ */
+export async function setStage(page: Page, options: { signedIn: boolean; refused?: boolean }): Promise<Stage> {
   const pending = new Set<string>(), unanswered = new Set<string>(), errors: string[] = [];
   let asked = 0;
 
@@ -74,6 +77,12 @@ export async function setStage(page: Page, options: { signedIn: boolean }): Prom
     const address = `${request.method()} ${url.pathname.replace('/api/v1', '')}`;
     const ticket = `${(asked += 1)} ${address}`;
     pending.add(ticket);
+    // The sign-in page still gets its own names, so it looks as full as the page that was asked for.
+    if (options.refused && address !== 'GET /auth/login-context') {
+      await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Unauthorized"}' }).catch(() => {});
+      pending.delete(ticket);
+      return;
+    }
     const answer = answerFor(address);
     if (answer === undefined) unanswered.add(address);
     const body = answer === undefined ? EMPTY : typeof answer === 'function' ? answer(url) : answer;

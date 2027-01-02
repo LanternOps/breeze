@@ -215,7 +215,7 @@ export const deviceAnswers: Answers = {
       outstandingTotals: { critical: 4_900, approved: 9_620, unapproved: 3_220, failed: 512 },
     },
   },
-  'GET /users/me/preferences/dashboard-groups': { data: [shownGroup(rowId(130), COMPOUND, 'dynamic'), shownGroup(rowId(131), WORD, 'static')] },
+  'GET /users/me/preferences/dashboard-groups': { data: [shownGroup(rowId(130), COMPOUND, 'dynamic'), shownGroup(rowId(131), WORD, 'static'), shownGroup(rowId(135), 'Kiosks of the harbour', 'static')] },
 
   // Device lists
   'POST /devices/query': {
@@ -245,6 +245,7 @@ export const deviceAnswers: Answers = {
         filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: WORD }] },
       }),
       groupCard(rowId(131), WORD, 'static'), groupCard(rowId(132), FOUR_WORDS, 'static', { description: null, deviceCount: 0, deviceIds: [] }),
+      groupCard(rowId(135), 'Kiosks of the harbour', 'static'),
     ],
   },
   'GET /device-groups/unconverted-saved-filters': {
@@ -332,14 +333,14 @@ export const deviceAnswers: Answers = {
   'GET /devices/:id/groups': {
     data: [
       deviceGroupRow(rowId(130), COMPOUND, 'dynamic', 'organization'), deviceGroupRow(rowId(131), WORD, 'static', 'organization'),
-      deviceGroupRow(rowId(134), FOUR_WORDS, 'static', 'partner'),
+      deviceGroupRow(rowId(134), FOUR_WORDS, 'static', 'partner'), deviceGroupRow(rowId(135), 'Kiosks of the harbour', 'static', 'organization'),
     ],
     siteLimited: false,
   },
   'GET /devices/:id/billing': {
     data: {
       deviceId: ID.device, orgId: ID.org, deviceRole: 'server', siteId: ID.site, notBillable: false, notBillableReason: null, uncovered: false,
-      lines: [contractLine(1, WORD, COMPOUND), contractLine(2, FOUR_WORDS, FOUR_WORDS)],
+      lines: [contractLine(1, WORD, COMPOUND), contractLine(2, FOUR_WORDS, FOUR_WORDS), contractLine(3, 'Care plan of the harbour', WORD)],
     },
   },
   'GET /devices/:id/time-status': timeStatus,
@@ -405,7 +406,7 @@ export const deviceAnswers: Answers = {
   'GET /devices/:id/oem-updates/history': { runs: [], total: 0 },
   'GET /security/status/:id': {
     data: {
-      deviceId: ID.device, deviceName: WORD, deviceDisplayName: COMPOUND, provider: { id: 'other', name: FOUR_WORDS, vendor: COMPOUND },
+      deviceId: ID.device, deviceName: WORD, deviceDisplayName: COMPOUND, provider: { id: 'other', name: 'Northwind Harbour Endpoint Guard', vendor: COMPOUND },
       providerVersion: WORD, definitionsVersion: '1.439.212.0', definitionsUpdatedAt: EARLIER, lastScanAt: EARLIER, lastScanType: 'full',
       realTimeProtection: false, firewallEnabled: false, encryptionStatus: 'partial', reported: true, gatekeeperEnabled: null,
       status: 'at_risk', threatsDetected: 12,

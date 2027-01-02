@@ -185,6 +185,7 @@ const rails: Record<string, { data: readonly unknown[]; inherited: readonly unkn
     data: [
       routingRule(row(64), WORD, 10, { conditions: { severities: ['critical', 'high'], monitorKinds: ['disk', 'patch_compliance', 'service'], siteIds: [ID.site] } }),
       routingRule(row(65), COMPOUND, 20, { enabled: false }),
+      routingRule(row(67), 'Rota of the harbour', 30),
       routingRule(row(66), FOUR_WORDS, 1000, { isDefault: true, conditions: {} }),
     ],
     inherited: [],
@@ -245,6 +246,7 @@ export const organizationAnswers: Answers = {
     data: [
       { id: row(81), source: 'key_date', label: WORD, kind: 'insurance_renewal', date: day(LATER), recursAnnually: true, remindDaysBefore: 30, ownerUserId: ID.user, portalVisible: true, notes: LONG_TEXT, contractId: null },
       { id: ID.contract, source: 'contract_end', label: COMPOUND, kind: 'vendor_contract_end', date: day(LATER), recursAnnually: false, remindDaysBefore: null, ownerUserId: null, portalVisible: false, notes: null, contractId: ID.contract },
+      { id: row(79), source: 'key_date', label: 'Fire drill at the harbour', kind: 'insurance_renewal', date: day(LATER), recursAnnually: false, remindDaysBefore: null, ownerUserId: null, portalVisible: false, notes: null, contractId: null },
     ],
   },
   'GET /orgs/organizations/:id/contacts': list([
@@ -319,7 +321,7 @@ export const organizationAnswers: Answers = {
     data: {
       catalog: [declared, { ...declared, id: 'vendor_risk_management' }],
       active: [{
-        id: row(95), controlId: 'incident_response_plan', statement: LONG_TEXT, evidenceDocumentId: row(91), evidenceDocumentSha256: 'a'.repeat(64),
+        id: row(95), controlId: 'incident_response_plan', statement: `Rehearsed twice a year. ${LONG_TEXT}`, evidenceDocumentId: row(91), evidenceDocumentSha256: 'a'.repeat(64),
         declaredByPartnerName: COMPOUND, declaredByUserId: ID.user, declaredAt: EARLIER, expiresAt: LATER, supersededAt: null, withdrawnAt: null, reminderSentAt: null,
       }],
       history: [], publishedDeclarationIds: [row(95)], publicationRevision: 12, partnerName: COMPOUND,
@@ -333,7 +335,7 @@ export const organizationAnswers: Answers = {
     data: {
       requests: [
         accessRequest(row(96), 'pending_approval'),
-        accessRequest(row(97), 'approved', { decidedAt: EARLIER, decisionNote: LONG_TEXT, grantExpiresAt: LATER, downloadCount: 12, lastDownloadedAt: EARLIER, grantedDocumentIds: [row(91)] }),
+        accessRequest(row(97), 'approved', { requesterCompany: 'Insurance office of the harbour', decidedAt: EARLIER, decisionNote: LONG_TEXT, grantExpiresAt: LATER, downloadCount: 12, lastDownloadedAt: EARLIER, grantedDocumentIds: [row(91)] }),
       ],
       total: 2,
     },
@@ -408,7 +410,7 @@ export const organizationAnswers: Answers = {
     },
   },
   'GET /monitor-definitions/conversion/ledger': {
-    data: { items: [conversion(row(42), WORD), conversion(row(43), COMPOUND, { revertedAt: EARLIER, revertable: false })], nextCursor: null },
+    data: { items: [conversion(row(42), WORD), conversion(row(43), COMPOUND, { revertedAt: EARLIER, revertable: false }), conversion(row(45), 'Old check of the memory')], nextCursor: null },
   },
   'GET /alerts/rules': (url) => list(url.searchParams.get('systemManaged') === 'true' ? systemRules : legacyRules),
   'GET /alerts/rules/:id': { id: row(10), name: COMPOUND, managedByMonitorId: row(20), systemManaged: false },

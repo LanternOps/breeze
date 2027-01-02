@@ -351,7 +351,7 @@ const contractAnswers: Answers = {
       nextCursor: null,
     },
   },
-  'GET /contracts/contract-documents': { data: [contractDocument, { ...contractDocument, id: id(414), templateName: FOUR_WORDS, contractId: null, contractName: null }] },
+  'GET /contracts/contract-documents': { data: [contractDocument, { ...contractDocument, id: id(414), templateName: 'Frame agreement of the harbour', contractId: null, contractName: null }] },
 };
 
 // ---- Catalog and billing settings ------------------------------------------

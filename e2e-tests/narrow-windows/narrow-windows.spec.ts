@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { KNOWN_TOO_WIDE } from './knownTooWide';
 import { measure } from './measure';
 import type { Width } from './measure';
+import { COMPOUND } from './names';
 import { PAGES } from './pages';
 import type { PageUnderTest } from './pages';
 import { setStage } from './stage';
@@ -17,11 +18,16 @@ const WINDOWS = [{ width: 360, height: 740 }, { width: 1280, height: 800 }];
 /** Letters are not equally wide on every machine, so a known page may differ by this much. */
 const SLACK = 8;
 
+/** The path where a person ends up who opens the address. */
+const destination = (target: PageUnderTest): string => target.leadsTo ?? new URL(target.path, 'http://127.0.0.1').pathname;
+
 /** Why the page cannot be measured yet, or 'ready'. Nothing here waits for a fixed time. */
 async function readiness(page: Page, stage: Stage, target: PageUnderTest): Promise<string> {
   if (stage.pending.size > 0) return `waits for ${[...stage.pending].join(', ')}`;
+  const at = new URL(page.url()).pathname;
+  if (at !== destination(target)) return `led to ${at}`;
   const asked = stage.asked();
-  const state = await page.evaluate(async ({ words, dialog }) => {
+  const state = await page.evaluate(async ({ words, within, dialog }) => {
     await document.fonts.ready;
     // Two frames: what the last answer changed is drawn, and what that asks for is asked.
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -29,9 +35,10 @@ async function readiness(page: Page, stage: Stage, target: PageUnderTest): Promi
     if (dialog && dialogs.length === 0) return 'has not opened its dialog';
     if (document.querySelector('astro-island[ssr]')) return 'an island is not alive yet';
     const scopes = [document.querySelector('main') ?? document.body, ...dialogs];
+    const part = within ? [...document.querySelectorAll(within)].filter((el) => el.checkVisibility()) : scopes;
     // What a person can read: not the choices of a closed list, nor what is hidden.
     const text: string[] = [];
-    for (const scope of scopes) {
+    for (const scope of part) {
       const nodes = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
       while (nodes.nextNode()) {
         const around = nodes.currentNode.parentElement;
@@ -45,7 +52,7 @@ async function readiness(page: Page, stage: Stage, target: PageUnderTest): Promi
     if (missing !== undefined) return `does not show "${missing}"`;
     const busy = scopes.flatMap((scope) => [...scope.querySelectorAll('[aria-busy="true"], .animate-pulse, .animate-spin')]).find((el) => el.checkVisibility());
     return busy ? `still loads: ${busy.getAttribute('data-testid') ?? busy.getAttribute('class')}` : 'ready';
-  }, { words: target.shows, dialog: target.opensDialog === true });
+  }, { words: target.shows, within: target.within, dialog: target.opensDialog === true });
   if (state !== 'ready') return state;
   return stage.pending.size > 0 || stage.asked() !== asked ? 'asked for more' : 'ready';
 }
@@ -60,10 +67,14 @@ function fits(what: string, found: Width, known = 0): void {
   else expect.soft(found.px, `${what} is ${found.px} px too wide, more than the known ${known}: ${found.element}`).toBeLessThanOrEqual(known + SLACK);
 }
 
+/** A page that leaves while it is asked says so, instead of breaking the question off. */
+const asking = (page: Page, stage: Stage, target: PageUnderTest) =>
+  readiness(page, stage, target).catch((error: Error) => `cannot be asked: ${error.message.split('\n')[0]}`);
+
 async function open(page: Page, target: PageUnderTest): Promise<Stage> {
   const stage = await setStage(page, { signedIn: !target.signedOut });
   await page.goto(target.path);
-  await expect.poll(() => readiness(page, stage, target), { message: `${target.path} is ready`, intervals: [50, 100, 200] }).toBe('ready');
+  await expect.poll(() => asking(page, stage, target), { message: `${target.path} is ready`, intervals: [50, 100, 200] }).toBe('ready');
   return stage;
 }
 
@@ -74,6 +85,7 @@ for (const size of WINDOWS) {
       test(target.path, async ({ page }, testInfo) => {
         const stage = await open(page, target);
         const found = await measure(page);
+        expect(new URL(page.url()).pathname, `${target.path} is still the page that was measured`).toBe(destination(target));
         for (const address of stage.unanswered) testInfo.annotations.push({ type: 'no made-up answer for', description: address });
 
         expect.soft(stage.errors, 'the page threw nothing').toEqual([]);
@@ -107,4 +119,15 @@ test('a page that a style makes too wide is found, with the element', async ({ p
   const found = (await measure(page)).page;
   expect(found.px).toBeGreaterThan(100);
   expect(found.element).toMatch(/^\[data-testid="settings-search"\]/);
+});
+
+// The sign-in page shows the name of the partner too, so the words alone would take it for the page.
+test('an address that leads to the sign-in page is found', async ({ page }) => {
+  const target = { path: '/organizations', shows: [COMPOUND] };
+  const stage = await setStage(page, { signedIn: true, refused: true });
+  await page.goto(target.path);
+  await expect.poll(() => asking(page, stage, target), { intervals: [50, 100, 200] }).toBe('led to /login');
+  await expect(page.locator('body')).toContainText(COMPOUND);
+  // By its words it is ready.
+  await expect.poll(() => asking(page, stage, { ...target, leadsTo: '/login' }), { intervals: [50, 100, 200] }).toBe('ready');
 });
