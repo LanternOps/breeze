@@ -6,6 +6,7 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
 import { formatNumber } from '../../lib/i18n/format';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { showBulkResult } from '../shared/list/bulkResultToast';
 import { opensPage } from '../shared/list/opensPage';
@@ -72,6 +73,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
 
   const close = () => setPending(null);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: pending?.kind === 'category' && category.trim() !== '', busy, onClose: close });
   const asking = pending !== null;
   useEffect(() => {
     if (!asking) return;
@@ -182,7 +184,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       />
       <Dialog
         open={pending?.kind === 'category'}
-        onClose={close}
+        onClose={requestClose}
         title={t('scripts:scriptList.bulk.categoryTitle')}
         maxWidth="md"
         className="p-6"
@@ -213,9 +215,10 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
           <div className="mt-6 flex justify-end gap-3">
             <button
               type="button"
-              onClick={close}
+              onClick={requestClose}
+              disabled={busy}
               data-testid="script-bulk-category-cancel"
-              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
@@ -231,6 +234,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
           </div>
         </div>
       </Dialog>
+      {discardDialog}
     </>
   );
 

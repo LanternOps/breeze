@@ -6,6 +6,7 @@ import { ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { useFeatureAvailable } from '../../../lib/featureMaturity';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { showToast } from '../../shared/Toast';
 import PolicyLinkSelector from '../featureTabs/PolicyLinkSelector';
 import { eligibleParentsUrl } from '../ConfigPolicyCreatePage';
@@ -89,6 +90,12 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
   const body = bodyFor(trimmed, owner, parentId);
   const ownerKey = owner.kind === 'msp' ? MSP_VALUE : (owner.orgId ?? '');
   const previewKey = `${ownerKey}|${parentId ?? ''}`;
+  const [proposed] = useState({ name, previewKey });
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: open && (name !== proposed.name || previewKey !== proposed.previewKey),
+    busy: copying,
+    onClose,
+  });
 
   // The dry run follows the owner and the parent, which decide what can be
   // carried. The name does not, so typing does not re-run it.
@@ -141,6 +148,7 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
       for (const notice of notices.filter((n) => !noticed.has(`${n.featureType}:${n.code}`))) {
         showToast({ type: 'warning', message: `${configFeatureLabel(notice.featureType)}: ${noticeText(notice, hpCollectionAvailable)}` });
       }
+      release();
       onClose();
       void navigateTo(`/configuration-policies/${policyId}`);
     } catch (err) {
@@ -157,7 +165,8 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
   const parentsUrl = eligibleParentsUrl(owner.kind === 'msp' ? { kind: 'msp' } : { kind: 'org', orgId: owner.orgId });
 
   return (
-    <Dialog open={open} onClose={onClose} title={i18n.t('policies:configurationPolicies.copyPolicy.title')} labelledBy={titleId} maxWidth="xl" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={i18n.t('policies:configurationPolicies.copyPolicy.title')} labelledBy={titleId} maxWidth="xl" className="p-6">
       <div className="space-y-4" data-testid="config-policy-copy-dialog">
         <div>
           <h2 id={titleId} className="text-lg font-semibold">{i18n.t('policies:configurationPolicies.copyPolicy.title')}</h2>
@@ -231,8 +240,9 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
-            onClick={onClose}
-            className="h-9 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
+            onClick={requestClose}
+            disabled={copying}
+            className="h-9 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
           >
             {i18n.t('common:actions.cancel')}
           </button>
@@ -249,6 +259,8 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
 

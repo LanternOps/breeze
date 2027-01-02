@@ -9,6 +9,7 @@ import { useFeatureDirty } from './featureEditing';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { LoadErrorState, loadErrorFromThrown, StateRegion, type LoadError } from '../../shared/states';
 
 export type PickedLibrary = {
@@ -34,6 +35,8 @@ type SkippedSite = { siteId: string; code: string };
 // list, which has its own loading/error/ready phases.
 type Phase = 'checking' | 'disconnected' | 'loading' | 'error' | 'ready';
 
+const NO_MANUAL = { id: '', name: '' };
+
 // Map a Graph library row to the wire shape the tab persists. libraryId is the
 // composite autoMountValue; siteId is the BARE GUID (spSiteId), matching the DB
 // column meaning — NOT the `siteId` field (which is the composite Graph id).
@@ -57,6 +60,10 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
   const [skippedSites, setSkippedSites] = useState<SkippedSite[]>([]);
   const [query, setQuery] = useState('');
   const [manualOpen, setManualOpen] = useState(false);
+  // Here and not in the form: a retry and the toggle take the form away, not the text.
+  const [manual, setManual] = useState(NO_MANUAL);
+  const typed = manual.id.trim() !== '' || manual.name.trim() !== '';
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: typed, onClose });
 
   // Generation token for the in-flight connection/library fetch. Every state
   // write that happens after an `await` is gated on it, and the token is
@@ -120,6 +127,12 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
     void checkConnection(requestRef.current);
   }, [checkConnection]);
 
+  // What was typed by hand beside the failure stays in view when the list comes.
+  const retry = () => {
+    if (typed) setManualOpen(true);
+    startCheck();
+  };
+
   useEffect(() => {
     startCheck();
     // Bumping on cleanup invalidates the request this effect started, so a
@@ -155,9 +168,10 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
   };
 
   return (
+    <>
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={t('oneDriveLibraryPicker.label')}
       labelledBy="onedrive-picker-title"
       maxWidth="2xl"
@@ -177,7 +191,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
           <button
             type="button"
             data-testid="onedrive-picker-close"
-            onClick={onClose}
+            onClick={requestClose}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             aria-label={t('common:actions.close')}
           >
@@ -216,12 +230,12 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
               <div className="space-y-4">
                 <LoadErrorState
                   error={failure.error}
-                  onRetry={startCheck}
+                  onRetry={retry}
                   title={failure.of === 'connection' ? t('oneDriveLibraryPicker.connectionFailed') : t('oneDriveLibraryPicker.librariesFailed')}
                   testId="onedrive-picker-error"
                 />
                 {/* The way forward while Graph cannot be browsed. */}
-                <ManualPaste onAdd={onAdd} />
+                <ManualPaste value={manual} onChange={setManual} onAdd={onAdd} />
               </div>
             )}
           </StateRegion>
@@ -243,7 +257,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                   </a>
                 </div>
               </div>
-              <ManualPaste onAdd={onAdd} />
+              <ManualPaste value={manual} onChange={setManual} onAdd={onAdd} />
             </div>
           )}
 
@@ -321,7 +335,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                 </button>
                 {manualOpen && (
                   <div className="mt-3">
-                    <ManualPaste onAdd={onAdd} />
+                    <ManualPaste value={manual} onChange={setManual} onAdd={onAdd} />
                   </div>
                 )}
               </div>
@@ -333,7 +347,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
         <div className="flex items-center justify-end border-t px-6 py-4">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
           >
             {t('common:actions.done')}
@@ -341,21 +355,25 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
 
 // Composite-ID paste fallback. Validates the `tenantId=` prefix (mirrors the
 // server-side library-id format) so bad input is caught before it reaches Save.
-function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
+function ManualPaste({ value, onChange, onAdd }: {
+  value: typeof NO_MANUAL;
+  onChange: (next: typeof NO_MANUAL) => void;
+  onAdd: (lib: PickedLibrary) => void;
+}) {
   const { t } = useTranslation('policies');
   const { markDirty } = useFeatureDirty();
-  const [manualId, setManualId] = useState('');
-  const [manualName, setManualName] = useState('');
   const [manualError, setManualError] = useState<string | null>(null);
 
   const submit = () => {
-    const libraryId = manualId.trim();
-    const displayName = manualName.trim();
+    const libraryId = value.id.trim();
+    const displayName = value.name.trim();
     if (!libraryId.startsWith('tenantId=')) {
       setManualError(t('oneDriveLibraryPicker.idFormat'));
       return;
@@ -366,8 +384,7 @@ function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
     }
     markDirty();
     onAdd({ libraryId, displayName, siteUrl: '', siteId: '', webId: '', listId: '' });
-    setManualId('');
-    setManualName('');
+    onChange(NO_MANUAL);
     setManualError(null);
   };
 
@@ -378,8 +395,8 @@ function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
         <input
           type="text"
           data-testid="onedrive-picker-manual-id"
-          value={manualId}
-          onChange={(e) => setManualId(e.target.value)}
+          value={value.id}
+          onChange={(e) => onChange({ ...value, id: e.target.value })}
           placeholder="tenantId=…&siteId=…&webId=…&listId=…"
           className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
@@ -389,8 +406,8 @@ function ManualPaste({ onAdd }: { onAdd: (lib: PickedLibrary) => void }) {
         <input
           type="text"
           data-testid="onedrive-picker-manual-name"
-          value={manualName}
-          onChange={(e) => setManualName(e.target.value)}
+          value={value.name}
+          onChange={(e) => onChange({ ...value, name: e.target.value })}
           placeholder={t('oneDriveLibraryPicker.namePlaceholder')}
           className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />

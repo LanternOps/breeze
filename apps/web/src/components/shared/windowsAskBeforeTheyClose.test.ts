@@ -65,17 +65,6 @@ const NO_HOOK: Record<string, string> = {
   'billing/InvoiceDetail.tsx': 'to do: the reason for voiding an invoice',
   'billing/InvoicesPage.tsx': 'to do: the reason for voiding several invoices',
   'billing/quotes/QuoteActions.tsx': 'to do: the e-mail of a quote and the title of a copy',
-  'configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx': 'to do: the library id and name typed by hand',
-  'configurationPolicies/page/CopyPolicyDialog.tsx': 'to do: the name of the copy',
-  'deliverables/OccurrenceDrawer.tsx': 'to do: the note and the reason',
-  'fleet/FindingDrawer.tsx': 'to do: the note of a dismissed finding',
-  'fleet/FixPickerModal.tsx': 'to do: the name of the service',
-  'flows/FlowRunDialog.tsx': 'to do: the inputs of the run',
-  'logs/SaveLogSearchDialog.tsx': 'to do: the name of the search; a press beside keeps it, Escape and Cancel do not ask',
-  'monitoring/DeployMonitorDialog.tsx': 'to do: the name of the new policy',
-  'reports/series/CombineDialog.tsx': 'to do: the name of the combined report',
-  'scripts/scriptListActions.tsx': 'to do: the name of a new category',
-  'software/AddPackageModal.tsx': 'to do: Escape and a press beside keep the text, Cancel and a link do not ask',
 };
 
 const WINDOW = /<(?:Dialog|Drawer)[\s>]/;

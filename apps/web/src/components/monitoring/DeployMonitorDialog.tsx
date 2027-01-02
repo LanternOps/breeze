@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
@@ -141,12 +142,6 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   // An unfinished run attached some: the page has something to read again.
   const [changed, setChanged] = useState(false);
   const leave = () => (changed ? onDeployed() : close());
-  const onClose = () => {
-    if (!(several && submitting)) return leave();
-    // The request that is running is not taken back. The rest is not sent.
-    stop.current = true;
-    setStopping(true);
-  };
 
   // As the server decides it: a policy of one organization takes its monitors and those for all organizations.
   const fits = (policy: ConfigPolicy) => !monitorOrgId || policy.orgId === monitorOrgId;
@@ -159,6 +154,18 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const refusesNew = newIsPartnerWide && !canDeployPartnerWide;
   const noneToChoose = policies.status === 'success' && !policies.truncated && !mixedOwners && offeredPolicies.length === 0;
   const mode = pickedMode ?? (noneToChoose && !refusesNew ? 'new' : 'existing');
+
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && mode === 'new' && nameTyped && policyName.trim() !== '',
+    busy: submitting,
+    onClose: leave,
+  });
+  const onClose = () => {
+    if (!(several && submitting)) return requestClose();
+    // The request that is running is not taken back. The rest is not sent.
+    stop.current = true;
+    setStopping(true);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -352,6 +359,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
         : !!targetId);
 
   return (
+    <>
     <Dialog open={open} onClose={onClose} title={t('deploy.title')} labelledBy="deploy-monitor-dialog-title" className="flex max-h-[90vh] flex-col">
       <div className="flex min-h-0 flex-col" data-testid="deploy-monitor-dialog">
         <div className="border-b px-6 py-4">
@@ -567,7 +575,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
           <button
             type="button"
             onClick={onClose}
-            disabled={stopping}
+            disabled={stopping || (submitting && !several)}
             className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
           >
             {stopping ? t('deploy.stopping') : changed && !submitting ? t('common:actions.close') : t('deploy.cancel')}
@@ -584,5 +592,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

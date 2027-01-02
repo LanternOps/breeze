@@ -38,7 +38,7 @@ import PackageManagerPicker, {
 } from "./PackageManagerPicker";
 import { PACKAGE_CATEGORIES } from "./packageCategories";
 import VariableInput, { type DeviceCustomField } from "./VariableInput";
-import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { useTenantVariables } from "@/lib/tenantVariableTokens";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -456,6 +456,7 @@ export default function AddPackageModal({
             name: form.name.trim(),
           }),
       });
+      release();
       onCreated({
         id: created.id,
         name: form.name.trim(),
@@ -607,6 +608,7 @@ export default function AddPackageModal({
       // package they believe they abandoned (handleClose already reported it as
       // a 0-version item and closed the modal).
       if (wasUserCancelled(controller)) return;
+      release();
       onCreated({
         id: catalogId,
         name: form.name.trim(),
@@ -645,6 +647,7 @@ export default function AddPackageModal({
     // created package (0 versions) so it isn't an invisible orphan the user would
     // re-create by adding the same name — they can then add a version or delete it.
     if (createdCatalogId.current) {
+      release();
       onCreated({
         id: createdCatalogId.current,
         name: form.name.trim(),
@@ -662,9 +665,7 @@ export default function AddPackageModal({
     onClose();
   };
   const uploadInFlight = saving && form.source === "file" && form.file !== null;
-  // What was typed or chosen is lost by a close, so Escape and a click beside
-  // the dialog close it only while nothing was changed; Cancel always leaves
-  // (and aborts an upload). Every field is compared with the blank form.
+  // Every field is compared with the blank form.
   const changed =
     ownerScope !== openedWithScope.current ||
     (Object.keys(blankForm) as (keyof typeof blankForm)[]).some((key) => {
@@ -673,15 +674,19 @@ export default function AddPackageModal({
         ? JSON.stringify(value) !== JSON.stringify(blankForm[key])
         : value !== blankForm[key];
     });
-  useRegisterDirtyForm(open && changed);
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: open && changed,
+    busy: saving,
+    onClose: handleClose,
+  });
   const labelCls = "text-xs font-semibold uppercase text-muted-foreground";
   const inputCls =
     "mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring";
   return (
+    <>
     <Dialog
       open={open}
-      onClose={() => { if (!changed && !saving) handleClose(); }}
-      dismissOnBackdrop={!changed}
+      onClose={requestClose}
       title={i18n.t("policies:software.addPackageModal.addSoftwarePackage")}
       labelledBy={titleId}
       maxWidth="2xl"
@@ -1257,9 +1262,9 @@ export default function AddPackageModal({
           )}
           <button
             type="button"
-            onClick={handleClose}
+            onClick={uploadInFlight ? handleClose : requestClose}
             // Cancel stays live during a chunked upload — it aborts the transfer
-            // (handleClose). The short metadata-only save keeps its previous
+            // at once (handleClose). The short metadata-only save keeps its previous
             // disabled-while-saving behaviour: there is nothing to abort.
             disabled={saving && !uploadInFlight}
             className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
@@ -1283,5 +1288,7 @@ export default function AddPackageModal({
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

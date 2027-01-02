@@ -22,6 +22,7 @@ import { listOrgSignedAgreements, type ContractDocument } from '../../lib/api/co
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { formatDate } from '../billing/shared/format';
 import { Drawer } from '../shared/Drawer';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { focusLost } from '../shared/overlayFocus';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { runClientAction } from '../../lib/runClientAction';
@@ -376,10 +377,18 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     (action.kind === 'waive' && !reason.trim()) ||
     (action.kind === 'reschedule' && !dueAt);
 
+  const typed = {
+    deliver: note.trim() !== '' || reportRunId !== '',
+    waive: reason.trim() !== '',
+    reschedule: dueAt !== rows.find((row) => row.id === action?.id)?.dueAt,
+  };
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: action !== null && typed[action.kind], busy, onClose });
+
   return (
+    <>
     <Drawer
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={`${deliverable.name} — ${t('drawer.title')}`}
       width="max-w-xl"
       dataTestId="occurrence-drawer"
@@ -798,5 +807,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
         )}
       </div>
     </Drawer>
+    {discardDialog}
+    </>
   );
 }
