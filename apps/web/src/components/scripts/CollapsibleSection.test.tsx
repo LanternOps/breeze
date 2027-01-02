@@ -21,6 +21,20 @@ describe('CollapsibleSection', () => {
     expect(inertAncestor).not.toBeNull();
   });
 
+  it.each([[true, 'true'], [false, 'false']])('its head says whether it is open (%s), and which part it opens', (open, expanded) => {
+    render(
+      <>
+        <CollapsibleSection title="First" open={open} onToggle={vi.fn()}><p>One</p></CollapsibleSection>
+        <CollapsibleSection title="Second" open={open} onToggle={vi.fn()}><p>Two</p></CollapsibleSection>
+      </>
+    );
+    for (const [title, text] of [['First', 'One'], ['Second', 'Two']]) {
+      const head = screen.getByRole('button', { name: title });
+      expect(head).toHaveAttribute('aria-expanded', expanded);
+      expect(document.getElementById(head.getAttribute('aria-controls') ?? '')).toContainElement(screen.getByText(text));
+    }
+  });
+
   it('is not inert when open', () => {
     render(
       <CollapsibleSection title="Section" open={true} onToggle={vi.fn()}>
