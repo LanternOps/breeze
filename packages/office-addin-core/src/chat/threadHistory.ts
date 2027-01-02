@@ -129,9 +129,12 @@ export function stillUnsent(
   });
 }
 
+/** A question marked "Not sent": no answer belongs to it, wherever it stands. */
+export const isUnsent = (m: ThreadMessage): boolean => m.kind === 'user' && m.delivery === 'failed';
+
 /** For a turn that is over: marks the last question when no answer follows it. */
 export function markUnanswered(thread: ThreadMessage[]): ThreadMessage[] {
-  const last = thread.filter((m) => m.kind !== 'tool').at(-1);
+  const last = thread.filter((m) => m.kind !== 'tool' && !isUnsent(m)).at(-1);
   if (last?.kind !== 'user' || last.delivery) return thread;
   return thread.map((m) => (m === last ? { ...last, delivery: 'unanswered' as const } : m));
 }

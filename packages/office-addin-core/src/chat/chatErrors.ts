@@ -93,6 +93,11 @@ export function isBareCode(err: unknown, code: string): boolean {
   return err instanceof ApiError && err.code === code && serverSentence(err) === null;
 }
 
+/** Breeze does not keep the chat any more: nothing sent to it can work again. */
+export function isChatEnded(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 410 || (err.status === 404 && err.code === 'Session not found'));
+}
+
 export function errorSentence(err: unknown): string {
   if (!(err instanceof ApiError)) {
     // fetch reports every lost connection as a TypeError, in the browser's own words.
@@ -104,7 +109,7 @@ export function errorSentence(err: unknown): string {
     return 'Something went wrong. Try again.';
   }
   if (isTooLong(err)) return TOO_LONG;
-  if (err.status === 410 || (err.status === 404 && err.code === 'Session not found')) return CHAT_ENDED;
+  if (isChatEnded(err)) return CHAT_ENDED;
   const sentence = serverSentence(err);
   if (sentence) return withLocalTimes(sentence);
   return SENTENCES[err.code] ?? (err.status >= 500 ? CANNOT_ANSWER : 'Breeze refused this. Contact your IT provider.');

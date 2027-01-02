@@ -51,6 +51,7 @@ type ContextLabels = ReadonlyArray<{ value: WorkbookContextKind; label: string }
 function Question({
   item,
   busy,
+  ended,
   noun,
   labels,
   onRetry,
@@ -58,6 +59,7 @@ function Question({
 }: {
   item: Extract<ThreadMessage, { kind: 'user' }>;
   busy: boolean;
+  ended: boolean;
   noun: string;
   labels: ContextLabels;
   onRetry: () => void;
@@ -70,14 +72,16 @@ function Question({
       {failed || item.delivery === 'unanswered' ? (
         <div className="mt-0.5 flex items-center justify-end gap-2 text-xs text-red-700" data-testid="question-not-sent">
           <span>{failed ? 'Not sent' : 'No answer came'}</span>
-          <button
-            type="button"
-            onClick={item.tooLong ? onTakeBack : onRetry}
-            disabled={busy && !item.tooLong}
-            className="font-semibold underline disabled:opacity-50"
-          >
-            {item.tooLong ? 'Put it back to shorten it' : 'Try again'}
-          </button>
+          {(item.tooLong || !ended) && (
+            <button
+              type="button"
+              onClick={item.tooLong ? onTakeBack : onRetry}
+              disabled={busy && !item.tooLong}
+              className="font-semibold underline disabled:opacity-50"
+            >
+              {item.tooLong ? 'Put it back to shorten it' : 'Try again'}
+            </button>
+          )}
         </div>
       ) : item.sent ? (
         <div className="mt-0.5 break-words text-right text-xs text-gray-500" data-testid="question-context">
@@ -205,6 +209,7 @@ export function ChatThread({
                   key={item.id}
                   item={item}
                   busy={state.busy}
+                  ended={state.ended}
                   noun={documentNoun}
                   labels={contextLabels}
                   onRetry={() => {

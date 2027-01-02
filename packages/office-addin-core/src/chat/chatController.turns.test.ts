@@ -340,6 +340,54 @@ describe('a connection lost in the middle of an answer', () => {
     expect(texts(controller.getState().thread)).toEqual(['q1', 'The whole answer', 'q2', 'answer']);
   });
 
+  describe('beside an older question that was not sent', () => {
+    const NOT_SENT = { kind: 'user', text: 'A', delivery: 'failed' };
+    /** A is refused; B goes, its answer begins, the connection drops and comes back. */
+    async function refusedThenAsked(getSession: () => Promise<ReturnType<typeof historyOf>>, rest = 'answer') {
+      const sendMessage = vi.fn(async () => undefined as void);
+      sendMessage.mockRejectedValueOnce(new ApiError(429, 'rate_limited'));
+      const pane = setup({ api: { sendMessage, getSession: vi.fn(getSession) } });
+      await pane.controller.send('A');
+      await pane.controller.send('B');
+      pane.controller.handleEvent({ type: 'message_delta', text: 'The ' });
+      await pane.streams[0]!.onReconnect?.();
+      if (rest) pane.controller.handleEvent({ type: 'message_delta', text: rest });
+      return pane;
+    }
+
+    it('a history without the answer: the rest goes under its own question, and the other one keeps "Not sent"', async () => {
+      let running = true;
+      const { controller } = await refusedThenAsked(async () => historyOf([question('B')], { running }));
+      running = false;
+      controller.handleEvent({ type: 'turn_complete', usage: null });
+      await flush();
+      const { thread, busy } = controller.getState();
+      expect(busy).toBe(false);
+      expect(thread.find((m) => m.kind === 'user' && m.text === 'A')).toMatchObject(NOT_SENT);
+      expect(texts(thread)).toEqual(['B', 'answer', 'A']);
+      expect(thread[0]).not.toHaveProperty('delivery', 'unanswered');
+    });
+
+    it('the rest of an answer that stands there already is not added when the history cannot be read again', async () => {
+      let fails = false;
+      const { controller } = await refusedThenAsked(async () => {
+        if (fails) throw new TypeError('Failed to fetch');
+        return historyOf([question('B'), answer('The whole answer')], { running: false });
+      });
+      fails = true;
+      controller.handleEvent({ type: 'turn_complete', usage: null });
+      await flush();
+      const { thread } = controller.getState();
+      expect(texts(thread)).toEqual(['B', 'The whole answer', 'A']);
+      expect(thread[2]).toMatchObject(NOT_SENT);
+    });
+
+    it('a question whose answer never came is marked, although one that was not sent stands below it', async () => {
+      const { controller } = await refusedThenAsked(async () => historyOf([question('B')], { running: false }), '');
+      expect(controller.getState().thread).toMatchObject([{ text: 'B', delivery: 'unanswered' }, NOT_SENT]);
+    });
+  });
+
   it('a connection that came back between two answers costs no second reading', async () => {
     const getSession = vi.fn(async () => historyOf([question(), answer('a1')], { running: false }));
     const { controller, streams } = setup({ api: { getSession } });
@@ -384,6 +432,48 @@ describe('a connection lost in the middle of an answer', () => {
     await controller.retry(asked.id);
     expect(api.streamEvents).toHaveBeenCalledTimes(2);
     expect(api.sendMessage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a chat that has ended', () => {
+  const gone = new ApiError(410, 'Session is no longer active');
+
+  it('a question it refuses cannot be tried again there, and "New chat" takes it along with the typed text', async () => {
+    const { controller, api } = setup({ api: { sendMessage: vi.fn(async () => { throw gone; }) } });
+    await controller.send('What is new?');
+    controller.setDraft('And why?');
+    expect(controller.getState()).toMatchObject({ ended: true, thread: [{ text: 'What is new?', delivery: 'failed' }] });
+    await controller.retry(controller.getState().thread[0]!.id);
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+
+    controller.startNewSession();
+    expect(controller.getState()).toMatchObject({ ended: false, thread: [], banner: null, draft: 'What is new?\n\nAnd why?' });
+  });
+
+  it('is known from the event stream and from the history too', async () => {
+    const byStream = setup();
+    await byStream.controller.send('q1');
+    byStream.streams[0]!.onPermanentError?.(gone);
+    await flush();
+    expect(byStream.controller.getState().ended).toBe(true);
+
+    const byHistory = setup({ api: { getSession: vi.fn(async () => { throw gone; }) } });
+    await byHistory.controller.send('q1');
+    await byHistory.streams[0]!.onReconnect?.();
+    expect(byHistory.controller.getState().ended).toBe(true);
+    await byHistory.controller.resumeSession('past-1');
+    byHistory.controller.startNewSession();
+    expect(byHistory.controller.getState().ended).toBe(false);
+  });
+});
+
+describe('"New chat"', () => {
+  it('keeps the typed text, and leaves a refused question of a chat that goes on behind', async () => {
+    const { controller } = setup({ api: { sendMessage: vi.fn(async () => { throw new ApiError(429, 'rate_limited'); }) } });
+    await controller.send('refused');
+    controller.setDraft('typed');
+    controller.startNewSession();
+    expect(controller.getState()).toMatchObject({ thread: [], draft: 'typed' });
   });
 });
 

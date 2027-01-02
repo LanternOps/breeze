@@ -1101,9 +1101,11 @@ describe('ChatController — nobody is signed in any more', () => {
       const controller = new ChatController({ ...deps(api, async () => undefined), [step]: reading });
       const sending = controller.send('private');
       await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+      controller.setDraft('typed by anna');
       await signInAs('ben');
       read(undefined);
       await sending;
+      expect(controller.getState().draft).toBe('');
       expect(api.createSession).not.toHaveBeenCalled();
       expect(controller.getState()).toMatchObject({ thread: [], busy: false, banner: null });
       expect(api.sendMessage).not.toHaveBeenCalled();

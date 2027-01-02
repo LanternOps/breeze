@@ -18,6 +18,7 @@ function baseState(overrides: Partial<ChatState> = {}): ChatState {
     canStop: false,
     stopping: false,
     announcement: '',
+    ended: false,
     draft: '',
     contextKind: 'selection',
     usage: null,
@@ -207,6 +208,15 @@ describe('ChatThread shows what happens', () => {
     expect(screen.getByTestId('question-not-sent').textContent).toContain('No answer');
     rerender(thread(baseState({ thread: [question], busy: true })));
     expect((screen.getByText('Try again') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers no "Try again" in a chat that has ended; what is too long can still be put back', () => {
+    const view = render(thread(baseState({ ended: true, thread: [asked(7, { delivery: 'failed' }), asked(8, { delivery: 'unanswered' })] })));
+    expect(screen.getByText('Not sent')).toBeTruthy();
+    expect(screen.getByText('No answer came')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+    view.rerender(thread(baseState({ ended: true, thread: [asked(7, { delivery: 'failed', tooLong: true })] })));
+    expect(screen.getByText('Put it back to shorten it')).toBeTruthy();
   });
 
   it('a question that is too long can be taken back, not sent again', () => {

@@ -24,6 +24,7 @@ import {
   CHAT_ENDED,
   errorSentence,
   isBareCode,
+  isChatEnded,
   isSignInError,
   isReconnecting,
   isSignInLost,
@@ -35,7 +36,7 @@ import {
 } from './chatErrors';
 import { ResultSender } from './resultSender';
 import { isAnotherItem, noteSent, type SentContext } from './sentContext';
-import { answeredToolIds, HISTORY_LIMIT, markUnanswered, stillUnsent, threadFromHistory, turnOf } from './threadHistory';
+import { answeredToolIds, HISTORY_LIMIT, isUnsent, markUnanswered, stillUnsent, threadFromHistory, turnOf } from './threadHistory';
 import type { HostAdapter } from '../host/types';
 import type {
   ClientAiStreamEvent,
@@ -229,6 +230,8 @@ export type ChatState = {
   stopping: boolean;
   /** Said once by a screen reader when a stopped answer has ended; '' else. */
   announcement: string;
+  /** Breeze does not keep this chat any more: only a new chat goes on. */
+  ended: boolean;
   /** Changes when the thread becomes another one (new chat, chat opened from the history). */
   threadKey: number;
   /** 'notice': something the user should know that is not a failure (a change not applied, a policy change). */
@@ -285,6 +288,7 @@ export class ChatController {
     canStop: false,
     stopping: false,
     announcement: '',
+    ended: false,
     threadKey: 0,
     banner: null,
     draft: '',
@@ -601,6 +605,7 @@ export class ChatController {
   private isAnotherPerson(owner: string | null): boolean {
     if (sessionOwner() === owner) return false;
     this.startNewSession();
+    this.update({ draft: '' });
     return true;
   }
 
@@ -660,6 +665,7 @@ export class ChatController {
   /** Breeze does not keep this chat any more. What it has of the answer is read once; then nothing runs. */
   private async endChat(): Promise<void> {
     const chat = this.chat;
+    this.update({ ended: true });
     if (this.state.busy && !this.sending) await this.resync();
     if (chat === this.chat) this.endTurn({ banner: { kind: 'notice', text: CHAT_ENDED } });
   }
@@ -693,6 +699,7 @@ export class ChatController {
       busy: false,
       stopping: false,
       announcement: '',
+      ended: false,
       waiting: null,
       banner: null,
       usage: null,
@@ -700,10 +707,15 @@ export class ChatController {
     });
   }
 
-  /** "New chat" — tear down the current session/stream and reset the thread. */
+  /**
+   * "New chat" — tear down the current session/stream and reset the thread. The typed text stays.
+   * When this chat has ended, what it refused goes along: it cannot be sent anywhere else.
+   */
   startNewSession(): void {
+    const { ended, thread, draft } = this.state;
+    const refused = ended ? thread.flatMap((m) => (m.kind === 'user' && isUnsent(m) ? [m.text] : [])) : [];
     this.leaveChat(null);
-    this.update({ draft: '' });
+    this.update({ draft: [...refused, ...(draft.trim() ? [draft] : [])].join('\n\n') });
   }
 
   /**
@@ -771,7 +783,7 @@ export class ChatController {
    */
   async retry(id: number): Promise<void> {
     const item = this.state.thread.find((m) => m.id === id);
-    if (this.state.busy || item?.kind !== 'user') return;
+    if (this.state.busy || this.state.ended || item?.kind !== 'user') return;
     const { delivery } = item;
     if ((delivery !== 'failed' && delivery !== 'unanswered') || item.tooLong) return;
     const chat = this.chat;
@@ -913,6 +925,7 @@ export class ChatController {
     } catch (err) {
       if (chat !== this.chat) return;
       this.sending = false;
+      if (isChatEnded(err)) this.update({ ended: true });
       if (again && err instanceof ApiError && err.status === 409) {
         this.removeItem(id);
         this.becomeUnsure();
@@ -1010,20 +1023,26 @@ export class ChatController {
     const turn = await this.resync();
     if (chat !== this.chat) return;
     this.endingChat = null;
+    let text = this.state.streamingText;
     // An earlier history had the whole answer already, and this one did not come.
-    if (turn === 'failed' && this.isShown(this.state.streamingText)) this.update({ streamingText: '' });
+    if (turn === 'failed' && this.isShown(text)) text = '';
     // The history came, but not with the answer: the rest is better than nothing.
-    const last = this.state.thread.filter((m) => m.kind !== 'tool').at(-1);
-    if (rest && !this.state.streamingText && last?.kind === 'user') {
-      this.patchQuestion(last.id, { delivery: undefined });
-      this.update({ streamingText: rest });
+    const last = this.state.thread.filter((m) => m.kind !== 'tool' && !isUnsent(m)).at(-1);
+    if (!text && last?.kind === 'user') {
+      text = rest;
+      if (rest) this.patchQuestion(last.id, { delivery: undefined });
     }
+    // Questions that were not sent stand last: the answer belongs above them.
+    const { thread } = this.state;
+    const end = thread.map(isUnsent).lastIndexOf(false) + 1;
+    const said: ThreadMessage[] = text ? [{ kind: 'assistant', id: this.nextId++, text }] : [];
+    this.update({ streamingText: '', thread: [...thread.slice(0, end), ...said, ...thread.slice(end)] });
     this.endTurn({});
   }
 
   /** Whether the answer in the thread ends with `rest`. */
   private isShown(rest: string): boolean {
-    const { thread } = this.state;
+    const thread = this.state.thread.filter((m) => !isUnsent(m));
     const answer = thread.slice(thread.map((m) => m.kind).lastIndexOf('user') + 1);
     return answer
       .flatMap((m) => (m.kind === 'assistant' ? [m.text] : []))
@@ -1253,6 +1272,7 @@ export class ChatController {
       history = await within(HISTORY_TIMEOUT_MS, this.api.getSession(sessionId));
     } catch (err) {
       this.historyError = err;
+      if (chat === this.chat && isChatEnded(err)) this.update({ ended: true });
       return 'failed'; // keep the local thread — better stale than empty
     }
     if (chat !== this.chat) return 'failed';
