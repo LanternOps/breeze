@@ -190,7 +190,13 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     reloadTotals();
   }, [pages, reloadTotals]);
   /** A figure opens its rows: both are read again, so that they are of the same moment. */
-  const showStatus = (status: string) => { filterState.replace(statusAlone(status)); refresh(); };
+  const showStatus = (status: string) => {
+    if (showsStatusAlone(filterState, status)) { refresh(); return; }
+    // The new filter reads the list: a refresh beside it would read the one before once more.
+    pages.forget();
+    filterState.replace(statusAlone(status));
+    reloadTotals();
+  };
 
   const { asked, ask, close, settled, untick } = useAskedRows<'issue' | 'void' | 'delete', InvoiceSummary>(scope, pages.rowsOf);
   const bulkRunning = useRef(false);

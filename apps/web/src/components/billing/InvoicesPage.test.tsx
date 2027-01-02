@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from './InvoicesPage';
@@ -184,6 +184,18 @@ describe('InvoicesPage', () => {
     fireEvent.click(drafts);
     expect(chosenStatus()).toBe('draft');
     await waitFor(() => expect(lastQuery()).toMatchObject({ status: 'draft' }));
+  });
+
+  it('a figure reads the list once, and the totals with it', async () => {
+    wireDefault();
+    render(<InvoicesPage />);
+    await screen.findByTestId('invoices-table-row-inv-1');
+    fetchMock.mockClear();
+    fireEvent.click(screen.getByTestId('invoices-drafts-card'));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ status: 'draft' }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(listQueries()).toEqual([expect.objectContaining({ status: 'draft' })]);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/invoices/totals'))).toHaveLength(1);
   });
 
   it('teaches on a genuinely empty list, and offers the first invoice', async () => {
