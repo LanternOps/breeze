@@ -632,6 +632,7 @@ export function BlockCard({
                 per-line tax renders as a sub-line under the Total. The
                 wrapper only scrolls HORIZONTALLY on genuinely narrow screens
                 (phone) — the page is the editor's single vertical scroller.
+                There the name keeps a readable width, since the table scrolls anyway.
                 An earlier design capped this div at max-h-[70vh] to make
                 sticky header cells work, but a vertical scrollport per
                 pricing block made the editor read as nested boxes of
@@ -640,7 +641,7 @@ export function BlockCard({
             <table className="w-full min-w-[26rem] text-sm" data-testid={`quote-block-lines-${block.id}`}>
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="min-w-[8rem] px-1.5 py-2 font-medium">{t('quotes.editor.table.item')}</th>
+                  <th className="min-w-[14rem] px-1.5 py-2 font-medium sm:min-w-[8rem]">{t('quotes.editor.table.item')}</th>
                   <th className="px-1.5 py-2 text-right font-medium">{t('quotes.editor.table.qty')}</th>
                   <th className="px-1.5 py-2 text-right font-medium">{t('quotes.editor.table.unitPrice')}</th>
                   <th className="px-1.5 py-2 text-right font-medium">{t('quotes.editor.table.total')}</th>
