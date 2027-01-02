@@ -36,6 +36,7 @@ type Pages = Pick<Loaded, 'query' | 'options' | 'total'>;
 
 const toOption = (row: DeviceRow): DeviceOption => ({
   id: row.id,
+  orgId: row.orgId,
   hostname: row.hostname,
   displayName: row.displayName,
   osType: row.os ?? '',

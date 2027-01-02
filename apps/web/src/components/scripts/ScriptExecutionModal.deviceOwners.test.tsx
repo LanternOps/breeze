@@ -6,6 +6,7 @@ import { SUPPORTED_LOCALES, type DeviceOption } from '@breeze/shared';
 
 import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
+import { serveDeviceList, summary } from '../devices/list/deviceListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
@@ -87,6 +88,49 @@ describe('the run dialog says whose devices are chosen', () => {
     expect(options.map((o) => o.textContent)).toEqual([`${NORTH} · Archive`, `${NORTH} · Yard`, `${SOUTH} · Archive`, 'Archive']);
     expect(options.map((o) => o.value)).toEqual(['s-3', 's-2', 's-1', 's-4']);
     await waitFor(() => expect(screen.getAllByRole('checkbox', { name: /FRONTDESK-01/ })).toHaveLength(3));
+  });
+
+  describe('with an advanced filter on', () => {
+    // The filtered list is read from another endpoint, as rows of the Devices list.
+    const filtered = () => serveDeviceList(vi.mocked(fetchWithAuth), () => {
+      const rows = devices.map((device, index) => summary(index + 1, {
+        id: device.id, orgId: device.orgId, hostname: device.hostname, siteId: device.siteId, siteName: device.siteName,
+      }));
+      return { rows, total: rows.length };
+    }, (url) => (url.startsWith('/devices/options')
+      ? new Response(JSON.stringify({ data: devices, page: { nextCursor: null, returned: devices.length, total: devices.length, hasMore: false, observedAt: '' } }))
+      : undefined));
+    const filterOn = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Advanced Filters/ }));
+      fireEvent.change(screen.getByTestId('script-advanced-filter').querySelector('input')!, { target: { value: 'FRONT' } });
+      await screen.findByText(`${devices.length} matches`);
+    };
+    const boxOf = (org: string) => screen.findByRole('checkbox', { name: new RegExp(`FRONTDESK-01.*${org}`) });
+    beforeEach(() => {
+      devices = [desk('a', 'south'), desk('b', 'north')];
+      filtered();
+    });
+
+    it('tells two devices of the same name apart, and names the chosen one', async () => {
+      open();
+      await filterOn();
+      expect(await boxOf(NORTH)).toBeInTheDocument();
+      fireEvent.click(await boxOf(SOUTH));
+      fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+      expect(await screen.findByTestId('device-confirm-text')).toHaveTextContent(`Run “Clean up” on FRONTDESK-01 of ${SOUTH} as System.`);
+    });
+
+    it('still says whose a device is that was ticked before the filter, also beside one ticked behind it', async () => {
+      open();
+      fireEvent.click(await boxOf(NORTH));
+      await filterOn();
+      expect(await boxOf(NORTH)).toBeChecked();
+      fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+      expect(await screen.findByTestId('device-confirm-text')).toHaveTextContent(`Run “Clean up” on FRONTDESK-01 of ${NORTH} as System.`);
+      fireEvent.click(await boxOf(SOUTH));
+      fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+      expect(await screen.findByTestId('device-confirm-text')).toHaveTextContent('Run “Clean up” on 2 devices of 2 organizations as System.');
+    });
   });
 
   it.each(SUPPORTED_LOCALES)('every value stands in the questions in %s', async (locale) => {
