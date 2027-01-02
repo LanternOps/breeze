@@ -58,27 +58,27 @@ type PsaConnectionListProps = {
 export const providerMeta: Record<PsaProvider, { label: string; className: string }> = {
   jira: {
     label: 'Jira',
-    className: 'bg-blue-500/10 text-blue-600'
+    className: CHIP_TONE.neutral
   },
   servicenow: {
     label: 'ServiceNow',
-    className: 'bg-emerald-500/10 text-emerald-600'
+    className: CHIP_TONE.neutral
   },
   connectwise: {
     label: 'ConnectWise',
-    className: 'bg-indigo-500/10 text-indigo-600'
+    className: CHIP_TONE.neutral
   },
   autotask: {
     label: 'Autotask',
-    className: 'bg-orange-500/10 text-orange-600'
+    className: CHIP_TONE.neutral
   },
   freshservice: {
     label: 'Freshservice',
-    className: 'bg-lime-500/10 text-lime-600'
+    className: CHIP_TONE.neutral
   },
   zendesk: {
     label: 'Zendesk',
-    className: 'bg-teal-500/10 text-teal-600'
+    className: CHIP_TONE.neutral
   }
 };
 

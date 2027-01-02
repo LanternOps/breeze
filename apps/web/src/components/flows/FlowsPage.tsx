@@ -164,7 +164,7 @@ export default function FlowsPage() {
             {/* W05 (#5220): a monthly cap refuses runs without pausing the flow, so the list says so. */}
             {flow.lastAdmissionRefusal && (
               <span
-                className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-warning-ink"
                 title={t(/* i18n-dynamic */ `usage.refused.${flow.lastAdmissionRefusal.code}`)}
                 data-testid={`flow-refused-${flow.id}`}
               >

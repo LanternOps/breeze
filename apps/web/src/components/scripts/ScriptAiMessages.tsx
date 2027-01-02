@@ -32,7 +32,7 @@ const MessageBubble = memo(function MessageBubble({ message, t }: { message: Scr
         {message.role === 'tool_result' && (
           message.applyFailed
             ? <X className="h-3 w-3 shrink-0 text-destructive" />
-            : <Check className="h-3 w-3 shrink-0 text-green-500" />
+            : <Check className="h-3 w-3 shrink-0 text-success" />
         )}
       </div>
     );
@@ -88,16 +88,16 @@ function ApprovalCard({ t }: { t: ScriptsT }) {
   if (!pendingApproval) return null;
 
   return (
-    <div className="mx-3 my-2 rounded-lg border border-amber-500/50 bg-amber-50 p-3 dark:bg-amber-950/30">
-      <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
+    <div className="mx-3 my-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
+      <p className="text-sm font-medium text-warning-ink">
         {t('scriptAiMessages.approval.title')}
       </p>
-      <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+      <p className="mt-1 text-xs text-warning-ink">
         {pendingApproval.description}
       </p>
       <ApprovalAskReason reason={pendingApproval.askReason} testId="script-ai-approval-ask-reason" />
       {pendingApproval.policyRefusal && (
-        <div role="alert" data-testid="script-ai-approval-policy-refused" className="mt-2 text-xs text-amber-800 dark:text-amber-200">
+        <div role="alert" data-testid="script-ai-approval-policy-refused" className="mt-2 text-xs text-warning-ink">
           <p>{t('scriptAiMessages.approval.policyRefused')}</p>
           <a
             href={approvalsPageHref(pendingApproval.policyRefusal.approvalRequestId)}
@@ -115,7 +115,7 @@ function ApprovalCard({ t }: { t: ScriptsT }) {
         <button
           type="button"
           onClick={() => approveExecution(pendingApproval.executionId, true)}
-          className="flex items-center gap-1 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700"
+          className="flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
         >
           <Check className="h-3 w-3" /> {t('scriptAiMessages.approval.approve')}
         </button>

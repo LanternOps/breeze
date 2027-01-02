@@ -86,7 +86,7 @@ export function OverageNotice({ overages }: { overages: OverageSummary[] | undef
           key={o.contractLineId}
           data-testid={o.mode === 'flag' ? 'contract-overage-flagged' : 'contract-overage-billed'}
           className={o.mode === 'flag'
-            ? 'rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+            ? 'rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-ink'
             : 'text-xs text-muted-foreground'}
         >
           {t(/* i18n-dynamic */ o.mode === 'flag' ? 'contracts.shared.overage.flagged' : 'contracts.shared.overage.billed',

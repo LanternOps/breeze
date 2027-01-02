@@ -243,7 +243,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices, clo
             <div
               data-testid="send-message-unavailable"
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
             >
               {t('endpointMessages.errors.feature_disabled')}
             </div>
@@ -281,7 +281,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices, clo
                   </span>
                 </label>
                 {issues.length > 0 && (
-                  <ul data-testid="send-message-issues" className="list-disc pl-5 text-xs text-destructive">
+                  <ul data-testid="send-message-issues" className="list-disc pl-5 text-xs text-destructive-ink">
                     {[...new Set(issues.map(endpointMessageIssueKey))].map((key) => (
                       // i18n-dynamic: key is a closed union from endpointMessageIssueKey
                       <li key={key}>{t(/* i18n-dynamic */ `endpointMessages.issues.${key}`)}</li>
@@ -392,7 +392,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices, clo
                     className="flex items-center justify-between gap-3 px-3 py-1.5"
                   >
                     <span className="truncate">{nameFor(r.deviceId)}</span>
-                    <span className={r.status === 'queued' ? 'text-emerald-600' : 'text-destructive'}>
+                    <span className={r.status === 'queued' ? 'text-success-ink' : 'text-destructive-ink'}>
                       {r.status === 'queued'
                         ? t('endpointMessages.result.queued')
                         : r.errorCode
@@ -409,7 +409,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices, clo
             <div
               data-testid="send-message-error"
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
             >
               {errorLabel(errorCode)}
             </div>

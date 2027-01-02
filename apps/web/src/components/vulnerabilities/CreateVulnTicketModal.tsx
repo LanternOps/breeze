@@ -59,7 +59,7 @@ export function CreateVulnTicketModal({
           {t('createVulnTicketModal.heading', { count: findings.length })}
         </h3>
         {orgCount > 1 && (
-          <p data-testid="vuln-ticket-cross-org-note" className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+          <p data-testid="vuln-ticket-cross-org-note" className="mt-1 text-xs text-warning-ink">
             {t('createVulnTicketModal.crossOrgNote', { count: orgCount })}
           </p>
         )}

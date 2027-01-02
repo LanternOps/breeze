@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { MissingValue } from '../shared/states';
 import { ALL_SCOPES, PRODUCT_SCOPES } from './c2cConfigDraft';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const TONES = {
-  good: { className: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400', Icon: CheckCircle2, spin: false },
-  bad: { className: 'bg-red-500/15 text-red-600 dark:text-red-400', Icon: XCircle, spin: false },
-  busy: { className: 'bg-blue-500/15 text-blue-600 dark:text-blue-400', Icon: Loader2, spin: true },
-  waiting: { className: 'bg-amber-500/15 text-amber-600 dark:text-amber-400', Icon: Clock, spin: false },
+  good: { className: CHIP_TONE.success, Icon: CheckCircle2, spin: false },
+  bad: { className: CHIP_TONE.danger, Icon: XCircle, spin: false },
+  busy: { className: CHIP_TONE.info, Icon: Loader2, spin: true },
+  waiting: { className: CHIP_TONE.warning, Icon: Clock, spin: false },
 } as const;
 
 const STATUS_TONE: Record<string, keyof typeof TONES> = {
@@ -35,7 +36,7 @@ export function C2CStatus({ status }: { status: string }): JSX.Element {
   const tone = known ? TONES[known] : null;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${tone?.className ?? 'bg-muted text-muted-foreground'}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${tone?.className ?? CHIP_TONE.neutral}`}
     >
       {tone && <tone.Icon className={`h-3 w-3 ${tone.spin ? 'animate-spin' : ''}`} aria-hidden="true" />} {label}
     </span>

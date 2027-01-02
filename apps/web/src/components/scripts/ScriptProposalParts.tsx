@@ -11,6 +11,7 @@ import { ENTITY_LINK_CLASS, EntityLink, entityHref, type EntityKind } from '../s
 import { MissingValue } from '../shared/states/MissingValue';
 import { scriptPatternName } from './scriptPatternText';
 import { formatDuration } from './scriptRun';
+import { CHIP_TONE, SEVERITY_CHIP } from '../shared/chipTones';
 
 type Detail = ScriptProposalDetailDto;
 type Proposal = Detail['proposal'];
@@ -70,14 +71,14 @@ export function ProposalExpiry({ proposal, className }: { proposal: Proposal; cl
 }
 
 const RISK_CLASS: Record<string, string> = {
-  low: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
-  medium: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
-  high: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200',
-  critical: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+  low: CHIP_TONE.success,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 
 // A value of the review that the web does not know: shown as it was sent, never left out, since a person decides by it.
-const UNKNOWN_CLASS = 'text-amber-700 dark:text-amber-300';
+const UNKNOWN_CLASS = 'text-warning-ink';
 
 /** A review that failed has no risk and no summary to go by. A tier that nobody gave is null. */
 export function readProposalReview(detail: Detail) {
@@ -92,7 +93,7 @@ export function ProposalRisk({ tier }: { tier: string }) {
   const { t } = useTranslation(['approvals', 'scripts']);
   const known = Object.hasOwn(RISK_CLASS, tier);
   return (
-    <span data-testid={`script-proposal-risk-${tier}`} className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${known ? RISK_CLASS[tier] : RISK_CLASS.medium}`}>
+    <span data-testid={`script-proposal-risk-${tier}`} className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${known ? RISK_CLASS[tier] : CHIP_TONE.warning}`}>
       {known ? t(/* i18n-dynamic */ `approvals:risk.${tier}`) : `${t('scripts:scriptProposalDetail.riskTierLabel')}: ${tier}`}
     </span>
   );
@@ -186,7 +187,7 @@ export function ProposalScanHits({ proposal }: { proposal: Proposal }) {
   if (proposal.basicHits.length === 0) return null;
   return (
     <div className="mt-4 text-sm" data-testid="script-proposal-scan-hits">
-      <h3 className="font-medium text-destructive">{t('scriptProposalDetail.scanHits')}</h3>
+      <h3 className="font-medium text-destructive-ink">{t('scriptProposalDetail.scanHits')}</h3>
       <ul className="mt-1 list-disc pl-5">
         {proposal.basicHits.map((hit) => <li key={hit} className="break-words">{scriptPatternName(t, hit)}</li>)}
       </ul>
@@ -198,7 +199,7 @@ export function ProposalScanHits({ proposal }: { proposal: Proposal }) {
 export function ProposalAcknowledgeRequirement({ viewer }: { viewer: Detail['viewer'] }) {
   const { t } = useTranslation('ai');
   if (viewer.canAcknowledge) return null;
-  return <p data-testid="script-proposal-ack-requirement" className="text-xs text-amber-700 dark:text-amber-300">{t('ai:scriptProposal.acknowledgeRequirement')}</p>;
+  return <p data-testid="script-proposal-ack-requirement" className="text-xs text-warning-ink">{t('ai:scriptProposal.acknowledgeRequirement')}</p>;
 }
 
 /** On a proposal that is decided there is nothing left to acknowledge. */

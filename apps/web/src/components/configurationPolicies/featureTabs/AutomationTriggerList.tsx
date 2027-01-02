@@ -342,7 +342,7 @@ export default function AutomationTriggerList({
           <p
             key={`${w.code}-${i}`}
             role="status"
-            className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
+            className="mt-2 rounded border border-warning/40 bg-warning/10 p-2 text-sm"
             data-testid="flow-editor-event-unavailable"
           >
             {tFlows("enable.eventNotDurable")}
@@ -371,7 +371,7 @@ export default function AutomationTriggerList({
                   disabled={disabled}
                   onClick={() => requestRemove(index)}
                   aria-label={copy("removeTrigger", { number: index + 1 })}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -492,7 +492,7 @@ export default function AutomationTriggerList({
                   role="alert"
                   data-testid={`${idPrefix}-trigger-${index}-error`}
                   className={`mt-2 text-xs ${
-                    issues.some((i) => i.blocking) ? "text-destructive" : "text-yellow-700"
+                    issues.some((i) => i.blocking) ? "text-destructive-ink" : "text-warning-ink"
                   }`}
                 >
                   {issues.map((i) => issueText(i.code)).join(" ")}
@@ -504,7 +504,7 @@ export default function AutomationTriggerList({
       </div>
 
       {listIssues.length > 0 && (
-        <p role="alert" data-testid={`${idPrefix}-triggers-error`} className="mt-2 text-xs text-destructive">
+        <p role="alert" data-testid={`${idPrefix}-triggers-error`} className="mt-2 text-xs text-destructive-ink">
           {Array.from(new Set(listIssues.map((i) => issueText(i.code)))).join(" ")}
         </p>
       )}
@@ -556,7 +556,7 @@ export default function AutomationTriggerList({
           </div>
         )}
         {quietInvalid && (
-          <p role="alert" data-testid={`${idPrefix}-quiet-error`} className="mt-1 text-xs text-destructive">
+          <p role="alert" data-testid={`${idPrefix}-quiet-error`} className="mt-1 text-xs text-destructive-ink">
             {copy("errQuietPeriod", {
               min: QUIET_PERIOD_MINUTES.min,
               max: QUIET_PERIOD_MINUTES.max,

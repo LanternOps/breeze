@@ -275,7 +275,7 @@ export default function EndpointMessagesPage() {
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{m.title ?? t('endpointMessages.history.purgedListTitle')}</span>
                     <SeverityBadge severity={m.severity} />
                     <RetractBadge message={m} />
-                    {m.aiInitiated && <span className="rounded bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300">{t('endpointMessages.history.badgeAi')}</span>}
+                    {m.aiInitiated && <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">{t('endpointMessages.history.badgeAi')}</span>}
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {formatDateTime(m.createdAt)} · {t('endpointMessages.history.devicesLabel', { count: m.deviceCount })}

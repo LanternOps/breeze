@@ -217,7 +217,7 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
           dialog. Drafts open on the Editor tab, so this rides above every tab
           rather than living in QuoteDetail. */}
       {detail.revisionOf && isDraft && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="quote-workspace-revision-banner">
+        <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="quote-workspace-revision-banner">
           {t('quotes.workspace.revisionBanner', { number: detail.revisionOf.quoteNumber ?? '' })}
         </div>
       )}

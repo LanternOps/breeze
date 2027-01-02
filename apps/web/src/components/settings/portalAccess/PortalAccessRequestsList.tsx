@@ -244,13 +244,13 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
       <div className="break-words"><MailAddress email={r.email} /></div>
       {r.name && <div className="text-xs text-muted-foreground">{r.name}</div>}
       {r.accountExists && (
-        <div className="text-xs text-amber-600">{t('portalAccessRequests.accountExists')}</div>
+        <div className="text-xs text-warning-ink">{t('portalAccessRequests.accountExists')}</div>
       )}
       {domainUnverified(r) && (
         <div className="mt-1">
           <span
             data-testid="access-request-domain-unverified"
-            className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+            className="inline-flex rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
           >
             {t('portalAccessRequests.domainUnverified')}
           </span>
@@ -263,7 +263,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
         <span
           role="status"
           data-testid={`portal-access-request-error-${r.id}`}
-          className="mt-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
+          className="mt-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive-ink"
         >
           {t(/* i18n-dynamic */ rowErrors[r.id])}
         </span>
@@ -287,7 +287,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
         data-testid={`portal-access-request-deny-${r.id}`}
         disabled={busy}
         onClick={() => setDenyTarget({ kind: 'one', request: r })}
-        className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
+        className="rounded-md border px-2 py-1 text-xs font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
       >
         {t('portalAccessRequests.actions.deny')}
       </button>
@@ -329,7 +329,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
       </div>
 
       {loadError && (
-        <p role="alert" data-testid="portal-access-requests-refresh-error" className="text-sm text-destructive">
+        <p role="alert" data-testid="portal-access-requests-refresh-error" className="text-sm text-destructive-ink">
           {t('portalAccessRequests.refreshFailed')}{' '}
           <button type="button" onClick={() => void load()} className="underline hover:text-foreground">
             {t('common:actions.retry')}
@@ -375,7 +375,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
                 </p>
               )}
               {failedElsewhere.length > 0 && (
-                <p role="status" data-testid="portal-access-requests-failed-elsewhere" className="break-words text-sm text-destructive">
+                <p role="status" data-testid="portal-access-requests-failed-elsewhere" className="break-words text-sm text-destructive-ink">
                   {t('portalAccessRequests.failedElsewhere', { people: failedElsewhere.join(', ') })}
                 </p>
               )}

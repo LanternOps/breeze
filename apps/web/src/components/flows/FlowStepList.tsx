@@ -231,7 +231,7 @@ export function FlowStepList({
               {summary && (
                 <span
                   data-testid={`flow-step-${step.id}-source`}
-                  className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                  className="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground/70 dark:text-muted-foreground"
                 >
                   {t(/* i18n-dynamic */ `step.source.${summary.source}`)}
                 </span>
@@ -247,7 +247,7 @@ export function FlowStepList({
               {preApprovedStepIds.includes(step.id) && (
                 <span
                   data-testid={`flow-step-${step.id}-preapproved`}
-                  className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                  className="rounded bg-success/15 px-1.5 py-0.5 text-xs font-medium text-success-ink"
                 >
                   {t('step.preApprovedBadge')}
                 </span>

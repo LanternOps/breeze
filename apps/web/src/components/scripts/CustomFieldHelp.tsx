@@ -115,7 +115,7 @@ export default function CustomFieldHelp({ language, editorRef, content, onInsert
             <code className="rounded bg-muted px-1">{CUSTOM_FIELD_MARKER} {'{"key": "value"}'}</code>.{' '}
             {t('scriptForm.customFieldHelp.writeGate')}
           </p>
-          <p className="text-amber-700 dark:text-amber-500">{t('scriptForm.customFieldHelp.secretCaveat')}</p>
+          <p className="text-warning-ink">{t('scriptForm.customFieldHelp.secretCaveat')}</p>
           <pre
             data-testid="custom-field-help-snippet"
             className="overflow-x-auto rounded bg-muted p-2 font-mono text-xs"

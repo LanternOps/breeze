@@ -550,7 +550,7 @@ function TemplateEditorBody({ templateId }: Props) {
       {/* It speaks of restoring; the status beside the name says it to everybody. */}
       {archived && canWrite && (
         <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300"
+          className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
           data-testid="template-archived-notice"
         >
           {t('contracts.templateEditor.archivedNotice')}
@@ -736,7 +736,7 @@ function TemplateEditorBody({ templateId }: Props) {
         confirmTestId="template-new-version-confirm"
         dialogTestId="template-new-version-question"
       >
-        {losesText && <p className="text-sm text-destructive">{t('contracts.templateEditor.newVersionConfirm.unsaved')}</p>}
+        {losesText && <p className="text-sm text-destructive-ink">{t('contracts.templateEditor.newVersionConfirm.unsaved')}</p>}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -775,7 +775,7 @@ function TemplateEditorBody({ templateId }: Props) {
         onClose={() => setArchiveConfirmOpen(false)}
         onConfirm={() => void confirmArchive()}
       >
-        {losesText && <p className="text-sm text-destructive" data-testid="agreement-template-archive-unsaved">{t('contracts.templateEditor.archiveUnsaved')}</p>}
+        {losesText && <p className="text-sm text-destructive-ink" data-testid="agreement-template-archive-unsaved">{t('contracts.templateEditor.archiveUnsaved')}</p>}
       </ArchiveTemplateDialog>
     </div>
   );

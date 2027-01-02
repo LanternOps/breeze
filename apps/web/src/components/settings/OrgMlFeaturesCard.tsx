@@ -141,7 +141,7 @@ export default function OrgMlFeaturesCard({
               <p className="text-sm text-muted-foreground">{def.description}</p>
             </div>
             {locked && (
-              <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200" data-testid={def.killSwitchTestId}>
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-warning-ink" data-testid={def.killSwitchTestId}>
                 {def.killSwitch}
               </p>
             )}

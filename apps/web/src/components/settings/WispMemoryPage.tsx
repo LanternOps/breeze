@@ -32,6 +32,7 @@ import { writeHashKeys } from '@/lib/hashParams';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { usePermissions } from '@/lib/permissions';
 import { useWispServerState } from '@/lib/wispVisibility';
+import { CHIP_TONE } from '../shared/chipTones';
 
 type TabId = 'mine' | 'org' | 'partner' | 'users';
 type UserOption = { id: string; name?: string; email?: string };
@@ -48,9 +49,9 @@ const CONFIDENCE_WEIGHT: Record<string, number> = { low: 0, medium: 1, high: 2 }
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 const STATUS_PILL: Record<MemoryBlockDto['status'], string> = {
-  unconfirmed: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-  confirmed: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-  retracted: 'bg-muted text-muted-foreground',
+  unconfirmed: CHIP_TONE.warning,
+  confirmed: CHIP_TONE.success,
+  retracted: CHIP_TONE.neutral,
 };
 
 const userName = (user: UserOption): string => user.name || user.email || user.id;
@@ -412,7 +413,7 @@ export default function WispMemoryPage() {
                             {block.expired && (
                               <span
                                 data-testid={`wisp-memory-expired-${block.id}`}
-                                className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                                className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground"
                               >
                                 {t('wispMemory.expired')}
                               </span>
@@ -455,7 +456,7 @@ export default function WispMemoryPage() {
                                   data-testid={`wisp-memory-retract-${block.id}`}
                                   disabled={busyId === block.id || read.loading}
                                   onClick={() => setRetracting(block)}
-                                  className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-60"
+                                  className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-60"
                                 >
                                   {t('wispMemory.retract')}
                                 </button>

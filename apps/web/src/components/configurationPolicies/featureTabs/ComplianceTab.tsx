@@ -233,7 +233,7 @@ function FieldProblem({ id, problem }: { id: string; problem?: RuleProblem }) {
   if (!problem) return null;
   return (
     // `data-field-error`: a refused Save brings the shell to the field before it.
-    <p id={`${id}-problem`} data-field-error role="alert" className="mt-1 text-xs text-destructive">
+    <p id={`${id}-problem`} data-field-error role="alert" className="mt-1 text-xs text-destructive-ink">
       {problemText(problem)}
     </p>
   );
@@ -307,15 +307,15 @@ function loadItems(
 }
 function enforcementPill(level: EnforcementLevel) {
   const colors: Record<EnforcementLevel, string> = {
-    monitor: "bg-blue-500",
-    warn: "bg-yellow-500",
-    enforce: "bg-red-500",
+    monitor: "bg-primary",
+    warn: "bg-warning-strong",
+    enforce: "bg-destructive",
   };
   const opt = createEnforcementOptions().find((o) => o.value === level);
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium">
       <span
-        className={`h-2 w-2 rounded-full ${colors[level] ?? "bg-gray-400"}`}
+        className={`h-2 w-2 rounded-full ${colors[level] ?? "bg-muted-foreground"}`}
       />
       {opt?.label ?? level}
     </span>
@@ -606,7 +606,7 @@ export default function ComplianceTab({
             )}
           </h3>
           {items.length > 0 && (
-            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary">
+            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary-ink">
               {items.length}
             </span>
           )}
@@ -679,7 +679,7 @@ export default function ComplianceTab({
                     )}
                   </span>
                   {showRuleProblems && item.rules.some(isIncomplete) && (
-                    <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                    <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive-ink">
                       {i18n.t(
                         "policies:configurationPolicies.featureTabs.complianceTab.ruleSetIncomplete",
                       )}
@@ -690,7 +690,7 @@ export default function ComplianceTab({
                   type="button"
                   onClick={() => deleteItem(index)}
                   aria-label={`${i18n.t("common:actions.delete")}: ${item.name || i18n.t("policies:configurationPolicies.featureTabs.complianceTab.untitledRuleSet")}`}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive-ink hover:bg-destructive/10"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -1231,7 +1231,7 @@ export default function ComplianceTab({
                                       className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
                                         !rule.remediation ||
                                         rule.remediation.type === "none"
-                                          ? "border-primary/40 bg-primary/10 text-primary"
+                                          ? "border-primary/40 bg-primary/10 text-primary-ink"
                                           : "border-muted text-muted-foreground hover:text-foreground"
                                       }`}
                                     >
@@ -1254,7 +1254,7 @@ export default function ComplianceTab({
                                     <label
                                       className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
                                         rule.remediation?.type === "script"
-                                          ? "border-primary/40 bg-primary/10 text-primary"
+                                          ? "border-primary/40 bg-primary/10 text-primary-ink"
                                           : "border-muted text-muted-foreground hover:text-foreground"
                                       }`}
                                     >
@@ -1282,7 +1282,7 @@ export default function ComplianceTab({
                                         is shown only while a stored rule has it. */}
                                     {rule.remediation?.type ===
                                       "software_deploy" && (
-                                      <label className="relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary">
+                                      <label className="relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary-ink">
                                         <input
                                           type="radio"
                                           name={`remediation-${index}-${ri}`}
@@ -1334,7 +1334,7 @@ export default function ComplianceTab({
                                                 scriptId: "",
                                               })
                                             }
-                                            className="text-xs text-destructive hover:underline"
+                                            className="text-xs text-destructive-ink hover:underline"
                                           >
                                             <Trash2 className="h-3 w-3" />
                                           </button>
@@ -1386,7 +1386,7 @@ export default function ComplianceTab({
                                           {rule.remediation.catalogName}
                                         </span>
                                       )}
-                                      <span className="text-warning">
+                                      <span className="text-warning-ink">
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.notAvailableYetOnlyReports",
                                         )}
@@ -1399,7 +1399,7 @@ export default function ComplianceTab({
                                 type="button"
                                 onClick={() => removeRule(index, ri)}
                                 disabled={ruleCount <= 1}
-                                className="mt-4 flex h-8 w-8 items-center justify-center rounded-md text-destructive hover:bg-muted disabled:opacity-50"
+                                className="mt-4 flex h-8 w-8 items-center justify-center rounded-md text-destructive-ink hover:bg-muted disabled:opacity-50"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1423,7 +1423,7 @@ export default function ComplianceTab({
                           key={opt.value}
                           className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
                             item.enforcementLevel === opt.value
-                              ? "border-primary/40 bg-primary/10 text-primary"
+                              ? "border-primary/40 bg-primary/10 text-primary-ink"
                               : "border-muted text-muted-foreground hover:text-foreground"
                           }`}
                         >

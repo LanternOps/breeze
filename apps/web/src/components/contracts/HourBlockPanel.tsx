@@ -112,7 +112,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
               className="h-2 w-full overflow-hidden rounded-full bg-muted"
             >
               <div
-                className={est.overageHours > 0 ? 'h-full bg-destructive' : alerting ? 'h-full bg-amber-500' : 'h-full bg-primary'}
+                className={est.overageHours > 0 ? 'h-full bg-destructive' : alerting ? 'h-full bg-warning-strong' : 'h-full bg-primary'}
                 style={{ width: `${pct}%` }}
               />
             </div>
@@ -133,7 +133,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
             )}
             {est.overageHours > 0 && (
               <div data-testid="hour-block-over">
-                <p className="font-medium text-destructive">
+                <p className="font-medium text-destructive-ink">
                   {t('contracts.hourBlock.detail.over', { hours: fmtHours(est.overageHours), amount: formatMoney(est.overageValue, currency) })}
                 </p>
                 <p className="text-xs text-muted-foreground" data-testid="hour-block-timing-note">

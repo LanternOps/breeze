@@ -82,14 +82,14 @@ export function useOrgBillingProfile(orgId: string, currency: string, busy = fal
   const panel = !canRead ? null : (
     <div className="mt-4" data-testid="org-billing-profile-panel">
       <label htmlFor="org-billing-profile" className="text-sm font-medium">{t('orgBillingProfile.label')}</label>
-      {error ? <p className="mt-1 text-sm text-destructive" role="alert">{t('orgBillingProfile.loadError')} <button type="button" className="underline" data-testid="org-billing-profile-retry" onClick={() => setGeneration(value => value + 1)}>{t('common:actions.retry')}</button></p> : (
+      {error ? <p className="mt-1 text-sm text-destructive-ink" role="alert">{t('orgBillingProfile.loadError')} <button type="button" className="underline" data-testid="org-billing-profile-retry" onClick={() => setGeneration(value => value + 1)}>{t('common:actions.retry')}</button></p> : (
         <select id="org-billing-profile" data-testid="org-billing-profile" value={selectedId} disabled={busy || loading || !canWrite} onChange={event => setSelectedId(event.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-50">
           <option value="">{loading ? t('common:states.loading') : t('orgBillingProfile.inherit', { name: fallback?.name ?? t('orgBillingProfile.noProfile') })}</option>
           {profiles.filter(profile => (profile.isActive && profile.currencyCode === currency) || profile.id === selectedId).map(profile => <option key={profile.id} value={profile.id} disabled={!profile.isActive || profile.currencyCode !== currency}>{profile.name} ({profile.currencyCode})</option>)}
           {selectedId && !assigned && <option value={selectedId} disabled>{t('orgBillingProfile.unavailable')}</option>}
         </select>
       )}
-      {!error && !loading && selectedId && (!assigned?.isActive || assigned.currencyCode !== currency) && <p role="status" data-testid="org-billing-profile-mismatch" className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">{t('orgBillingProfile.mismatch')}</p>}
+      {!error && !loading && selectedId && (!assigned?.isActive || assigned.currencyCode !== currency) && <p role="status" data-testid="org-billing-profile-mismatch" className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">{t('orgBillingProfile.mismatch')}</p>}
       {!error && !loading && resolved && <div className="mt-3 text-sm" data-testid="org-billing-profile-rates">
         <p className="font-medium">{t('orgBillingProfile.resolved', { name: resolved.name })}</p>
         <dl className="mt-2 space-y-1">

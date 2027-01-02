@@ -169,7 +169,7 @@ export default function SyncHistoryCard({ syncRuns }: SyncHistoryCardProps) {
                               {t(/* i18n-dynamic */ `unifiIntegration.runStatus.${kr.status}`, { defaultValue: kr.status })}
                             </span>
                             {kr.authFailure && (
-                              <span className="text-amber-700">
+                              <span className="text-warning-ink">
                                 {t("unifiIntegration.runKeyRejected")}
                               </span>
                             )}
@@ -180,7 +180,7 @@ export default function SyncHistoryCard({ syncRuns }: SyncHistoryCardProps) {
                               })}
                             </span>
                             {kr.error && (
-                              <span className="text-red-700">{kr.error}</span>
+                              <span className="text-destructive-ink">{kr.error}</span>
                             )}
                           </li>
                         ))}

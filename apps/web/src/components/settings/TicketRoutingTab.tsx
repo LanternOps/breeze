@@ -188,7 +188,7 @@ export default function TicketRoutingTab() {
           </p>
         )}
         {lookups.loadFailed && (
-          <p className="text-sm text-amber-700 dark:text-amber-400" role="status" data-testid="routing-lookups-error">
+          <p className="text-sm text-warning-ink" role="status" data-testid="routing-lookups-error">
             {t('ticketRouting.lookupsFailed')}
           </p>
         )}
@@ -314,7 +314,7 @@ export default function TicketRoutingTab() {
                         {!hasConditions(r) && (
                           <span
                             data-testid={`routing-rule-catch-all-${r.id}`}
-                            className="inline-flex items-center gap-1 text-xs text-amber-600"
+                            className="inline-flex items-center gap-1 text-xs text-warning-ink"
                           >
                             <AlertTriangle className="h-3 w-3" />
                             {t('ticketRouting.catchAll')}
@@ -323,7 +323,7 @@ export default function TicketRoutingTab() {
                         {!hasActions(r) && (
                           <span
                             data-testid={`routing-rule-no-actions-${r.id}`}
-                            className="inline-flex items-center gap-1 text-xs text-amber-600"
+                            className="inline-flex items-center gap-1 text-xs text-warning-ink"
                           >
                             <AlertTriangle className="h-3 w-3" />
                             {t('ticketRouting.noActions')}
@@ -332,7 +332,7 @@ export default function TicketRoutingTab() {
                         {categoryProblems(r).length > 0 && (
                           <span
                             data-testid={`routing-rule-category-${r.id}`}
-                            className="inline-flex items-center gap-1 text-xs text-amber-600"
+                            className="inline-flex items-center gap-1 text-xs text-warning-ink"
                           >
                             <AlertTriangle className="h-3 w-3" />
                             {categoryProblems(r).join(' · ')}

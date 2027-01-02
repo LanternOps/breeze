@@ -610,7 +610,7 @@ export default function MFASettings({
   const renderSuccess = () => (
     <div role="status" className="empty:sr-only">
       {displaySuccess ? (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {displaySuccess}
         </div>
       ) : null}
@@ -731,7 +731,7 @@ export default function MFASettings({
           </p>
         </div>
 
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-600">
+        <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
           {t('mFASettings.sMSMFAIsLessSecureThanAnAuthenticatorAppDueToSIMSwapping')}</div>
 
         <div className="space-y-2">
@@ -794,10 +794,10 @@ export default function MFASettings({
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">{t('mFASettings.authenticatorApp')}</span>
               {currentMethod === 'totp' || hasTotpBackup ? (
-                <span data-testid="mfa-authenticator-status" className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600">
+                <span data-testid="mfa-authenticator-status" className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                   {hasTotpBackup ? t('mFASettings.backup') : t('mFASettings.enabled')}</span>
               ) : (
-                <span data-testid="mfa-authenticator-status" className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                <span data-testid="mfa-authenticator-status" className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">
                   {totpBackupDisallowed
                     ? t('mFASettings.notAvailable')
                     : canAddTotpBackup ? t('mFASettings.notSetUp') : t('mFASettings.disabled')}</span>
@@ -824,7 +824,7 @@ export default function MFASettings({
               data-testid={hasTotpBackup ? 'mfa-totp-backup-remove-start' : 'mfa-totp-remove-start'}
               onClick={openRemoveTotp}
               aria-disabled={isLoading || undefined}
-              className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink transition hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('common:actions.remove')}</button>
           ) : canAddTotpBackup ? (
@@ -854,7 +854,7 @@ export default function MFASettings({
                 setLocalSuccess(undefined);
                 setView('disable');
               }}
-              className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+              className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink transition hover:bg-destructive/10"
             >
               {t('mFASettings.disable')}</button>
           ) : !enabled ? (
@@ -884,10 +884,10 @@ export default function MFASettings({
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium">{t('mFASettings.sMSCodes')}</span>
                 {currentMethod === 'sms' ? (
-                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600">
+                  <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                     {t('mFASettings.enabled')}</span>
                 ) : (
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">
                     {t('mFASettings.disabled')}</span>
                 )}
                 {localPhoneVerified && localPhoneLast4 && currentMethod !== 'sms' && (
@@ -921,7 +921,7 @@ export default function MFASettings({
                   setLocalSuccess(undefined);
                   setView('disable');
                 }}
-                className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+                className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink transition hover:bg-destructive/10"
               >
                 {t('mFASettings.disable')}</button>
             ) : !enabled ? (
@@ -970,7 +970,7 @@ export default function MFASettings({
                 setLocalError(undefined);
                 setLocalSuccess(undefined);
               }}
-              className="h-9 shrink-0 whitespace-nowrap rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+              className="h-9 shrink-0 whitespace-nowrap rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink transition hover:bg-destructive/10"
             >
               {t('mFASettings.regenerateRecoveryCodes')}</button>
           </div>
@@ -1172,7 +1172,7 @@ export default function MFASettings({
                 <p
                   data-testid="mfa-copy-totp-secret-error"
                   role="alert"
-                  className="text-sm text-destructive"
+                  className="text-sm text-destructive-ink"
                 >
                   {t('mFASettings.copySetupKeyFailed')}
                 </p>
@@ -1328,7 +1328,7 @@ export default function MFASettings({
               onClick={handleDisableSubmit}
               disabled={code.length !== CODE_LENGTH || (!isPasswordless && !disablePassword)}
               aria-disabled={isLoading || undefined}
-              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive-ink transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.disabling') : t('mFASettings.disableMFA')}
             </button>
@@ -1435,7 +1435,7 @@ export default function MFASettings({
               onClick={() => { void handleRemoveTotpSubmit(); }}
               aria-disabled={isLoading || undefined}
               disabled={!removeProofReady || (!isPasswordless && !removePassword)}
-              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive-ink transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.removing') : t('mFASettings.removeTotpTitle')}
             </button>
@@ -1534,7 +1534,7 @@ export default function MFASettings({
               disabled={(!isPasswordless && !recoveryPassword) || (
                 recoveryNeedsCode && recoveryFactorCode.length !== CODE_LENGTH
               )}
-              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive-ink transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.generating') : t('mFASettings.regenerateRecoveryCodes')}
             </button>
@@ -1546,7 +1546,7 @@ export default function MFASettings({
           onClose={() => setConfirmRegenerateOpen(false)}
           onConfirm={() => { void handleRegenerateCodes(); }}
           title={t('mFASettings.generateNewCodesQuestion')}
-          message={<span className="mt-3 block rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-foreground">{t('mFASettings.generateNewCodesWarning')}</span>}
+          message={<span className="mt-3 block rounded-md border border-warning/40 bg-warning/10 p-3 text-foreground">{t('mFASettings.generateNewCodesWarning')}</span>}
           confirmLabel={t('mFASettings.regenerateRecoveryCodes')}
           variant="destructive"
           isLoading={isLoading}
@@ -1588,7 +1588,7 @@ export function IssuedRecoveryCodes({ codes, success, onDone, passkey = false, m
   return (
     <div className={passkey || modal ? 'space-y-6' : 'space-y-6 rounded-lg border bg-card p-6 shadow-xs'}>
       <div className="space-y-1">
-        {passkey && <p className="text-sm text-emerald-600">{t('profilePage.passkeyAdded')}</p>}
+        {passkey && <p className="text-sm text-success-ink">{t('profilePage.passkeyAdded')}</p>}
         <h2 ref={headingRef} tabIndex={-1} id={passkey ? 'passkey-recovery-title' : undefined} className="text-lg font-semibold focus:outline-hidden">{passkey || modal ? t('mFASettings.saveRecoveryCodes', { defaultValue: 'Save your recovery codes' }) : t('mFASettings.recoveryCodes')}</h2>
         <p className="text-sm text-muted-foreground">
           {passkey ? t('mFASettings.saveRecoveryCodesDescription', { defaultValue: 'Store these somewhere safe. Each code can be used once if you lose access to your sign-in factor. These codes cannot be shown again.' }) : t('mFASettings.saveGeneratedRecoveryCodes')}
@@ -1624,7 +1624,7 @@ export function IssuedRecoveryCodes({ codes, success, onDone, passkey = false, m
             <p
               data-testid="mfa-copy-recovery-codes-error"
               role="alert"
-              className="text-sm text-destructive"
+              className="text-sm text-destructive-ink"
             >
               {t('mFASettings.copyCodesFailed')}
             </p>
@@ -1639,7 +1639,7 @@ export function IssuedRecoveryCodes({ codes, success, onDone, passkey = false, m
       )}
 
       {success && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {success}
         </div>
       )}

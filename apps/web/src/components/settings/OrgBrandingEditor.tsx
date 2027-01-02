@@ -362,7 +362,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     {t('partnerBranding.imageHelp')}
                   </p>
                   {lowRes ? (
-                    <p data-testid="logo-low-res-warning" className="text-xs text-amber-700 dark:text-amber-400">
+                    <p data-testid="logo-low-res-warning" className="text-xs text-warning-ink">
                       {t('partnerBranding.logoLowRes', { width: lowRes.width, height: lowRes.height })}
                     </p>
                   ) : null}
@@ -399,7 +399,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                 </div>
               </div>
               {legacyLogoOffered && (
-                <p data-testid="branding-logo-legacy-notice" className="text-xs text-amber-600 dark:text-amber-400">
+                <p data-testid="branding-logo-legacy-notice" className="text-xs text-warning-ink">
                   {t('orgBrandingEditor.logo.legacyNotice')}
                 </p>
               )}
@@ -449,7 +449,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                 </div>
               </div>
               {primaryColorInvalid && (
-                <p className="text-xs text-destructive">{t('orgBrandingEditor.colors.primaryInvalid')}</p>
+                <p className="text-xs text-destructive-ink">{t('orgBrandingEditor.colors.primaryInvalid')}</p>
               )}
               <p id="org-branding-primary-color-help" className="text-xs text-muted-foreground">
                 {t('orgBrandingEditor.colors.primaryHelp')}
@@ -491,7 +491,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                 </div>
               </div>
               {secondaryColorInvalid && (
-                <p className="text-xs text-destructive">{t('orgBrandingEditor.colors.primaryInvalid')}</p>
+                <p className="text-xs text-destructive-ink">{t('orgBrandingEditor.colors.primaryInvalid')}</p>
               )}
               <p id="org-branding-secondary-color-help" className="text-xs text-muted-foreground">
                 {t('orgBrandingEditor.colors.secondaryHelp')}
@@ -518,7 +518,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
               {t('orgBrandingEditor.customCss.description')}
             </p>
             {isLocked('customCss') && (
-              <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgBrandingEditor.managedByPartner')}</span>
+              <span className="text-xs text-warning-ink italic">{t('orgBrandingEditor.managedByPartner')}</span>
             )}
           </div>
         </div>

@@ -34,7 +34,7 @@ export default function LoginBrandingCard({ partnerSlug }: { partnerSlug?: strin
   if (slice.status === 'error') {
     return (
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="login-branding-card">
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {t('loginBranding.loadFailed')}
           <button type="button" onClick={retry} className="underline">{t('common:actions.retry')}</button>
         </div>

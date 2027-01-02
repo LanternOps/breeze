@@ -166,7 +166,7 @@ function VerificationResult({ result }: { result: VerifyOutcome | null }) {
             >
               <span
                 aria-hidden="true"
-                className={`shrink-0 font-mono ${step.ok ? 'text-green-600' : 'text-red-600'}`}
+                className={`shrink-0 font-mono ${step.ok ? 'text-success-ink' : 'text-destructive-ink'}`}
               >
                 {step.ok ? '✓' : '✗'}
               </span>
@@ -684,7 +684,7 @@ export default function LlmProviderCatalog() {
                                 inRevision(entry, revision, modelId, (other) => modelId in other.modelMap),
                               )}
                             >
-                              <Play className="w-3 h-3 text-blue-600" />
+                              <Play className="w-3 h-3 text-primary" />
                             </button>
                           </td>
                         </tr>
@@ -984,7 +984,7 @@ export default function LlmProviderCatalog() {
                                 </label>
                               ))}
                               {PRICE_FIELDS.some(({ key }) => priceInvalid(row[key])) && (
-                                <p id={priceErrorId} className="col-span-2 text-xs sm:col-span-6 text-destructive">
+                                <p id={priceErrorId} className="col-span-2 text-xs sm:col-span-6 text-destructive-ink">
                                   {t('admin.llmProviderCatalog.revisionForm.errors.priceMissing')}
                                 </p>
                               )}

@@ -9,6 +9,7 @@ import { OrgName } from '../scripts/ScriptScope';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { ErrorState, StateRegion } from '../shared/states';
 import { listWebhookDeliveries } from './api';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const PAGE = 50;
 
@@ -18,10 +19,10 @@ type LoadState =
   | { kind: 'error' };
 
 const STATUS_TONE: Record<FlowWebhookDeliveryDto['status'], string> = {
-  accepted: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-  org_unresolved: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  refused: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
-  invalid_body: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
+  accepted: CHIP_TONE.success,
+  org_unresolved: CHIP_TONE.warning,
+  refused: CHIP_TONE.danger,
+  invalid_body: CHIP_TONE.danger,
 };
 
 /**

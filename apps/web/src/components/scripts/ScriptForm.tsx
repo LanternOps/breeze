@@ -146,7 +146,7 @@ function TenantVariableBindingField({
         <p
           id={warnId}
           data-testid={warningTestId}
-          className="flex items-start gap-1.5 text-xs text-destructive"
+          className="flex items-start gap-1.5 text-xs text-destructive-ink"
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
@@ -168,7 +168,7 @@ function TenantVariableBindingField({
           })}
         </p>
       )}
-      {error && <p id={errorId} className="text-xs text-destructive">{error}</p>}
+      {error && <p id={errorId} className="text-xs text-destructive-ink">{error}</p>}
     </div>
   );
 }
@@ -860,7 +860,7 @@ export default function ScriptForm({
                 describedBy={ownerAtPicker ? 'script-org-error' : undefined}
               />
               {ownerAtPicker && (
-                <p id="script-org-error" role="alert" className="text-xs text-destructive">{ownerAtPicker}</p>
+                <p id="script-org-error" role="alert" className="text-xs text-destructive-ink">{ownerAtPicker}</p>
               )}
             </div>
           )}
@@ -880,7 +880,7 @@ export default function ScriptForm({
             {...errorProps('script-name-error', errors.name)}
             {...register('name')}
           />
-          {errors.name && <p id="script-name-error" className="text-sm text-destructive">{errors.name.message}</p>}
+          {errors.name && <p id="script-name-error" className="text-sm text-destructive-ink">{errors.name.message}</p>}
         </div>
 
         <div className="space-y-2">
@@ -900,7 +900,7 @@ export default function ScriptForm({
               </option>
             ))}
           </select>
-          {errors.category && <p id="script-category-error" className="text-sm text-destructive">{errors.category.message}</p>}
+          {errors.category && <p id="script-category-error" className="text-sm text-destructive-ink">{errors.category.message}</p>}
           {categoriesUnread && writable && (
             <ReadFailed message={t('scriptForm.categoriesUnread')} onRetry={categoriesUnread} testId="script-categories-unread" />
           )}
@@ -935,7 +935,7 @@ export default function ScriptForm({
               </option>
             ))}
           </select>
-          {errors.language && <p id="script-language-error" className="text-sm text-destructive">{errors.language.message}</p>}
+          {errors.language && <p id="script-language-error" className="text-sm text-destructive-ink">{errors.language.message}</p>}
         </div>
 
         <div className="space-y-2">
@@ -961,7 +961,7 @@ export default function ScriptForm({
               </button>
             ))}
           </div>
-          {errors.osTypes && <p id="script-os-error" className="text-sm text-destructive">{errors.osTypes.message}</p>}
+          {errors.osTypes && <p id="script-os-error" className="text-sm text-destructive-ink">{errors.osTypes.message}</p>}
         </div>
       </div>
       </PermissionFieldset>
@@ -1003,10 +1003,10 @@ export default function ScriptForm({
         <div>
           {/* Always there, so that a text is read out when it appears. A new save makes it a new text, which is read again. */}
           <div role="alert">
-            {contentStopped && errors.content && <p key={submitCount} className="mb-1 text-sm text-destructive">{errors.content.message}</p>}
+            {contentStopped && errors.content && <p key={submitCount} className="mb-1 text-sm text-destructive-ink">{errors.content.message}</p>}
           </div>
           {/* The focus is on an earlier field, whose own error is read: this one is only shown. */}
-          {!contentStopped && errors.content && <p className="mb-1 text-sm text-destructive">{errors.content.message}</p>}
+          {!contentStopped && errors.content && <p className="mb-1 text-sm text-destructive-ink">{errors.content.message}</p>}
           {/* In an editor that cannot be written in, Tab moves on by itself. */}
           {writable && <p className="text-xs text-muted-foreground">{leaveEditorHint}</p>}
         </div>
@@ -1090,7 +1090,7 @@ export default function ScriptForm({
         {unknownVariableKeys.length > 0 && (
           <p
             data-testid="script-variable-warning"
-            className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-500"
+            className="flex items-start gap-1.5 text-sm text-warning-ink"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
@@ -1131,7 +1131,7 @@ export default function ScriptForm({
         open={paramsOpen}
         onToggle={() => setParamsOpen(prev => !prev)}
         badge={fields.length > 0 ? (
-          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{fields.length}</span>
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">{fields.length}</span>
         ) : undefined}
       >
         <div ref={parameterRows}>
@@ -1160,12 +1160,12 @@ export default function ScriptForm({
             const errorOf = (name: string) => errorProps(`${fieldId(name)}-error`, parameterFieldError(index, name));
             const errorText = (name: string) => {
               const message = parameterFieldError(index, name);
-              return message && <p id={`${fieldId(name)}-error`} className="text-xs text-destructive">{message}</p>;
+              return message && <p id={`${fieldId(name)}-error`} className="text-xs text-destructive-ink">{message}</p>;
             };
             return (
             <div key={field.id} data-focus-row={field.id} role="group" aria-label={t('scriptForm.parameters.rowLabel', { index: index + 1 })} className="rounded-md border bg-muted/20 p-4">
               <div className="flex items-start gap-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground mt-2">{index + 1}</span>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground/70 dark:text-muted-foreground mt-2">{index + 1}</span>
                 <div className="flex-1 min-w-0 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
                   <div className="space-y-1">
                     <label htmlFor={fieldId('name')} className="text-xs font-medium text-muted-foreground">{t('common:labels.name')}</label>
@@ -1323,7 +1323,7 @@ export default function ScriptForm({
                     </p>
                   )}
                 </div>
-                {!locked && <button type="button" data-focus-first="" onClick={() => remove(index)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
+                {!locked && <button type="button" data-focus-first="" onClick={() => remove(index)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive-ink" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
                   <Trash2 className="h-4 w-4" />
                 </button>}
               </div>
@@ -1336,7 +1336,7 @@ export default function ScriptForm({
             {t('scriptForm.actions.addParameter')}
           </button>}
           </div>
-          {parametersError && <p id="script-parameters-error" className="text-sm text-destructive">{parametersError}</p>}
+          {parametersError && <p id="script-parameters-error" className="text-sm text-destructive-ink">{parametersError}</p>}
         </PermissionFieldset>
         </div>
       </CollapsibleSection>
@@ -1353,7 +1353,7 @@ export default function ScriptForm({
           <div className="space-y-2">
             <label htmlFor="timeout-seconds" className="text-sm font-medium">{t('scriptForm.fields.timeoutSeconds')}</label>
             <input id="timeout-seconds" type="number" min={1} max={3600} className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...errorProps('timeout-seconds-error', errors.timeoutSeconds)} {...register('timeoutSeconds')} />
-            {errors.timeoutSeconds && <p id="timeout-seconds-error" className="text-sm text-destructive">{errors.timeoutSeconds.message}</p>}
+            {errors.timeoutSeconds && <p id="timeout-seconds-error" className="text-sm text-destructive-ink">{errors.timeoutSeconds.message}</p>}
             <p className="text-xs text-muted-foreground">{t('scriptForm.execution.timeoutHint')}</p>
           </div>
           <div className="space-y-2">
@@ -1361,7 +1361,7 @@ export default function ScriptForm({
             <select id="run-as" className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...errorProps('run-as-error', errors.runAs)} {...register('runAs')}>
               {runAsOptions.map(opt => <option key={opt.value} value={opt.value}>{runAsLabel(opt.value)}</option>)}
             </select>
-            {errors.runAs && <p id="run-as-error" className="text-sm text-destructive">{errors.runAs.message}</p>}
+            {errors.runAs && <p id="run-as-error" className="text-sm text-destructive-ink">{errors.runAs.message}</p>}
             <p className="text-xs text-muted-foreground">
               {runAsDescription(watch('runAs'))}
               {watch('runAs') === 'elevated' && ` ${t('scriptForm.execution.elevatedHint')}`}
@@ -1376,7 +1376,7 @@ export default function ScriptForm({
         open={severityOpen}
         onToggle={() => setSeverityOpen(prev => !prev)}
         badge={severityFields.length > 0 ? (
-          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{severityFields.length}</span>
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">{severityFields.length}</span>
         ) : undefined}
       >
         <div ref={severityRows}>
@@ -1404,7 +1404,7 @@ export default function ScriptForm({
                     {...register(`exitCodeSeverityMapping.${index}.exitCode`)}
                   />
                   {errors.exitCodeSeverityMapping?.[index]?.exitCode && (
-                    <p id={`script-exit-${index}-error`} className="text-xs text-destructive">
+                    <p id={`script-exit-${index}-error`} className="text-xs text-destructive-ink">
                       {errors.exitCodeSeverityMapping[index]?.exitCode?.message}
                     </p>
                   )}
@@ -1429,7 +1429,7 @@ export default function ScriptForm({
                 type="button"
                 data-focus-first=""
                 onClick={() => removeSeverity(index)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive-ink"
                 title={t('scriptForm.actions.removeMapping')}
                 aria-label={t('scriptForm.actions.removeMappingNamed', { code: watchSeverity?.[index]?.exitCode || index + 1 })}
               >
@@ -1459,7 +1459,7 @@ export default function ScriptForm({
             {stoppedAt?.hadFocus && !contentStopped && stoppedError && <p key={submitCount}>{stoppedError.message ?? stoppedError.root?.message}</p>}
           </div>
           <div role="alert">
-            {saidAtSave && <p data-testid="script-save-error" className="text-sm text-destructive">{saidAtSave}</p>}
+            {saidAtSave && <p data-testid="script-save-error" className="text-sm text-destructive-ink">{saidAtSave}</p>}
           </div>
           <div role="status">
             {savedMoreShown && <p data-testid="script-saved-with-more" className="text-sm text-muted-foreground">{t('scriptForm.savedWithMore')}</p>}

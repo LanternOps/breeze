@@ -191,7 +191,7 @@ export default function MonitorLifecycleFields({ orgId, ready, showPartnerWideHi
                 )}
               />
               {errors.rearmDelayMinutes && (
-                <p role="alert" data-testid="monitor-editor-rearm-delay-error" className="text-xs text-destructive">
+                <p role="alert" data-testid="monitor-editor-rearm-delay-error" className="text-xs text-destructive-ink">
                   {t('monitoring:lifecycle.errors.rearmDelay')}
                 </p>
               )}
@@ -248,7 +248,7 @@ export default function MonitorLifecycleFields({ orgId, ready, showPartnerWideHi
       )}
 
       {showWindowWarning && (
-        <p data-testid="monitor-editor-lifecycle-window-warning" className="text-xs text-amber-700 dark:text-amber-400">
+        <p data-testid="monitor-editor-lifecycle-window-warning" className="text-xs text-warning-ink">
           {t('monitoring:editor.lifecycle.windowWarning', { window: windowMinutes, cooldown: effectiveCooldown })}
         </p>
       )}

@@ -158,7 +158,7 @@ export function PortalAccessPolicyForm({
         onChange={(value) => onChange(withDraftField(view, draft, field, value as PortalAccessPolicyValues[K] | null))}
       />
       {fieldErrors[field] && (
-        <p data-testid={`${ID}-${field}-error`} className="mt-1 text-xs text-destructive">{fieldErrors[field]}</p>
+        <p data-testid={`${ID}-${field}-error`} className="mt-1 text-xs text-destructive-ink">{fieldErrors[field]}</p>
       )}
     </div>
   );
@@ -226,7 +226,7 @@ export function PortalAccessPolicyForm({
           <p
             role="status"
             data-testid={`${ID}-fallback`}
-            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+            className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
           >
             {t(/* i18n-dynamic */ FALLBACK_KEYS[providers])}
           </p>
@@ -264,7 +264,7 @@ export function PortalAccessPolicyForm({
               />
               <p id={`${ID}-session-hours-help`} className="mt-1 text-xs text-muted-foreground">{t(/* i18n-dynamic */ SESSION_HOURS_HELP_KEYS[providers])}</p>
               {error && (
-                <p data-testid={`${ID}-ssoSessionMaxHours-error`} className="mt-1 text-xs text-destructive">{error}</p>
+                <p data-testid={`${ID}-ssoSessionMaxHours-error`} className="mt-1 text-xs text-destructive-ink">{error}</p>
               )}
             </div>
           );
@@ -297,7 +297,7 @@ export function PortalAccessPolicyForm({
               <p
                 role="status"
                 data-testid="self-registration-no-domain"
-                className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+                className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
               >
                 {t('portalAccessPolicy.selfRegistration.noVerifiedDomain')}{' '}
                 <HashLink hash="domains" className="font-medium underline">

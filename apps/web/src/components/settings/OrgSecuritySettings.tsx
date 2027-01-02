@@ -177,7 +177,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('minLength') ? 'opacity-60' : ''}`}
               />
               {isLocked('minLength') && (
-                <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+                <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
               )}
             </div>
             <div className="space-y-2">
@@ -197,7 +197,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
                 <option value="passphrase">{t('orgSecuritySettings.password.complexityOptions.passphrase')}</option>
               </select>
               {isLocked('complexity') && (
-                <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+                <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
               )}
             </div>
             <div className="space-y-2">
@@ -211,7 +211,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('expirationDays') ? 'opacity-60' : ''}`}
               />
               {isLocked('expirationDays') && (
-                <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+                <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
               )}
             </div>
           </div>
@@ -238,7 +238,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             />
           </label>
           {isLocked('requireMfa') && (
-            <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+            <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
           )}
           <div className={`space-y-2 ${isLocked('allowedMethods') ? 'opacity-60' : ''}`}>
             <p className="text-xs font-medium uppercase text-muted-foreground">{t('orgSecuritySettings.mfa.allowedMethods')}</p>
@@ -268,7 +268,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             </label>
           </div>
           {isLocked('allowedMethods') && (
-            <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+            <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
           )}
         </div>
       </div>
@@ -291,7 +291,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('sessionTimeout') ? 'opacity-60' : ''}`}
               />
               {isLocked('sessionTimeout') && (
-                <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+                <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
               )}
             </div>
             <div className="space-y-2">
@@ -305,7 +305,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('maxSessions') ? 'opacity-60' : ''}`}
               />
               {isLocked('maxSessions') && (
-                <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+                <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
               )}
             </div>
           </div>
@@ -332,7 +332,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             placeholder={t('orgSecuritySettings.ipAllowlist.placeholder')}
           />
           {isLocked('ipAllowlist') && (
-            <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+            <span className="text-xs text-warning-ink italic">{t('orgSecuritySettings.managedByPartner')}</span>
           )}
           <p id="org-security-ip-allowlist-help" className="text-xs text-muted-foreground">
             {t('orgSecuritySettings.ipAllowlist.description')}
@@ -369,14 +369,14 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
       {/* Both are there before their text, so that it is read out. */}
       <div role="alert">
         {mtlsError ? (
-          <div className="mt-6 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="mt-6 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
             {mtlsError}
           </div>
         ) : null}
       </div>
       <div role="status">
         {mtlsSuccess ? (
-          <div className="mt-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+          <div className="mt-6 rounded-md border border-success/40 bg-success/10 px-4 py-3 text-sm text-success-ink">
             {t('orgSecuritySettings.mtls.saved')}
           </div>
         ) : null}

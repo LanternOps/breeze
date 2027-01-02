@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { isRetractComplete, type EndpointMessageDeliveryStatus, type EndpointMessageListItem } from '@/lib/endpointMessages';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const SEVERITY_CLASS: Record<EndpointMessageListItem['severity'], string> = {
-  info: 'bg-blue-500/10 text-blue-700 dark:text-blue-300',
-  warning: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  critical: 'bg-red-500/10 text-red-700 dark:text-red-300',
+  info: CHIP_TONE.info,
+  warning: CHIP_TONE.warning,
+  critical: CHIP_TONE.danger,
 };
 
 const STATUS_ORDER: EndpointMessageDeliveryStatus[] = [

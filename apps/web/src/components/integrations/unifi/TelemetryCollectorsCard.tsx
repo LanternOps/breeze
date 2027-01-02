@@ -61,7 +61,7 @@ export default function TelemetryCollectorsCard({
       </p>
       {agentsTruncated && (
         <p
-          className="mb-4 text-xs text-amber-600"
+          className="mb-4 text-xs text-warning-ink"
           data-testid="unifi-agents-truncated"
         >
           {t("unifiIntegration.agentListTruncated")}
@@ -107,7 +107,7 @@ export default function TelemetryCollectorsCard({
               </div>
               {collector?.lastPollError && (
                 <p
-                  className="mt-1 text-xs text-red-600"
+                  className="mt-1 text-xs text-destructive-ink"
                   data-testid="unifi-collector-error"
                 >
                   {collector.lastPollError}
@@ -227,7 +227,7 @@ export default function TelemetryCollectorsCard({
                   type="button"
                   onClick={() => setRemoval({ hostId: h.id, name: h.name, url: collector.controllerUrl })}
                   disabled={savingCollector === h.id || removingCollector === h.id}
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
                   data-testid="unifi-collector-remove"
                 >
                   {removingCollector === h.id ? (

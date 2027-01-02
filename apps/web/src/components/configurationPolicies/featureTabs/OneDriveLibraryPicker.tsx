@@ -242,16 +242,16 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
 
           {phase === 'disconnected' && (
             <div data-testid="onedrive-picker-no-connection" className="space-y-4">
-              <div className="flex items-start gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3">
-                <CloudOff className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div className="flex items-start gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
+                <CloudOff className="mt-0.5 h-5 w-5 shrink-0 text-warning-strong" />
                 <div className="text-sm">
                   <p className="font-medium">{t('oneDriveLibraryPicker.noConnection')}</p>
-                  <p className="mt-1 text-muted-foreground">
+                  <p className="mt-1 text-foreground/80">
                     {t('oneDriveLibraryPicker.noConnectionHint')}
                   </p>
                   <a
                     href="/integrations#m365"
-                    className="mt-2 inline-block font-medium text-primary hover:underline"
+                    className="mt-2 inline-block font-medium text-primary-ink hover:underline"
                   >
                     {t('oneDriveLibraryPicker.openConnectionSettings')}
                   </a>
@@ -266,7 +266,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
               {skippedSites.length > 0 && (
                 <div
                   data-testid="onedrive-picker-skipped-warning"
-                  className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
+                  className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
                 >
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   {t('oneDriveLibraryPicker.skippedSites', { count: skippedSites.length })}
@@ -298,7 +298,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                             <div className="min-w-0">
                               <p className="truncate text-sm font-medium">{lib.libraryName}</p>
                               {disabled ? (
-                                <p className="truncate text-xs text-amber-600">
+                                <p className="truncate text-xs text-warning-ink">
                                   {t('oneDriveLibraryPicker.notMountable')}
                                 </p>
                               ) : (
@@ -310,7 +310,7 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
                               data-testid={`onedrive-picker-add-${lib.driveId}`}
                               onClick={() => handleAddLibrary(lib)}
                               disabled={disabled}
-                              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 px-3 py-1.5 text-sm font-medium text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 px-3 py-1.5 text-sm font-medium text-primary-ink transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <Plus className="h-4 w-4" />
                               {t('common:actions.add')}
@@ -413,7 +413,7 @@ function ManualPaste({ value, onChange, onAdd }: {
         />
       </div>
       {manualError && (
-        <p data-testid="onedrive-picker-manual-error" className="text-xs text-destructive">
+        <p data-testid="onedrive-picker-manual-error" className="text-xs text-destructive-ink">
           {manualError}
         </p>
       )}

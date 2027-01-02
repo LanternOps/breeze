@@ -123,7 +123,7 @@ function PartnerGrants({ partnerId, state: g, onRetry }: { partnerId: string; st
       )}
       {g?.refreshing && <p role="status" className="pb-2 text-sm text-muted-foreground">{t('admin.wisp.grants.loadingAgain')}</p>}
       {g?.error && (
-        <div className="text-sm text-red-700 dark:text-red-300 flex items-center gap-3">
+        <div className="text-sm text-destructive-ink flex items-center gap-3">
           {t('admin.wisp.grants.error')}
           <button
             data-testid={`wisp-admin-grants-retry-${partnerId}`}
@@ -355,7 +355,7 @@ export default function WispAdminPage() {
         <PageHeader {...heading} />
         <div
           data-testid="wisp-admin-disabled"
-          className="bg-amber-50 border border-amber-200 text-amber-900 dark:bg-amber-950/30 dark:border-amber-900 dark:text-amber-200 px-6 py-6 rounded text-sm"
+          className="bg-warning/10 border border-warning/40 text-warning-ink px-6 py-6 rounded text-sm"
         >
           {t('admin.wisp.disabled')}
         </div>

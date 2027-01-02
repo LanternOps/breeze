@@ -150,7 +150,7 @@ function flowFacts(t: TFunction<'flows'>, flow: FlowRecord): ReactNode[] {
 }
 
 const NOTICE =
-  'flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200';
+  'flex flex-wrap items-center gap-2 rounded border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink';
 const JOB_LINK = 'font-medium text-primary hover:underline';
 const jobHref = (automationId: string): string => `/jobs#convert-${automationId}`;
 
@@ -178,7 +178,7 @@ function flowBanners(t: TFunction<'flows'>, flow: FlowRecord, options: FlowHeade
       </p>
     ),
     flow.status === 'paused' && flow.pausedReason && (
-      <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="flow-paused-reason">
+      <p className="text-sm text-warning-ink" data-testid="flow-paused-reason">
         {t(/* i18n-dynamic */ `flows:status.pausedReason.${flow.pausedReason}`)}
       </p>
     ),

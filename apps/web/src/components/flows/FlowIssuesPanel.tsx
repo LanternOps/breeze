@@ -55,20 +55,20 @@ export function FlowIssuesPanel({ issues, hideNone = false }: { issues: FlowIssu
                 'rounded-md border px-3 py-2 text-sm',
                 issue.severity === 'error'
                   ? 'border-destructive/40 bg-destructive/5'
-                  : 'border-amber-500/40 bg-amber-500/5',
+                  : 'border-warning/40 bg-warning/10',
               )}
             >
               <span className="mr-2 text-xs font-semibold uppercase">
                 {issue.severity === 'error' ? t('issues.error') : t('issues.warning')}
               </span>
               <span>{text}</span>
-              {detail && <span className="ml-2 text-xs text-muted-foreground" data-testid="issue-detail">{detail}</span>}
+              {detail && <span className="ml-2 text-xs text-foreground/80" data-testid="issue-detail">{detail}</span>}
               {issue.pointer && (
-                <code className="ml-2 font-mono text-xs text-muted-foreground" data-testid="issue-pointer">{issue.pointer}</code>
+                <code className="ml-2 font-mono text-xs text-foreground/80" data-testid="issue-pointer">{issue.pointer}</code>
               )}
               {issue.stepId && (
                 <HashLink
-                  className="ml-2 font-mono text-xs text-primary hover:underline"
+                  className="ml-2 font-mono text-xs text-primary-ink hover:underline"
                   hash={hashWithStep(hash, issue.stepId)}
                   onClick={(event) => goToStep(event, issue.stepId!)}
                 >

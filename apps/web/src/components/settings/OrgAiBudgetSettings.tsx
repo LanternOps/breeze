@@ -368,7 +368,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     isLocked(field) ? (
       <span
         data-testid={`org-ai-budget-locked-${field}`}
-        className="mt-1 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 italic"
+        className="mt-1 flex items-center gap-1 text-xs text-warning-ink italic"
       >
         <Lock className="h-3 w-3" /> {t('aiUsagePage.managedByPartner')}
         {showPartnerLink && (
@@ -390,7 +390,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     fieldErrors?.[field] ? (
       <p
         data-testid={`org-ai-budget-error-${field}`}
-        className="mt-1 text-xs text-destructive"
+        className="mt-1 text-xs text-destructive-ink"
       >
         {fieldErrors[field]}
       </p>
@@ -416,7 +416,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     return (
       <div
         data-testid="org-ai-budget-unavailable"
-        className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive"
+        className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive-ink"
       >
         {error ?? t('aiUsagePage.failedToLoadData')}
       </div>
@@ -438,7 +438,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
         <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('orgAiApprovalMode.description')}</p>
 
         {error && (
-          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
             {error}
           </div>
         )}
@@ -497,7 +497,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
       <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('orgAiBudgetSettings.description')}</p>
 
       {error && (
-        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -649,7 +649,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
           {t('aiUsagePage.saveBudget')}
         </button>
         {allFieldsLocked && (
-          <span className="text-sm text-amber-600 dark:text-amber-400 italic">
+          <span className="text-sm text-warning-ink italic">
             {t('aiUsagePage.allBudgetSettingsAreManagedByYourPartner')}
           </span>
         )}

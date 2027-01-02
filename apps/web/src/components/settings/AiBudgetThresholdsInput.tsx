@@ -84,7 +84,7 @@ function ControlledThresholdsInput({ value, onChange, text, onTextChange, disabl
         className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
       />
       {invalid && (
-        <p id={errorId} data-testid={errorId} className="text-xs text-red-600">{t('aiBudgetThresholds.invalid')}</p>
+        <p id={errorId} data-testid={errorId} className="text-xs text-destructive-ink">{t('aiBudgetThresholds.invalid')}</p>
       )}
     </div>
   );
@@ -179,7 +179,7 @@ function UncontrolledThresholdsInput({ value, onChange, onValidityChange, disabl
         className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
       />
       {invalid && (
-        <p id={errorId} data-testid={errorId} className="text-xs text-red-600">{t('aiBudgetThresholds.invalid')}</p>
+        <p id={errorId} data-testid={errorId} className="text-xs text-destructive-ink">{t('aiBudgetThresholds.invalid')}</p>
       )}
     </div>
   );

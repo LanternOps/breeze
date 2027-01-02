@@ -117,7 +117,7 @@ export function FeeFields({ view, setValues, disabled, saving = false, scope, af
     <p className="text-xs text-muted-foreground" data-testid="autopay-fee-blank-help">
       {scope === 'org' ? t('autopay.fees.blankOrg') : t('autopay.fees.blankPartner')}</p>
     {/* The affirmations render below only on the partner page; the org page points there. */}
-    {!view.effective.feeAttested && <p data-testid="autopay-fee-inactive" className="text-sm text-amber-800 dark:text-amber-200">
+    {!view.effective.feeAttested && <p data-testid="autopay-fee-inactive" className="text-sm text-warning-ink">
       {scope === 'org' ? t('autopay.fees.inactiveOrg') : t('autopay.fees.inactive')}</p>}
     {attestation && <div className="space-y-1 rounded-md border bg-muted/40 px-3 py-2">
       <p data-testid="autopay-fee-attestation" className="text-sm">{attestation.attestedByName
@@ -130,7 +130,7 @@ export function FeeFields({ view, setValues, disabled, saving = false, scope, af
         onChange={event => setAffirmations({ ...affirmations, notified: event.target.checked })} /><span className="min-w-0">{t('autopay.fees.notified')}</span></label>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 shrink-0" data-testid="autopay-attest-cost" checked={affirmations.cost}
         onChange={event => setAffirmations({ ...affirmations, cost: event.target.checked })} /><span className="min-w-0">{t('autopay.fees.cost')}</span></label>
-      {affirmations.notified !== affirmations.cost && <p role="alert" data-testid="autopay-attest-error" className="text-xs text-destructive">{t('autopay.invalidAttestation')}</p>}
+      {affirmations.notified !== affirmations.cost && <p role="alert" data-testid="autopay-attest-error" className="text-xs text-destructive-ink">{t('autopay.invalidAttestation')}</p>}
     </div>}
     <p className="text-xs text-muted-foreground">{t('autopay.fees.rules')}</p>
     <p className="text-xs text-muted-foreground">{t('autopay.fees.legal')}</p>

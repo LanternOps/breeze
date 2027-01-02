@@ -261,7 +261,7 @@ export default function PackageManagerPicker({
         </div>
 
         {searchError && (
-          <p className="mt-2 text-xs text-destructive">{searchError}</p>
+          <p className="mt-2 text-xs text-destructive-ink">{searchError}</p>
         )}
         {platform === "windows" && indexUpdatedAt !== null && !degraded && (
           <p
@@ -274,7 +274,7 @@ export default function PackageManagerPicker({
             {isIndexStale(indexUpdatedAt) && (
               <span
                 data-testid="index-stale"
-                className="ml-1 text-amber-600 dark:text-amber-400"
+                className="ml-1 text-warning-ink"
               >
                 {i18n.t("policies:software.addPackageModal.indexStale")}
               </span>
@@ -282,7 +282,7 @@ export default function PackageManagerPicker({
           </p>
         )}
         {degraded && (
-          <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+          <p className="mt-2 text-xs text-warning-ink">
             {i18n.t("policies:software.addPackageModal.searchDegraded")}
           </p>
         )}
@@ -309,7 +309,7 @@ export default function PackageManagerPicker({
                   <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     {r.name || r.packageId}
                     {r.breezeTested && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success-ink">
                         <CheckCircle2 className="h-3 w-3" />
                         {i18n.t(
                           "policies:software.addPackageModal.breezeTested",
@@ -442,7 +442,7 @@ export default function PackageManagerPicker({
               {i18n.t("policies:software.addPackageModal.addPackage")}
             </button>
             {manualError && (
-              <p className="text-xs text-destructive sm:col-span-3">
+              <p className="text-xs text-destructive-ink sm:col-span-3">
                 {i18n.t(/* i18n-dynamic */ PACKAGE_ID_ERROR_KEYS[manualError])}
               </p>
             )}

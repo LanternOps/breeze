@@ -21,6 +21,7 @@ import {
   SECURITY_SCAN_MAX_FILE_SIZE_MB_RANGE,
   SECURITY_SCAN_TIMEOUT_MINUTES_RANGE,
 } from "@breeze/shared";
+import { CHIP_TONE } from "../../shared/chipTones";
 function ToggleRow({
   label,
   description,
@@ -168,7 +169,7 @@ export default function SecurityTab({
         <p
           data-testid="security-override-draft-banner"
           role="status"
-          className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
+          className="mb-4 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
         >
           {i18n.t(
             "policies:configurationPolicies.featureTabs.securityTab.ruleSets.overrideDraft",
@@ -260,7 +261,7 @@ export default function SecurityTab({
           {effectiveLink?.autoQuarantineApproval === "reapproval_required" && (
             <p
               data-testid="security-auto-quarantine-reapproval"
-              className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
+              className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
             >
               {effectiveLink.autoQuarantineApprovalReason === "approver_invalid"
                 ? i18n.t(
@@ -298,7 +299,7 @@ export default function SecurityTab({
           <button
             type="button"
             onClick={() => update("scheduledScans", !settings.scheduledScans)}
-            className={`rounded-full border px-3 py-1 text-xs font-semibold ${settings.scheduledScans ? "bg-emerald-500/15 text-emerald-700" : "bg-muted text-muted-foreground"}`}
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${settings.scheduledScans ? CHIP_TONE.success : CHIP_TONE.neutral}`}
           >
             {settings.scheduledScans
               ? i18n.t("common:states.enabled")

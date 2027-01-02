@@ -130,7 +130,7 @@ export function TableBlockEditor({
     <>
       {reshaped && (
         <p
-          className="mb-2 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-xs text-warning-foreground dark:text-warning"
+          className="mb-2 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-xs text-warning-ink"
           data-testid={`${idBase}-edit-reshaped`}
         >
           {t('quotes.editor.table.reshapedWarning', { columns: MAX_TABLE_COLUMNS, rows: MAX_TABLE_ROWS })}
@@ -236,7 +236,7 @@ export function CalloutBlockEditor({
 
   const tone =
     content?.variant === 'warn'
-      ? 'border-amber-500/40 bg-amber-500/10'
+      ? 'border-warning/40 bg-warning/10'
       : content?.variant === 'accent'
         ? 'border-primary/40 bg-primary/10'
         : 'border-border bg-muted/40';

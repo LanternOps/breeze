@@ -196,7 +196,7 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
   const loadErrorAlert = loadFailed ? (
     <div
       role="alert"
-      className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
       data-testid="psa-alert-ticketing-load-error"
     >
       <p>{t('longTail.psa.PsaAlertTicketingCard.loadError.message')}</p>
@@ -353,7 +353,7 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
       {view.paused && (
         <div
           role="alert"
-          className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+          className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
           data-testid="psa-alert-ticketing-paused"
         >
           {t('longTail.psa.PsaAlertTicketingCard.pausedBanner')}
@@ -391,7 +391,7 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
           {needsReplaceConfirm && (
             <div
               role="alert"
-              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+              className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
               data-testid="psa-alert-ticketing-config-invalid"
             >
               <p>{t('longTail.psa.PsaAlertTicketingCard.configInvalid.warning')}</p>
@@ -410,7 +410,7 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
           {optionsFailure && (
             <div
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
               data-testid="psa-alert-ticketing-options-error"
             >
               <p>{optionsFailure.error}</p>

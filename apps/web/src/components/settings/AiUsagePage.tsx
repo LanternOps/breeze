@@ -19,6 +19,7 @@ import {
   type EffectiveAiBudget,
 } from '@/lib/aiBudget';
 import { OrgName } from './OrgName';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /**
  * Literal keys per alert period, so the i18n key scanner can see them (a
@@ -263,10 +264,10 @@ export default function AiUsagePage() {
               const chipLabel = t(/* i18n-dynamic */ SOURCE_LABEL_KEYS[source]);
               const chipClass =
                 source === 'partner'
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                  ? CHIP_TONE.warning
                   : source === 'organization'
-                    ? 'bg-primary/10 text-primary'
-                    : 'bg-muted text-muted-foreground';
+                    ? CHIP_TONE.info
+                    : CHIP_TONE.neutral;
               const href =
                 source === 'partner'
                   ? field === 'approvalMode' ? PARTNER_AI_APPROVALS_HREF : PARTNER_AI_BUDGETS_HREF
@@ -303,7 +304,7 @@ export default function AiUsagePage() {
         // An org IS selected but effective-settings did not come back. Saying
         // "select an organization" here would be a lie, and rendering nothing
         // would hide a failed read — so name it.
-        <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive" data-testid="ai-effective-budget-unavailable">
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive-ink" data-testid="ai-effective-budget-unavailable">
           {t('aiUsagePage.effectiveBudgetUnavailable')}
         </p>
       )}
