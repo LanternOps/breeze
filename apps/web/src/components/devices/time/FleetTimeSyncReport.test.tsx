@@ -1252,18 +1252,19 @@ describe('the organization', () => {
 
   it('finds a site among many by the words of its organization', async () => {
     const other = '99999999-9999-4999-8999-999999999999';
+    const wanted = '88888888-8888-4888-8888-888888888888';
     m.sites.mockResolvedValue([
       ...Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, name: 'Archive', orgId: org })),
-      { id: 'wanted', name: 'Archive', orgId: other },
+      { id: wanted, name: 'Archive', orgId: other },
     ]);
     render(<FleetTimeSyncReport />);
     fireEvent.click(await screen.findByTestId('time-filter-site-trigger'));
     expect(screen.getByRole('combobox', { name: 'Search by site or organization…' })).toHaveFocus();
     fireEvent.change(screen.getByTestId('time-filter-site-search'), { target: { value: 'archive other' } });
     expect(within(screen.getByTestId('time-filter-site-list')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Archive Other customer']);
-    fireEvent.click(screen.getByTestId('time-filter-site-option-wanted'));
-    await waitFor(() => expect(window.location.hash).toContain('siteId=wanted'));
-    expect(screen.getByTestId('time-filter-site-trigger')).toHaveTextContent('Archive (Other customer)');
+    fireEvent.click(screen.getByTestId(`time-filter-site-option-${wanted}`));
+    await waitFor(() => expect(window.location.hash).toContain(`siteId=${wanted}`));
+    await waitFor(() => expect(screen.getByTestId('time-filter-site-trigger')).toHaveTextContent('Archive (Other customer)'));
 
     fireEvent.click(screen.getByTestId('time-filter-site-trigger'));
     fireEvent.change(screen.getByTestId('time-filter-site-search'), { target: { value: 'nowhere' } });

@@ -451,7 +451,7 @@ export default function FleetTimeSyncReport() {
             value={state.siteId}
             chosenName={sites === null ? t('common:states.loading') : undefined}
             onChange={(siteId) => change({ siteId, page: 1 })}
-            className="h-auto w-64 min-w-0 rounded border border-border bg-background p-2 text-sm"
+            className="h-auto w-64 min-w-0 rounded border border-border bg-background p-2 text-base"
             oneLine
             searchPlaceholder={org ? t('common:longTail.logs.LogSearch.scope.searchSites') : t('timeFleet.siteSearch')}
             noResultsText={t('timeFleet.siteNoMatch')}
