@@ -35,6 +35,7 @@ beforeEach(() => {
 
 describe('backup tabs with all organizations in view', () => {
   it('keeps the tab strip; a tab that needs one organization says so and offers it', async () => {
+    session.user = { permissions: [{ resource: '*', action: '*' }] };
     render(<BackupDashboard />);
     expect(await screen.findByTestId('stub-health')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));

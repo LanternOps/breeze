@@ -6,7 +6,9 @@ import { usePageHistory } from '@/lib/usePageHistory';
 import type { FeatureKey } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
+import { hasPermission, usePermissions } from '../../lib/permissions';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { offersTab } from './backupTabAccess';
 
 export type BackupTab = 'overview' | 'verification' | 'profiles' | 'snapshots' | 'restore' | 'mssql' | 'hyperv' | 'vault' | 'sla' | 'encryption' | 'recovery-bootstrap';
 
@@ -53,15 +55,21 @@ function tabFromHash(hash: string): BackupTab | undefined {
 // its tab is offered only while the server previews it.
 export const ENCRYPTION_TAB: BackupTab = 'encryption';
 
-/** The tab in the URL hash, and the tabs on offer. */
+/**
+ * The tab in the URL hash, and the tabs on offer to this person. A link can
+ * open a tab that is not among them: the page then says that access is missing.
+ */
 export function useBackupTab() {
   usePageHistory();
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [hashTab, setHashTab] = useHashState<BackupTab>('overview', tabFromHash);
   const encryption = useFeatureAvailable('backup_client_encryption');
+  const { permissions } = usePermissions();
   const visibleTabs = useMemo(
-    () => (encryption.available ? ALL_TABS : ALL_TABS.filter((tab) => tab !== ENCRYPTION_TAB)),
-    [encryption.available],
+    () => ALL_TABS.filter((tab) =>
+      (encryption.available || tab !== ENCRYPTION_TAB)
+      && offersTab(tab, permissions !== undefined, (resource, action) => hasPermission(permissions, resource, action))),
+    [encryption.available, permissions],
   );
   // A #encryption deep link while the feature is hidden lands on the overview
   // (as an unknown hash would). Until /config settles it stays put, so a
@@ -93,6 +101,7 @@ const TAB_PREFIX = 'backup-tab-';
 
 export function BackupTabStrip({ activeTab, visibleTabs, selectTab }: ReturnType<typeof useBackupTab>) {
   const { t } = useTranslation(['backup', 'common']);
+  if (visibleTabs.length === 0) return null;
   return (
     <div data-testid="backup-tabs">
       <OverflowTabs
@@ -110,10 +119,13 @@ export function BackupTabStrip({ activeTab, visibleTabs, selectTab }: ReturnType
   );
 }
 
-/** What the open tab shows, tied to its tab. */
-export function BackupTabPanel({ activeTab, children }: { activeTab: BackupTab; children: ReactNode }) {
+/** What the open tab shows, tied to its tab; without that tab in the strip there is none to tie it to. */
+export function BackupTabPanel({ activeTab, visibleTabs, children }: { activeTab: BackupTab; visibleTabs: readonly BackupTab[]; children: ReactNode }) {
+  const tied = visibleTabs.includes(activeTab)
+    ? { role: 'tabpanel', id: overflowPanelId(activeTab, TAB_PREFIX), 'aria-labelledby': overflowTabId(activeTab, TAB_PREFIX) }
+    : {};
   return (
-    <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)} className="space-y-6">
+    <div {...tied} className="space-y-6">
       {children}
     </div>
   );

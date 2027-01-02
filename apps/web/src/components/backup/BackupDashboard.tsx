@@ -186,7 +186,6 @@ function BackupDashboardInner() {
   };
   const mayRead = useMayReadTab();
   const { permissions, can } = usePermissions();
-  const mayReadOrg = !permissions || can('organizations', 'read');
   // The overview was refused: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
   const [nothingBackedUp, setNothingBackedUp] = useState<'nothing' | 'firstUnfinished' | null>(null);
@@ -463,7 +462,7 @@ function BackupDashboardInner() {
     return (
       <div className="space-y-6">
         <BackupTabStrip activeTab={activeTab} {...tabs} />
-        <BackupTabPanel activeTab={activeTab}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
+        <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
       </div>
     );
   }
@@ -473,7 +472,7 @@ function BackupDashboardInner() {
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
 
-      <BackupTabPanel activeTab={activeTab}>
+      <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}>
       {activeTab === 'overview' && loading && (
         <div className="flex items-center justify-center py-16">
           <div className="text-center">
@@ -564,10 +563,11 @@ function BackupDashboardInner() {
       {activeTab === 'hyperv' && orgId && (
         <Suspense fallback={<TabFallback />}>
           <div key={orgId} className="space-y-6">
-            {/* The machines ask for organizations:read, the restore below for backup:read. */}
-            {mayReadOrg ? <HypervDashboard orgId={orgId} /> : <AccessDenied testId="backup-hyperv-access-denied" />}
-
-            <HypervRestorePanel orgId={orgId} />
+            {/* The machines ask for organizations:read, the restore below for backup:read.
+                Each is there for those who have its permission; with neither there is no tab. */}
+            {!permissions && <TabFallback />}
+            {can('organizations', 'read') && <HypervDashboard orgId={orgId} />}
+            {can('backup', 'read') && <HypervRestorePanel orgId={orgId} />}
           </div>
         </Suspense>
       )}
@@ -608,7 +608,7 @@ function BackupAllOrganizations() {
     <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} visibleTabs={visibleTabs} selectTab={guardedSelect} />
-      <BackupTabPanel activeTab={activeTab}>
+      <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}>
       {!mayRead(activeTab) ? (
         <AccessDenied testId="backup-access-denied" />
       ) : activeTab === 'overview' ? (

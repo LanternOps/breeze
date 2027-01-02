@@ -17,3 +17,13 @@ export function mayReadTab(tab: BackupTab, can: Can): boolean {
   if (ORG_READ_TABS.has(tab)) return can('organizations', 'read');
   return can('backup', 'read') || can('organizations', 'read');
 }
+
+/**
+ * Whether the tab strip offers a tab. While the permissions are not known it
+ * offers only the tabs that either permission opens, so that none goes away
+ * once they are.
+ */
+export function offersTab(tab: BackupTab, known: boolean, can: Can): boolean {
+  if (known) return mayReadTab(tab, can);
+  return mayReadTab(tab, (resource) => resource === 'backup') && mayReadTab(tab, (resource) => resource === 'organizations');
+}
