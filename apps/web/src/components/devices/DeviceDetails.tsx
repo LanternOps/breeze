@@ -785,6 +785,7 @@ export default function DeviceDetails({
   const switchTab = (tab: string) => place.openTab(tab, ownKeys, { clearSelection: true });
 
   useEffect(() => {
+    if (!addressRead) return;
     let cancelled = false;
     fetchWithAuth(`/devices/${device.id}/tab-counts`)
       .then(async (res) => (res.ok ? ((await res.json()) as { data?: DeviceTabCounts }).data ?? null : null))
@@ -795,7 +796,7 @@ export default function DeviceDetails({
     return () => {
       cancelled = true;
     };
-  }, [device.id, activeTab, tabCountsNonce]);
+  }, [addressRead, device.id, activeTab, tabCountsNonce]);
 
   const offline = connectionStatus(device) === "offline";
   const renderPanel = (tab: string): ReactNode => (
@@ -896,6 +897,8 @@ export default function DeviceDetails({
               collapsed={activityCollapsed}
               onToggleCollapse={toggleActivityCollapsed}
               onHasContentChange={handleActivityHasContent}
+              openAlerts={tabCounts?.alerts}
+              onRetry={refreshTabCounts}
             />
           </div>
         </div>

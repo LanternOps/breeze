@@ -1,5 +1,9 @@
-/** What the record asks the server for: the overview's reads only once the overview is shown (#14905). */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+/**
+ * What the record asks the server for: the overview's reads only once the
+ * overview is shown, and the counts on the tabs once for each time they are
+ * needed (#14905).
+ */
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
 import type { Device } from './deviceTypes';
@@ -68,5 +72,53 @@ describe('DeviceDetails: the reads of the overview', () => {
     render(<DeviceDetails device={device} />);
     await settle();
     expect(OVERVIEW_READS.filter((part) => asked(part) === 0)).toEqual([]);
+  });
+});
+
+describe('DeviceDetails: the counts on the tabs', () => {
+  it.each(['', '#ip-history'])('are asked for once when the record opens at "%s"', async (hash) => {
+    window.location.hash = hash;
+    render(<DeviceDetails device={device} />);
+    await settle();
+    expect(screen.getByRole('tab', { name: /^alerts/i })).toHaveTextContent('Alerts3');
+    expect(asked('/tab-counts')).toBe(1);
+  });
+
+  it('give the activity its number of open alerts, and are read again once for each change of the tab', async () => {
+    render(<DeviceDetails device={device} />);
+    expect(await screen.findAllByRole('link', { name: /^3 open alerts/i })).not.toHaveLength(0);
+    fireEvent.click(screen.getByTestId('device-tab-details'));
+    await settle();
+    expect(asked('/tab-counts')).toBe(2);
+    openAlerts = 1;
+    fireEvent.click(screen.getByTestId('device-tab-overview'));
+    await settle();
+    expect(asked('/tab-counts')).toBe(3);
+    const activity = screen.getByTestId('activity-rail-collapsed');
+    expect(activity).toHaveAttribute('aria-label', 'Activity, 1 open alert');
+  });
+
+  it('are read again by the "Retry" of the activity', async () => {
+    eventsWork = false;
+    render(<DeviceDetails device={device} />);
+    await settle();
+    expect(asked('/tab-counts')).toBe(1);
+    eventsWork = true;
+    openAlerts = 2;
+    const activity = screen.getByText(/Couldn't load activity/).closest('p')!;
+    fireEvent.click(activity.querySelector('button')!);
+    await waitFor(() => expect(screen.getByTestId('activity-rail-collapsed')).toHaveAttribute('aria-label', 'Activity, 2 open alerts'));
+    expect(asked('/tab-counts')).toBe(2);
+  });
+
+  it('of the device before are gone when those of the next one cannot be read', async () => {
+    const { rerender } = render(<DeviceDetails device={device} />);
+    await settle();
+    fetchWithAuthMock.mockImplementation(async (url: string) => (url.includes('/events?') ? answer({ data: [] }) : answer({}, false)));
+    rerender(<DeviceDetails device={{ ...device, id: 'device-2' }} />);
+    await settle();
+    expect(asked('/devices/device-2/tab-counts')).toBe(1);
+    expect(screen.queryByText(/\d open alert/)).toBeNull();
+    expect(screen.getByTestId('activity-rail-collapsed')).toHaveAttribute('aria-label', 'Activity, No recent actions on this device.');
   });
 });

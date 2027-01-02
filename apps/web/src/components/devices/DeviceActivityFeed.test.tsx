@@ -11,15 +11,8 @@ const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const jsonResponse = (payload: unknown, ok = true): Response =>
   ({ ok, status: ok ? 200 : 500, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
-// Route the events call vs the number of the Alerts tab by URL.
-function mockFeed(events: unknown[], openAlerts = 0) {
-  fetchWithAuthMock.mockImplementation((url: string) =>
-    Promise.resolve(
-      url.includes('/events')
-        ? jsonResponse({ data: events, pagination: { page: 1, limit: 10, total: null } })
-        : jsonResponse({ data: { alerts: openAlerts } })
-    )
-  );
+function mockFeed(events: unknown[]) {
+  fetchWithAuthMock.mockImplementation(async () => jsonResponse({ data: events, pagination: { page: 1, limit: 10, total: null } }));
 }
 
 describe('DeviceActivityFeed', () => {
@@ -144,9 +137,9 @@ describe('DeviceActivityFeed', () => {
   it('reports no content when there are active alerts but no events', async () => {
     // Open alerts live in the Overview state card beside the rail; on their own
     // they must not hold a near-empty Activity column open.
-    mockFeed([], 1);
+    mockFeed([]);
     const onHasContentChange = vi.fn();
-    render(<DeviceActivityFeed deviceId="dev-1" onHasContentChange={onHasContentChange} />);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={1} onHasContentChange={onHasContentChange} />);
     await waitFor(() => expect(onHasContentChange).toHaveBeenLastCalledWith(false));
   });
 
@@ -161,41 +154,26 @@ describe('DeviceActivityFeed', () => {
   });
 
   it('collapsed: shows a count badge of events plus active alerts', async () => {
-    mockFeed([evt('e1'), evt('e2')], 1);
-    render(<DeviceActivityFeed deviceId="dev-1" collapsed onToggleCollapse={() => {}} />);
+    mockFeed([evt('e1'), evt('e2')]);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={1} collapsed onToggleCollapse={() => {}} />);
     const bar = await screen.findByTestId('activity-rail-collapsed');
     // 2 events + 1 active alert = 3 noteworthy items.
-    expect(within(bar).getByText('3')).toBeInTheDocument();
+    expect(await within(bar).findByText('3')).toBeInTheDocument();
   });
 
   it('shows the number of the Alerts tab, acknowledged alerts included and not cut at 50', async () => {
-    mockFeed([evt('e1')], 73);
-    render(<DeviceActivityFeed deviceId="dev-1" />);
+    mockFeed([evt('e1')]);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={73} />);
     expect(await screen.findByRole('link', { name: /^73 open alerts/ })).toHaveAttribute('href', '#alerts');
-    const asked = fetchWithAuthMock.mock.calls.map(([url]) => String(url));
-    expect(asked).toContain('/devices/dev-1/tab-counts');
-    expect(asked.some((url) => url.includes('/alerts'))).toBe(false);
-  });
-
-  it('keeps the feed when the number of open alerts cannot be reached', async () => {
-    fetchWithAuthMock.mockImplementation(async (url: string) => {
-      if (url.includes('/tab-counts')) throw new TypeError('network');
-      return jsonResponse({ data: [evt('e1')] });
-    });
-    render(<DeviceActivityFeed deviceId="dev-1" />);
-    expect(await screen.findByText('Ran script')).toBeInTheDocument();
-    expect(screen.queryByText(/Couldn't load activity/)).toBeNull();
-  });
-
-  it('shows no alerts of the device before when the number of the next one cannot be read', async () => {
-    mockFeed([evt('e1')], 4);
-    const { rerender } = render(<DeviceActivityFeed deviceId="dev-1" />);
-    await screen.findByRole('link', { name: /^4 open alerts/ });
-    fetchWithAuthMock.mockImplementation(async (url: string) =>
-      url.includes('/events') ? jsonResponse({ data: [evt('e2')] }) : jsonResponse({}, false));
-    rerender(<DeviceActivityFeed deviceId="dev-2" />);
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/devices/dev-2/tab-counts', expect.anything()));
     await screen.findByText('Ran script');
+    // The record has the number already; the feed asks only for its events.
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url).split('?')[0])).toEqual(['/devices/dev-1/events']);
+  });
+
+  it('shows no alerts while their number is not known', async () => {
+    mockFeed([evt('e1')]);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={undefined} />);
+    expect(await screen.findByText('Ran script')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /open alert/ })).toBeNull();
   });
 
