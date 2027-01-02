@@ -2013,6 +2013,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Aucune réponse n'est revenue, on ne sait donc pas si le brouillon a été créé. Rien d'autre ne peut être créé tant que la liste n'a pas été relue.",
+      "notThere": "Aucune réponse n'est revenue. La liste a été relue et ne contient aucun nouveau brouillon."
+    },
     "margin": {
       "cost": "Coût",
       "missingCost": "L'estimation du profit est incomplète : {{count}} ligne sans coût.",

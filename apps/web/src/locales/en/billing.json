@@ -2013,6 +2013,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "No answer came back, so it is not known whether the draft was created. Nothing more can be created until the list has been read again.",
+      "notThere": "No answer came back. The list was read again, and there is no new draft in it."
+    },
     "margin": {
       "cost": "Cost",
       "missingCost": "Profit estimate is incomplete — {{count}} line missing a cost.",

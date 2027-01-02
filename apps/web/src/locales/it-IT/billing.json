@@ -2013,6 +2013,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se la bozza sia stata creata. Non si può creare altro finché l'elenco non viene riletto.",
+      "notThere": "Non è arrivata alcuna risposta. L'elenco è stato riletto e non contiene nuove bozze."
+    },
     "margin": {
       "cost": "Costo",
       "missingCost": "La stima del profitto è incompleta: {{count}} riga senza costo.",

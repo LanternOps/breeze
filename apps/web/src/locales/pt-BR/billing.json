@@ -2013,6 +2013,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Nenhuma resposta chegou, por isso não se sabe se o rascunho foi criado. Nada mais pode ser criado até que a lista seja lida novamente.",
+      "notThere": "Nenhuma resposta chegou. A lista foi lida novamente e não há nenhum rascunho novo nela."
+    },
     "margin": {
       "cost": "Custo",
       "missingCost": "A estimativa de lucro está incompleta — {{count}} linha sem custo.",

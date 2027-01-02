@@ -2013,6 +2013,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "No llegó respuesta, por lo que no se sabe si se creó el borrador. No se puede crear nada más hasta que se vuelva a leer la lista.",
+      "notThere": "No llegó respuesta. Se volvió a leer la lista y no contiene ningún borrador nuevo."
+    },
     "margin": {
       "cost": "Costo",
       "missingCost": "La estimación de ganancias está incompleta: a la línea {{count}} le falta un costo.",

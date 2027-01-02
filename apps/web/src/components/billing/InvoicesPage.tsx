@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { formatNumber } from '../../lib/i18n/format';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { useOrgStore } from '../../stores/orgStore';
@@ -27,6 +27,7 @@ import {
   amountsByCode,
   formatByCurrency,
 } from './invoiceTypes';
+import { gotNoAnswer, LostDraftNotice, useLostDraft } from './shared/lostDraft';
 import { StatCard } from './shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from './shared/useBillingTotals';
 import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
@@ -229,6 +230,14 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const [onDraft, setOnDraft] = useState<{ drafts: WorkOnDrafts; request: AssembleRequest } | null>(null);
   // Counts the openings of the dialog: a question is for the one it was pressed in.
   const assembleTurn = useRef(0);
+  const lostBlank = useLostDraft<InvoiceSummary>(useAuthStore((s) => s.user?.id));
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => () => { refreshRef.current = () => undefined; }, []);
+  // What the dialog shows now: a draft that is found late is only opened from the form that asked for it.
+  const formNow = useRef('');
+  formNow.current = assembleOpen ? [mode, assembleOrgId, assembleSiteId].join('|') : '';
+  const blankWaits = mode === 'blank' && lostBlank.waiting;
   const closeAssemble = useCallback(() => { assembleTurn.current += 1; setAssembleOpen(false); }, []);
   const assembleWork = [assembleOrgId, assembleSiteId, assembleFrom, assembleTo].join('|');
   const shownRefusal = mode === 'assemble' && refused?.of === assembleWork ? refused : null;
@@ -295,9 +304,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setRefused(null);
     setOnDraft(null);
     assembleTurn.current += 1;
+    if (!lostBlank.waiting) lostBlank.clear();
     setAssembleOpen(true);
     if (contextOrgId) void loadAssembleSites(contextOrgId);
-  }, [loadAssembleSites, lockedOrgId]);
+  }, [loadAssembleSites, lockedOrgId, lostBlank]);
 
   // "c then i" from anywhere lands here with a create intent. Only the
   // standalone list answers it, not an org-record embed.
@@ -308,7 +318,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // this closure yet.
   // `again` is the answer "make another one": the same request, with the drafts that were shown.
   const submitDialog = useCallback(async (currencyOverride?: string, again?: { drafts: WorkOnDrafts; request: AssembleRequest }) => {
-    if (assembling || !assembleOrgId) return;
+    if (assembling || blankWaits || !assembleOrgId) return;
     if (mode === 'assemble' && !again && (!assembleFrom || !assembleTo)) return;
     const turn = assembleTurn.current;
     const request: AssembleRequest = again?.request ?? {
@@ -317,6 +327,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     };
     setAssembling(true);
     setRefused(null);
+    if (mode === 'blank') lostBlank.clear();
+    const pressedAt = Date.now();
+    const asked = formNow.current;
     try {
       const result = await runAction<AssembleResult>({
         request: () =>
@@ -334,7 +347,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           : t('invoicesPage.dialog.createError'),
         successMessage: mode === 'assemble' ? t('invoicesPage.dialog.assembleSuccess') : t('invoicesPage.dialog.createSuccess'),
         // Asked about below; a person who has closed the dialog meanwhile gets a message instead.
-        suppressErrorToast: (_status, code) => code === WORK_ON_DRAFT && turn === assembleTurn.current,
+        suppressErrorToast: (status, code, body) => (mode === 'blank' ? isUnknownOutcome(status, code, body) : code === WORK_ON_DRAFT && turn === assembleTurn.current),
+        parseSuccess: (data) => (mode === 'blank' ? requireApiAnswer(data) : data) as AssembleResult,
         friendly: (code) => (code === WORK_ON_DRAFT ? t('workOnDraft.notMade') : undefined),
         onUnauthorized: UNAUTHORIZED,
       });
@@ -369,6 +383,23 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         return;
       }
       setOnDraft(null);
+      if (mode === 'blank' && gotNoAnswer(err)) {
+        await lostBlank.look({
+          pressedAt,
+          read: () => fetchWithAuth(`/invoices?${new URLSearchParams({ orgId: assembleOrgId, status: 'draft', limit: '50' })}`),
+          matches: (row) => row.status === 'draft' && row.orgId === assembleOrgId && (row.siteId ?? null) === (assembleSiteId || null)
+            && !row.replacesInvoiceId && Number(row.total) === 0,
+          onMissing: () => refreshRef.current(),
+          onFound: (row) => {
+            showToast({ type: 'success', message: t('invoicesPage.dialog.createSuccess') });
+            // Closed, or another invoice is asked for in it: the draft is in the list, and the person stays.
+            if (formNow.current !== asked) { refreshRef.current(); return; }
+            closeAssemble();
+            void navigateTo(`/billing/invoices/${row.id}`);
+          },
+        });
+        return;
+      }
       const work = leftOutOf(err);
       if (err instanceof ActionError && (err.code === 'ALL_BLOCKED_BY_CURRENCY' || err.code === 'ALL_MISSING_RATE')) {
         // runAction already toasted the server's explanation; keep the dialog
@@ -390,7 +421,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     } finally {
       setAssembling(false);
     }
-  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleWork, assembleCurrency, closeAssemble, refresh, t]);
+  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleWork, assembleCurrency, blankWaits, lostBlank, closeAssemble, refresh, t]);
 
   const runBulkInvoices = useCallback(
     async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>, onDone?: (data: BulkAnswer) => string[]): Promise<boolean> => {
@@ -906,6 +937,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             {shownRefusal?.work && <LeftOutWorkList work={shownRefusal.work} testIdPrefix="invoices-assemble" />}
           </div>
 
+          {mode === 'blank' && <LostDraftNotice lost={lostBlank} id="invoices-blank-lost" />}
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -918,9 +950,12 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               <button
                 type="button"
                 onClick={() => void submitDialog()}
-                disabled={!assembleOrgId || (mode === 'assemble' && (!assembleFrom || !assembleTo)) || assembling}
+                disabled={!assembleOrgId || (mode === 'assemble' && (!assembleFrom || !assembleTo))}
+                // Not `disabled`: the keyboard stays on it, and it says why it waits.
+                aria-disabled={assembling || blankWaits || undefined}
+                aria-describedby={blankWaits ? 'invoices-blank-lost' : undefined}
                 data-testid="invoices-assemble-submit"
-                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {assembling ? t('invoicesPage.dialog.working') : mode === 'assemble' ? t('invoicesPage.dialog.assemble') : t('invoicesPage.dialog.createDraft')}
               </button>

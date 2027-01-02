@@ -2013,6 +2013,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Entwurf erstellt wurde. Bis die Liste erneut gelesen wurde, kann nichts weiter erstellt werden.",
+      "notThere": "Es kam keine Antwort. Die Liste wurde erneut gelesen und enthält keinen neuen Entwurf."
+    },
     "margin": {
       "cost": "Kosten",
       "missingCost": "Gewinnschätzung unvollständig – {{count}} Position ohne Kostenangabe.",

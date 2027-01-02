@@ -2013,6 +2013,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Yanıt gelmediği için taslağın oluşturulup oluşturulmadığı bilinmiyor. Liste yeniden okunana kadar başka bir şey oluşturulamaz.",
+      "notThere": "Yanıt gelmedi. Liste yeniden okundu ve içinde yeni bir taslak yok."
+    },
     "margin": {
       "cost": "Maliyet",
       "missingCost": "Kâr tahmini eksik — {{count}} satırında maliyet eksik.",
