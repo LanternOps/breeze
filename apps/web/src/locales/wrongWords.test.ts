@@ -34,7 +34,7 @@ const WRONG: Record<string, RegExp> = {
   'es-419': /Historial de Trabajo\b|todos atrapados|\b[Pp]artidos?\b/,
   'fr-CA': /Historique professionnel|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette/,
   'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette/,
-  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|\b[Mm]aç(lar|\b)/,
+  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|\b[Mm]aç(lar|(?!\p{L}))/u,
 };
 
 describe('words taken in the wrong sense', () => {
