@@ -32,7 +32,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 
 import { showToast } from '../shared/Toast';
-import { ToolSourceForm } from './ToolSourceForm';
+import { ToolSourceDialog, ToolSourceForm } from './ToolSourceForm';
 import { ActionError } from '../../lib/runAction';
 
 beforeEach(() => {
@@ -382,4 +382,10 @@ describe('ToolSourceForm — whose source it is', () => {
     await waitFor(() => expect(createToolSource).toHaveBeenCalled());
     expect(createToolSource.mock.calls[0]![1]).toMatchObject({ ownerScope: 'partner' });
   });
+});
+
+it('the window around the form shows its title, and is named by it', () => {
+  render(<ToolSourceDialog title="Add source" onClose={vi.fn()}>{() => <p>Form</p>}</ToolSourceDialog>);
+  const heading = screen.getByRole('heading', { name: 'Add source' });
+  expect(screen.getByRole('dialog', { name: 'Add source' })).toHaveAttribute('aria-labelledby', heading.id);
 });

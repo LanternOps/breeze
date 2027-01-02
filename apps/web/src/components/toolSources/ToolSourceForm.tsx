@@ -47,11 +47,13 @@ export function ToolSourceDialog({ title, onClose, children }: {
   onClose: () => void;
   children: (form: { onCancel: () => void; onUnsaved: (state: Unsaved) => void }) => ReactNode;
 }): JSX.Element {
+  const headingId = useId();
   const [unsaved, setUnsaved] = useState(NOTHING_UNSAVED);
   const { requestClose, discardDialog } = useDiscardGuard({ ...unsaved, onClose });
   return (
     <>
-      <Dialog open onClose={requestClose} title={title}>
+      <Dialog open onClose={requestClose} title={title} labelledBy={headingId} className="max-h-full overflow-y-auto p-6">
+        <h2 id={headingId} className="mb-4 text-lg font-semibold">{title}</h2>
         {children({ onCancel: requestClose, onUnsaved: setUnsaved })}
       </Dialog>
       {discardDialog}

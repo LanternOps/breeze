@@ -215,7 +215,9 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
             title={t('activity.episodes.titleOf', { device: episodesOf?.deviceName ?? '' })}
             dataTestId="monitor-activity-episodes"
           >
-            {episodesOf && <DeviceEpisodes monitorId={monitorId} deviceId={episodesOf.deviceId} />}
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              {episodesOf && <DeviceEpisodes monitorId={monitorId} deviceId={episodesOf.deviceId} />}
+            </div>
           </Drawer>
           <ConfirmDialog
             open={resetOf !== null}

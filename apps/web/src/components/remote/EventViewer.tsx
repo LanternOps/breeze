@@ -944,7 +944,7 @@ export default function EventViewer({
         dataTestId="event-detail"
       >
         {selectedEvent && (
-          <div className="flex min-h-full flex-col">
+          <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center gap-3 border-b bg-muted/30 p-4">
               {(() => {
                 const config = levelConfig[normalizeLevel(selectedEvent.level)];
@@ -959,7 +959,7 @@ export default function EventViewer({
             </div>
 
             {/* Panel Content */}
-            <div className="flex-1 p-4">
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
               <div className="space-y-4">
                 {detailError?.recordId === selectedEvent.recordId && (
                   <ErrorState

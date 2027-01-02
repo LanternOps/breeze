@@ -24,7 +24,7 @@ export function PeripheralPolicyView({ policy, note, onClose }: { policy: Periph
   ];
   return (
     <Drawer open onClose={onClose} title={policy.name} width="max-w-2xl" dataTestId="peripheral-policy-view">
-      <div className="space-y-4">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {note && <p className="text-sm text-muted-foreground">{note}</p>}
         <dl className="grid gap-4 sm:grid-cols-2">
           {facts.map(([label, value]) => value && (

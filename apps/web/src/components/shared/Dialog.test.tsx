@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
-import { useState } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState, type ReactNode } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -190,6 +190,97 @@ describe('Dialog', () => {
     panel.focus();
     fireEvent.keyDown(panel, { key: 'Tab', shiftKey: true });
     expect(screen.getByTestId('last')).toHaveFocus();
+  });
+
+  it('keeps Tab inside when nothing in it can take the focus', () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <button type="button" disabled>Saving</button>
+      </Dialog>,
+    );
+    const panel = screen.getByRole('dialog');
+    panel.focus();
+    for (const shiftKey of [false, true]) {
+      expect(fireEvent.keyDown(panel, { key: 'Tab', shiftKey })).toBe(false);
+      expect(panel).toHaveFocus();
+    }
+  });
+
+  // #14905: the first control of a list that is still read is its pager, at the bottom.
+  describe('opened while its body is still loading', () => {
+    const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    const view = (body: ReactNode, control: ReactNode = <select aria-label="Rows per page" />) => (
+      <Dialog open onClose={vi.fn()} title="Alerts"><h2>Alerts</h2><div>{body}</div>{control}</Dialog>
+    );
+
+    it.each([
+      ['a skeleton', <div key="s" data-state-loading="" />],
+      ['a spinner', <div key="p" className="animate-spin" />],
+      ['a busy part', <div key="b" aria-busy="true" />],
+    ])('the window has the focus with %s, and keeps it when the body comes', async (_what, loading) => {
+      const { rerender } = render(view(loading));
+      await frame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
+      rerender(view(<button type="button">Disk is full</button>));
+      await frame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
+    });
+
+    // `LoadingState` draws nothing for its first 300 ms.
+    it('the window takes the focus when the body comes before anything said that it loads', async () => {
+      const { rerender } = render(view(null));
+      await frame();
+      expect(screen.getByRole('combobox')).toHaveFocus();
+      rerender(view(<p>Disk is full</p>));
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+    });
+
+    it('the focus stays where it is once the person has pressed a key', async () => {
+      const { rerender } = render(view(null));
+      await frame();
+      fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+      rerender(view(<p>Disk is full</p>));
+      await frame();
+      expect(screen.getByRole('combobox')).toHaveFocus();
+    });
+
+    it('a field to type in has the focus at once, and keeps it', async () => {
+      const search = <input type="search" aria-label="Search" />;
+      const { rerender } = render(view(<div data-state-loading="" />, search));
+      await frame();
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+      rerender(view(<p>Disk is full</p>, search));
+      await frame();
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+    });
+
+    it('a button that is busy by itself is not a body that loads', async () => {
+      render(view(<p>Text</p>, <><button type="button">First</button><button type="button" aria-busy="true"><i className="animate-spin" /></button></>));
+      await frame();
+      expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+    });
+  });
+
+  // jsdom has no layout. That every button can be reached was measured in a browser.
+  it('scrolls its layer when it is taller than the window, and stands in the middle otherwise', () => {
+    const { rerender } = render(<Dialog open onClose={vi.fn()} title="Example">Body</Dialog>);
+    expect(backdrop()).toHaveClass('overflow-y-auto', 'items-start');
+    expect(backdrop()).not.toHaveClass('items-center');
+    expect(screen.getByRole('dialog')).toHaveClass('my-auto');
+    rerender(<Dialog open alignTop onClose={vi.fn()} title="Example">Body</Dialog>);
+    expect(backdrop()).toHaveClass('overflow-y-auto', 'items-start');
+    expect(screen.getByRole('dialog')).not.toHaveClass('my-auto');
+  });
+
+  it('does not close on a click on the scroll bar of its layer', () => {
+    const onClose = vi.fn();
+    render(<Dialog open onClose={onClose} title="Example">Body</Dialog>);
+    Object.defineProperty(backdrop(), 'offsetWidth', { value: 1000 });
+    Object.defineProperty(backdrop(), 'clientWidth', { value: 985 });
+    fireEvent.click(backdrop(), { clientX: 990 });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(backdrop(), { clientX: 980 });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
