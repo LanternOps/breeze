@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { addIncidentNote, closeIncident } from '@/lib/incidents';
 import { ActionError, handleActionError, mayHaveHappened } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 const FIELD = 'w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring read-only:opacity-60';
 /** As the server limits them. */
@@ -45,6 +46,9 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
     setRefusal(null);
     onClose();
   };
+
+  // Only the page is held. Closing asks nothing: the text is still there when the dialog opens again.
+  useDiscardGuard({ dirty: open && dirty, busy: sending, onClose: close });
 
   const submit = async () => {
     if (sending || !ready) return;
