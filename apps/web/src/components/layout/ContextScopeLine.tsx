@@ -64,7 +64,7 @@ export default function ContextScopeLine() {
         data-kind="catalog"
         className="mb-4 flex items-center gap-1.5 text-sm text-muted-foreground"
       >
-        <Library className="h-3.5 w-3.5" aria-hidden="true" />
+        <Library className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {t('layout.scope.catalogLine')}
       </p>
     );
@@ -81,7 +81,7 @@ export default function ContextScopeLine() {
         // as clipped/cramped at the content's top edge.
         className="mb-4 mt-1 flex items-center gap-1.5 text-sm text-primary"
       >
-        <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+        <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {t('layout.scope.fleetLine', { count: orgCount })}
       </p>
     );
@@ -94,7 +94,7 @@ export default function ContextScopeLine() {
         data-kind="org-required"
         className="mb-4 flex items-center gap-1.5 text-sm text-muted-foreground"
       >
-        <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+        <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {t('layout.scope.orgRequiredLine')}
       </p>
     );

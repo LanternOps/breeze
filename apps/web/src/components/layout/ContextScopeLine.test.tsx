@@ -201,3 +201,12 @@ describe('ContextScopeLine', () => {
     expect(screen.queryByTestId('context-scope-line')).toBeNull();
   });
 });
+
+it.each([['/scripts', 'catalog'], ['/reports', 'fleet'], ['/backup', 'org-required']])('the sign on %s keeps its size when the text takes two lines', (path, kind) => {
+  mockStoreState = { ...mockStoreState, currentOrgId: null, allOrgs: true };
+  stubPathname(path);
+  render(<ContextScopeLine />);
+  const line = screen.getByTestId('context-scope-line');
+  expect(line).toHaveAttribute('data-kind', kind);
+  expect(line.querySelector('svg')).toHaveClass('shrink-0');
+});
