@@ -81,6 +81,8 @@ describe('a pinned header', () => {
     const block = screen.getByTestId('doc-pinned');
     // On a phone it took half the window: there it scrolls away with the page.
     expect(block).toHaveClass('sticky', 'max-sm:static');
+    // So it did in a low window (286 of 600 px for a quote in German).
+    expect(block).toHaveClass('[@media(max-height:699px)]:static');
     expect(block).toContainElement(screen.getByTestId('doc-title'));
     expect(block).toContainElement(screen.getByTestId('doc-tabs'));
     expect(block).not.toContainElement(screen.getByRole('tabpanel'));
@@ -163,6 +165,18 @@ describe('the keyboard under a pinned header', () => {
     position = 'static';
     act(() => resized('doc-pinned'));
     expect(main.style.scrollPaddingTop).toBe('');
+  });
+
+  it('follows a window that only gets lower: the header keeps its size then, and tells nothing', () => {
+    render(page({ pinned: true }));
+    const main = screen.getByRole('main');
+    expect(main.style.scrollPaddingTop).toBe('248px');
+    position = 'static';
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(main.style.scrollPaddingTop).toBe('');
+    position = 'sticky';
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(main.style.scrollPaddingTop).toBe('248px');
   });
 
   it('gives the place back when the page goes', () => {
