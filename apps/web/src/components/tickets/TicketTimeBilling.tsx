@@ -12,6 +12,7 @@ import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
 import { askToStopTimer, startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction, runningTimerRead, useRunningTimer } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { CHIP_TONE } from '../shared/chipTones';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
 import { formatMinutes } from '../../lib/timeFormat';
 import { sourceBadgeLabelKey } from '../time/timeEntrySource';
@@ -501,18 +502,31 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         <ul className="mt-2 space-y-1" data-testid="ticket-billing-entries">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-start justify-between gap-1 text-xs">
-              <span className="min-w-0 truncate text-muted-foreground">
-                {entry.userName ?? t('ticketTimeBilling.techFallback')}
-                {entry.description ? ` — ${entry.description}` : ''}
-                {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} className="ml-1" />}
-                {sourceBadgeLabelKey(entry.source) && (
-                  <span
-                    data-testid={`time-entry-source-${entry.id}`}
-                    className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-xs"
-                  >
-                    {t(/* i18n-dynamic */ `common:${sourceBadgeLabelKey(entry.source)!}`)}
-                  </span>
-                )}
+              <span className="min-w-0 text-muted-foreground">
+                <span className="block truncate">
+                  {entry.userName ?? t('ticketTimeBilling.techFallback')}
+                  {entry.description ? ` — ${entry.description}` : ''}
+                </span>
+                {/* On a line of its own: a long note must not cut off what the entry's state is. */}
+                <span className="mt-0.5 flex flex-wrap items-center gap-1 empty:hidden">
+                  {entry.billingStatus === 'billed' && (
+                    <span
+                      data-testid={`ticket-billing-entry-invoiced-${entry.id}`}
+                      className={`rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
+                    >
+                      {t('ticketTimeBilling.invoiced')}
+                    </span>
+                  )}
+                  {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} />}
+                  {sourceBadgeLabelKey(entry.source) && (
+                    <span
+                      data-testid={`time-entry-source-${entry.id}`}
+                      className="rounded-full bg-muted px-1.5 py-0.5 text-xs"
+                    >
+                      {t(/* i18n-dynamic */ `common:${sourceBadgeLabelKey(entry.source)!}`)}
+                    </span>
+                  )}
+                </span>
               </span>
               <span className="shrink-0 text-right">
                 {entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes)}

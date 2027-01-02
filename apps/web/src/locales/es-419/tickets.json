@@ -320,6 +320,7 @@
     "descriptionPlaceholder": "Descripción (opcional)",
     "techFallback": "Técnico",
     "running": "en ejecución",
+    "invoiced": "Facturado",
     "entryCount_one": "{{count}} entrada",
     "entryCount_other": "{{count}} entradas",
     "entriesShown": "Las {{shown}} entradas más recientes de {{total}}",

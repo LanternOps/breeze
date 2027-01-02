@@ -320,6 +320,7 @@
     "descriptionPlaceholder": "Beschreibung (optional)",
     "techFallback": "Techn",
     "running": "läuft",
+    "invoiced": "In Rechnung gestellt",
     "entryCount_one": "{{count}} Eintrag",
     "entryCount_other": "{{count}} Einträge",
     "entriesShown": "Neueste {{shown}} von {{total}} Einträgen",

@@ -320,6 +320,7 @@
     "descriptionPlaceholder": "Açıklama (isteğe bağlı)",
     "techFallback": "Teknoloji",
     "running": "çalışıyor",
+    "invoiced": "Faturalandı",
     "entryCount_one": "{{count}} giriş",
     "entryCount_other": "{{count}} giriş",
     "entriesShown": "{{total}} girişten en yeni {{shown}} tanesi",
