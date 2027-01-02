@@ -338,7 +338,7 @@ export default function PhysicalPlacementCard({ subject, id, linkedDeviceName, o
             <div key={f.key}>
               <dt className="text-xs text-muted-foreground">{f.label}</dt>
               <dd
-                className="text-sm font-medium"
+                className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium"
                 data-testid={`physical-placement-value-${f.key}`}
               >
                 {f.value ?? <MissingValue reason="notReported" />}

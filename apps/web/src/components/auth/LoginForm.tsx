@@ -200,7 +200,7 @@ export default function LoginForm({
             type="submit"
             aria-disabled={waiting || undefined}
             data-testid="org-sso-button"
-            className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            className="flex min-h-11 w-full py-2 items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {t('login.signInWithProvider', {
               defaultValue: `Sign in with ${ssoPrompt.providerName}`,
@@ -242,7 +242,7 @@ export default function LoginForm({
               onClick={() => { if (!waiting) ssoPrompt.onSelect(); }}
               aria-disabled={waiting || undefined}
               data-testid="org-sso-button"
-              className="flex h-11 w-full items-center justify-center rounded-md border border-input bg-background text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              className="flex min-h-11 w-full py-2 items-center justify-center rounded-md border border-input bg-background text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('login.signInWithProvider', {
                 defaultValue: `Sign in with ${ssoPrompt.providerName}`,

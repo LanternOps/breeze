@@ -1654,7 +1654,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
               </p>
             )}
             {approvalEvaluation?.available && (
-              <p data-testid="device-patch-approval-ring" className="mt-1 text-xs text-muted-foreground">
+              <p data-testid="device-patch-approval-ring" className="mt-1 [overflow-wrap:anywhere] text-xs text-muted-foreground">
                 {approvalRingName
                   ? t('devicePatchStatusTab.approval.ringLine', { ring: approvalRingName })
                   : t('devicePatchStatusTab.approval.noRingLine')}

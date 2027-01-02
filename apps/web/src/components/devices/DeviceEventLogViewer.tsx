@@ -436,7 +436,7 @@ export default function DeviceEventLogViewer({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2 max-sm:flex-col">
                           <div className="min-w-0 flex-1 max-sm:w-full">
-                            <p className="text-sm font-medium leading-snug">
+                            <p className="[overflow-wrap:anywhere] text-sm font-medium leading-snug">
                               {activityTitle(activity)}
                             </p>
                             {corrects && <AuditCorrectsNote corrects={corrects} className="mt-0.5" />}
@@ -462,7 +462,7 @@ export default function DeviceEventLogViewer({
                               {!corrects &&
                                 activity.result === "failure" &&
                                 activity.errorMessage && (
-                                  <span className="flex items-center gap-1 text-destructive-ink">
+                                  <span className="flex min-w-0 items-center gap-1 [overflow-wrap:anywhere] text-destructive-ink">
                                     <XCircle className="h-3 w-3" />
                                     {activity.errorMessage.length > 60
                                       ? `${activity.errorMessage.slice(0, 60)}...`

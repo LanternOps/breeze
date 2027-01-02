@@ -286,7 +286,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.metric')}</p>
-              <p className="text-sm font-medium">{alert.anomalyContext.metricName ?? t('alertDetailPage.unknownMetric')}</p>
+              <p className="[overflow-wrap:anywhere] text-sm font-medium">{alert.anomalyContext.metricName ?? t('alertDetailPage.unknownMetric')}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.type')}</p>

@@ -194,7 +194,7 @@ export function UnconvertedSavedFilters() {
           const editable = isConditionGroup(row.conditions);
           return (
             <li key={row.id} data-testid={`unconverted-saved-filter-${row.id}`} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
+              <div className="min-w-0 [overflow-wrap:anywhere]">
                 <p className="text-sm font-medium">
                   {row.name}
                   {orgName && <span className="ml-2 text-xs font-normal text-muted-foreground">{orgName}</span>}

@@ -149,7 +149,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
                   {triageReasons.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5" data-testid="ticket-triage-reasons">
                       {triageReasons.map((reason) => (
-                        <span key={reason} className="rounded border bg-background px-1.5 py-0.5 text-xs text-muted-foreground">
+                        <span key={reason} className="max-w-full [overflow-wrap:anywhere] rounded border bg-background px-1.5 py-0.5 text-xs text-muted-foreground">
                           {reason}
                         </span>
                       ))}

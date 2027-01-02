@@ -1011,7 +1011,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const tags = info?.tags ?? [];
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 max-sm:[&_:is(dd,p,li)]:min-w-0 max-sm:[&_:is(dd,p,li)]:[overflow-wrap:anywhere] lg:grid-cols-2">
       {/* Page-level save error. Hoisted out of the Custom Fields section
           (which only renders when applicableFields.length > 0) so the
           display-name / role / field error states are always visible. */}
@@ -1743,7 +1743,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                   key={def.fieldKey}
                   className="flex items-center justify-between gap-x-4 py-2 max-sm:flex-wrap"
                 >
-                  <dt className="text-sm text-muted-foreground sm:max-w-3/5">
+                  <dt className="min-w-0 text-sm text-muted-foreground max-sm:[overflow-wrap:anywhere] sm:max-w-3/5">
                     {isEditing ? (
                       <label id={`${formId}-field-label`} htmlFor={`${formId}-field`}>{def.name}</label>
                     ) : (

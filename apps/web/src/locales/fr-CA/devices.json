@@ -1978,7 +1978,7 @@
     "architecture": "Architecture",
     "hardwareSummary": "Résumé matériel",
     "cpuModel": "CPU Modèle",
-    "coresThreads": "Cœurs / Fils de fil",
+    "coresThreads": "Cœurs / Threads",
     "coreCount_one": "{{count}} cœur",
     "coreCount_other": "{{count}} cœurs",
     "threadCount_one": "{{count}} thread",

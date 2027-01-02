@@ -785,7 +785,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           {invoice.sellerSnapshot && (
             <div className="rounded-lg border bg-card p-4" data-testid="invoice-detail-from">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.from')}</h3>
-              <div className="space-y-0.5 text-sm">
+              <div className="space-y-0.5 [overflow-wrap:anywhere] text-sm">
                 {invoice.sellerSnapshot.name && (
                   <p className="font-medium" data-testid="invoice-detail-from-name">{invoice.sellerSnapshot.name}</p>
                 )}
@@ -824,7 +824,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           {invoice.termsAndConditions && (
             <div className="rounded-lg border bg-card p-4" data-testid="invoice-detail-terms">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.terms')}</h3>
-              <p className="whitespace-pre-wrap text-sm text-muted-foreground">{invoice.termsAndConditions}</p>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-muted-foreground">{invoice.termsAndConditions}</p>
             </div>
           )}
 

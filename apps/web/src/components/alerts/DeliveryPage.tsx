@@ -84,7 +84,7 @@ export default function DeliveryPage() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{channels.inherited.map(channel => <div key={channel.id}
           data-testid={`delivery-inherited-channel-${channel.id}`} className="rounded-lg border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-medium">{channel.name}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere] font-medium">{channel.name}</span>
             <ScopeBadge orgId={null} partnerId="" isSystem={false} />
           </div>
           <p className="mt-1 text-sm text-muted-foreground">{t(/* i18n-dynamic */ `notificationChannelList.channelType.${channel.type}`, { defaultValue: channel.type })}</p>

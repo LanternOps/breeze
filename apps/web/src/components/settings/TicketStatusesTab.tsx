@@ -404,7 +404,7 @@ export default function TicketStatusesTab() {
                     {groupStatuses.map((s) => (
                       <Fragment key={s.id}>
                         <tr data-testid={`status-row-${s.id}`} data-focus-row={s.id}>
-                          <td className="px-4 py-2 text-sm">
+                          <td className="[overflow-wrap:anywhere] px-4 py-2 text-sm">
                             <span
                               className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle"
                               style={{ backgroundColor: s.color ?? undefined }}

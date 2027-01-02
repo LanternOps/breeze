@@ -3254,7 +3254,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                       onClick={() => jumpToBlock(b.id)}
                       aria-current={activeOutlineId === b.id ? 'true' : undefined}
                       data-testid={`quote-outline-item-${b.id}`}
-                      className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-xs transition-colors duration-150 ease-out focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
+                      title={outlineLabels.get(b.id)}
+                      className={`line-clamp-1 w-full break-all rounded px-1.5 py-0.5 text-left text-xs transition-colors duration-150 ease-out focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
                         activeOutlineId === b.id
                           ? 'bg-muted font-medium text-foreground'
                           : 'text-muted-foreground hover:bg-muted hover:text-foreground'

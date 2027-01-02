@@ -96,7 +96,7 @@ export function policyHeader({
     description || lineage || fixedNote
       ? [
           <>
-            {description && <p className="basis-full text-sm text-muted-foreground">{description}</p>}
+            {description && <p className="basis-full [overflow-wrap:anywhere] text-sm text-muted-foreground">{description}</p>}
             {lineage && <PolicyLineage {...{ parentPolicy, childPolicies, canOpenParent }} managedBy={orgId ? orgName : null} />}
             {fixedNote && <FixedNote onCopy={onCopy} />}
           </>,

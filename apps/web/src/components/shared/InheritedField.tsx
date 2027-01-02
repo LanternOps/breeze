@@ -99,20 +99,20 @@ export default function InheritedField({
       )}
       {isInheriting ? (
         inheritedValue !== null ? (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 break-words text-xs text-muted-foreground">
             {t('inheritedField.inheritsFrom', { source: inheritedSource })}
           </p>
         ) : (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 break-words text-xs text-muted-foreground">
             {t('inheritedField.noneConfigured', { source: inheritedSource })}
           </p>
         )
       ) : inheritedValue !== null ? (
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-1 break-words text-xs text-muted-foreground">
           {t('inheritedField.overridingWithValue', { source: inheritedSource, value: inheritedValue })}
         </p>
       ) : (
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-1 break-words text-xs text-muted-foreground">
           {t('inheritedField.overriding', { source: inheritedSource })}
         </p>
       )}

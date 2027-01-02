@@ -20,7 +20,7 @@ export default function DeviceBillingCard({ deviceId }: { deviceId: string }) {
   if (!allowed || hidden) return null;
 
   const shell = (children: ReactNode) => (
-    <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="device-billing-card">
+    <div className="[overflow-wrap:anywhere] rounded-lg border bg-card p-4 shadow-xs" data-testid="device-billing-card">
       <h2 className="flex items-center gap-2 text-sm text-muted-foreground">
         <Receipt className="h-4 w-4" aria-hidden="true" />
         {t('deviceBillingCard.title')}

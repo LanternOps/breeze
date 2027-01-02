@@ -157,7 +157,7 @@ export default function RebootPromptPreview({
       <p className="text-xs text-muted-foreground">
         {t("configurationPolicies.featureTabs.patchTab.rebootPreviewDescription")}
       </p>
-      <div className="mt-2 max-w-md rounded-lg border bg-card p-4 shadow-sm">
+      <div className="mt-2 max-w-md [overflow-wrap:anywhere] rounded-lg border bg-card p-4 shadow-sm">
         <p
           data-testid="reboot-preview-title"
           className="text-sm font-semibold text-foreground"

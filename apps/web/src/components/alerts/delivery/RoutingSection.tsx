@@ -181,8 +181,8 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
         )}
         {search.shown.map((rule) => (
           <li key={rule.id} data-testid={`routing-row-${rule.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium">{rule.name}</span>
                 {isPartnerRail(rule) && (
                   <span title={t('deliveryPage.routing.partnerRowHint')}><ScopeBadge orgId={null} partnerId="" isSystem={false} testId="routing-rule-partner-wide-badge" /></span>
@@ -213,8 +213,8 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
           </li>
         ))}
         <li data-testid="routing-row-default" className="flex items-center gap-3 rounded-md border border-dashed bg-card px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium">{t('deliveryPage.routing.everythingElse')}</span>
               {effectiveDefault && isPartnerRail(effectiveDefault) && (
                 <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="routing-rule-partner-wide-badge" />

@@ -305,7 +305,7 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
   }
 
   return (
-    <div className="rounded-lg border bg-card p-4" data-testid="invoice-detail-accounting-sync">
+    <div className="[overflow-wrap:anywhere] rounded-lg border bg-card p-4" data-testid="invoice-detail-accounting-sync">
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {t('invoiceDetail.accountingSync.title', { provider: providerName })}
       </h3>

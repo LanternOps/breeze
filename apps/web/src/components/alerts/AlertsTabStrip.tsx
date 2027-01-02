@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
+import { panIntoView } from '@/lib/scrollWithin';
 import MaturityBadge from '../shared/MaturityBadge';
 import { PageHeader } from '../shared/PageHeader';
 
@@ -48,6 +49,20 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
     if (path.startsWith('/alerts/monitors')) return '/alerts/monitors';
     return '/alerts';
   }, [path]);
+  // The open tab can lie outside the visible part of the strip on a phone. Only the strip moves, never the page.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const showOpenTab = () => {
+      const open = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (open) panIntoView(open);
+    };
+    showOpenTab();
+    if (!nav || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(showOpenTab);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [activeHref, alertCorrelationDisabled, t]);
 
   // These tabs are real `<a href>` navigation across separate Astro pages
   // (not client-side tab switching), so they can't move onto OverflowTabs
@@ -61,6 +76,7 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
     <div className="space-y-6">
       <PageHeader title={t('alertsPage.alerts')} />
       <nav
+        ref={navRef}
         className="relative flex gap-1 overflow-x-auto border-b text-sm"
         aria-label={t('alertsTabStrip.alertsSections')}
       >

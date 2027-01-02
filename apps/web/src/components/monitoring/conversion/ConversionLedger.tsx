@@ -69,7 +69,7 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
       : <LoadErrorState error={failure.error} onRetry={() => void retry()} title={t('monitoring:conversion.ledger.loadFailed')}
           size="sm" testId="conversion-ledger-error" />)}
     {!loading && !error && rows.length === 0 && <p>{t('monitoring:conversion.ledger.empty')}</p>}
-    <ul>{rows.map((row) => <li key={row.id}>
+    <ul className="break-words">{rows.map((row) => <li key={row.id}>
       <p>{row.sourceName} · {formatDateTime(row.convertedAt)} · {row.convertedBy === null ? t('monitoring:conversion.ledger.system') : (row.convertedByName ?? t('monitoring:conversion.ledger.unknownUser'))}</p>
       <ul>{row.outputs.map((output) => <li key={`${output.monitorId}:${output.role}`}>
         <a href={`/alerts/monitors/${output.monitorId}`}>{output.monitorName ?? output.monitorId}</a> · {output.role}

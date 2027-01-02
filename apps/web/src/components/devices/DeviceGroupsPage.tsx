@@ -1076,7 +1076,7 @@ export default function DeviceGroupsPage() {
                           {membershipChips.map((chip, index) => (
                             <span
                               key={`${group.id}-chip-${index}`}
-                              className="rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground"
+                              className="max-w-full [overflow-wrap:anywhere] rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground"
                             >
                               {chip}
                             </span>

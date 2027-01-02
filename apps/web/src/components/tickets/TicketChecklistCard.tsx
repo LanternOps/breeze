@@ -539,7 +539,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       aria-label={item.label}
                       data-testid={`ticket-checklist-toggle-${item.id}`}
                     />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <span className={item.done ? 'text-muted-foreground line-through' : undefined}>
                         {item.label}
                       </span>

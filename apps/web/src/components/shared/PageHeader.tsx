@@ -48,7 +48,7 @@ export function PageHeader({
             {icon}
           </div>
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 break-words">
           <h1 className="text-xl font-semibold tracking-tight" data-testid={headingTestId}>
             {title}
             {badge && <span className="ml-2 align-middle">{badge}</span>}
