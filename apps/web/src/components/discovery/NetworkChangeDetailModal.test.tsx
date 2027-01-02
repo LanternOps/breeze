@@ -1,7 +1,8 @@
 import '@/lib/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
 import type { NetworkChangeEvent } from './networkTypes';
 
@@ -138,5 +139,38 @@ describe('NetworkChangeDetailModal', () => {
     const { baseElement } = show({}, { canAcknowledge: false, canLinkDevice: false });
     expect(baseElement.textContent).not.toMatch(/\w+:(write|acknowledge|read)/);
     expect(baseElement).toHaveTextContent('Your role may not be allowed to acknowledge alerts.');
+  });
+});
+
+describe('the note that was typed', () => {
+  const note = () => screen.getByRole('textbox');
+
+  it('is asked about once before Close, Escape or a link drops it', async () => {
+    const onClose = vi.fn();
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    show({}, { onClose });
+    fireEvent.change(note(), { target: { value: 'New card' } });
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    leave.mockRestore();
+  });
+
+  it('holds the window until the answer is there, not until the list was read again', async () => {
+    const onClose = vi.fn();
+    const props = { currentOrgId: 'org-1', canAcknowledge: true, canLinkDevice: true, onClose, onLinkDevice: vi.fn(), onAcknowledge: () => new Promise<void>(() => {}) };
+    const { rerender } = render(<NetworkChangeDetailModal open event={change()} {...props} />);
+    fireEvent.change(note(), { target: { value: 'New card' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    rerender(<NetworkChangeDetailModal open event={change({ acknowledged: true })} {...props} />);
+    expect(confirmLeave()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
