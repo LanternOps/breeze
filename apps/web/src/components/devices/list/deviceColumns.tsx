@@ -243,7 +243,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
     // Manual rows carry assetTag and location; network rows carry source. Every other row has none.
     assetTag: { label: t('devices:deviceList.tableColumns.assetTag'), cell: (r) => assetTextCell(r.assetTag), card: 'hidden', exportValue: (r) => str(r.assetTag) },
     location: { label: t('devices:deviceList.tableColumns.location'), cell: (r) => assetTextCell(r.location), card: 'hidden', exportValue: (r) => str(r.location) },
-    source: { label: t('devices:deviceList.tableColumns.source'), cell: (r) => assetTextCell(r.source), card: 'hidden', exportValue: (r) => str(r.source) },
+    source: { label: t('devices:deviceList.tableColumns.source'), cell: (r) => <span data-testid={`device-${r.id}-source`}>{assetTextCell(r.source && t(/* i18n-dynamic */ `devices:deviceList.source.${r.source}`, { defaultValue: r.source }))}</span>, card: 'hidden', exportValue: (r) => str(r.source) },
   };
 }
 

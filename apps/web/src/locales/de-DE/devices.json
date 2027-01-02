@@ -2162,6 +2162,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Scan",
+      "unifi": "UniFi",
+      "manual": "Manuell"
+    },
     "diskUsage": "Festplattenbelegung",
     "osDiskUsageUnavailable": "Der Agent hat das Systemlaufwerk noch nicht erkannt.",
     "agentOnlyBulkAction": "Gilt nur für Agent-Geräte",

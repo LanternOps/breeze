@@ -2162,6 +2162,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Varredura",
+      "unifi": "UniFi",
+      "manual": "Manual"
+    },
     "diskUsage": "Uso dos discos",
     "osDiskUsageUnavailable": "O agente ainda não identificou o disco do sistema.",
     "agentOnlyBulkAction": "Aplica-se apenas a dispositivos com agente",
