@@ -53,15 +53,28 @@ export function ChipStrip({
   // are short; with less, what follows it takes a line of its own.
   const [all, setAll] = useState<number>();
   useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    // From chip to chip, never the strip: no chip shrinks, so the strip may take this width and it stays the same.
     const measure = () => {
-      const first = ref.current?.firstElementChild, last = ref.current?.lastElementChild;
+      const first = el.firstElementChild, last = el.lastElementChild;
       const width = first && last ? Math.ceil(last.getBoundingClientRect().right - first.getBoundingClientRect().left) : 0;
-      setAll(width || undefined);
-      if (width) onAsk(Math.min(width, MOST_ASKED));
+      // A page that is hidden has no widths. It is measured when it is shown.
+      if (!width) return;
+      setAll(width);
+      onAsk(Math.min(width, MOST_ASKED));
     };
     measure();
+    // As the edges are: shown again, another window, another zoom.
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(el);
     // The web font makes the words wider.
     document.fonts?.ready.then(measure, () => {});
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
   }, [content, onAsk]);
   // Where the strip is on its way to, for a second press before it is there.
   const way = useRef<{ to: number; timer: ReturnType<typeof setTimeout> } | null>(null);

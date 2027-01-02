@@ -744,4 +744,36 @@ describe('FilterBar: quick chips that do not all fit', () => {
     show({ quickFilters: [] });
     expect(query('quick-room')).toBeNull();
   });
+
+  // A ticket opened by its address has the queue behind it, hidden.
+  it('measures its chips when it is shown and when the window changes, and its own width changes nothing', () => {
+    const observers: { run: () => void; seen: Element[] }[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      seen: Element[] = [];
+      constructor(run: () => void) { observers.push({ run, seen: this.seen }); }
+      observe(el: Element) { this.seen.push(el); }
+      disconnect() {}
+    });
+    const resized = () => act(() => observers.filter(({ seen }) => seen.includes(get('quick'))).forEach(({ run }) => run()));
+    const all = () => get('quick').closest<HTMLElement>('[style*="--chips"]')!.style.getPropertyValue('--all-chips');
+    strip(0, 0);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 0 } as DOMRect);
+    show();
+    expect(all()).toBe('none');
+    strip(150);
+    resized();
+    expect(all()).toBe('462px');
+    // The strip gets the width it was given, and says so: the answer is the same, so nothing goes round.
+    strip(150, 462);
+    resized();
+    expect(all()).toBe('462px');
+    // A zoom of the browser.
+    strip(160, 462);
+    fireEvent(window, new Event('resize'));
+    expect(all()).toBe('492px');
+    // Hidden again, it keeps what it knows.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 0 } as DOMRect);
+    resized();
+    expect(all()).toBe('492px');
+  });
 });
