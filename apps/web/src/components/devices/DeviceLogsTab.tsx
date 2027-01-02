@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
+import { browserTimezone } from "@/lib/defaultTimezone";
 import { fetchWithAuth } from "../../stores/auth";
 import { EVENTLOG_TAB_HASH, MAX_EVENT_LOG_LINK_SOURCES, type EventLogFilter } from "@/lib/deviceEventLogLink";
 import { seedRouterHistoryState } from "@/lib/replaceUrl";
@@ -21,7 +22,7 @@ import { pageToHash } from "@/lib/useHashParam";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { tabPageWanted, useTabFilters } from "./useTabFilters";
 import { useTranslation } from "react-i18next";
-import { isValidIanaTimezone, wallClockIn } from "@breeze/shared";
+import { canonicalizeTimezone, wallClockIn } from "@breeze/shared";
 import "../../lib/i18n";
 
 type LogLevel = "info" | "warning" | "error" | "critical";
@@ -227,9 +228,9 @@ export default function DeviceLogsTab({
   const setPage = (next: number) => setFilters({ logPage: pageToHash(next) });
 
   // A name the browser cannot read counts as no zone, as in the formatter of the rows.
-  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const effectiveTimezone = isValidIanaTimezone(timezone) ? timezone : browserTimezone;
-  const otherZone = effectiveTimezone !== browserTimezone;
+  const ownTimezone = browserTimezone();
+  const effectiveTimezone = canonicalizeTimezone(timezone) ?? ownTimezone;
+  const otherZone = effectiveTimezone !== ownTimezone;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // Only the newest read may draw: the first one leaves before the address is read.
