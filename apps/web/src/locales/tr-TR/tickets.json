@@ -1111,6 +1111,9 @@
     },
     "held": {
       "chip": "Müşteri onayı bekleniyor",
+      "declined": "Onaylanmadı",
+      "expired": "Onay süresi doldu",
+      "withdrawn": "Talep geri çekildi",
       "writeOff": "Sil",
       "writeOffTitle": "Bekletilen süre silinsin mi?",
       "writeOffMessage": "Bu süre, müşteri onaylamadığı için bekletiliyor. Silindiğinde ücretsiz olarak işaretlenir ve faturalanmaz.",

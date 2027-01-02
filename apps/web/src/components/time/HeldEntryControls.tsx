@@ -4,25 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { approvalFriendly, type ApprovalRequest } from '../../lib/ticketApproval';
+import { approvalFriendly, type ApprovalRequest, type ApprovalStatus } from '../../lib/ticketApproval';
 import { broadcastBillingChanged, onBillingChanged } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CHIP_TONE } from '../shared/chipTones';
 
 /** True for time held until the customer approves it (#8196). */
 export const isAwaitingApproval = (e: { billingStatus?: string | null }) => e.billingStatus === 'awaiting_approval';
-
-export function AwaitingApprovalChip({ entryId, className = '' }: { entryId: string; className?: string }) {
-  const { t } = useTranslation('tickets');
-  return (
-    <span
-      className={`rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.warning} ${className}`}
-      data-testid={`time-entry-awaiting-approval-${entryId}`}
-    >
-      {t('ticketApproval.held.chip')}
-    </span>
-  );
-}
 
 export interface HeldEntry {
   id: string;
@@ -33,7 +21,7 @@ export interface HeldEntry {
 
 type RequestState = Pick<ApprovalRequest, 'id' | 'status'>;
 
-/** The reads of this tick: a ticket's held entries ask for the same answer together. */
+/** The reads of this tick: a ticket's held entries, each with its chip and Write off, ask for the same answer together. */
 const readsOfTick = new Map<string, Promise<RequestState[] | null>>();
 
 /** The approval requests of a ticket, or null when they could not be read. */
@@ -55,13 +43,13 @@ function readRequests(ticketId: string): Promise<RequestState[] | null> {
 }
 
 /**
- * Whether held time can be written off: not while the customer may still
- * answer its request, nor before that is known. Where the request cannot be
- * read it stays offered, because the server decides and says why it refuses.
+ * The request that held time waits for. `named`: the entry says which one it
+ * is. `read`: a read has ended; its `status` is missing when the answer did
+ * not have the request, or there was no answer.
  */
-function useCanWriteOff({ ticketId, approvalRequestId }: HeldEntry, allowed: boolean): boolean {
-  const key = allowed && ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
-  const [known, setKnown] = useState<{ key: string; open: boolean } | null>(null);
+function useRequestOf({ ticketId, approvalRequestId }: HeldEntry, wanted = true): { named: boolean; read: boolean; status?: ApprovalStatus } {
+  const key = wanted && ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
+  const [known, setKnown] = useState<{ key: string; status?: ApprovalStatus } | null>(null);
   useEffect(() => {
     if (key === null) return undefined;
     let newest = 0;
@@ -70,14 +58,43 @@ function useCanWriteOff({ ticketId, approvalRequestId }: HeldEntry, allowed: boo
       void readRequests(ticketId!).then((requests) => {
         if (mine !== newest) return;
         const status = requests?.find((r) => r.id === approvalRequestId)?.status;
-        setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, open: status === 'pending' }));
+        setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, status }));
       });
     };
     read();
     const off = onBillingChanged(read);
     return () => { newest = -1; off(); };
   }, [key, ticketId, approvalRequestId]);
-  return allowed && (key === null || (known?.key === key && !known.open));
+  const read = key !== null && known?.key === key;
+  return { named: key !== null, read, status: read ? known.status : undefined };
+}
+
+/** The words for a request that ended without a yes; every other one is still waited for, as far as is known. */
+const ENDED_WORDS: Partial<Record<ApprovalStatus, string>> = { denied: 'declined', expired: 'expired', cancelled: 'withdrawn' };
+
+/** Held time: it waits for the customer, or how its request ended. */
+export function AwaitingApprovalChip({ entry, className = '' }: { entry: HeldEntry; className?: string }) {
+  const { t } = useTranslation('tickets');
+  const { status } = useRequestOf(entry);
+  const ended = status && ENDED_WORDS[status];
+  return (
+    <span
+      className={`rounded-full border px-1.5 py-0.5 text-xs font-medium ${ended ? CHIP_TONE.neutral : CHIP_TONE.warning} ${className}`}
+      data-testid={`time-entry-awaiting-approval-${entry.id}`}
+    >
+      {ended ? t(/* i18n-dynamic */ `ticketApproval.held.${ended}`) : t('ticketApproval.held.chip')}
+    </span>
+  );
+}
+
+/**
+ * Whether held time can be written off: not while the customer may still
+ * answer its request, nor before that is known. Where the request cannot be
+ * read it stays offered, because the server decides and says why it refuses.
+ */
+function useCanWriteOff(entry: HeldEntry, allowed: boolean): boolean {
+  const { named, read, status } = useRequestOf(entry, allowed);
+  return allowed && (!named || (read && status !== 'pending'));
 }
 
 /**

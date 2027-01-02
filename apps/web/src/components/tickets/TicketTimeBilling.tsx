@@ -576,7 +576,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
                       {t('ticketTimeBilling.invoiced')}
                     </span>
                   )}
-                  {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} />}
+                  {isAwaitingApproval(entry) && <AwaitingApprovalChip entry={{ ...entry, ticketId }} />}
                   {sourceBadgeLabelKey(entry.source) && (
                     <span
                       data-testid={`time-entry-source-${entry.id}`}

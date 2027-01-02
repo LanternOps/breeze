@@ -610,6 +610,19 @@ describe('TimesheetPage held time', () => {
     expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
   });
 
+  it('says that the customer did not approve, from the one read that Write off needs', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/billing-profiles/work-types') return { ok: true, json: async () => ({ workTypes: [] }) } as Response;
+      if (url === '/tickets/tk-1/approval-summary') return jsonRes({ requests: [{ id: 'rq-1', status: 'denied' }] });
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ date: '2026-06-08', totalMinutes: 90, billableMinutes: 90, entries: [{ ...heldEntry, ticketId: 'tk-1', approvalRequestId: 'rq-1' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    await waitFor(() => expect(screen.getByTestId('time-entry-awaiting-approval-held-1')).toHaveTextContent('Not approved'));
+    expect(screen.getByTestId('time-entry-write-off-held-1')).toBeInTheDocument();
+    expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/tickets/tk-1/approval-summary')).toHaveLength(1);
+  });
+
   it('marks an entry whose billing was set by hand, and no other', async () => {
     fetchWithAuth.mockImplementation(async (url: string) => {
       if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ ...week.days[0], entries: [{ ...entry, billingOverridden: true }, { ...entry, id: 'te-plain', billingOverridden: false }, { ...entry, id: 'te-old' }] }, ...week.days.slice(1)] });

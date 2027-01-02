@@ -1144,7 +1144,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 {t('longTail.time.TimesheetPage.approved')}
                               </span>
                             )}
-                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} className="order-2 self-center lg:order-none" />}
+                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entry={entry} className="order-2 self-center lg:order-none" />}
                             {!entry.isBillable && (
                               <span className="order-2 self-center text-xs text-muted-foreground lg:order-none">{t('longTail.time.TimesheetPage.nonBillable')}</span>
                             )}
