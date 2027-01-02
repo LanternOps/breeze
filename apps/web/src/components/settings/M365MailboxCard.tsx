@@ -181,6 +181,7 @@ function TrustedArcSealers({
       });
       savedOk = true;
     } catch (err) {
+      setSent(null);
       if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.gatewaySaveFailed'));
     } finally {
       setSaving(false);
@@ -289,10 +290,11 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
 
   // Never rejects: a failed re-read after a change is not a failed change. An
   // ended session stays on "Loading": the redirect to the login page follows.
-  // `quiet` keeps the list on screen, and with it what is typed in a row.
+  // `quiet` keeps the list on screen, and with it what is typed in a row; `changedHere`
+  // keeps it after a failure too, because the list shows the change already.
   // An older answer never replaces a newer one.
   const readRef = useRef(0);
-  const refresh = useCallback(async (quiet = false) => {
+  const refresh = useCallback(async (quiet = false, changedHere = false) => {
     const read = ++readRef.current;
     if (!quiet) setLoading(true);
     setLoadError(null);
@@ -316,8 +318,8 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
       if (read !== readRef.current) return;
       const failure = loadErrorFromThrown(err);
       if (!failure) return;
-      if (quiet && failure.kind !== 'forbidden' && failure.kind !== 'notFound') {
-        // The list already shows what was changed; taking it away would take the focus and typed text with it.
+      if (changedHere && failure.kind !== 'forbidden' && failure.kind !== 'notFound') {
+        // Taking the list away would take the focus and typed text with it.
         console.warn('[M365MailboxCard] the mailboxes were not read again', err);
         return;
       }
@@ -393,7 +395,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
   const handleSealersSaved = useCallback(
     (id: string, sealers: string[]) => {
       setConnections((shown) => shown.map((c) => (c.id === id ? { ...c, trustedArcSealers: sealers } : c)));
-      return refresh(true);
+      return refresh(true, true);
     },
     [refresh],
   );
@@ -446,7 +448,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
         // The question and the row go at once; the list is read behind them.
         setDisconnecting(null);
         setConnections((shown) => shown.filter((connection) => connection.id !== id));
-        void refresh(true);
+        void refresh(true, true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.disconnectFailed'));
       } finally {

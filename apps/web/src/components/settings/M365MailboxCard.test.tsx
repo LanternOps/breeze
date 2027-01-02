@@ -408,6 +408,22 @@ describe('M365MailboxCard', () => {
         expect(save).toHaveFocus();
       });
 
+      it('text whose save failed is not replaced by a list that somebody else changed', async () => {
+        const failing = { ...conn(), status: 'error' };
+        fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [failing] }));
+        render(<M365MailboxCard />);
+        const input = await screen.findByTestId('m365-arc-sealers-input');
+        fireEvent.change(input, { target: { value: 'mine.example' } });
+        fetchWithAuth.mockResolvedValueOnce(jsonRes({ error: 'x' }, false, 500));
+        fireEvent.click(screen.getByTestId('m365-arc-sealers-save'));
+        await waitFor(() => expect(screen.getByTestId('m365-arc-sealers-save')).not.toHaveAttribute('aria-disabled'));
+        fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true }));
+        fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [{ ...failing, displayName: 'Read again', trustedArcSealers: ['theirs.example'] }] }));
+        fireEvent.click(screen.getByRole('button', { name: /re-test/i }));
+        await screen.findByText('Read again');
+        expect(screen.getByTestId('m365-arc-sealers-input')).toHaveValue('mine.example');
+      });
+
       it('it goes when the person may not read it any more', async () => {
         await saveFirst('gateway.example', {}, [jsonRes({ error: 'x' }, false, 403)]);
         expect(screen.getByTestId('m365-mailbox-error')).toBeInTheDocument();
@@ -481,6 +497,16 @@ describe('M365MailboxCard', () => {
       await retest(jsonRes({ ok: false, error: 'Access is denied.' }));
       expect(showToast).toHaveBeenCalledTimes(1);
       expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Re-test of support@a.com failed: Access is denied.' });
+    });
+
+    it('says so when the list cannot be read again: the status in the row is the old one', async () => {
+      fetchWithAuth
+        .mockResolvedValueOnce(jsonRes({ connections: [failing] }))
+        .mockResolvedValueOnce(jsonRes({ ok: true }))
+        .mockResolvedValue(jsonRes({ error: 'x' }, false, 500));
+      render(<M365MailboxCard />);
+      fireEvent.click(await screen.findByRole('button', { name: /re-test/i }));
+      expect(await screen.findByTestId('m365-mailbox-error')).toBeInTheDocument();
     });
 
     it('reads the list again when the connection changed meanwhile', async () => {
