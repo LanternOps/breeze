@@ -32,6 +32,7 @@ vi.mock('../../filters/DeviceTargetSelector', () => ({
   ),
 }));
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import { useOrgStore } from '@/stores/orgStore';
 import SweepDialog from './SweepDialog';
 import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
@@ -507,5 +508,76 @@ describe('SweepDialog', () => {
     await click('sweep-dialog-confirm');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.getByTestId('sweep-dialog-error')).toBeInTheDocument();
+  });
+});
+
+describe('what was entered', () => {
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+  const held = () => {
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const stays = !confirmLeave();
+    leave.mockRestore();
+    return stays;
+  };
+  const toPaths = async () => {
+    await click('sweep-dialog-next');
+    fireEvent.change(screen.getByTestId('sweep-dialog-scan-type'), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByTestId('sweep-dialog-paths'), { target: { value: 'C:\\Temp' } });
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ organizations: [] as never, currentOrgId: null });
+    previewResponse = json(200, { data: preview() });
+    createResponse = json(201, { data: { groupId: 'grp-new', sweeps: [] } });
+    route();
+  });
+
+  it('closes without a question while nothing is entered, also with paths it opened with', async () => {
+    renderDialog({ scanType: 'custom', paths: ['C:\\Temp'] });
+    expect(held()).toBe(false);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(question()).toBeNull();
+  });
+
+  it.each(['Escape', 'Cancel'])('asks once before %s drops the paths, and holds the page', async (way) => {
+    renderDialog();
+    await toPaths();
+    expect(held()).toBe(true);
+    if (way === 'Escape') fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    else await click('sweep-dialog-cancel');
+    expect(onClose).not.toHaveBeenCalled();
+    await click('settings-discard-confirm');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('picked devices ask too', async () => {
+    renderDialog();
+    fireEvent.click(screen.getByTestId('sweep-dialog-scope-devices'));
+    await click('stub-target-pick');
+    await click('sweep-dialog-cancel');
+    expect(question()).toBeInTheDocument();
+  });
+
+  it('goes to the started sweep without a question', async () => {
+    renderDialog();
+    await toPaths();
+    let leftFreely: boolean | undefined;
+    navigateTo.mockImplementation(() => { leftFreely = !held(); });
+    for (let i = 0; i < 3; i += 1) await click('sweep-dialog-next');
+    await click('sweep-dialog-confirm');
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+    expect(leftFreely).toBe(true);
+    expect(question()).toBeNull();
+  });
+
+  it('stays while a request is on its way', async () => {
+    renderDialog();
+    await walkToConfirm();
+    fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+    await click('sweep-dialog-confirm');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('sweep-dialog-cancel')).toBeDisabled();
   });
 });

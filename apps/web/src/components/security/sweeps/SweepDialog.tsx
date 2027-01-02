@@ -18,6 +18,7 @@ import { ActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { useOrgStore } from "@/stores/orgStore";
 import { Dialog } from "../../shared/Dialog";
+import { useDiscardGuard } from "../../settings/useDiscardGuard";
 import { showToast } from "../../shared/Toast";
 import { DeviceTargetSelector } from "../../filters/DeviceTargetSelector";
 import {
@@ -202,6 +203,14 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
             ? preview !== null
             : false);
 
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: pathsText !== (prefill.paths ?? []).join("\n")
+      || ttl !== String(SECURITY_SWEEP_TTL_HOURS_DEFAULT)
+      || [orgIds, siteIds, groupTarget.groupIds, deviceTarget.deviceIds].some((picked) => (picked?.length ?? 0) > 0),
+    busy,
+    onClose,
+  });
+
   const clearErrors = () => {
     setError(null);
     setMfaRequired(null);
@@ -254,6 +263,8 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
     setBusy(true);
     try {
       const created = await createSweep({ ...body, previewDigest: preview.previewDigest });
+      // It is started: going to it drops nothing.
+      release();
       onClose();
       if (typeof window !== "undefined" && window.location.pathname === "/security/scans") {
         window.location.hash = sweepsHash(created.groupId);
@@ -295,7 +306,8 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
   const setNames = prefill.ruleSetNames?.join(", ");
 
   return (
-    <Dialog open onClose={onClose} title={t("sweeps.dialog.title")} maxWidth="2xl" className="flex max-h-[90vh] flex-col p-6">
+    <>
+    <Dialog open onClose={requestClose} title={t("sweeps.dialog.title")} maxWidth="2xl" className="flex max-h-[90vh] flex-col p-6">
       <div data-testid="sweep-dialog" className="flex min-h-0 flex-1 flex-col gap-4">
         <div>
           <h3 className="text-lg font-semibold">{t("sweeps.dialog.title")}</h3>
@@ -612,7 +624,7 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                   href={sweepGroupHref(runningGroupId)}
                   onClick={(event) => {
                     // On the scans page itself nothing reloads, so the dialog must make way.
-                    if (claimSamePageHashClick(event)) onClose();
+                    if (claimSamePageHashClick(event)) requestClose();
                   }}
                   className="mt-1 inline-block font-medium underline"
                 >
@@ -627,8 +639,9 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
           <button
             type="button"
             data-testid="sweep-dialog-cancel"
-            onClick={onClose}
-            className="rounded-md border px-3 py-2 text-sm"
+            onClick={requestClose}
+            disabled={busy}
+            className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
           >
             {t("common:actions.cancel")}
           </button>
@@ -671,5 +684,7 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
