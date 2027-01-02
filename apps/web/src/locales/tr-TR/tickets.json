@@ -361,7 +361,8 @@
     "ticketWrongPartner": "Bu bilet başka bir iş ortağına ait.",
     "started": "Zamanlayıcı başlatıldı",
     "stopFailed": "Zamanlayıcı durdurulamadı",
-    "entrySaved": "Zaman girişi kaydedildi"
+    "entrySaved": "Zaman girişi kaydedildi",
+    "heldForApproval": "Bu süre, faturalandırılmadan önce müşterinin onayını bekliyor."
   },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",

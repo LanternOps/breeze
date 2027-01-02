@@ -144,7 +144,9 @@ export default function TimerWidget() {
         noteRunningTimer(running);
         return;
       }
-      await stopTimerAction({ description: description || undefined, ...(canManageBilling && billable !== subject.isBillable ? { isBillable: billable } : {}) });
+      // The note as it stands: emptied here, it is emptied. One that was not there when the window opened is not touched.
+      const note = description || stopFor?.description ? { description } : {};
+      await stopTimerAction({ ...note, ...(canManageBilling && billable !== subject.isBillable ? { isBillable: billable } : {}) });
       // Its own clock goes with the timer; a control of the page is still there.
       if (openedFrom.current !== buttonRef.current && openedFrom.current?.isConnected) openedFrom.current.focus();
       setStopFor(null);

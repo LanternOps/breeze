@@ -361,7 +361,8 @@
     "ticketWrongPartner": "That ticket belongs to a different partner.",
     "started": "Timer started",
     "stopFailed": "Failed to stop timer",
-    "entrySaved": "Time entry saved"
+    "entrySaved": "Time entry saved",
+    "heldForApproval": "It waits for the customer's approval before it can be invoiced."
   },
   "inboundReviewQueue": {
     "title": "Review queue",

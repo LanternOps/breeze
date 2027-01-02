@@ -361,7 +361,8 @@
     "ticketWrongPartner": "Ese ticket pertenece a otro socio.",
     "started": "Cronómetro iniciado",
     "stopFailed": "No se pudo detener el cronómetro",
-    "entrySaved": "Entrada de tiempo guardada"
+    "entrySaved": "Entrada de tiempo guardada",
+    "heldForApproval": "Este tiempo espera la aprobación del cliente antes de poder facturarse."
   },
   "inboundReviewQueue": {
     "title": "Cola de revisión",

@@ -361,7 +361,8 @@
     "ticketWrongPartner": "Questo ticket appartiene a un altro partner.",
     "started": "Timer avviato",
     "stopFailed": "Impossibile arrestare il timer",
-    "entrySaved": "Voce di tempo salvata"
+    "entrySaved": "Voce di tempo salvata",
+    "heldForApproval": "Questo tempo attende l'approvazione del cliente prima di poter essere fatturato."
   },
   "inboundReviewQueue": {
     "title": "Coda di revisione",

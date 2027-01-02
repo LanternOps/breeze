@@ -361,7 +361,8 @@
     "ticketWrongPartner": "Esse chamado pertence a outro parceiro.",
     "started": "Cronômetro iniciado",
     "stopFailed": "Falha ao parar o cronômetro",
-    "entrySaved": "Entrada de tempo salva"
+    "entrySaved": "Entrada de tempo salva",
+    "heldForApproval": "Este tempo aguarda a aprovação do cliente antes de poder ser faturado."
   },
   "inboundReviewQueue": {
     "title": "Fila de revisão",

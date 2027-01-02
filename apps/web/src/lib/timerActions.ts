@@ -178,20 +178,30 @@ export async function startTimerAction(
   broadcastTimerChanged();
 }
 
+/**
+ * `message`, and that the saved time waits for the approval of the customer
+ * when the answer says so. An older API does not say: the message as it is.
+ */
+export function withApprovalHold(message: string, saved: { approvalHold?: unknown } | null | undefined): string {
+  if (!saved?.approvalHold) return message;
+  return `${message}${/[.!?]$/.test(message) ? '' : '.'} ${i18n.t('tickets:timerActions.heldForApproval')}`;
+}
+
 /** A timer that ran for longer than this was probably forgotten. */
 const LONG_TIMER_MS = 8 * 60 * 60_000;
 
-interface StoppedEntry { id?: string; startedAt?: string; endedAt?: string }
+interface StoppedEntry { id?: string; startedAt?: string; endedAt?: string; approvalHold?: unknown }
 
 /** The message for a timer that ran long, with a link to its entry. False for any other. */
-function saidLongTimer({ id, startedAt, endedAt }: StoppedEntry): boolean {
+function saidLongTimer(entry: StoppedEntry): boolean {
+  const { id, startedAt, endedAt } = entry;
   if (!id || !startedAt || !endedAt) return false;
   const ran = Date.parse(endedAt) - Date.parse(startedAt);
   if (!(ran > LONG_TIMER_MS)) return false;
   const week = timesheetWeekOf(timesheetDayOf(startedAt));
   showToast({
     type: 'warning',
-    message: i18n.t('common:longTail.time.TimerWidget.longTimer', { duration: formatMinutes(Math.floor(ran / 60_000)) }),
+    message: withApprovalHold(i18n.t('common:longTail.time.TimerWidget.longTimer', { duration: formatMinutes(Math.floor(ran / 60_000)) }), entry),
     // Until it is dismissed: the person may have to think about when they stopped working.
     duration: 0,
     action: {
@@ -213,7 +223,7 @@ export async function stopTimerAction(input: { description?: string; isBillable?
     request: () => fetchWithAuth('/time-entries/stop', { method: 'POST', body: JSON.stringify(input) }),
     errorFallback: i18n.t('tickets:timerActions.stopFailed'),
     // Empty: `saidLongTimer` has said it already.
-    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : i18n.t('tickets:timerActions.entrySaved')),
+    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : withApprovalHold(i18n.t('tickets:timerActions.entrySaved'), body?.data)),
     friendly,
   });
   broadcastTimerChanged();

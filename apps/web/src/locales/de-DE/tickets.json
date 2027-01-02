@@ -361,7 +361,8 @@
     "ticketWrongPartner": "Dieses Ticket gehört zu einem anderen Partner.",
     "started": "Timer gestartet",
     "stopFailed": "Der Timer konnte nicht gestoppt werden",
-    "entrySaved": "Zeiteintrag gespeichert"
+    "entrySaved": "Zeiteintrag gespeichert",
+    "heldForApproval": "Die Zeit wartet auf die Freigabe des Kunden und kann erst danach in Rechnung gestellt werden."
   },
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",

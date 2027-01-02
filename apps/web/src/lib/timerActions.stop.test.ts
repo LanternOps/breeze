@@ -40,6 +40,32 @@ describe('the message after a timer was stopped', () => {
   });
 });
 
+describe('time that waits for the approval of the customer', () => {
+  beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
+  const answer = (over: object) =>
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: { id: 'te-9', startedAt: '2026-06-15T00:00:00.000Z', endedAt: '2026-06-15T01:00:00.000Z', ...over } }) } as Response);
+  const said = () => (showToast.mock.calls.at(-1)![0] as { message: string }).message;
+
+  it('is said with the message that it was saved', async () => {
+    answer({ approvalHold: { requestId: 'r-1', trigger: 'budget' } });
+    await stopTimerAction();
+    expect(said()).toBe("Time entry saved. It waits for the customer's approval before it can be invoiced.");
+    // Not held, and an older API that does not say.
+    for (const over of [{ approvalHold: null }, {}]) {
+      answer(over);
+      await stopTimerAction();
+      expect(said()).toBe('Time entry saved');
+    }
+  });
+
+  it('is said also after a timer that ran long', async () => {
+    answer({ endedAt: '2026-06-15T09:12:00.000Z', approvalHold: { requestId: 'r-1', trigger: 'budget' } });
+    await stopTimerAction();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(said()).toMatch(/9h 12m.*correct the end\. It waits for the customer's approval/);
+  });
+});
+
 describe('a timer, in another language', () => {
   // The language changes after the module was loaded, as on a page that is already drawn.
   beforeEach(async () => {
