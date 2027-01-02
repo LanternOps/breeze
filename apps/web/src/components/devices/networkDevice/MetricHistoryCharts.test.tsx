@@ -2,6 +2,7 @@ import '@/lib/i18n';
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,10 +16,11 @@ vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 // never renders. Stubbing ChartWidget keeps these assertions on OUR logic
 // (which OID, which type, which subtitle) instead of on recharts' internals.
 vi.mock('../../analytics/ChartWidget', () => ({
-  default: ({ title, subtitle, type, data, series }: { title: string; subtitle?: string; type: string; data: unknown[]; series: unknown[] }) => (
+  default: ({ title, subtitle, type, data, series, failure }: { title: string; subtitle?: string; type: string; data: unknown[]; series: unknown[]; failure?: ReactNode }) => (
     <div data-testid={`chart-widget-${title}`} data-type={type} data-points={data.length} data-rows={JSON.stringify(data)} data-series={JSON.stringify(series)}>
       {title}
       {subtitle ? <span>{subtitle}</span> : null}
+      {failure}
     </div>
   ),
 }));

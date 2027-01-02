@@ -79,24 +79,23 @@ function OidChart({
     label: metric.instance ? `${metric.name || entry.name} / ${metric.instance}` : metric.name || entry.name,
   })), [series, entry.name]);
 
-  if (error) {
-    return (
-      <div
-        className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-        data-testid={`network-detail-chart-error-${entry.baseOid}`}
+  // Given to the chart, and not drawn in its place: the chart holds the lines that the person chose.
+  const failure = error && (
+    <div
+      className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+      data-testid={`network-detail-chart-error-${entry.baseOid}`}
+    >
+      <p>{error}</p>
+      <button
+        type="button"
+        data-testid={`network-detail-chart-retry-${entry.baseOid}`}
+        onClick={reload}
+        className="mt-1 text-xs underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <p>{error}</p>
-        <button
-          type="button"
-          data-testid={`network-detail-chart-retry-${entry.baseOid}`}
-          onClick={reload}
-          className="mt-1 text-xs underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {t('networkDeviceDetailPage.tryAgain')}
-        </button>
-      </div>
-    );
-  }
+        {t('networkDeviceDetailPage.tryAgain')}
+      </button>
+    </div>
+  );
 
   return (
     <div data-testid={`network-detail-chart-${entry.baseOid}`} aria-busy={loading || undefined}>
@@ -114,6 +113,7 @@ function OidChart({
         xKey="timestamp"
         series={chartSeries}
         height={220}
+        failure={failure}
       />
       {truncatedSeries && (
         <p className="mt-1 text-xs text-muted-foreground" data-testid={`network-detail-chart-truncated-${entry.baseOid}`}>
