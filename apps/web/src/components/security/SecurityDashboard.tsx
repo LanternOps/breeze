@@ -1304,7 +1304,7 @@ export default function SecurityDashboard({
                             className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-2 text-xs hover:bg-muted/50"
                           >
                             <div className="min-w-0">
-                              <p className="font-medium">{device.name}</p>
+                              <p className="font-medium [overflow-wrap:anywhere]">{device.name}</p>
                               {device.hostname && (
                                 <p
                                   className="truncate text-muted-foreground"
@@ -1423,7 +1423,7 @@ export default function SecurityDashboard({
                   sortedRecommendations.map((rec) => (
                     <div key={rec.id} className="rounded-md bg-muted/30 p-4">
                       <div className="flex items-start justify-between gap-4">
-                        <div>
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
                           <p className="text-sm font-medium">{rec.title}</p>
                           {rec.description && (
                             <p className="mt-1 text-xs text-muted-foreground">
@@ -1433,7 +1433,7 @@ export default function SecurityDashboard({
                         </div>
                         <span
                           className={cn(
-                            "rounded-full border px-2 py-1 chart-legend-xs font-semibold uppercase",
+                            "shrink-0 rounded-full border px-2 py-1 chart-legend-xs font-semibold uppercase",
                             priorityStyles[rec.priority],
                           )}
                         >

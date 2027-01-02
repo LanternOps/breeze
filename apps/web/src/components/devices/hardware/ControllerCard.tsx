@@ -61,14 +61,14 @@ export default function ControllerCard({ controller, components }: {
     && c.source !== 'windows_physical_disk' && c.source !== 'smartctl');
   return <article data-testid="hardware-controller-card" className="rounded-lg border p-4 space-y-4">
     <header className="flex flex-wrap items-start justify-between gap-2">
-      <div><h4 className="font-semibold">{controller.name}</h4>
+      <div className="min-w-0 break-words"><h4 className="font-semibold">{controller.name}</h4>
         <p className="text-xs text-muted-foreground">{t('hardwareHealth.identity')}</p>
         <p className="text-sm">{controller.model ?? '—'} / {controller.serial ?? '—'} / {controller.firmware ?? '—'}</p>
       </div><State c={controller} />
     </header>
     <div className="flex flex-wrap items-center gap-2">
       {children.filter(c => c.componentType === 'cache_battery').map(c =>
-        <div key={c.componentKey}>{c.name} <State c={c} /></div>)}
+        <div key={c.componentKey} className="min-w-0 break-words">{c.name} <State c={c} /></div>)}
       <span className="text-xs text-muted-foreground">{t('hardwareHealth.enclosures', {
         total: children.filter(c => c.componentType === 'enclosure').length,
       })}</span>

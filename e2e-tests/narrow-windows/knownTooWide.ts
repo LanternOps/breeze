@@ -31,15 +31,11 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     [`/configuration-policies/${ID.policy}`]: 108,
     [`/devices/${ID.device}#activities`]: 21,
     [`/devices/${ID.device}#details`]: 160,
-    [`/devices/${ID.device}#hardware`]: 148,
     [`/devices/${ID.device}#patches`]: 18,
     [`/devices/${ID.device}#security`]: 108,
     '/devices/groups': 77,
     [`/devices/unassigned#${ID.device}`]: { dialog: 133 },
     '/integrations': 98,
-    '/profile': 219,
-    [`/scripts/${ID.script}`]: { px: 105, headCut: true },
-    '/security': 214,
     '/security/scans': 225,
     '/settings/billing#documents': 25,
     '/settings/partner': 110,
@@ -50,7 +46,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
   ...at(1280, {
     '/backup': 108,
     [`/billing/invoices/${ID.invoice}`]: 142,
-    '/security': 32,
     [`/tickets/${ID.ticket}`]: 64,
   }),
 ];

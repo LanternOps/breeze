@@ -429,60 +429,63 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         { label: t('scriptEditPage.breadcrumb.scripts'), href: home },
         { label: isNew ? t('scriptEditPage.breadcrumb.new') : (storedName || t('scriptEditPage.breadcrumb.edit')) }
       ]} />
-      <PageHeader
-        title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
-        badge={!isNew && scriptScope && (
-          <ScriptScope orgId={scriptScope.orgId} partnerId={scriptScope.partnerId} isSystem={scriptScope.isSystem} />
-        )}
-        actions={!isNew && (
-          <>
-            {mayDelete && (
-              <button
-                ref={deleteButton}
+      {/* The name of a script may be one long word: it breaks. */}
+      <div className="break-words">
+        <PageHeader
+          title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
+          badge={!isNew && scriptScope && (
+            <ScriptScope orgId={scriptScope.orgId} partnerId={scriptScope.partnerId} isSystem={scriptScope.isSystem} />
+          )}
+          actions={!isNew && (
+            <>
+              {mayDelete && (
+                <button
+                  ref={deleteButton}
+                  type="button"
+                  onClick={() => { if (!deleting) setAsksDelete(true); }}
+                  disabled={submitting || duplicating}
+                  // Not `disabled`: the question gives the focus back to this button as it is answered.
+                  aria-disabled={deleting}
+                  data-testid="script-page-delete"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {t('common:actions.delete')}
+                </button>
+              )}
+              {can('scripts', 'write') && <button
                 type="button"
-                onClick={() => { if (!deleting) setAsksDelete(true); }}
-                disabled={submitting || duplicating}
-                // Not `disabled`: the question gives the focus back to this button as it is answered.
-                aria-disabled={deleting}
-                data-testid="script-page-delete"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                onClick={duplicate.requestClose}
+                disabled={submitting || duplicating || deleting}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Trash2 className="h-4 w-4" />
-                {t('common:actions.delete')}
-              </button>
-            )}
-            {can('scripts', 'write') && <button
-              type="button"
-              onClick={duplicate.requestClose}
-              disabled={submitting || duplicating || deleting}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <Copy className="h-4 w-4" />
-              {t('scriptEditPage.actions.duplicate')}
-            </button>}
-            <a
-              href={`/scripts/${scriptId}/executions`}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
-            >
-              <History className="h-4 w-4" />
-              {t('scriptEditPage.actions.executionHistory')}
-            </a>
-            {mayRun && (
-              <button
-                type="button"
-                onClick={() => void handleRun()}
-                disabled={dirty || submitting || deleting}
-                aria-describedby={dirty ? 'script-page-run-unsaved' : undefined}
-                data-testid="script-page-run"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                <Copy className="h-4 w-4" />
+                {t('scriptEditPage.actions.duplicate')}
+              </button>}
+              <a
+                href={`/scripts/${scriptId}/executions`}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
               >
-                <Play className="h-4 w-4" />
-                {t('scriptEditPage.actions.run')}
-              </button>
-            )}
-          </>
-        )}
-      />
+                <History className="h-4 w-4" />
+                {t('scriptEditPage.actions.executionHistory')}
+              </a>
+              {mayRun && (
+                <button
+                  type="button"
+                  onClick={() => void handleRun()}
+                  disabled={dirty || submitting || deleting}
+                  aria-describedby={dirty ? 'script-page-run-unsaved' : undefined}
+                  data-testid="script-page-run"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Play className="h-4 w-4" />
+                  {t('scriptEditPage.actions.run')}
+                </button>
+              )}
+            </>
+          )}
+        />
+      </div>
       {mayRun && dirty && (
         <p id="script-page-run-unsaved" role="status" data-testid="script-page-run-unsaved" className="text-sm text-muted-foreground md:text-right">
           {t('scriptEditPage.runUnsaved')}
