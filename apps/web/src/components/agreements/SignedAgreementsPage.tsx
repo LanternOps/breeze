@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { setHashParams, useHashParam } from '@/lib/useHashParam';
@@ -33,6 +33,8 @@ interface Organization {
 export interface SignedAgreementsPageProps {
   /** Org-record embed: pin the list to one organization and hide the Organization column. */
   lockedOrgId?: string;
+  /** Its name, where the host knows it: then the organizations are not read. */
+  lockedOrgName?: string;
   /** Contract-detail embed: pin the list to one contract, hide the Contract column and the link action. */
   lockedContractId?: string;
   /** The view to open on. Default: signed. */
@@ -48,6 +50,7 @@ export interface SignedAgreementsPageProps {
  */
 export default function SignedAgreementsPage({
   lockedOrgId,
+  lockedOrgName,
   lockedContractId,
   defaultStatus = 'signed',
 }: SignedAgreementsPageProps = {}) {
@@ -110,9 +113,12 @@ export default function SignedAgreementsPage({
   const toggleUnlinked = () => show(status, !unlinkedOnly);
   const selectStatus = (next: StatusView) => { if (next !== status) show(next, unlinkedOnly); };
 
-  const [orgNames, setOrgNames] = useState<Record<string, string>>({});
+  const [readNames, setOrgNames] = useState<Record<string, string>>({});
+  const orgNames = useMemo(() => (lockedOrgId && lockedOrgName ? { [lockedOrgId]: lockedOrgName } : readNames), [lockedOrgId, lockedOrgName, readNames]);
 
+  const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   useEffect(() => {
+    if (orgNamed) return;
     void (async () => {
       try {
         const list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
@@ -122,7 +128,7 @@ export default function SignedAgreementsPage({
         // organization column showing its '—' fallback. No toast.
       }
     })();
-  }, []);
+  }, [orgNamed]);
 
   /** After recording: the new agreement is on the signed view, and the unlinked
    *  filter would hide one that was filed against a contract. Without an answer

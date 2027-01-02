@@ -418,6 +418,21 @@ describe('QuotesPage', () => {
       expect(screen.getByRole('heading', { level: 2, name: 'Quotes' })).toBeInTheDocument();
     });
 
+    it('takes the name from the record: it reads no organizations, and the create dialog names the one', async () => {
+      fetchMock.mockImplementation(async (input: string) => {
+        if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+        if (input.startsWith('/quotes')) return json({ data: QUOTES });
+        return json({}, false, 404);
+      });
+      render(<QuotesPage lockedOrgId="org-1" lockedOrgName="Name of the record" />);
+      await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('quotes-create-open'));
+      const orgSelect = screen.getByTestId('quotes-create-org') as HTMLSelectElement;
+      expect(orgSelect.value).toBe('org-1');
+      expect(within(orgSelect).getByText('Name of the record')).toBeInTheDocument();
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations'))).toEqual([]);
+    });
+
     // The org list is a single, server-default-sized page — a partner with
     // more orgs than that page holds can lock to one outside it (#5110 review).
     it('fetches the locked org directly and shows it in the create dialog when it falls outside the default org-list page', async () => {
