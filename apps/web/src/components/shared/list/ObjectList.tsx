@@ -40,6 +40,7 @@ import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
 import { useListSelection, type SettledRows } from './useListSelection';
 import { useListState } from './useListState';
+import { usePageOfSet } from './usePageOfSet';
 import { useRovingRows } from './useRovingRows';
 import { chooserItemsForVisit, useVisitColumns } from './visitColumns';
 
@@ -191,7 +192,8 @@ export interface ObjectListProps<Row, Q = unknown> {
    * What the source reads beyond the list's own state (a preset, a
    * projection's arguments), serialized. A change is another set of rows: it
    * clears the selection, so an "all matching" query captured for the old set
-   * never runs, and goes back to page 1.
+   * never runs, and goes back to page 1, unless it came with an address, which
+   * names the page itself.
    */
   sourceKey?: string;
   /**
@@ -209,7 +211,7 @@ export interface ObjectListProps<Row, Q = unknown> {
   settledRows?: SettledRows<Q> | null;
   /**
    * The page's own narrowing of the list, kept outside its filter (a review
-   * state). A change goes back to page one and clears the selection.
+   * state). A change acts on the page and the selection as one of `sourceKey` does.
    */
   narrowKey?: string;
   /** Anything else that changes what a captured selection would act on; a change clears the selection. */
@@ -232,6 +234,8 @@ export interface ObjectListProps<Row, Q = unknown> {
    * in place (a status event), so a row changes without the page moving.
    */
   liveRow?(row: Row): Row;
+  /** The row whose record is open on the page (beside the list, or in a dialog over it): it is marked in the table and on its card. */
+  isCurrentRow?(row: Row): boolean;
   /**
    * Lays out the page's rows for drawing (#14460): their order, the rows left
    * out (a collapsed group), and each drawn row's lead, group edge and line
@@ -358,6 +362,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     renderBody,
     openRowOnEnter,
     liveRow,
+    isCurrentRow,
     arrangeRows,
     hiddenMatchingNote,
     onSortedRows,
@@ -489,41 +494,24 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     });
   }, [userId, prefs.owner, settingsReady, inUse.pageSize, ownSort?.key, ownSort?.dir, update]);
 
-  // Another set of rows starts at page 1. A layout effect, so the request for
-  // the new set (a passive effect) never carries the old page.
-  const shownSourceKey = useRef(sourceKey);
-  useIsomorphicLayoutEffect(() => {
-    if (shownSourceKey.current === sourceKey) return;
-    shownSourceKey.current = sourceKey;
-    update({ page: 1 });
-  }, [sourceKey, update]);
-  // A narrowing of the same rows starts at page 1 too, the same way.
-  const shownNarrowKey = useRef(narrowKey);
-  useIsomorphicLayoutEffect(() => {
-    if (shownNarrowKey.current === narrowKey) return;
-    shownNarrowKey.current = narrowKey;
-    update({ page: 1 });
-  }, [narrowKey, update]);
+  const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
+  // Another source or another narrowing is another set of rows.
+  const restarts = usePageOfSet(JSON.stringify([sourceKey, narrowKey]), orgScope.ready ? scopeKey : null, update);
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   // A filter that cannot be read or sent is not an absent filter: nothing loads
   // and no row is drawn until it is cleared or edited.
   const unreadable = hash.unreadableFilter !== undefined;
   const held = unreadable || heldByPage || (hash.filter !== null && !takesFilter(source, hash.filter));
-  const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
   // The rows loaded are of this organization scope and this source: a change
   // of either is another set of rows, never shown as the next one's. Kept
   // apart from `scopeKey`, which the selection's reset key reads on its own.
   const dataKey = JSON.stringify([scopeKey, sourceKey]);
-  // In the render where the source or the narrowing changes, the page-1 resets
-  // above have not run yet: the query asks for page 1 already, so the change
-  // sends one request.
-  const rowsChanging = shownSourceKey.current !== sourceKey || shownNarrowKey.current !== narrowKey;
   const queryState: ListQueryState = {
     filter: hash.filter,
     search: hash.search,
     sort,
-    page: rowsChanging ? 1 : hash.page,
+    page: restarts ? 1 : hash.page,
     pageSize,
     cls: hash.cls ?? undefined,
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
@@ -832,6 +820,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (ticksRefused) clearTicks();
   }, [ticksRefused, clearTicks]);
 
+  const tickable = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Why no row drawn can be ticked: what the rows say when they all say the same.
+  const reasons = new Set(tickable === 0 ? drawnRows.map((row) => selection.selectableReason(row)) : []);
+  const pageReason = reasons.size > 1 ? t('list.selection.noneSelectable') : ([...reasons][0] ?? null);
+
   // Memoized rows take these as props: each stays the same function and reads the latest render.
   const latest = useRef({ toggleRow: selection.toggleRow, drawnRows, getRowFacts });
   useIsomorphicLayoutEffect(() => {
@@ -850,6 +843,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onToggleRow,
     pageState: selection.pageState(drawnRows),
     onTogglePage: () => selection.togglePage(drawnRows),
+    pageReason,
     rowLabel,
   };
   // What the table, the cards and `renderBody` draw checkboxes from; none when the list takes no selection.
@@ -880,7 +874,6 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     [ownRowActions, hasRowActions, actions, can, getRowId, rowLabel, givesFacts, readRowFacts, testId],
   );
 
-  const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
   // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
   const hiddenMatching =
     selection.selection.mode === 'matching' ? leftOut.filter((row) => selection.isSelected(getRowId(row))).length : leftOut.length;
@@ -897,7 +890,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     selection.selection.mode === 'ids' &&
     listSelection.pageState === 'all' &&
     data.total !== null &&
-    data.total > selectableOnPage;
+    data.total > tickable;
 
   const selectedLabel =
     selection.selection.mode === 'matching'
@@ -946,7 +939,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
       {offerMatching && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
-          {t('list.selection.pageSelected', { count: selectableOnPage, formatted: formatNumber(selectableOnPage) })}
+          {t('list.selection.pageSelected', { count: tickable, formatted: formatNumber(tickable) })}
           <button
             type="button"
             className="font-medium text-primary underline-offset-2 hover:underline"
@@ -1035,6 +1028,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             busy={dimmed}
             selectPageDisabled={pageOnItsWay}
             rowLayout={rowLayout}
+            isCurrentRow={isCurrentRow}
             tbodyRef={roving.tbodyRef}
             onBodyKeyDown={roving.onBodyKeyDown}
             onBodyFocus={roving.onBodyFocus}
@@ -1048,6 +1042,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                 selection={drawnSelection}
                 renderRowActions={renderRowActions}
                 rowLayout={rowLayout}
+                isCurrentRow={isCurrentRow}
                 busy={pageOnItsWay}
                 testId={`${testId}-cards`}
               />

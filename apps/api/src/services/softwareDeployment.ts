@@ -20,6 +20,7 @@ import { buildInstallScriptPayload, type InstallScriptPayload } from './installS
 import {
   agentSupportsInstallScripts,
   agentUpdateRequiredInstallMessage,
+  MIN_AGENT_VERSION_INSTALL_SCRIPTS,
   stripUnsupportedDetectionClauses,
   versionNeedsInstallScriptSupport,
 } from './softwareInstallAgentSupport';
@@ -1314,7 +1315,7 @@ export async function buildAndDispatchSoftwareInstalls(
               ? `: ${[...variableFailureReasons][0]}`
               : '')
           : agentVersionFailureCount > 0 && scriptOsFailureCount === 0
-            ? `No target device runs a new enough agent: ${agentUpdateRequiredInstallMessage()}`
+            ? `No target device runs a new enough agent. Update the agent to ${MIN_AGENT_VERSION_INSTALL_SCRIPTS} or newer.`
           : scriptOsFailureCount > 0 && agentVersionFailureCount === 0
             ? `No target device runs this version's supported OS (${scriptOs ?? 'none declared'})`
           : agentVersionFailureCount > 0

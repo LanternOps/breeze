@@ -158,6 +158,7 @@ beforeEach(() => {
   vi.mocked(listDeployKeys).mockResolvedValue({
     ok: true,
     keys: [{ ...keyView(), parkedCount: 2 }],
+    hasMore: false,
     holdingArea: { parkedCount: 3, parkedCap: 50 },
     enrollment: { switchEnabled: true, eligible: true, reason: null },
     limits: { maxTtlDays: 365, maxUsage: 1000, maxParked: 20, maxActivePerImage: 2, maxActivePerPartner: 50 },
@@ -255,6 +256,14 @@ describe('GET /pre-assignment/deploy-keys', () => {
       limits: { maxTtlDays: 365, maxUsage: 1000, maxParked: 20, maxActivePerImage: 2, maxActivePerPartner: 50 },
     });
     expect(JSON.stringify(body)).not.toMatch(/keyHash|key_hash/);
+  });
+
+  it.each([true, false])('says whether the partner has more keys than it sent (%s)', async (hasMore) => {
+    const listed = await listDeployKeys({ auth: authState.current as never, partnerId: PARTNER });
+    vi.mocked(listDeployKeys).mockResolvedValue({ ...listed, hasMore } as never);
+    const body = await (await app.request('/pre-assignment/deploy-keys')).json();
+    expect(body.hasMore).toBe(hasMore);
+    expect(Object.keys(body).sort()).toEqual(['deployKeys', 'enrollment', 'hasMore', 'holdingArea', 'limits', 'partnerId']);
   });
 });
 

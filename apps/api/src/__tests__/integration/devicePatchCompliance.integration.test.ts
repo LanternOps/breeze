@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { getTestDb } from './setup';
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   configPolicyAssignments, configPolicyFeatureLinks, configPolicyPatchSettings, configurationPolicies,
   devicePatchCompliance, devicePatches, devices, patchApprovals, patches, patchPolicies, patchVersionHolds,
@@ -22,7 +22,7 @@ import * as evaluate from '../../services/patchCompliance/evaluate';
 import { claimDueDevices, storeComplianceResults } from '../../services/patchCompliance/store';
 import { evaluatePatchInstallEligibility, resolveDevicePatchEvaluation } from '../../services/patchEligibility';
 import { getOrCreateUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
-import { createDevice, createIntegrationTestClient, createOrganization, createSite, type IntegrationTestClient } from './db-utils';
+import { createDevice, createIntegrationTestClient, createOrganization, createPartner, createSite, type IntegrationTestClient } from './db-utils';
 import { buildUserApp } from './patchPerTenantFixtures';
 
 vi.mock('../../services/oemUpdates/laneDelivery', async (importOriginal) => {
@@ -409,6 +409,76 @@ describe('keeping it up to date', () => {
     await settle();
     expect(await runPatchComplianceTick()).toEqual({ created: 0, evaluated: 1, failed: 0 });
     expect(await read(a1)).toMatchObject({ osExpected: 1, dirtyAt: null });
+  });
+
+  describe('when many devices wait', () => {
+    const claim = async (limit: number) => [...(await withSystemDbAccessContext(() => claimDueDevices(limit))).keys()];
+    /** Devices of `orgId` that wait since `minutes` ago, the first one the longest. */
+    const waiting = async (orgId: string, count: number, minutes: number, column: 'dirty_at' | 'next_evaluation_at' = 'dirty_at') => {
+      const site = await createSite({ orgId });
+      const ids: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const { id } = await createDevice({ orgId, siteId: site!.id });
+        await getTestDb().execute(sql`INSERT INTO device_patch_compliance (device_id, org_id, ${sql.raw(column)})
+          VALUES (${id}::uuid, ${orgId}::uuid, now() - make_interval(mins => ${minutes}, secs => ${-i}))`);
+        ids.push(id);
+      }
+      return ids;
+    };
+    const orgOf = async (partner?: string) => (await createOrganization({ partnerId: partner ?? (await createPartner()).id })).id;
+
+    it('a large change does not hold up another partner, nor another organization of the same one', async () => {
+      const large = await waiting(orgA, 8, 60);
+      const sameOrgPartner = await waiting(orgB, 2, 10);
+      const other = await waiting(await orgOf(), 2, 5);
+      // Partners take turns: 1st turn of each, then the 2nd. Within the first one, so do its organizations.
+      expect((await claim(4)).sort()).toEqual([large[0]!, other[0]!, sameOrgPartner[0]!, other[1]!].sort());
+      expect((await claim(3)).sort()).toEqual([large[1]!, sameOrgPartner[1]!, large[2]!].sort());
+      // Nobody else waits, so the large one gets it all.
+      expect((await claim(10)).sort()).toEqual(large.slice(3).sort());
+    });
+
+    it('many organizations do not give a partner more turns', async () => {
+      const first = [...await waiting(orgA, 1, 60), ...await waiting(orgB, 1, 50), ...await waiting(await orgOf(partnerId), 1, 40)];
+      const other = await waiting(await orgOf(), 3, 5);
+      expect((await claim(4)).sort()).toEqual([first[0]!, first[1]!, other[0]!, other[1]!].sort());
+    });
+
+    it('a change comes before a device whose time has come, of whatever partner', async () => {
+      const timed = await waiting(await orgOf(), 2, 600, 'next_evaluation_at');
+      const changed = await waiting(orgA, 3, 5);
+      expect((await claim(3)).sort()).toEqual([...changed].sort());
+      expect((await claim(3)).sort()).toEqual([...timed].sort());
+    });
+
+    it('two workers at the same time each get a full batch, and no device twice', async () => {
+      const all = await waiting(orgA, 12, 60);
+      let second: string[] = [];
+      const first = await withSystemDbAccessContext(async () => {
+        const mine = [...(await claimDueDevices(5)).keys()];
+        second = await runOutsideDbContext(() => claim(5));
+        return mine;
+      });
+      expect([first.length, second.length]).toEqual([5, 5]);
+      expect([...first, ...second].sort()).toEqual(all.slice(0, 10).sort());
+    });
+
+    it('nor when many of them go on until nothing is left', async () => {
+      await waiting(orgA, 1, 60);
+      await getTestDb().execute(sql`WITH many AS (
+          INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
+          SELECT org_id, site_id, gen_random_uuid()::text, 'many', os_type, os_version, architecture, agent_version
+            FROM devices, generate_series(1, 600) WHERE id = ${a1}::uuid RETURNING id, org_id)
+        INSERT INTO device_patch_compliance (device_id, org_id, dirty_at) SELECT id, org_id, now() - interval '1 hour' FROM many`);
+      const worker = async () => {
+        const mine: string[] = [];
+        for (let batch = await claim(10); batch.length > 0; batch = await claim(10)) mine.push(...batch);
+        return mine;
+      };
+      const taken = (await Promise.all(Array.from({ length: 6 }, worker))).flat();
+      expect(taken).toHaveLength(601);
+      expect(new Set(taken).size).toBe(601);
+    }, 60_000);
   });
 
   it('does not lose a change that comes while the device is being judged', async () => {
