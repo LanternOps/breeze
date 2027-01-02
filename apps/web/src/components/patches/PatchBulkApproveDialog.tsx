@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PatchTitles } from './PatchTitles';
+import { formatNumber } from '@/lib/i18n/format';
 
 type Props = {
   count: number;
@@ -28,13 +29,13 @@ export function PatchBulkApproveDialog({ count, titles, lost, deferredUntil, rin
       variant="warning"
       onClose={onClose}
       onConfirm={onConfirm}
-      title={t('patchList.bulkApprove.title', { count })}
+      title={t('patchList.bulkApprove.title', { count, formatted: formatNumber(count) })}
       message={
         ring
           ? t('patchList.bulkApprove.ringMessage', { ring: ring.name ?? t('patchApprovalModal.confirm.selectedRing') })
           : t('patchList.bulkApprove.partnerMessage')
       }
-      confirmLabel={t('patchList.actions.approveCount', { count })}
+      confirmLabel={t('patchList.actions.approveCount', { count, formatted: formatNumber(count) })}
       confirmTestId="confirm-bulk-approve"
       isLoading={isLoading}
     >

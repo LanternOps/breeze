@@ -64,6 +64,7 @@ import {
 } from './ticketsPageHash';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../shared/SiteScopeChip';
+import { formatNumber } from '@/lib/i18n/format';
 
 const stripHash = (hash: string): string => hash.replace(/^#/, '');
 
@@ -1175,7 +1176,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               ...TABS.map((tabItem): OverflowTab => {
                 const label = tabLabel(tabItem.id);
                 const count = tabCount(tabItem.id);
-                return { id: tabItem.id, label: count !== null ? `${label} ${count}` : label, icon: null };
+                return { id: tabItem.id, label: count !== null ? `${label} ${formatNumber(count)}` : label, icon: null };
               }),
               ...((reviewAvailable === true || tab === 'review') && reviewOffered
                 ? [{ id: 'review', label: t('ticketsPage.reviewQueue'), icon: null, count: tabCount('review') ?? undefined } satisfies OverflowTab]

@@ -484,16 +484,22 @@ export default function OrganizationsBoardPage() {
     }
   };
 
+  // The same functions on every render: the rows are drawn again when what they get is new.
+  const rowHandlers = useRef({ onWorkHere: handleWorkHere, onArchive: handleArchive, onMerge: handleMerge, onRestore: handleRestore });
+  rowHandlers.current = { onWorkHere: handleWorkHere, onArchive: handleArchive, onMerge: handleMerge, onRestore: handleRestore };
+  const stableHandlers = useMemo(() => ({
+    onWorkHere: (org: Organization) => rowHandlers.current.onWorkHere(org),
+    onArchive: (org: Organization) => rowHandlers.current.onArchive(org),
+    onMerge: (org: Organization) => rowHandlers.current.onMerge(org),
+    onRestore: (org: Organization) => rowHandlers.current.onRestore(org),
+  }), []);
   const actions = useBoardActions({
     rows: listedRows,
     mayCreateTickets: mode === 'native' && can('tickets', 'write'),
     mayWrite: mayWriteOrgs,
     mayMerge: canMergeOrgs,
     restoringOrgId,
-    onWorkHere: handleWorkHere,
-    onArchive: handleArchive,
-    onMerge: handleMerge,
-    onRestore: handleRestore,
+    ...stableHandlers,
   });
   const columns = useBoardColumns({
     capabilities,

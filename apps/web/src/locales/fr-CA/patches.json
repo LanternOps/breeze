@@ -83,18 +83,18 @@
     "summary": {
       "compliantPercent": "{{percent}} % conforme",
       "devices": "{{compliant}} appareils analysés sur {{total}}",
-      "pendingDevices": "{{count}} ont des correctifs en attente",
-      "approved": "{{count}} approuvé",
-      "pendingApproval": "{{count}} en attente d’approbation",
-      "failedInstalls_one": "{{count}} installation échouée",
-      "failedInstalls_other": "{{count}} installations échouées",
-      "critical": "{{count}} critique",
-      "reboot": "{{count}} redémarrage",
-      "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
-      "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées",
+      "pendingDevices": "{{formatted}} ont des correctifs en attente",
+      "approved": "{{formatted}} approuvé",
+      "pendingApproval": "{{formatted}} en attente d’approbation",
+      "failedInstalls_one": "{{formatted}} installation échouée",
+      "failedInstalls_other": "{{formatted}} installations échouées",
+      "critical": "{{formatted}} critique",
+      "reboot": "{{formatted}} redémarrage",
+      "imagesNotChecked_one": "{{formatted}} image de conteneur non vérifiée",
+      "imagesNotChecked_other": "{{formatted}} images de conteneur non vérifiées",
       "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
-      "notScanned_one": "{{count}} appareil non analysé",
-      "notScanned_other": "{{count}} appareils non analysés"
+      "notScanned_one": "{{formatted}} appareil non analysé",
+      "notScanned_other": "{{formatted}} appareils non analysés"
     },
     "table": {
       "status": "Statut",
@@ -110,9 +110,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} en attente",
-      "imagesBehind_one": "{{count}} image en retard",
-      "imagesBehind_other": "{{count}} images en retard",
+      "outstanding": "{{formatted}} en attente",
+      "imagesBehind_one": "{{formatted}} image en retard",
+      "imagesBehind_other": "{{formatted}} images en retard",
       "notScanned": "Non analysé"
     },
     "reboot": {
@@ -191,10 +191,10 @@
     "held": {
       "heading": "Les versions suspendues ne sont pas installées:",
       "deferredHeading": "Les correctifs reportés ne sont pas installés:",
-      "item_one": "{{title}} (sur {{count}} appareil)",
-      "item_other": "{{title}} (sur {{count}} appareils)",
-      "more_one": "et {{count}} autre",
-      "more_other": "et {{count}} autres",
+      "item_one": "{{title}} (sur {{formatted}} appareil)",
+      "item_other": "{{title}} (sur {{formatted}} appareils)",
+      "more_one": "et {{formatted}} autre",
+      "more_other": "et {{formatted}} autres",
       "checking": "Recherche des versions suspendues et des correctifs reportés...",
       "failed": "Les versions suspendues et les correctifs reportés n'ont pas pu être vérifiés. La tâche les laisse de côté et les indique.",
       "matching": "Les versions suspendues et les correctifs reportés ne sont pas installés. La tâche indique chacun de ceux qu'elle laisse de côté."
@@ -337,21 +337,21 @@
       "review": "Critique",
       "unapprove": "Annuler l’approbation",
       "details": "Détails",
-      "approveCount": "Approuvez {{count}}",
-      "declineCount": "Déclin {{count}}",
+      "approveCount": "Approuvez {{formatted}}",
+      "declineCount": "Déclin {{formatted}}",
       "clearSelection": "Effacer la sélection",
       "tryAgain": "Réessayer",
       "change": "Modifier"
     },
     "selection": {
-      "selected": "{{count}} sélectionné",
+      "selected": "{{formatted}} sélectionné",
       "selectAll": "Sélectionner tout",
       "deselectAll": "Désélectionner tout",
       "selectAllPatches": "Sélectionner tous les correctifs",
       "deselectAllPatches": "Désélectionner tous les correctifs",
       "selectPatch": "Sélectionner {{title}}",
       "deselectPatch": "Désélectionner {{title}}",
-      "selectAllMatching": "Sélectionner les {{count}} correspondants"
+      "selectAllMatching": "Sélectionner les {{formatted}} correspondants"
     },
     "table": {
       "patch": "Correctif",
@@ -365,14 +365,14 @@
     },
     "releaseUnknown": "Inconnue",
     "installFailure": {
-      "badgeDevices_one": "Échec de l'installation sur {{count}} appareil",
-      "badgeDevices_other": "Échec de l'installation sur {{count}} appareils",
+      "badgeDevices_one": "Échec de l'installation sur {{formatted}} appareil",
+      "badgeDevices_other": "Échec de l'installation sur {{formatted}} appareils",
       "noReason": "Aucune raison signalée par l'agent",
       "failedAt": "Dernière tentative d'installation échouée : {{when}}"
     },
     "outstandingDevices": {
-      "badge_one": "{{count}} appareil",
-      "badge_other": "{{count}} appareils",
+      "badge_one": "{{formatted}} appareil",
+      "badge_other": "{{formatted}} appareils",
       "none": "Aucun appareil de la portée n’a encore besoin de ce correctif",
       "open": "Afficher les appareils qui ont encore besoin de {{title}}",
       "heading": "Appareils qui ont encore besoin de {{title}}",
@@ -398,14 +398,14 @@
     },
     "bulkDecline": {
       "titleOne": "Refuser {{count}} correctif?",
-      "titleMany": "Refuser {{count}} correctifs?",
+      "titleMany": "Refuser {{formatted}} correctifs?",
       "allRingsMessage": "Leurs approbations pour l’ensemble du partenaire et dans chaque anneau de mise à jour sont effacées. Ils ne seront pas installés avant une nouvelle approbation.",
       "ringMessage": "Refus dans l’anneau {{ring}}. Les approbations des autres anneaux ne sont pas effacées, mais l’installation manuelle est bloquée dans tous les anneaux jusqu’à une nouvelle approbation.",
       "partnerMessage": "Refus pour l’ensemble du partenaire. Les approbations antérieures dans des anneaux précis ne sont pas effacées, mais cette décision plus récente l’emporte jusqu’à une nouvelle approbation dans un anneau."
     },
     "bulkApprove": {
-      "title_one": "Approuver {{count}} correctif?",
-      "title_other": "Approuver {{count}} correctifs?",
+      "title_one": "Approuver {{formatted}} correctif?",
+      "title_other": "Approuver {{formatted}} correctifs?",
       "ringMessage": "L’approbation vaut pour les appareils de l’anneau {{ring}}, dans toutes les organisations. Elle permet aussi l’installation manuelle sur tous les appareils de votre partenaire, même si un autre anneau a refusé le correctif.",
       "partnerMessage": "L’approbation vaut pour toutes les organisations de votre partenaire. Elle remplace aussi un refus antérieur dans un anneau précis.",
       "deferredUntil_one": "{{count}} de ces correctifs est reporté, au plus tard jusqu'au {{date}}. L'approbation met fin au report.",
@@ -902,8 +902,8 @@
     "never": "Jamais",
     "scheduleNotHandedBack": "Breeze n’a pas pu rendre la planification de l’outil du fabricant",
     "pendingRefreshHint": "Breeze n'a pas encore déterminé la politique de mises à jour du fabricant de cet appareil. Son état s'affiche une fois l'actualisation terminée.",
-    "pendingNotice_one": "{{count}} appareil est encore en évaluation et s'affiche comme En évaluation jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
-    "pendingNotice_other": "{{count}} appareils sont encore en évaluation et s'affichent comme En évaluation jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
+    "pendingNotice_one": "{{formatted}} appareil est encore en évaluation et s'affiche comme En évaluation jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
+    "pendingNotice_other": "{{formatted}} appareils sont encore en évaluation et s'affichent comme En évaluation jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
     "refresh": "Actualiser",
     "actions": {
       "view": "Voir les mises à jour des fabricants"

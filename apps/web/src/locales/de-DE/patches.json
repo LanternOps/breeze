@@ -83,18 +83,18 @@
     "summary": {
       "compliantPercent": "{{percent}} % konform",
       "devices": "{{compliant}} von {{total}} gescannten Geräten",
-      "pendingDevices": "Bei {{count}} Geräten stehen Patches aus",
-      "approved": "{{count}} freigegeben",
-      "pendingApproval": "{{count}} Freigaben ausstehend",
-      "failedInstalls_one": "{{count}} fehlgeschlagene Installation",
-      "failedInstalls_other": "{{count}} fehlgeschlagene Installationen",
-      "critical": "{{count}} kritisch",
-      "reboot": "{{count}} mit ausstehendem Neustart",
-      "imagesNotChecked_one": "{{count}} Container-Image nicht geprüft",
-      "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft",
+      "pendingDevices": "Bei {{formatted}} Geräten stehen Patches aus",
+      "approved": "{{formatted}} freigegeben",
+      "pendingApproval": "{{formatted}} Freigaben ausstehend",
+      "failedInstalls_one": "{{formatted}} fehlgeschlagene Installation",
+      "failedInstalls_other": "{{formatted}} fehlgeschlagene Installationen",
+      "critical": "{{formatted}} kritisch",
+      "reboot": "{{formatted}} mit ausstehendem Neustart",
+      "imagesNotChecked_one": "{{formatted}} Container-Image nicht geprüft",
+      "imagesNotChecked_other": "{{formatted}} Container-Images nicht geprüft",
       "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
-      "notScanned_one": "{{count}} Gerät nicht gescannt",
-      "notScanned_other": "{{count}} Geräte nicht gescannt"
+      "notScanned_one": "{{formatted}} Gerät nicht gescannt",
+      "notScanned_other": "{{formatted}} Geräte nicht gescannt"
     },
     "table": {
       "status": "Status",
@@ -110,9 +110,9 @@
     },
     "status": {
       "ok": "Okay",
-      "outstanding": "{{count}} ausstehend",
-      "imagesBehind_one": "{{count}} veraltetes Image",
-      "imagesBehind_other": "{{count}} veraltete Images",
+      "outstanding": "{{formatted}} ausstehend",
+      "imagesBehind_one": "{{formatted}} veraltetes Image",
+      "imagesBehind_other": "{{formatted}} veraltete Images",
       "notScanned": "Nicht gescannt"
     },
     "reboot": {
@@ -191,10 +191,10 @@
     "held": {
       "heading": "Gesperrte Versionen werden nicht installiert:",
       "deferredHeading": "Zurückgestellte Patches werden nicht installiert:",
-      "item_one": "{{title}} (auf {{count}} Gerät)",
-      "item_other": "{{title}} (auf {{count}} Geräten)",
-      "more_one": "und {{count}} weitere",
-      "more_other": "und {{count}} weitere",
+      "item_one": "{{title}} (auf {{formatted}} Gerät)",
+      "item_other": "{{title}} (auf {{formatted}} Geräten)",
+      "more_one": "und {{formatted}} weitere",
+      "more_other": "und {{formatted}} weitere",
       "checking": "Gesperrte Versionen und zurückgestellte Patches werden geprüft...",
       "failed": "Gesperrte Versionen und zurückgestellte Patches konnten nicht geprüft werden. Der Job lässt sie aus und nennt sie.",
       "matching": "Gesperrte Versionen und zurückgestellte Patches werden nicht installiert. Der Job nennt jede Auslassung."
@@ -337,21 +337,21 @@
       "review": "Prüfen",
       "unapprove": "Freigabe aufheben",
       "details": "Details",
-      "approveCount": "{{count}} freigeben",
-      "declineCount": "{{count}} ablehnen",
+      "approveCount": "{{formatted}} freigeben",
+      "declineCount": "{{formatted}} ablehnen",
       "clearSelection": "Auswahl aufheben",
       "tryAgain": "Erneut versuchen",
       "change": "Ändern"
     },
     "selection": {
-      "selected": "{{count}} ausgewählt",
+      "selected": "{{formatted}} ausgewählt",
       "selectAll": "Alle auswählen",
       "deselectAll": "Auswahl für alle aufheben",
       "selectAllPatches": "Alle Patches auswählen",
       "deselectAllPatches": "Auswahl für alle Patches aufheben",
       "selectPatch": "{{title}} auswählen",
       "deselectPatch": "Auswahl für {{title}} aufheben",
-      "selectAllMatching": "Alle {{count}} Treffer auswählen"
+      "selectAllMatching": "Alle {{formatted}} Treffer auswählen"
     },
     "table": {
       "patch": "Patch",
@@ -365,14 +365,14 @@
     },
     "releaseUnknown": "Unbekannt",
     "installFailure": {
-      "badgeDevices_one": "Installation auf {{count}} Gerät fehlgeschlagen",
-      "badgeDevices_other": "Installation auf {{count}} Geräten fehlgeschlagen",
+      "badgeDevices_one": "Installation auf {{formatted}} Gerät fehlgeschlagen",
+      "badgeDevices_other": "Installation auf {{formatted}} Geräten fehlgeschlagen",
       "noReason": "Kein Grund vom Agent gemeldet",
       "failedAt": "Letzter Installationsversuch fehlgeschlagen: {{when}}"
     },
     "outstandingDevices": {
-      "badge_one": "{{count}} Gerät",
-      "badge_other": "{{count}} Geräte",
+      "badge_one": "{{formatted}} Gerät",
+      "badge_other": "{{formatted}} Geräte",
       "none": "Kein Gerät im Bereich benötigt diesen Patch noch",
       "open": "Geräte anzeigen, die {{title}} noch benötigen",
       "heading": "Geräte, die {{title}} noch benötigen",
@@ -398,14 +398,14 @@
     },
     "bulkDecline": {
       "titleOne": "{{count}} Patch ablehnen?",
-      "titleMany": "{{count}} Patches ablehnen?",
+      "titleMany": "{{formatted}} Patches ablehnen?",
       "allRingsMessage": "Ihre Freigaben für den gesamten Partner und in jedem Update-Ring werden aufgehoben. Sie werden erst nach einer erneuten Freigabe installiert.",
       "ringMessage": "Die Ablehnung gilt im Ring {{ring}}. Freigaben in anderen Ringen werden nicht aufgehoben, die manuelle Installation ist jedoch in allen Ringen bis zu einer erneuten Freigabe gesperrt.",
       "partnerMessage": "Die Ablehnung gilt für den Partner insgesamt. Frühere Freigaben in einzelnen Ringen werden nicht aufgehoben, aber von dieser neueren Entscheidung überstimmt, bis ein Ring erneut freigibt."
     },
     "bulkApprove": {
-      "title_one": "{{count}} Patch freigeben?",
-      "title_other": "{{count}} Patches freigeben?",
+      "title_one": "{{formatted}} Patch freigeben?",
+      "title_other": "{{formatted}} Patches freigeben?",
       "ringMessage": "Die Freigabe gilt für die Geräte im Ring {{ring}}, in allen Organisationen. Sie erlaubt außerdem die manuelle Installation auf jedem Gerät Ihres Partners, auch wenn ein anderer Ring den Patch abgelehnt hat.",
       "partnerMessage": "Die Freigabe gilt für alle Organisationen Ihres Partners. Sie ersetzt auch eine frühere Ablehnung in einem einzelnen Ring.",
       "deferredUntil_one": "{{count}} dieser Patches ist zurückgestellt, längstens bis {{date}}. Die Freigabe beendet die Zurückstellung.",
@@ -902,8 +902,8 @@
     "never": "Nie",
     "scheduleNotHandedBack": "Breeze konnte den Zeitplan des Hersteller-Tools nicht zurückgeben",
     "pendingRefreshHint": "Breeze hat die Hersteller-Update-Richtlinie dieses Geräts noch nicht ermittelt. Der Status erscheint, sobald die Aktualisierung abgeschlossen ist.",
-    "pendingNotice_one": "{{count}} Gerät wird noch ausgewertet und erscheint bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
-    "pendingNotice_other": "{{count}} Geräte werden noch ausgewertet und erscheinen bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
+    "pendingNotice_one": "{{formatted}} Gerät wird noch ausgewertet und erscheint bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
+    "pendingNotice_other": "{{formatted}} Geräte werden noch ausgewertet und erscheinen bis dahin als „Wird ausgewertet“. Klicken Sie danach auf „Aktualisieren“, um den Rest zu sehen.",
     "refresh": "Aktualisieren",
     "actions": {
       "view": "Hersteller-Updates anzeigen"

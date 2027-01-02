@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { formatNumber } from '@/lib/i18n/format';
 
 interface LeftOutPatch {
   patchId: string;
@@ -78,10 +79,11 @@ function LeftOutList({ testId, heading, leftOut: { patches, total } }: { testId:
             {t('patchComplianceView.held.item', {
               title: patch.version && !patch.title.includes(patch.version) ? `${patch.title} ${patch.version}` : patch.title,
               count: patch.deviceCount,
+              formatted: formatNumber(patch.deviceCount),
             })}
           </li>
         ))}
-        {rest > 0 && <li>{t('patchComplianceView.held.more', { count: rest })}</li>}
+        {rest > 0 && <li>{t('patchComplianceView.held.more', { count: rest, formatted: formatNumber(rest) })}</li>}
       </ul>
     </div>
   );

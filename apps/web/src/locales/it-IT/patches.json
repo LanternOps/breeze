@@ -83,18 +83,18 @@
     "summary": {
       "compliantPercent": "{{percent}}% conforme",
       "devices": "{{compliant}} di {{total}} dispositivi analizzati",
-      "pendingDevices": "{{count}} con patch in sospeso",
-      "approved": "{{count}} approvate",
-      "pendingApproval": "{{count}} in attesa di approvazione",
-      "failedInstalls_one": "{{count}} installazione non riuscita",
-      "failedInstalls_other": "{{count}} installazioni non riuscite",
-      "critical": "{{count}} critiche",
-      "reboot": "{{count}} riavvii",
-      "imagesNotChecked_one": "{{count}} immagine container non verificata",
-      "imagesNotChecked_other": "{{count}} immagini container non verificate",
+      "pendingDevices": "{{formatted}} con patch in sospeso",
+      "approved": "{{formatted}} approvate",
+      "pendingApproval": "{{formatted}} in attesa di approvazione",
+      "failedInstalls_one": "{{formatted}} installazione non riuscita",
+      "failedInstalls_other": "{{formatted}} installazioni non riuscite",
+      "critical": "{{formatted}} critiche",
+      "reboot": "{{formatted}} riavvii",
+      "imagesNotChecked_one": "{{formatted}} immagine container non verificata",
+      "imagesNotChecked_other": "{{formatted}} immagini container non verificate",
       "noneScanned": "Nessun dispositivo è stato ancora analizzato per le patch",
-      "notScanned_one": "{{count}} dispositivo non analizzato",
-      "notScanned_other": "{{count}} dispositivi non analizzati"
+      "notScanned_one": "{{formatted}} dispositivo non analizzato",
+      "notScanned_other": "{{formatted}} dispositivi non analizzati"
     },
     "table": {
       "status": "Stato",
@@ -110,9 +110,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} in sospeso",
-      "imagesBehind_one": "{{count}} immagine non aggiornata",
-      "imagesBehind_other": "{{count}} immagini non aggiornate",
+      "outstanding": "{{formatted}} in sospeso",
+      "imagesBehind_one": "{{formatted}} immagine non aggiornata",
+      "imagesBehind_other": "{{formatted}} immagini non aggiornate",
       "notScanned": "Non analizzato"
     },
     "reboot": {
@@ -191,10 +191,10 @@
     "held": {
       "heading": "Le versioni bloccate non vengono installate:",
       "deferredHeading": "Le patch rimandate non vengono installate:",
-      "item_one": "{{title}} (su {{count}} dispositivo)",
-      "item_other": "{{title}} (su {{count}} dispositivi)",
-      "more_one": "e {{count}} altra",
-      "more_other": "e altre {{count}}",
+      "item_one": "{{title}} (su {{formatted}} dispositivo)",
+      "item_other": "{{title}} (su {{formatted}} dispositivi)",
+      "more_one": "e {{formatted}} altra",
+      "more_other": "e altre {{formatted}}",
       "checking": "Verifica delle versioni bloccate e delle patch rimandate...",
       "failed": "Impossibile verificare le versioni bloccate e le patch rimandate. Il job le esclude e indica quali sono.",
       "matching": "Le versioni bloccate e le patch rimandate non vengono installate. Il job indica ognuna di quelle escluse."
@@ -337,21 +337,21 @@
       "review": "Rivedi",
       "unapprove": "Revoca approvazione",
       "details": "Dettagli",
-      "approveCount": "Approva {{count}}",
-      "declineCount": "Rifiuta {{count}}",
+      "approveCount": "Approva {{formatted}}",
+      "declineCount": "Rifiuta {{formatted}}",
       "clearSelection": "Cancella selezione",
       "tryAgain": "Riprova",
       "change": "Modifica"
     },
     "selection": {
-      "selected": "{{count}} selezionate",
+      "selected": "{{formatted}} selezionate",
       "selectAll": "Seleziona tutto",
       "deselectAll": "Deseleziona tutto",
       "selectAllPatches": "Seleziona tutte le patch",
       "deselectAllPatches": "Deseleziona tutte le patch",
       "selectPatch": "Seleziona {{title}}",
       "deselectPatch": "Deseleziona {{title}}",
-      "selectAllMatching": "Seleziona tutte le {{count}} corrispondenti"
+      "selectAllMatching": "Seleziona tutte le {{formatted}} corrispondenti"
     },
     "table": {
       "patch": "Patch",
@@ -365,14 +365,14 @@
     },
     "releaseUnknown": "Sconosciuta",
     "installFailure": {
-      "badgeDevices_one": "Installazione non riuscita su {{count}} dispositivo",
-      "badgeDevices_other": "Installazione non riuscita su {{count}} dispositivi",
+      "badgeDevices_one": "Installazione non riuscita su {{formatted}} dispositivo",
+      "badgeDevices_other": "Installazione non riuscita su {{formatted}} dispositivi",
       "noReason": "Nessun motivo segnalato dall'agente",
       "failedAt": "Ultimo tentativo di installazione non riuscito: {{when}}"
     },
     "outstandingDevices": {
-      "badge_one": "{{count}} dispositivo",
-      "badge_other": "{{count}} dispositivi",
+      "badge_one": "{{formatted}} dispositivo",
+      "badge_other": "{{formatted}} dispositivi",
       "none": "Nessun dispositivo nell’ambito ha ancora bisogno di questa patch",
       "open": "Mostra i dispositivi che hanno ancora bisogno di {{title}}",
       "heading": "Dispositivi che hanno ancora bisogno di {{title}}",
@@ -398,14 +398,14 @@
     },
     "bulkDecline": {
       "titleOne": "Rifiutare {{count}} patch?",
-      "titleMany": "Rifiutare {{count}} patch?",
+      "titleMany": "Rifiutare {{formatted}} patch?",
       "allRingsMessage": "Le loro approvazioni per l'intero partner e in ogni anello di aggiornamento vengono cancellate. Non vengono installate finché non sono approvate di nuovo.",
       "ringMessage": "Rifiuto nell'anello {{ring}}. Le approvazioni negli altri anelli non vengono cancellate, ma l'installazione manuale è bloccata in tutti gli anelli fino a una nuova approvazione.",
       "partnerMessage": "Rifiuto per il partner nel suo insieme. Le approvazioni precedenti nei singoli anelli non vengono cancellate, ma questa decisione più recente prevale finché un anello non approva di nuovo."
     },
     "bulkApprove": {
-      "title_one": "Approvare {{count}} patch?",
-      "title_other": "Approvare {{count}} patch?",
+      "title_one": "Approvare {{formatted}} patch?",
+      "title_other": "Approvare {{formatted}} patch?",
       "ringMessage": "L'approvazione vale per i dispositivi nell'anello {{ring}}, in tutte le organizzazioni. Consente inoltre l'installazione manuale su ogni dispositivo del tuo partner, anche se un altro anello ha rifiutato la patch.",
       "partnerMessage": "L'approvazione vale per tutte le organizzazioni del tuo partner. Sostituisce anche un rifiuto precedente in un singolo anello.",
       "deferredUntil_one": "{{count}} di queste patch è rimandata, al più tardi fino al {{date}}. L'approvazione termina il rinvio.",
@@ -902,8 +902,8 @@
     "never": "Mai",
     "scheduleNotHandedBack": "Breeze non è riuscito a restituire la pianificazione dello strumento del produttore",
     "pendingRefreshHint": "Breeze non ha ancora determinato il criterio degli aggiornamenti del produttore per questo dispositivo. Lo stato compare al termine dell’aggiornamento.",
-    "pendingNotice_one": "{{count}} dispositivo è ancora in valutazione e appare come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
-    "pendingNotice_other": "{{count}} dispositivi sono ancora in valutazione e appaiono come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
+    "pendingNotice_one": "{{formatted}} dispositivo è ancora in valutazione e appare come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
+    "pendingNotice_other": "{{formatted}} dispositivi sono ancora in valutazione e appaiono come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
     "refresh": "Aggiorna",
     "actions": {
       "view": "Visualizza aggiornamenti del produttore"

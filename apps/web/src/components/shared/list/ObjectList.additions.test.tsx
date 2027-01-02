@@ -199,13 +199,32 @@ describe('ObjectList: the row whose record is open', () => {
     expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(2);
     fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
     expect(current[0]).toHaveClass('bg-primary/10', 'hover:bg-primary/15');
-    expect(current[0]).not.toHaveClass('bg-primary/5');
+    expect(current[0]).toHaveAttribute('data-ticked');
+    expect(current[0]!.className).not.toMatch(/primary\/5/);
     // The cell of the row menu stands over the scrolled cells: it stays opaque.
     expect(current[0]!.lastElementChild).toHaveClass('bg-card', 'from-primary/10');
     expect(current[1]!.firstElementChild).toHaveClass('bg-card', 'from-primary/10');
 
     rerender(<ObjectList {...props} isCurrentRow={() => false} />);
     expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+  });
+});
+
+describe('ObjectList: the customer on a card', () => {
+  it.each(['field', 'subtitle'] as const)('its name wraps as the %s, and no other value does', (card) => {
+    renderList({
+      source: staticSource(fruits(1)),
+      columns: [
+        { id: 'name', label: 'Name', cell: (r) => r.name, card: 'title' },
+        { id: 'organization', label: 'Organization', cell: () => <span className="truncate">Orchard of the North</span>, card },
+        { id: 'note', label: 'Note', cell: () => <span className="truncate">A note</span>, card: 'field' },
+      ],
+      defaultColumns: ['name', 'organization', 'note'],
+    });
+    const on = within(screen.getByTestId('fruit-list-cards-card-f0'));
+    const wraps = (text: string) => on.getByText(text).closest('[class*=":whitespace-normal"]');
+    expect(wraps('Orchard of the North')).not.toBeNull();
+    expect(wraps('A note')).toBeNull();
   });
 });
 

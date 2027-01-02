@@ -38,6 +38,18 @@ describe('PatchComplianceSummaryBar', () => {
     expect(screen.getByTestId('patch-compliance-not-scanned')).toHaveTextContent('9 devices not scanned');
   });
 
+  it('writes the numbers of a large company with their groups', () => {
+    const { container } = show({
+      totalDevices: 14000, compliantDevices: 9630, notScannedDevices: 1370, devicePercent: 76,
+      containerImages: { stale: 0, current: 0, unknown: 2345 },
+    });
+    expect(container).toHaveTextContent('9,630 of 12,630 scanned devices');
+    expect(container).toHaveTextContent('1,370 devices not scanned');
+    expect(container).toHaveTextContent('3,000 have pending patches');
+    expect(container).toHaveTextContent('2,345 container images not checked');
+    expect(container).not.toHaveTextContent(/\d{4}/);
+  });
+
   it('says how many container images were not checked (W06), and nothing without any', () => {
     const { unmount } = show({ totalDevices: 3, compliantDevices: 1, containerImages: { stale: 1, current: 0, unknown: 2 } });
     expect(screen.getByText('2 container images not checked')).toBeInTheDocument();

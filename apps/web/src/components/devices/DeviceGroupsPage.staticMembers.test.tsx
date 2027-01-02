@@ -192,6 +192,172 @@ describe('members of a static group', () => {
   });
 });
 
+describe('a large group', () => {
+  const LARGE = Array.from({ length: 120 }, (_, i) => ({ id: `m${i}`, hostname: `pc-${String(i).padStart(3, '0')}` }));
+  const shown = (id = 'g1') => screen.queryAllByTestId(new RegExp(`^group-member-${id}-m\\d+$`)).length;
+  const toggle = (id = 'g1') => screen.getByTestId(`group-members-toggle-${id}`);
+
+  beforeEach(() => {
+    groups = [staticGroup('g1', 'Servers', LARGE.map(({ id }) => id)), staticGroup('g2', 'Spares', ['d1'])];
+    serve = (url) => url === '/device-groups/g1/devices' ? json(members(LARGE)) : undefined;
+  });
+
+  it('shows and reads its members only after a press, 50 at a time, and says how many there are', async () => {
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    expect(shown()).toBe(0);
+    expect(memberReads()).toBe(0);
+    expect(toggle()).toHaveTextContent('Show members (120)');
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(toggle());
+    await screen.findByTestId('group-member-g1-m0');
+    expect(shown()).toBe(50);
+    expect(memberReads()).toBe(1);
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Showing 50 of 120 devices.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
+    expect(shown()).toBe(100);
+    // The button that is pressed again and again goes with the last ones: the focus is on what came.
+    expect(within(screen.getByTestId('group-member-g1-m50')).getByRole('link')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(shown()).toBe(120);
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).not.toBeInTheDocument();
+    expect(memberReads()).toBe(1);
+
+    fireEvent.click(toggle());
+    expect(shown()).toBe(0);
+  });
+
+  it('reads nothing when every device it shows is known already', async () => {
+    serve = (url) => url === '/devices' ? json({ data: [LISTED[0], ...LARGE.slice(0, 60)] })
+      : url === '/device-groups/g1/devices' ? json(members(LARGE)) : undefined;
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    fireEvent.click(toggle());
+    expect(shown()).toBe(50);
+    expect(memberReads()).toBe(0);
+    // The next fifty are not all known: they are read, and the focus goes on to them.
+    const more = screen.getByRole('button', { name: 'Show 50 more' });
+    more.focus();
+    fireEvent.click(more);
+    expect(shown()).toBe(60);
+    await waitFor(() => expect(shown()).toBe(100));
+    expect(memberReads()).toBe(1);
+    expect(within(screen.getByTestId('group-member-g1-m50')).getByRole('link')).toHaveFocus();
+  });
+
+  it('stays open, with its devices, after one was moved to another group', async () => {
+    let read = 0;
+    serve = (url, init) => {
+      if (init?.method) return json({ data: {} });
+      if (url !== '/device-groups/g1/devices') return undefined;
+      // A second read of the group would not answer: what is on screen has to stay.
+      return ++read === 1 ? json(members(LARGE)) : new Promise<Response>(() => {});
+    };
+    render(<DeviceGroupsPage />);
+    await card('g1');
+    fireEvent.click(toggle());
+    fireEvent.click(await screen.findByRole('button', { name: 'Move pc-003 to another group' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Spares' }));
+    await waitFor(() => expect(writes()).toEqual(['POST /device-groups/g2/devices', 'DELETE /device-groups/g1/devices/m3']));
+    await waitFor(() => expect(toggle()).toHaveTextContent('Hide members'));
+    expect(screen.queryByTestId('group-member-g1-m3')).not.toBeInTheDocument();
+    expect(screen.getByTestId('group-member-g1-m50')).toBeInTheDocument();
+    expect(shown()).toBe(50);
+  });
+
+  it('a group of five shows them at once, and stays open when it gets a sixth', async () => {
+    const ids = ['d1', 'd2', 'd3', 'd4', 'd5'];
+    const known = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'].map((id) => ({ id, hostname: `host-${id}` }));
+    groups = [staticGroup('g1', 'Servers', ids), staticGroup('g2', 'Spares', ['d6'])];
+    serve = (url, init) => init?.method ? json({ data: {} }) : url === '/devices' ? json({ data: known }) : undefined;
+    render(<DeviceGroupsPage />);
+    expect(await screen.findByTestId('group-member-g1-d5')).toBeInTheDocument();
+    expect(screen.queryByTestId('group-members-toggle-g1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Move host-d6 to another group' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Servers' }));
+    expect(await screen.findByTestId('group-member-g1-d6')).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('an answer takes no device away that was shown before it', async () => {
+    let answer = (_: Response) => {};
+    // The page knows every second device, as its own read holds only the first ones of all customers.
+    serve = (url) => url === '/devices' ? json({ data: [LISTED[0], ...LARGE.filter((_, i) => i % 2 === 0)] })
+      : url === '/device-groups/g1/devices' ? new Promise<Response>((resolve) => { answer = resolve; }) : undefined;
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    fireEvent.click(toggle());
+    const before = screen.getAllByTestId(/^group-member-g1-m\d+$/).map((el) => el.dataset.testid);
+    expect(before).toHaveLength(25);
+    await waitFor(() => expect(memberReads()).toBe(1));
+    answer(await json(members(LARGE)));
+    await waitFor(() => expect(shown()).toBe(50));
+    for (const id of before) expect(screen.getByTestId(id!)).toBeInTheDocument();
+  });
+
+  it('a device that the answer leaves out stays out, and the button counts what the person may see', async () => {
+    const seen = LARGE.slice(1, 71); // not m0, which the page's own read still has
+    serve = (url) => url === '/devices' ? json({ data: [LISTED[0], LARGE[0]] })
+      : url === '/device-groups/g1/devices' ? json(members(seen)) : undefined;
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    fireEvent.click(toggle());
+    await screen.findByTestId('group-member-g1-m1');
+    const more = screen.getByRole('button', { name: 'Show 20 more' });
+    fireEvent.click(more);
+    expect(shown()).toBe(70);
+    expect(screen.queryByTestId('group-member-g1-m0')).not.toBeInTheDocument();
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+    expect(shown()).toBe(50);
+    expect(screen.queryByTestId('group-member-g1-m0')).not.toBeInTheDocument();
+    expect(memberReads()).toBe(1);
+  });
+
+  it('the focus goes to Retry when the next devices could not be read', async () => {
+    serve = (url) => url === '/devices' ? json({ data: [LISTED[0], ...LARGE.slice(0, 50)] })
+      : url === '/device-groups/g1/devices' ? json({ error: 'Database is busy' }, 500) : undefined;
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    fireEvent.click(toggle());
+    const more = screen.getByRole('button', { name: 'Show 50 more' });
+    more.focus();
+    fireEvent.click(more);
+    const error = await screen.findByTestId('group-members-g1-error');
+    await waitFor(() => expect(within(error).getByRole('button')).toHaveFocus());
+    expect(shown()).toBe(50);
+  });
+
+  it('keeps the members on screen beside the error when a new read of them fails', async () => {
+    let later = false;
+    serve = (url, init) => {
+      if (init?.method === 'POST') return json({ data: {} });
+      if (init?.method === 'DELETE') {
+        // Only half of the move worked, so the groups are read again; one got a device meanwhile.
+        later = true;
+        groups = [staticGroup('g1', 'Servers', [...LARGE.map(({ id }) => id), 'new-1']), staticGroup('g2', 'Spares', ['d1', 'm1'])];
+        return json({ error: 'Group is locked' }, 409);
+      }
+      if (url !== '/device-groups/g1/devices') return undefined;
+      return later ? json({ error: 'Database is busy' }, 500) : json(members(LARGE));
+    };
+    render(<DeviceGroupsPage />);
+    await card('g1');
+    fireEvent.click(toggle());
+    await screen.findByTestId('group-member-g1-m0');
+    fireEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move pc-001 to another group' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Spares' }));
+    expect(await screen.findByTestId('group-members-g1-error')).toHaveTextContent('Showing 120 of 121 devices. The rest could not be read.');
+    expect(shown()).toBe(120);
+  });
+});
+
 describe('what a group names is a link', () => {
   beforeEach(() => {
     groups = [

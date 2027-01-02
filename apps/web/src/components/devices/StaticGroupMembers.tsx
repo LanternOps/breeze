@@ -1,9 +1,10 @@
-import type { DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { FolderInput } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { fetchWithAuth } from "@/stores/auth";
 import { acquire } from "@/lib/fetchLimiter";
 import { deviceDisplayLabel } from "@/lib/deviceDisplayLabel";
+import { formatNumber } from "@/lib/i18n/format";
 import { ActionMenu } from "../shared/ActionMenu";
 import { EntityLink } from "../shared/EntityLink";
 import { LoadErrorState, StateRegion, readBody, useRead } from "../shared/states";
@@ -14,6 +15,13 @@ import "../../lib/i18n";
 
 /** The groups on this page change through Move, which reads them again. */
 const NOT_BESIDE_MOVE: readonly DeviceRegistryActionId[] = ["add-to-group"];
+
+const TEXT_BUTTON = "inline-flex min-h-6 items-center text-sm text-primary hover:underline pointer-coarse:min-h-11";
+
+/** A group of so many members shows them without a press. */
+const SHOWN_AT_ONCE = 5;
+/** How many a press shows: each is a link and two menus, and a group can have hundreds. */
+const STEP = 50;
 
 export type GroupMember = {
   id: string;
@@ -40,8 +48,9 @@ async function readMembers(groupId: string, signal: AbortSignal): Promise<GroupM
 
 /**
  * The devices of a static group, each a link and each to be dragged to another
- * static group, moved from its menu, or acted on. The page's own device read holds the first devices only: when
- * members are missing from it, the group says so and reads them itself.
+ * static group, moved from its menu, or acted on. More than a few are behind "Show members", a step at a time.
+ * The page's own device read holds the first devices only: when members that are to be shown are missing from it,
+ * the group says so and reads them itself. What is not shown is not read.
  */
 export function StaticGroupMembers({
   groupId,
@@ -77,22 +86,92 @@ export function StaticGroupMembers({
   onRemoved: () => void;
 }) {
   const { t } = useTranslation("devices");
+  const listId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const total = Math.max(count, deviceIds.length);
-  const knownMembers = deviceIds.map((id) => known.get(id)).filter((member): member is GroupMember => Boolean(member));
-  const incomplete = knownMembers.length < total;
-  // The ids are part of the key: a group whose members changed is read again.
-  const read = useRead(knownSettled && incomplete ? `${groupId}:${deviceIds.join(",")}` : null, (_key, signal) => readMembers(groupId, signal),
-    // The wait for a free slot counts too: every group on the page asks, a few at a time.
+  const few = total <= SHOWN_AT_ONCE;
+  const [open, setOpen] = useState(few);
+  // Shown once, it stays so when a change brings the group over the limit.
+  if (few && !open) setOpen(true);
+  const [limit, setLimit] = useState(STEP);
+  const wanted = open ? Math.min(limit, total) : 0;
+
+  // The last answer stays for the devices it names while the group is read again after a change.
+  const lastRead = useRef<ReadonlyMap<string, GroupMember>>(new Map());
+  const memberOf = (id: string) => lastRead.current.get(id) ?? known.get(id);
+  const incomplete = deviceIds.slice(0, wanted).filter(memberOf).length < wanted;
+  // The ids are part of the key: a group whose members changed is read again. An answer for these ids stays in
+  // force, also when every device that is shown is known by then: who it leaves out is no member.
+  const key = `${groupId}:${deviceIds.join(",")}`;
+  const answeredKey = useRef<string | null>(null);
+  const read = useRead(knownSettled && (incomplete || answeredKey.current === key) ? key : null, async (_key, signal) => {
+    const members = await readMembers(groupId, signal);
+    return new Map(members.map((member) => [member.id, member]));
+  },
+    // The wait for a free slot counts too: every open group on the page asks, a few at a time.
     { timeoutMs: 60_000 });
-  const members = read.data ?? knownMembers;
+  const answer = read.data;
+  useEffect(() => {
+    if (!answer) return;
+    lastRead.current = answer;
+    answeredKey.current = key;
+  }, [answer, key]);
+
+  // In the order of the group, and before an answer only from the places that are shown: a later one takes nobody
+  // away who is a member. An answer for these ids decides who is a member.
+  const ids = answer && new Set(deviceIds);
+  const inOrder = answer && ids
+    ? [...deviceIds.flatMap((id) => answer.get(id) ?? []), ...[...answer.values()].filter(({ id }) => !ids.has(id))]
+    : deviceIds.slice(0, wanted).flatMap((id) => memberOf(id) ?? []);
+  const members = inOrder.slice(0, wanted);
+  // The group's number also counts devices this person may not see; the answer holds all that can be shown.
+  const rest = (answer ? inOrder.length : total) - limit;
+  const counts = { shown: formatNumber(members.length), formatted: formatNumber(total) };
+
+  // The button goes with the last members, and while the next ones are read: the focus goes on to the first of
+  // those that came, unless the person went elsewhere meanwhile.
+  const focusFrom = useRef<number | null>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const link = focusFrom.current === null ? null : listRef.current?.children[focusFrom.current]?.querySelector("a");
+    if (!link) return;
+    focusFrom.current = null;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === moreRef.current) link.focus();
+  }, [members.length]);
+  // Nothing came: the way on is to try again.
+  const failed = Boolean(read.error);
+  useEffect(() => {
+    if (!failed || focusFrom.current === null) return;
+    focusFrom.current = null;
+    if (!document.activeElement || document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(`[data-testid="group-members-${groupId}-error"] button`)?.focus();
+    }
+  }, [failed, groupId]);
 
   if (total === 0) {
     return <p className="mt-3 text-xs text-muted-foreground">{t("deviceGroupsPage.dropDevicesHereOrAssignThem")}</p>;
   }
   return (
     <StateRegion label={t("deviceGroupsPage.devices")} className="mt-3 space-y-2">
+      {!few && (
+        <button
+          type="button"
+          data-testid={`group-members-toggle-${groupId}`}
+          aria-expanded={open}
+          aria-controls={members.length > 0 ? listId : undefined}
+          onClick={() => {
+            focusFrom.current = null;
+            setOpen(!open);
+            setLimit(STEP);
+          }}
+          className={TEXT_BUTTON}
+        >
+          {open ? t("partnerGroups.hideMembers") : t("deviceGroupsPage.members.show", { formatted: formatNumber(total) })}
+        </button>
+      )}
       {members.length > 0 && (
-        <div className="flex max-h-60 flex-wrap gap-2 overflow-y-auto">
+        <div id={listId} ref={listRef} className="flex max-h-60 flex-wrap gap-2 overflow-y-auto">
           {members.map((member) => (
             <div
               key={member.id}
@@ -135,20 +214,34 @@ export function StaticGroupMembers({
           ))}
         </div>
       )}
-      {read.error ? (
+      {open && (read.error ? (
         <LoadErrorState
           error={read.error}
           onRetry={read.reload}
-          title={t("deviceGroupsPage.members.loadFailed", { shown: members.length, count: total })}
+          title={t("deviceGroupsPage.members.loadFailed", { count: total, ...counts })}
           size="sm"
           testId={`group-members-${groupId}-error`}
         />
       ) : members.length < total && (
         <p role="status" className="text-xs text-muted-foreground">
-          {read.data
-            ? t("deviceGroupsPage.members.showing", { shown: members.length, count: total })
-            : t("deviceGroupsPage.members.readingRest", { shown: members.length, count: total })}
+          {answer || !incomplete
+            ? t("deviceGroupsPage.members.showing", { count: total, ...counts })
+            : t("deviceGroupsPage.members.readingRest", { count: total, ...counts })}
         </p>
+      ))}
+      {open && rest > 0 && members.length === limit && (
+        <button
+          ref={moreRef}
+          type="button"
+          data-testid={`group-members-more-${groupId}`}
+          onClick={() => {
+            focusFrom.current = limit;
+            setLimit(limit + STEP);
+          }}
+          className={TEXT_BUTTON}
+        >
+          {t("deviceGroupsPage.members.showMore", { formatted: formatNumber(Math.min(STEP, rest)) })}
+        </button>
       )}
     </StateRegion>
   );

@@ -9,6 +9,7 @@ import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { EntityLink } from '../shared/EntityLink';
 import { noteMissingPatchLinkFollowed } from './MissingPatchSection';
 import { encodeMissingPatchHash, parsePatchesHash } from './patchesHash';
+import { formatNumber } from '@/lib/i18n/format';
 
 export type PatchDevice = {
   deviceId: string;
@@ -173,7 +174,7 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
         data-testid={testId ?? `patch-row-${patchId}-devices`}
         className="inline-flex w-fit items-center rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium hover:bg-muted"
       >
-        {t('patchList.outstandingDevices.badge', { count })}
+        {t('patchList.outstandingDevices.badge', { count, formatted: formatNumber(count) })}
       </button>
       {open && createPortal(
         <div

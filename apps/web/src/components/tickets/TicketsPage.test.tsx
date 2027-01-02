@@ -1609,6 +1609,14 @@ describe('TicketsPage', () => {
     // wrong for these five plain informational counts (which used to render
     // as muted text, including "0", before this fix). Confirm the plain
     // counts still show via the label text, not the alert-styled badge.
+    it('writes the count on a tab with its groups', async () => {
+      mockListApi([healthy], { stats: { data: { open: 1200, unassigned: 1, mine: 0, breached: 1 } } });
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      openMore();
+      await waitFor(() => expect(screen.getByTestId('tickets-tab-open')).toHaveTextContent('1,200'));
+    });
+
     it('shows plain informational tab counts (including zero) as label text, not an alert badge', async () => {
       mockListApi([healthy], { stats: { data: { open: 3, unassigned: 1, mine: 0, breached: 1 } } });
       render(<TicketsPage />);

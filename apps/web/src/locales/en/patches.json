@@ -83,18 +83,18 @@
     "summary": {
       "compliantPercent": "{{percent}}% compliant",
       "devices": "{{compliant}} of {{total}} scanned devices",
-      "pendingDevices": "{{count}} have pending patches",
-      "approved": "{{count}} approved",
-      "pendingApproval": "{{count}} pending approval",
-      "failedInstalls_one": "{{count}} failed install",
-      "failedInstalls_other": "{{count}} failed installs",
-      "critical": "{{count}} critical",
-      "reboot": "{{count}} reboot",
-      "imagesNotChecked_one": "{{count}} container image not checked",
-      "imagesNotChecked_other": "{{count}} container images not checked",
+      "pendingDevices": "{{formatted}} have pending patches",
+      "approved": "{{formatted}} approved",
+      "pendingApproval": "{{formatted}} pending approval",
+      "failedInstalls_one": "{{formatted}} failed install",
+      "failedInstalls_other": "{{formatted}} failed installs",
+      "critical": "{{formatted}} critical",
+      "reboot": "{{formatted}} reboot",
+      "imagesNotChecked_one": "{{formatted}} container image not checked",
+      "imagesNotChecked_other": "{{formatted}} container images not checked",
       "noneScanned": "No device was scanned for patches yet",
-      "notScanned_one": "{{count}} device not scanned",
-      "notScanned_other": "{{count}} devices not scanned"
+      "notScanned_one": "{{formatted}} device not scanned",
+      "notScanned_other": "{{formatted}} devices not scanned"
     },
     "table": {
       "status": "Status",
@@ -110,9 +110,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} outstanding",
-      "imagesBehind_one": "{{count}} image behind",
-      "imagesBehind_other": "{{count}} images behind",
+      "outstanding": "{{formatted}} outstanding",
+      "imagesBehind_one": "{{formatted}} image behind",
+      "imagesBehind_other": "{{formatted}} images behind",
       "notScanned": "Not scanned"
     },
     "reboot": {
@@ -191,10 +191,10 @@
     "held": {
       "heading": "Held versions are not installed:",
       "deferredHeading": "Deferred patches are not installed:",
-      "item_one": "{{title}} (on {{count}} device)",
-      "item_other": "{{title}} (on {{count}} devices)",
-      "more_one": "and {{count}} more",
-      "more_other": "and {{count}} more",
+      "item_one": "{{title}} (on {{formatted}} device)",
+      "item_other": "{{title}} (on {{formatted}} devices)",
+      "more_one": "and {{formatted}} more",
+      "more_other": "and {{formatted}} more",
       "checking": "Checking for held versions and deferred patches...",
       "failed": "Held versions and deferred patches could not be checked. The job leaves them out and says which.",
       "matching": "Held versions and deferred patches are not installed. The job names each one it leaves out."
@@ -337,21 +337,21 @@
       "review": "Review",
       "unapprove": "Unapprove",
       "details": "Details",
-      "approveCount": "Approve {{count}}",
-      "declineCount": "Decline {{count}}",
+      "approveCount": "Approve {{formatted}}",
+      "declineCount": "Decline {{formatted}}",
       "clearSelection": "Clear selection",
       "tryAgain": "Try again",
       "change": "Change"
     },
     "selection": {
-      "selected": "{{count}} selected",
+      "selected": "{{formatted}} selected",
       "selectAll": "Select all",
       "deselectAll": "Deselect all",
       "selectAllPatches": "Select all patches",
       "deselectAllPatches": "Deselect all patches",
       "selectPatch": "Select {{title}}",
       "deselectPatch": "Deselect {{title}}",
-      "selectAllMatching": "Select all {{count}} matching"
+      "selectAllMatching": "Select all {{formatted}} matching"
     },
     "table": {
       "patch": "Patch",
@@ -365,14 +365,14 @@
     },
     "releaseUnknown": "Unknown",
     "installFailure": {
-      "badgeDevices_one": "Install failed on {{count}} device",
-      "badgeDevices_other": "Install failed on {{count}} devices",
+      "badgeDevices_one": "Install failed on {{formatted}} device",
+      "badgeDevices_other": "Install failed on {{formatted}} devices",
       "noReason": "No reason reported by the agent",
       "failedAt": "Last install attempt failed: {{when}}"
     },
     "outstandingDevices": {
-      "badge_one": "{{count}} device",
-      "badge_other": "{{count}} devices",
+      "badge_one": "{{formatted}} device",
+      "badge_other": "{{formatted}} devices",
       "none": "No device in scope still needs this patch",
       "open": "Show devices that still need {{title}}",
       "heading": "Devices that still need {{title}}",
@@ -398,14 +398,14 @@
     },
     "bulkDecline": {
       "titleOne": "Decline {{count}} patch?",
-      "titleMany": "Decline {{count}} patches?",
+      "titleMany": "Decline {{formatted}} patches?",
       "allRingsMessage": "Their approvals for the whole partner and in every update ring are cleared. They are not installed until they are approved again.",
       "ringMessage": "Declined in the ring {{ring}}. Approvals in other rings are not cleared, but installing by hand is blocked in every ring until the patch is approved again.",
       "partnerMessage": "Declined for the partner as a whole. Earlier approvals in single rings are not cleared, but this newer decision overrides them until a ring approves again."
     },
     "bulkApprove": {
-      "title_one": "Approve {{count}} patch?",
-      "title_other": "Approve {{count}} patches?",
+      "title_one": "Approve {{formatted}} patch?",
+      "title_other": "Approve {{formatted}} patches?",
       "ringMessage": "The approval counts for the devices in the ring {{ring}}, across all organizations. It also allows installing by hand on every device under your partner, even where another ring declined the patch.",
       "partnerMessage": "The approval counts for all organizations under your partner. It also replaces an earlier decline in a single ring.",
       "deferredUntil_one": "{{count}} of these patches is deferred, until {{date}} at the latest. Approving it ends the deferral.",
@@ -902,8 +902,8 @@
     "never": "Never",
     "scheduleNotHandedBack": "Breeze could not hand the vendor tool's schedule back",
     "pendingRefreshHint": "Breeze has not worked out this device's vendor update policy yet. It shows its state once the refresh finishes.",
-    "pendingNotice_one": "{{count}} device is still being evaluated and shows as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
-    "pendingNotice_other": "{{count}} devices are still being evaluated and show as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
+    "pendingNotice_one": "{{formatted}} device is still being evaluated and shows as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
+    "pendingNotice_other": "{{formatted}} devices are still being evaluated and show as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
     "refresh": "Refresh",
     "actions": {
       "view": "View vendor updates"

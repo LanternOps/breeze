@@ -1852,10 +1852,10 @@
       "groupPrecedence": "Bir cihaz grubu ataması, bu politikanın ayarladığı özellikler için site ve kuruluş atamalarından, diğer politikaların atamaları dahil, daha yüksek önceliklidir. İki grup arasında daha düşük öncelik numarası kazanır."
     },
     "reachCount": {
-      "devices_one": "{{count}} cihaz",
-      "devices_other": "{{count}} cihaz",
-      "atLeastDevices_one": "En az {{count}} cihaz",
-      "atLeastDevices_other": "En az {{count}} cihaz",
+      "devices_one": "{{formatted}} cihaz",
+      "devices_other": "{{formatted}} cihaz",
+      "atLeastDevices_one": "En az {{formatted}} cihaz",
+      "atLeastDevices_other": "En az {{formatted}} cihaz",
       "noneVisible": "Görebileceğiniz cihaz yok"
     },
     "featureStates": {
@@ -1929,10 +1929,10 @@
       }
     },
     "reachLine": {
-      "deviceCount_one": "{{count}} cihaz",
-      "deviceCount_other": "{{count}} cihaz",
-      "atLeastDeviceCount_one": "en az {{count}} cihaz",
-      "atLeastDeviceCount_other": "en az {{count}} cihaz",
+      "deviceCount_one": "{{formatted}} cihaz",
+      "deviceCount_other": "{{formatted}} cihaz",
+      "atLeastDeviceCount_one": "en az {{formatted}} cihaz",
+      "atLeastDeviceCount_other": "en az {{formatted}} cihaz",
       "noVisibleDevices": "görebileceğiniz cihaz yok",
       "policyCount_one": "{{count}} politika",
       "policyCount_other": "{{count}} politika",

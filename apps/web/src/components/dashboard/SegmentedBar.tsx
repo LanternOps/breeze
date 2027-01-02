@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardData, MetricKey } from './dashboardLinks';
+import { formatNumber } from '@/lib/i18n/format';
 
 export interface BarSegment {
   key: string;
@@ -62,7 +63,7 @@ export default function SegmentedBar({
               data={data}
               valueClassName="font-medium tabular-nums"
             >
-              {s.count}
+              {formatNumber(s.count)}
             </DashboardMetric>
           </span>
         ))}

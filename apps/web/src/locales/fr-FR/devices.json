@@ -1703,12 +1703,14 @@
     "dragDevicesBetweenGroups": "Dispositifs de traînage entre groupes",
     "dropDevicesHereOrAssignThem": "Laissez tomber les appareils ici ou assignez-les dans l’éditeur de groupes.",
     "members": {
-      "showing_one": "Affichage de {{shown}} sur {{count}} appareil.",
-      "showing_other": "Affichage de {{shown}} sur {{count}} appareils.",
-      "readingRest_one": "Affichage de {{shown}} sur {{count}} appareil. Lecture du reste…",
-      "readingRest_other": "Affichage de {{shown}} sur {{count}} appareils. Lecture du reste…",
-      "loadFailed_one": "Affichage de {{shown}} sur {{count}} appareil. Le reste n’a pas pu être lu.",
-      "loadFailed_other": "Affichage de {{shown}} sur {{count}} appareils. Le reste n’a pas pu être lu."
+      "show": "Afficher les membres ({{formatted}})",
+      "showMore": "Afficher {{formatted}} de plus",
+      "showing_one": "Affichage de {{shown}} sur {{formatted}} appareil.",
+      "showing_other": "Affichage de {{shown}} sur {{formatted}} appareils.",
+      "readingRest_one": "Affichage de {{shown}} sur {{formatted}} appareil. Lecture du reste…",
+      "readingRest_other": "Affichage de {{shown}} sur {{formatted}} appareils. Lecture du reste…",
+      "loadFailed_one": "Affichage de {{shown}} sur {{formatted}} appareil. Le reste n’a pas pu être lu.",
+      "loadFailed_other": "Affichage de {{shown}} sur {{formatted}} appareils. Le reste n’a pas pu être lu."
     },
     "createDeviceGroup": "Créer un groupe de périphériques",
     "editDeviceGroup": "Modifier le groupe de périphériques",

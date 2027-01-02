@@ -112,7 +112,7 @@ export default function VulnerabilitiesCard({
         {!noFindings && (
           <span className="text-xs tabular-nums text-muted-foreground">
             <DashboardMetric metric="vuln.openFindings">
-              {t('dashboard.vuln.totalOpen', { count: data.openFindings })}
+              {t('dashboard.vuln.totalOpen', { count: data.openFindings, formatted: formatNumber(data.openFindings) })}
             </DashboardMetric>
           </span>
         )}
@@ -145,11 +145,11 @@ export default function VulnerabilitiesCard({
             </dt>
             <dd className="text-sm tabular-nums text-muted-foreground">
               <DashboardMetric metric="vuln.kevCves">
-                {t('dashboard.vuln.kevCves', { count: data.kevCveCount })}
+                {t('dashboard.vuln.kevCves', { count: data.kevCveCount, formatted: formatNumber(data.kevCveCount) })}
               </DashboardMetric>
               {' · '}
               <DashboardMetric metric="vuln.kevDevices">
-                {t('dashboard.vuln.kevDevices', { count: data.kevDeviceCount })}
+                {t('dashboard.vuln.kevDevices', { count: data.kevDeviceCount, formatted: formatNumber(data.kevDeviceCount) })}
               </DashboardMetric>
             </dd>
           </div>

@@ -83,18 +83,18 @@
     "summary": {
       "compliantPercent": "{{percent}}% uyumlu",
       "devices": "Taranan {{total}} cihazdan {{compliant}}",
-      "pendingDevices": "{{count}} bekleyen yamalar var",
-      "approved": "{{count}} onaylandı",
-      "pendingApproval": "{{count}} onay bekleniyor",
-      "failedInstalls_one": "{{count}} başarısız kurulum",
-      "failedInstalls_other": "{{count}} başarısız kurulum",
-      "critical": "{{count}} kritik",
-      "reboot": "{{count}} yeniden başlat",
-      "imagesNotChecked_one": "{{count}} kapsayıcı imajı denetlenmedi",
-      "imagesNotChecked_other": "{{count}} kapsayıcı imajı denetlenmedi",
+      "pendingDevices": "{{formatted}} bekleyen yamalar var",
+      "approved": "{{formatted}} onaylandı",
+      "pendingApproval": "{{formatted}} onay bekleniyor",
+      "failedInstalls_one": "{{formatted}} başarısız kurulum",
+      "failedInstalls_other": "{{formatted}} başarısız kurulum",
+      "critical": "{{formatted}} kritik",
+      "reboot": "{{formatted}} yeniden başlat",
+      "imagesNotChecked_one": "{{formatted}} kapsayıcı imajı denetlenmedi",
+      "imagesNotChecked_other": "{{formatted}} kapsayıcı imajı denetlenmedi",
       "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
-      "notScanned_one": "{{count}} cihaz taranmadı",
-      "notScanned_other": "{{count}} cihaz taranmadı"
+      "notScanned_one": "{{formatted}} cihaz taranmadı",
+      "notScanned_other": "{{formatted}} cihaz taranmadı"
     },
     "table": {
       "status": "Durum",
@@ -110,9 +110,9 @@
     },
     "status": {
       "ok": "Tamam",
-      "outstanding": "{{count}} bekleyen",
-      "imagesBehind_one": "{{count}} güncel olmayan imaj",
-      "imagesBehind_other": "{{count}} güncel olmayan imaj",
+      "outstanding": "{{formatted}} bekleyen",
+      "imagesBehind_one": "{{formatted}} güncel olmayan imaj",
+      "imagesBehind_other": "{{formatted}} güncel olmayan imaj",
       "notScanned": "Taranmadı"
     },
     "reboot": {
@@ -191,10 +191,10 @@
     "held": {
       "heading": "Bekletilen sürümler yüklenmez:",
       "deferredHeading": "Ertelenen yamalar yüklenmez:",
-      "item_one": "{{title}} ({{count}} cihazda)",
-      "item_other": "{{title}} ({{count}} cihazda)",
-      "more_one": "ve {{count}} tane daha",
-      "more_other": "ve {{count}} tane daha",
+      "item_one": "{{title}} ({{formatted}} cihazda)",
+      "item_other": "{{title}} ({{formatted}} cihazda)",
+      "more_one": "ve {{formatted}} tane daha",
+      "more_other": "ve {{formatted}} tane daha",
       "checking": "Bekletilen sürümler ve ertelenen yamalar denetleniyor...",
       "failed": "Bekletilen sürümler ve ertelenen yamalar denetlenemedi. İş bunları dışarıda bırakır ve hangileri olduğunu belirtir.",
       "matching": "Bekletilen sürümler ve ertelenen yamalar yüklenmez. İş, dışarıda bıraktığı her birini belirtir."
@@ -337,21 +337,21 @@
       "review": "İnceleme",
       "unapprove": "Onayı kaldır",
       "details": "Ayrıntılar",
-      "approveCount": "Onayla {{count}}",
-      "declineCount": "Reddet {{count}}",
+      "approveCount": "Onayla {{formatted}}",
+      "declineCount": "Reddet {{formatted}}",
       "clearSelection": "Seçimi temizle",
       "tryAgain": "Tekrar deneyin",
       "change": "Değiştir"
     },
     "selection": {
-      "selected": "{{count}} seçildi",
+      "selected": "{{formatted}} seçildi",
       "selectAll": "Tümünü seç",
       "deselectAll": "Tümünün seçimini kaldır",
       "selectAllPatches": "Tüm yamaları seç",
       "deselectAllPatches": "Tüm yamaların seçimini kaldırın",
       "selectPatch": "{{title}} seçeneğini seçin",
       "deselectPatch": "{{title}} seçimini kaldır",
-      "selectAllMatching": "Tüm {{count}} eşleşenleri seç"
+      "selectAllMatching": "Tüm {{formatted}} eşleşenleri seç"
     },
     "table": {
       "patch": "Yama",
@@ -365,14 +365,14 @@
     },
     "releaseUnknown": "Bilinmiyor",
     "installFailure": {
-      "badgeDevices_one": "Kurulum {{count}} cihazda başarısız oldu",
-      "badgeDevices_other": "Kurulum {{count}} cihazda başarısız oldu",
+      "badgeDevices_one": "Kurulum {{formatted}} cihazda başarısız oldu",
+      "badgeDevices_other": "Kurulum {{formatted}} cihazda başarısız oldu",
       "noReason": "Ajan bir neden bildirmedi",
       "failedAt": "Son kurulum denemesi başarısız oldu: {{when}}"
     },
     "outstandingDevices": {
-      "badge_one": "{{count}} cihaz",
-      "badge_other": "{{count}} cihaz",
+      "badge_one": "{{formatted}} cihaz",
+      "badge_other": "{{formatted}} cihaz",
       "none": "Kapsamdaki hiçbir cihazın artık bu yamaya ihtiyacı yok",
       "open": "{{title}} güncellemesine hâlâ ihtiyaç duyan cihazları göster",
       "heading": "{{title}} güncellemesine hâlâ ihtiyaç duyan cihazlar",
@@ -398,14 +398,14 @@
     },
     "bulkDecline": {
       "titleOne": "{{count}} yama reddedilsin mi?",
-      "titleMany": "{{count}} yama reddedilsin mi?",
+      "titleMany": "{{formatted}} yama reddedilsin mi?",
       "allRingsMessage": "Tüm iş ortağı için ve her güncelleme halkasında verilen onayları temizlenir. Yeniden onaylanana kadar yüklenmezler.",
       "ringMessage": "{{ring}} halkasında reddedilir. Diğer halkalardaki onaylar temizlenmez, ancak yeniden onaylanana kadar elle yükleme tüm halkalarda engellenir.",
       "partnerMessage": "İş ortağının geneli için reddedilir. Tek tek halkalardaki önceki onaylar temizlenmez, ancak bir halka yeniden onaylayana kadar bu yeni karar geçerli olur."
     },
     "bulkApprove": {
-      "title_one": "{{count}} yama onaylansın mı?",
-      "title_other": "{{count}} yama onaylansın mı?",
+      "title_one": "{{formatted}} yama onaylansın mı?",
+      "title_other": "{{formatted}} yama onaylansın mı?",
       "ringMessage": "Onay, tüm kuruluşlarda {{ring}} halkasındaki cihazlar için geçerlidir. Ayrıca, başka bir halka yamayı reddetmiş olsa bile, iş ortağınızın altındaki her cihazda elle yüklemeye izin verir.",
       "partnerMessage": "Onay, iş ortağınızın altındaki tüm kuruluşlar için geçerlidir. Tek bir halkadaki önceki bir reddin de yerine geçer.",
       "deferredUntil_one": "Bu yamaların {{count}} tanesi en geç {{date}} tarihine kadar ertelendi. Onay, ertelemeyi sona erdirir.",
@@ -902,8 +902,8 @@
     "never": "Hiçbir zaman",
     "scheduleNotHandedBack": "Breeze üretici aracının zamanlamasını geri veremedi",
     "pendingRefreshHint": "Breeze bu cihazın üretici güncelleme politikasını henüz belirlemedi. Durumu yenileme bittiğinde görünür.",
-    "pendingNotice_one": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
-    "pendingNotice_other": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
+    "pendingNotice_one": "{{formatted}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
+    "pendingNotice_other": "{{formatted}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
     "refresh": "Yenile",
     "actions": {
       "view": "Üretici güncellemelerini görüntüle"

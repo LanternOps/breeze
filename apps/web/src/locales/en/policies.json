@@ -1852,10 +1852,10 @@
       "groupPrecedence": "A device group assignment outranks site and organization assignments, including other policies' assignments, for the features this policy sets. Between two groups, the lower priority number wins."
     },
     "reachCount": {
-      "devices_one": "{{count}} device",
-      "devices_other": "{{count}} devices",
-      "atLeastDevices_one": "At least {{count}} device",
-      "atLeastDevices_other": "At least {{count}} devices",
+      "devices_one": "{{formatted}} device",
+      "devices_other": "{{formatted}} devices",
+      "atLeastDevices_one": "At least {{formatted}} device",
+      "atLeastDevices_other": "At least {{formatted}} devices",
       "noneVisible": "No devices you can see"
     },
     "featureStates": {
@@ -1929,10 +1929,10 @@
       }
     },
     "reachLine": {
-      "deviceCount_one": "{{count}} device",
-      "deviceCount_other": "{{count}} devices",
-      "atLeastDeviceCount_one": "at least {{count}} device",
-      "atLeastDeviceCount_other": "at least {{count}} devices",
+      "deviceCount_one": "{{formatted}} device",
+      "deviceCount_other": "{{formatted}} devices",
+      "atLeastDeviceCount_one": "at least {{formatted}} device",
+      "atLeastDeviceCount_other": "at least {{formatted}} devices",
       "noVisibleDevices": "no devices you can see",
       "policyCount_one": "{{count}} policy",
       "policyCount_other": "{{count}} policies",

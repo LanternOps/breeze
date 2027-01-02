@@ -74,11 +74,11 @@ afterEach(() => {
 });
 
 describe('DeviceListView draws only the rows that changed', () => {
-  it('a tick draws its own row, in the table and in the cards', async () => {
+  it('a tick draws no cell of any row', async () => {
     await renderView();
     fireEvent.click(box(2));
     expect(box(2)).toBeChecked();
-    expect(drawn()).toEqual([uuid(2), uuid(2)]);
+    expect(drawn()).toEqual([]);
   });
 
   it('a live status event draws its own row, and a second event leaves the first row alone', async () => {
@@ -86,12 +86,13 @@ describe('DeviceListView draws only the rows that changed', () => {
     emit({ type: 'device.offline', payload: { deviceId: uuid(3), status: 'offline' } });
     expect(rowOf(3)).toHaveTextContent('Offline');
     expect(cardOf(3)).toHaveTextContent('Offline');
-    expect(drawn()).toEqual([uuid(3), uuid(3)]);
+    // One drawing serves the table and the cards.
+    expect(drawn()).toEqual([uuid(3)]);
     statusCell.mockClear();
     emit({ type: 'device.offline', payload: { deviceId: uuid(1), status: 'offline' } });
     expect(rowOf(1)).toHaveTextContent('Offline');
     expect(rowOf(3)).toHaveTextContent('Offline');
-    expect(drawn()).toEqual([uuid(1), uuid(1)]);
+    expect(drawn()).toEqual([uuid(1)]);
   });
 
   it('an event after a tick keeps the tick, and the row can still be ticked', async () => {

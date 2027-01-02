@@ -29,6 +29,7 @@ import { showToast } from '../shared/Toast';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { brokenInstallProjection } from './missingAppsList';
 import { PATCHES_TABS } from './patchesHash';
+import { formatNumber } from '@/lib/i18n/format';
 
 type Action = 'reinstall' | 'recheck' | 'dismiss';
 
@@ -334,7 +335,7 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
                     data-testid={`missing-apps-choice-${app.key}`}
                   />
                   <span className="min-w-0 break-words">{app.name}</span>
-                  <span className="text-muted-foreground">{t('patchList.outstandingDevices.badge', { count: app.devices })}</span>
+                  <span className="text-muted-foreground">{t('patchList.outstandingDevices.badge', { count: app.devices, formatted: formatNumber(app.devices) })}</span>
                 </label>
               ))}
             </fieldset>

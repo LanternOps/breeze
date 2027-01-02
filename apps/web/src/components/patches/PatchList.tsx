@@ -496,7 +496,7 @@ export default function PatchList({
           className="inline-flex w-fit items-center gap-1 rounded-full border border-destructive/30 bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive-ink"
         >
           <AlertTriangle className="h-3.5 w-3.5" />
-          {t('patchList.installFailure.badgeDevices', { count: failure.deviceCount })}
+          {t('patchList.installFailure.badgeDevices', { count: failure.deviceCount, formatted: formatNumber(failure.deviceCount) })}
         </span>
         <span className="break-words text-xs text-muted-foreground">{reason}</span>
         {listedStatus(patch) !== 'pending' && approvalBadge}
@@ -631,7 +631,7 @@ export default function PatchList({
       {selected.size > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border bg-muted/50 px-4 py-3">
           <span className="text-sm font-medium">
-            {t('patchList.selection.selected', { count: selected.size })}
+            {t('patchList.selection.selected', { count: selected.size, formatted: formatNumber(selected.size) })}
           </span>
           {/* The header checkbox only ever covers the visible page, so once the
               filtered set spans more than one page offer a one-click way to
@@ -647,7 +647,7 @@ export default function PatchList({
               className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
             >
               {readingFor === 'all' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-              {t('patchList.selection.selectAllMatching', { count: total })}
+              {t('patchList.selection.selectAllMatching', { count: total, formatted: formatNumber(total) })}
             </button>
           )}
           <div className="h-4 w-px bg-border" />
@@ -668,7 +668,7 @@ export default function PatchList({
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary aria-disabled:active:transform-none"
             >
               {running?.kind === 'approve' || readingFor === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-              {t('patchList.actions.approveCount', { count: countFor.approve })}
+              {t('patchList.actions.approveCount', { count: countFor.approve, formatted: formatNumber(countFor.approve) })}
             </button>
           )}
           {onBulkDecline && countFor.decline > 0 && (
@@ -684,7 +684,7 @@ export default function PatchList({
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-destructive/10 aria-disabled:active:transform-none"
             >
               {running?.kind === 'decline' || readingFor === 'decline' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
-              {t('patchList.actions.declineCount', { count: countFor.decline })}
+              {t('patchList.actions.declineCount', { count: countFor.decline, formatted: formatNumber(countFor.decline) })}
             </button>
           )}
           {onDeploy && countFor.deploy > 0 && (

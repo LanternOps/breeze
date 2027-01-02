@@ -247,7 +247,11 @@ describe('ListTable', () => {
     expect(a).toHaveAccessibleName('Select Alpha');
     expect(a.checked).toBe(false);
     expect((screen.getByTestId('lt-select-b') as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByTestId('lt-row-b')).toHaveClass('bg-primary/5');
+    expect(screen.getByTestId('lt-row-b')).toHaveAttribute('data-ticked');
+    expect(screen.getByTestId('lt-row-a')).not.toHaveAttribute('data-ticked');
+    // The tint hangs on the attribute: a tick leaves the class alone, or the browser styles the row anew.
+    expect(screen.getByTestId('lt-row-b')).toHaveClass('data-ticked:not-hover:bg-primary/5');
+    expect(screen.getByTestId('lt-row-b').className).toBe(screen.getByTestId('lt-row-a').className);
     fireEvent.click(a);
     expect(onToggleRow).toHaveBeenLastCalledWith(ROWS[0], false);
     fireEvent.click(a, { shiftKey: true });
@@ -313,7 +317,8 @@ describe('ListTable: row layout (#14460)', () => {
     const trs = Array.from(body.querySelectorAll('tr'));
     expect(trs.map((tr) => tr.getAttribute('aria-rowindex'))).toEqual(['52', '53']);
     expect(trs.map((tr) => tr.getAttribute('data-row-index'))).toEqual(['0', '1']);
-    expect(trs.map((tr) => tr.className)).toEqual(['group/row hover:bg-muted/40', 'group/row hover:bg-muted/40']);
+    expect(trs.map((tr) => tr.className)).toEqual(Array(2).fill('group/row hover:bg-muted/40 data-ticked:not-hover:bg-primary/5'));
+    expect(body.querySelector('[data-ticked]')).toBeNull();
     // The name cell holds the cell's content as it is: no wrapper, no lead.
     const nameCell = trs[0]!.querySelector('[data-name-cell]')!;
     expect(nameCell.innerHTML).toBe('Alpha');
@@ -374,14 +379,15 @@ describe('ListTable: the fixed cell of the row buttons', () => {
 
   it('carries the tint of a ticked row to the end, over the colour of the card', () => {
     const { ticked, plain } = draw();
-    expect(ticked).toHaveClass('sticky', 'bg-card', 'from-primary/5', 'to-primary/5');
-    expect(plain).toHaveClass('sticky', 'bg-card');
-    expect(plain.className).not.toMatch(/primary/);
+    expect(ticked).toHaveClass('sticky', 'bg-card', 'group-data-ticked/row:not-group-hover/row:from-primary/5', 'group-data-ticked/row:not-group-hover/row:to-primary/5');
+    expect(ticked.parentElement).toHaveAttribute('data-ticked');
+    expect(plain.className).toBe(ticked.className);
+    expect(plain.parentElement).not.toHaveAttribute('data-ticked');
   });
 
   it('a ticked row whose record is open keeps the tint of the open one', () => {
     const { ticked } = draw({ isCurrentRow: (row) => row.id === 'a' });
     expect(ticked).toHaveClass('bg-card', 'from-primary/10', 'to-primary/10');
-    expect(ticked).not.toHaveClass('from-primary/5');
+    expect(ticked.className).not.toMatch(/primary\/5/);
   });
 });

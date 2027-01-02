@@ -107,6 +107,14 @@ const STICKY_END = 'sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15
 /** The tint of the row under the pointer, over the opaque cell of the row buttons. */
 const ROW_HOVER_END = 'group-hover/row:bg-linear-to-r group-hover/row:from-muted/40 group-hover/row:to-muted/40';
 
+/**
+ * The tint of a ticked row, by `data-ticked`: another `class` makes the browser style every cell of the row
+ * anew (the print rules ask for parts of class names), which took most of the time of a tick on 200 rows.
+ */
+const TICKED_ROW = 'data-ticked:not-hover:bg-primary/5';
+const TICKED_ROW_END =
+  'group-data-ticked/row:bg-linear-to-r group-data-ticked/row:not-group-hover/row:from-primary/5 group-data-ticked/row:not-group-hover/row:to-primary/5';
+
 interface TableRowProps<Row> extends Pick<ListTableProps<Row>, 'columns' | 'renderRowActions' | 'testId'> {
   row: Row;
   id: string;
@@ -166,7 +174,8 @@ const TableRow = memo(function TableRow<Row>({
         data-focus-row={id}
         data-testid={`${testId}-row-${id}`}
         aria-current={current ? 'true' : undefined}
-        className={cn('group/row hover:bg-muted/40', selected && 'bg-primary/5', current && [CURRENT_ROW.tint, CURRENT_ROW.ink], grouped && GROUP_EDGE_ROW)}
+        data-ticked={selected ? '' : undefined}
+        className={cn('group/row hover:bg-muted/40', !current && TICKED_ROW, current && [CURRENT_ROW.tint, CURRENT_ROW.ink], grouped && GROUP_EDGE_ROW)}
       >
         {onToggleRow && (
           <td className="w-10 px-3 py-2 text-sm align-middle print:hidden">
@@ -204,7 +213,7 @@ const TableRow = memo(function TableRow<Row>({
           </td>
         ))}
         {renderRowActions && (
-          <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', selected && 'bg-linear-to-r from-primary/5 to-primary/5', !current && ROW_HOVER_END, current && [CURRENT_ROW.opaque, 'group-hover/row:from-primary/15 group-hover/row:to-primary/15'])}>
+          <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', !current && [TICKED_ROW_END, ROW_HOVER_END], current && [CURRENT_ROW.opaque, 'group-hover/row:from-primary/15 group-hover/row:to-primary/15'])}>
             {renderRowActions(row, index)}
           </td>
         )}

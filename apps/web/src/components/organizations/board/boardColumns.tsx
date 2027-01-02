@@ -102,9 +102,10 @@ export interface BoardColumnsInput {
 export function useBoardColumns(input: BoardColumnsInput): ListColumn<BoardRow>[] {
   const { capabilities, connectors, workspaceOrgId, highlightedOrgId, places, hasOrder, manualOrder, onMove, focusHandleOf } = input;
   const { t, i18n } = useTranslation(['organizations', 'settings', 'common']);
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
 
-  return useMemo(() => {
+  // What no order, highlight or drag changes is apart from what they do: another order draws only that again.
+  const fixed = useMemo(() => {
     const psaProvider = connectors?.find((c) => c.system === 'psa')?.provider;
     // While its agents are still being removed the server says `offboarding`; the list says archived, as the record does.
     const shownStatus = (org: Organization) => (org.archived === true ? 'archived' : (org.status as StoreOrganization['status']));
@@ -190,46 +191,9 @@ export function useBoardColumns(input: BoardColumnsInput): ListColumn<BoardRow>[
     };
 
     const contactOf = (row: BoardRow) => row.readiness?.account.primaryContact ?? null;
-    const place = (row: BoardRow) => places.get(row.org.id) ?? null;
     const own = (id: string) => ({ id, label: t(/* i18n-dynamic */ `organizations:orgBoard.columns.${id}`), sortKey: id });
 
-    return [
-      {
-        ...own('order'),
-        card: 'hidden',
-        available: () => hasOrder,
-        exportValue: place,
-        cell: (row) => {
-          const at = place(row);
-          if (at === null) return null;
-          return manualOrder
-            ? <OrderHandle org={row.org} busy={manualOrder.reorderPending} takeFocus={focusHandleOf === row.org.id} onMove={onMove} />
-            : <span className="text-muted-foreground">{formatNumber(at)}</span>;
-        },
-      },
-      {
-        ...own('name'),
-        locked: true,
-        card: 'title',
-        exportValue: (row) => row.org.name,
-        cell: (row) => (
-          <NameCell
-            marks={{
-              highlighted: highlightedOrgId === row.org.id,
-              archived: row.org.archived === true,
-              dragging: manualOrder?.draggedOrgId === row.org.id,
-              dropTarget: manualOrder?.dragOverOrgId === row.org.id && manualOrder.draggedOrgId !== row.org.id,
-              draggable: manualOrder ? !manualOrder.reorderPending : undefined,
-            }}
-          >
-            <span title={row.org.name}>
-              {/* A long name leaves the other columns their room, also the longer words of German at 1280 px. */}
-              <EntityLink kind="org" id={row.org.id} name={row.org.name} testId={`org-board-name-${row.org.id}`} className="font-medium sm:max-w-36 xl:max-w-56 2xl:max-w-xs" />
-            </span>
-            {meta(row)}
-          </NameCell>
-        ),
-      },
+    const columns: ListColumn<BoardRow>[] = [
       {
         ...own('setup'),
         exportValue: (row) => row.chips?.setup.length ?? null,
@@ -283,5 +247,54 @@ export function useBoardColumns(input: BoardColumnsInput): ListColumn<BoardRow>[
         },
       },
     ];
-  }, [t, i18n.language, can, capabilities, connectors, workspaceOrgId, highlightedOrgId, places, hasOrder, manualOrder, onMove, focusHandleOf]);
+    return { own, meta, columns };
+    // `can` is new on every render, and answers from `permissions`.
+  }, [t, i18n.language, permissions, capabilities, connectors, workspaceOrgId]);
+
+  const ordering = manualOrder !== null;
+  const pending = manualOrder?.reorderPending === true;
+  const draggedOrgId = manualOrder?.draggedOrgId ?? null;
+  const dragOverOrgId = manualOrder?.dragOverOrgId ?? null;
+  const order = useMemo((): ListColumn<BoardRow> => {
+    const place = (row: BoardRow) => places.get(row.org.id) ?? null;
+    return {
+      ...fixed.own('order'),
+      card: 'hidden',
+      available: () => hasOrder,
+      exportValue: place,
+      cell: (row) => {
+        const at = place(row);
+        if (at === null) return null;
+        return ordering
+          ? <OrderHandle org={row.org} busy={pending} takeFocus={focusHandleOf === row.org.id} onMove={onMove} />
+          : <span className="text-muted-foreground">{formatNumber(at)}</span>;
+      },
+    };
+  }, [fixed, places, hasOrder, ordering, pending, focusHandleOf, onMove]);
+
+  const name = useMemo((): ListColumn<BoardRow> => ({
+    ...fixed.own('name'),
+    locked: true,
+    card: 'title',
+    exportValue: (row) => row.org.name,
+    cell: (row) => (
+      <NameCell
+        marks={{
+          highlighted: highlightedOrgId === row.org.id,
+          archived: row.org.archived === true,
+          dragging: draggedOrgId === row.org.id,
+          dropTarget: dragOverOrgId === row.org.id && draggedOrgId !== row.org.id,
+          draggable: ordering ? !pending : undefined,
+        }}
+      >
+        <span title={row.org.name}>
+          {/* A long name leaves the other columns their room, also the longer words of German at 1280 px. */}
+          <EntityLink kind="org" id={row.org.id} name={row.org.name} testId={`org-board-name-${row.org.id}`} className="font-medium sm:max-w-36 xl:max-w-56 2xl:max-w-xs" />
+        </span>
+        {fixed.meta(row)}
+      </NameCell>
+    ),
+  }), [fixed, highlightedOrgId, ordering, pending, draggedOrgId, dragOverOrgId]);
+
+  return useMemo(() => [order, name, ...fixed.columns], [order, name, fixed]);
 }

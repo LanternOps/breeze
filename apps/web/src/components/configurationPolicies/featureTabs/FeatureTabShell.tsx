@@ -8,6 +8,7 @@ import { FeatureDirtyContext, FeatureDirtyReporterContext, useFeatureReadOnly } 
 import { featureStateLabel } from "../page/featureState";
 import { FeatureSaveViewContext } from "../page/featureSaveContext";
 import LostAnswerNotice from "../page/LostAnswerNotice";
+import { formatNumber } from "@/lib/i18n/format";
 import { deviceCountPhrase, policyCountPhrase, reachPhrase, saveReach, type ReachContext, type SaveReach } from "../page/ReachLine";
 import { GroupExecutionNotice } from "@/components/filters/GroupExecutionNotice";
 import { useGroupExecutionVerdicts } from "@/lib/groupExecutionVerdicts";
@@ -70,7 +71,7 @@ function saveReachPhrase(value: SaveReach, ctx: ReachContext | null, execution: 
   const devices = own + execution.throughChildren;
   if (devices > 0) return reachPhrase({ ...value, devices });
   // None admitted, which is not the same as none this person can see.
-  const none = i18n.t("policies:configurationPolicies.reachLine.deviceCount", { count: 0 });
+  const none = i18n.t("policies:configurationPolicies.reachLine.deviceCount", { count: 0, formatted: formatNumber(0) });
   return value.kind === "in_use_through"
     ? i18n.t("policies:configurationPolicies.reachLine.inUseThrough", { policies: policyCountPhrase(value.policies), devices: none })
     : i18n.t("policies:configurationPolicies.reachLine.reaches", { devices: none });

@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
 
 export type ProgressBarVariant = 'default' | 'success' | 'warning' | 'error';
 
@@ -121,7 +122,7 @@ export function ProgressItemList({
       ))}
       {remaining > 0 && (
         <p className="px-3 text-xs text-muted-foreground">
-          {t('shared.progress.remaining', { count: remaining })}
+          {t('shared.progress.remaining', { count: remaining, formatted: formatNumber(remaining) })}
         </p>
       )}
     </div>

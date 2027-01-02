@@ -3,6 +3,7 @@ import { i18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ConfigPolicyReach } from '../appliesTo/appliesToApi';
 import type { PolicyStatus } from './PolicyHeader';
+import { formatNumber } from '@/lib/i18n/format';
 
 // How many devices a change on this policy reaches (spec "Save model": the
 // reach line; plan W03c F3). Reach is what the caller can see (W02a): a 0
@@ -50,9 +51,9 @@ export function saveReach(ctx: ReachContext | null): SaveReach | null {
 
 /** "212 devices", "at least 212 devices", or "no devices you can see". */
 export function deviceCountPhrase(count: number, partial: boolean): string {
-  if (partial) return i18n.t('policies:configurationPolicies.reachLine.atLeastDeviceCount', { count });
+  if (partial) return i18n.t('policies:configurationPolicies.reachLine.atLeastDeviceCount', { count, formatted: formatNumber(count) });
   if (count === 0) return i18n.t('policies:configurationPolicies.reachLine.noVisibleDevices');
-  return i18n.t('policies:configurationPolicies.reachLine.deviceCount', { count });
+  return i18n.t('policies:configurationPolicies.reachLine.deviceCount', { count, formatted: formatNumber(count) });
 }
 
 /** "3 policies". */

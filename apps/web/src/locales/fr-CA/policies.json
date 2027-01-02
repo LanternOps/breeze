@@ -1852,10 +1852,10 @@
       "groupPrecedence": "Une affectation à un groupe d’appareils l’emporte sur les affectations de site et d’organisation, y compris celles d’autres politiques, pour les fonctionnalités que définit cette politique. Entre deux groupes, le numéro de priorité le plus bas l’emporte."
     },
     "reachCount": {
-      "devices_one": "{{count}} appareil",
-      "devices_other": "{{count}} appareils",
-      "atLeastDevices_one": "Au moins {{count}} appareil",
-      "atLeastDevices_other": "Au moins {{count}} appareils",
+      "devices_one": "{{formatted}} appareil",
+      "devices_other": "{{formatted}} appareils",
+      "atLeastDevices_one": "Au moins {{formatted}} appareil",
+      "atLeastDevices_other": "Au moins {{formatted}} appareils",
       "noneVisible": "Aucun appareil que vous pouvez voir"
     },
     "featureStates": {
@@ -1929,10 +1929,10 @@
       }
     },
     "reachLine": {
-      "deviceCount_one": "{{count}} appareil",
-      "deviceCount_other": "{{count}} appareils",
-      "atLeastDeviceCount_one": "au moins {{count}} appareil",
-      "atLeastDeviceCount_other": "au moins {{count}} appareils",
+      "deviceCount_one": "{{formatted}} appareil",
+      "deviceCount_other": "{{formatted}} appareils",
+      "atLeastDeviceCount_one": "au moins {{formatted}} appareil",
+      "atLeastDeviceCount_other": "au moins {{formatted}} appareils",
       "noVisibleDevices": "aucun appareil que vous pouvez voir",
       "policyCount_one": "{{count}} politique",
       "policyCount_other": "{{count}} politiques",

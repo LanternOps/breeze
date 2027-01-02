@@ -135,8 +135,8 @@
     "filterActive": "Only alerts not checked while offline",
     "yes": "yes",
     "no": "no",
-    "summary_one": "{{count}} on an offline device",
-    "summary_other": "{{count}} on offline devices",
+    "summary_one": "{{formatted}} on an offline device",
+    "summary_other": "{{formatted}} on offline devices",
     "notStaleCount_one": "{{count}} left open because the device is no longer offline",
     "notStaleCount_other": "{{count}} left open because the devices are no longer offline",
     "bulkResolve": "An alert whose device is back online by then is left open. A condition that is still true when the device returns raises a new alert after the cooldown. An alert about an event comes back only when it happens again."
@@ -518,7 +518,7 @@
     "alerts": "Alerts",
     "noActiveAlerts": "No active alerts",
     "viewSeverityAlerts": "View {{severity}} alerts",
-    "severityAlertCount": "{{count}} {{severity}} alerts",
+    "severityAlertCount": "{{formatted}} {{severity}} alerts",
     "severity": {
       "critical": "Critical",
       "high": "High",
@@ -526,8 +526,8 @@
       "low": "Low",
       "info": "Info"
     },
-    "severityAlertCount_one": "{{count}} {{severity}} alert",
-    "severityAlertCount_other": "{{count}} {{severity}} alerts",
+    "severityAlertCount_one": "{{formatted}} {{severity}} alert",
+    "severityAlertCount_other": "{{formatted}} {{severity}} alerts",
     "activeAndAcknowledged": "Active and acknowledged alerts"
   },
   "alertsTabStrip": {

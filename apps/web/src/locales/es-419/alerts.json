@@ -135,8 +135,8 @@
     "filterActive": "Solo alertas sin verificar mientras no hay conexión",
     "yes": "sí",
     "no": "no",
-    "summary_one": "{{count}} en un dispositivo sin conexión",
-    "summary_other": "{{count}} en dispositivos sin conexión",
+    "summary_one": "{{formatted}} en un dispositivo sin conexión",
+    "summary_other": "{{formatted}} en dispositivos sin conexión",
     "notStaleCount_one": "{{count}} sigue abierta porque el dispositivo ya no está sin conexión",
     "notStaleCount_other": "{{count}} siguen abiertas porque los dispositivos ya no están sin conexión",
     "bulkResolve": "Una alerta cuyo dispositivo ya haya vuelto a conectarse queda abierta. Una condición que siga siendo verdadera cuando el dispositivo vuelva genera una alerta nueva después del período de recuperación. Una alerta sobre un evento solo vuelve cuando este ocurre de nuevo."
@@ -518,7 +518,7 @@
     "alerts": "Alertas",
     "noActiveAlerts": "No hay alertas activas",
     "viewSeverityAlerts": "Ver alertas de {{severity}}",
-    "severityAlertCount": "alertas {{count}} {{severity}}",
+    "severityAlertCount": "alertas {{formatted}} {{severity}}",
     "severity": {
       "critical": "Crítico",
       "high": "Alto",
@@ -526,8 +526,8 @@
       "low": "Bajo",
       "info": "Información"
     },
-    "severityAlertCount_one": "alerta {{count}} {{severity}}",
-    "severityAlertCount_other": "alertas {{count}} {{severity}}",
+    "severityAlertCount_one": "alerta {{formatted}} {{severity}}",
+    "severityAlertCount_other": "alertas {{formatted}} {{severity}}",
     "activeAndAcknowledged": "Alertas activas y reconocidas"
   },
   "alertsTabStrip": {

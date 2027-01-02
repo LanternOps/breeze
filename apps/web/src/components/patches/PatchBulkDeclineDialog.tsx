@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PatchTitles } from './PatchTitles';
+import { formatNumber } from '@/lib/i18n/format';
 
 /** The body of the decline request: every ring, one ring, or (empty) the partner-wide decision. */
 export type DeclineScope = { allRings: true } | { ringId?: string };
@@ -38,7 +39,7 @@ export function PatchBulkDeclineDialog({ count, titles, lost, approvedCount, rin
       open
       onClose={onClose}
       onConfirm={() => onConfirm(scope)}
-      title={count === 1 ? t('patchList.bulkDecline.titleOne', { count }) : t('patchList.bulkDecline.titleMany', { count })}
+      title={count === 1 ? t('patchList.bulkDecline.titleOne', { count }) : t('patchList.bulkDecline.titleMany', { count, formatted: formatNumber(count) })}
       message={
         'allRings' in scope
           ? t('patchList.bulkDecline.allRingsMessage')
@@ -46,7 +47,7 @@ export function PatchBulkDeclineDialog({ count, titles, lost, approvedCount, rin
             ? t('patchList.bulkDecline.ringMessage', { ring: ring?.name ?? t('patchApprovalModal.confirm.selectedRing') })
             : t('patchList.bulkDecline.partnerMessage')
       }
-      confirmLabel={t('patchList.actions.declineCount', { count })}
+      confirmLabel={t('patchList.actions.declineCount', { count, formatted: formatNumber(count) })}
       confirmTestId="confirm-bulk-decline"
       isLoading={isLoading}
     >

@@ -68,8 +68,13 @@ import {
 
 export type { DeviceRow };
 
-/** Default columns of the Devices page and of the organization record's Devices tab. */
-export const DEVICE_LIST_DEFAULT_COLUMNS: ReadonlyArray<DeviceListColumnId> = DEFAULT_VISIBLE_COLUMNS;
+/**
+ * Default columns of the Devices page and of the organization record's Devices tab. Status stands before the
+ * organization, whose long name would push it under the fixed actions; an order a person saved is theirs.
+ */
+export const DEVICE_LIST_DEFAULT_COLUMNS: ReadonlyArray<DeviceListColumnId> = DEFAULT_VISIBLE_COLUMNS
+  .filter((id) => id !== 'status')
+  .flatMap((id) => (id === 'organization' ? ['status', id] : [id]));
 export const ORG_DEVICES_DEFAULT_COLUMNS: ReadonlyArray<DeviceListColumnId> = ORG_TAB_COLUMN_PRESET.defaultVisible;
 
 export interface DeviceColumnOptions {
