@@ -56,8 +56,8 @@ export function DiscoveredToolsTable({
   const rootRef = useRef<HTMLDivElement>(null);
   useListFocus(rootRef, t('tools.heading'));
   // The ref holds a second press of the same moment, which still sees the old state.
-  const savingRef = useRef(new Map<string, 'tier' | 'enabled'>());
-  const [saving, setSaving] = useState<ReadonlyMap<string, 'tier' | 'enabled'>>(new Map());
+  const savingRef = useRef(new Set<string>());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [choices, setChoices] = useState<Readonly<Record<string, TierChoice>>>({});
   const [lastChosen, setLastChosen] = useState<string | null>(null);
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
@@ -136,8 +136,8 @@ export function DiscoveredToolsTable({
   /** `onSaved` runs before the row is drawn with the answer: what it takes away can still hand on the focus. */
   const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }, onSaved?: (saved: ToolSourceToolDto | undefined) => void) => {
     if (savingRef.current.has(tool.id)) return;
-    savingRef.current.set(tool.id, body.tier !== undefined ? 'tier' : 'enabled');
-    setSaving(new Map(savingRef.current));
+    savingRef.current.add(tool.id);
+    setSaving(new Set(savingRef.current));
     try {
       const saved = await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
         errorFallback: t('toasts.toolUpdateFailed'),
@@ -150,7 +150,7 @@ export function DiscoveredToolsTable({
       handleActionError(err, t('toasts.toolUpdateFailed'));
     } finally {
       savingRef.current.delete(tool.id);
-      setSaving(new Map(savingRef.current));
+      setSaving(new Set(savingRef.current));
     }
   };
 
@@ -307,8 +307,9 @@ export function DiscoveredToolsTable({
         // bare { enabled: true }, which the API now refuses — the tier select
         // is the review (clears reviewNeeded server-side). Turning one OFF is
         // never gated. Mirrors the server contract in patchSourceTool.
-        // While its own change is saved it only takes no second press: disabled, it would lose the focus.
-        disabled={!canChange || isUnusable(tool) || tierFirst || saving.get(tool.id) === 'tier' || (tool.reviewNeeded && !tool.enabled)}
+        disabled={!canChange || isUnusable(tool) || tierFirst || (tool.reviewNeeded && !tool.enabled)}
+        // While its row is saved it only takes no press: disabled, it would lose the focus.
+        ariaDisabled={saving.has(tool.id)}
         title={tierFirst ? t('tools.tierFirst') : undefined}
         onToggle={() => void patch(tool, { enabled: !tool.enabled }, (saved) => {
           // Off and in need of review: the switch cannot be used until the tier is set.

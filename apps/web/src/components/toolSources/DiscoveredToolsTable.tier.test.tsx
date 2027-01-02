@@ -240,9 +240,17 @@ describe('the risk tier of a tool', () => {
     show([tool('a', { enabled: true })]);
     await user.selectOptions(tier('a'), '2');
     await user.click(save('a'));
-    expect(screen.getByTestId('tool-row-a-enabled')).toBeDisabled();
+    const box = screen.getByTestId('tool-row-a-enabled');
+    expect(box).toHaveAttribute('aria-disabled', 'true');
+    // It keeps its place in the Tab order, and a press there sends nothing.
+    await user.tab();
+    await user.tab();
+    expect(box).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(patchSourceTool).toHaveBeenCalledTimes(1);
     await request.answer(tool('a', { tier: 2, enabled: true }));
-    expect(screen.getByTestId('tool-row-a-enabled')).toBeEnabled();
+    expect(box).toHaveFocus();
+    expect(box).not.toHaveAttribute('aria-disabled');
   });
 
   it('offers no Save to a person who may only look', () => {
@@ -299,9 +307,11 @@ describe('the controls of a row', () => {
     await user.keyboard('{Enter}{Enter}');
     expect(patchSourceTool).toHaveBeenCalledTimes(1);
     expect(box).toBeEnabled();
+    expect(box).toHaveAttribute('aria-disabled', 'true');
     expect(box).toHaveFocus();
     await request.answer(tool('a', { enabled: true }));
     expect(box).toHaveFocus();
+    expect(box).not.toHaveAttribute('aria-disabled');
   });
 
   it('a tool that needs review cannot be turned on again: the focus goes from its switch to its tier', async () => {

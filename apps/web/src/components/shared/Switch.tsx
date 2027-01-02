@@ -7,6 +7,7 @@ export function Switch({
   testId,
   ariaLabel,
   disabled,
+  ariaDisabled,
   title,
 }: {
   checked: boolean;
@@ -18,6 +19,8 @@ export function Switch({
    *  would be a switch that silently does nothing. Defaults to enabled, so
    *  every pre-existing caller is unchanged. */
   disabled?: boolean;
+  /** Off for now: it keeps the focus and says so, and a press does nothing. */
+  ariaDisabled?: boolean;
   /** Why it is disabled. */
   title?: string;
 }) {
@@ -27,14 +30,15 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
-      onClick={onToggle}
+      onClick={ariaDisabled ? undefined : onToggle}
       disabled={disabled}
+      aria-disabled={ariaDisabled || undefined}
       title={title}
       {...(testId ? { 'data-testid': testId } : {})}
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition',
         checked ? 'bg-emerald-500/80' : 'bg-muted',
-        disabled && 'cursor-not-allowed opacity-50',
+        (disabled || ariaDisabled) && 'cursor-not-allowed opacity-50',
       )}
     >
       <span
