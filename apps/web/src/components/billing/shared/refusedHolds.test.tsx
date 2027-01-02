@@ -315,7 +315,8 @@ describe('where the button is pressed', () => {
     expect(hint('quote', 'unsaved')).toHaveTextContent('Unit price');
     page.server.answer = 'ok';
     await leave('quote-line-price-l-1');
-    expect(hint('quote', 'unsaved')).toHaveTextContent('Terms & Conditions');
+    // Terms without an answer are read once more, and Send says "saving" until then.
+    await waitFor(() => expect(hint('quote', 'unsaved')).toHaveTextContent('Terms & Conditions'));
   });
 
   it.each([['quote', 'quote-ghost-name-b-items'], ['quote', 'quote-block-heading-text'], ['invoice', 'invoice-manual-name']] as const)(

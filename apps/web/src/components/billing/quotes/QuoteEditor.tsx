@@ -559,8 +559,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     openWindow();
   }, [resync]);
 
-  /** Terms sent without an answer that could not be read since. */
-  const lostTerms = useRef<{ sent: string; typed: string } | null>(null);
+  /** Terms sent without an answer, until the page has read the quote. `said`: that they are not saved. */
+  const lostTerms = useRef<{ sent: string; typed: string; said?: boolean } | null>(null);
   const saveTerms = useCallback(async () => {
     if (!termsDirty) return;
     lostTerms.current = null;
@@ -592,6 +592,12 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         }
         if ((held.termsAndConditions ?? '') !== terms) {
           showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotSaved') });
+          // Someone else's terms may be there: the page's next read must not put them over the typed text.
+          // Ours may still arrive late, and then it is no one else's either.
+          lostTerms.current = { sent: terms, typed: terms, said: true };
+          markTermsSaved(terms);
+          editTerms(terms);
+          refresh();
           throw err;
         }
       }
@@ -603,12 +609,12 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // The quote was read at last: say what is true of the terms that had no answer.
   useEffect(() => {
     if (!lostTerms.current) return;
-    const { sent, typed } = lostTerms.current;
+    const { sent, typed, said } = lostTerms.current;
     lostTerms.current = null;
     if ((quote.termsAndConditions ?? '') !== sent) {
       // Someone else's terms may have come with that read: the typed text stays, as the message says.
       editTerms(typed);
-      showToast({ type: 'warning', message: stableT('quotes.editor.errors.termsNotSaved') });
+      if (!said) showToast({ type: 'warning', message: stableT('quotes.editor.errors.termsNotSaved') });
     } else if (terms === sent) {
       markTermsSaved(sent);
       setFailedKeys((s) => { const n = new Set(s); n.delete('terms'); return n; });

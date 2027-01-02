@@ -310,6 +310,11 @@ describe('QuoteDetail — send proposal', () => {
     const { rerender } = render(<QuoteDetail detail={filledDraft} onChanged={onChanged} />);
     await waitFor(() => expect(screen.getByTestId('quote-detail')).toBeInTheDocument());
     await composeAndSchedule(rerender, onChanged);
+    // Read again, its time is over and it is still a draft: the worker has it.
+    onChanged.mockImplementation(async () => rerender(<QuoteDetail
+      detail={{ ...filledDraft, quote: { ...filledDraft.quote, sendScheduledAt: new Date(Date.now() - 2_000).toISOString() } }}
+      onChanged={onChanged}
+    />));
 
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(cancelScheduledSend).toHaveBeenCalledWith('q-1'));
@@ -325,7 +330,7 @@ describe('QuoteDetail — send proposal', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it('Send now with a cancel that has no answer dispatches nothing and does not promise either outcome', async () => {
+  it('Send now with a cancel that has no answer dispatches nothing and promises neither outcome before the quote is read', async () => {
     const { showToast } = await import('../../shared/Toast');
     const cancelScheduledSend = vi.mocked(quotesApi.cancelScheduledSend);
     // The DELETE dies on the network: it may have been taken back all the same,
@@ -334,16 +339,11 @@ describe('QuoteDetail — send proposal', () => {
 
     const { rerender } = render(<QuoteDetail detail={filledDraft} onChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('quote-detail')).toBeInTheDocument());
-    await composeAndSchedule(rerender, vi.fn());
+    await composeAndSchedule(rerender, vi.fn(() => new Promise<void>(() => {})));
 
     fireEvent.click(screen.getByTestId('quote-send-now'));
-    await waitFor(() => expect(cancelScheduledSend).toHaveBeenCalledWith('q-1'));
+    expect(await screen.findByTestId('quote-cancel-not-known')).toHaveTextContent('not known whether the send was canceled');
     expect(quotesApi.sendQuote).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-        message: expect.stringContaining('the result is not known'),
-      }));
-    });
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('will still send') }));
   });
 
@@ -440,13 +440,10 @@ describe('QuoteDetail — send proposal', () => {
     cancelScheduledSend.mockResolvedValue(resp({ data: { canceled: false } }));
     const onChanged = vi.fn();
 
-    render(<QuoteDetail
-      detail={{
-        ...filledDraft,
-        quote: { ...filledDraft.quote, sendScheduledAt: new Date(Date.now() + 25_000).toISOString() },
-      }}
-      onChanged={onChanged}
-    />);
+    const page = (over: object) => <QuoteDetail detail={{ ...filledDraft, quote: { ...filledDraft.quote, ...over } }} onChanged={onChanged} />;
+    const view = render(page({ sendScheduledAt: new Date(Date.now() + 25_000).toISOString() }));
+    // The refresh shows the flipped status.
+    onChanged.mockImplementation(async () => view.rerender(page({ status: 'sent' })));
     await waitFor(() => expect(screen.getByTestId('quote-detail')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('quote-send-undo'));
@@ -455,7 +452,6 @@ describe('QuoteDetail — send proposal', () => {
         type: 'warning',
         message: expect.stringContaining('Too late to undo'),
       }));
-      // The refresh still fires so the UI picks up the flipped status.
       expect(onChanged).toHaveBeenCalled();
     });
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));

@@ -69,6 +69,17 @@ const type = async (text = 'Net 30') => {
   await act(async () => {});
 };
 
+/** Any other edit that is saved makes the page read the quote again. */
+const readByAnotherEdit = async (footer: string) => {
+  const reads = () => fetchMock.mock.calls.filter(([u, i]) => u === '/quotes/q-1' && !i?.method).length;
+  const before = reads();
+  write = () => json({ data: {} });
+  fireEvent.change(screen.getByTestId('quote-footer'), { target: { value: footer } });
+  fireEvent.blur(screen.getByTestId('quote-footer'));
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  await act(async () => { await new Promise((r) => { setTimeout(r, 20); }); });
+};
+
 describe('terms of a quote whose save has no answer', () => {
   it.each([['no answer', lost], ['a gateway answer', () => json(null, 504)]])('lost after the server (%s): they are saved, and it says so', async (_n, answer) => {
     write = (terms) => { held = terms; return answer(); };
@@ -133,6 +144,35 @@ describe('terms of a quote whose save has no answer', () => {
     readable();
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(messages()).toHaveLength(2));
+    expect(field()).toHaveValue('Net 30, no discount');
+    expect(card().getByText('Unsaved')).toBeInTheDocument();
+  });
+
+  it('terms of someone else are stored: the typed text stays through the reads that follow, and is saved when the field is left', async () => {
+    write = () => { held = 'Net 60'; return lost(); };
+    await type();
+    await waitFor(() => expect(messages()).toEqual([expect.stringContaining('the terms are not saved')]));
+    fireEvent.change(field(), { target: { value: 'Net 30, no discount' } });
+    for (let read_ = 0; read_ < 2; read_ += 1) {
+      await readByAnotherEdit(`Footer ${read_}`);
+      expect(field()).toHaveValue('Net 30, no discount');
+    }
+    expect(card().getByText('Unsaved')).toBeInTheDocument();
+    expect(messages()).toHaveLength(1);
+    write = save();
+    fireEvent.blur(field());
+    await waitFor(() => expect(screen.getByTestId('quote-terms-saved')).toHaveTextContent('Saved'));
+    expect(held).toBe('Net 30, no discount');
+  });
+
+  it('the lost save arrives late, after more was typed: the newer text stays', async () => {
+    write = lost;
+    await type();
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    fireEvent.change(field(), { target: { value: 'Net 30, no discount' } });
+    await act(async () => { await new Promise((r) => { setTimeout(r, 30); }); });
+    held = 'Net 30';
+    await readByAnotherEdit('Footer');
     expect(field()).toHaveValue('Net 30, no discount');
     expect(card().getByText('Unsaved')).toBeInTheDocument();
   });

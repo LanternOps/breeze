@@ -1468,6 +1468,7 @@
       }
     },
     "actions": {
+      "cancelNotKnown": "Yanıt gelmediği için gönderimin iptal edilip edilmediği bilinmiyor. Teklif yeniden okunuyor.",
       "sendNotKnown": "Yanıt gelmediği için bunun gönderilip gönderilmediği bilinmiyor. Teklif yeniden okunana kadar gönderme bekletilir.",
       "sendNotSent": "Yanıt gelmedi. Teklif yeniden okundu: gönderilmedi ve bekleyen bir gönderim yok.",
       "resendNotKnown": "Yanıt gelmediği için bu kopyanın gönderilip gönderilmediği bilinmiyor ve teklif bunu göstermiyor. Başka bir kopya göndermeden önce müşteriye sorun.",
@@ -2219,6 +2220,7 @@
     "removeNamed": "Kaldır: {{item}}"
   },
   "invoiceActions": {
+    "resendNotKnown": "Yanıt gelmediği için bu kopyanın gönderilip gönderilmediği bilinmiyor ve fatura bunu göstermiyor. Başka bir kopya göndermeden önce müşteriye sorun.",
     "composer": {
       "toLabel": "Kime",
       "toPlaceholder": "muhasebe@example.com",

@@ -1468,6 +1468,7 @@
       }
     },
     "actions": {
+      "cancelNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se l'invio sia stato annullato. Il preventivo viene riletto.",
       "sendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se l'invio sia avvenuto. L'invio resta in attesa finché il preventivo non viene riletto.",
       "sendNotSent": "Non è arrivata alcuna risposta. Il preventivo è stato riletto: non è stato inviato e nessun invio è in attesa.",
       "resendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se questa copia sia stata inviata, e il preventivo non lo mostra. Chieda al cliente prima di inviarne un'altra.",
@@ -2219,6 +2220,7 @@
     "removeNamed": "Rimuovi: {{item}}"
   },
   "invoiceActions": {
+    "resendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se questa copia sia stata inviata, e la fattura non lo mostra. Chieda al cliente prima di inviarne un'altra.",
     "composer": {
       "toLabel": "A",
       "toPlaceholder": "amministrazione@example.com",

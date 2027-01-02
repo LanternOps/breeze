@@ -23,6 +23,9 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigat
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
+// A short wait, so that the tests need not sit through the real one.
+vi.mock('./secondLook', () => ({ SECOND_LOOK_MS: 60 }));
+
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   ({ ok: status < 400, status, statusText: '', headers: new Headers(headers), json: async () => payload, blob: vi.fn() }) as unknown as Response;
@@ -33,7 +36,7 @@ const row = (over: Record<string, unknown>) => ({
   createdBy: 'user-1', createdAt: new Date(Date.now() - 3_600_000).toISOString(), ...over,
 });
 
-type Answer = 'ok' | 'lost before' | 'lost after' | 'refused' | 'gateway' | 'slow';
+type Answer = 'ok' | 'late' | 'lost before' | 'lost after' | 'refused' | 'gateway' | 'slow';
 let answers: Answer[];
 let rows: ReturnType<typeof row>[];
 let made: number;
@@ -61,6 +64,8 @@ beforeEach(() => {
       };
       if (answer === 'refused') return json({ error: 'Not for this organization', code: 'NO' }, 409);
       if (answer === 'lost before') throw new TypeError('Failed to fetch');
+      // The gateway gives up, and the server makes the draft after the first look.
+      if (answer === 'late') { setTimeout(make, 30); return json(null, 504); }
       if (answer === 'slow') return new Promise<Response>((resolve) => { finish = () => resolve(make()); });
       const response = make();
       if (answer === 'lost after') throw new TypeError('Failed to fetch');
@@ -123,6 +128,34 @@ describe.each(surfaces)('$name without an answer', ({ name, submit, notice, url,
     expect(posts).toBe(1);
     expect(screen.queryByTestId(notice)).toBeNull();
     expect(messages()).toEqual(says ? [{ type: 'success', message: success }] : []);
+  });
+
+  it('the server is still at it when the list is read first: the second look finds the draft', async () => {
+    answers = ['late'];
+    await open();
+    press();
+    await settle();
+    expect(screen.queryByText(/there is no new draft in it/)).toBeNull();
+    press();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`${url}new-1`));
+    expect(posts).toBe(1);
+    expect(made).toBe(1);
+    expect(messages()).toEqual(says ? [{ type: 'success', message: success }] : []);
+  });
+
+  it('the first read of the list is slow: what it did not have yet is looked for again', async () => {
+    answers = ['late'];
+    await open();
+    const wired = fetchMock.getMockImplementation()!;
+    let slowed = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const response = await wired(url, init);
+      if (url.includes('status=draft') && !slowed) { slowed = true; await new Promise((r) => { setTimeout(r, 120); }); }
+      return response;
+    });
+    press();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`${url}new-1`));
+    expect(posts).toBe(1);
   });
 
   it('lost before the server: says that no draft is there, keeps what was typed, and a second press makes the one', async () => {
@@ -299,5 +332,54 @@ describe('a draft that is found when its window or its page is gone', () => {
     await settle();
     expect(messages()).toHaveLength(2);
     expect(navigateTo).not.toHaveBeenCalled();
+  });
+});
+
+it('waits three seconds before it looks again', async () => {
+  const { SECOND_LOOK_MS } = await vi.importActual<typeof import('./secondLook')>('./secondLook');
+  expect(SECOND_LOOK_MS).toBe(3_000);
+});
+
+describe('Duplicate, while "New quote" is open', () => {
+  type Linked = { message: string; action?: { label: string; onClick: () => void } };
+  const typeInNew = async () => {
+    fireEvent.click(screen.getByTestId('quotes-create-open'));
+    fireEvent.change(await screen.findByTestId('quotes-create-title'), { target: { value: 'Something else' } });
+  };
+  const staysAndSaysSo = async () => {
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    const [said] = messages() as Linked[];
+    expect(said).toMatchObject({ type: 'success', message: 'Draft quote created', action: { label: 'Open the draft' } });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(screen.getByTestId('quotes-create-title')).toHaveValue('Something else');
+    said!.action!.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/new-1');
+  };
+
+  it('a copy found when the browser is online again: a message with a link, and the list is read again', async () => {
+    answers = ['lost after'];
+    await surfaces[1]!.open();
+    listWorks = false;
+    fireEvent.click(within(screen.getByTestId('quotes-table')).getByTestId('quotes-duplicate-old-1'));
+    await waitFor(() => expect(within(screen.getByTestId('quotes-duplicate-lost')).getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-disabled'));
+    await typeInNew();
+    listWorks = true;
+    const reads = () => fetchMock.mock.calls.filter(([u]) => u.startsWith('/quotes?') && !u.includes('status=draft')).length;
+    const before = reads();
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await staysAndSaysSo();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(posts).toBe(1);
+  });
+
+  it('a slow answer that arrives then does the same', async () => {
+    answers = ['slow'];
+    await surfaces[1]!.open();
+    fireEvent.click(within(screen.getByTestId('quotes-table')).getByTestId('quotes-duplicate-old-1'));
+    await waitFor(() => expect(finish).not.toBeNull());
+    await typeInNew();
+    await act(async () => finish!());
+    await staysAndSaysSo();
   });
 });

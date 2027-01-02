@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteWorkspace from './QuoteWorkspace';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -113,6 +113,18 @@ describe('a quote whose send has no answer', () => {
     expect(posts()).toBe(2);
   });
 
+  it('a gateway gives up while the server is still at it: nothing is denied, and the second look finds the send', async () => {
+    server.write = () => { setTimeout(() => { server.doc = scheduled(); }, 1_000); return json(null, 504); };
+    await compose();
+    expect(screen.queryByTestId('quote-send-lost')).toBeNull();
+    expect(screen.getByTestId('quote-send-stale')).toHaveTextContent('it is not known whether this was sent');
+    fireEvent.click(confirm());
+    expect(await screen.findByTestId('quote-send-undo')).toBeInTheDocument();
+    expect(screen.queryByTestId('quote-send-confirm')).toBeNull();
+    expect(messages()).toEqual([expect.stringContaining('nothing was sent again')]);
+    expect(posts()).toBe(1);
+  });
+
   it('reads again when the window comes back, and on Retry', async () => {
     server.write = () => { unreadable(); return lost(); };
     await compose();
@@ -196,5 +208,190 @@ describe('a quote whose send has no answer', () => {
     expect(messages()).toEqual([]);
     expect(screen.getByTestId('quote-send-message')).toHaveValue('As discussed');
     expect(posts()).toBe(1);
+  });
+});
+
+describe('a cancellation of the send that has no clear answer', () => {
+  const isSent = () => document_({ status: 'sent', sentAt: '2026-06-02T00:00:00Z' });
+  const cancels = () => fetchMock.mock.calls.filter(([, i]) => i?.method === 'DELETE').length;
+  const notKnown = () => screen.queryByTestId('quote-cancel-not-known');
+  const hold = () => { let open!: () => void; server.read = async () => { await new Promise<void>((r) => { open = r; }); return json({ data: server.doc }); }; return () => act(async () => open()); };
+  /** A quote of which this page composed the send, so that Undo and "Send now" are both there. */
+  const counting = async () => {
+    server.write = () => { server.doc = scheduled(); return json({ data: {} }); };
+    await compose();
+    await screen.findByTestId('quote-send-undo');
+    await waitFor(() => expect(screen.getByTestId('quote-send-now')).not.toHaveAttribute('aria-disabled'));
+    vi.mocked(showToast).mockClear();
+    fetchMock.mockClear();
+  };
+  const press = async (id: string) => { fireEvent.click(screen.getByTestId(id)); await act(async () => {}); };
+
+  it.each(['quote-send-undo', 'quote-send-now'])('%s, lost after the server: not known until the quote is read, then canceled, and Send works again', async (id) => {
+    await counting();
+    server.write = () => { server.doc = document_(); return lost(); };
+    const answer = hold();
+    await press(id);
+    expect(notKnown()).toHaveTextContent('it is not known whether the send was canceled');
+    for (const button of ['quote-send-undo', 'quote-send-now']) {
+      expect(screen.getByTestId(button)).toBeEnabled();
+      expect(screen.getByTestId(button)).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId(button)).toHaveAccessibleDescription(/not known whether the send was canceled/);
+      await press(button);
+    }
+    expect(cancels()).toBe(1);
+    expect(messages()).toEqual([]);
+    await answer();
+    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+    expect(notKnown()).toBeNull();
+    expect(screen.getByTestId('quote-send')).not.toHaveAttribute('aria-disabled');
+    expect(posts()).toBe(0);
+  });
+
+  it.each([
+    ['quote-send-undo', 'Could not cancel the send.'],
+    ['quote-send-now', "Couldn't send immediately — the proposal will still send as scheduled."],
+  ])('%s, lost before the server: it is still counting, and a second press cancels', async (id, words) => {
+    await counting();
+    server.write = lost;
+    await press(id);
+    await waitFor(() => expect(messages()).toEqual([words]));
+    server.write = () => { server.doc = document_(); return json({ data: { canceled: true } }); };
+    await press(id);
+    expect(cancels()).toBe(2);
+    expect(posts()).toBe(id === 'quote-send-now' ? 1 : 0);
+  });
+
+  it.each(['quote-send-undo', 'quote-send-now'])('%s answered "nothing to cancel" on a draft without a schedule: it was canceled before', async (id) => {
+    await counting();
+    server.write = () => { server.doc = document_(); return json({ data: { canceled: false } }); };
+    await press(id);
+    await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
+    expect(posts()).toBe(0);
+  });
+
+  it.each([
+    ['quote-send-undo', 'Too late to undo — the proposal was already sent.'],
+    ['quote-send-now', 'Proposal sent'],
+  ])('%s, and the quote was sent: one message says so', async (id, words) => {
+    for (const answer of [() => json({ data: { canceled: false } }), lost]) {
+      vi.mocked(showToast).mockClear();
+      server.doc = document_();
+      await counting();
+      server.write = () => { server.doc = isSent(); return answer(); };
+      await press(id);
+      await waitFor(() => expect(messages()).toEqual([expect.stringContaining(words)]));
+      expect(posts()).toBe(0);
+      cleanup();
+    }
+  });
+
+  it('the page is offline: it stays unknown, and is said when the quote can be read again', async () => {
+    await counting();
+    server.write = () => { server.doc = document_(); unreadable(); return lost(); };
+    await press('quote-send-undo');
+    expect(notKnown()).toBeInTheDocument();
+    expect(messages()).toEqual([]);
+    readable();
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+  });
+
+  it('the server is back after two seconds and no event says so: the quote is read by itself', async () => {
+    await counting();
+    server.write = () => { server.doc = document_(); unreadable(); return json(null, 502); };
+    await press('quote-send-undo');
+    expect(notKnown()).toBeInTheDocument();
+    readable();
+    await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
+  });
+
+  it('while the quote cannot be read Undo may be pressed again, and "Send now" may not', async () => {
+    await counting();
+    server.write = () => { unreadable(); return json(null, 502); };
+    await press('quote-send-undo');
+    expect(screen.getByTestId('quote-send-now')).toHaveAttribute('aria-disabled', 'true');
+    await press('quote-send-now');
+    expect(cancels()).toBe(1);
+    server.write = () => { server.doc = document_(); readable(); return json({ data: { canceled: true } }); };
+    await press('quote-send-undo');
+    expect(cancels()).toBe(2);
+    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+    await waitFor(() => expect(notKnown()).toBeNull());
+    expect(posts()).toBe(0);
+  });
+
+  it.each(['quote-send-undo', 'quote-send-now'])('%s: a gateway gives up while the server still cancels: nobody is told that it goes out', async (id) => {
+    await counting();
+    server.write = () => { setTimeout(() => { server.doc = document_(); }, 1_000); return json(null, 504); };
+    await press(id);
+    expect(messages()).toEqual([]);
+    expect(notKnown()).toBeInTheDocument();
+    await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
+  });
+
+  it('a refusal: the reason, and a second press asks again', async () => {
+    await counting();
+    server.write = () => json({ error: 'No right to cancel' }, 403);
+    await press('quote-send-undo');
+    expect(messages()).toHaveLength(1);
+    expect(notKnown()).toBeNull();
+    await press('quote-send-undo');
+    expect(cancels()).toBe(2);
+  });
+
+  it('a slow answer: a second press asks nothing', async () => {
+    await counting();
+    let answer!: (r: Response) => void;
+    server.write = () => new Promise<Response>((r) => { answer = r; });
+    await press('quote-send-undo');
+    await press('quote-send-undo');
+    expect(cancels()).toBe(1);
+    server.doc = document_();
+    await act(async () => answer(json({ data: { canceled: true } })));
+    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+  });
+});
+
+describe('a clock of this computer that is wrong', () => {
+  const T0 = Date.parse('2026-06-01T10:00:00Z');
+  /** What the server makes of `later` milliseconds after now; its clock is `ahead` of the one here. */
+  const serverTime = (ahead: number, later = 0) => new Date(Date.now() + ahead + later);
+  const seconds = async (n: number) => { for (let i = 0; i < n; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); }); };
+  const open = async (ahead: number) => {
+    server.doc = document_({ sendScheduledAt: serverTime(ahead, 30_000).toISOString() });
+    server.read = async () => ({ ...json({ data: server.doc }), headers: new Headers({ date: serverTime(ahead).toUTCString() }) }) as Response;
+    render(<QuoteWorkspace id="q-1" />);
+    await seconds(1);
+  };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([['two minutes slow', 120_000], ['two minutes fast', -120_000], ['right', 0]])('%s: it counts the 30 seconds of the server, with Undo', async (_n, ahead) => {
+    vi.useFakeTimers({ now: T0 });
+    await open(ahead);
+    expect(screen.getByTestId('quote-send-undo')).toBeInTheDocument();
+    await seconds(10);
+    expect(screen.getByTestId('quote-send-countdown')).toHaveTextContent(/Sending in (19|20)s/);
+    await seconds(21);
+    expect(screen.queryByTestId('quote-send-undo')).toBeNull();
+  });
+
+  it('a slow answer in between does not move the countdown', async () => {
+    vi.useFakeTimers({ now: T0 });
+    await open(120_000);
+    const date = serverTime(120_000).toUTCString();
+    server.read = async () => { await new Promise((r) => { setTimeout(r, 4_000); }); return { ...json({ data: server.doc }), headers: new Headers({ date }) } as Response; };
+    server.write = () => lost();
+    await act(async () => { fireEvent.click(screen.getByTestId('quote-send-undo')); });
+    await seconds(9);
+    expect(screen.getByTestId('quote-send-countdown')).toHaveTextContent(/Sending in (19|20|21)s/);
+  });
+
+  it('where the time of the server cannot be read, the clock here counts as before', async () => {
+    vi.useFakeTimers({ now: T0 });
+    server.doc = scheduled();
+    render(<QuoteWorkspace id="q-1" />);
+    await seconds(10);
+    expect(screen.getByTestId('quote-send-countdown')).toHaveTextContent('Sending in 20s');
   });
 });

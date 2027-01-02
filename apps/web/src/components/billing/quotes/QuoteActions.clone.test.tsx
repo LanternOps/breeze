@@ -18,7 +18,7 @@ vi.mock('../../../stores/orgStore', () => ({
   useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: mocks.organizations }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: mocks.navigateTo }));
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: { getState: () => ({ tokens: null }) } }));
 vi.mock('../../../lib/api/quotes', () => ({
   cloneQuote: mocks.cloneQuote,
   sendQuote: vi.fn(),
