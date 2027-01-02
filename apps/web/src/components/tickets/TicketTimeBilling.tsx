@@ -489,12 +489,14 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         {/* One button, so that the focus stays on it when Start becomes Stop. */}
         <button
           type="button"
-          onClick={(event) => { if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
+          onClick={(event) => { if (startingTimer) return; if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
           // Enter held down in the window of the header would go on here, as Start.
           onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
-          disabled={startingTimer || readOnly}
+          disabled={readOnly}
+          // Not `disabled` while it starts: the focus would go from it.
+          aria-disabled={startingTimer || undefined}
           aria-haspopup={runsHere ? 'dialog' : undefined}
-          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid={runsHere ? 'ticket-billing-stop-timer' : 'ticket-billing-start-timer'}
         >
           {runsHere ? t('ticketTimeBilling.stopTimer') : startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}

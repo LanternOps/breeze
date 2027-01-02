@@ -21,6 +21,7 @@ vi.mock('../../stores/auth', () => ({
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
+import { expectReady, expectWaiting } from '../../testUtils/waitingButton';
 import TicketTimeBilling from './TicketTimeBilling';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 import { BILLING_CHANGED_EVENT, TIMER_CHANGED_EVENT } from '../../lib/timerActions';
@@ -327,7 +328,7 @@ describe('TicketTimeBilling', () => {
     }
   });
 
-  it('disables the start-timer button while a start is in flight', async () => {
+  it('keeps the focus on the start-timer button, which does nothing while a start is in flight', async () => {
     let resolveStart: (v: Response) => void = () => {};
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === '/time-entries/start') return new Promise<Response>((res) => { resolveStart = res; });
@@ -335,14 +336,17 @@ describe('TicketTimeBilling', () => {
     });
     render(<TicketTimeBilling ticketId="tk-1" />);
     const btn = await screen.findByTestId('ticket-billing-start-timer');
+    btn.focus();
     fireEvent.click(btn);
-    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(true));
-    // A second click while disabled must not fire a second start request.
+    expectWaiting(btn);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/time-entries/start', expect.anything()));
+    // A second click while it waits must not fire a second start request.
     fireEvent.click(btn);
     const startCalls = fetchWithAuth.mock.calls.filter((a) => a[0] === '/time-entries/start').length;
     expect(startCalls).toBe(1);
     act(() => resolveStart({ ok: true, status: 201, json: async () => ({ data: { id: 'te-x' } }) } as Response));
-    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expectReady(btn));
+    expect(btn).toHaveFocus();
   });
 
   it('refetches when breeze:billing-changed fires', async () => {
