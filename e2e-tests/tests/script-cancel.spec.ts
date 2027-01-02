@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { pinTemplateOrg } from '../helpers/devicesListPreview';
 import { ScriptsPage } from '../pages/ScriptsPage';
 
 // Seeded by e2e-tests/seed-fixtures.sql — see v_macos_device_id there.
@@ -70,9 +71,12 @@ test.describe('Stop a running script execution (#4767)', () => {
   // simulated agent.
   test('a pending script execution can be stopped, and the row shows Cancelled', async ({ authedPage: page }) => {
     const scripts = new ScriptsPage(page);
+    // Named, because other specs leave organizations behind and the API then asks for which one.
+    const orgId = await pinTemplateOrg(page);
     const token = await readAccessToken(page);
 
     const script = await apiJson<{ id: string }>(page.request, token, 'post', '/api/v1/scripts', {
+      orgId,
       name: `e2e-cancel-fixture-${Date.now()}`,
       osTypes: ['macos'],
       language: 'bash',

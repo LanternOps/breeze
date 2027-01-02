@@ -116,9 +116,6 @@ test.describe('network device page truth', () => {
     await page.openMonitoringTab();
 
     await expect(page.pollConfig()).toBeVisible();
-    // With no SNMP device yet, the honest state is "not configured" — not an
-    // empty table that reads as "nothing to report".
-    await expect(page.oidTable().or(page.oidNoTemplate()).or(page.oidNotConfigured())).toBeVisible();
     await expect(page.checks()).toBeVisible();
     await expect(page.thresholds()).toBeVisible();
 
@@ -132,6 +129,16 @@ test.describe('network device page truth', () => {
     } else {
       await expect(page.chartsEmpty()).toBeVisible();
     }
+  });
+
+  test('without an SNMP device the OIDs section says "not configured"', async ({ authedPage }) => {
+    const { id } = await createAsset(authedPage, 'switch');
+    const page = new NetworkDevicePage(authedPage);
+    await page.goto(id);
+    await page.openMonitoringTab();
+    await expect(page.pollConfig()).toBeVisible();
+    // The honest state, not an empty table that reads as "nothing to report".
+    await expect(page.oidTable().or(page.oidNoTemplate()).or(page.oidNotConfigured())).toBeVisible();
   });
 
   test('"All scan details" is closed by default and opens on demand', async ({ authedPage }) => {

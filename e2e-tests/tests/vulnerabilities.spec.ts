@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { sql } from '../helpers/devicesListPreview';
 import { VulnerabilitiesPage } from '../pages/VulnerabilitiesPage';
 
 // Fixed Windows device id from seed-fixtures.sql (carries the seeded open CVE).
@@ -10,7 +11,17 @@ const rowSelector = '[data-testid^="vulnerability-row-"]';
 // These tests mutate the SAME seeded finding (accept/reopen/remediate on the
 // one open CVE), so they must not run concurrently — under fullyParallel the
 // accept-risk test removes the row the remediate test is about to open.
+// The seed has that one finding only, so each test starts with it open again.
 test.describe.configure({ mode: 'default' });
+
+test.beforeEach(() => {
+  sql(`
+    UPDATE device_vulnerabilities
+    SET status = 'open', accepted_by = NULL, accepted_until = NULL, resolved_at = NULL, mitigation_note = NULL
+    WHERE device_id = '${WINDOWS_DEVICE_ID}'
+      AND vulnerability_id IN (SELECT id FROM vulnerabilities WHERE cve_id = '${SEEDED_CVE}');
+  `);
+});
 
 test.describe('Vulnerabilities', () => {
   test('fleet dashboard lists CVE rows', async ({ authedPage }) => {

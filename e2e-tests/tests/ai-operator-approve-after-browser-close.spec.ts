@@ -17,6 +17,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForLoginFormReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -122,13 +124,7 @@ async function login(page: Page): Promise<void> {
   // that lands on `/` for the seeded admin, and it is the login path the whole
   // suite already relies on.
   await page.goto('/login');
-  await page.getByTestId('login-email-input').waitFor({ timeout: 30_000 });
-  // A fill that lands before the Astro island hydrates is silently dropped
-  // (see pages/hydration.ts), so wait for React to attach to the form first.
-  await page.waitForFunction(() => {
-    const form = document.querySelector('form');
-    return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-  }, undefined, { timeout: 30_000 });
+  await waitForLoginFormReady(page);
   await page.getByTestId('login-email-input').fill(process.env.E2E_ADMIN_EMAIL!);
   await page.getByTestId('login-password-input').fill(process.env.E2E_ADMIN_PASSWORD!);
   await page.getByTestId('login-submit').click();
@@ -151,6 +147,7 @@ test.describe('AI Operator: delegate, close the browser, approve from a new sess
 
     // ---- Session A: delegate from the device page.
     const ctxA: BrowserContext = await browser.newContext();
+    await skipProductTour(ctxA);
     const pageA = await ctxA.newPage();
     let taskId: string;
     let approverCredentials: unknown[] = [];
@@ -239,6 +236,7 @@ test.describe('AI Operator: delegate, close the browser, approve from a new sess
 
     // ---- Session B: a brand-new browser session approves it.
     const ctxB: BrowserContext = await browser.newContext();
+    await skipProductTour(ctxB);
     const pageB = await ctxB.newPage();
     try {
       // Installed before any navigator.credentials call: the inbox always

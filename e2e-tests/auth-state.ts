@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitForLoginFormReady } from './pages/hydration';
@@ -60,6 +60,8 @@ export type RefreshTracker = {
   readonly failures: string[];
 };
 
+const trackers = new WeakMap<object, RefreshTracker>();
+
 /** Attach listeners that follow every POST /auth/refresh a page or context makes. */
 export function trackRefreshes(page: RefreshEvents): RefreshTracker {
   const isRefresh = (r: RefreshRequest) =>
@@ -86,13 +88,15 @@ export function trackRefreshes(page: RefreshEvents): RefreshTracker {
     const status = res.status();
     if (status < 200 || status >= 300) failures.push(`HTTP ${status}`);
   });
-  return {
+  const tracker: RefreshTracker = {
     get starts() { return starts; },
     get completed() { return completed; },
     get inflight() { return inflight.size; },
     pending: inflight,
     failures,
   };
+  trackers.set(page, tracker);
+  return tracker;
 }
 
 /**
@@ -262,14 +266,39 @@ export async function loginAndSaveState(browser: Browser, baseURL: string, state
   }
 }
 
+/** Mirrors `CSRF_COOKIE_NAME` and `CSRF_HEADER_NAME` of the API's auth routes. */
+const CSRF_COOKIE_NAME = 'breeze_csrf_token';
+const CSRF_HEADER_NAME = 'x-breeze-csrf';
+
 /**
- * Write a context's current cookies back to its worker's state file so the
+ * Renews the session of a fresh context as the app does on a page load; false when the API refuses the cookie.
+ *
+ * `persistStorageState` cannot save every session: a page load that cuts off a POST /auth/refresh can lose the
+ * cookie the server has already rotated to (#9476). The worker's next test would then start signed out, for
+ * what the test before it did. The statuses are those `apps/web/src/lib/refreshVerdict.ts` takes as final.
+ */
+export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'request'>, baseURL: string): Promise<boolean> {
+  const csrf = (await ctx.cookies()).find((c) => c.name === CSRF_COOKIE_NAME)?.value;
+  // The browser finds `*.localhost` by itself, Node does not (playwright.tunnel-origin.config.ts): no answer.
+  const res = await ctx.request.post(new URL('/api/v1/auth/refresh', baseURL).href, {
+    headers: { origin: new URL(baseURL).origin, ...(csrf ? { [CSRF_HEADER_NAME]: decodeURIComponent(csrf) } : {}) },
+  }).catch(() => null);
+  // No answer and any other one (a rate limit, a server fault) say nothing about the cookie: the test itself meets it.
+  return !res || ![401, 403, 409].includes(res.status());
+}
+
+/**
+ * Write a context's current COOKIES back to its worker's state file so the
  * NEXT context on this worker starts from the latest rotation instead of the
  * one the login produced. Skipped (with a warning) when the context has lost
  * its refresh cookie — persisting a logged-out state would poison every later
  * test on the worker.
  *
- * With a `tracker` (from `trackRefreshes(ctx)`), the context must be closed
+ * The storage of the pages stays as the login left it: the organization in
+ * view, the language and the like are the choices of one test, and the next
+ * one would start in them.
+ *
+ * With a `tracker` (the one `trackRefreshes(ctx)` made), the context must be closed
  * right after: every new POST /auth/refresh is held so it never reaches the
  * API, and the save waits out any already on the wire. A test that ends on a
  * full page load would otherwise save the cookie the server is rotating past
@@ -278,7 +307,7 @@ export async function loginAndSaveState(browser: Browser, baseURL: string, state
 export async function persistStorageState(
   ctx: Pick<BrowserContext, 'route' | 'storageState'>,
   statePath: string,
-  tracker?: RefreshTracker,
+  tracker: RefreshTracker | undefined = trackers.get(ctx),
   deadlineMs = 15_000
 ): Promise<boolean> {
   if (tracker) {
@@ -298,6 +327,7 @@ export async function persistStorageState(
     console.warn(`[auth-state] not persisting ${path.basename(statePath)}: context has no refresh cookie`);
     return false;
   }
-  writeFileSync(statePath, JSON.stringify(state, null, 2));
+  const origins = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')).origins : state.origins;
+  writeFileSync(statePath, JSON.stringify({ ...state, origins }, null, 2));
   return true;
 }

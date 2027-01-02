@@ -2,26 +2,8 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AgreementsPage } from '../pages/AgreementsPage';
-
-// Every page in this flow is a single `client:load` Astro island (ContractsTabs,
-// QuotesPage, QuoteWorkspace, ContractWorkspace, PublicQuoteView) — Astro SSRs
-// the initial React tree into static HTML, so a `data-testid` element can be
-// visible and "actionable" per Playwright's checks well before React attaches
-// its event handlers. A click that lands in that window is silently swallowed
-// (a plain `<button>` has no native action), which is the same hydration race
-// documented in tickets.spec.ts/pam.spec.ts for the login form — this is the
-// same fix generalized to every fresh full-page navigation in this spec, keyed
-// off whatever root testid the page renders first.
-async function waitForHydration(target: Page, testId: string) {
-  await target.waitForFunction(
-    (id) => {
-      const el = document.querySelector(`[data-testid="${id}"]`);
-      return !!el && Object.keys(el).some((k) => k.startsWith('__reactFiber$'));
-    },
-    testId,
-    { timeout: 20_000 },
-  );
-}
+import { waitForHydration } from '../pages/hydration';
+import { startInAllOrganizations } from '../helpers/orgScope';
 
 // Full proposal-with-contract lifecycle (Task 19): a partner-wide contract
 // template is authored + published, a quote is built around it (cover page,
@@ -112,6 +94,7 @@ test.describe('quote + contract proposal lifecycle', () => {
     await page.getByTestId('template-save-draft-btn').click();
     await expect(page.getByTestId('template-version-row')).toHaveCount(1, { timeout: 15_000 });
     await page.getByTestId('template-version-publish').click();
+    await page.getByTestId('template-publish-confirm').click();
     // The publish button only renders for a draft row — its disappearance is
     // the "now published" signal.
     await expect(page.getByTestId('template-version-publish')).toHaveCount(0, { timeout: 15_000 });
@@ -313,6 +296,8 @@ test.describe('quote + contract proposal lifecycle', () => {
     await expect(page.getByTestId('quote-detail-status')).toContainText('Converted', { timeout: 15_000 });
 
     // ── 5. Admin: billing contract detail → Documents section ───────────
+    // The list follows the organization in view, which need not be the quote's.
+    await startInAllOrganizations(page);
     await page.goto('/contracts');
     await page.getByTestId('contracts-tabs').waitFor();
     await waitForHydration(page, 'contracts-tabs');

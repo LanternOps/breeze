@@ -1,6 +1,8 @@
 import { test, expect } from '../fixtures';
 import { TopologyAiPage } from '../pages/TopologyAiPage';
-import { actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi, type TopologyAiFixture } from '../helpers/topologyAiSeed';
+import { clearUsedLimit } from '../test-helpers';
+import { SPEC_LOCK_HOOK_MS, claimSpecLock } from '../helpers/specLock';
+import { AI_MODELS_LOCK, actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi, type TopologyAiFixture } from '../helpers/topologyAiSeed';
 
 /**
  * Topology M4 "Explain this" (#6000) against the REAL worktree stack, with the
@@ -28,6 +30,8 @@ import { actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi, type TopologyAi
  *   #   MCP_LLM_API_KEY=e2e-mock-key  MCP_LLM_MODEL=e2e-mock-model
  *   #   MCP_LLM_PRICE_INPUT_PER_M_USD=0  MCP_LLM_PRICE_OUTPUT_PER_M_USD=0
  *   pnpm wt-stack up
+ *   # The mock first (`up -d --no-deps mock-llm`), then the api: a boot that cannot reach the mock leaves chat
+ *   # without a model, and a later start does not repair it.
  *   docker compose -p <project from .breeze-stack.json> --env-file .env --env-file .env.stack \
  *     -f docker-compose.yml -f docker-compose.override.yml.dev -f docker-compose.override.yml.worktree \
  *     -f docker-compose.override.yml.topology-ai-e2e up -d --no-deps api mock-llm
@@ -43,8 +47,8 @@ import { actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi, type TopologyAi
  */
 test.describe.configure({ mode: 'serial' });
 
-/** The topology investigation tools (aiInvestigation.ts TOPOLOGY_INVESTIGATION_MCP_TOOL_NAMES). */
-const TOPOLOGY_TOOL_NAME = /^mcp__breeze__(get_topology|get_link_evidence|get_link_health|get_recent_network_changes|get_diagnostic_run|get_interface_history|get_topology_impact|get_topology_monitoring_status|diagnose_connectivity)$/;
+/** The topology investigation tools (aiInvestigation.ts TOPOLOGY_INVESTIGATION_MCP_TOOL_NAMES); the gateway offers them without the prefix. */
+const TOPOLOGY_TOOL_NAME = /^(?:mcp__breeze__)?(get_topology|get_link_evidence|get_link_health|get_recent_network_changes|get_diagnostic_run|get_interface_history|get_topology_impact|get_topology_monitoring_status|diagnose_connectivity)$/;
 
 const mockUrl = mockLlmUrl();
 test.skip(!mockUrl, 'needs the mock-llm overlay (docker-compose.override.yml.topology-ai-e2e) — see the header');
@@ -54,11 +58,17 @@ let mock: MockLlm;
 /** `#topology/…/explain/<sessionId>` of the answered investigation (set by the first test). */
 let investigationHash = '';
 
+let releaseMock: (() => void) | undefined;
 test.beforeAll(async () => {
+  test.setTimeout(SPEC_LOCK_HOOK_MS);
+  releaseMock = await claimSpecLock(AI_MODELS_LOCK);
+  // 10 investigations an hour for one person.
+  clearUsedLimit('topology-ai:*:user:*');
   mock = new MockLlm(mockUrl!);
   await mock.reset();
   fixture = seedTopologyAi();
 });
+test.afterAll(() => releaseMock?.());
 
 test('Explain calls the model exactly once, renders the cited answer, and never sends raw names or tenant ids', async ({ cleanPage: page }) => {
   test.setTimeout(180_000);
@@ -149,7 +159,8 @@ test('a provider failure yields the deterministic fallback, no raw text, and Dia
   test.setTimeout(180_000);
   const topology = new TopologyAiPage(page);
   await topology.login(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!);
-  await mock.mode('http500');
+  // A final refusal: after an HTTP 500 the Agent SDK tries again for minutes, and the panel shows only "Stop".
+  await mock.mode('http400');
   try {
     // A fresh subject (the injected node), so no cached answer can stand in for the model.
     await topology.openSelection(fixture.orgId, fixture.siteId, 'node', fixture.injectedNodeId);
@@ -157,12 +168,17 @@ test('a provider failure yields the deterministic fallback, no raw text, and Dia
     const before = await mock.count();
 
     await topology.explain().click();
-    await expect(topology.fallback()).toBeVisible({ timeout: 60_000 });
+    // The server's own fallback: an answer that holds no model statement and says so.
+    // The same element also tells that the evidence has changed.
+    await expect(topology.partial()).toContainText('Partial answer', { timeout: 60_000 });
+    await expect(topology.missingData()).toBeVisible();
+    await expect(topology.finding()).toHaveCount(0);
+    await expect(topology.hypothesis()).toHaveCount(0);
+    await expect(topology.nextCheck()).toHaveCount(0);
     expect(await mock.count()).toBeGreaterThan(before);
 
-    await expect(topology.explanation()).toHaveCount(0);
     await expect(topology.explainPanel()).not.toContainText('mock upstream failure');
-    await expect(topology.explainPanel()).not.toContainText('server_error');
+    await expect(topology.explainPanel()).not.toContainText('invalid_request_error');
     // The ordinary diagnostic path is untouched by the AI failure.
     await expect(topology.diagnose()).toBeVisible();
     await expect(topology.inspector()).toBeVisible();

@@ -2,7 +2,9 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
-import { advisoryRow, seedPatchAdvisories, setPlatformAdmin, type PatchAdvisoriesFixture } from '../helpers/patchAdvisoriesSeed';
+import { skipProductTour } from '../helpers/skipProductTour';
+import { PLATFORM_ADMIN_HOOK_MS, claimPlatformAdmin } from '../helpers/platformAdmin';
+import { advisoryRow, seedPatchAdvisories, type PatchAdvisoriesFixture } from '../helpers/patchAdvisoriesSeed';
 
 /**
  * Platform review of patch advisories (#14136): one seeded candidate is activated and one seeded
@@ -17,22 +19,26 @@ test.describe('Patch advisories (platform admin)', () => {
   let ctx: BrowserContext;
   let page: Page;
   let fx: PatchAdvisoriesFixture;
-  let wasPlatformAdmin = false;
+  let releasePlatformAdmin: (() => void) | undefined;
 
   // The phone cards hold the same cells as the table, so a cell is looked up in its row.
   const row = (id: string) => page.getByTestId(`patch-advisories-table-row-${id}`);
   const state = (id: string) => row(id).getByTestId(`patch-advisory-state-${id}`);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
-    wasPlatformAdmin = setPlatformAdmin(true);
+  test.beforeAll(async ({ openWorkerContext }) => {
+    test.setTimeout(PLATFORM_ADMIN_HOOK_MS);
+    releasePlatformAdmin = await claimPlatformAdmin();
     fx = seedPatchAdvisories();
-    ctx = await browser.newContext({ storageState: workerStorageState });
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {
-    if (ctx) await persistStorageState(ctx, workerStorageState);
-    await ctx?.close();
-    setPlatformAdmin(wasPlatformAdmin);
+    try {
+      if (ctx) await persistStorageState(ctx, workerStorageState);
+      await ctx?.close();
+    } finally {
+      releasePlatformAdmin?.();
+    }
   });
 
   test('lists the candidate and the active advisory, with the not-enforced note', async () => {

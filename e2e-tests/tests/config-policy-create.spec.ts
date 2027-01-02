@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigPolicyPage } from '../pages/ConfigPolicyPage';
+import { waitForLoginFormReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 // #12471 (plan W03d, feature #12462 W3): one-page create, inactive until
 // activated, the owner default per caller, and the list filtered by where a
@@ -43,8 +45,10 @@ async function loginAs(browser: Browser, baseURL: string, email: string): Promis
   const password = process.env.E2E_ADMIN_PASSWORD;
   if (!password) throw new Error('E2E_ADMIN_PASSWORD must be set (the seeded users share the admin password)');
   const ctx = await browser.newContext({ baseURL });
+  await skipProductTour(ctx);
   const page = await ctx.newPage();
   await page.goto('/login');
+  await waitForLoginFormReady(page);
   await page.locator('[data-testid="login-email-input"]').fill(email);
   await page.locator('[data-testid="login-password-input"]').fill(password);
   await page.locator('[data-testid="login-submit"]').click();

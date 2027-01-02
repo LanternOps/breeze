@@ -3,7 +3,9 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
 import { PartnerAiModelsPage } from '../pages/PartnerAiModelsPage';
-import { MockLlm, mockLlmUrl } from '../helpers/topologyAiSeed';
+import { SPEC_LOCK_HOOK_MS, claimSpecLock } from '../helpers/specLock';
+import { AI_MODELS_LOCK, MockLlm, mockLlmUrl } from '../helpers/topologyAiSeed';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * BYO OpenAI-compatible connection (#7604, W06) against the topology-ai e2e
@@ -66,9 +68,12 @@ test.describe('BYO OpenAI-compatible connection', () => {
   let offeringId = '';
   let connectionId = '';
   let previousChatDefault = '';
+  let releaseModels: (() => void) | undefined;
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
-    ctx = await browser.newContext({ storageState: workerStorageState });
+  test.beforeAll(async ({ openWorkerContext }) => {
+    test.setTimeout(SPEC_LOCK_HOOK_MS);
+    releaseModels = await claimSpecLock(AI_MODELS_LOCK);
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
     models = new PartnerAiModelsPage(page);
     mock = new MockLlm(mockUrl!);
@@ -81,10 +86,13 @@ test.describe('BYO OpenAI-compatible connection', () => {
         await models.goto();
         if ((await models.defaultsSelect('chat').inputValue()) !== previousChatDefault) {
           await models.defaultsSelect('chat').selectOption(previousChatDefault);
+          const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname.endsWith('/ai/models/assignments'));
           await models.defaultsSave().click();
+          await saved;
         }
       }
     } catch { /* best effort */ }
+    releaseModels?.();
     if (ctx) await persistStorageState(ctx, workerStorageState);
     await ctx?.close();
   });

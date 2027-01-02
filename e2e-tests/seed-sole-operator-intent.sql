@@ -20,7 +20,7 @@
 DO $$
 DECLARE
   v_user_id  uuid;
-  v_org_id   uuid;
+  v_org_id   uuid := 'e2e50100-0000-4000-8000-000000000001';
   v_partner  uuid;
   v_intent   uuid;
   v_approval uuid;
@@ -31,18 +31,17 @@ BEGIN
     RAISE EXCEPTION 'seed: admin@breeze.local not found — is the stack seeded?';
   END IF;
 
-  SELECT o.id, o.partner_id INTO v_org_id, v_partner
-  FROM organizations o
-  JOIN organization_users ou ON ou.org_id = o.id
-  WHERE ou.user_id = v_user_id
-  LIMIT 1;
+  SELECT partner_id INTO v_partner FROM users WHERE id = v_user_id;
+  IF v_partner IS NULL THEN
+    RAISE EXCEPTION 'seed: admin@breeze.local has no partner';
+  END IF;
 
-  IF v_org_id IS NULL THEN
-    SELECT id, partner_id INTO v_org_id, v_partner FROM organizations LIMIT 1;
-  END IF;
-  IF v_org_id IS NULL THEN
-    RAISE EXCEPTION 'seed: no organization found';
-  END IF;
+  -- An organization of its own: other specs add a second approver to the
+  -- Default Organization (seed-config-policy-create.sql), and there the server
+  -- rightly refuses the self-approve with not_sole_approver.
+  INSERT INTO organizations (id, partner_id, name, slug, currency_code)
+  VALUES (v_org_id, v_partner, 'E2E Sole Operator Org', 'e2e-sole-operator-org', 'USD')
+  ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO action_intents (
     org_id, partner_id, requested_by_user_id, source, requesting_client_label,

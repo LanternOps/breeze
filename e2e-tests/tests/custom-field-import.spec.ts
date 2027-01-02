@@ -70,13 +70,16 @@ test.describe('RMM custom-field import wizard', () => {
     }
 
     // ---- Step 2: values ----
-    await expect(authedPage).toHaveURL(/#import-values$/);
+    // The list keeps its own state behind the name of the dialog.
+    await expect(authedPage).toHaveURL(/#import-values(?:&|$)/);
     await wizard.upload(
       wizard.valFileInput(),
       `Hostname,Note\n${WINDOWS_HOSTNAME},${IMPORTED_VALUE}\n`,
       'values.csv',
     );
 
+    // The device still has the value of an earlier run, and the default keeps what is there.
+    await wizard.valMode().selectOption('update');
     await wizard.valMapSelect('Hostname').selectOption('identifier:hostname');
     await wizard.valMapSelect('Note').selectOption('customField');
     await wizard.valFieldKeyInput('Note').fill(FIELD_KEY);

@@ -2,6 +2,9 @@ import { test, expect } from '../fixtures';
 import { persistStorageState } from '../auth-state';
 import { SitesPage } from '../pages/SitesPage';
 import { DevicesPage } from '../pages/DevicesPage';
+import { startInAllOrganizations } from '../helpers/orgScope';
+import { waitForLoginFormReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -53,6 +56,8 @@ interface Seed {
   deviceBId: string;
 }
 
+/** Both seeded devices carry it: other specs leave devices behind, so the list has more than one page. */
+const SEEDED_HOSTNAMES = 'e2e-w06-';
 const ORG_USER_EMAIL = 'e2e-w06-orgadmin@breeze.local';
 
 async function loginAsOrgUser(browser: Browser, baseURL: string): Promise<BrowserContext> {
@@ -61,6 +66,7 @@ async function loginAsOrgUser(browser: Browser, baseURL: string): Promise<Browse
   const ctx = await browser.newContext({ baseURL });
   const page = await ctx.newPage();
   await page.goto('/login');
+  await waitForLoginFormReady(page);
   await page.getByTestId('login-email-input').fill(ORG_USER_EMAIL);
   await page.getByTestId('login-password-input').fill(password);
   await page.getByTestId('login-submit').click();
@@ -113,6 +119,7 @@ test.describe('Sites reachability', () => {
     test.beforeAll(async ({ browser }, workerInfo) => {
       const baseURL = (workerInfo.project.use.baseURL as string | undefined) ?? process.env.E2E_BASE_URL ?? 'http://localhost:4321';
       ctx = await loginAsOrgUser(browser, baseURL);
+      await skipProductTour(ctx);
       // "Sites" lives in the Fleet Management sidebar section, which is collapsed
       // until the user expands it (or visits a page inside it); that section
       // header has no data-testid (gap, see PR). Expand it through the sidebar's
@@ -181,15 +188,14 @@ test.describe('Sites reachability', () => {
 
     test('bulk-moves a device into the new site from the devices list', async () => {
       const devices = new DevicesPage(page);
-      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
-      await devices.gotoClassicAgents();
-      await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
-      await devices.rowSelect(seed.deviceAId).check();
-      await devices.bulkActionsTrigger().click();
-      await expect(devices.bulkActionsMenu()).toBeVisible();
-      await expect(devices.bulkMoveSite()).toBeEnabled();
-      await expect(devices.bulkMoveSiteDisabledReason()).toHaveCount(0);
-      await devices.bulkMoveSite().click();
+      await devices.goto();
+      await devices.listSearch().fill(SEEDED_HOSTNAMES);
+      await devices.listRowSelect(seed.deviceAId).check({ timeout: 15_000 });
+      const move = await devices.listBulkActionControl('move-site');
+      await expect(move).toBeEnabled();
+      // The bar shows a reason against an action as its title; here there is none.
+      await expect(move).not.toHaveAttribute('title');
+      await move.click();
       await expect(devices.moveSiteCurrent()).toBeVisible();
       await devices.moveSiteSelect().selectOption(newSiteId);
       const [response] = await Promise.all([
@@ -250,21 +256,10 @@ test.describe('Sites reachability', () => {
     let ctx: BrowserContext;
     let page: Page;
 
-    test.beforeAll(async ({ browser, workerStorageState }) => {
-      ctx = await browser.newContext({ storageState: workerStorageState });
-      // Fleet view: the header's org switcher has no data-testid, so choose
-      // "All organizations" through its persisted selection (what the pill
-      // leaves behind); otherwise the list is scoped to the Default Organization.
-      await ctx.addInitScript(() => {
-        try {
-          const raw = localStorage.getItem('breeze-org');
-          const saved = raw ? JSON.parse(raw) : { state: {}, version: 0 };
-          saved.state = { ...saved.state, currentOrgId: null, allOrgs: true };
-          localStorage.setItem('breeze-org', JSON.stringify(saved));
-        } catch {
-          /* storage unavailable */
-        }
-      });
+    test.beforeAll(async ({ openWorkerContext }) => {
+      ctx = await openWorkerContext();
+      // Otherwise the lists show the Default Organization only.
+      await startInAllOrganizations(ctx);
       page = await ctx.newPage();
     });
     test.afterAll(async ({ workerStorageState }) => {
@@ -274,15 +269,13 @@ test.describe('Sites reachability', () => {
 
     test('bulk move is disabled with a reason for devices of two organizations', async () => {
       const devices = new DevicesPage(page);
-      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
-      await devices.gotoClassicAgents();
-      await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
-      await expect(devices.rowSelect(seed.deviceBId)).toBeVisible();
-      await devices.rowSelect(seed.deviceAId).check();
-      await devices.rowSelect(seed.deviceBId).check();
-      await devices.bulkActionsTrigger().click();
-      await expect(devices.bulkMoveSite()).toBeDisabled();
-      await expect(devices.bulkMoveSiteDisabledReason()).toHaveText('Selected devices belong to more than one organization');
+      await devices.goto();
+      await devices.listSearch().fill(SEEDED_HOSTNAMES);
+      await devices.listRowSelect(seed.deviceAId).check({ timeout: 15_000 });
+      await devices.listRowSelect(seed.deviceBId).check();
+      const move = await devices.listBulkActionControl('move-site');
+      await expect(move).toBeDisabled();
+      await expect(move).toHaveAttribute('title', 'The selection spans more than one organization.');
     });
 
     // #14519: a site link resolves the site before any read, then switches the
@@ -338,8 +331,6 @@ test.describe('Sites reachability', () => {
       await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound', { timeout: 20_000 });
       await expect(page.getByTestId('org-required-state')).toHaveCount(0);
       expect(listReads).toEqual([]);
-      // Leave the fleet view selected for the specs that share this worker's storage.
-      await page.goto('/');
     });
   });
 });

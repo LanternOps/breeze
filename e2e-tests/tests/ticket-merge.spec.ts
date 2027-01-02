@@ -12,14 +12,7 @@ test.beforeEach(clearRefreshState);
 
 async function signIn(page: Page): Promise<TicketsPage> {
   const auth = new AuthPage(page);
-  // Wait for React hydration via the fiber expando on the login form (see
-  // tickets.spec.ts): clicking submit pre-hydration does a native GET submit.
-  await page.goto(`${auth.url}?next=${encodeURIComponent('/tickets')}`);
-  await auth.page_().waitFor();
-  await page.waitForFunction(() => {
-    const form = document.querySelector('form');
-    return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-  });
+  await auth.goto('/tickets');
   await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/tickets(\?|$|#)/);
   const tickets = new TicketsPage(page);
   await tickets.heading().waitFor();

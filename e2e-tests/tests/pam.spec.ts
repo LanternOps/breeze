@@ -11,14 +11,7 @@ test.describe('pam admin', () => {
     test.setTimeout(120_000);
 
     const auth = new AuthPage(cleanPage);
-    // Same hydration workaround as tickets.spec.ts: wait for the React fiber
-    // expando on the login form instead of the unmerged data-hydrated sentinel.
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/pam')}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto('/pam');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/pam(\?|$|#)/);
 
     const pam = new PamPage(cleanPage);

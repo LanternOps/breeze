@@ -8,9 +8,6 @@ export class FixMemoryPage extends BasePage {
   }
 
   private async open(hash: 'fixes' | 'steps') {
-    await this.page.addInitScript(() => {
-      try { localStorage.setItem('breeze-onboarding-complete', 'true'); } catch { /* private mode */ }
-    });
     await this.page.goto(`/ai-agents/fix-memory#${hash}`);
   }
 

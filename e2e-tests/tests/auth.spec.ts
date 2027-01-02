@@ -38,6 +38,8 @@ test.describe('/auth tabs page', () => {
 
 test.describe('OAuth no-session redirect', () => {
   test('unauthenticated /oauth/consent redirects to /auth with the original URL preserved verbatim in next=', async ({ cleanPage }) => {
+    // Needs MCP_OAUTH_ENABLED=true: with OAuth off the API answers 404 and the
+    // page says the authorization request has expired.
     // Use a fake uid — the API will 401 on the interaction lookup (no auth
     // cookies on cleanPage), and ConsentForm's 401 handler navigates to
     // /auth?next=... regardless of whether the uid is real.

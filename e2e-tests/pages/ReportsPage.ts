@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { startInAllOrganizations } from '../helpers/orgScope';
 import { waitForAppReady } from './hydration';
 
 /**
@@ -102,11 +103,7 @@ export class ReportsPage {
   /** Series are grouped only on the All-organizations view: select it in the
    *  persisted org store (key `breeze-org`) before the app boots. */
   async useAllOrganizationsView() {
-    await this.page.addInitScript(() => {
-      let stored: { state?: Record<string, unknown>; version?: number } = {};
-      try { stored = JSON.parse(localStorage.getItem('breeze-org') ?? '{}'); } catch { /* fresh */ }
-      localStorage.setItem('breeze-org', JSON.stringify({ state: { ...stored.state, currentOrgId: null, allOrgs: true }, version: stored.version ?? 0 }));
-    });
+    await startInAllOrganizations(this.page);
   }
 
   async gotoNewReport() {

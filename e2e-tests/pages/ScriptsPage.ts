@@ -10,12 +10,9 @@ import { BasePage } from './BasePage';
  * renders `ScriptEditPage`, a different component with none of the
  * execution-row testids this page object reads.
  *
- * There is no page object for the Script Library / creation flow yet:
- * `ScriptList.tsx` has zero `data-testid` coverage and `ScriptForm.tsx` has
- * none on its create/submit fields (only on unrelated warning banners), so
- * #4767's spec creates and executes its fixture script directly against the
- * API (see script-cancel.spec.ts) and only drives the UI for the Stop
- * interaction this wave actually owns.
+ * There is no page object for the Script Library / creation flow: #4767's spec
+ * creates and executes its fixture script directly against the API (see
+ * script-cancel.spec.ts) and drives the page only for Stop.
  */
 export class ScriptsPage extends BasePage {
   constructor(page: Page) {

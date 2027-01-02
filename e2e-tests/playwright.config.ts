@@ -18,6 +18,8 @@ export default defineConfig({
   testIgnore: [
     // Manual reference-host gate with its own config (playwright.topology-performance.config.ts).
     /topology-performance\.spec\.ts$/,
+    // These two open the built web server: playwright.topology-worker.config.ts.
+    /topology-(worker|baseline)\.spec\.ts$/,
     // Reconfigures the stack (host mode on, app on app.localhost); own config:
     // playwright.tunnel-origin.config.ts.
     /network-proxy-tunnel-origin\.spec\.ts$/,
@@ -27,8 +29,9 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   workers: isCI ? 4 : undefined,
-  timeout: 30_000,
-  expect: { timeout: 10_000 },
+  // CI opens every page for the first time, and the dev server compiles it then: twice the time.
+  timeout: isCI ? 60_000 : 30_000,
+  expect: { timeout: isCI ? 20_000 : 10_000 },
 
   reporter: isCI
     ? [['github'], ['html', { open: 'never' }]]
@@ -41,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     video: isCI ? 'retain-on-failure' : 'off',
     navigationTimeout: 30_000,
-    actionTimeout: 10_000,
+    actionTimeout: isCI ? 20_000 : 10_000,
   },
 
   projects: [

@@ -74,9 +74,10 @@ test.describe('organization record: users', () => {
       await expect(record.usersTab()).toBeVisible();
       await record.inviteUser({ name: 'E2E Member', email, roleId: first.id });
       await expect(record.inviteForm()).toHaveCount(0);
+      await record.dismissInviteToast();
       await expect.poll(async () => (await members()).map((m) => m.email)).toEqual([email]);
       userId = (await members())[0].id;
-      await expect(record.userAction('resend-invite', userId)).toBeVisible();
+      await expect(record.userMenu(userId)).toBeVisible();
     });
 
     await test.step('2. the same person cannot be invited twice, and the form says so', async () => {
@@ -87,12 +88,13 @@ test.describe('organization record: users', () => {
 
     await test.step('3. the invite is sent again', async () => {
       const resent = page.waitForResponse((res) => res.url().includes(`/users/${userId}/resend-invite`));
-      await record.userAction('resend-invite', userId).click();
+      await record.pickFromUserMenu('resend-invite', userId);
       expect((await resent).ok()).toBe(true);
+      await record.dismissInviteToast();
     });
 
     await test.step('4. the member gets another role', async () => {
-      await record.userAction('edit', userId).click();
+      await record.userEdit(userId).click();
       await page.getByTestId('org-member-role-select').selectOption(second.id);
       await page.getByTestId('org-member-role-submit').click();
       await expect(page.getByTestId('org-member-role-dialog')).toHaveCount(0);
@@ -100,7 +102,7 @@ test.describe('organization record: users', () => {
     });
 
     await test.step('5. the member is removed', async () => {
-      await record.userAction('remove', userId).click();
+      await record.pickFromUserMenu('remove', userId);
       await page.getByTestId('org-member-remove-confirm').click();
       await expect(page.getByTestId('org-users-empty')).toBeVisible();
       expect(await members()).toEqual([]);
