@@ -1,5 +1,3 @@
-import { ID } from './names';
-
 /**
  * Pages that are too wide today. This list only ever gets shorter: correct the page, then take
  * its line out (the spec says so as soon as the page fits). Never add a line, or a pixel, for a
@@ -22,30 +20,13 @@ const at = (width: number, pages: Record<string, number | Omit<Known, 'path' | '
 
 export const KNOWN_TOO_WIDE: readonly Known[] = [
   ...at(360, {
-    [`/alerts/${ID.alert}`]: 217,
-    '/alerts/delivery': 260,
-    '/alerts/monitors': 123,
-    '/backup': 161,
-    [`/billing/invoices/${ID.invoice}`]: 139,
-    [`/billing/quotes/${ID.quote}`]: 311,
-    [`/configuration-policies/${ID.policy}`]: 108,
-    [`/devices/${ID.device}#activities`]: 21,
-    [`/devices/${ID.device}#details`]: 160,
-    [`/devices/${ID.device}#patches`]: 18,
-    [`/devices/${ID.device}#security`]: 108,
-    '/devices/groups': 77,
-    [`/devices/unassigned#${ID.device}`]: { dialog: 133 },
+    '/alerts/delivery': 222,
+    '/backup': 119,
     '/integrations': 98,
     '/security/scans': 225,
-    '/settings/billing#documents': 25,
-    '/settings/partner': 110,
-    '/settings/ticketing': 186,
     '/software-inventory': 146,
-    [`/tickets/${ID.ticket}`]: 96,
   }),
   ...at(1280, {
     '/backup': 108,
-    [`/billing/invoices/${ID.invoice}`]: 142,
-    [`/tickets/${ID.ticket}`]: 64,
   }),
 ];
