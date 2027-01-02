@@ -6,6 +6,7 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EntityLink } from '@/components/shared/EntityLink';
+import { OrgChoice } from '@/components/shared/OrgChoice';
 import {
   ErrorState,
   LoadingState,
@@ -699,25 +700,15 @@ function QuickSupportSessions() {
 
             <div className="mt-4 space-y-4">
               <div>
-                <label
-                  htmlFor="quick-support-org"
-                  className="block text-sm font-medium"
-                >
-                  {t('quickSupport.form.attributionOrg')}
-                </label>
-                <select
+                <OrgChoice
                   id="quick-support-org"
+                  label={t('quickSupport.form.attributionOrg')}
+                  options={organizations}
+                  first={{ id: '', name: t('quickSupport.form.attributionOrgNone') }}
                   value={formOrgId}
-                  onChange={(e) => setAttributedOrgId(e.target.value)}
+                  onChange={setAttributedOrgId}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                >
-                  <option value="">{t('quickSupport.form.attributionOrgNone')}</option>
-                  {organizations.map((org) => (
-                    <option key={org.id} value={org.id}>
-                      {org.name}
-                    </option>
-                  ))}
-                </select>
+                />
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t('quickSupport.form.attributionOrgHint')}
                 </p>
