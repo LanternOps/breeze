@@ -19,7 +19,7 @@ import {
 import { managementFindings, readEnforcement } from './enforcement';
 import { healthForFindings } from './findings';
 import {
-  getDeviceTimeStatusView,
+  getDeviceTimeStatusViews,
   storedFindings,
   type DeviceTimeStatusView,
 } from './view';
@@ -228,12 +228,11 @@ const shownName = (row: { hostname: string; displayName: string | null }) =>
 export async function hydrate(
   rows: Array<Omit<FleetTimeRow, 'view'>>,
 ): Promise<FleetTimeRow[]> {
-  const result: FleetTimeRow[] = [];
-  for (const row of rows) {
-    const view = await getDeviceTimeStatusView(row.deviceId);
-    if (view) result.push({ ...row, view });
-  }
-  return result;
+  const views = await getDeviceTimeStatusViews(rows.map((row) => row.deviceId));
+  return rows.flatMap((row) => {
+    const view = views.get(row.deviceId);
+    return view ? [{ ...row, view }] : [];
+  });
 }
 export type ParsedFleetFilters = ReturnType<
   typeof fleetReportFiltersSchema.parse
@@ -316,10 +315,14 @@ export async function* fleetHealth(
       .where(and(where, after ? gt(devices.id, after) : undefined))
       .orderBy(asc(devices.id))
       .limit(HEALTH_BATCH);
+    const views = await getDeviceTimeStatusViews(
+      rows
+        .filter(({ status }) => healthWithoutPolicy(status) === null)
+        .map((row) => row.deviceId),
+    );
     for (const { status, hostname, displayName, domainDns, ...row } of rows) {
       const health =
-        healthWithoutPolicy(status) ??
-        (await getDeviceTimeStatusView(row.deviceId))?.health;
+        healthWithoutPolicy(status) ?? views.get(row.deviceId)?.health;
       // Gone since the batch was read.
       if (!health) continue;
       if (q.health && health !== q.health) continue;
@@ -398,10 +401,10 @@ async function* fleetCandidates(q: ParsedFleetFilters, where: SQL | undefined) {
 }
 // Every statically eligible candidate is hydrated through the same uncached,
 // policy-aware view used for device display; finding/health filters are applied
-// only after that. One pass is O(visible candidates), sequential on the ambient
-// request connection. Any later batching must reuse the same resolver; never
-// restore a SQL prefilter on policy findings. Callers that need every row (the
-// CSV exports) consume this stream once rather than re-walking it per page.
+// only after that. One pass is O(visible candidates), read batch by batch on the
+// ambient request connection. The batch uses the resolver of the single-device
+// view; never restore a SQL prefilter on policy findings. Callers that need every
+// row (the CSV exports) consume this stream once rather than re-walking it per page.
 export async function* hydratedFleetRows(
   q: ParsedFleetFilters,
   where: SQL | undefined,

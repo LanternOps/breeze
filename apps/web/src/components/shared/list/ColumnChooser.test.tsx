@@ -167,6 +167,14 @@ describe('shared ColumnChooser', () => {
     expect(option).toHaveTextContent('Only for all-org lists');
   });
 
+  it.each(['size', 'region'])('explains the column %s in words, shown or hidden', (id) => {
+    renderChooser({ items: ITEMS.map((i) => (i.id === id ? { ...i, hint: 'What this column counts' } : i)) });
+    open();
+    const option = screen.getByTestId(`column-chooser-option-${id}`);
+    expect(within(option).getByText('What this column counts')).toBeVisible();
+    expect(within(option).getByRole('checkbox')).toHaveAccessibleDescription('What this column counts');
+  });
+
   it('locks a column: checked, disabled, "Always shown", no "Hide Name"', () => {
     const onToggle = vi.fn();
     renderChooser({ onToggle });

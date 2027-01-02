@@ -223,7 +223,7 @@ export default function SessionsTab() {
     const paging = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) });
     return filterQuery ? `${paging.toString()}&${filterQuery}` : paging.toString();
   }, [filterQuery]);
-  const readSessions = useCallback(async (query: string, signal: AbortSignal) => {
+  const load = useCallback(async (query: string, signal: AbortSignal) => {
     const res = await fetchWithAuth(`/client-ai/admin/sessions?${query}`, {
       signal,
       skipOrgIdInjection: !orgFilter,
@@ -232,27 +232,7 @@ export default function SessionsTab() {
     const body = await readBody<{ data?: SessionListRow[]; pagination?: { total: number } }>(res);
     return { rows: body.data ?? [], total: body.pagination?.total ?? 0 };
   }, [orgFilter]);
-  // The list passes over a request to read again while it is reading, so that
-  // one is made when the answer is there.
-  const reading = useRef(0);
-  const readOnceMore = useRef(false);
-  const readAgain = () => {
-    if (reading.current > 0) readOnceMore.current = true;
-    else setRefreshToken((n) => n + 1);
-  };
-  const load = useCallback(async (query: string, signal: AbortSignal) => {
-    reading.current += 1;
-    try {
-      return await readSessions(query, signal);
-    } finally {
-      reading.current -= 1;
-      if (reading.current === 0 && readOnceMore.current) {
-        readOnceMore.current = false;
-        // After the list has taken this answer.
-        setTimeout(() => setRefreshToken((n) => n + 1), 0);
-      }
-    }
-  }, [readSessions]);
+  const readAgain = () => setRefreshToken((n) => n + 1);
 
   // Only the open session's answer is shown: a late one belongs to the session before.
   const detailSeq = useRef(0);
