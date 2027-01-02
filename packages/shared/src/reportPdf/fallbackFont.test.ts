@@ -91,11 +91,26 @@ describe('report PDF with names outside Western Europe', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it.each([['\t', 'a tab'], ['\u0007', 'a control character']])('%j (%s) cuts no text with such a letter', async (sign) => {
+    const value = `${name.polish}${sign}42`;
+    await report.loadReportFonts(rows(value), {});
+    const doc = report.buildReportPdf([], opts);
+    doc.setFont('helvetica', 'normal');
+    expect(doc.getTextWidth(value)).toBeGreaterThan(doc.getTextWidth(name.polish) + doc.getTextWidth('42') - 0.01);
+    const glyphs = (text: string) => {
+      const page = report.buildReportPdf([], opts);
+      page.text(text, 10, 10);
+      const stream = (page.internal as unknown as { pages: string[][] }).pages[1]!.join('\n');
+      return [...stream.matchAll(/<([0-9a-f]+)> Tj/gi)].at(-1)![1]!.length / 4;
+    };
+    expect(glyphs(value)).toBeGreaterThanOrEqual(glyphs(name.polish) + 2);
+  });
+
   it('a damaged font stops no report either', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     (await import('./fallbackFont')).setFallbackFont({ regular: 'AAAA', bold: 'AAAA' });
-    for (let i = 0; i < 3; i++) expect(report.buildReportPdf(rows(name.polish), opts).getNumberOfPages()).toBe(1);
+    for (let i = 0; i < 3; i++) expect(bytes(report.buildReportPdf(rows(name.polish), opts))).toMatch(/^%PDF-/);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

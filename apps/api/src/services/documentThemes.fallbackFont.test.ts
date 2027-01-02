@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import PDFDocument from 'pdfkit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FALLBACK_FONT } from '@breeze/shared/reportPdf/fallbackFontData';
-import { registerThemeFonts } from './documentThemes';
+import { registerThemeFonts, useFallbackFont } from './documentThemes';
 import { renderInvoicePdfBuffer } from './invoicePdf';
 import { renderQuotePdf } from './quotePdf';
 import { fixtureBranding, makeFixtureInvoice, makeFixtureLine } from '../testUtils/invoiceRenderFixtures';
@@ -50,6 +50,7 @@ describe.each(THEMES)('letters outside Western Europe (%s)', (theme) => {
 
   it('a name in the bundled font takes the line the built-in one takes, and the font goes back', () => {
     const doc = new PDFDocument({ size: 'A4', margin: 50 });
+    useFallbackFont(doc);
     const fonts = registerThemeFonts(doc, theme);
     doc.font(fonts.body.bold).fontSize(12);
     const plain = doc.heightOfString('Lodz', { width: 200 });
@@ -63,6 +64,7 @@ describe.each(THEMES)('letters outside Western Europe (%s)', (theme) => {
 
   it('a letter stored as base and accent is measured as the one letter it is', () => {
     const doc = new PDFDocument();
+    useFallbackFont(doc);
     doc.font(registerThemeFonts(doc, theme).body.regular);
     expect(doc.widthOfString('S\u0327irket')).toBe(doc.widthOfString('\u015eirket'));
   });
@@ -76,6 +78,7 @@ describe('letters that only some fonts lack', () => {
 
   it('the condensed heading writes Polish itself', () => {
     const doc = new PDFDocument();
+    useFallbackFont(doc);
     const fonts = registerThemeFonts(doc, 'condensed');
     const registered = vi.spyOn(doc, 'registerFont');
     doc.font(fonts.heading.bold).widthOfString('Łódź');
@@ -85,8 +88,33 @@ describe('letters that only some fonts lack', () => {
   });
 });
 
+describe('line ends and tabs in a text with such a letter', () => {
+  it.each([['\r\n', 2], ['\r', 2], ['\n', 2], ['\t', 1]])('%j draws no box for a missing letter', (sign, lines) => {
+    const doc = new PDFDocument();
+    useFallbackFont(doc);
+    registerThemeFonts(doc, 'classic');
+    const height = doc.font('Helvetica').fontSize(12).heightOfString('x');
+    const fallback = vi.spyOn(doc as unknown as { _fragment: (text: string) => void }, '_fragment');
+    doc.text(`Płatność 14 dni${sign}Dziękujemy`, 50, 50);
+    const drawn = fallback.mock.calls.map((call) => String(call[0]));
+    expect(drawn.length).toBeGreaterThan(0);
+    for (const fragment of drawn) expect(fragment).not.toMatch(/[\r\t]/);
+    expect(doc.heightOfString(`Płatność 14 dni${sign}Dziękujemy`)).toBeCloseTo(height * lines, 3);
+  });
+});
+
+describe('the certificate of a signed agreement', () => {
+  it('does not get the font: a certificate must stay what it was when it was signed', () => {
+    const doc = new PDFDocument();
+    registerThemeFonts(doc, 'condensed');
+    const registered = vi.spyOn(doc, 'registerFont');
+    doc.font('Helvetica').text('Київ');
+    expect(registered).not.toHaveBeenCalled();
+  });
+});
+
 describe('without a usable font', () => {
-  it('invoice, quote and report are made as before, with one warning', async () => {
+  it('invoice and quote are made as before, with one warning', async () => {
     vi.resetModules();
     vi.doMock('@breeze/shared/reportPdf/fallbackFontData', () => ({ FALLBACK_FONT: { regular: 'AAAA', bold: 'AAAA' } }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -96,11 +124,16 @@ describe('without a usable font', () => {
     const row = makeFixtureInvoice({ billToName: NAMES.polish });
     const pdfs = [
       await broken.renderInvoicePdfBuffer(row, [], fixtureBranding),
-      await broken.renderInvoicePdfBuffer(row, [], fixtureBranding),
       await brokenQuote.renderQuotePdf({ id: 'q', billToName: NAMES.turkish }, [], [], async () => null, { partnerName: 'Example MSP' }),
     ];
+    // The same pages with no fallback font at all, drawn by a module that never wraps the document.
+    vi.doMock('@breeze/shared/reportPdf/fallbackFont', async (importOriginal) => ({
+      ...(await importOriginal<object>()), needsFallbackFont: () => false, hasBundledLetter: () => false,
+    }));
+    vi.resetModules();
+    const plain = await import('./invoicePdf');
+    expect(bytes(pdfs[0]!)).toBe(bytes(await plain.renderInvoicePdfBuffer(row, [], fixtureBranding)));
     for (const pdf of pdfs) { expect(pdf.subarray(0, 5).toString()).toBe('%PDF-'); expect(opened(pdf)).not.toContain('Arimo'); }
-    expect(bytes(pdfs[0]!)).toBe(bytes(pdfs[1]!));
     expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('[pdf]'))).toHaveLength(1);
   });
 });

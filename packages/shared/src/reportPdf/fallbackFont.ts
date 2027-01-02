@@ -57,6 +57,13 @@ export async function loadReportFonts(rows: unknown[], printed: Record<string, u
   if (!font && needsFallbackFont(JSON.stringify([rows, printed]))) await loadFallbackFont();
 }
 
+/**
+ * A text as the bundled font can write it: composed letters, and no tab or control
+ * character, which it has no glyph for (pdfkit draws a box there, jsPDF ends the line).
+ */
+export const textForFallbackFont = (text: string): string =>
+  text.normalize('NFC').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[^\P{Cc}\n]/gu, '');
+
 const FAMILY = 'Arimo';
 
 /** Put one weight into the document on its first use. False when it cannot be used. */
@@ -105,7 +112,7 @@ export function useFallbackFont(doc: jsPDF): void {
           return original.apply(doc, args);
         }
         doc.setFont(FAMILY, weight);
-        const composed = Array.isArray(text) ? text.map((line) => line.normalize('NFC')) : text.normalize('NFC');
+        const composed = Array.isArray(text) ? text.map((line) => (typeof line === 'string' ? textForFallbackFont(line) : line)) : textForFallbackFont(text);
         return original.apply(doc, [composed, ...args.slice(1)]);
       } finally {
         doc.setFont(fontName, fontStyle);

@@ -44,7 +44,7 @@ import {
 } from '@breeze/shared/documents';
 import { resolvePartnerDocumentLocale } from './documentLocale';
 import { resolveDocumentFooter } from './documentFooter';
-import { drawHeaderWordmark, drawPageFooters, pdfPageSize, registerThemeFonts, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
+import { drawHeaderWordmark, drawPageFooters, pdfPageSize, registerThemeFonts, useFallbackFont, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
 import { toCustomerInvoiceHeader, type IssueInvoiceOptions } from './invoiceService';
 import { assembleCustomerInvoiceDocument, projectCustomerInvoiceLines, invoiceDisplayStatus, type PreloadedBranding } from './customerDocument';
 import { documentColumnsFor, drawDocumentLineTable, drawDocumentTotals, type DocumentPdfStyle } from './documentPdfTable';
@@ -198,6 +198,7 @@ export function drawInvoicePdf(dto: CustomerInvoiceDocument, extras: InvoicePdfE
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
       // Theme fonts: registerThemeFonts THROWS if a condensed face is missing (no silent Helvetica fallback).
+      useFallbackFont(doc);
       const fonts = registerThemeFonts(doc, dto.branding.theme);
       const style: DocumentPdfStyle = { fonts, locale, accent: primary, categoryLabel: labels.pdf.category };
 

@@ -24,7 +24,7 @@ import {
 import { sellerAddressLines, type SellerSnapshot, type BillToAddress } from './sellerSnapshot';
 import { captureException } from './sentry';
 import { renderRichTextIntoPdf, measureRichTextLead, parseRichText, WEB_TYPOGRAPHY } from './richTextPdf';
-import { drawHeaderWordmark, drawPageFooters, registerThemeFonts, pdfPageSize, type DocumentThemeId, type DocumentPageSize, type PdfThemeFonts } from './documentThemes';
+import { drawHeaderWordmark, drawPageFooters, registerThemeFonts, useFallbackFont, pdfPageSize, type DocumentThemeId, type DocumentPageSize, type PdfThemeFonts } from './documentThemes';
 import { parseTable, measureTable, renderTableIntoPdf, tableLeadHeight, type EnsureRoomRich } from './tablePdf';
 import { renderCalloutIntoPdf, measureCalloutLead } from './calloutPdf';
 import { checkPngDecodable, checkPngImageData, createPngDecodeSlotHolder, imageBytesFromDataUrl } from './pngDecodeLimits';
@@ -779,6 +779,7 @@ async function renderQuotePdfDocument(
   // on a not-yet-constructed PDFDocument aren't a thing pdfkit supports.
   const doc = new PDFDocument({ size: pdfPageSize(branding.pageSize ?? 'a4'), margin: 50, bufferPages: true });
   const themeId = branding.theme ?? 'classic';
+  useFallbackFont(doc);
   const fonts: PdfThemeFonts = registerThemeFonts(doc, themeId);
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {

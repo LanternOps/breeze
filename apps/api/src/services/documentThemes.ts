@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { explicitDocumentPageSize, resolvePartnerDocumentPageSize, type PartnerPageSizeInput } from '@breeze/shared/documents';
-import { hasBundledLetter, needsFallbackFont, setFallbackFont, warnFallbackFontMissing } from '@breeze/shared/reportPdf/fallbackFont';
+import { hasBundledLetter, needsFallbackFont, setFallbackFont, textForFallbackFont, warnFallbackFontMissing } from '@breeze/shared/reportPdf/fallbackFont';
 import { FALLBACK_FONT } from '@breeze/shared/reportPdf/fallbackFontData';
 import { breezeRegion } from '../config/env';
 
@@ -184,8 +184,12 @@ function lacksLetters(current: PdfkitFont, text: string): boolean {
  * the font in use. It takes over the line metrics of the font it stands in for,
  * so lines keep their height and their baseline. A document without such a text
  * never opens it and stays the same bytes.
+ *
+ * Call it once, right after the document is made. Not for the certificate of a
+ * signed agreement: that is drawn anew for each download and must stay, byte for
+ * byte, what it was (agreementCertificateVersion.ts).
  */
-function useFallbackFont(doc: PDFKit.PDFDocument): void {
+export function useFallbackFont(doc: PDFKit.PDFDocument): void {
   const state = doc as unknown as FontState;
   const methods = doc as unknown as Record<string, AnyMethod>;
   const registered = new Set<string>();
@@ -212,7 +216,7 @@ function useFallbackFont(doc: PDFKit.PDFDocument): void {
       const { ascender, descender, lineGap } = _font;
       Object.assign(state._font, { ascender, descender, lineGap });
       try {
-        return original.apply(doc, [text.normalize('NFC'), ...args.slice(1)]);
+        return original.apply(doc, [textForFallbackFont(text), ...args.slice(1)]);
       } finally {
         Object.assign(state, { _font, _fontSource, _fontFamily });
       }
@@ -223,11 +227,9 @@ function useFallbackFont(doc: PDFKit.PDFDocument): void {
 /**
  * Registers the theme's font files on `doc` (no-op for classic) and returns
  * the font-name table to draw with. THROWS if a font file is missing — a
- * silent Helvetica fallback would ship wrong documents (spec §3). Letters no
- * theme font has come from the bundled fallback font (useFallbackFont).
+ * silent Helvetica fallback would ship wrong documents (spec §3).
  */
 export function registerThemeFonts(doc: PDFKit.PDFDocument, theme: DocumentThemeId): PdfThemeFonts {
-  useFallbackFont(doc);
   if (theme === 'classic') return CLASSIC_FONTS;
 
   for (const [fontName, fileName] of Object.entries(CONDENSED_FONT_FILES)) {
