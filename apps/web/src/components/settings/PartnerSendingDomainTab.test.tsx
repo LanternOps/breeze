@@ -488,7 +488,7 @@ describe('PartnerSendingDomainTab — saved, and still being read', () => {
     await user.click(send);
     await waitFor(() => expect(screen.getByTestId('sending-domains-add-input')).toBeEnabled());
     expect(ends).toHaveLength(1);
-    expect(send).toBeDisabled();
+    expect(send).toHaveAttribute('aria-disabled', 'true');
     await user.click(send);
     expect(api.sendSendingDomainTest).toHaveBeenCalledTimes(1);
   });
@@ -504,12 +504,12 @@ describe('PartnerSendingDomainTab — saved, and still being read', () => {
     await waitFor(() => expect(ends).toHaveLength(1));
     // The server only queued it: its answer still has the former result.
     await ends[0]!(payload({ domains: [before] }));
-    expect(send).toBeDisabled();
+    expect(send).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('sending-domain-d-1-test-result')).not.toHaveTextContent('refused');
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(ends).toHaveLength(2);
     await ends[1]!(payload({ domains: [domain({ lastTestAt: '2027-01-01T00:01:00.000Z', lastTestStatus: 'sent' })] }));
-    expect(send).toBeEnabled();
+    expect(send).not.toHaveAttribute('aria-disabled');
   });
 
   it('a test message without any result is not waited for without an end', async () => {
@@ -519,12 +519,12 @@ describe('PartnerSendingDomainTab — saved, and still being read', () => {
     api.sendSendingDomainTest.mockResolvedValue(undefined);
     const send = await screen.findByTestId('sending-domain-d-1-test-submit');
     await user.click(send);
-    for (let n = 0; n < 10 && (send as HTMLButtonElement).disabled; n += 1) {
+    for (let n = 0; n < 10 && send.getAttribute('aria-disabled') === 'true'; n += 1) {
       await waitFor(() => expect(ends).toHaveLength(n + 1));
       await ends[n]!(payload({ domains: [domain()] }));
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     }
-    expect(send).toBeEnabled();
+    expect(send).not.toHaveAttribute('aria-disabled');
   });
 
   it('a check shows the answer, and an older reading does not replace a newer one', async () => {
