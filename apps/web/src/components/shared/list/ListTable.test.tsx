@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ListTable, resolveColumns, type ListTableProps } from './ListTable';
 import type { ListColumn, ListContext } from './types';
-import type { ListRowSelection } from './parts';
+import { STICKY_HEAD_SHADE, type ListRowSelection } from './parts';
 
 interface Row {
   id: string;
@@ -354,5 +354,32 @@ describe('ListTable: row layout (#14460)', () => {
     expect(cell).toHaveAttribute('colspan', '5');
     expect(within(cell).getByRole('button', { name: '2 hidden' })).toBeInTheDocument();
     for (const tr of trs) expect(tr.className).toContain('border-l-primary/40');
+  });
+});
+
+describe('ListTable: the fixed cell of the row buttons', () => {
+  const draw = (over: Partial<ListTableProps<Row>> = {}) => {
+    setup({ selection: selection({ isSelected: (id) => id === 'a' }), renderRowActions: () => <button type="button">menu</button>, ...over });
+    const table = screen.getByTestId('lt');
+    return { head: table.querySelector('thead th:last-child')!, ticked: screen.getByTestId('lt-row-a').lastElementChild!, plain: screen.getByTestId('lt-row-b').lastElementChild! };
+  };
+
+  it('has the shade of the head row, and nothing shines through it', () => {
+    const { head } = draw();
+    expect(head).toHaveClass('sticky', STICKY_HEAD_SHADE);
+    expect(head).not.toHaveClass('bg-muted');
+  });
+
+  it('carries the tint of a ticked row to the end, over the colour of the card', () => {
+    const { ticked, plain } = draw();
+    expect(ticked).toHaveClass('sticky', 'bg-card', 'from-primary/5', 'to-primary/5');
+    expect(plain).toHaveClass('sticky', 'bg-card');
+    expect(plain.className).not.toMatch(/primary/);
+  });
+
+  it('a ticked row whose record is open keeps the tint of the open one', () => {
+    const { ticked } = draw({ isCurrentRow: (row) => row.id === 'a' });
+    expect(ticked).toHaveClass('bg-card', 'from-primary/10', 'to-primary/10');
+    expect(ticked).not.toHaveClass('from-primary/5');
   });
 });
