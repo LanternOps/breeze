@@ -39,6 +39,7 @@ import HeldVersionDialog from './HeldVersionDialog';
 import type { PatchInstallFailure } from '../patches/PatchList';
 import { useDevicePatchApproval } from './useDevicePatchApproval';
 import { readInstallFailure } from '../patches/patchHelpers';
+import { operationStatusText } from '../patches/patchHistory';
 import {
   INSTALL_POLL_INTERVAL_MS,
   INSTALL_POLL_MAX_DURATION_MS,
@@ -1228,7 +1229,8 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const displayedInstalledNative = normalizedOsType === 'linux' ? recentLinuxInstalls : installedNative;
   const lastPatchScanLabel = formatDateTime(payload?.lastPatchScanAt, effectiveTimezone, t('recordWords.never'));
   const lastPatchScanStatus = payload?.lastPatchScanStatus
-    ? payload.lastPatchScanStatus.charAt(0).toUpperCase() + payload.lastPatchScanStatus.slice(1)
+    // The scan is a row of the history below: the same words.
+    ? operationStatusText(t, { id: '', type: 'patch_scan', status: payload.lastPatchScanStatus, createdAt: payload.lastPatchScanAt ?? '' })
     : null;
   // Only surface the "not scanned" note when the agent explicitly reported false —
   // null/undefined means the field isn't present (older agent, non-Windows device,
