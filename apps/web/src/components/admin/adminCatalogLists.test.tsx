@@ -98,7 +98,7 @@ describe('the third-party catalog, as before', () => {
   it('tells a person who is no platform administrator, in place of the list', async () => {
     fetchWithAuth.mockResolvedValue(answer({ error: 'no' }, 403));
     render(<ThirdPartyCatalog />);
-    expect(await screen.findByTestId('catalog-requires-platform-admin')).toHaveTextContent('Platform-admin access required');
+    expect(await screen.findByTestId('catalog-requires-platform-admin')).toHaveTextContent('Only platform administrators can open this page.');
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
   });
@@ -187,7 +187,7 @@ describe('the patch advisories, as before', () => {
   it('tells a person who is no platform administrator, in place of the page', async () => {
     fetchWithAuth.mockResolvedValue(answer({ error: 'no' }, 403));
     render(<PatchAdvisoriesAdmin />);
-    expect(await screen.findByTestId('patch-advisories-unauthorized')).toHaveTextContent('Patch advisories are available to platform admins only.');
+    expect(await screen.findByTestId('patch-advisories-unauthorized')).toHaveTextContent('Only platform administrators can open this page.');
     expect(screen.queryByRole('table')).toBeNull();
   });
 });

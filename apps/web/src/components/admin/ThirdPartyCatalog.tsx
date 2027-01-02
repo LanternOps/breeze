@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Package, ShieldCheck, RefreshCw, Plus, Lock } from 'lucide-react';
+import { Package, ShieldCheck, RefreshCw, Plus } from 'lucide-react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { useQuietPoll } from '../patches/useQuietPoll';
@@ -20,6 +20,7 @@ import { runAction } from '@/lib/runAction';
 import { getSafeExternalHref } from '@/lib/safeHref';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import ThirdPartyCatalogEditor, { type CatalogEditorInitial } from './ThirdPartyCatalogEditor';
 import ThirdPartyCatalogTestDialog from './ThirdPartyCatalogTestDialog';
 import { TESTED, packageCatalogFilterFields, testedOf } from './packageCatalogFilter';
@@ -369,22 +370,7 @@ export default function ThirdPartyCatalog() {
 
   const pageIcon = <Package className="h-5 w-5" />;
   if (requiresPlatformAdmin) {
-    return (
-      <div className="space-y-6">
-        <PageHeader icon={pageIcon} title={t('admin.thirdPartyCatalog.title')} />
-        <div data-testid="catalog-requires-platform-admin" className="flex items-start gap-4 rounded-lg border border-primary/30 bg-primary/10 px-6 py-8">
-          <Lock className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
-          <div>
-            <div className="mb-1 font-semibold">{t('admin.thirdPartyCatalog.platformAdmin.title')}</div>
-            <div className="text-sm">
-              {t('admin.thirdPartyCatalog.platformAdmin.prefix')}{' '}
-              ({/* role-aware text intentionally not surfaced — server-side identity is the source of truth */}
-              {t('admin.thirdPartyCatalog.platformAdmin.role')}) {t('admin.thirdPartyCatalog.platformAdmin.suffix')}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <PlatformAdminOnly icon={pageIcon} title={t('admin.thirdPartyCatalog.title')} testId="catalog-requires-platform-admin" />;
   }
 
   return (

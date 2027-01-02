@@ -16,13 +16,13 @@ import {
   type AdvisoryState,
 } from '@/lib/api/patchAdvisories';
 import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { ADVISORY_STATES, patchAdvisoryFilterFields } from './patchAdvisoryFilter';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
-import AccessDenied from '../shared/AccessDenied';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ActionTargets, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromThrown, MissingValue } from '../shared/states';
@@ -247,8 +247,9 @@ export default function PatchAdvisoriesAdmin() {
     },
   ];
 
+  const heading = { title: t('patchAdvisories.title'), icon: <ShieldAlert className="h-5 w-5" /> };
   if (unauthorized) {
-    return <AccessDenied testId="patch-advisories-unauthorized" message={t('patchAdvisories.unauthorized')} />;
+    return <PlatformAdminOnly {...heading} testId="patch-advisories-unauthorized" />;
   }
 
   const trimmedReason = reason.trim();
@@ -257,8 +258,7 @@ export default function PatchAdvisoriesAdmin() {
   return (
     <div className="space-y-4" data-testid="patch-advisories-admin">
       <PageHeader
-        icon={<ShieldAlert className="h-5 w-5" />}
-        title={t('patchAdvisories.title')}
+        {...heading}
         description={t('patchAdvisories.description')}
       />
       <p className="max-w-3xl rounded-md border bg-muted/30 px-3 py-2 text-sm" data-testid="patch-advisories-note">

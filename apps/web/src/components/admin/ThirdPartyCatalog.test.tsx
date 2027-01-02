@@ -575,7 +575,7 @@ describe('ThirdPartyCatalog', () => {
     render(<ThirdPartyCatalog />);
 
     const state = await screen.findByTestId('catalog-requires-platform-admin');
-    expect(state.textContent).toMatch(/Platform-admin access required/i);
+    expect(state.textContent).toContain('Only platform administrators can open this page.');
 
     // Generic "Failed to load catalog" red banner must NOT appear in this state
     // — that's the whole point of the issue.
@@ -600,7 +600,7 @@ describe('ThirdPartyCatalog', () => {
     render(<ThirdPartyCatalog />);
 
     const state = await screen.findByTestId('catalog-requires-platform-admin');
-    expect(state.textContent).toMatch(/Platform-admin access required/i);
+    expect(state.textContent).toContain('Only platform administrators can open this page.');
     expect(screen.queryByText(/Failed to load catalog/i)).toBeNull();
   });
 

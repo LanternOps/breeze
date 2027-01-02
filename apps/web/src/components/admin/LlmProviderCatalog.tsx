@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ShieldCheck,
   ShieldQuestion,
-  Lock,
   Loader2,
   Play,
 } from 'lucide-react';
@@ -22,6 +21,7 @@ import { Dialog } from '../shared/Dialog';
 import { RecordFacts } from '../shared/record/RecordFacts';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
 // Initializes the shared i18next singleton — see ThirdPartyCatalog.tsx for why
 // this import must run before any island renders translated text.
@@ -516,29 +516,7 @@ export default function LlmProviderCatalog() {
   };
 
   if (requiresPlatformAdmin) {
-    return (
-      <div className="p-6">
-        <h1 className="text-2xl font-semibold flex items-center gap-2 mb-6">
-          <Cpu className="w-6 h-6" /> {t('admin.llmProviderCatalog.title')}
-        </h1>
-        <div
-          data-testid="llm-catalog-requires-platform-admin"
-          className="bg-blue-50 border border-blue-200 text-blue-900 px-6 py-8 rounded flex items-start gap-4"
-        >
-          <Lock className="w-6 h-6 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold mb-1">{t('admin.llmProviderCatalog.platformAdmin.title')}</div>
-            <div className="text-sm">
-              {t('admin.llmProviderCatalog.platformAdmin.prefix')}
-              {' ('}
-              {t('admin.llmProviderCatalog.platformAdmin.role')}
-              {') '}
-              {t('admin.llmProviderCatalog.platformAdmin.suffix')}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <PlatformAdminOnly icon={<Cpu className="h-5 w-5" />} title={t('admin.llmProviderCatalog.title')} testId="llm-catalog-requires-platform-admin" />;
   }
 
   return (
