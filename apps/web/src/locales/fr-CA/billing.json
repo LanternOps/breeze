@@ -2221,6 +2221,7 @@
     "removeNamed": "Supprimer : {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Aucune réponse n'est revenue. La facture n'indique pas encore de courriel, mais il se peut qu'un soit en route.",
     "resendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si cette copie a été envoyée, et la facture ne l'indique pas. Demandez au client avant d'en envoyer une autre.",
     "composer": {
       "toLabel": "À",

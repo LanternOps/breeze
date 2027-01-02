@@ -2221,6 +2221,7 @@
     "removeNamed": "Entfernen: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Es kam keine Antwort. Die Rechnung zeigt noch keine E-Mail an, aber es kann noch eine unterwegs sein.",
     "resendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob diese Kopie gesendet wurde, und die Rechnung zeigt es nicht an. Fragen Sie den Kunden, bevor Sie eine weitere senden.",
     "composer": {
       "toLabel": "An",

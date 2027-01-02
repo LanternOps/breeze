@@ -2221,6 +2221,7 @@
     "removeNamed": "Remover: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Nenhuma resposta chegou. A fatura ainda não mostra um e-mail, mas pode haver um a caminho.",
     "resendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se esta cópia foi enviada, e a fatura não mostra isso. Pergunte ao cliente antes de enviar outra.",
     "composer": {
       "toLabel": "Para",

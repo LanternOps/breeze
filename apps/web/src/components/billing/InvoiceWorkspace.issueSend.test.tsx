@@ -268,3 +268,39 @@ describe('the server is still at the e-mail when the gateway gives up', () => {
     expect(posts()).toHaveLength(1);
   });
 });
+
+describe('a first e-mail without an answer that the invoice does not show', () => {
+  const LINE = 'No answer came back. The invoice does not show an e-mail yet, but one may still be on its way.';
+  const line = () => screen.queryByTestId('invoice-send-problem');
+
+  it('"Send invoice": the window says that one may be on its way, keeps the text, and its button is free', async () => {
+    doc = issued();
+    send = () => json(null, 504);
+    render(<InvoiceWorkspace id="inv-1" />);
+    fireEvent.click(await screen.findByTestId('invoice-resend'));
+    fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'typed@example.com' } });
+    fireEvent.change(screen.getByTestId('invoice-send-message'), { target: { value: 'As discussed' } });
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(line()).toHaveTextContent(LINE));
+    expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
+    await waitFor(() => expect(screen.getByTestId('invoice-send-confirm')).toBeEnabled());
+    expect(posts()).toHaveLength(1);
+
+    // The same window later still says so; a copy of an invoice that shows its e-mail does not.
+    send = () => { doc = emailed(); return json({ data: { emailed: true } }); };
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(screen.getByTestId('invoice-resend')).toHaveTextContent('Re-send'));
+    fireEvent.click(screen.getByTestId('invoice-resend'));
+    await screen.findByTestId('invoice-send-to');
+    expect(line()).toBeNull();
+  });
+
+  it('"Issue & send": the window of "Send invoice" that is opened after it says so too', async () => {
+    send = () => { doc = issued(); return lost(); };
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-resend')).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(screen.getByTestId('invoice-resend'));
+    await screen.findByTestId('invoice-send-to');
+    expect(line()).toHaveTextContent(LINE);
+  });
+});

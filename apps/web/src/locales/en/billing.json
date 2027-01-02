@@ -2221,6 +2221,7 @@
     "removeNamed": "Remove: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "No answer came back. The invoice does not show an e-mail yet, but one may still be on its way.",
     "resendNotKnown": "No answer came back, so it is not known whether this copy was sent, and the invoice does not show it. Ask the customer before you send another one.",
     "composer": {
       "toLabel": "To",
