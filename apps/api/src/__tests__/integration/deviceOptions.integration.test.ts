@@ -73,6 +73,17 @@ describe('GET /devices/options — real PostgreSQL authorization and cursor matr
       expect(body.page.total).toBe(1);
     }
 
+    // Several systems in one read: both of them, none of the third, and a count of exactly these.
+    const of = (...systems: string[]) => batch.filter((device) => systems.includes(device.osType)).length;
+    for (const systems of [['windows'], ['macos', 'windows'], ['linux', 'macos', 'windows']]) {
+      const several = await request(app, allowed.token, `?limit=100&osType=${systems.join(',')}`);
+      expect(several.status).toBe(200);
+      const body = await several.json();
+      expect(body.page.total).toBe(of(...systems));
+      expect(new Set(body.data.map((item: { osType: string }) => item.osType))).toEqual(new Set(systems));
+    }
+    expect((await request(app, allowed.token, '?osType=windows,solaris')).status).toBe(400);
+
     let response = await request(app, allowed.token, '?search=foreign-secret');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: [], page: { returned: 0, total: 0 } });

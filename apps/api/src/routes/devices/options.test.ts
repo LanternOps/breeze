@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
@@ -241,6 +242,38 @@ describe('GET /devices/options', () => {
     expect(rendered).toContain(SITE_A);
     expect(rendered).toContain('windows');
     expect(rendered).toContain(ORG_A);
+  });
+
+  it('takes several systems, for the count and the page, and no other system', async () => {
+    const captures = rigQueries({ total: 2, page: [row(1), row(2, { osType: 'macos' })] });
+    const response = await app.request('/devices/options?osType=windows,macos');
+    expect(response.status).toBe(200);
+    expect((await response.json()).page.total).toBe(2);
+    for (const i of [0, 1]) {
+      const { sql: text, params } = new PgDialect().sqlToQuery(captures[i]?.where as SQL);
+      expect(text).toContain('"devices"."os_type" in (');
+      expect(params.filter((param) => ['windows', 'macos', 'linux'].includes(String(param)))).toEqual(['macos', 'windows']);
+    }
+  });
+
+  it.each(['', ',', 'windows,', 'windows,,macos', 'windows,solaris', 'solaris', 'windows, macos', 'Windows'])(
+    'refuses osType=%j before querying, and names the field first', async (value) => {
+      const response = await app.request(`/devices/options?osType=${encodeURIComponent(value)}`);
+      expect(response.status).toBe(400);
+      // The web page tells an API that knows one system only by this (useScriptDeviceOptions.ts).
+      expect((await response.json()).error).toMatch(/^osType\b/);
+      expect(db.select).not.toHaveBeenCalled();
+    },
+  );
+
+  it('goes on with the next page when the same systems come in another order, and not for other systems', async () => {
+    rigQueries({ total: 2, page: [row(1), row(2)] });
+    const { page } = await (await app.request('/devices/options?limit=1&osType=windows,macos')).json();
+    vi.mocked(db.select).mockReset();
+    rigQueries({ total: 2, page: [row(2)] });
+    expect((await app.request(`/devices/options?limit=1&osType=macos,windows,macos&cursor=${page.nextCursor}`)).status).toBe(200);
+    expect((await app.request(`/devices/options?limit=1&osType=windows&cursor=${page.nextCursor}`)).status).toBe(400);
+    expect((await app.request(`/devices/options?limit=1&cursor=${page.nextCursor}`)).status).toBe(400);
   });
 
   it('leaves out devices in the excluded status, from the count and the page (#14388)', async () => {

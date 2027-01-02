@@ -14,6 +14,7 @@ export type DeviceOptionsFingerprintInput = {
   /** A status the options leave out (#14388); absent from the fingerprint when not given. */
   excludeStatus?: string;
   siteId?: string;
+  /** Several systems are sorted and joined by commas. */
   osType?: string;
   orgId?: string;
   scope: 'organization' | 'partner' | 'system';

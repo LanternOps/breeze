@@ -36,6 +36,11 @@ const includeIdsSchema = z.string().optional().transform((raw, context) => {
   return ids;
 });
 
+/** One system, or several separated by commas. Sorted and without repeats, because the cursor is bound to them. */
+const osTypesSchema = z.string()
+  .transform((raw) => [...new Set(raw.split(','))].sort())
+  .pipe(z.array(z.enum(osTypeEnum.enumValues)));
+
 const optionsQuerySchema = z.object({
   search: z.string().trim().max(255).optional().transform((value) => value || undefined),
   cursor: z.string().max(2_048).optional(),
@@ -48,7 +53,7 @@ const optionsQuerySchema = z.object({
    */
   excludeStatus: z.enum(deviceStatusEnum.enumValues).optional(),
   siteId: z.string().guid().optional(),
-  osType: z.enum(osTypeEnum.enumValues).optional(),
+  osType: osTypesSchema.optional(),
   orgId: z.string().guid().optional(),
   includeIds: includeIdsSchema,
   /** Whose target the number is for: adds `organizationCount` and `partial` to `page`. */
@@ -148,7 +153,7 @@ optionsRoutes.get(
       status: query.status,
       excludeStatus: query.excludeStatus,
       siteId: query.siteId,
-      osType: query.osType,
+      osType: query.osType?.join(','),
       orgId: query.orgId,
       scope: auth.scope,
       accessibleOrgIds: auth.accessibleOrgIds,
@@ -184,7 +189,7 @@ optionsRoutes.get(
     const filteredConditions = [...scopeConditions];
     if (query.status) filteredConditions.push(eq(devices.status, query.status));
     if (query.excludeStatus) filteredConditions.push(ne(devices.status, query.excludeStatus));
-    if (query.osType) filteredConditions.push(eq(devices.osType, query.osType));
+    if (query.osType) filteredConditions.push(inArray(devices.osType, query.osType));
     if (query.search) {
       const pattern = `%${query.search}%`;
       filteredConditions.push(or(

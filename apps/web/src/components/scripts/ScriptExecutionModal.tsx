@@ -20,6 +20,7 @@ import { useFilteredDeviceOptions } from '../../hooks/useFilteredDeviceOptions';
 import ScriptParametersForm, { validateParameters as validateParamsHelper } from './ScriptParametersForm';
 import { useRequestOrgId } from '../../hooks/useRequestOrgId';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
+import { useScriptDeviceOptions } from './useScriptDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { countDeviceOrgs, deviceOrgName, useDeviceOrgNamer } from '../filters/deviceOrganization';
 import { ChosenGroups } from './ChosenGroups';
@@ -252,11 +253,11 @@ export default function ScriptExecutionModal({
 
   // Behind an advanced filter this list is not shown: it only resolves a
   // selected device that was never ticked here ("Run again").
-  const fetchedDeviceOptions = useDeviceOptions({
+  const fetchedDeviceOptions = useScriptDeviceOptions({
     search: query,
     status: showAdvancedFilter || statusFilter === 'all' ? undefined : statusFilter,
     siteId: showAdvancedFilter || siteFilter === 'all' ? undefined : siteFilter,
-    osType: script.osTypes.length === 1 ? script.osTypes[0] : undefined,
+    osTypes: script.osTypes,
     orgId,
     includeIds: [...selectedDeviceIds].filter((id) => !showAdvancedFilter || !pickedOptions.has(id)),
     enabled: devices === undefined && isOpen,
@@ -401,24 +402,22 @@ export default function ScriptExecutionModal({
   // Server-options path: an exact count from a one-row probe with the status
   // filter lifted. `page.total` is the full match count, so limit 1 is enough.
   //
-  // The endpoint takes one `osType`, so a MULTI-OS script cannot narrow the
-  // probe (neither can the primary query above, which filters OS client-side
-  // after fetching). An un-narrowed total would let us claim N hidden
+  // An API that takes one system cannot narrow the probe of a script of several
+  // (useScriptDeviceOptions). An un-narrowed total would claim N hidden
   // "compatible" devices when none of them can run this script, and the reset
-  // would then land the operator on a blank pane. Over-fetching is survivable;
-  // over-asserting is not — so a multi-OS script does not probe at all, and
+  // would then land the operator on a blank pane. So there is no probe then, and
   // only the filter itself is named above its list.
   const probeEnabled = devices === undefined
     && isOpen
     && !groupMode
     && !showAdvancedFilter
     && statusFilterActive
-    && script.osTypes.length === 1;
+    && fetchedDeviceOptions.osType !== undefined;
   const unfilteredProbe = useDeviceOptions({
     search: query,
     status: undefined,
     siteId: siteFilter === 'all' ? undefined : siteFilter,
-    osType: script.osTypes.length === 1 ? script.osTypes[0] : undefined,
+    osType: fetchedDeviceOptions.osType,
     orgId,
     enabled: probeEnabled,
     limit: 1,

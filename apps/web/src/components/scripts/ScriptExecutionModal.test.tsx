@@ -651,17 +651,58 @@ describe('ScriptExecutionModal empty state on the server options path', () => {
     expect(screen.queryByText(/hidden by the status filter/i)).toBeNull();
   });
 
-  it('issues no probe and asserts nothing for a multi-OS script the probe cannot narrow', async () => {
-    fetchWithAuthMock.mockImplementation(() => Promise.resolve(optionsPage([], 7)));
+  /** An API from before several systems: what it answers to a list of them. */
+  const refusal = () => ({
+    ok: false, status: 400,
+    json: vi.fn().mockResolvedValue({ error: 'osType: Invalid option: expected one of "windows"|"macos"|"linux"' }),
+  } as unknown as Response);
+  const params = (url: unknown) => new URL(String(url), 'http://x').searchParams;
+  const optionReads = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options'));
+
+  it('asks once for the devices of a script of two systems, with the number of them that the status filter hides', async () => {
+    fetchWithAuthMock.mockImplementation((input) => Promise.resolve(isProbe(String(input))
+      ? optionsPage([windowsOption('d-1', 'ws-01', 'online')], 412)
+      : optionsPage([windowsOption('d-1', 'ws-01', 'online')], 400)));
 
     renderServerModal(['windows', 'macos']);
 
-    expect(await screen.findByText('No devices found.')).toBeInTheDocument();
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(await screen.findByText(/12 more devices can run this script/)).toBeInTheDocument();
+    expect(optionReads().map((url) => params(url).get('osType'))).toEqual(['macos,windows', 'macos,windows']);
+    expect(optionReads().filter(isProbe)).toHaveLength(1);
+  });
 
-    expect(fetchWithAuthMock.mock.calls.some(([url]) => isProbe(String(url)))).toBe(false);
-    expect(screen.queryByText(/hidden by the status filter/i)).toBeNull();
-    expect(screen.queryByText(/requires Windows/i)).toBeNull();
+  it('reads every system when the API knows only one, without a message and without a number that could be wrong', async () => {
+    fetchWithAuthMock.mockImplementation((input) => Promise.resolve(params(input).get('osType')?.includes(',')
+      ? refusal()
+      : optionsPage([windowsOption('d-1', 'ws-01', 'online'), { ...windowsOption('d-2', 'srv-02', 'online'), osType: 'linux' }], 7)));
+    const said: string[] = [];
+    const observer = new MutationObserver(() => { said.push(document.body.textContent ?? ''); });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    renderServerModal(['windows', 'macos']);
+
+    expect(await screen.findByText('ws-01')).toBeInTheDocument();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    observer.disconnect();
+    expect(screen.queryByText('srv-02')).toBeNull();
+    expect(said.join()).not.toContain('Invalid option');
+    expect(screen.getByTestId('script-run-left-out')).not.toHaveTextContent(/more/);
+    expect(optionReads().filter((url) => !isProbe(url)).map((url) => params(url).get('osType'))).toEqual(['macos,windows', null]);
+
+    // The same dialog does not ask for the list again.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ws' } });
+    await waitFor(() => expect(optionReads().some((url) => params(url).get('search') === 'ws')).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(optionReads().filter((url) => params(url).get('search') === 'ws').map((url) => params(url).get('osType'))).toEqual([null]);
+  });
+
+  it('a refusal for another reason is said, and nothing else is read in its place', async () => {
+    fetchWithAuthMock.mockImplementation(() => Promise.resolve({
+      ok: false, status: 403, json: vi.fn().mockResolvedValue({ error: 'Access to this organization denied' }),
+    } as unknown as Response));
+    renderServerModal(['windows', 'macos']);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(optionReads().every((url) => params(url).get('osType') === 'macos,windows')).toBe(true);
   });
 
   it('probes with limit=1, the status filter lifted, and the script OS still bound', async () => {

@@ -39,7 +39,7 @@ function devicesAnswer(url: string, rows: object[]) {
   if (pathname !== '/devices/options') return jsonResponse(all.find((row) => pathname === `/devices/${row.id}`) ?? {});
   const held = searchParams.get('includeIds')?.split(',') ?? [];
   const wanted = all.filter((row) => held.includes(row.id)
-    || ((!searchParams.has('osType') || row.osType === searchParams.get('osType'))
+    || ((!searchParams.has('osType') || searchParams.get('osType')!.split(',').includes(row.osType))
       && row.hostname.toLowerCase().includes((searchParams.get('search') ?? '').toLowerCase())));
   return jsonResponse({
     data: wanted.map((row) => ({ displayName: null, siteId: null, siteName: null, ...row })),
@@ -160,9 +160,8 @@ describe('ScriptTestRunner', () => {
     expect(await screen.findByRole('radio', { name: /test-box/ })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /mac-box/ })).toBeNull();
     expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url)).every((url) => url.includes('osType=windows'))).toBe(true);
-    // The endpoint takes one system, so two are two lists.
     view.rerender(<ScriptTestRunner {...props} osTypes={['linux', 'windows']} />);
-    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('osType=linux'))).toBe(true));
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('osType=linux%2Cwindows'))).toBe(true));
     await waitFor(() => expect(screen.getByRole('radio', { name: /test-box/ })).toBeEnabled());
     expect(screen.queryByRole('radio', { name: /mac-box/ })).toBeNull();
   });
@@ -1272,7 +1271,7 @@ describe('ScriptTestRunner: choosing among many devices', () => {
     expect(localStorage.getItem(`breeze:script-test-device:${SCRIPT_ID}`)).toBeNull();
   });
 
-  it('a script of two systems reads a list of each, so no page is empty because of the third', async () => {
+  it('a script of two systems reads one list of both', async () => {
     const box = (id: string, osType: string, status = 'online') => ({ id, hostname: id, osType, status });
     fetchWithAuthMock.mockImplementation(async (url: string) => devicesAnswer(url, [
       box('a-win', 'windows'), box('b-linux', 'linux', 'offline'), box('c-mac', 'macos'), box('d-linux', 'linux'),
@@ -1283,7 +1282,8 @@ describe('ScriptTestRunner: choosing among many devices', () => {
     await waitFor(() => expect(screen.getAllByRole('radio').map((row) => row.closest('label')!.textContent!.slice(0, 5)))
       .toEqual(['c-mac', 'd-lin', 'b-lin']));
     const asked = fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options'));
-    expect(asked.every((url) => /osType=(linux|macos)/.test(url))).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(new URL(asked[0]!, 'http://x').searchParams.get('osType')).toBe('linux,macos');
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a-win' } });
     expect(await screen.findByText('No devices found.')).toBeInTheDocument();
   });
@@ -1304,14 +1304,19 @@ describe('ScriptTestRunner: choosing among many devices', () => {
   describe('a script of two systems', () => {
     const box = (id: string, osType: string) => ({ id, hostname: id, displayName: null, osType, status: 'online', siteId: null, siteName: null });
     /** 60 devices of each system in pages of 50; `asked` can answer the read of a chosen id in its place. */
-    const serveTwo = (asked: () => Promise<Response> | null = () => null) => fetchWithAuthMock.mockImplementation(async (url: string) => {
+    const load = async (count: number) => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+      await waitFor(() => expect(rows()).toHaveLength(count));
+    };
+    const serveTwo = (asked: () => Promise<Response> | null = () => null, oneSystemOnly = false) => fetchWithAuthMock.mockImplementation(async (url: string) => {
       const { pathname, searchParams } = new URL(url, 'http://x');
       if (pathname !== '/devices/options') return jsonResponse({}, 404);
-      const fleet = ['linux', 'macos'].flatMap((os) => Array.from({ length: 60 }, (_, i) => box(`${os}-${String(i).padStart(2, '0')}`, os)));
+      const fleet = ['linux', 'macos', 'windows'].flatMap((os) => Array.from({ length: 60 }, (_, i) => box(`${os}-${String(i).padStart(2, '0')}`, os)));
       const held = searchParams.get('includeIds')?.split(',') ?? [];
       const answer = held.length > 0 ? asked() : null;
       if (answer) return answer;
-      const all = fleet.filter((row) => (!searchParams.has('osType') || row.osType === searchParams.get('osType'))
+      if (oneSystemOnly && searchParams.get('osType')?.includes(',')) return jsonResponse({ error: 'osType: Invalid option: expected one of "windows"|"macos"|"linux"' }, 400);
+      const all = fleet.filter((row) => (!searchParams.has('osType') || searchParams.get('osType')!.split(',').includes(row.osType))
         && row.hostname.includes(searchParams.get('search') ?? ''));
       const from = Number(searchParams.get('cursor') ?? 0);
       const to = from + Number(searchParams.get('limit'));
@@ -1332,8 +1337,8 @@ describe('ScriptTestRunner: choosing among many devices', () => {
         serveTwo(asked);
         const { unmount } = two();
         openList();
-        fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
-        await waitFor(() => expect(rows()).toHaveLength(120));
+        await load(100);
+        await load(120);
         const before = rows();
         for (const name of ['linux-01', 'macos-55']) {
           arrowTo(name);
@@ -1355,46 +1360,60 @@ describe('ScriptTestRunner: choosing among many devices', () => {
       two();
       await waitFor(() => expect(chosenId()).toBe('macos-58'));
       openList();
-      await waitFor(() => expect(rows()).toHaveLength(101));
+      await waitFor(() => expect(rows()).toHaveLength(51));
       const before = rows();
       arrowTo('linux-01');
       await settle();
       expect(rows()).toEqual(before);
-      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-      await waitFor(() => expect(rows()).toHaveLength(120));
-      expect(rows().slice(0, 101)).toEqual(before);
+      await load(101);
+      expect(rows().slice(0, 51)).toEqual(before);
+      await load(120);
+      expect(rows().slice(0, 51)).toEqual(before);
+    });
+
+    it('reads every system when the API knows only one, and offers none that the script is not for', async () => {
+      serveTwo(undefined, true);
+      two();
+      openList();
+      await waitFor(() => expect(rows()).toHaveLength(50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await load(100);
+      await load(120);
+      expect(rows().some((row) => row!.includes('windows'))).toBe(false);
+      const asked = fetchWithAuthMock.mock.calls.map(([url]) => new URL(String(url), 'http://x').searchParams.get('osType'));
+      expect(asked.filter((systems) => systems?.includes(','))).toHaveLength(1);
     });
 
     it('a search keeps the chosen device and drops the rows of the one before', async () => {
       serveTwo();
       two();
-      await pick('macos-01');
+      await pick('linux-07');
       openList();
       search('linux-5');
       await waitFor(() => expect(rows()).toHaveLength(11));
-      expect(chosenId()).toBe('macos-01');
-      expect(screen.getByRole('radio', { name: /macos-01/ })).toBeChecked();
+      expect(chosenId()).toBe('linux-07');
+      expect(screen.getByRole('radio', { name: /linux-07/ })).toBeChecked();
       search('nothing');
       await waitFor(() => expect(rows()).toHaveLength(1));
-      expect(chosenId()).toBe('macos-01');
+      expect(chosenId()).toBe('linux-07');
     });
 
     it('a search without a match keeps a chosen device that is still being read', async () => {
       serveTwo(() => new Promise<Response>(() => {}));
       two();
-      await pick('macos-01');
+      await pick('linux-07');
       openList();
       search('nothing');
       await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => /search=nothing/.test(url))).toBe(true));
       await settle();
-      expect(chosenId()).toBe('macos-01');
+      expect(chosenId()).toBe('linux-07');
     });
 
     it('lets a chosen device go that is not there any more', async () => {
       const gone = () => Promise.resolve(jsonResponse({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } }));
       serveTwo(gone);
       two();
-      await pick('macos-01');
+      await pick('linux-07');
       await settle();
       openList();
       search('linux-5');
