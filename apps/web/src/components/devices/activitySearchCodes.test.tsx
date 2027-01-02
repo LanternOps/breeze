@@ -1,11 +1,10 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { render, screen, waitFor } from '@testing-library/react';
+import { SUPPORTED_LOCALES } from '@breeze/shared';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { i18n, loadLocale } from '../../lib/i18n';
+import { applyLocale, i18n, loadLocale } from '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
-import { activityCodesNamed } from './activitySearchCodes';
+import { activityCodesNamed, useActivitySearchCodes } from './activitySearchCodes';
 import DeviceEventLogViewer from './DeviceEventLogViewer';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -38,6 +37,16 @@ describe('the search of the Activities in German', () => {
     await userEvent.clear(screen.getByRole('textbox'));
     await userEvent.type(screen.getByRole('textbox'), 'Befehl in Warteschlange');
     await waitFor(() => expect(lastRead().get('searchActions')).toBe('agent.command.*'));
+  });
+
+  // These have no text of their own; the list names them by a rule.
+  it.each([
+    ['Isolation', ['device.isolation.request', 'device.isolation.refused', 'device.isolation.extend', 'device.isolation.policy_group_refused']],
+    ['Gerät Funktion festgelegt', ['device.function.set']],
+    ['Diagnosezugriff genehmigt', ['diagnostic_access.approved']],
+  ])('finds "%s" among the actions that the list names by the rule', async (search, codes) => {
+    await open(`#activities&actSearch=${encodeURIComponent(search)}`);
+    expect(lastRead().get('searchActions')?.split(',') ?? []).toEqual(expect.arrayContaining(codes));
   });
 
   it('asks by the words alone when no shown name has them, and without a search for no codes', async () => {
@@ -83,18 +92,13 @@ describe('activityCodesNamed', () => {
     expect(activityCodesNamed('Gerät', many)).toHaveLength(250);
   });
 
-  it('leaves no code out in any language that we have', () => {
-    const locales = resolve(__dirname, '../../locales');
-    for (const locale of readdirSync(locales, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
-      const audit = JSON.parse(readFileSync(resolve(locales, locale.name, 'admin.json'), 'utf8')).audit;
-      const names = {
-        ...audit.actions,
-        ...Object.fromEntries(Object.entries(audit.commands as Record<string, string>)
-          .map(([type, name]) => [`agent.command.${type}`, audit.actions['agent.command.*'].replace('{command}', name)])),
-      };
-      for (const letter of 'abcdefghijklmnopqrstuvwxyz') {
-        expect(activityCodesNamed(letter, names).length, `${locale.name} ${letter}`).toBeLessThan(250);
-      }
+  it.each(SUPPORTED_LOCALES)('leaves no code out in %s, and stays under what the server takes', async (locale) => {
+    await applyLocale(locale);
+    for (const letter of 'abcdefghijklmnopqrstuvwxyz') {
+      const codes = renderHook(() => useActivitySearchCodes(letter)).result.current;
+      expect(codes.length, letter).toBeLessThan(250);
+      expect(codes.join(',').length, letter).toBeLessThan(8000);
     }
+    await applyLocale('en');
   });
 });

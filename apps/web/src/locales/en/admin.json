@@ -1632,7 +1632,8 @@
         "reset_link": "Link reset",
         "rotate_token": "Token rotation",
         "backup_provider": "Backup provider",
-        "ml": "Machine learning"
+        "ml": "Machine learning",
+        "function": "Function"
       }
     },
     "commands": {

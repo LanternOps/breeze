@@ -1632,7 +1632,8 @@
         "reset_link": "Réinitialisation du lien",
         "rotate_token": "Rotation du jeton",
         "backup_provider": "Fournisseur de sauvegarde",
-        "ml": "Apprentissage automatique"
+        "ml": "Apprentissage automatique",
+        "function": "Fonction"
       }
     },
     "commands": {
