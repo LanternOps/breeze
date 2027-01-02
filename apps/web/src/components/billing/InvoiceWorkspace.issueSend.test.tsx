@@ -188,7 +188,7 @@ describe('"Issue & send", and the mail server refuses: the invoice is issued, th
     await waitFor(() => expect(again).toBeEnabled());
     expect(again).toHaveTextContent('Send invoice');
     expect(screen.queryByTestId('invoice-issue-send-confirm')).toBeNull();
-    expect(screen.getByTestId('invoice-send-problem')).toHaveTextContent(REFUSED);
+    expect(screen.getByTestId('invoice-send-problem')).toHaveTextContent(`Invoice issued. ${REFUSED}`);
     expect(messages()).toEqual([]);
     expect(screen.getByTestId('invoice-send-to')).toHaveValue('typed@example.com');
     expect(screen.getByTestId('invoice-send-subject')).toHaveValue('Our invoice');
@@ -240,5 +240,31 @@ describe('"Issue & send", and the mail server refuses: the invoice is issued, th
     await act(async () => { window.dispatchEvent(new Event('online')); });
     expect(await screen.findByTestId('invoice-send-confirm')).toBeInTheDocument();
     expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
+  });
+});
+
+describe('the server is still at the e-mail when the gateway gives up', () => {
+  it('"Issue & send": Send waits for a second look, which finds the e-mail', async () => {
+    send = () => { doc = issued(); setTimeout(() => { doc = emailed(); }, 1_000); return json(null, 504); };
+    await press();
+    const button = await screen.findByTestId('invoice-resend');
+    expect(button).toHaveTextContent('Send invoice');
+    fireEvent.click(button);
+    expect(screen.queryByTestId('invoice-send-to')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('invoice-resend')).toHaveTextContent('Re-send'));
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('"Send invoice": its button waits too, and the window closes when the e-mail is found', async () => {
+    doc = issued();
+    send = () => { setTimeout(() => { doc = emailed(); }, 1_000); return json(null, 504); };
+    render(<InvoiceWorkspace id="inv-1" />);
+    fireEvent.click(await screen.findByTestId('invoice-resend'));
+    fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'typed@example.com' } });
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
+    expect(posts()).toHaveLength(1);
   });
 });

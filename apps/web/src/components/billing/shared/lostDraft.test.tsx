@@ -143,6 +143,21 @@ describe.each(surfaces)('$name without an answer', ({ name, submit, notice, url,
     expect(messages()).toEqual(says ? [{ type: 'success', message: success }] : []);
   });
 
+  it('the first read of the list is slow: what it did not have yet is looked for again', async () => {
+    answers = ['late'];
+    await open();
+    const wired = fetchMock.getMockImplementation()!;
+    let slowed = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const response = await wired(url, init);
+      if (url.includes('status=draft') && !slowed) { slowed = true; await new Promise((r) => { setTimeout(r, 120); }); }
+      return response;
+    });
+    press();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`${url}new-1`));
+    expect(posts).toBe(1);
+  });
+
   it('lost before the server: says that no draft is there, keeps what was typed, and a second press makes the one', async () => {
     answers = ['lost before'];
     await open();

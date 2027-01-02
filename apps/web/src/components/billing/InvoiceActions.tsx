@@ -12,6 +12,7 @@ import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { gotNoAnswer } from './shared/lostDraft';
+import { SECOND_LOOK_MS } from './shared/secondLook';
 import { useReadAgain } from './shared/useReadAgain';
 import { usePdfDownload } from './shared/usePdfDownload';
 import { useAfterRemovals, type SendRemovals } from './shared/pendingRemovals';
@@ -134,6 +135,11 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState<boolean | null>(null);
   const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
   useReadAgain(stale, refresh);
+  /** The server may still be at work when a request ends without an answer: one more read before the button is free. */
+  const lookAgain = useCallback(async () => {
+    await new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); });
+    await refresh();
+  }, [refresh]);
 
   const isDraft = invoice.status === 'draft';
   // An invoice with no customer-visible line can't be issued.
@@ -187,6 +193,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     let done = false;
     let askAgain = false;
     let turnedDown = false;
+    let unknown = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -228,7 +235,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         done = true;
       }
     } catch (err) {
-      reportActionError(err, stableT('invoiceActions.issueError'));
+      unknown = reportActionError(err, stableT('invoiceActions.issueError'));
       if (err instanceof ActionError) {
         askAgain = err.code === 'TIME_ENTRY_CHANGED';
         turnedDown = err.status >= 400 && err.status < 500;
@@ -236,7 +243,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         if (alsoSend && issuedButRefused(err.code)) {
           // The server issues first. The read below makes this an issued invoice, and the
           // same window then belongs to "Send": what was typed stays, and nothing is issued again.
-          setMailRefused(err.message);
+          setMailRefused(`${stableT('invoiceActions.issueSuccess')}. ${err.message}`);
           setResendOpen(true);
         }
       }
@@ -249,11 +256,12 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
+      if (unknown) await lookAgain();
       setIssuing(false);
     }
     // Something changed after the question: it is asked once more, with what is so now.
     if (askAgain) (alsoSend ? askIssueSend : askIssue)(true);
-  }, [issuing, invoice.id, lines, refresh, onDocumentDone, stableT, askIssue, askIssueSend]);
+  }, [issuing, invoice.id, lines, refresh, lookAgain, onDocumentDone, stableT, askIssue, askIssueSend]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
   // wait on a save that isn't coming — name the field instead. Hoisted above
@@ -422,10 +430,12 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       // Read first whether it was sent after all, before the same button is
       // offered again.
       if (elsewhere || unknown || mayHaveHappened(err)) await refresh();
+      // A first e-mail is shown by the invoice; a copy is not.
+      if (unknown && neverEmailed) await lookAgain();
     } finally {
       setResending(false);
     }
-  }, [resending, invoice.id, neverEmailed, partiallyPaid, refresh, t, stableT]);
+  }, [resending, invoice.id, neverEmailed, partiallyPaid, refresh, lookAgain, t, stableT]);
 
   // The read after a send without an answer found that it was sent: close the
   // open message, so that the next press is not a second copy.
@@ -664,9 +674,10 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         {canResend && (
           <button
             type="button"
-            onClick={() => { if (!stale) setResendOpen(true); }}
+            onClick={() => { if (!stale && !issuing) setResendOpen(true); }}
             disabled={resending}
-            aria-disabled={stale || undefined}
+            // After "Issue & send" without an answer the invoice is looked at twice first.
+            aria-disabled={stale || issuing || undefined}
             aria-describedby={stale ? heldHintId : undefined}
             title={stale ? t('invoiceActions.staleHint') : undefined}
             data-testid="invoice-resend"

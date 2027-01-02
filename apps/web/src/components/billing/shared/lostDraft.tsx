@@ -23,7 +23,7 @@ interface Search<Row> {
   onMissing: () => void;
   /** "Not known" was said: not twice. */
   told?: boolean;
-  /** No draft is denied by a read before this moment. */
+  /** No draft is denied by a read that began before this moment. */
   lookAgainAt?: number;
 }
 
@@ -58,6 +58,7 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     setPhase('reading');
     let rows: Row[] | null = null;
     let ahead: number | null = null;
+    const beganAt = Date.now();
     try {
       const res = await current.read();
       const body = res.ok ? ((await res.json()) as { data?: Row[] } | null) : null;
@@ -78,10 +79,11 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     const found = rows.find((row) => Date.parse(row.createdAt) >= since
       && (!userId || !row.createdBy || row.createdBy === userId)
       && current.matches(row));
-    const wait = (current.lookAgainAt ?? 0) - Date.now();
-    if (!found && wait > 0) {
+    const lookAgainAt = current.lookAgainAt ?? 0;
+    if (!found && beganAt < lookAgainAt) {
       current.lookAgainAt = 0;
-      await new Promise((resolve) => { setTimeout(resolve, Math.min(wait, SECOND_LOOK_MS)); });
+      const wait = Math.min(Math.max(0, lookAgainAt - Date.now()), SECOND_LOOK_MS);
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
       return search.current === current ? run() : undefined;
     }
     search.current = null;

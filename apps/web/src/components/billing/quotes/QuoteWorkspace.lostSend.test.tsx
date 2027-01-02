@@ -297,6 +297,39 @@ describe('a cancellation of the send that has no clear answer', () => {
     expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
   });
 
+  it('the server is back after two seconds and no event says so: the quote is read by itself', async () => {
+    await counting();
+    server.write = () => { server.doc = document_(); unreadable(); return json(null, 502); };
+    await press('quote-send-undo');
+    expect(notKnown()).toBeInTheDocument();
+    readable();
+    await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
+  });
+
+  it('while the quote cannot be read Undo may be pressed again, and "Send now" may not', async () => {
+    await counting();
+    server.write = () => { unreadable(); return json(null, 502); };
+    await press('quote-send-undo');
+    expect(screen.getByTestId('quote-send-now')).toHaveAttribute('aria-disabled', 'true');
+    await press('quote-send-now');
+    expect(cancels()).toBe(1);
+    server.write = () => { server.doc = document_(); readable(); return json({ data: { canceled: true } }); };
+    await press('quote-send-undo');
+    expect(cancels()).toBe(2);
+    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+    await waitFor(() => expect(notKnown()).toBeNull());
+    expect(posts()).toBe(0);
+  });
+
+  it.each(['quote-send-undo', 'quote-send-now'])('%s: a gateway gives up while the server still cancels: nobody is told that it goes out', async (id) => {
+    await counting();
+    server.write = () => { setTimeout(() => { server.doc = document_(); }, 1_000); return json(null, 504); };
+    await press(id);
+    expect(messages()).toEqual([]);
+    expect(notKnown()).toBeInTheDocument();
+    await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
+  });
+
   it('a refusal: the reason, and a second press asks again', async () => {
     await counting();
     server.write = () => json({ error: 'No right to cancel' }, 403);

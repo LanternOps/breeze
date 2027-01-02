@@ -597,7 +597,10 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         if ((held.termsAndConditions ?? '') !== terms) {
           showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotSaved') });
           // Someone else's terms may be there: the page's next read must not put them over the typed text.
+          // Ours may still arrive late, and then it is no one else's either.
           lostTerms.current = { sent: terms, typed: terms, said: true };
+          markTermsSaved(terms);
+          editTerms(terms);
           refresh();
           throw err;
         }
