@@ -261,4 +261,49 @@ describe('a saved model, before the list was read again', () => {
     fireEvent.click(screen.getByTestId(`ai-models-add-manual-${GW}`));
     expect(screen.getByTestId('ai-manual-model-id')).toHaveValue('');
   });
+  it('a question about a model closes with the answer, and the next one can be answered while the first read still runs', async () => {
+    const SECOND = '99999999-9999-4999-8999-999999999999';
+    const chat = [{ surface: 'chat' as const, level: 'partner' as const, orgId: null }];
+    const rows = (first: boolean) => snap([
+      row({ id: OFF, enabled: first, defaultFor: chat }), row({ id: SECOND, enabled: true, defaultFor: chat, displayName: 'Second model' }),
+    ]);
+    fetchWithAuth.mockImplementation(async () => jsonRes({ id: OFF, enabled: false, inUse: [] }));
+    const ends: Array<() => void> = [];
+    const onChanged = vi.fn(() => new Promise<void>((resolve) => { ends.push(resolve); }));
+    const view = render(<ModelsCard snapshot={rows(true)} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+    const confirm = await screen.findByTestId('ai-offering-disable-confirm-submit');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByTestId('ai-offering-disable-confirm')).toBeNull());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(ends).toHaveLength(1);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    // The switch still has the old position, so it is not free to click.
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId(`ai-offering-enable-${SECOND}`));
+    const next = await screen.findByTestId('ai-offering-disable-confirm-submit');
+    expect(next).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(next);
+    await waitFor(() => expect(ends).toHaveLength(2));
+    expect(screen.queryByTestId('ai-offering-disable-confirm')).toBeNull();
+    // The end of the first read frees its own switch only.
+    view.rerender(<ModelsCard snapshot={rows(false)} onChanged={onChanged} />);
+    await act(async () => ends[0]!());
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toBeEnabled();
+    expect(screen.getByTestId(`ai-offering-enable-${SECOND}`)).toBeDisabled();
+  });
+
+  it('a refused change keeps the question', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'x' }, 500));
+    const onChanged = vi.fn();
+    render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, defaultFor: [{ surface: 'chat', level: 'partner', orgId: null }] })])} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+    fireEvent.click(await screen.findByTestId('ai-offering-disable-confirm-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByTestId('ai-offering-disable-confirm')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('ai-offering-disable-confirm-submit')).toHaveAttribute('aria-disabled', 'false'));
+    expect(onChanged).not.toHaveBeenCalled();
+  });
 });

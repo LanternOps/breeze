@@ -373,7 +373,26 @@ describe('RolesPage — saved, and the list is still being read', () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    await waitFor(() => expect(confirm).toBeEnabled());
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
     expect(heldReads).toHaveLength(0);
+  });
+
+  it('the next window can be saved while the first read still runs, and that read does not count any more', async () => {
+    await openHeld();
+    for (const round of [1, 2]) {
+      fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+      await screen.findByRole('dialog');
+      const save = screen.getByRole('button', { name: 'Save Changes' });
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      fireEvent.click(save);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(sent()).toHaveLength(round);
+      expect(heldReads).toHaveLength(round);
+    }
+    const named = (name: string) => json({ data: ROLES.map((r) => (r.id === 'desk' ? { ...r, name } : r)) });
+    await act(async () => heldReads[1]!(named('Newest')));
+    await act(async () => heldReads[0]!(named('Older')));
+    expect(within(row('desk')).getByText('Newest')).toBeInTheDocument();
   });
 });

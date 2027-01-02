@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { SendingDomainDto, SendingDomainsCapabilityDto, SendingDomainsListResponse } from '@breeze/shared';
+import type { SenderIdentityDto, SendingDomainDto, SendingDomainsCapabilityDto, SendingDomainsListResponse } from '@breeze/shared';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -45,6 +45,11 @@ function domain(over: Partial<SendingDomainDto> = {}): SendingDomainDto {
 function payload(over: Partial<SendingDomainsListResponse> = {}): SendingDomainsListResponse {
   return { capability: CAPABILITY, domains: [], identities: [], ...over };
 }
+
+const identity = (over: Partial<SenderIdentityDto> = {}): SenderIdentityDto => ({
+  id: 'i-1', stream: 'support', sendingDomainId: 'd-1', domain: 'mail.acme.test', localPart: 'help', displayName: null, replyTo: null,
+  fromAddress: 'help@mail.acme.test', updatedAt: '2027-01-01T00:00:00.000Z', ...over,
+});
 
 function primeTicketConfig() {
   fetchWithAuth.mockResolvedValue({
@@ -212,7 +217,7 @@ describe('PartnerSendingDomainTab — mutations', () => {
 
   it('saves an identity through the client', async () => {
     api.fetchSendingDomains.mockResolvedValue({ supported: true, data: payload({ domains: [domain()] }) });
-    api.upsertSenderIdentity.mockResolvedValue({ id: 'i-1' });
+    api.upsertSenderIdentity.mockResolvedValue(identity());
     const user = userEvent.setup();
     render(<PartnerSendingDomainTab />);
 
@@ -242,7 +247,7 @@ describe('PartnerSendingDomainTab — saved, and not read again', () => {
 
   it('keeps what it shows and the focus, says so, and Retry reads it again', async () => {
     api.fetchSendingDomains.mockResolvedValueOnce(ok).mockRejectedValueOnce(new Error('boom')).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(ok);
-    api.upsertSenderIdentity.mockResolvedValue({ id: 'i-1' });
+    api.upsertSenderIdentity.mockResolvedValue(identity());
     const user = userEvent.setup();
     render(<PartnerSendingDomainTab />);
     const save = await screen.findByTestId('sending-identity-support-save');
@@ -279,7 +284,7 @@ describe('PartnerSendingDomainTab — saved, and not read again', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(api.fetchSendingDomains).toHaveBeenCalledTimes(2);
     await user.type(await screen.findByTestId('sending-domains-add-input'), 'mail.example.com');
-    api.createSendingDomain.mockResolvedValue({ id: 'd-2' });
+    api.createSendingDomain.mockResolvedValue(domain({ id: 'd-2', domain: 'mail.example.com' }));
     await user.click(screen.getByTestId('sending-domains-add-submit'));
     await waitFor(() => expect(api.fetchSendingDomains).toHaveBeenCalledTimes(3));
     await act(async () => { failLate(new Error('late')); });
@@ -364,5 +369,110 @@ describe('PartnerSendingDomainTab — polling', () => {
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(api.fetchSendingDomains).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('PartnerSendingDomainTab — saved, and still being read', () => {
+  const second = domain({ id: 'd-2', domain: 'news.example.com' });
+  /** The first reading is answered; the test answers the others. */
+  function open(data: SendingDomainsListResponse) {
+    const ends: Array<(data: SendingDomainsListResponse) => Promise<void>> = [];
+    api.fetchSendingDomains.mockResolvedValueOnce({ supported: true, data });
+    api.fetchSendingDomains.mockImplementation(() => new Promise((resolve) => {
+      ends.push((next) => act(async () => { resolve({ supported: true, data: next }); }));
+    }));
+    render(<PartnerSendingDomainTab />);
+    return { user: userEvent.setup(), ends };
+  }
+
+  it('a removal: the question is gone with the answer, its row says so, and the other controls are free', async () => {
+    const { user, ends } = open(payload({ domains: [domain(), second] }));
+    let answer!: () => void;
+    api.removeSendingDomain.mockImplementation(() => new Promise<void>((resolve) => { answer = resolve; }));
+    await user.click(await screen.findByTestId('sending-domain-d-1-remove'));
+    const confirm = await screen.findByTestId('sending-domains-remove-confirm');
+    await user.click(confirm);
+    await user.click(confirm);
+    // Until the answer the question stays.
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.removeSendingDomain).toHaveBeenCalledTimes(1);
+    expect(ends).toHaveLength(1);
+    expect(screen.queryByTestId('sending-domain-d-1-remove')).toBeNull();
+    expect(screen.getByTestId('sending-domain-d-2-remove')).toBeEnabled();
+    expect(screen.getByTestId('sending-domains-add-input')).toBeEnabled();
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+  });
+
+  it('a refused removal keeps the question and the row', async () => {
+    const { user, ends } = open(payload({ domains: [domain()] }));
+    api.removeSendingDomain.mockRejectedValue(new Error('down'));
+    await user.click(await screen.findByTestId('sending-domain-d-1-remove'));
+    await user.click(await screen.findByTestId('sending-domains-remove-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('sending-domains-remove-confirm')).toHaveAttribute('aria-disabled', 'false'));
+    expect(ends).toHaveLength(0);
+  });
+
+  it('a new domain is in the list and the form is empty', async () => {
+    const { user, ends } = open(payload({ domains: [domain()] }));
+    api.createSendingDomain.mockResolvedValue(domain({ id: 'd-2', domain: 'news.example.com', status: 'provisioning' }));
+    await user.type(await screen.findByTestId('sending-domains-add-input'), 'news.example.com');
+    await user.click(screen.getByTestId('sending-domains-add-submit'));
+    expect(await screen.findByTestId('sending-domain-row-d-2')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('sending-domains-add-input')).toBeEnabled());
+    expect(screen.getByTestId('sending-domains-add-input')).toHaveValue('');
+    expect(ends).toHaveLength(1);
+  });
+
+  it('a saved sender takes the answer, and the reading leaves alone what is typed after it', async () => {
+    const { user, ends } = open(payload({ domains: [domain()] }));
+    api.upsertSenderIdentity.mockResolvedValue(identity());
+    const name = await screen.findByTestId('sending-identity-support-localpart');
+    await user.clear(name);
+    await user.type(name, 'Help');
+    await user.click(screen.getByTestId('sending-identity-support-save'));
+    await waitFor(() => expect(name).toHaveValue('help'));
+    await waitFor(() => expect(name).toBeEnabled());
+    await user.type(name, 'desk');
+    await ends[0]!(payload({ domains: [domain()], identities: [identity()] }));
+    expect(name).toHaveValue('helpdesk');
+  });
+
+  it('a sender that was cleared is the standard one at once', async () => {
+    const { user, ends } = open(payload({ domains: [domain()], identities: [identity()] }));
+    api.deleteSenderIdentity.mockResolvedValue(undefined);
+    await user.click(await screen.findByTestId('sending-identity-support-clear'));
+    await waitFor(() => expect(screen.queryByTestId('sending-identity-support-clear')).toBeNull());
+    expect(ends).toHaveLength(1);
+    expect(screen.getByTestId('sending-identity-support-save')).toHaveFocus();
+  });
+
+  it('a test message is not sent twice', async () => {
+    const { user, ends } = open(payload({ domains: [domain()] }));
+    api.sendSendingDomainTest.mockResolvedValue(undefined);
+    const send = await screen.findByTestId('sending-domain-d-1-test-submit');
+    await user.click(send);
+    await waitFor(() => expect(screen.getByTestId('sending-domains-add-input')).toBeEnabled());
+    expect(ends).toHaveLength(1);
+    expect(send).toBeDisabled();
+    await user.click(send);
+    expect(api.sendSendingDomainTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('a check shows the answer, and an older reading does not replace a newer one', async () => {
+    const pending = domain({ status: 'pending' });
+    const { user, ends } = open(payload({ domains: [pending, second] }));
+    api.requestSendingDomainCheck.mockResolvedValue(domain({ status: 'pending', lastCheckedAt: '2027-01-01T00:00:00.000Z' }));
+    const check = await screen.findByTestId('sending-domain-d-1-check');
+    await user.click(check);
+    await waitFor(() => expect(check).toBeEnabled());
+    await user.click(check);
+    await waitFor(() => expect(ends).toHaveLength(2));
+    await ends[1]!(payload({ domains: [domain({ status: 'verified' }), second] }));
+    await ends[0]!(payload({ domains: [pending, second] }));
+    expect(screen.getByTestId('sending-domain-d-1-test-submit')).toBeInTheDocument();
   });
 });

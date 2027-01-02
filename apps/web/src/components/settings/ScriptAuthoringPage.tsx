@@ -520,11 +520,11 @@ export default function ScriptAuthoringPage() {
       setError(null);
       if (formCount.current !== form) {
         // The organization was left and chosen again meanwhile: this form was never saved, it only reads the save.
-        await loadOrg();
+        void loadOrg();
         return;
       }
       if ('policy' in result && result.policy) setOrgPolicy(result.policy);
-      await loadOrg(orgDraft);
+      void loadOrg(orgDraft);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (currentOrg.current !== orgId) {
@@ -601,7 +601,8 @@ export default function ScriptAuthoringPage() {
       if (result?.policy) setPartnerPolicy(result.policy);
       setError(null);
       // The organization's card too: these values are the ceiling that it shows.
-      await Promise.all([loadPartner(partnerDraft), newestLoadOrg.current()]);
+      void loadPartner(partnerDraft);
+      void newestLoadOrg.current();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       // Only the FIRST grant-less 403 opens the prompt; see handleOrgSave.
@@ -816,7 +817,10 @@ export default function ScriptAuthoringPage() {
           reauthTier={reauthTier}
           mintGrant={(resource, code) => mintLaneGrant(resource, code, 'ai_partner_mcp_proposal_ceiling')}
           revealStepUp={revealStepUp}
-          onSaved={() => loadPartner()}
+          onSaved={(ceiling) => {
+            setMcpCeiling(ceiling);
+            void loadPartner();
+          }}
         />
         </UnsavedFormsContext.Provider>
       )}

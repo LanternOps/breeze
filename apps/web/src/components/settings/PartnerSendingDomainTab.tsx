@@ -12,6 +12,7 @@ import { handleActionError } from '../../lib/runAction';
 import { dispatchTrustDenied } from '../../lib/trustProbation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useListFocus } from '../shared/list/useListFocus';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import {
@@ -30,6 +31,15 @@ import TestSendControl from './sendingDomains/TestSendControl';
 import { isTabVisible, isTrustLock, lockedCopySuffix, pollIntervalMs } from './sendingDomains/domainView';
 import '@/lib/i18n';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+
+const withDomain = (
+  shown: SendingDomainsListResponse,
+  id: string,
+  answer: Partial<SendingDomainDto>,
+): SendingDomainsListResponse => ({
+  ...shown,
+  domains: shown.domains.map((d) => (d.id === id ? { ...d, ...answer } : d)),
+});
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -132,12 +142,18 @@ export default function PartnerSendingDomainTab() {
 
   const maxDomains = data?.capability.maxDomains ?? 0;
 
+  /** `stored` puts the answer into what is shown: the controls are free at once, and the list is read behind them. */
   const run = useCallback(
-    async (action: () => Promise<unknown>, fallbackKey: string): Promise<boolean> => {
+    async <T,>(
+      action: () => Promise<T>,
+      fallbackKey: string,
+      stored: (shown: SendingDomainsListResponse, answer: T) => SendingDomainsListResponse,
+    ): Promise<boolean> => {
       setBusy(true);
       try {
-        await action();
-        await load(false);
+        const answer = await action();
+        setData((shown) => shown && stored(shown, answer));
+        void load(false);
         return true;
       } catch (err) {
         // 401 is the auth redirect's business; a non-ActionError has not been
@@ -152,38 +168,61 @@ export default function PartnerSendingDomainTab() {
   );
 
   const handleAdd = (domain: string) =>
-    run(() => createSendingDomain({ domain, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorAddFailed');
+    run(
+      () => createSendingDomain({ domain, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorAddFailed',
+      (shown, added) => ({ ...shown, domains: [...shown.domains.filter((d) => d.id !== added.id), added] }),
+    );
 
   const handleCheck = (domainId: string) => {
-    void run(() => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorCheckFailed');
+    void run(
+      () => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorCheckFailed',
+      (shown, checked) => withDomain(shown, domainId, checked),
+    );
   };
 
   const handleRemove = (domain: SendingDomainDto) => setConfirmRemove(domain);
 
   const confirmRemoveDomain = () => {
     if (!confirmRemove) return;
-    const domain = confirmRemove;
-    setConfirmRemove(null);
+    const { id } = confirmRemove;
     void run(
-      () => removeSendingDomain({ domainId: domain.id, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      () => removeSendingDomain({ domainId: id, maxDomains, onUnauthorized: UNAUTHORIZED }),
       'errorRemoveFailed',
-    );
+      (shown) => withDomain(shown, id, { status: 'removing' }),
+    ).then((removing) => { if (removing) setConfirmRemove(null); });
   };
 
   const handleSaveIdentity = (input: {
     stream: PartnerMailStreamValue; sendingDomainId: string;
     localPart: string; displayName: string | null; replyTo: string | null;
   }) => {
-    void run(() => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+    void run(
+      () => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorIdentityFailed',
+      (shown, saved) => ({ ...shown, identities: [...shown.identities.filter((i) => i.stream !== input.stream), saved] }),
+    );
   };
 
   const handleClearIdentity = (stream: PartnerMailStreamValue) => {
-    void run(() => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+    void run(
+      () => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorIdentityFailed',
+      (shown) => ({ ...shown, identities: shown.identities.filter((i) => i.stream !== stream) }),
+    );
   };
 
   const handleTest = (domainId: string) => {
-    void run(() => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorTestFailed');
+    void run(
+      () => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorTestFailed',
+      (shown) => withDomain(shown, domainId, { lastTestStatus: 'pending' }),
+    );
   };
+
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('partnerSendingDomains.title'));
 
   // Stays mounted around the states and the content, so that Retry keeps the focus.
   const region = (content: ReactNode) => <StateRegion label={t('partnerSendingDomains.title')}>{content}</StateRegion>;
@@ -230,7 +269,7 @@ export default function PartnerSendingDomainTab() {
   };
 
   return region(
-    <div className="max-w-3xl space-y-4" data-testid="partner-sending-domains-tab">
+    <div ref={listRef} className="max-w-3xl space-y-4" data-testid="partner-sending-domains-tab">
       {/* A reading after the first one failed: what was read before stays. */}
       {loadFailed && (
         <ReadFailed
@@ -278,17 +317,18 @@ export default function PartnerSendingDomainTab() {
           />
 
           {domains.map((d) => (
-            <DomainStatusPanel
-              key={d.id}
-              domain={d}
-              verifiesByDns={capability.verifiesByDns}
-              busy={!mayChange || busy}
-              nowMs={nowMs}
-              onCheckNow={handleCheck}
-              onRemove={handleRemove}
-            >
-              <TestSendControl domain={d} busy={!mayChange || busy} onSend={handleTest} />
-            </DomainStatusPanel>
+            <div key={d.id} data-focus-row={d.id}>
+              <DomainStatusPanel
+                domain={d}
+                verifiesByDns={capability.verifiesByDns}
+                busy={!mayChange || busy}
+                nowMs={nowMs}
+                onCheckNow={handleCheck}
+                onRemove={handleRemove}
+              >
+                <TestSendControl domain={d} busy={!mayChange || busy} onSend={handleTest} />
+              </DomainStatusPanel>
+            </div>
           ))}
 
           <SenderIdentitiesForm

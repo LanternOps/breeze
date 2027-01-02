@@ -153,7 +153,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
       setSecret(body.data.token);
       setCreating(false);
       setLabel('');
-      await load();
+      void load();
     } catch (err) {
       handleError(err, t('portalScim.errors.create'));
     } finally {
