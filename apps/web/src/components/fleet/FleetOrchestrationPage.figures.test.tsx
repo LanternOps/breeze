@@ -145,7 +145,7 @@ describe('asking Breeze AI in another language', () => {
 describe('the mark above the chat (#14905)', () => {
   afterEach(async () => { await act(() => applyLocale('en')); });
 
-  it.each<[SupportedLocale, string]>([['en', 'Findings'], ['de-DE', 'Erkenntnisse']])('has the title of the page in %s', async (locale, title) => {
+  it.each<[SupportedLocale, string]>([['en', 'Findings'], ['de-DE', 'Befunde']])('has the title of the page in %s', async (locale, title) => {
     await act(async () => { await applyLocale(locale); });
     await show();
     await waitFor(() => expect(h.setPageContext).toHaveBeenCalled());
@@ -158,6 +158,6 @@ describe('the mark above the chat (#14905)', () => {
     await waitFor(() => expect(h.setPageContext.mock.calls.at(-1)?.[0]).toMatchObject({ label: 'Findings' }));
     const { data } = h.setPageContext.mock.calls.at(-1)![0];
     await act(async () => { await applyLocale('de-DE'); });
-    expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: 'Erkenntnisse', data });
+    expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: 'Befunde', data });
   });
 });

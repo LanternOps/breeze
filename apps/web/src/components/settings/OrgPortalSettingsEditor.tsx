@@ -372,7 +372,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
   };
 
   const enableAllVisibility = () => {
-    // It turns every needed switch on, so what those had taken down comes back; it turns no sensitive one on itself.
+    // What a needed switch had taken down comes back with it.
     const restored = Object.fromEntries(Object.values(switchedOff).flatMap((keys) => keys ?? []).map((key) => [key, true]));
     setSwitchedOff({});
     update({

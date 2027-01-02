@@ -103,7 +103,7 @@ export default function MonitorsTab({
   // Explicit null = partner-owned policy (#1724); undefined = unknown, so no filtering.
   const isPartnerPolicy = orgId === null;
   const readOnly = useFeatureReadOnly();
-  // What POST /monitor-definitions asks for; the policy itself asks for another permission.
+  // What POST /monitor-definitions asks for.
   // A policy for all organizations takes the new monitor only from a person who has all of them.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   // It refuses a person who is limited to some sites, whatever the policy.

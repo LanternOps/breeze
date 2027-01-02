@@ -36,7 +36,7 @@ async function loadPolicies(): Promise<ListLoadResult<ConfigPolicy>> {
 
 const loadSites = async (): Promise<ListLoadResult<Site>> => ({ data: await fetchAllSites<Site>('/orgs/sites'), truncated: false });
 
-type TargetLevel = 'organization' | 'site' | 'device_group' | 'partner';
+type TargetLevel = 'organization' | 'site' | 'device_group';
 
 const isInactive = (policy: ConfigPolicy | undefined) => policy?.status === 'inactive';
 const policyHref = (id: string) => `/configuration-policies/${id}`;
@@ -120,7 +120,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupsError, setGroupsError] = useState<string>();
   const [selectedPolicyId, setSelectedPolicyId] = useState('');
-  const [pickedLevel, setLevel] = useState<TargetLevel>(preselectedGroupId ? 'device_group' : 'organization');
+  const [level, setLevel] = useState<TargetLevel>(preselectedGroupId ? 'device_group' : 'organization');
   const [targetId, setTargetId] = useState(preselectedGroupId ?? '');
   const [policyName, setPolicyName] = useState('');
   // A name that somebody typed is not replaced by a suggestion.
@@ -159,9 +159,6 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const refusesNew = newIsPartnerWide && !canDeployPartnerWide;
   const noneToChoose = policies.status === 'success' && !policies.truncated && !mixedOwners && offeredPolicies.length === 0;
   const mode = pickedMode ?? (noneToChoose && !refusesNew ? 'new' : 'existing');
-  // Only a policy of the partner can be assigned to all of its organizations.
-  const offersAllOrganizations = newIsPartnerWide && canDeployPartnerWide;
-  const level = pickedLevel === 'partner' && !offersAllOrganizations ? 'organization' : pickedLevel;
 
   useEffect(() => {
     if (!open) return;
@@ -217,8 +214,6 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
     const targetName =
       level === 'organization'
         ? undefined
-        : level === 'partner'
-          ? t('common:layout.org.allOrganizations')
         : level === 'site'
           ? sites.find((s) => s.id === targetId)?.name
           : groups.find((g) => g.id === targetId)?.name;
@@ -283,16 +278,11 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
     try {
       // Several do not get a policy that is named after the first of them.
       const newName = policyName.trim() || (several
-        ? t('deploy.defaultName', { target: level === 'partner'
-            ? t('common:layout.org.allOrganizations')
-            : organizations.find((org) => org.id === organizationTargetId)?.name ?? ordered[0]!.name })
+        ? t('deploy.defaultName', { target: organizations.find((org) => org.id === organizationTargetId)?.name ?? ordered[0]!.name })
         : undefined);
       const body: AttachTo =
         mode === 'existing'
           ? { configPolicyId: chosenPolicyId }
-          : level === 'partner'
-            // The server takes the partner that owns the monitor, so there is no target to send.
-            ? { createPolicyFor: { level, name: newName } }
           : {
               createPolicyFor: {
                 level,
@@ -357,7 +347,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const canSubmit = Boolean(effectiveMonitorId) && !mixedOwners && (
     mode === 'existing'
       ? !!chosenPolicyId
-      : refusesNew ? false : level === 'partner' ? true : level === 'organization'
+      : refusesNew ? false : level === 'organization'
         ? !!organizationTargetId
         : !!targetId);
 
@@ -480,7 +470,7 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
                   setTargetId('');
                 }}
               >
-                {(['organization', 'site', 'device_group', ...(offersAllOrganizations ? ['partner' as const] : [])] as const).map((lvl) => (
+                {(['organization', 'site', 'device_group'] as const).map((lvl) => (
                   <option key={lvl} value={lvl}>
                     {t(/* i18n-dynamic */ `deploy.levels.${lvl}`)}
                   </option>

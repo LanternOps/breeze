@@ -12,7 +12,7 @@ export const MONITOR_ATTACH_MAX = 50;
 export interface MonitorToAttach { id: string; name: string; orgId: string | null }
 export type AttachTo =
   | { configPolicyId: string }
-  | { createPolicyFor: { level: 'partner'; name?: string } | { level: string; targetId: string; name?: string } };
+  | { createPolicyFor: { level: string; targetId: string; name?: string } };
 
 export interface AttachResult {
   attached: MonitorToAttach[];

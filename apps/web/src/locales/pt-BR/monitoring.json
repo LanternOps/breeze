@@ -462,8 +462,7 @@
     "levels": {
       "organization": "esta organização",
       "site": "um site",
-      "device_group": "um grupo de dispositivos",
-      "partner": "todas as organizações"
+      "device_group": "um grupo de dispositivos"
     },
     "selectPolicy": "Política de configuração",
     "attachToPolicy": "Anexar a uma política de configuração…",

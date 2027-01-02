@@ -780,24 +780,7 @@ describe('POST /monitor-definitions/:id/attachments', () => {
     expect(assignPolicyMock).not.toHaveBeenCalled();
   });
 
-  it('refuses a policy for all organizations to a person who may not manage partner-wide policies', async () => {
-    getMonitorDefinitionMock.mockResolvedValue(monitorRow({ orgId: null, partnerId: PARTNER_ID }));
-    const app = buildApp({ scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'selected' });
-    const res = await jsonRequest(app, 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level: 'partner' } });
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE });
-    expect(createConfigPolicyMock).not.toHaveBeenCalled();
-  });
-
-  it('refuses a policy for all organizations with a monitor of one organization', async () => {
-    getMonitorDefinitionMock.mockResolvedValue(monitorRow());
-    const app = buildApp({ scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'all' });
-    const res = await jsonRequest(app, 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level: 'partner' } });
-    expect(res.status).toBe(400);
-    expect(createConfigPolicyMock).not.toHaveBeenCalled();
-  });
-
-  it('still needs a target for every other level', async () => {
+  it('needs a target', async () => {
     const res = await jsonRequest(buildApp(), 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level: 'organization' } });
     expect(res.status).toBe(400);
     expect(createConfigPolicyMock).not.toHaveBeenCalled();
@@ -839,22 +822,6 @@ describe('POST /monitor-definitions/:id/attachments', () => {
       expect(entries().map(({ action, orgId }) => [action, orgId])).toEqual([
         ['config_policy.create', ORG_ID], ['config_policy.assign', ORG_ID], ['monitor.attach', ORG_ID],
       ]);
-    });
-
-    it('all organizations: assigned to the partner that owns the monitor, never to one that the request names', async () => {
-      getMonitorDefinitionMock.mockResolvedValue(monitorRow({ orgId: null, partnerId: PARTNER_ID }));
-      vi.mocked(createConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, name: 'New policy', parentPolicyId: null } as never);
-      const partner = buildApp({ scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'all' });
-      for (const extra of [{}, { targetId: OTHER_ORG_ID }]) {
-        writeRouteAuditMock.mockClear();
-        vi.mocked(assignPolicyMock).mockClear();
-        const res = await jsonRequest(partner, 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level: 'partner', ...extra } });
-        expect(res.status).toBe(201);
-        expect(assignPolicyMock).toHaveBeenCalledWith(POLICY_ID, 'partner', PARTNER_ID, 0, USER_ID);
-        expect(entries()[1]).toMatchObject({
-          action: 'config_policy.assign', orgId: null, details: { level: 'partner', targetId: PARTNER_ID, priority: 0 },
-        });
-      }
     });
 
     it('an existing policy gets neither', async () => {

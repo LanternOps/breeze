@@ -53,47 +53,12 @@ beforeEach(() => {
   serve(ACTIVE);
 });
 
-describe('a new policy for all organizations', () => {
-  it('can be made with a monitor of all organizations, and needs no organization to be chosen', async () => {
-    state.org = null;
-    dialog();
-    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
-    // The wide one is never the first choice.
-    expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('organization');
-    expect(screen.getByTestId('deploy-monitor-submit')).toBeDisabled();
-    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'partner' } });
-    expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('Monitors — All organizations');
-    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
-    await waitFor(() => expect(onDeployed).toHaveBeenCalledOnce());
-    expect(posted()).toEqual([{ createPolicyFor: { level: 'partner', name: 'Monitors — All organizations' } }]);
-  });
-
-  it('does not keep that name for one organization', () => {
-    dialog();
-    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
-    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'partner' } });
-    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'organization' } });
-    expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('');
-  });
-
-  it('does not keep that name either when the monitor picked next is of one organization', async () => {
-    fetchMock.mockImplementation(async (input: string) => json({ data: input === '/monitor-definitions'
-      ? [{ id: 'm1', name: 'CPU', orgId: null }, { id: 'm2', name: 'Own', orgId: 'org-a' }] : [] }));
-    dialog({ monitorId: undefined, preselectedGroupId: 'g1' });
-    await screen.findByRole('option', { name: /CPU/ });
-    fireEvent.change(screen.getByTestId('deploy-monitor-monitor-select'), { target: { value: 'm1' } });
-    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'partner' } });
-    fireEvent.change(screen.getByTestId('deploy-monitor-monitor-select'), { target: { value: 'm2' } });
-    expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('organization');
-    expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('');
-  });
-
+describe('a new policy', () => {
   it('opened again, starts afresh and not on a second policy', async () => {
     const props = { monitorId: 'm1', orgId: null, onClose: vi.fn(), onDeployed };
     serve();
     const view = render(<DeployMonitorDialog {...props} open />);
     await waitFor(() => expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked());
-    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'partner' } });
     fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
     await waitFor(() => expect(onDeployed).toHaveBeenCalledOnce());
     view.rerender(<DeployMonitorDialog {...props} open={false} />);
@@ -105,8 +70,8 @@ describe('a new policy for all organizations', () => {
     expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('organization');
   });
 
-  it('is not offered for a monitor of one organization', () => {
-    dialog({ orgId: 'org-a' });
+  it('goes to an organization, a site or a device group', () => {
+    dialog();
     fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
     expect(levels()).toEqual(['organization', 'site', 'device_group']);
   });
@@ -115,24 +80,6 @@ describe('a new policy for all organizations', () => {
     state.user.canManagePartnerWide = false;
     dialog();
     expect(screen.getByTestId('deploy-monitor-mode-new')).toBeDisabled();
-  });
-
-  it('is offered for several only when all of them are of all organizations', async () => {
-    const monitors = [{ id: 'm1', name: 'CPU', orgId: null }, { id: 'm2', name: 'Disk', orgId: null }];
-    const { unmount } = dialog({ monitorId: undefined, monitors });
-    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
-    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'partner' } });
-    fireEvent.change(screen.getByTestId('deploy-monitor-policy-name'), { target: { value: '' } });
-    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
-    await waitFor(() => expect(onDeployed).toHaveBeenCalledOnce());
-    // The first creates the policy, the second goes to it.
-    expect(posted()).toEqual([
-      { createPolicyFor: { level: 'partner', name: 'Monitors — All organizations' } }, { configPolicyId: 'cp-new' },
-    ]);
-    unmount();
-    dialog({ monitorId: undefined, monitors: [...monitors, { id: 'm3', name: 'Own', orgId: 'org-a' }] });
-    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
-    expect(levels()).not.toContain('partner');
   });
 });
 
