@@ -69,7 +69,7 @@ func (p rssProvider) Download(key, dst string) error {
 	return err
 }
 
-// Manual run from agent: BREEZE_RSS_LONG=1 GOTOOLCHAIN=go1.26.12 TZ=UTC ../scripts/dev/heavy -- go test -count=1 -timeout 40m -run '^TestRestoreConcurrentVerifyRSS$' ./internal/backup
+// Manual run from agent: BREEZE_RSS_LONG=1 GOTOOLCHAIN=go1.27.5 TZ=UTC ../scripts/dev/heavy -- go test -count=1 -timeout 40m -run '^TestRestoreConcurrentVerifyRSS$' ./internal/backup
 func TestRestoreConcurrentVerifyRSS(t *testing.T) {
 	if testing.Short() || os.Getenv("BREEZE_RSS_LONG") != "1" {
 		t.Skip("large filesystem test")

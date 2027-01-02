@@ -18,7 +18,7 @@ concurrency:
 
 env:
   PNPM_VERSION: '10.34.5'
-  GO_VERSION: '1.26.12'
+  GO_VERSION: '1.27.5'
   # As in ci.yml: git gives up on a crawling checkout, and actions/checkout tries
   # again on a new connection (three attempts).
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'

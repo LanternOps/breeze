@@ -5,12 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // windowsVolumeName2 is filepath.VolumeName as Windows computes it, ported
-// from go1.26 internal/filepathlite volumeNameLen, so the guard can run over
+// from go1.27 internal/filepathlite volumeNameLen, so the guard can run over
 // Windows paths on any host: FromSlash of the volume prefix, as
 // filepathlite.VolumeName returns it. On Windows the tests use the real one,
 // and TestOriginalsGuard_PlacementParity pins this port to it.
@@ -18,23 +19,23 @@ func windowsVolumeName2(p string) string {
 	return strings.ReplaceAll(p[:windowsVolumeNameLen(p)], "/", `\`)
 }
 
-// windowsVolumeNameLen is go1.26 internal/filepathlite volumeNameLen.
+// windowsVolumeNameLen is go1.27 internal/filepathlite volumeNameLen.
 func windowsVolumeNameLen(p string) int {
 	isSep := func(b byte) bool { return b == '\\' || b == '/' }
-	hasPrefixFold := func(prefix string) bool {
-		if len(p) < len(prefix) {
+	hasPrefixFold := func(s, prefix string) bool {
+		if len(s) < len(prefix) {
 			return false
 		}
 		for i := 0; i < len(prefix); i++ {
 			if isSep(prefix[i]) {
-				if !isSep(p[i]) {
+				if !isSep(s[i]) {
 					return false
 				}
-			} else if !strings.EqualFold(p[i:i+1], prefix[i:i+1]) {
+			} else if !strings.EqualFold(s[i:i+1], prefix[i:i+1]) {
 				return false
 			}
 		}
-		return len(p) == len(prefix) || isSep(p[len(prefix)])
+		return len(s) == len(prefix) || isSep(s[len(prefix)])
 	}
 	uncLen := func(start int) int {
 		count := 0
@@ -47,23 +48,31 @@ func windowsVolumeNameLen(p string) int {
 		}
 		return len(p)
 	}
+	// A volume with a `..` component is no volume (validVolumeNameLen).
+	valid := func(n int) int {
+		if slices.Contains(strings.FieldsFunc(p[:n], func(r rune) bool { return r == '\\' || r == '/' }), "..") {
+			return 0
+		}
+		return n
+	}
 	switch {
 	case len(p) >= 2 && p[1] == ':':
 		return 2
 	case len(p) == 0 || !isSep(p[0]):
 		return 0
-	case hasPrefixFold(`\\.\UNC`):
-		return uncLen(len(`\\.\UNC\`))
-	case hasPrefixFold(`\\.`), hasPrefixFold(`\\?`), hasPrefixFold(`\??`):
-		if len(p) == 3 {
+	case hasPrefixFold(p, `\\.`), hasPrefixFold(p, `\\?`), hasPrefixFold(p, `\??`):
+		switch {
+		case len(p) == 3:
 			return 3
+		case hasPrefixFold(p[4:], `UNC`):
+			return valid(uncLen(len(`\\.\UNC\`)))
 		}
 		if i := strings.IndexAny(p[4:], `\/`); i >= 0 {
-			return 4 + i
+			return valid(4 + i)
 		}
-		return len(p)
+		return valid(len(p))
 	case len(p) >= 2 && isSep(p[1]):
-		return uncLen(2)
+		return valid(uncLen(2))
 	}
 	return 0
 }
@@ -152,14 +161,15 @@ func TestOriginalsGuard_LeadingSeparatorsReadAsPlacementDoes(t *testing.T) {
 	}
 }
 
-// Go's Windows VolumeName gives `\\?\UNC\srv\share\x` the volume `\\?\UNC`
-// (only `\\.\UNC\` keeps server and share in it), so placement writes it to
-// <target>\srv\share\x. The guard computes the destination with placement's
-// own expression, so it sees that this one lands on another original.
+// Go's Windows VolumeName gives `\\?\UNC\srv\share\x` the volume
+// `\\?\UNC\srv\share` (since go1.27, as `\\.\UNC\` always had), so placement
+// writes it to <target>\x. The guard computes the destination with
+// placement's own expression, so it sees that this one lands on another
+// original.
 func TestOriginalsGuard_DestinationFollowsPlacement(t *testing.T) {
 	withWindowsPaths(t)
 	for _, entry := range []string{`\\?\UNC\srv.invalid\share\x`, `\??\UNC\srv.invalid\share\x`} {
-		recorded := []string{entry, `C:\srv.invalid\share\x`}
+		recorded := []string{entry, `C:\x`}
 		if f := guardOn(styleWindows, `C:\`, recorded, recorded[:1]); f.count != 1 || f.overwrite != recorded[1] {
 			t.Errorf("entry %s: finding %+v; want it to overwrite %s", entry, f, recorded[1])
 		}
@@ -279,8 +289,8 @@ func TestOriginalsGuard_PlacementParity(t *testing.T) {
 		{`\\srv\share\a\x`, `\\srv\share`, `a\x`},
 		{`//srv/share/a/x`, `\\srv\share`, `a\x`},
 		{`\\.\UNC\srv\share\a\x`, `\\.\UNC\srv\share`, `a\x`},
-		{`\\?\UNC\srv\share\a\x`, `\\?\UNC`, `srv\share\a\x`},
-		{`\??\UNC\srv\share\a\x`, `\??\UNC`, `srv\share\a\x`},
+		{`\\?\UNC\srv\share\a\x`, `\\?\UNC\srv\share`, `a\x`},
+		{`\??\UNC\srv\share\a\x`, `\??\UNC\srv\share`, `a\x`},
 		{`\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy1\x`, `\\?\GLOBALROOT`, `Device\HarddiskVolumeShadowCopy1\x`},
 		{`\Users\a\x`, ``, `Users\a\x`},
 		{`/Users/a/x`, ``, `Users\a\x`},
@@ -457,8 +467,8 @@ func TestOriginalsGuard_DarwinFoldsCaseAndNormalisation(t *testing.T) {
 // The invariant itself, whatever the spelling that triggers it: when the
 // guard's reading of the target and of a destination disagree (simulated
 // here), the check fails rather than comparing keys that cannot meet. On
-// Windows a `..` through a `\\?\UNC\` target is one such real case: Go's
-// Clean climbs over the share, the parser does not.
+// Windows a `..` in a `\\?\UNC\` target's server or share is one such real
+// case: since go1.27 Go reads no volume there, the parser a share named `..`.
 func TestOriginalsGuard_DestinationOutsideTargetFailsClosed(t *testing.T) {
 	withWindowsPaths(t)
 	g := newOriginalsGuardFor(`D:\Restore`, styleWindows)
@@ -469,8 +479,8 @@ func TestOriginalsGuard_DestinationOutsideTargetFailsClosed(t *testing.T) {
 	}
 	if runtime.GOOS == "windows" {
 		recorded := []string{`C:\other\docs\x`, `\\srv\other\docs\x`}
-		if f := guardOn(styleWindows, `\\?\UNC\srv\share\..\other`, recorded, recorded[:1]); f.count == 0 && f.uncheckedErr == nil {
-			t.Errorf("target through `..` over a share: %+v; want refused or a failed check", f)
+		if f := guardOn(styleWindows, `\\?\UNC\srv\..\other`, recorded, recorded[:1]); f.count == 0 && f.uncheckedErr == nil {
+			t.Errorf("target with `..` as its share: %+v; want refused or a failed check", f)
 		}
 	}
 }

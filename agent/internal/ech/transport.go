@@ -11,6 +11,12 @@ import (
 // ControlPlaneNextProtos is the ALPN list offered on control-plane connections.
 var ControlPlaneNextProtos = []string{"h2", "http/1.1"}
 
+// Go 1.27 raised the HTTP/2 client read frame default to 1 MiB, which some proxies
+// cut off (golang/go#83655). Remove once the pinned Go has the backport (golang/go#83873).
+func init() {
+	http.DefaultTransport.(*http.Transport).HTTP2 = &http.HTTP2Config{MaxReadFrameSize: 16 << 10}
+}
+
 // NewTransport clones http.DefaultTransport and routes TCP through the shared
 // DNS-caching dialer and TLS through the shared ECH dialer.
 //
