@@ -53,7 +53,6 @@ import { useListScope } from './shared/useListScope';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { BULK_ID_LIMIT } from '@breeze/shared';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, useActivePushProvider } from '../../lib/accountingProviders';
 import { useCreateIntent } from '../../lib/keyboard/createIntent';
 import { localDateInputValue } from '../../lib/localDate';
@@ -141,7 +140,6 @@ export interface InvoicesPageProps {
 export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps = {}) {
   usePageHistory();
   const { t, i18n } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   // POST /accounting/:provider/invoices/push-bulk is `requireScope('partner',
   // 'system')`, so an organization-scoped session can only ever get a 403 —
@@ -263,7 +261,7 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
       list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      const messageNow = () => stableT('invoicesPage.errors.loadOrganizations');
+      const messageNow = () => i18n.t('billing:invoicesPage.errors.loadOrganizations');
       showToast({ type: 'error', message: messageNow(), messageNow });
       setOrgsSettled(true);
       return;
@@ -282,7 +280,7 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
     }
     setOrgs(list);
     setOrgsSettled(true);
-  }, [stableT, lockedOrgId]);
+  }, [lockedOrgId]);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 

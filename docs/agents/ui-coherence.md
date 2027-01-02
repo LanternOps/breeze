@@ -475,6 +475,9 @@ baseline and fails only on new ones:
   enforced by `no-new-network-asset-tables.test.ts`;
 - no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
   `no-local-missing-value.test.ts`;
+- no new text of a caught error shown to a person (`err instanceof Error ? err.message : …`,
+  rule 15): use `friendlyFetchError` when drawing; enforced by `no-raw-error-text.test.ts`,
+  which holds a number for each file;
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the

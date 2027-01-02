@@ -3,6 +3,7 @@ import { Copy, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
+import { i18n } from '@/lib/i18n';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
 import { organizationName } from '@/lib/organizationName';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
@@ -48,7 +49,6 @@ import { isDraftOf, readNewestDrafts } from './draftOf';
 import { PageHeader } from '../../shared/PageHeader';
 import { useCreateIntent } from '../../../lib/keyboard/createIntent';
 import { BULK_ID_LIMIT } from '@breeze/shared';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 interface Organization {
   id: string;
@@ -99,7 +99,6 @@ export interface QuotesPageProps {
 export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {}) {
   usePageHistory();
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canWrite = can('quotes', 'write');
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
@@ -184,7 +183,7 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      const messageNow = () => stableT('quotes.page.errors.loadOrganizations');
+      const messageNow = () => i18n.t('billing:quotes.page.errors.loadOrganizations');
       showToast({ type: 'error', message: messageNow(), messageNow });
       setOrgsSettled(true);
       return;
@@ -203,7 +202,7 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
     }
     setOrgs(list);
     setOrgsSettled(true);
-  }, [stableT, lockedOrgId]);
+  }, [lockedOrgId]);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 

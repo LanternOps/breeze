@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { usePermissions } from '../../lib/permissions';
 import AccessDenied from '../shared/AccessDenied';
 import { Plus, Send, Webhook as WebhookIcon } from 'lucide-react';
@@ -28,7 +30,6 @@ import { IntegrationPanelHeader } from '../integrations/IntegrationPanelHeader';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 type ModalMode = 'closed' | 'create' | 'edit' | 'delete';
 
@@ -74,7 +75,6 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   // retry) requires organizations:write. A webhooks:read-only caller sees the
   // list, details and delivery history with no write controls.
   const canManage = can('organizations', 'write');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { currentOrgId } = useOrgStore();
   const [ownerScope, setOwnerScope] = useState<WebhookOwnerFilter>('all');
 
@@ -94,7 +94,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   };
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedWebhook, setSelectedWebhook] = useState<Webhook | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -125,9 +126,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       // Every page: the count, the search and the filters below cover all webhooks.
       const rows = await fetchAllPages<Webhook>(async (page, limit) => {
         const response = await fetchWithAuth(`/webhooks?page=${page}&limit=${limit}${ownerQuery}`);
-        if (!response.ok) {
-          throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
-        }
+        throwIfNotOk(response);
         return response.json();
       });
       if (request !== listRequestRef.current) return;
@@ -135,14 +134,14 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       setWebhooks([...new Map((rows ?? []).map(row => [row.id, row])).values()]);
     } catch (err) {
       if (request !== listRequestRef.current) return;
-      setError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.generic'));
+      setError(err);
     } finally {
       if (request === listRequestRef.current) {
         listReadingRef.current = false;
         setLoading(false);
       }
     }
-  }, [stableT]);
+  }, []);
 
   useEffect(() => {
     fetchWebhooks();

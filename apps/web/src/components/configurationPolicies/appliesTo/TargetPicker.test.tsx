@@ -250,6 +250,14 @@ describe('TargetPicker — more than one page, and a failed read', () => {
     expect(screen.queryByTestId('target-picker-more')).toBeNull();
   });
 
+  it.each([[403, 'You do not have permission to view this data.'], [500, 'Could not load']])('a read that ends with %i is said in the words of the app', async (status, words) => {
+    fetchWithAuth.mockImplementation(async () => jsonResponse({ error: 'Insufficient permissions' }, status));
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('target-picker-level-site'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Insufficient');
+  });
+
   it('a failed read can be tried again', async () => {
     fetchWithAuth.mockImplementation(async () => jsonResponse({ error: 'Broken' }, 500));
     render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} />);

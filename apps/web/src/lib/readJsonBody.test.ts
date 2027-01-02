@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import './i18n';
+import { i18n, loadLocale } from './i18n';
 import { readJsonBody } from './readJsonBody';
 import { friendlyFetchError } from './utils';
 import { loadErrorFromThrown } from '../components/shared/states/loadError';
@@ -20,6 +20,14 @@ describe('readJsonBody', () => {
     const error = await readJsonBody(new Response('<!doctype html>')).catch((err: unknown) => err);
     expect(loadErrorFromThrown(error)).toEqual({ kind: 'error', retryable: true });
     expect(friendlyFetchError(error)).toBe(INVALID);
+  });
+
+  it('says it in the language of the moment in which it is drawn', async () => {
+    const error = await readJsonBody(new Response('<!doctype html>')).catch((err: unknown) => err);
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    expect(friendlyFetchError(error)).toBe('Vom Server wurde eine ungültige Antwort erhalten.');
+    await i18n.changeLanguage('en');
   });
 
   it.each(['AbortError', 'TimeoutError'])('leaves an %s as it is', async (name) => {

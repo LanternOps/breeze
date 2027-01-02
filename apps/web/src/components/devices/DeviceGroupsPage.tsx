@@ -9,6 +9,8 @@ import {
 import { Plus, Pencil, Trash2, Shield, Play, ListFilter, LayoutDashboard } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { fetchAllSites } from "@/lib/fetchAllSites";
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { AllOrgsBadge, PartnerGroupMembers } from "./PartnerGroupDetails";
 import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./GroupEvaluationStatus";
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
@@ -291,7 +293,8 @@ export default function DeviceGroupsPage() {
   const [policyChanges, setPolicyChanges] = useState<ReadonlyMap<string, GroupPolicyChange>>(new Map());
   const [loading, setLoading] = useState(true);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const [error, setError] = useState<string>();
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t("deviceGroupsPage.failedToFetchDeviceGroups"));
   const [modalMode, setModalMode] = useState<ModalMode>("closed");
   const [selectedGroup, setSelectedGroup] = useState<DeviceGroup | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -363,19 +366,13 @@ export default function DeviceGroupsPage() {
       const response = await fetchWithAuth(
         "/device-groups?includeMemberships=true&ownerScope=all",
       );
-      if (!response.ok) {
-        throw new Error(t("deviceGroupsPage.failedToFetchDeviceGroups"));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       const nextGroups = asList<DeviceGroup>(data, "groups").map(normalizeGroup);
       showGroups(read, nextGroups);
       return nextGroups;
     } catch (err) {
-      if (read > groupsShown.current) setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceGroupsPage.failedToFetchDeviceGroups"),
-      );
+      if (read > groupsShown.current) setError(err);
     } finally {
       setLoading(false);
     }
@@ -398,7 +395,7 @@ export default function DeviceGroupsPage() {
   }, []);
   /** The same after a change: the groups on screen may be wrong now, so a failed read has to show. */
   const reloadGroupsOrSay = async () => {
-    if (!(await reloadGroupsQuietly())) setError(t("deviceGroupsPage.failedToFetchDeviceGroups"));
+    if (!(await reloadGroupsQuietly())) setError(new Error());
   };
   const { refresh: refreshGroup, watch: watchGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
 

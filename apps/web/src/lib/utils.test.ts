@@ -94,6 +94,10 @@ describe('in another language', () => {
     ['Ein Satz der Seite', 'Ein Satz der Seite'],
     [new Error('500 devices could not be read'), '500 devices could not be read'],
     [new Error('50 jobs are locked'), '50 jobs are locked'],
+    [new Error('Request failed (403)'), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],
+    [new Error('Request failed (500)'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new Error('Malformed response body (200)'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
+    [new Error('Unexpected response shape (200)'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
     [new SyntaxError('Unexpected token <'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
     [new Error('The device group is locked'), 'The device group is locked'],
   ])('a failed load (%s) says "%s"', (err, text) => {
@@ -103,6 +107,7 @@ describe('in another language', () => {
   it.each([
     [new HttpError(500), 'Die Rollen konnten nicht geladen werden'],
     [new HttpError(404), 'Die Rollen konnten nicht geladen werden'],
+    [new Error('Request failed (404)'), 'Die Rollen konnten nicht geladen werden'],
     [new TypeError('x is not iterable'), 'Die Rollen konnten nicht geladen werden'],
     [null, 'Die Rollen konnten nicht geladen werden'],
     [new HttpError(403), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],

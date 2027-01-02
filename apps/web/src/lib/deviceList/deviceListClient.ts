@@ -193,7 +193,8 @@ export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal
       res.status === 400 && Array.isArray(err.details?.path) && err.details.path[0] === 'sort';
     throw new DeviceListLoadError(
       kind,
-      typeof err.error === 'string' && err.error ? err.error : fallbackMessage(kind),
+      // A refusal is said in the words of the app: the server's own sentence is English and names a permission.
+      kind !== 'forbidden' && typeof err.error === 'string' && err.error ? err.error : fallbackMessage(kind),
       {
         status: res.status,
         code: typeof err.code === 'string' ? err.code : undefined,

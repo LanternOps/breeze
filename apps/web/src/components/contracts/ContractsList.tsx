@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
 import { organizationName } from '../../lib/organizationName';
+import { i18n } from '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import '@/lib/i18n';
 import { runAction, handleActionError } from '../../lib/runAction';
@@ -39,7 +40,6 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
 import { PageHeader } from '../shared/PageHeader';
 import { ActionMenu } from '../shared/ActionMenu';
-import { useStableT } from '@/lib/i18n/useStableT';
 import HashLink from '@/components/shared/HashLink';
 
 interface ContractTotals extends BillingTotalsBase {
@@ -89,7 +89,6 @@ interface Props {
 
 export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
   const [orgsSettled, setOrgsSettled] = useState(false);
@@ -145,11 +144,11 @@ export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
       setOrgs(await fetchAllOrganizationsFrom<Organization>('/orgs/organizations'));
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      const messageNow = () => stableT('contracts.contractsList.errors.loadOrganizations');
+      const messageNow = () => i18n.t('billing:contracts.contractsList.errors.loadOrganizations');
       showToast({ type: 'error', message: messageNow(), messageNow });
     }
     setOrgsSettled(true);
-  }, [stableT]);
+  }, []);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 

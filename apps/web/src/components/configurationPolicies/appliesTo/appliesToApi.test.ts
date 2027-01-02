@@ -156,6 +156,11 @@ describe('client', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(`/configuration-policies/${POLICY}/assignments`);
   });
 
+  it('a refused read of the rows keeps its status, without the text of the server', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonResponse({ error: 'Insufficient permissions' }, 403));
+    await expect(fetchAssignments(POLICY)).rejects.toMatchObject({ name: 'HttpError', status: 403 });
+  });
+
   it('applyAssignments goes through runAction', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonResponse({ added: [ROW], updated: [], removed: [] }, 201));
     await expect(applyAssignments(POLICY, { add: [{ level: 'organization', targetId: ORG, priority: 0 }], update: [], remove: [] }))

@@ -50,10 +50,13 @@ export function formatSafeDate(value: string | null | undefined, fallback = '-')
 }
 
 /**
- * `503`, `503 Service Unavailable`, `HTTP 404`: the status line of an answer. Not a
- * sentence that begins with a number ("500 devices could not be read").
+ * `503`, `503 Service Unavailable`, `HTTP 404`, `Request failed (500)`: the status line of
+ * an answer. Not a sentence that begins with a number ("500 devices could not be read").
  */
-const STATUS_LINE = /^(?:HTTP )?([45]\d\d)(?: (?:[A-Z].*|.{0,16}))?$/;
+const STATUS_LINE = /^(?:HTTP )?([45]\d\d)(?: (?:[A-Z].*|.{0,16}))?$|^Request failed \(([45]\d\d)\)$/;
+
+/** What our read helpers write when an answer came with a good status and could not be used. */
+const UNREADABLE = /^(?:Malformed response body|Unexpected response shape)\b/;
 
 /** What browsers say when a request got no answer, or lost it half way. */
 const NO_ANSWER = /^Failed to fetch$|NetworkError|^Load failed$|^fetch failed$|^network error$|connection was lost/i;
@@ -86,13 +89,13 @@ export function friendlyFetchError(err: unknown, failed?: string): string {
   // By name as well: `lib/fetchAllPages.ts`, whose text names the address and the status.
   const ofList = name === 'ListFetchError' ? (err as { status?: number }).status : undefined;
   if (ofList !== undefined && ofList < 400) return i18n.t('common:loadErrors.invalidResponse');
-  const status = err instanceof HttpError ? err.status : ofList ?? Number(STATUS_LINE.exec(msg)?.[1] ?? 0);
+  const status = err instanceof HttpError ? err.status : ofList ?? Number(STATUS_LINE.exec(msg)?.slice(1).find(Boolean) ?? 0);
   if (status === 401) return i18n.t('common:loadErrors.sessionExpired');
   if (status === 403) return i18n.t('common:loadErrors.forbidden');
   if (status === 429) return i18n.t('common:loadErrors.tooManyRequests');
   if (status >= 500) return failed ?? i18n.t('common:loadErrors.server');
   if (status > 0) return unknown;
-  if (msg.includes('Unexpected token') || msg.includes('JSON')) return i18n.t('common:loadErrors.invalidResponse');
+  if (UNREADABLE.test(msg) || msg.includes('Unexpected token') || msg.includes('JSON')) return i18n.t('common:loadErrors.invalidResponse');
   return msg || unknown;
 }
 
