@@ -83,7 +83,8 @@ export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => s
     },
     {
       id: 'organization', label: t('common:labels.organization'), available: () => showOrg,
-      cell: (quote) => <EntityLink kind="org" id={quote.orgId} name={orgName(quote.orgId)} tone="muted" />,
+      // As in contractColumns: a long name takes no place from the other columns.
+      cell: (quote) => <div className="sm:max-w-48 2xl:max-w-sm"><EntityLink kind="org" id={quote.orgId} name={orgName(quote.orgId)} tone="muted" /></div>,
     },
     {
       id: 'status', label: t('common:labels.status'), card: 'subtitle',
