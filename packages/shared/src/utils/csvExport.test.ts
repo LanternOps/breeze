@@ -123,6 +123,11 @@ describe('rowsToTsv', () => {
     expect(rowsToTsv([])).toBe('');
   });
 
+  it('writes the label of a key in the header, escaped, and keeps a key without one', () => {
+    const tsv = rowsToTsv([{ extCost: '900.00', sku: 'LT-100', n: 1 }], { headerLabels: { extCost: 'Ext. cost', sku: '=SKU' } });
+    expect(tsv).toBe("Ext. cost\t'=SKU\tn\n900.00\tLT-100\t1");
+  });
+
   it('tab-separates and only quotes cells needing it', () => {
     const tsv = rowsToTsv([{ a: 'x', b: 'has\ttab' }]);
     expect(tsv).toBe('a\tb\nx\t"has\ttab"');

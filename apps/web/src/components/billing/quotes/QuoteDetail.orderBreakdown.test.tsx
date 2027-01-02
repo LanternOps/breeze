@@ -413,12 +413,12 @@ describe('QuoteDetail — breakdown export', () => {
     await waitFor(() => expect(screen.getByTestId('quote-order-breakdown')).toBeInTheDocument());
 
     await userEvent.click(screen.getByTestId('quote-order-breakdown-export-csv'));
-    expect(blobs).toHaveLength(1);
+    await waitFor(() => expect(blobs).toHaveLength(1));
     const text = await blobs[0]!.text();
     expect(text).not.toContain('450.00');
     expect(text).toContain('LT-100');
     expect(text).toContain('Laptop');
-    expect(text).not.toContain('unitCost');
+    expect(text.split('\n')[0]).toBe('"Item","Vendor","Manufacturer","SKU","Part #","Qty"');
   });
 
   it('includes cost columns in the CSV when the margin toggle is on', async () => {
@@ -429,8 +429,9 @@ describe('QuoteDetail — breakdown export', () => {
     await waitFor(() => expect(screen.getByTestId('quote-order-breakdown')).toBeInTheDocument());
 
     await userEvent.click(screen.getByTestId('quote-order-breakdown-export-csv'));
+    await waitFor(() => expect(blobs).toHaveLength(1));
     const text = await blobs[0]!.text();
-    expect(text).toContain('unitCost');
+    expect(text.split('\n')[0]).toBe('"Item","Vendor","Manufacturer","SKU","Part #","Qty","Unit cost","Ext. cost","Currency"');
     expect(text).toContain('450.00');
     expect(text).toContain('900.00'); // extended cost 2 × 450
     expect(text).toContain('USD');
@@ -447,7 +448,7 @@ describe('QuoteDetail — breakdown export', () => {
     await userEvent.click(screen.getByTestId('quote-order-breakdown-copy-tsv'));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const tsv = writeText.mock.calls[0]![0] as string;
-    expect(tsv.split('\n')[0]).toContain('\t');
+    expect(tsv.split('\n')[0]).toBe('Item\tVendor\tManufacturer\tSKU\tPart #\tQty');
     expect(tsv).toContain('LT-100');
     expect(tsv).toContain('HPE Aruba');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));

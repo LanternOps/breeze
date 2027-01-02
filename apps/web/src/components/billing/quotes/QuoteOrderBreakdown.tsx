@@ -164,10 +164,9 @@ export function groupByVendor(lines: QuoteLine[]): { key: string; lines: QuoteLi
 }
 
 /**
- * Flatten the breakdown to spreadsheet rows. Keys become the header row, so
- * they stay stable machine-ish English regardless of UI locale — these files
- * get pasted into distributor order forms and partner-side sheets, where a
- * column named "Menge" one day and "Qty" the next breaks whatever consumes it.
+ * Flatten the breakdown to spreadsheet rows. The keys are not what a person
+ * reads: the file and the copied table get the words of the page as their
+ * header (`exportLabels`).
  * Cost columns appear ONLY when the caller is already showing cost on screen,
  * so the export can never leak margin a viewer isn't cleared for.
  */
@@ -308,26 +307,39 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
     onChanged?.();
   }, [onChanged]);
 
+  // The same words as the table on the page, in the file and in what is copied.
+  const exportLabels = useMemo(() => ({
+    item: t('quotes.detail.orderBreakdown.table.item'),
+    vendor: t('quotes.detail.orderBreakdown.table.vendor'),
+    manufacturer: t('quotes.detail.orderBreakdown.table.manufacturer'),
+    sku: t('quotes.detail.orderBreakdown.table.sku'),
+    partNumber: t('quotes.detail.orderBreakdown.table.partNumber'),
+    qty: t('quotes.detail.orderBreakdown.table.qty'),
+    unitCost: t('quotes.detail.orderBreakdown.table.unitCost'),
+    extCost: t('quotes.detail.orderBreakdown.table.extCost'),
+    currency: t('quotes.detail.orderBreakdown.table.currency'),
+  }), [t]);
+
   const handleExportCsv = useCallback(() => {
-    const csv = rowsToCsv(exportRows(lines, showCost, currency));
-    downloadBlob(
+    const csv = rowsToCsv(exportRows(lines, showCost, currency), { headerLabels: exportLabels });
+    void downloadBlob(
       new Blob([csv], { type: 'text/csv;charset=utf-8;' }),
       `quote-${quoteNumber ?? 'draft'}-to-be-ordered.csv`,
     );
-  }, [lines, showCost, currency, quoteNumber]);
+  }, [lines, showCost, currency, quoteNumber, exportLabels]);
 
   // Clipboard writes are a user-gesture API and can be refused (permission,
   // insecure context, no clipboard at all in some embedded webviews) — a copy
   // button that silently does nothing is worse than one that says it failed.
   const handleCopyTsv = useCallback(async () => {
-    const tsv = rowsToTsv(exportRows(lines, showCost, currency));
+    const tsv = rowsToTsv(exportRows(lines, showCost, currency), { headerLabels: exportLabels });
     try {
       await navigator.clipboard.writeText(tsv);
       showToast({ type: 'success', message: t('quotes.detail.orderBreakdown.copied') });
     } catch {
       showToast({ type: 'error', message: t('quotes.detail.orderBreakdown.copyFailed') });
     }
-  }, [lines, showCost, currency, t]);
+  }, [lines, showCost, currency, exportLabels, t]);
 
   return (
     <div className="rounded-lg border bg-card shadow-xs" data-testid="quote-order-breakdown">

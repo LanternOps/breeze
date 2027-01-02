@@ -1722,7 +1722,9 @@
           "qty": "Qty",
           "sku": "SKU",
           "unitCost": "Unit cost",
-          "vendor": "Vendor"
+          "vendor": "Vendor",
+          "manufacturer": "Manufacturer",
+          "currency": "Currency"
         },
         "title": "To be ordered",
         "unknownVendor": "Other / unknown vendor",

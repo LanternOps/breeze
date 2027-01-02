@@ -95,21 +95,21 @@ export interface RowsToCsvOptions {
   notes?: readonly string[];
 }
 
+function labelled(headers: string[], labels: RowsToCsvOptions['headerLabels']): string[] {
+  return labels ? headers.map((h) => (Object.hasOwn(labels, h) ? labels[h]! : h)) : headers;
+}
+
 /** Serialize report rows to CSV (header from first row's keys). Empty input → ''. */
 export function rowsToCsv(rows: unknown[], options: RowsToCsvOptions = {}): string {
   if (rows.length === 0) return '';
   const { headers, body } = extractTable(rows);
-  const labels = options.headerLabels;
-  const headerRow = labels
-    ? headers.map((h) => (Object.hasOwn(labels, h) ? labels[h]! : h))
-    : headers;
   const notes = (options.notes ?? []).map((note) => headers.map((_, i) => (i === 0 ? note : '')));
-  return [csvRow(headerRow), ...body.map(csvRow), ...notes.map(csvRow)].join('\n');
+  return [csvRow(labelled(headers, options.headerLabels)), ...body.map(csvRow), ...notes.map(csvRow)].join('\n');
 }
 
 /** Serialize report rows to TSV (Excel-compatible). Empty input → ''. */
-export function rowsToTsv(rows: unknown[]): string {
+export function rowsToTsv(rows: unknown[], options: Pick<RowsToCsvOptions, 'headerLabels'> = {}): string {
   if (rows.length === 0) return '';
   const { headers, body } = extractTable(rows);
-  return [tsvRow(headers), ...body.map(tsvRow)].join('\n');
+  return [tsvRow(labelled(headers, options.headerLabels)), ...body.map(tsvRow)].join('\n');
 }

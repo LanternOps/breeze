@@ -1722,7 +1722,9 @@
           "qty": "Adet",
           "sku": "Stok Kodu",
           "unitCost": "Birim maliyeti",
-          "vendor": "Satıcı"
+          "vendor": "Satıcı",
+          "manufacturer": "Üretici",
+          "currency": "Para birimi"
         },
         "title": "Sipariş edilecek",
         "unknownVendor": "Diğer / bilinmeyen satıcı",

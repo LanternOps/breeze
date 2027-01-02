@@ -1722,7 +1722,9 @@
           "qty": "Qtd.",
           "sku": "SKU",
           "unitCost": "Custo unitário",
-          "vendor": "Fornecedor"
+          "vendor": "Fornecedor",
+          "manufacturer": "Fabricante",
+          "currency": "Moeda"
         },
         "title": "A encomendar",
         "unknownVendor": "Outro / fornecedor desconhecido",
