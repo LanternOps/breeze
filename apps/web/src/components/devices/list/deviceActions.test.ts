@@ -167,13 +167,13 @@ describe('device action registry', () => {
     }
   });
 
-  it('asks for a destructive confirm exactly for the confirm-required commands but Wake, decommission and permanent delete', () => {
+  it('asks for a destructive confirm exactly for the confirm-required commands but Wake and End maintenance, decommission and permanent delete', () => {
     const destructive = build()
       .filter((a) => a.confirm === 'destructive')
       .map((a) => a.id)
       .sort();
     const expected = [
-      ...[...CONFIRM_REQUIRED_BULK_COMMANDS].filter((id) => id !== 'wake').map((id) => id.replace(/_/g, '-')),
+      ...[...CONFIRM_REQUIRED_BULK_COMMANDS].filter((id) => id !== 'wake' && id !== 'maintenance-off').map((id) => id.replace(/_/g, '-')),
       'decommission',
       'permanent-delete',
     ].sort();
@@ -685,11 +685,11 @@ describe('bulk bar placement', () => {
     expect(ids.indexOf('decommission')).toBeGreaterThan(ids.indexOf('wake'));
   });
 
-  it('does not draw Wake as a destructive action: nothing is lost by it', () => {
+  it.each(['wake', 'maintenance-off'] as const)('does not draw %s as a destructive action: nothing is lost by it', (id) => {
     const a = byId(build());
-    expect(a.get('wake')?.confirm).toBe('none');
-    // DevicesPage still asks before it wakes a selection.
-    expect(CONFIRM_REQUIRED_BULK_COMMANDS.has('wake')).toBe(true);
+    expect(a.get(id)?.confirm).toBe('none');
+    // DevicesPage still asks before it does it to a selection.
+    expect(CONFIRM_REQUIRED_BULK_COMMANDS.has(id)).toBe(true);
   });
 
   it('keeps every confirm dialog', () => {
