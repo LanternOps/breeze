@@ -701,49 +701,6 @@
       "dismiss": "Dismiss"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
-      "rename": "Failed to rename category"
-    },
-    "allScripts": "All Scripts",
-    "selectedCategory": "Selected Category",
-    "loading": "Loading categories...",
-    "title": "Script Categories",
-    "description": "Organize scripts into nested folders.",
-    "actions": {
-      "newCategory": "New Category",
-      "rename": "Rename",
-      "addSubcategory": "Add Subcategory"
-    },
-    "empty": {
-      "categories": "No categories found. Create one to get started.",
-      "scripts": "No scripts found."
-    },
-    "highlightDescription": "Scripts tagged under {{category}} and its subcategories",
-    "selectDescription": "Select a category to highlight its scripts.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Rename Category",
-      "description": "Update the category title."
-    },
-    "newDialog": {
-      "title": "New Category",
-      "subcategoryTitle": "Add Subcategory",
-      "description": "Create a new top-level category.",
-      "subcategoryDescription": "Name the new subcategory."
-    },
-    "deleteDialog": {
-      "title": "Delete Category",
-      "message": "Delete \"{{name}}\" and its subcategories? Scripts remain but become uncategorized."
-    },
-    "status": {
-      "active": "Active",
-      "draft": "Draft",
-      "archived": "Archived"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Failed to fetch script",
@@ -1199,8 +1156,7 @@
       "daysAgo": "{{count}}d ago"
     },
     "filters": {
-      "allCategories": "All Categories",
-      "allLanguages": "All Languages"
+      "allCategories": "All Categories"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1254,61 +1210,6 @@
       "deviceCustomField": "Supplied automatically from device custom field {{key}}",
       "builtin": "Supplied automatically from {{key}}",
       "tenantSecret": "Supplied securely from secret variable {{key}} as an environment variable"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
-      "add": "Failed to add tag",
-      "delete": "Failed to delete tag",
-      "assign": "Failed to assign tags"
-    },
-    "loading": "Loading tags...",
-    "title": "Script Tags",
-    "summary": "{{tagCount}} tags across {{scriptCount}} scripts",
-    "description": "Manage reusable labels",
-    "sections": {
-      "allTags": "All Tags",
-      "addNew": "Add New Tag",
-      "bulkAssign": "Bulk Assign Tags"
-    },
-    "empty": {
-      "tags": "No tags found. Create one below.",
-      "scripts": "No scripts found."
-    },
-    "usedOn": "Used on {{count}} scripts",
-    "actions": {
-      "deleteTag": "Delete tag",
-      "applyTags": "Apply tags to selected scripts"
-    },
-    "placeholders": {
-      "tagName": "Tag name"
-    },
-    "bulkDescription": "Select scripts, then choose tags to apply.",
-    "deleteDialog": {
-      "title": "Delete Tag",
-      "message": "Delete the tag \"{{name}}\"? This removes it from all scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Failed to fetch templates",
-      "load": "Failed to load templates"
-    },
-    "title": "Template Gallery",
-    "description": "Browse reusable script templates.",
-    "searchPlaceholder": "Search templates",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "No templates found matching your criteria.",
-    "downloadCount": "{{count}} downloads",
-    "actions": {
-      "useTemplate": "Use Template"
     }
   },
   "scriptVersionHistory": {

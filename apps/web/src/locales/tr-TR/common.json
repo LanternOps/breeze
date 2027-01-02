@@ -436,64 +436,6 @@
       "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor.",
       "shownOfTotal": "{{shown}} / {{total}}"
     },
-    "customizer": {
-      "title": "Kontrol Paneli Özelleştirici",
-      "newName": "Yeni kontrol paneli adı",
-      "widgetLibrary": "Widget Kitaplığı",
-      "widgetLibraryHint": "Widget'ları ızgaraya sürükleyin veya eklemek için dokunun.",
-      "emailPlaceholder": "e-posta@şirket.com",
-      "noSharedUsers": "Henüz paylaşılan kullanıcı yok.",
-      "grid": "Kontrol Paneli Izgarası",
-      "gridHint": "Taşımak için sürükleyin. Köşe tutamacından yeniden boyutlandırın.",
-      "emptyGrid": "Kontrol panelinizi oluşturmaya başlamak için widget'ları buraya sürükleyin.",
-      "trendChart": "Trend tablosu",
-      "revertLayout": "Düzeni geri al",
-      "saveDashboards": "Gösterge tablolarını kaydet",
-      "saveFailed": "Kaydetme başarısız oldu",
-      "shareDashboard": "Kontrol panelini paylaş",
-      "widgetsPlaced": "{{count}} widget'lar yerleştirildi",
-      "widgetsPlaced_one": "{{count}} widget'ı yerleştirildi",
-      "widgetsPlaced_other": "{{count}} widget'lar yerleştirildi",
-      "dashboardSettings": "Kontrol Paneli Ayarları",
-      "layout": "Düzen",
-      "dashboardName": "Kontrol paneli adı",
-      "widgetSettings": "Widget Ayarları",
-      "widgetTitle": "Başlık",
-      "refreshInterval": "Yenileme aralığı (dakika)",
-      "severityFilter": "Önem filtresi",
-      "chartType": "Grafik türü",
-      "timeRange": "Zaman aralığı",
-      "showTrend": "Cihaz trend çizgisini göster",
-      "showLegend": "Göstergeyi göster",
-      "removeWidget": "Widget'ı kaldır",
-      "selectWidget": "Ayarlarını yapılandırmak için bir widget seçin.",
-      "summary": "Widget'lar: {{widgets}} · Paylaşılanlar: {{shared}}",
-      "preview": {
-        "devices": "{{count}} cihazlar",
-        "online": "{{percent}}% çevrimiçi",
-        "activeAlerts": "{{count}} aktif uyarılar",
-        "filter": "Filtre: {{filter}}",
-        "lastRefresh": "Son yenileme {{minutes}}m"
-      },
-      "severity": {
-        "all": "Tüm önem dereceleri",
-        "critical": "Yalnızca kritik",
-        "high": "Yalnızca Yüksek",
-        "medium": "Yalnızca orta",
-        "low": "Yalnızca düşük"
-      },
-      "chart": {
-        "line": "Hat",
-        "bar": "Bar",
-        "area": "Alan"
-      },
-      "ranges": {
-        "24h": "Son 24 saat",
-        "7d": "Son 7 gün",
-        "30d": "Son 30 gün"
-      },
-      "defaultPerRole": "Rol başına varsayılan kontrol paneli"
-    },
     "attention": {
       "title": "İlgilenmesi gerekiyor"
     },

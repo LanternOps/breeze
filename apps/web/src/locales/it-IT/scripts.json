@@ -701,49 +701,6 @@
       "dismiss": "Ignora"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Impossibile recuperare gli script",
-      "generic": "Si è verificato un errore",
-      "rename": "Impossibile rinominare la categoria"
-    },
-    "allScripts": "Tutti gli script",
-    "selectedCategory": "Categoria selezionata",
-    "loading": "Caricamento categorie...",
-    "title": "Categorie script",
-    "description": "Organizza gli script in cartelle nidificate.",
-    "actions": {
-      "newCategory": "Nuova categoria",
-      "rename": "Rinomina",
-      "addSubcategory": "Aggiungi sottocategoria"
-    },
-    "empty": {
-      "categories": "Nessuna categoria trovata. Creane una per iniziare.",
-      "scripts": "Nessuno script trovato."
-    },
-    "highlightDescription": "Script taggati in {{category}} e nelle relative sottocategorie",
-    "selectDescription": "Seleziona una categoria per evidenziarne gli script.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Rinomina categoria",
-      "description": "Aggiorna il titolo della categoria."
-    },
-    "newDialog": {
-      "title": "Nuova categoria",
-      "subcategoryTitle": "Aggiungi sottocategoria",
-      "description": "Crea una nuova categoria di primo livello.",
-      "subcategoryDescription": "Assegna un nome alla nuova sottocategoria."
-    },
-    "deleteDialog": {
-      "title": "Elimina categoria",
-      "message": "Eliminare \"{{name}}\" e le relative sottocategorie? Gli script restano, ma senza categoria."
-    },
-    "status": {
-      "active": "Attivo",
-      "draft": "Bozza",
-      "archived": "Archiviato"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Impossibile recuperare lo script",
@@ -1199,8 +1156,7 @@
       "daysAgo": "{{count}} g fa"
     },
     "filters": {
-      "allCategories": "Tutte le categorie",
-      "allLanguages": "Tutti i linguaggi"
+      "allCategories": "Tutte le categorie"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1254,61 +1210,6 @@
       "deviceCustomField": "Fornito automaticamente dal campo personalizzato del dispositivo {{key}}",
       "builtin": "Fornito automaticamente da {{key}}",
       "tenantSecret": "Fornito in modo sicuro dalla variabile segreta {{key}} come variabile d’ambiente"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Impossibile recuperare gli script",
-      "generic": "Si è verificato un errore",
-      "add": "Impossibile aggiungere il tag",
-      "delete": "Impossibile eliminare il tag",
-      "assign": "Impossibile assegnare i tag"
-    },
-    "loading": "Caricamento tag...",
-    "title": "Tag script",
-    "summary": "{{tagCount}} tag su {{scriptCount}} script",
-    "description": "Gestisci etichette riutilizzabili",
-    "sections": {
-      "allTags": "Tutti i tag",
-      "addNew": "Aggiungi nuovo tag",
-      "bulkAssign": "Assegnazione tag in blocco"
-    },
-    "empty": {
-      "tags": "Nessun tag trovato. Creane uno qui sotto.",
-      "scripts": "Nessuno script trovato."
-    },
-    "usedOn": "Usato su {{count}} script",
-    "actions": {
-      "deleteTag": "Elimina tag",
-      "applyTags": "Applica tag agli script selezionati"
-    },
-    "placeholders": {
-      "tagName": "Nome tag"
-    },
-    "bulkDescription": "Seleziona gli script, quindi scegli i tag da applicare.",
-    "deleteDialog": {
-      "title": "Elimina tag",
-      "message": "Eliminare il tag \"{{name}}\"? Verrà rimosso da tutti gli script."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Impossibile recuperare i modelli",
-      "load": "Impossibile caricare i modelli"
-    },
-    "title": "Galleria modelli",
-    "description": "Sfoglia modelli di script riutilizzabili.",
-    "searchPlaceholder": "Cerca modelli",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Nessun modello trovato corrispondente ai criteri.",
-    "downloadCount": "{{count}} download",
-    "actions": {
-      "useTemplate": "Usa modello"
     }
   },
   "scriptVersionHistory": {

@@ -701,49 +701,6 @@
       "dismiss": "Dispensar"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
-      "rename": "Falha ao renomear categoria"
-    },
-    "allScripts": "Todos os scripts",
-    "selectedCategory": "Categoria selecionada",
-    "loading": "Carregando categorias...",
-    "title": "Categorias de scripts",
-    "description": "Organize scripts em pastas aninhadas.",
-    "actions": {
-      "newCategory": "Nova categoria",
-      "rename": "Renomear",
-      "addSubcategory": "Adicionar subcategoria"
-    },
-    "empty": {
-      "categories": "Nenhuma categoria encontrada. Crie uma para começar.",
-      "scripts": "Nenhum script encontrado."
-    },
-    "highlightDescription": "Scripts marcados em {{category}} e suas subcategorias",
-    "selectDescription": "Selecione uma categoria para destacar seus scripts.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Renomear categoria",
-      "description": "Atualize o título da categoria."
-    },
-    "newDialog": {
-      "title": "Nova categoria",
-      "subcategoryTitle": "Adicionar subcategoria",
-      "description": "Crie uma nova categoria de nível superior.",
-      "subcategoryDescription": "Nomeie a nova subcategoria."
-    },
-    "deleteDialog": {
-      "title": "Excluir categoria",
-      "message": "Excluir \"{{name}}\" e suas subcategorias? Os scripts permanecem, mas ficam sem categoria."
-    },
-    "status": {
-      "active": "Ativo",
-      "draft": "Rascunho",
-      "archived": "Arquivado"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Falha ao buscar script",
@@ -1199,8 +1156,7 @@
       "daysAgo": "há {{count}} d"
     },
     "filters": {
-      "allCategories": "Todas as categorias",
-      "allLanguages": "Todas as linguagens"
+      "allCategories": "Todas as categorias"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1254,61 +1210,6 @@
       "deviceCustomField": "Fornecido automaticamente pelo campo personalizado do dispositivo {{key}}",
       "builtin": "Fornecido automaticamente por {{key}}",
       "tenantSecret": "Fornecido com segurança pela variável secreta {{key}} como variável de ambiente"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
-      "add": "Falha ao adicionar tag",
-      "delete": "Falha ao excluir tag",
-      "assign": "Falha ao atribuir tags"
-    },
-    "loading": "Carregando tags...",
-    "title": "Tags de script",
-    "summary": "{{tagCount}} tags em {{scriptCount}} scripts",
-    "description": "Gerencie rótulos reutilizáveis",
-    "sections": {
-      "allTags": "Todas as tags",
-      "addNew": "Adicionar nova tag",
-      "bulkAssign": "Atribuição em massa de tags"
-    },
-    "empty": {
-      "tags": "Nenhuma tag encontrada. Crie uma abaixo.",
-      "scripts": "Nenhum script encontrado."
-    },
-    "usedOn": "Usada em {{count}} scripts",
-    "actions": {
-      "deleteTag": "Excluir tag",
-      "applyTags": "Aplicar tags aos scripts selecionados"
-    },
-    "placeholders": {
-      "tagName": "Nome da tag"
-    },
-    "bulkDescription": "Selecione scripts e depois escolha as tags a aplicar.",
-    "deleteDialog": {
-      "title": "Excluir tag",
-      "message": "Excluir a tag \"{{name}}\"? Ela será removida de todos os scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Falha ao buscar modelos",
-      "load": "Falha ao carregar modelos"
-    },
-    "title": "Galeria de modelos",
-    "description": "Navegue por modelos de script reutilizáveis.",
-    "searchPlaceholder": "Pesquisar modelos",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Nenhum modelo encontrado para os critérios informados.",
-    "downloadCount": "{{count}} baixamentos",
-    "actions": {
-      "useTemplate": "Usar modelo"
     }
   },
   "scriptVersionHistory": {

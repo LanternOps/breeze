@@ -1606,11 +1606,6 @@
         "hpCmslTermsChangedSaveAgain": "HP cambió sus términos de licencia desde esta aceptación. Guarde de nuevo para volver a aceptar.",
         "hpCmslInheritanceReplacesTheWholeLink": "Esta política reemplaza por completo la configuración de garantía heredada, sin combinación campo por campo. Si la guarda con la recopilación en el dispositivo desactivada, se detiene la recopilación de garantía HP en todos los dispositivos que alcanza."
       },
-      "legacyFreeze": {
-        "title": "Las reglas nuevas se crean como monitores",
-        "body": "Las reglas existentes siguen siendo editables aquí y se convertirán en monitores en la próxima versión.",
-        "link": "Abrir la pestaña Monitores"
-      },
       "duplicate": {
         "title": "Los dispositivos de esta política alertarán dos veces",
         "body": "Estas condiciones existen como monitor adjunto y también como regla o vigilancia heredada: {{names}}"

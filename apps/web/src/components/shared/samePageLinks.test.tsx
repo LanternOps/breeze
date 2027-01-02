@@ -4,7 +4,6 @@ import '@/lib/i18n';
 import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 import { installAstroClientRouterStandIn } from '@/__tests__/astroClientRouterStandIn';
 import AiPlanReviewCard from '@/components/ai/AiPlanReviewCard';
-import { LegacyFreezeNotice } from '@/components/configurationPolicies/featureTabs/LegacyFreezeNotice';
 import DomainGroupView from '@/components/devices/time/DomainGroupView';
 import type { FleetTimeDomainSummary } from '@/components/devices/time/fleetTypes';
 import Breadcrumbs from '@/components/layout/Breadcrumbs';
@@ -98,10 +97,5 @@ describe('links to a hash of the same page reach the page', () => {
   it('a refused plan in the chat dock, on the Approvals page', async () => {
     render(<AiPlanReviewCard steps={[]} onApprove={vi.fn()} onReject={vi.fn()} policyRefusal={{ approvalRequestId: '77777777-7777-4777-8777-777777777777', code: 'step_up_required' }} />);
     await expectSamePageClick(screen.getByTestId('ai-plan-open-approvals'));
-  });
-
-  it('the note about frozen monitors on its own policy', async () => {
-    render(<LegacyFreezeNotice policyId="p1" />);
-    await expectSamePageClick(screen.getByTestId('legacy-freeze-link'));
   });
 });

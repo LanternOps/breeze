@@ -436,64 +436,6 @@
       "deviceStatusUnavailable": "Status dos dispositivos indisponível: não é possível confirmar a cobertura da frota.",
       "shownOfTotal": "{{shown}} de {{total}}"
     },
-    "customizer": {
-      "title": "Personalizador do painel",
-      "newName": "Nome do novo painel",
-      "widgetLibrary": "Biblioteca de widgets",
-      "widgetLibraryHint": "Arraste widgets para a grade ou toque para adicionar.",
-      "emailPlaceholder": "email@empresa.com",
-      "noSharedUsers": "Nenhum usuário compartilhado ainda.",
-      "grid": "Grade do painel",
-      "gridHint": "Arraste para mover. Redimensione pela alça no canto.",
-      "emptyGrid": "Arraste widgets para cá para começar a criar seu painel.",
-      "trendChart": "Gráfico de tendência",
-      "revertLayout": "Reverter layout",
-      "saveDashboards": "Salvar painéis",
-      "saveFailed": "Falha ao salvar",
-      "shareDashboard": "Compartilhar painel",
-      "widgetsPlaced": "{{count}} widgets posicionados",
-      "widgetsPlaced_one": "{{count}} widget posicionado",
-      "widgetsPlaced_other": "{{count}} widgets posicionados",
-      "dashboardSettings": "Configurações do painel",
-      "layout": "Disposição",
-      "dashboardName": "Nome do painel",
-      "widgetSettings": "Configurações do widget",
-      "widgetTitle": "Título",
-      "refreshInterval": "Intervalo de atualização (minutos)",
-      "severityFilter": "Filtro de gravidade",
-      "chartType": "Tipo de gráfico",
-      "timeRange": "Período",
-      "showTrend": "Mostrar linha de tendência dos dispositivos",
-      "showLegend": "Mostrar legenda",
-      "removeWidget": "Remover widget",
-      "selectWidget": "Selecione um widget para definir suas configurações.",
-      "summary": "Widgets: {{widgets}} · Compartilhado com: {{shared}}",
-      "preview": {
-        "devices": "{{count}} dispositivos",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} alertas ativos",
-        "filter": "Filtro: {{filter}}",
-        "lastRefresh": "Última atualização há {{minutes}} min"
-      },
-      "severity": {
-        "all": "Todas as gravidades",
-        "critical": "Somente crítica",
-        "high": "Somente alta",
-        "medium": "Somente média",
-        "low": "Somente baixa"
-      },
-      "chart": {
-        "line": "Linha",
-        "bar": "Barras",
-        "area": "Área"
-      },
-      "ranges": {
-        "24h": "Últimas 24 horas",
-        "7d": "Últimos 7 dias",
-        "30d": "Últimos 30 dias"
-      },
-      "defaultPerRole": "Painel padrão por função"
-    },
     "attention": {
       "title": "Requer atenção"
     },

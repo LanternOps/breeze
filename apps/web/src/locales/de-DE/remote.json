@@ -132,27 +132,6 @@
       "opensInBrowser": "Öffnet sich in einem neuen Browser-Tab"
     }
   },
-  "connectVncButton": {
-    "creatingTunnel": "Tunnel erstellen...",
-    "errors": {
-      "connectionFailed": "Verbindung fehlgeschlagen",
-      "createTunnel": "Tunnel konnte nicht erstellt werden",
-      "createVncTunnel": "VNC-Tunnel konnte nicht erstellt werden",
-      "issueConnectCode": "VNC-Verbindungscode konnte nicht ausgestellt werden",
-      "tunnelFailed": "Tunnel konnte nicht geöffnet werden"
-    },
-    "fallback": {
-      "description": "Öffnen Sie die VNC-Sitzung stattdessen im Browser.",
-      "title": "Viewer nicht geöffnet?"
-    },
-    "launching": "Start...",
-    "openInBrowser": "Im Browser öffnen",
-    "policyDisabled": "VNC-Relay ist durch Richtlinie deaktiviert",
-    "policyDisabledNamed": "VNC-Relay ist durch Richtlinie „{{name}}“ deaktiviert",
-    "unavailable": "VNC nicht verfügbar",
-    "vncDesktop": "VNC-Desktop",
-    "vncRemote": "VNC-Remote"
-  },
   "deleteConfirmDialog": {
     "deletePermanently": "Dauerhaft löschen",
     "headingMultiple": "{{count}} Elemente löschen?",

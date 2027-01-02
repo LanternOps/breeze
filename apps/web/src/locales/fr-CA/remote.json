@@ -132,27 +132,6 @@
       "opensInBrowser": "S'ouvre dans un nouvel onglet du navigateur"
     }
   },
-  "connectVncButton": {
-    "creatingTunnel": "Création du tunnel...",
-    "errors": {
-      "connectionFailed": "Échec de la connexion",
-      "createTunnel": "Impossible de créer un tunnel",
-      "createVncTunnel": "Échec de la création du tunnel VNC",
-      "issueConnectCode": "Échec de l'émission du code de connexion VNC",
-      "tunnelFailed": "Le tunnel n'a pas pu s'ouvrir"
-    },
-    "fallback": {
-      "description": "Ouvrez plutôt la session VNC dans votre navigateur.",
-      "title": "La visionneuse ne s'est pas ouverte ?"
-    },
-    "launching": "Lancement...",
-    "openInBrowser": "Ouvrir dans le navigateur",
-    "policyDisabled": "Le relais VNC est désactivé par la politique",
-    "policyDisabledNamed": "Le relais VNC est désactivé par la politique « {{name}} »",
-    "unavailable": "VNC indisponible",
-    "vncDesktop": "Bureau VNC",
-    "vncRemote": "VNC à distance"
-  },
   "deleteConfirmDialog": {
     "deletePermanently": "Supprimer définitivement",
     "headingMultiple": "Supprimer {{count}} éléments ?",

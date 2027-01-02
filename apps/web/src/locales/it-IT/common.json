@@ -436,64 +436,6 @@
       "deviceStatusUnavailable": "Stato dei dispositivi non disponibile: impossibile confermare la copertura della flotta.",
       "shownOfTotal": "{{shown}} di {{total}}"
     },
-    "customizer": {
-      "title": "Personalizzazione del dashboard",
-      "newName": "Nuovo nome della dashboard",
-      "widgetLibrary": "Libreria di widget",
-      "widgetLibraryHint": "Trascina i widget sulla griglia o tocca per aggiungerli.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "Nessun utente condiviso ancora.",
-      "grid": "Griglia della dashboard",
-      "gridHint": "Trascina per spostare. Ridimensiona dalla maniglia nell'angolo.",
-      "emptyGrid": "Trascina qui i widget per iniziare a creare la dashboard.",
-      "trendChart": "Grafico delle tendenze",
-      "revertLayout": "Ripristina layout",
-      "saveDashboards": "Salva dashboard",
-      "saveFailed": "Salvataggio non riuscito",
-      "shareDashboard": "Condividi dashboard",
-      "widgetsPlaced": "{{count}} widget posizionati",
-      "widgetsPlaced_one": "{{count}} widget posizionato",
-      "widgetsPlaced_other": "{{count}} widget posizionati",
-      "dashboardSettings": "Impostazioni della dashboard",
-      "layout": "Disposizione",
-      "dashboardName": "Nome della dashboard",
-      "widgetSettings": "Impostazioni del widget",
-      "widgetTitle": "Titolo",
-      "refreshInterval": "Intervallo di aggiornamento (minuti)",
-      "severityFilter": "Filtro gravità",
-      "chartType": "Tipo di grafico",
-      "timeRange": "Intervallo di tempo",
-      "showTrend": "Mostra la linea di tendenza del dispositivo",
-      "showLegend": "Mostra legenda",
-      "removeWidget": "Rimuovi il widget",
-      "selectWidget": "Seleziona un widget per configurarne le impostazioni.",
-      "summary": "Widget: {{widgets}} · Condiviso con: {{shared}}",
-      "preview": {
-        "devices": "{{count}} dispositivi",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} avvisi attivi",
-        "filter": "Filtro: {{filter}}",
-        "lastRefresh": "Ultimo aggiornamento: {{minutes}}m"
-      },
-      "severity": {
-        "all": "Tutte le gravità",
-        "critical": "Solo critica",
-        "high": "Solo alta",
-        "medium": "Solo media",
-        "low": "Solo bassa"
-      },
-      "chart": {
-        "line": "Linea",
-        "bar": "Barre",
-        "area": "Area"
-      },
-      "ranges": {
-        "24h": "Ultime 24 ore",
-        "7d": "Ultimi 7 giorni",
-        "30d": "Ultimi 30 giorni"
-      },
-      "defaultPerRole": "Dashboard predefinita per ruolo"
-    },
     "attention": {
       "title": "Richiede attenzione"
     },

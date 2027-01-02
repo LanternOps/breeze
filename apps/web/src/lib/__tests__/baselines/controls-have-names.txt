@@ -48,8 +48,6 @@ components/configurationPolicies/featureTabs/SensitiveDataTab.tsx ListEditor fie
 components/configurationPolicies/featureTabs/SensitiveDataTab.tsx SensitiveDataTab field 3
 components/configurationPolicies/featureTabs/WarrantyTab.tsx WarrantyTab control 2
 components/configurationPolicies/featureTabs/WarrantyTab.tsx WarrantyTab field 2
-components/dashboard/DashboardCustomizer.tsx DashboardCustomizer control 2
-components/dashboard/DashboardCustomizer.tsx DashboardCustomizer field 10
 components/devices/AddDeviceModal.tsx AddDeviceModal field 1
 components/devices/CustomFieldDefinitionImportStep.tsx CustomFieldDefinitionImportStep field 2
 components/devices/CustomFieldValueImportStep.tsx CustomFieldValueImportStep field 2
@@ -84,7 +82,6 @@ components/monitoring/DeployMonitorDialog.tsx DeployMonitorDialog field 3
 components/monitors/MonitorDetailModal.tsx MonitorDetailModal control 1
 components/pam/PamSignerGroupsTab.tsx PamSignerGroupModal field 1
 components/remote/ConnectDesktopButton.tsx ConnectDesktopButton control 2
-components/remote/ConnectVncButton.tsx ConnectVncButton control 1
 components/remote/EventViewer.tsx EventViewer field 4
 components/remote/ProcessManager.tsx ProcessManager field 1
 components/remote/RegistryEditor.tsx RegistryEditor field 1
@@ -97,12 +94,9 @@ components/reports/series/SeriesRecipientsSection.tsx SeriesRecipientsSection fi
 components/scripts/GroupTargetPicker.tsx GroupTargetPicker field 1
 components/scripts/ScriptAiInput.tsx ScriptAiInput field 1
 components/scripts/ScriptAiPanel.tsx ScriptAiPanel control 1
-components/scripts/ScriptCategoryTree.tsx ScriptCategoryTree control 2
 components/scripts/ScriptExecutionModal.tsx ScriptExecutionModal control 1
 components/scripts/ScriptExecutionModal.tsx ScriptExecutionModal field 3
 components/scripts/ScriptForm.tsx ScriptForm field 9
-components/scripts/ScriptTagManager.tsx ScriptTagManager field 2
-components/scripts/ScriptTemplateGallery.tsx ScriptTemplateGallery field 3
 components/scripts/ScriptsPage.tsx ScriptsPage field 2
 components/security/SecurityPolicyEditor.tsx SecurityPolicyEditor control 1
 components/security/SecurityPolicyEditor.tsx SecurityPolicyEditor field 7

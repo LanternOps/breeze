@@ -1606,11 +1606,6 @@
         "hpCmslTermsChangedSaveAgain": "HP hat seine Lizenzbedingungen seit dieser Zustimmung geändert. Speichern Sie erneut, um erneut zuzustimmen.",
         "hpCmslInheritanceReplacesTheWholeLink": "Diese Richtlinie ersetzt die geerbten Garantieeinstellungen vollständig, ohne feldweise Zusammenführung. Wird sie mit deaktivierter Erfassung gespeichert, endet die HP-Garantieerfassung auf jedem Gerät, das diese Richtlinie erreicht."
       },
-      "legacyFreeze": {
-        "title": "Neue Regeln werden als Monitore erstellt",
-        "body": "Bestehende Regeln bleiben hier bearbeitbar und werden im nächsten Release in Monitore umgewandelt.",
-        "link": "Monitore-Tab öffnen"
-      },
       "duplicate": {
         "title": "Geräte in dieser Richtlinie melden doppelt",
         "body": "Diese Bedingungen existieren sowohl als angehängter Monitor als auch als Alt-Regel oder -Überwachung: {{names}}"

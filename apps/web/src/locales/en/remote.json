@@ -132,27 +132,6 @@
       "opensInBrowser": "Opens in a new browser tab"
     }
   },
-  "connectVncButton": {
-    "creatingTunnel": "Creating tunnel...",
-    "errors": {
-      "connectionFailed": "Connection failed",
-      "createTunnel": "Failed to create tunnel",
-      "createVncTunnel": "Failed to create VNC tunnel",
-      "issueConnectCode": "Failed to issue VNC connect code",
-      "tunnelFailed": "Tunnel failed to open"
-    },
-    "fallback": {
-      "description": "Open the VNC session in your browser instead.",
-      "title": "Viewer didn't open?"
-    },
-    "launching": "Launching...",
-    "openInBrowser": "Open in Browser",
-    "policyDisabled": "VNC relay is disabled by policy",
-    "policyDisabledNamed": "VNC relay is disabled by policy \"{{name}}\"",
-    "unavailable": "VNC Unavailable",
-    "vncDesktop": "VNC Desktop",
-    "vncRemote": "VNC Remote"
-  },
   "deleteConfirmDialog": {
     "deletePermanently": "Delete Permanently",
     "headingMultiple": "Delete {{count}} items?",
