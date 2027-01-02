@@ -93,7 +93,7 @@ export function ProposalRisk({ tier }: { tier: string }) {
   const { t } = useTranslation(['approvals', 'scripts']);
   const known = Object.hasOwn(RISK_CLASS, tier);
   return (
-    <span data-testid={`script-proposal-risk-${tier}`} className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${known ? RISK_CLASS[tier] : RISK_CLASS.medium}`}>
+    <span data-testid={`script-proposal-risk-${tier}`} className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${known ? RISK_CLASS[tier] : CHIP_TONE.warning}`}>
       {known ? t(/* i18n-dynamic */ `approvals:risk.${tier}`) : `${t('scripts:scriptProposalDetail.riskTierLabel')}: ${tier}`}
     </span>
   );
