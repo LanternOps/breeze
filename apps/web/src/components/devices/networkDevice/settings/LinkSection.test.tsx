@@ -10,6 +10,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
 vi.mock('@/stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
