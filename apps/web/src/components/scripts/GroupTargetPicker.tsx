@@ -349,7 +349,7 @@ export default function GroupTargetPicker({
 
   return (
     <div className="space-y-3" data-testid="group-target-picker">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <input
           type="search"
           value={search}
