@@ -2790,6 +2790,13 @@
       "malformedDetail": "A resposta com os detalhes de confiabilidade está malformada"
     },
     "factorTitle": "{{label}} — {{earned}} de {{weight}} pts (integridade {{score}}/100)",
+    "factors": {
+      "crashes": "Falhas",
+      "hangs": "Travamentos de aplicativos",
+      "hardwareErrors": "Erros de hardware",
+      "serviceFailures": "Falhas de serviços",
+      "uptime": "Tempo de atividade"
+    },
     "hideOffenders": "Ocultar serviços e componentes problemáticos",
     "issueLabels": {
       "crashes": "Falhas",

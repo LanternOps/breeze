@@ -2790,6 +2790,13 @@
       "malformedDetail": "La respuesta detallada de confiabilidad estaba mal formada"
     },
     "factorTitle": "{{label}} — {{earned}} de {{weight}} pts (salud {{score}}/100)",
+    "factors": {
+      "crashes": "Fallos",
+      "hangs": "Bloqueos de aplicaciones",
+      "hardwareErrors": "Errores de hardware",
+      "serviceFailures": "Fallos de servicios",
+      "uptime": "Tiempo de actividad"
+    },
     "hideOffenders": "Ocultar servicios y componentes infractores",
     "issueLabels": {
       "crashes": "Fallos",

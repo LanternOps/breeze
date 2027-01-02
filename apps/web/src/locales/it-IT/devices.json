@@ -2790,6 +2790,13 @@
       "malformedDetail": "La risposta dei dettagli di affidabilità non è valida"
     },
     "factorTitle": "{{label}} — {{earned}} di {{weight}} pt (integrità {{score}}/100)",
+    "factors": {
+      "crashes": "Arresti anomali",
+      "hangs": "Blocchi delle applicazioni",
+      "hardwareErrors": "Errori hardware",
+      "serviceFailures": "Errori dei servizi",
+      "uptime": "Tempo di attività"
+    },
     "hideOffenders": "Nascondi servizi e componenti problematici",
     "issueLabels": {
       "crashes": "Crash",

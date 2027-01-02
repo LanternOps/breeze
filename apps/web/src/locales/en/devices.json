@@ -2790,6 +2790,13 @@
       "malformedDetail": "Reliability detail response was malformed"
     },
     "factorTitle": "{{label}} — {{earned}} of {{weight}} pts (health {{score}}/100)",
+    "factors": {
+      "crashes": "Crashes",
+      "hangs": "Application hangs",
+      "hardwareErrors": "Hardware errors",
+      "serviceFailures": "Service failures",
+      "uptime": "Uptime"
+    },
     "hideOffenders": "Hide offending services & components",
     "issueLabels": {
       "crashes": "Crashes",

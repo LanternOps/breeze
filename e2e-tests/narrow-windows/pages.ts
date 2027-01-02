@@ -28,6 +28,7 @@ const GERMAN: Record<string, string> = {
   'Bank transfer': 'Banküberweisung',
   [`Assign ${WORD}`]: `${WORD} zuweisen`,
   'Custom Fields': 'Benutzerdefinierte Felder',
+  'Service failures': 'Dienstausfälle',
   '98.77': '98,77',
   '12.50': '12,50',
   '12,496.14': '12.496,14',

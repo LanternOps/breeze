@@ -146,6 +146,10 @@ function factorCount30d(snapshot: ReliabilitySnapshot, factor: string): number |
   }
 }
 
+/** The factors with words of their own in every language. A new one shows the English label of the answer. */
+const NAMED_FACTORS = new Set(['uptime', 'crashes', 'hangs', 'serviceFailures', 'hardwareErrors']);
+
+/** Goes to the AI chat, so it stays English. */
 function buildReliabilitySeedPrompt(snapshot: ReliabilitySnapshot, drivers: ReliabilityDriver[]): string {
   const mtbf = snapshot.mtbfHours === null ? 'unknown' : `${Math.round(snapshot.mtbfHours)}h`;
   const driverText = drivers.length > 0
@@ -609,6 +613,8 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
     );
   }
 
+  const factorName = (driver: ReliabilityDriver): string =>
+    NAMED_FACTORS.has(driver.factor) ? t(/* i18n-dynamic */ `deviceReliabilityPanel.factors.${driver.factor}`) : driver.label;
   const ageDays = deviceAgeDays(snapshot.enrolledAt);
   // Workstation-profile devices score uptime at 0% weight (they sleep/reboot by
   // design), so a perfect uptime% next to a low score reads as a contradiction —
@@ -618,7 +624,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
   const uptimeDriver = (snapshot.drivers ?? []).find((driver) => driver.factor === 'uptime');
   const topDrag = (snapshot.drivers ?? [])[0];
   const topDragCount = topDrag ? factorCount30d(snapshot, topDrag.factor) : null;
-  const atRiskDragLabel = topDrag?.label ?? (
+  const atRiskDragLabel = topDrag ? factorName(topDrag) : (
     snapshot.topIssues[0]
       ? t(/* i18n-dynamic */ `deviceReliabilityPanel.issueLabels.${issueLabels[snapshot.topIssues[0].type]}`)
       : null
@@ -722,14 +728,14 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   <span data-testid="reliability-top-drag">{t('deviceReliabilityPanel.biggestDrag')}</span>
                   <HelpTooltip
                     text={t('deviceReliabilityPanel.biggestDragTooltip', {
-                      label: topDrag.label,
+                      label: factorName(topDrag),
                       score: topDrag.score,
                       weight: topDrag.weight,
                     })}
                   />
                 </div>
                 <div className="text-sm font-medium">
-                  {topDrag.label}
+                  {factorName(topDrag)}
                   {topDragCount !== null && (
                     <span className="text-muted-foreground"> · {formatCount(topDragCount)} {windowPhrase}</span>
                   )}
@@ -766,7 +772,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
               aria-label={t('deviceReliabilityPanel.scoreBreakdownAria', {
                 items: scoredFactors
                   .map((driver) => t('deviceReliabilityPanel.scoreBreakdownItem', {
-                    label: driver.label,
+                    label: factorName(driver),
                     earned: Math.round(earnedPoints(driver)),
                     weight: Math.round(driver.weight),
                   }))
@@ -780,7 +786,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   className="h-2 bg-muted"
                   style={{ width: `${driver.weight}%` }}
                   title={t('deviceReliabilityPanel.factorTitle', {
-                    label: driver.label,
+                    label: factorName(driver),
                     earned: Math.round(earnedPoints(driver)),
                     weight: Math.round(driver.weight),
                     score: driver.score,
@@ -850,7 +856,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
               const factorLink =
                 LINKED_FACTORS.has(driver.factor) &&
                 (problem || (unweighted && (factorCount30d(snapshot, driver.factor) ?? 0) > 0))
-                  ? buildEventLogLink({ factor: driver.factor }, driver.label)
+                  ? buildEventLogLink({ factor: driver.factor }, factorName(driver))
                   : null;
               const eventLogLinkEl = factorLink ? (
                 <HashLink
@@ -872,9 +878,9 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2"
                   title={
                     unweighted
-                      ? t('deviceReliabilityPanel.notScoredTitle', { label: driver.label })
+                      ? t('deviceReliabilityPanel.notScoredTitle', { label: factorName(driver) })
                       : t('deviceReliabilityPanel.scoredTitle', {
-                          label: driver.label,
+                          label: factorName(driver),
                           score: driver.score,
                           earned: formatNumber(earnedPoints(driver), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
                           weight: driver.weight,
@@ -882,7 +888,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   }
                 >
                   <span className={`w-36 shrink-0 text-sm font-medium ${problem ? '' : 'text-muted-foreground'}`}>
-                    {driver.label}
+                    {factorName(driver)}
                   </span>
                   <span className="min-w-0 flex-1 text-xs text-muted-foreground">
                     {unweighted ? (

@@ -2790,6 +2790,13 @@
       "malformedDetail": "Güvenilirlik ayrıntısı yanıtı hatalı biçimlendirilmiş"
     },
     "factorTitle": "{{label}} — {{earned}} / {{weight}} puan (sağlık {{score}}/100)",
+    "factors": {
+      "crashes": "Çökmeler",
+      "hangs": "Uygulama kilitlenmeleri",
+      "hardwareErrors": "Donanım hataları",
+      "serviceFailures": "Hizmet arızaları",
+      "uptime": "Çalışma süresi"
+    },
     "hideOffenders": "Rahatsız edici hizmetleri ve bileşenleri gizle",
     "issueLabels": {
       "crashes": "Çökmeler",
