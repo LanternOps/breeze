@@ -364,6 +364,9 @@ export default function DeviceDetails({
     return undefined;
   });
   const place = useRecordHash();
+  // On the first render the address is not read yet, and the record stands on its first
+  // tab, whatever the address names. Nothing is asked for that tab until then.
+  const [addressRead] = useHashState(false, () => true);
   const hashTab = tabFromHash(place.hash);
   const focusedAnomalyId = anomalyIdFromHash(place.hash);
   const highlightedExecutionId = scriptExecutionIdFromHash(place.hash);
@@ -797,7 +800,7 @@ export default function DeviceDetails({
   const offline = connectionStatus(device) === "offline";
   const renderPanel = (tab: string): ReactNode => (
     <>
-      {tab === "overview" && (
+      {tab === "overview" && addressRead && (
         <div
           className={`grid gap-6 lg:items-start ${
             activityCollapsed ? "lg:grid-cols-[minmax(0,1fr)_2.75rem]" : "lg:grid-cols-[minmax(0,1fr)_20rem]"
