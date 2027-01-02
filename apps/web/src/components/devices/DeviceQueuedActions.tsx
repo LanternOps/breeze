@@ -10,6 +10,7 @@ import { deviceScriptsHref } from "@/lib/deviceScriptsLink";
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
+import { useQueuedActionName } from "./queuedActionName";
 import "../../lib/i18n";
 
 type QueuedCommand = {
@@ -46,18 +47,6 @@ type DeviceQueuedActionsProps = {
   deviceId: string;
 };
 
-// No i18n catalog for the raw `device_commands.type` values (dozens of them,
-// most never reach `pending` for long — see commandOfflinePolicy.ts's
-// registry) — humanize the snake_case type instead of maintaining a parallel
-// translated list that would drift from it.
-function humanizeCommandType(type: string): string {
-  return type
-    .split("_")
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
 /** The run that a queued script belongs to. */
 function scriptRunId(command: QueuedCommand): string | undefined {
   if (command.type !== "script") return undefined;
@@ -71,6 +60,7 @@ function scriptRunId(command: QueuedCommand): string | undefined {
 // in flight, so there's no empty-frame flash on every device page load.
 export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsProps) {
   const { t } = useTranslation("devices");
+  const actionName = useQueuedActionName();
   // UX gate; cancel and mark-failed both require devices.execute.
   const { can } = usePermissions();
   const canExecute = can("devices", "execute");
@@ -264,7 +254,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         >
           <p className="flex items-center gap-2 font-medium text-warning-ink">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {t("queuedActions.powerHold.title", { action: humanizeCommandType(heldPowerRow.type) })}
+            {t("queuedActions.powerHold.title", { action: actionName(heldPowerRow.type) })}
           </p>
           <ul className="mt-2 space-y-2">
             {holdingRows.map((running) => {
@@ -278,8 +268,8 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                 >
                   <p className="min-w-0 text-xs text-foreground/80">
                     {t("queuedActions.powerHold.body", {
-                      action: humanizeCommandType(heldPowerRow.type),
-                      command: humanizeCommandType(running.type),
+                      action: actionName(heldPowerRow.type),
+                      command: actionName(running.type),
                       minutes,
                     })}
                     {!eligible && canExecute && (
@@ -324,7 +314,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         <ul className="mt-3 space-y-2">
           {rows.map((row) => {
             const runId = canReadScripts ? scriptRunId(row) : undefined;
-            const kind = humanizeCommandType(row.type);
+            const kind = actionName(row.type);
             const name = row.scriptName || kind;
             const nameId = `queued-action-name-${row.id}`;
             return (

@@ -34,7 +34,7 @@ describe('queued scripts', () => {
   it('names each script, keeps its kind, and ties Cancel to the name', async () => {
     const [first, second] = await show(command('1', { scriptName: 'Clean temp files' }), command('2', { scriptName: 'Collect logs' }));
     expect(within(first!).getByRole('link', { name: 'Clean temp files' })).toHaveAttribute('href', '/devices/dev-1#scripts/run-1');
-    expect(first).toHaveTextContent('Script · Requested by a user');
+    expect(first).toHaveTextContent('Run script · Requested by a user');
     expect(within(second!).getByRole('link', { name: 'Collect logs' })).toBeInTheDocument();
     expect(within(first!).getByTestId('queued-action-cancel')).toHaveAccessibleDescription('Clean temp files');
     expect(within(second!).getByTestId('queued-action-cancel')).toHaveAccessibleDescription('Collect logs');
@@ -50,15 +50,15 @@ describe('queued scripts', () => {
 
   it('leads to the run also when no name came', async () => {
     const [row] = await show(command('1'));
-    expect(within(row!).getByRole('link', { name: 'Script' })).toHaveAttribute('href', '/devices/dev-1#scripts/run-1');
-    expect(row!.textContent).toMatch(/^ScriptRequested by a user/);
+    expect(within(row!).getByRole('link', { name: 'Run script' })).toHaveAttribute('href', '/devices/dev-1#scripts/run-1');
+    expect(row!.textContent).toMatch(/^Run scriptRequested by a user/);
   });
 
   it('has no link for a person who may not read scripts, for a script without a run, and for another command', async () => {
     permit('devices:read', 'devices:execute');
     const [limited] = await show(command('1'));
     expect(within(limited!).queryByRole('link')).toBeNull();
-    expect(limited!.textContent).toMatch(/^ScriptRequested by a user/);
+    expect(limited!.textContent).toMatch(/^Run scriptRequested by a user/);
     document.body.innerHTML = '';
     permit('devices:read', 'scripts:read');
     const rows = await show(command('1', { payload: null }), command('2', { type: 'reboot', payload: { executionId: 'x' } }));
