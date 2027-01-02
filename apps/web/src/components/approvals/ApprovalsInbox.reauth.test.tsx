@@ -32,6 +32,7 @@ vi.mock('../../stores/auth', () => ({
   }),
   fetchAndApplyPreferences: refreshProfileMock,
 }));
+vi.mock('@monaco-editor/react', () => ({ default: ({ value }: { value: string }) => <pre>{value}</pre>, loader: { config: vi.fn() } }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/authenticator', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/authenticator')>()),
@@ -359,6 +360,9 @@ describe('ApprovalsInbox — Enter in the field (WA5)', () => {
     fireEvent.change(field, { target: { value: 'hunter2' } });
     fireEvent.keyDown(field, { key: 'a' });
     enter(field, { repeat: true });
+    // The Enter that confirms a text being composed.
+    enter(field, { isComposing: true });
+    enter(field, { keyCode: 229 });
     enter(screen.getByTestId('approval-reauth-switch-approval-1'));
     expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
   });
@@ -373,6 +377,19 @@ describe('ApprovalsInbox — Enter in the field (WA5)', () => {
     expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
   });
 });
+
+const PROPOSAL = {
+  proposal: {
+    id: 'p1', status: 'reviewed', language: 'powershell', content: 'Restart-Service spooler', contentDigest: 'a'.repeat(64),
+    goal: 'Restart the print spooler', expectedEffect: 'Spooler returns', rollbackNote: null, verification: { kind: 'service_running', name: 'spooler' },
+    runAs: 'system', timeoutSeconds: 300, targetDeviceIds: ['d1'], basicHits: [], strictHits: [], touchClasses: ['services'], riskTier: 'critical',
+    revision: 1, acknowledgedPatterns: [], intentId: 'intent-1', createdAt: '2026-08-23T12:00:00.000Z', expiresAt: '2099-08-23T12:00:00.000Z', promotedScriptId: null,
+  },
+  review: null,
+  devices: [{ id: 'd1', hostname: 'HOST-1', osType: 'windows', status: 'online' }],
+  executions: [], verification: { outcome: 'pending', verifiedAt: null, attempts: 0, detail: null },
+  viewer: { canDecide: true, canAcknowledge: true, canPromote: false },
+};
 
 describe('ApprovalsInbox — a person without an approver device (WA5)', () => {
   const missing = () => screen.queryByTestId('approval-device-missing-approval-1');
@@ -392,6 +409,19 @@ describe('ApprovalsInbox — a person without an approver device (WA5)', () => {
     expect(approve).toHaveAttribute('aria-disabled', 'true');
     expect(approve).toHaveAccessibleDescription(/Register an approver device/);
     expect(screen.getByTestId('approval-deny-approval-1')).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is told the same by the Approve of the open script proposal, and nothing is sent', async () => {
+    authenticatorMock.listApproverDevices.mockResolvedValue([]);
+    fetchMock.mockImplementation(async (url) => (String(url).includes('script-proposals')
+      ? response(PROPOSAL)
+      : response({ approvals: [{ ...criticalCard, actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } }], nextCursor: null })));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-device-missing-approval-1');
+    fireEvent.click(screen.getByTestId('approval-script-review-toggle-approval-1'));
+    fireEvent.click(await screen.findByTestId('script-proposal-approve-button'));
+    expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent('Register an approver device');
+    expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
   });
 
   it('is not asked for the password before it is known', async () => {

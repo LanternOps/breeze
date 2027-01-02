@@ -1375,6 +1375,12 @@ export default function ApprovalsInbox() {
       return;
     }
 
+    // Also for the Approve of the open script proposal, which does not know of the device.
+    if (decision === 'approve' && needsDeviceFirst(approval) && approverDevice !== 'present') {
+      if (approverDevice === 'missing') setDecisionError(approval.id, 'noApproverDevice');
+      return;
+    }
+
     // A card that takes a code or the critical re-auth sends it with this
     // approve only; a deny never carries one.
     const secret = decision === 'approve' ? takeSecret(approval) : undefined;
@@ -1809,6 +1815,8 @@ export default function ApprovalsInbox() {
     // left out for the ticks of the open proposal, and not again for a key held down.
     const approveOnEnter = (event: KeyboardEvent<HTMLDivElement>) => {
       if (event.key !== 'Enter' || event.repeat || !(event.target instanceof HTMLInputElement)) return;
+      // The Enter that confirms a text being composed (Safari: key code 229 only).
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (!approveDisabled && reviewOpenId !== approval.id) void decide(approval, 'approve');
     };
     // Sweep G2-4: the anchor a `#intent-<uuid>` deep link (RunDetailPage's
