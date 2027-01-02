@@ -130,6 +130,13 @@ describe('where a new policy starts', () => {
     expect(screen.getByLabelText('Policy name')).toHaveFocus();
   });
 
+  it('takes nobody out of the name who used the keyboard there, though it is empty again', async () => {
+    const arrive = await open(2);
+    fireEvent.keyDown(screen.getByLabelText('Policy name'), { key: 'B' });
+    await arrive();
+    expect(screen.getByLabelText('Policy name')).toHaveFocus();
+  });
+
   it('takes nobody out of the name who pressed it to type there', async () => {
     const arrive = await open(2);
     fireEvent.pointerDown(screen.getByLabelText('Policy name'));
