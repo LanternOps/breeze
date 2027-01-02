@@ -1,5 +1,5 @@
 ## State
-Working: point 1 (the core) is written; then 2 to 8 in order. Nothing is finished yet.
+Working: points 1 to 5 are committed on `fix/one-way-for-lost-answers`; next 6, 7, 8, then the full checks and a review.
 
 ## Before: what each set handled (at `2fed5f93e3`)
 | Case | tickets (core) | other pages (`useLostAnswer`) | policies |
