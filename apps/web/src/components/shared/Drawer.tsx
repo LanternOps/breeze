@@ -153,7 +153,7 @@ export function Drawer({
             id={titleId}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="min-w-0 text-base font-semibold focus:outline-hidden"
+            className="min-w-0 break-words text-base font-semibold focus:outline-hidden"
           >
             {title}
           </h2>

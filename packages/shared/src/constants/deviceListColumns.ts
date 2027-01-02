@@ -60,9 +60,8 @@ export const DEVICE_LIST_COLUMN_IDS = [
 export type DeviceListColumnId = (typeof DEVICE_LIST_COLUMN_IDS)[number];
 
 /**
- * The column labels: the Column chooser's, and the CSV header text (stable
- * English, not the translated table headers, so a file diffs and scripts the
- * same in every locale).
+ * The CSV header text: stable English, not the translated words of the table
+ * and the Column chooser, so a file diffs and scripts the same in every locale.
  */
 export const DEVICE_LIST_COLUMN_LABELS: Readonly<Record<DeviceListColumnId, string>> = {
   hostname: 'Device',
