@@ -135,6 +135,20 @@ describe('the work is on a draft already', () => {
     expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-new');
   });
 
+  it('Cancel brings back what an earlier answer left out, with the way to its draft', async () => {
+    post = () => ok({ ...made, blockedByCurrency: [{ currencyCode: 'EUR', count: 1, amount: '50.00' }] });
+    show(); press();
+    const assemble = await screen.findByTestId('ticket-assemble-in-EUR');
+    post = () => onDraft([D1], 0, 'a'.repeat(64));
+    fireEvent.click(assemble);
+    await screen.findByTestId('work-on-draft');
+    expect(screen.queryByTestId('ticket-invoice-blocked')).toBeNull(); // one question at a time
+    fireEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(screen.queryByTestId('work-on-draft')).toBeNull());
+    expect(screen.getByTestId('ticket-assemble-in-EUR')).toBeEnabled();
+    expect(screen.getByTestId('ticket-invoice-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-new');
+  });
+
   it('closes the question when the second press fails for another reason', async () => {
     post = () => onDraft([D1], 0, 'a'.repeat(64));
     show(); press();

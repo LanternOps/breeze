@@ -65,6 +65,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
     if (creatingInvoice || (unavailable && draftsSeen === NO_DRAFTS_SEEN)) return;
     setCreatingInvoice(true);
     const text = messageText();
+    // What an earlier answer left out is still left out when this one makes nothing.
+    const before = { blocked: invoiceBlocked, missing: invoiceMissingRate, leftOut: invoiceLeftOut, draftId: partialInvoiceId, dismissed };
     setInvoiceBlocked([]);
     setInvoiceMissingRate([]);
     setInvoiceLeftOut(undefined);
@@ -121,6 +123,11 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setOnDraft(drafts && { drafts, currencyCode });
       if (drafts) {
         setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
+        setInvoiceBlocked(before.blocked);
+        setInvoiceMissingRate(before.missing);
+        setInvoiceLeftOut(before.leftOut);
+        setPartialInvoiceId(before.draftId);
+        setDismissed(before.dismissed);
         return;
       }
       if (!(err instanceof ActionError)) throw err;
@@ -143,9 +150,9 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
     } finally {
       setCreatingInvoice(false);
     }
-  }, [ticketId, creatingInvoice, unavailable, messageText, runAction, t]);
+  }, [ticketId, creatingInvoice, unavailable, invoiceBlocked, invoiceMissingRate, invoiceLeftOut, partialInvoiceId, dismissed, messageText, runAction, t]);
 
-  const blockedOpen = !dismissed && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0 || countLeftOut(invoiceLeftOut) > 0);
+  const blockedOpen = !dismissed && !onDraft && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0 || countLeftOut(invoiceLeftOut) > 0);
 
   return (
     <>
