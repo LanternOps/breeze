@@ -245,6 +245,7 @@ function FixedNote({ onCopy }: { onCopy?: () => void }) {
 function ReadOnlyNote({ reason }: { reason: ReadOnlyReason | null }) {
   return (
     <p
+      id="config-policy-read-only"
       data-testid="config-policy-read-only"
       role="note"
       className="flex w-fit items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground"

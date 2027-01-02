@@ -5,7 +5,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The page renders a remediation panel that fetches on mount; stub it so this
 // suite stays focused on the Monitor row rendering.
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({
-  default: () => null,
+  default: ({ device, sourceTitle }: { device?: { id: string; name?: string | null } | null; sourceTitle?: string | null }) => (
+    <p data-testid="fix-names">{`${device?.name} (${device?.id}) / ${sourceTitle}`}</p>
+  ),
 }));
 
 const fetchWithAuth = vi.fn();
@@ -78,6 +80,11 @@ describe('AlertDetailPage — monitor-raised alerts (#5678, #5287)', () => {
     const row = await screen.findByTestId('alert-details-monitor');
     const link = row.querySelector('a');
     expect(link).toHaveAttribute('href', '/alerts/monitors/monitor-1');
+  });
+
+  it('hands the names of the device and of the alert to the suggested fixes', async () => {
+    renderPage(baseAlert);
+    expect(await screen.findByTestId('fix-names')).toHaveTextContent('web-01 (d-1) / CPU high');
   });
 
   it('omits the Monitor row when monitorId is not set', async () => {

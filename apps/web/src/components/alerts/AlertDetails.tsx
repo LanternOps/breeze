@@ -181,7 +181,13 @@ export default function AlertDetails({
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">{alert.message}</p>
           </div>
 
-          <RemediationSuggestionsPanel sourceType="alert" sourceId={alert.id} orgId={alert.orgId ?? undefined} />
+          <RemediationSuggestionsPanel
+        sourceType="alert"
+        sourceId={alert.id}
+        orgId={alert.orgId ?? undefined}
+        device={isDeviceAlert(alert) && alert.deviceId ? { id: alert.deviceId, name: alert.deviceName } : null}
+        sourceTitle={alert.title}
+      />
 
           {isDeviceAlert(alert) && alert.anomalyContext && (
             <div className="rounded-md border border-sky-500/30 bg-sky-500/10 p-4">

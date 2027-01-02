@@ -5,7 +5,9 @@ import { describe, it, expect, vi } from 'vitest';
 // The drawer renders a remediation panel that fetches on mount; stub it so this
 // suite stays focused on the Monitor row rendering.
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({
-  default: () => null,
+  default: ({ device, sourceTitle }: { device?: { id: string; name?: string | null } | null; sourceTitle?: string | null }) => (
+    <p data-testid="fix-names">{`${device?.name} (${device?.id}) / ${sourceTitle}`}</p>
+  ),
 }));
 
 import AlertDetails from './AlertDetails';
@@ -48,4 +50,9 @@ describe('AlertDetails — monitor-raised alerts (#5287)', () => {
 
     expect(screen.queryByTestId('alert-details-monitor')).toBeNull();
   });
+});
+
+it('hands the names of the device and of the alert to the suggested fixes', () => {
+  renderDrawer(baseAlert);
+  expect(screen.getByTestId('fix-names')).toHaveTextContent('web-01 (d-1) / CPU high');
 });

@@ -432,7 +432,7 @@ export default function FeatureTabShell({
           ref={bodyRef}
           className={`mt-6 ${locked ? "opacity-60 pointer-events-none" : ""}`}
         >
-          <fieldset disabled={readOnly || locked} className="min-w-0">
+          <fieldset disabled={readOnly || locked} aria-describedby={readOnly ? "config-policy-read-only" : undefined} className="min-w-0">
             <FeatureDirtyContext.Provider value={dirtyApi}>{children}</FeatureDirtyContext.Provider>
           </fieldset>
         </div>
