@@ -169,6 +169,17 @@ describe('OrgsTab', () => {
     await waitFor(() => expect(screen.getByTestId('ai-office-not-enabled')).toBeInTheDocument());
   });
 
+  it('lets the steps of the set-up wrap on a phone, each in one line', async () => {
+    mockApi();
+    render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
+    fireEvent.click(rowAction(await tableRow('Unprovisioned Org'), 'Set up'));
+    const steps = await screen.findByTestId('ai-office-wizard-steps');
+    expect(steps).toHaveClass('flex-wrap');
+    for (const name of ['Tenant', 'Consent', 'Enable', 'Deploy']) {
+      expect(within(steps).getByText(new RegExp(name))).toHaveClass('whitespace-nowrap');
+    }
+  });
+
   it('Policy button hands the orgId to onOpenPolicy', async () => {
     mockApi();
     render(<OrgsTab onOpenPolicy={onOpenPolicy} />);

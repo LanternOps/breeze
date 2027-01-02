@@ -451,14 +451,14 @@ function OnboardingWizard({
         {t("orgsTab.wizard.title", { orgName: row.orgName })}
       </h2>
       <div
-        className="mt-3 flex items-center gap-2"
+        className="mt-3 flex flex-wrap items-center gap-2"
         data-testid="ai-office-wizard-steps"
       >
         {steps.map((s, i) => (
           <div key={s.n} className="flex items-center gap-2">
             {i > 0 && <div className="h-px w-6 bg-border" />}
             <span
-              className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
+              className={`inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium ${
                 step === s.n
                   ? "bg-primary text-primary-foreground"
                   : step > s.n
