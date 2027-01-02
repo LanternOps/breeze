@@ -107,7 +107,8 @@ describe('"Send now": what each answer does', () => {
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(sends()).toBe(0);
-    expect(shown()).toEqual([expect.stringContaining('the result is not known')]);
+    // The quote, read again, still counts.
+    await waitFor(() => expect(shown()).toEqual([expect.stringContaining('will still send as scheduled')]));
   });
 
   it('no answer to the send: does not say that it failed, and reads the quote', async () => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ActionError } from '../../../lib/runAction';
 import QuoteActions from './QuoteActions';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { cancelScheduledSend, sendQuote } from '../../../lib/api/quotes';
@@ -12,7 +13,7 @@ import { cancelScheduledSend, sendQuote } from '../../../lib/api/quotes';
 // copy fires when the draft→sent flip lands in a reload.
 const runAction = vi.hoisted(() => vi.fn(async (opts: { request: () => Promise<unknown> }) => opts.request()));
 const showToast = vi.hoisted(() => vi.fn());
-vi.mock('../../../lib/runAction', () => ({ runAction, handleActionError: vi.fn() }));
+vi.mock('../../../lib/runAction', async (original) => ({ ...(await original<typeof import('../../../lib/runAction')>()), runAction, handleActionError: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('../../../stores/orgStore', () => ({ useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }) }));
@@ -155,11 +156,27 @@ describe('QuoteActions — post-send success copy', () => {
     }
   });
 
+  it('does not try again when the quote shows that the send was taken back, though no answer came', async () => {
+    vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
+    try {
+      vi.mocked(cancelScheduledSend).mockReset().mockRejectedValue(new ActionError('no connection', 0));
+      showToast.mockClear();
+      const page = (sendScheduledAt: string | null) => <QuoteActions detail={draft({ sendScheduledAt })} onChanged={onChanged} variant="rail" sendRemovals={async () => false} savePending />;
+      const onChanged: () => Promise<void> = async () => view.rerender(page(null));
+      const view = render(page('2026-06-01T10:00:30Z'));
+      for (let second = 0; second < 29; second += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(cancelScheduledSend).toHaveBeenCalledTimes(1);
+      expect(showToast.mock.calls.map(([toast]) => toast.message)).toEqual(['Send canceled — the quote is still a draft.']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('tries once more when the scheduled send could not be taken back', async () => {
     vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
     try {
       vi.mocked(cancelScheduledSend).mockClear();
-      vi.mocked(cancelScheduledSend).mockRejectedValueOnce(new Error('no connection')).mockResolvedValue({ data: { canceled: true } } as never);
+      vi.mocked(cancelScheduledSend).mockRejectedValueOnce(new ActionError('no connection', 0)).mockResolvedValue({ data: { canceled: true } } as never);
       const sendRemovals = vi.fn(async () => false);
       render(<QuoteActions detail={draft({ sendScheduledAt: '2026-06-01T10:00:30Z' })} onChanged={vi.fn()} variant="rail" sendRemovals={sendRemovals} savePending />);
       for (let second = 0; second < 29; second += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });

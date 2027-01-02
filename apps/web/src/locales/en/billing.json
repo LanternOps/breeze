@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "cancelNotKnown": "No answer came back, so it is not known whether the send was canceled. The quote is being read again.",
       "sendNotKnown": "No answer came back, so it is not known whether this was sent. Sending waits until the quote has been read again.",
       "sendNotSent": "No answer came back. The quote was read again: it was not sent, and no send is waiting.",
       "resendNotKnown": "No answer came back, so it is not known whether this copy was sent, and the quote does not show it. Ask the customer before you send another one.",

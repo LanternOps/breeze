@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "cancelNotKnown": "No llegó respuesta, por lo que no se sabe si se canceló el envío. Se está volviendo a leer la cotización.",
       "sendNotKnown": "No llegó respuesta, por lo que no se sabe si esto se envió. El envío espera hasta que se vuelva a leer la cotización.",
       "sendNotSent": "No llegó respuesta. Se volvió a leer la cotización: no se envió y no hay ningún envío pendiente.",
       "resendNotKnown": "No llegó respuesta, por lo que no se sabe si se envió esta copia, y la cotización no lo muestra. Pregunte al cliente antes de enviar otra.",
