@@ -146,7 +146,18 @@
     "test": "Prova",
     "tier1": "Livello 1 — Letture",
     "tier2": "Livello 2 — Agisce e registra (approvazione da policy)",
-    "tier3": "Livello 3 — Chiede prima"
+    "tier3": "Livello 3 — Chiede prima",
+    "tierFor": "Livello di rischio: {{name}}",
+    "tierNotSaved": "Non salvato",
+    "tierNotSavedStatus": "{{name}}: il livello di rischio non è ancora salvato",
+    "tierSave": "Salva",
+    "tierSaveFor": "Salva: livello di rischio di {{name}}",
+    "tierDiscard": "Annulla modifica",
+    "tierDiscardFor": "Annulla modifica: livello di rischio di {{name}}",
+    "tierFirst": "Salva o annulla prima la modifica del livello di rischio",
+    "tierLeave": "Un livello di rischio scelto non è salvato. Uscire dalla pagina e annullare la modifica?",
+    "enabledFor": "Abilitato: {{name}}",
+    "testFor": "Prova: {{name}}"
   },
   "test": {
     "title": "Testa {{tool}}",

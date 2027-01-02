@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -8,8 +8,10 @@ import { runClientAction } from '../../lib/runClientAction';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { ListPager } from '../shared/list/ListPager';
 import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { useListFocus } from '../shared/list/useListFocus';
 import { SortableTh } from '../shared/SortableTh';
 import { useSortedPages } from '../settings/useSortedPages';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { Switch } from '../pam/ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { bulkTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
@@ -17,6 +19,9 @@ import { isUnusable, operationOf } from './toolUsable';
 import { useEnableSelected, withTool, type UpdateTools } from './useEnableSelected';
 
 const TIERS: ToolTier[] = [1, 2, 3];
+
+/** A tier that somebody chose and has not saved, for the definition of the tool that they saw. */
+interface TierChoice { tier: ToolTier; revision: string }
 
 /**
  * The discovered tools of one source (#5216 W01 PR C): what the assistant may
@@ -47,7 +52,14 @@ export function DiscoveredToolsTable({
 }) {
   const { t } = useTranslation('toolSources');
   const mayTest = useMayChange('external_tools', 'use');
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const baseId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, t('tools.heading'));
+  // The ref holds a second press of the same moment, which still sees the old state.
+  const savingRef = useRef(new Set<string>());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const [choices, setChoices] = useState<Readonly<Record<string, TierChoice>>>({});
+  const [lastChosen, setLastChosen] = useState<string | null>(null);
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const isOpenapi = kind === 'openapi';
@@ -74,6 +86,22 @@ export function DiscoveredToolsTable({
   ];
   const pageState = selection.pageState(list.pageRows);
 
+  /**
+   * The chosen tier that is not saved, or null. Setting a tier is also the
+   * review of a tool, so for one that needs it the tier it has can be saved too,
+   * and a choice made for an older definition no longer counts.
+   */
+  const unsavedTier = (tool: ToolSourceToolDto): ToolTier | null => {
+    const choice = choices[tool.id];
+    if (!canChange || !choice || tool.removedAt !== null || choice.revision !== tool.revision) return null;
+    return choice.tier !== tool.tier || tool.reviewNeeded ? choice.tier : null;
+  };
+  const unsaved = tools.filter((tool) => unsavedTier(tool) !== null);
+  useUnsavedGuard(unsaved.length > 0, t('tools.tierLeave'));
+  const announced = unsaved.find((tool) => tool.id === lastChosen);
+
+  const dropChoice = (id: string) => setChoices(({ [id]: _dropped, ...rest }) => rest);
+
   const selectBox = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
     const reason = selection.selectableReason(tool);
     return (
@@ -89,19 +117,24 @@ export function DiscoveredToolsTable({
     );
   };
 
-  const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }) => {
-    setBusyId(tool.id);
+  /** `onSaved` runs before the row is drawn with the answer: what it takes away can still hand on the focus. */
+  const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }, onSaved?: (saved: ToolSourceToolDto | undefined) => void) => {
+    if (savingRef.current.has(tool.id)) return;
+    savingRef.current.add(tool.id);
+    setSaving(new Set(savingRef.current));
     try {
       const saved = await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
         errorFallback: t('toasts.toolUpdateFailed'),
         successMessage: t('toasts.toolUpdated'),
       });
+      onSaved?.(saved);
       if (saved) updateTools?.(withTool(saved));
       onChanged();
     } catch (err) {
       handleActionError(err, t('toasts.toolUpdateFailed'));
     } finally {
-      setBusyId(null);
+      savingRef.current.delete(tool.id);
+      setSaving(new Set(savingRef.current));
     }
   };
 
@@ -163,43 +196,115 @@ export function DiscoveredToolsTable({
   // with the table's ids: ResponsiveTable renders both trees and hides one
   // with CSS, so a shared id would match twice in jsdom (and for a screen
   // reader walking the DOM).
-  const tierSelect = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => (
-    <select
-      data-testid={`tool-${surface}-${tool.id}-tier`}
-      aria-label={t('tools.tier')}
-      className="h-8 rounded-md border bg-background px-1.5 text-sm"
-      value={tool.tier}
-      disabled={!canChange || tool.removedAt !== null || busyId === tool.id}
-      onChange={(e) => void patch(tool, { tier: Number(e.target.value) as ToolTier })}
-    >
-      {TIERS.map((tier) => (
-        <option key={tier} value={tier}>
-          {/* i18n-dynamic: TIERS is a literal tuple in this file. */}
-          {t(/* i18n-dynamic */ `tools.tier${tier}`)}
-        </option>
-      ))}
-    </select>
-  );
+  const tierSelect = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
+    const unsavedChoice = unsavedTier(tool);
+    const isSaving = saving.has(tool.id);
+    const selectId = `${baseId}-${surface}-${tool.id}`;
+    const noteId = `${selectId}-note`;
+    /** The buttons go once the choice is saved or taken back: whoever is on one goes on at the list. */
+    const focusSelect = () => document.getElementById(selectId)?.focus();
+    const save = (event: ReactMouseEvent<HTMLButtonElement>) => {
+      const button = event.currentTarget;
+      if (unsavedChoice === null || isSaving) return;
+      void patch(tool, { tier: unsavedChoice }, () => {
+        if (document.activeElement === button) focusSelect();
+        dropChoice(tool.id);
+      });
+    };
+    const discard = () => {
+      if (isSaving) return;
+      focusSelect();
+      dropChoice(tool.id);
+    };
+    const buttonClass = 'h-8 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          id={selectId}
+          data-testid={`tool-${surface}-${tool.id}-tier`}
+          data-focus-first
+          aria-label={t('tools.tierFor', { name: tool.qualifiedName })}
+          aria-describedby={unsavedChoice !== null ? noteId : undefined}
+          aria-disabled={isSaving || undefined}
+          className="h-8 max-w-full rounded-md border bg-background px-1.5 text-sm"
+          value={unsavedChoice ?? tool.tier}
+          disabled={!canChange || tool.removedAt !== null}
+          onChange={(e) => {
+            if (isSaving) return;
+            const tier = Number(e.target.value) as ToolTier;
+            setLastChosen(tool.id);
+            setChoices((current) => ({ ...current, [tool.id]: { tier, revision: tool.revision } }));
+          }}
+        >
+          {TIERS.map((tier) => (
+            <option key={tier} value={tier}>
+              {/* i18n-dynamic: TIERS is a literal tuple in this file. */}
+              {t(/* i18n-dynamic */ `tools.tier${tier}`)}
+            </option>
+          ))}
+        </select>
+        {unsavedChoice !== null && (
+          <>
+            <span id={noteId} className="text-xs text-muted-foreground">{t('tools.tierNotSaved')}</span>
+            <button
+              type="button"
+              data-testid={`tool-${surface}-${tool.id}-tier-save`}
+              aria-label={t('tools.tierSaveFor', { name: tool.qualifiedName })}
+              aria-disabled={isSaving || undefined}
+              className={buttonClass}
+              onClick={save}
+            >
+              {t('tools.tierSave')}
+            </button>
+            <button
+              type="button"
+              data-testid={`tool-${surface}-${tool.id}-tier-discard`}
+              aria-label={t('tools.tierDiscardFor', { name: tool.qualifiedName })}
+              aria-disabled={isSaving || undefined}
+              className={buttonClass}
+              onClick={discard}
+            >
+              {t('tools.tierDiscard')}
+            </button>
+          </>
+        )}
+      </div>
+    );
+  };
 
-  const enabledSwitch = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => (
-    <Switch
-      checked={tool.enabled}
-      testId={`tool-${surface}-${tool.id}-enabled`}
-      ariaLabel={t('tools.enabled')}
-      // Turning a still-reviewNeeded tool ON from its own switch would send a
-      // bare { enabled: true }, which the API now refuses — the tier select
-      // is the review (clears reviewNeeded server-side). Turning one OFF is
-      // never gated. Mirrors the server contract in patchSourceTool.
-      disabled={!canChange || isUnusable(tool) || busyId === tool.id || (tool.reviewNeeded && !tool.enabled)}
-      onToggle={() => void patch(tool, { enabled: !tool.enabled })}
-    />
-  );
+  const enabledSwitch = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
+    const testId = `tool-${surface}-${tool.id}-enabled`;
+    // On at the saved tier, while the row shows a stricter one, is not what anybody chose.
+    const tierFirst = !tool.enabled && unsavedTier(tool) !== null;
+    return (
+      <Switch
+        checked={tool.enabled}
+        testId={testId}
+        ariaLabel={t('tools.enabledFor', { name: tool.qualifiedName })}
+        // Turning a still-reviewNeeded tool ON from its own switch would send a
+        // bare { enabled: true }, which the API now refuses — the tier select
+        // is the review (clears reviewNeeded server-side). Turning one OFF is
+        // never gated. Mirrors the server contract in patchSourceTool.
+        // Not while it saves: a disabled switch would lose the focus.
+        disabled={!canChange || isUnusable(tool) || tierFirst || (tool.reviewNeeded && !tool.enabled)}
+        title={tierFirst ? t('tools.tierFirst') : undefined}
+        onToggle={() => void patch(tool, { enabled: !tool.enabled }, (saved) => {
+          // Off and in need of review: the switch cannot be used until the tier is set.
+          const offForNow = saved && !saved.enabled && (saved.reviewNeeded || unsavedTier(saved) !== null);
+          if (offForNow && document.activeElement?.getAttribute('data-testid') === testId) {
+            document.getElementById(`${baseId}-${surface}-${tool.id}`)?.focus();
+          }
+        })}
+      />
+    );
+  };
 
   const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') =>
     mayTest && tool.tier === 1 && !isUnusable(tool) ? (
       <button
         type="button"
         data-testid={`tool-${surface}-${tool.id}-test`}
+        aria-label={t('tools.testFor', { name: tool.qualifiedName })}
         className="h-8 rounded-md border px-2 text-sm"
         onClick={() => onTest(tool)}
       >
@@ -227,7 +332,7 @@ export function DiscoveredToolsTable({
   }
 
   return (
-    <div className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
+    <div ref={rootRef} className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
       {canChange && <div className="flex justify-end gap-2">
         <button type="button" data-testid="tools-enable-reads" className="h-8 rounded-md border px-2 text-sm" onClick={() => setConfirmingEnableReads(true)}>
           {t('tools.enableReads')}
@@ -274,6 +379,11 @@ export function DiscoveredToolsTable({
       {canChange && bar}
       {enableSelectedDialog}
       {canChange && <p aria-live="polite" className="sr-only">{selection.announcement}</p>}
+      {canChange && (
+        <p role="status" className="sr-only" data-testid="tools-tier-status">
+          {announced ? t('tools.tierNotSavedStatus', { name: announced.qualifiedName }) : ''}
+        </p>
+      )}
 
       <ListSortSelect
         {...list.sortSelect}
@@ -305,7 +415,7 @@ export function DiscoveredToolsTable({
               {list.pageRows.map((tool) => {
                 const op = isOpenapi ? operationOf(tool) : null;
                 return (
-                <tr key={tool.id} data-testid={`tool-row-${tool.id}`} className="border-t">
+                <tr key={tool.id} data-testid={`tool-row-${tool.id}`} data-focus-row={tool.id} className="border-t">
                   {canChange && <td className="p-2">{selectBox(tool)}</td>}
                   <td className="p-2 font-mono text-xs">{tool.qualifiedName}</td>
                   {isOpenapi && (
@@ -341,7 +451,7 @@ export function DiscoveredToolsTable({
               </label>
             )}
             {list.pageRows.map((tool) => (
-              <DataCard key={tool.id}>
+              <DataCard key={tool.id} rowId={tool.id}>
                 <div className="space-y-2">
                   <div className="flex items-start gap-2">
                     {canChange && selectBox(tool, 'card')}
@@ -353,7 +463,7 @@ export function DiscoveredToolsTable({
                     </p>
                   )}
                   <p className="text-sm text-muted-foreground">{tool.description}</p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {tierSelect(tool, 'card')}
                     {enabledSwitch(tool, 'card')}
                     {testButton(tool, 'card')}

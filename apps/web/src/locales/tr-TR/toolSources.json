@@ -146,7 +146,18 @@
     "test": "Test et",
     "tier1": "Seviye 1 — Okuma",
     "tier2": "Seviye 2 — Eylem ve kayıt (politikaya göre onay)",
-    "tier3": "Seviye 3 — Önce sorar"
+    "tier3": "Seviye 3 — Önce sorar",
+    "tierFor": "Risk seviyesi: {{name}}",
+    "tierNotSaved": "Kaydedilmedi",
+    "tierNotSavedStatus": "{{name}}: risk seviyesi henüz kaydedilmedi",
+    "tierSave": "Kaydet",
+    "tierSaveFor": "Kaydet: {{name}} risk seviyesi",
+    "tierDiscard": "Vazgeç",
+    "tierDiscardFor": "Vazgeç: {{name}} risk seviyesi",
+    "tierFirst": "Önce risk seviyesini kaydedin veya değişiklikten vazgeçin",
+    "tierLeave": "Seçtiğiniz bir risk seviyesi kaydedilmedi. Bu sayfadan çıkılsın ve seçim atılsın mı?",
+    "enabledFor": "Etkin: {{name}}",
+    "testFor": "Test et: {{name}}"
   },
   "test": {
     "title": "{{tool}} test et",
