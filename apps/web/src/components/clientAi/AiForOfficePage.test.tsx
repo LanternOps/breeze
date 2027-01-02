@@ -295,7 +295,7 @@ describe('AI for Office that is off', () => {
     await waitFor(() => expect(region).toHaveTextContent('Breeze AI for Office is turned off for your partner.'));
   });
 
-  it.each(['client_ai_not_configured', undefined])('on the server (%s): the setting is named, as before', async (code) => {
+  it.each(['client_ai_not_configured', undefined])('on the server (%s, for an older one its own sentence counts): the setting is named', async (code) => {
     window.history.replaceState(null, '', '/ai-for-office#templates');
     fetchMock.mockResolvedValue(off(code));
     await open();
@@ -307,6 +307,9 @@ describe('AI for Office that is off', () => {
     ['a refusal', async () => answer(403)],
     ['a failure of the server', async () => answer(500)],
     ['no answer', async () => { throw new TypeError('Failed to fetch'); }],
+    ['a server that does not know the question yet', async () => answer(404, { error: 'Not Found', path: '/api/v1/client-ai/admin/addin-manifests' })],
+    ['a 404 with a reason of its own', async () => answer(404, { error: 'Breeze AI for Office is not enabled', code: 'another_reason' })],
+    ['a 404 without a body', async () => answer(404)],
   ])('%s does not say that it is off: the tab says what is wrong', async (_name, reply) => {
     window.history.replaceState(null, '', '/ai-for-office#usage');
     fetchMock.mockImplementation(reply);
