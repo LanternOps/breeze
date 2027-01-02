@@ -49,6 +49,17 @@ describe('ContextScopeLine', () => {
     expect(line.textContent).toContain('Catalog — same for every organization');
   });
 
+  // One script can belong to one customer, and a new one is given to one in the form.
+  it.each(['/scripts/s-1', '/scripts/s-1/', '/scripts/new'])('does not call the page of one script (%s) the same for every organization', (path) => {
+    stubPathname(path);
+    for (const allOrgs of [false, true]) {
+      mockStoreState = { ...mockStoreState, allOrgs, currentOrgId: allOrgs ? null : 'org-1' };
+      const { container, unmount } = render(<ContextScopeLine />);
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
   it('renders nothing on the devices list in org view (its heading names the organization)', () => {
     stubPathname('/devices');
     render(<ContextScopeLine />);

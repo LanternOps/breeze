@@ -247,6 +247,16 @@ export function isScopeInHeadingRoute(pathname: string): boolean {
 }
 
 /**
+ * The page of one record under a catalog route: a script, or a new one. The
+ * route stays `catalog` (no orgId is injected), but the record can belong to
+ * one organization, so ContextScopeLine does not call it the same for every
+ * organization; the page says whose it is.
+ */
+export function isCatalogRecordRoute(pathname: string): boolean {
+  return /^\/scripts\/[^/]+$/.test(normalize(pathname));
+}
+
+/**
  * Back-compat predicate used by the org-id injection chokepoint
  * (stores/orgStore.ts registerOrgIdProvider): catalog routes ignore the org
  * selector entirely, so no orgId is injected. Injection semantics are
