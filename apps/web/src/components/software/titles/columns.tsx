@@ -59,6 +59,7 @@ function VersionsCell({ row, onOpen }: { row: SoftwareTitleRow; onOpen: Software
           <button
             key={version}
             type="button"
+            data-print="keep"
             onClick={() => onOpen(row, version)}
             aria-label={i18n.t('policies:software.softwareInventory.showVersionDevices', { version, formatted })}
             className={`${VERSION_CLASS} hover:bg-muted`}
@@ -123,6 +124,7 @@ export function softwareTitleColumns(opts: SoftwareTitleColumnOptions): ListColu
       cell: (row) => (
         <button
           type="button"
+          data-print="keep"
           onClick={() => onOpen(row)}
           className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-0.5 text-xs font-medium hover:bg-muted"
           data-testid={`software-title-devices-${titleRowId(row)}`}

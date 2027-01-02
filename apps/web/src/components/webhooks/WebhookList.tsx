@@ -306,6 +306,7 @@ export default function WebhookList({
                       {onToggle ? (
                         <button
                           type="button"
+                          data-print="keep"
                           onClick={event => handleToggle(webhook, event)}
                           disabled={isToggling}
                           className={cn(

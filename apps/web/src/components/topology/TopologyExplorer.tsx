@@ -296,7 +296,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         <div ref={layoutBar} data-testid="topology-layout-actions" role="toolbar" aria-label={t('layoutActions')}
           className={`flex flex-wrap items-center gap-1.5 border-b bg-card/95 p-2 ${list || navigation.search ? '' : 'lg:absolute lg:left-2 lg:top-2 lg:z-10 lg:max-w-[calc(100%-12rem)] lg:rounded-lg lg:border lg:shadow-sm'}`}>
         {expanded && <button data-testid="topology-collapse" className={LAYOUT_BUTTON} onClick={collapse}>{t('collapse')}</button>}
-        {graph.frontier.map((frontier) => <button key={frontier.token} data-testid="topology-frontier" className={LAYOUT_BUTTON} onClick={() => void expand(frontier.token)}>{frontier.label} ({frontier.memberCount})</button>)}
+        {graph.frontier.map((frontier) => <button key={frontier.token} data-print="keep" data-testid="topology-frontier" className={LAYOUT_BUTTON} onClick={() => void expand(frontier.token)}>{frontier.label} ({frontier.memberCount})</button>)}
         <button data-testid="topology-fit" className={LAYOUT_BUTTON} onClick={() => fitRef.current?.()}>{t('fit')}</button>
         <button data-testid="topology-arrange" className={LAYOUT_BUTTON} onClick={() => void arrange('incremental', true)}>{t('arrange')}</button>
         <button data-testid="topology-reflow" className={LAYOUT_BUTTON} onClick={() => void arrange('reflow', true)}>{t('reflow')}</button>

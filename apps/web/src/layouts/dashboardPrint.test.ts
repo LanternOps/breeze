@@ -125,6 +125,8 @@ describe('the content of a page on paper', () => {
     ['a line of text', '<button class="w-full text-left" data-target>Disk is full</button>', undefined],
     ['what says so itself', '<button data-print="keep" data-target>10</button>', undefined],
     ['a switch', '<button role="switch" data-target></button>', undefined],
+    ['a choice that is made', '<button aria-pressed="true" data-target>30d</button>', undefined],
+    ['a choice that is not made', '<button aria-pressed="false" data-target>7d</button>', 'none'],
     ['a document', '<div data-document-root><button data-target>Terms</button></div>', undefined],
     ['the open tab', '<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', undefined],
     ['another tab', '<nav role="tablist"><button role="tab" aria-selected="false" data-target>Preview</button></nav>', 'none'],

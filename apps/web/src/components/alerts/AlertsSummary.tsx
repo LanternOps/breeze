@@ -82,6 +82,7 @@ export default function AlertsSummary({
           {staleCount !== undefined && (staleCount > 0 || staleActive) && (
             <button
               type="button"
+              data-print="keep"
               data-testid="alerts-summary-stale"
               aria-pressed={staleActive}
               onClick={onFilterStale}

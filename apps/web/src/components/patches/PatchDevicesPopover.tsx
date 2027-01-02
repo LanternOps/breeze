@@ -170,6 +170,7 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={t('patchList.outstandingDevices.open', { title: patchTitle })}
+        data-print="keep"
         data-testid={testId ?? `patch-row-${patchId}-devices`}
         className="inline-flex w-fit items-center rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium hover:bg-muted"
       >

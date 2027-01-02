@@ -211,6 +211,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
                   <button
                     key={cls.value}
                     type="button"
+                    data-print={detectionClasses.includes(cls.value) ? 'keep' : undefined}
                     onClick={() => toggleClass(cls.value)}
                     className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                       detectionClasses.includes(cls.value)

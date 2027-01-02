@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import { OrgCombobox } from '@/components/billing/shared/OrgCombobox';
+import AlertsSummary from '@/components/alerts/AlertsSummary';
 import TimezoneSelect from '@/components/shared/TimezoneSelect';
 import TicketQueueList from '@/components/tickets/TicketQueueList';
 import type { TicketSummary } from '@/components/tickets/ticketConfig';
@@ -69,5 +70,67 @@ describe('a listbox on paper', () => {
       'shared/TimezoneSelect.tsx', // an open choice
       'tickets/TicketQueueList.tsx', // printed
     ]);
+  });
+});
+
+describe('a button that says how something stands', () => {
+  it('the alerts of offline devices are counted on paper', () => {
+    onPage(<AlertsSummary alerts={[]} staleCount={64} onFilterStale={vi.fn()} />);
+    expect(goneOnPaper(screen.getByTestId('alerts-summary-stale'))).toBe(false);
+  });
+
+  /** The opening tag of the button that holds these words of its source. */
+  const tagAround = (file: string, words: string) => {
+    const source = readFileSync(join(COMPONENTS, file), 'utf8');
+    const at = source.indexOf(words);
+    expect(at, `${file} has ${words}`).toBeGreaterThan(-1);
+    const from = source.lastIndexOf('<button', at + words.length);
+    return source.slice(from, at + words.length + 60);
+  };
+
+  it.each([
+    ['webhooks/WebhookList.tsx', 'handleToggle(webhook, event)}'],
+    ['configurationPolicies/featureTabs/InlineEntityPicker.tsx', 'aria-haspopup="listbox"'],
+    ['scripts/ScriptForm.tsx', 'handleOsToggle(os)}'],
+    ['settings/CatalogItemEditorDrawer.tsx', 'setItemType(catalogType)}'],
+    ['settings/CatalogItemEditorDrawer.tsx', 'setBillingType(bt)}'],
+    ['settings/CatalogBundleContents.tsx', 'catalog-bundle-toggle-'],
+    ['software/titles/columns.tsx', 'onOpen(row, version)}'],
+    ['software/titles/columns.tsx', 'software-title-devices-'],
+    ['software/removal/TitleRemovalStatus.tsx', 'onClick={count.onOpen}'],
+    ['software/removal/TitleRemovalStatus.tsx', 'software-title-removal-failures'],
+    ['integrations/ConnectionHealthPanel.tsx', 'connection-health-recent-toggle'],
+    ['integrations/AccountingConnectionPanel.tsx', 'handleSetPushMode(mode)}'],
+    ['automations/AutomationsPage.tsx', 'automations-tab-${key}'],
+    ['security/SecurityScansPage.tsx', 'security-scans-tab-scans'],
+    ['security/SecurityScansPage.tsx', 'security-scans-tab-threats'],
+    ['security/SecurityScansPage.tsx', 'security-scans-tab-sweeps'],
+    ['security/TrendsPage.tsx', 'toggleLine(key)}'],
+    ['ai-risk/AiRiskDashboard.tsx', 'setTimeRange(r.value)}'],
+    ['auditBaselines/BaselineList.tsx', 'askOrToggle(bl)}'],
+    ['backup/BackupVerificationOverview.tsx', 'backupVerificationOverview.showList'],
+    ['backup/SnapshotBrowser.tsx', 'aria-current={dirPath === selectedFolder'],
+    ['backup/SnapshotBrowser.tsx', 'setSelectedFolder(folder.path)'],
+    ['backup/BackupProfilePolicies.tsx', 'setAll(true)}'],
+    ['backup/SeedSeriesRow.tsx', 'seed-outstanding'],
+    ['billing/InvoiceLineDevices.tsx', 'invoice-line-devices-toggle-'],
+    ['admin/PreviewFeaturesAdmin.tsx', 'selectPartner(partner)}'],
+    ['patches/PatchDevicesPopover.tsx', '-devices`}'],
+    ['configurationPolicies/AssignmentRoleOsFilters.tsx', 'toggleValue(roleFilter, role)'],
+    ['configurationPolicies/AssignmentRoleOsFilters.tsx', 'toggleValue(osFilter, os.value)'],
+    ['settings/portalAccess/PortalAccessPolicyForm.tsx', '-requests`}'],
+    ['sensitiveData/PoliciesTab.tsx', 'toggleClass(cls.value)}'],
+    ['sensitiveData/CreateScanModal.tsx', 'toggleClass(cls.value)}'],
+    ['topology/ImpactPanel.tsx', 'onSelectNode(entry.id)}'],
+    ['topology/TopologySiteRoster.tsx', "onSelect({ kind: 'node', id: nodeId })}>{entry.label}"],
+    ['topology/TopologySiteRoster.tsx', "onSelect({ kind: 'node', id: nodeId })}>{nodesById"],
+    ['topology/TopologySiteRoster.tsx', 'aria-controls={bodyId}'],
+    ['topology/TopologySiteNotes.tsx', 'topology-site-notes'],
+    ['topology/TopologyExplorer.tsx', 'topology-frontier'],
+    ['topology/TopologyInspectorSections.tsx', 'onSelectNode?.(node.id)}'],
+    ['remote/FileManager.tsx', 'navigateTo(segment.path)}'],
+    ['remote/RegistryEditor.tsx', 'handleBreadcrumbClick(index)}'],
+  ])('%s: %s', (file, words) => {
+    expect(tagAround(file, words)).toContain('data-print=');
   });
 });

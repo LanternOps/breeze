@@ -25,7 +25,7 @@ export function BackupProfilePolicies({ profile }: { profile: BackupProfile }) {
             : <span key={policy.id} className="text-muted-foreground">{policy.name}</span>
           ))}
           {more > 0 && (shown.length < named.length ? (
-            <button type="button" onClick={() => setAll(true)} className="min-h-6 text-primary hover:underline">
+            <button type="button" data-print="keep" onClick={() => setAll(true)} className="min-h-6 text-primary hover:underline">
               {t("profiles.morePolicies", { count: more })}
             </button>
           ) : (

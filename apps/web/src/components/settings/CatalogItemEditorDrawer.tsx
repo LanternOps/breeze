@@ -745,6 +745,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                   key={catalogType}
                   type="button"
                   onClick={() => setItemType(catalogType)}
+                  data-print="keep"
                   aria-pressed={itemType === catalogType}
                   className={`rounded px-2 py-1.5 text-sm font-medium transition ${
                     itemType === catalogType ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
@@ -766,6 +767,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                   key={bt}
                   type="button"
                   onClick={() => setBillingType(bt)}
+                  data-print="keep"
                   aria-pressed={billingType === bt}
                   className={`rounded px-2 py-1.5 text-sm font-medium transition ${
                     billingType === bt ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'

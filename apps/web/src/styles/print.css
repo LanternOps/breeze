@@ -174,10 +174,10 @@
   }
 
   /* What can only be pressed is not printed. A button that holds something to
-     read stays: a switch, a tile or a card (it
+     read stays: a switch, a choice that is made (`aria-pressed`), a tile or a card (it
      holds a block), a name or a line of text (`text-left`), a word or a figure in the
      cell of a table, and what says so itself (`data-print="keep"`). A document prints as it is. */
-  :is([data-frame='page'], .dialog-backdrop) button:not(thead *, [data-document-root] *, [data-print='keep'], [role='switch'], [role='tab'], [class*='text-left'], :has([class*='text-left'], div, p, h2, h3, h4, ul, dl, table), td :not(:has(svg))),
+  :is([data-frame='page'], .dialog-backdrop) button:not(thead *, [data-document-root] *, [data-print='keep'], [role='switch'], [role='tab'], [aria-pressed='true'], [class*='text-left'], :has([class*='text-left'], div, p, h2, h3, h4, ul, dl, table), td :not(:has(svg))),
   :is([data-frame='page'], .dialog-backdrop) [role='menu'] {
     display: none;
   }

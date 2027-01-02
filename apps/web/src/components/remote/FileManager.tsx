@@ -1198,6 +1198,7 @@ export default function FileManager({
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap text-sm">
           <button
             type="button"
+            data-print="keep"
             onClick={() => navigateTo(breadcrumbs.rootPath)}
             className="hover:text-primary"
           >
@@ -1208,6 +1209,7 @@ export default function FileManager({
               <ChevronRight className="h-4 w-4 text-muted-foreground" />
               <button
                 type="button"
+                data-print="keep"
                 onClick={() => navigateTo(segment.path)}
                 className="hover:text-primary"
               >

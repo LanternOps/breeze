@@ -95,6 +95,7 @@ export default function CatalogBundleContents({ itemName, ...contents }: Catalog
     <div className="mt-1 font-normal" onClick={(event) => event.stopPropagation()}>
       <button
         type="button"
+        data-print="keep"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-label={`${open ? t('catalogItemsTab.collapseBundle') : t('catalogItemsTab.expandBundle')}: ${itemName}`}

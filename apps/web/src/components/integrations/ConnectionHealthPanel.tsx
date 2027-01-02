@@ -207,6 +207,7 @@ export default function ConnectionHealthPanel({
             <div className="mt-3 border-t pt-3">
               <button
                 type="button"
+                data-print="keep"
                 data-testid="connection-health-recent-toggle"
                 aria-expanded={showRecent}
                 onClick={() => setShowRecent((v) => !v)}

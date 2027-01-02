@@ -944,6 +944,7 @@ export default function ScriptForm({
                 key={os}
                 type="button"
                 data-field="osTypes"
+                data-print="keep"
                 aria-pressed={watchOsTypes?.includes(os) ?? false}
                 aria-describedby={errors.osTypes ? 'script-os-error' : undefined}
                 onClick={() => handleOsToggle(os)}

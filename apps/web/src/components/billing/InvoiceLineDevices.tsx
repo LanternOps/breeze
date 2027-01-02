@@ -143,6 +143,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
         type="button"
         onClick={toggle}
         aria-expanded={open}
+        data-print="keep"
         data-testid={`invoice-line-devices-toggle-${line.id}`}
         className="text-xs text-primary hover:underline"
       >

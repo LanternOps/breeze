@@ -54,7 +54,7 @@ export default function ImpactPanel({ siteId, subject, graphRevision, onSelectNo
           : <ul className="space-y-1">{impact.potentiallyAffected.map((entry) => {
             const pathReason = entry.reasons.find((reason) => ['alternative_path_unverified', 'no_known_alternative_path', 'group_member_possible'].includes(reason));
             return <li key={entry.id} data-testid="topology-impact-potential-item" className="break-words">
-              {onSelectNode ? <button className="text-primary underline" onClick={() => onSelectNode(entry.id)}>{entry.label}</button> : <span className="font-medium">{entry.label}</span>}
+              {onSelectNode ? <button data-print="keep" className="text-primary underline" onClick={() => onSelectNode(entry.id)}>{entry.label}</button> : <span className="font-medium">{entry.label}</span>}
               {' · '}{t(/* i18n-dynamic */ `operations.impact.basis.${entry.basis}`)} · {t('operations.impact.hops', { count: entry.hops })}
               {pathReason && <span className="block text-xs text-muted-foreground">{t(/* i18n-dynamic */ `operations.impact.pathReason.${pathReason}`)}</span>}
             </li>;

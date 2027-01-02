@@ -604,6 +604,7 @@ export default function AutomationsPage() {
             key={key}
             type="button"
             onClick={() => switchTab(key)}
+            data-print={tab === key ? 'keep' : undefined}
             aria-current={tab === key ? 'page' : undefined}
             data-testid={`automations-tab-${key}`}
             className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === key ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}

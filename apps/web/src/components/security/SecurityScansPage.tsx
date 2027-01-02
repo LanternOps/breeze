@@ -84,6 +84,7 @@ export default function SecurityScansPage() {
       <div className="inline-flex rounded-md border bg-muted/30 p-1 text-sm">
         <button
           type="button"
+          data-print={tab === "scans" ? "keep" : undefined}
           data-testid="security-scans-tab-scans"
           onClick={() => switchTab("scans")}
           className={`rounded-md px-3 py-1 ${tab === "scans" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
@@ -92,6 +93,7 @@ export default function SecurityScansPage() {
         </button>
         <button
           type="button"
+          data-print={tab === "threats" ? "keep" : undefined}
           data-testid="security-scans-tab-threats"
           onClick={() => switchTab("threats")}
           className={`rounded-md px-3 py-1 ${tab === "threats" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
@@ -100,6 +102,7 @@ export default function SecurityScansPage() {
         </button>
         <button
           type="button"
+          data-print={tab === "sweeps" ? "keep" : undefined}
           data-testid="security-scans-tab-sweeps"
           onClick={() => switchTab("sweeps")}
           className={`rounded-md px-3 py-1 ${tab === "sweeps" ? "bg-background shadow-xs" : "text-muted-foreground"}`}

@@ -250,6 +250,7 @@ export default function InlineEntityPicker({
           type="button"
           ref={buttonRef}
           id={id}
+          data-print="keep"
           data-testid={testId}
           disabled={disabled}
           onClick={() => setOpen(!open)}
@@ -303,7 +304,7 @@ export default function InlineEntityPicker({
       {open && (
         <div
           data-feature-dirty-ignore
-          className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-lg"
+          className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-lg print:hidden"
         >
           <div className="flex items-center border-b px-2 py-1.5">
             <Search className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />

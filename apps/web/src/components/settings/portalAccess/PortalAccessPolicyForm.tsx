@@ -277,6 +277,7 @@ export function PortalAccessPolicyForm({
           {pendingRequestCount > 0 && onShowRequests && (
             <button
               type="button"
+              data-print="keep"
               data-testid={`${ID}-requests`}
               onClick={onShowRequests}
               className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50"

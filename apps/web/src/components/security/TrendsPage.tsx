@@ -264,6 +264,7 @@ export default function TrendsPage() {
             <button
               key={key}
               type="button"
+              data-print={visibleLines.has(key) ? "keep" : undefined}
               onClick={() => toggleLine(key)}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition",
