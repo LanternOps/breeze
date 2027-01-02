@@ -8,7 +8,8 @@
 // dash, so a bare device gets no row at all.
 //
 // The row must not move the page as it loads (see "Load stability" below): it
-// is one fixed-height line, and the facts that need a fetch appear together.
+// is one line (on a phone "N more" may take a second), and the facts that need a
+// fetch appear together.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, MapPin, Network, Phone, ShieldAlert, ShieldCheck, ShieldX, TriangleAlert, UserRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -51,8 +52,8 @@ type Props = {
 //    asked), so "still loading" is never confused with "nothing to show";
 //  - the fetched facts appear together once all have settled, or after
 //    REVEAL_DEADLINE_MS so one slow endpoint never holds back the rest;
-//  - the row is a single fixed-height line (useOneLine), so anything late can
-//    only fold behind "N more", never push the page down.
+//  - the row is one line (useOneLine), so anything late folds behind "N more".
+//    Only where the first fact leaves no room for that button does it wrap.
 //
 // A source that FAILED is not one with nothing to show: a 500 on warranty must
 // not read as "no warranty". Failures are logged and surface as one "didn't

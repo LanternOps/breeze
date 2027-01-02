@@ -150,9 +150,13 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
               {rows.map((row) => (
                 <tr key={row.monitorId} data-testid="device-monitoring-row" className="border-t">
                   <td className="p-3">
-                    <a href={`/alerts/monitors/${row.monitorId}`} className="font-medium text-primary hover:underline">
-                      {row.name}
-                    </a>
+                    {opensAlert ? (
+                      <a href={`/alerts/monitors/${row.monitorId}`} className="font-medium text-primary hover:underline">
+                        {row.name}
+                      </a>
+                    ) : (
+                      <span className="font-medium">{row.name}</span>
+                    )}
                     {!row.enabled && (
                       <span className="ml-2 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
                         {t('common:states.disabled')}
@@ -175,7 +179,7 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
                     </span>
                   </td>
                   <td className="p-3">
-                    {row.openEpisode?.alertId && !opensAlert ? (
+                    {row.openEpisode && !opensAlert ? (
                       <span data-testid={`device-monitor-episode-${row.monitorId}`}>
                         {formatDateTime(row.openEpisode.startedAt, { timeZone: timezone })}
                       </span>
