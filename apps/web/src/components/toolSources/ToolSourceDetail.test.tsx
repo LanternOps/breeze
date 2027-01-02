@@ -212,6 +212,36 @@ describe('ToolSourceDetail', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
+  it.each([
+    ['deleted: nothing is asked', undefined, false],
+    ['not deleted: the page still asks', new ActionError('boom', 500), true],
+  ])('a risk tier that is not saved, and the source is %s', async (_what, failure, asks) => {
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    api.listSourceTools.mockResolvedValue([{
+      id: 't-1', sourceId: 's-1', name: 'get', qualifiedName: 'hudu__get', description: '', annotations: {}, proposedTier: 1, tier: 1,
+      enabled: false, reviewNeeded: false, revision: 'rev-1', removedAt: null, lastError: null,
+    }]);
+    if (failure) api.deleteToolSource.mockRejectedValue(failure);
+    // What the guard would do at the moment the page is left, not some renders later.
+    const askedOnLeaving: boolean[] = [];
+    navigateTo.mockImplementation(() => { askedOnLeaving.push(leave()); });
+    const user = userEvent.setup();
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await user.selectOptions(await screen.findByTestId('tool-row-t-1-tier'), '2');
+    expect(leave()).toBe(true);
+
+    await user.click(screen.getByTestId('tool-source-more'));
+    await user.click(screen.getByTestId('tool-source-delete'));
+    await user.click(screen.getByTestId('tool-source-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('tool-source-confirm-dialog')).toBeNull());
+    expect(askedOnLeaving).toEqual(failure ? [] : [false]);
+    expect(leave()).toBe(asks);
+    navigateTo.mockReset();
+  });
   it('a delete that fails stays on the page', async () => {
     api.deleteToolSource.mockRejectedValue(new ActionError('boom', 500));
     const user = userEvent.setup();

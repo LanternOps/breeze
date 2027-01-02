@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -206,7 +207,11 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
         errorFallback: t('toasts.deleteFailed'),
         successMessage: t('toasts.deleted'),
       });
-      if (mounted.current) void navigateTo(HOME_HREF);
+      if (mounted.current) {
+        // The source is gone, and what was not saved for its tools with it: nothing to ask about.
+        flushSync(() => setTools([]));
+        void navigateTo(HOME_HREF);
+      }
     } catch (err) {
       handleActionError(err, t('toasts.deleteFailed'));
     }
