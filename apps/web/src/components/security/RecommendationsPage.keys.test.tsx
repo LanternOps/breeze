@@ -137,6 +137,55 @@ describe('RecommendationsPage by keyboard', () => {
     watch.disconnect();
     expect(changes).not.toHaveBeenCalled();
   });
+
+  it('a pager that goes while Next has the focus leaves it on the heading of the list', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (!isList(url)) return answer({ data: [] });
+      // Between the two reads the list shrank to one page.
+      if (pageAsked(url) === 1 && reads(2) === 0) return pageOf(1);
+      const all = [{ id: 'rec-1', title: 'Recommendation 1', description: 'd', priority: 'low', category: 'firewall', status: 'open', impact: 'low', effort: 'low', affectedDevices: 1, steps: [] }];
+      return answer({ data: pageAsked(url) === 1 ? all : [], pagination: { page: pageAsked(url), limit: 50, total: 1, totalPages: 1 }, summary: null });
+    });
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    await screen.findByText('Recommendation 50');
+    button('Next page').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Security Recommendations' })).toHaveFocus());
+    await screen.findByText('Recommendation 1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('the same when another read shrinks the list, and not for who has gone on', async () => {
+    let shrunk = false;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (!isList(url)) return answer({ data: [] });
+      if (!shrunk) return pageOf(1);
+      return answer({ data: [{ id: 'rec-1', title: 'Only one', description: 'd', priority: 'low', category: 'firewall', status: 'open', impact: 'low', effort: 'low', affectedDevices: 1, steps: [] }], pagination: { page: 1, limit: 50, total: 1, totalPages: 1 }, summary: null });
+    });
+    const user = userEvent.setup();
+    const { unmount } = render(<RecommendationsPage />);
+    await screen.findByText('Recommendation 50');
+    shrunk = true;
+    act(() => button('Refresh').click());
+    button('Next page').focus();
+    await screen.findByText('Only one');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    unmount();
+
+    shrunk = false;
+    render(<RecommendationsPage />);
+    await screen.findByText('Recommendation 50');
+    button('Next page').focus();
+    await user.tab({ shift: true });
+    shrunk = true;
+    button('Refresh').focus();
+    await user.keyboard('{Enter}');
+    await screen.findByText('Only one');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(button('Refresh')).toHaveFocus();
+  });
 });
 
 describe('The actions of a recommendation by keyboard', () => {

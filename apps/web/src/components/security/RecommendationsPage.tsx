@@ -21,6 +21,7 @@ import { useListFilterHash } from "../shared/filter/useListFilterHash";
 import { ListPager } from "../shared/list";
 import { useListFocus } from "../shared/list/useListFocus";
 import ReadFailed from "../shared/ReadFailed";
+import { useFocusAfterAction } from "../shared/record/useFocusAfterAction";
 import {
   AccessDenied,
   EmptyState,
@@ -203,6 +204,9 @@ export default function RecommendationsPage() {
   // A card that leaves the list hands the focus to the one that took its place.
   const listRef = useRef<HTMLDivElement>(null);
   useListFocus(listRef, t("securityRecommendationsPage.securityRecommendations"));
+  // The pager goes when the list shrinks to one page, pressed or not: the heading then takes its focus.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const keepPagerFocus = useFocusAfterAction(pageRef);
   const { can } = usePermissions();
   // What POST /security/recommendations/:id/{complete,dismiss,reopen} asks for.
   const canAct = can("devices", "write");
@@ -286,7 +290,7 @@ export default function RecommendationsPage() {
   const listHref = (status: string) =>
     counts ? addressWithKeys("/security/recommendations", { priority: "", category: "", status, page: "" }) : undefined;
   return (
-    <div className="space-y-6" data-testid="recommendations-page">
+    <div ref={pageRef} className="space-y-6" data-testid="recommendations-page">
       <SecurityPageHeader
         title={t("securityRecommendationsPage.securityRecommendations")}
         subtitle={t(
@@ -589,6 +593,7 @@ export default function RecommendationsPage() {
       </div>
 
       {totalPages > 1 && total !== null && (
+        <div onFocus={keepPagerFocus}>
         <ListPager
           page={page}
           pageSize={PAGE_SIZE}
@@ -602,6 +607,7 @@ export default function RecommendationsPage() {
           busy={data === null && loading}
           testId="recommendations-pager"
         />
+        </div>
       )}
     </div>
   );
