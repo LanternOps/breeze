@@ -9,10 +9,12 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const api = vi.hoisted(() => ({
   listToolSources: vi.fn(),
   createToolSource: vi.fn(),
@@ -456,16 +458,33 @@ describe('ToolSourcesPage', () => {
     });
   });
 
+  describe('an active source with a tool that is missing', () => {
+    const note = { lastError: 'enabled tools removed by re-discovery: search' };
+
+    it('has a mark beside "Active", in the table and on the card, that leads to the page that names it', async () => {
+      api.listToolSources.mockResolvedValue([source(note), source({ id: 's-2', name: 'Docs' })]);
+      render(<ToolSourcesPage />);
+      await screen.findByTestId('tool-source-row-s-1');
+      const marks = screen.getAllByRole('link', { name: 'Tool missing' });
+      expect(marks).toHaveLength(2);
+      for (const mark of marks) {
+        expect(mark).toHaveAttribute('href', '/settings/tool-sources/s-1');
+        expect(mark.parentElement).toHaveTextContent('Active');
+      }
+    });
+
+    it.each(['error', 'disabled'])('is not said of a source in the state %s', async (status) => {
+      api.listToolSources.mockResolvedValue([source({ ...note, status })]);
+      render(<ToolSourcesPage />);
+      await screen.findByTestId('tool-source-row-s-1');
+      expect(screen.queryByText('Tool missing')).toBeNull();
+    });
+  });
+
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {
     const user = userEvent.setup();
     const asked: boolean[] = [];
-    const assign = vi.fn((_to: string) => { asked.push(leavingAsks()); });
-    const real = Object.getOwnPropertyDescriptor(window, 'location')!;
-    onTestFinished(() => { Object.defineProperty(window, 'location', real); });
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { get href() { return ''; }, set href(v: string) { assign(v); } },
-    });
+    navigateTo.mockImplementation(async () => { asked.push(leavingAsks()); return 'soft'; });
 
     render(<ToolSourcesPage />);
     await screen.findByTestId('tool-source-row-s-1');
@@ -476,7 +495,7 @@ describe('ToolSourcesPage', () => {
     expect(leavingAsks()).toBe(true);
     await user.click(screen.getByTestId('tool-source-submit'));
 
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/settings/tool-sources/s-new'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/settings/tool-sources/s-new'));
     expect(asked).toEqual([false]);
   });
 });

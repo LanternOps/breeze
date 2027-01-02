@@ -198,6 +198,21 @@ describe('PartnerSendingDomainTab — mutations', () => {
     windowConfirm.mockRestore();
   });
 
+  it('a removed domain takes the focus with it: it stays on the page, not on its body', async () => {
+    api.fetchSendingDomains.mockResolvedValue({ supported: true, data: payload({ domains: [domain()] }) });
+    api.removeSendingDomain.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<PartnerSendingDomainTab />);
+    (await screen.findByTestId('sending-domain-d-1-remove')).focus();
+    await user.keyboard('{Enter}');
+    await screen.findByTestId('sending-domains-remove-confirm');
+    api.fetchSendingDomains.mockResolvedValue({ supported: true, data: payload({ domains: [] }) });
+    await user.click(screen.getByTestId('sending-domains-remove-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('sending-domain-d-1-remove')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('sending-domains-remove-confirm')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('partner-sending-domains-tab').contains(document.activeElement)).toBe(true));
+  });
+
   it('does not remove when the confirmation modal is cancelled', async () => {
     api.fetchSendingDomains.mockResolvedValue({ supported: true, data: payload({ domains: [domain()] }) });
     const user = userEvent.setup();
@@ -364,5 +379,21 @@ describe('PartnerSendingDomainTab — polling', () => {
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(api.fetchSendingDomains).toHaveBeenCalledTimes(2);
+  });
+
+  it('after a failed read it goes on by itself, and the notice goes when a read succeeds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const pending = { supported: true, data: payload({ domains: [domain({ status: 'pending' })] }) };
+    api.fetchSendingDomains.mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(new Error('boom')).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(pending);
+    render(<PartnerSendingDomainTab />);
+    await waitFor(() => expect(api.fetchSendingDomains).toHaveBeenCalledTimes(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(screen.getByTestId('sending-domains-stale')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(api.fetchSendingDomains).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(api.fetchSendingDomains).toHaveBeenCalledTimes(4);
+    expect(screen.queryByTestId('sending-domains-stale')).toBeNull();
   });
 });

@@ -1052,20 +1052,21 @@ export default function HuntressIntegration() {
                 {t("huntressIntegration.disconnect")}
               </button>
             )}
-            {saveState.message && (
-              <span
-                className={`text-sm ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
-              >
-                {saveState.message}
-              </span>
-            )}
-            {syncState.message && (
-              <span
-                className={`text-sm ${syncState.status === "error" ? "text-red-600" : syncState.status === "warning" ? "text-amber-600" : "text-emerald-600"}`}
-              >
-                {syncState.message}
-              </span>
-            )}
+            {/* There before its text, or a screen reader may miss it. */}
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              data-testid="huntress-save-message"
+            >
+              {saveState.message}
+            </span>
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-red-600" : syncState.status === "warning" ? "text-amber-600" : "text-emerald-600"}`}
+              data-testid="huntress-sync-message"
+            >
+              {syncState.message}
+            </span>
           </div>
           </fieldset>
         </div>

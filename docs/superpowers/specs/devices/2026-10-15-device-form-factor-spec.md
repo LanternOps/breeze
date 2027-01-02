@@ -323,7 +323,7 @@ FROM <current>`. That covers both the initial backfill (all NULL) and future rul
 ## 6. Web
 
 - **Info tab** (`DeviceInfoTab.tsx:~945-1027`): add a "Form factor" row beside Device Role.
-  - It shows the value label and an Auto/Manual badge (`getDeviceRoleSourceColor/Label` styling).
+  - It shows the value label and an Auto/Manual badge (`getDeviceRoleSourceLabel`, in a neutral chip).
   - For auto values whose `formFactorRulesVersion === FORM_FACTOR_RULES_VERSION`, add a muted basis
     line recomputed from the stored inputs ("Chassis type 10 (Notebook)", "Model: MacBook Pro",
     "Virtual machine", "Conflicting chassis codes 3, 10", "No hardware report yet"). When the versions

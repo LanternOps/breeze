@@ -966,12 +966,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
           {presetChip && (
             <span
-              className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
+              className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
               title={t('list.preset.locked')}
               data-testid={`${testId}-preset`}
             >
-              <Lock className="h-3 w-3" aria-hidden="true" />
-              {presetChip.label}
+              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate" title={presetChip.label}>{presetChip.label}</span>
               <span className="sr-only">{t('list.preset.locked')}</span>
             </span>
           )}

@@ -141,7 +141,7 @@ export function CardField({
 }) {
   return (
     <div className={cn('flex items-start justify-between gap-3', className)}>
-      <span className="max-w-3/5 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span className="min-w-min max-w-3/5 shrink-0 text-xs font-medium [overflow-wrap:normal] uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
       <div className="min-w-0 text-right [overflow-wrap:anywhere]">{children}</div>

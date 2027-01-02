@@ -1149,4 +1149,26 @@ describe("HuntressIntegration: the connection's buttons keep the focus while the
     expect(sync).toHaveFocus();
     expect(posts("/huntress/sync")).toHaveLength(1);
   });
+
+  it("the results of Update and Sync are put into regions that were there before them", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<HuntressIntegration />);
+    const save = await screen.findByRole("button", { name: /Update/ });
+    const saved = screen.getByTestId("huntress-save-message");
+    const synced = screen.getByTestId("huntress-sync-message");
+    for (const region of [saved, synced]) {
+      expect(region).toHaveAttribute("role", "status");
+      expect(region).toBeEmptyDOMElement();
+    }
+    const release = hold("/huntress/integration");
+    fireEvent.click(save);
+    await act(async () => release(makeResponse({ error: "No access" }, false, 400)));
+    await waitFor(() => expect(saved).toHaveTextContent("No access"));
+    const answer = hold("/huntress/sync");
+    fireEvent.click(screen.getByRole("button", { name: /Sync Now/ }));
+    await act(async () => answer(makeResponse({ error: "Not now" }, false, 400)));
+    await waitFor(() => expect(synced).toHaveTextContent("Not now"));
+    expect(saved).toBeInTheDocument();
+    expect(synced).toBeInTheDocument();
+  });
 });

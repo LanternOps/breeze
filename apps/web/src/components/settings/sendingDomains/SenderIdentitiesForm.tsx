@@ -13,6 +13,7 @@ import {
   fromAddressFor,
   sendableDomains,
 } from './domainView';
+import { ignoreHeldEnter, useOwnWork } from './useOwnWork';
 import '@/lib/i18n';
 
 export interface SenderIdentitiesFormProps {
@@ -75,16 +76,12 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
     setError(null);
   }
 
-  // `busy` also stands for a person who may not change anything and for another
-  // control at work. Only the row that was pressed keeps its buttons focusable.
-  const [sending, setSending] = useState(false);
+  // Only the row that was pressed keeps its controls focusable.
+  const { working, start, state, fieldState } = useOwnWork(busy);
   const clearing = useRef(false);
   useEffect(() => {
-    if (busy) return;
-    setSending(false);
-    clearing.current = false;
+    if (!busy) clearing.current = false;
   }, [busy]);
-  const buttonState = { disabled: busy && !sending, 'aria-disabled': (busy && sending) || undefined };
 
   const saveRef = useRef<HTMLButtonElement>(null);
   const mayClear = existing !== undefined;
@@ -142,7 +139,7 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
       return;
     }
     setError(null);
-    setSending(true);
+    start();
     void onSave({
       stream,
       sendingDomainId,
@@ -154,7 +151,7 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
 
   const clear = () => {
     if (busy) return;
-    setSending(true);
+    start();
     clearing.current = true;
     void onClear(stream);
   };
@@ -178,9 +175,9 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
             type="text"
             {...invalidProps('localpart')}
             value={localPart}
-            disabled={busy}
+            {...fieldState}
             onChange={(e) => { setLocalPart(e.target.value); if (error) setError(null); }}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm read-only:bg-muted"
             data-testid={`sending-identity-${stream}-localpart`}
           />
           {errorOf('localpart')}
@@ -192,9 +189,10 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
           <select
             id={`sending-identity-${stream}-domain`}
             value={sendingDomainId}
-            disabled={busy}
-            onChange={(e) => setSendingDomainId(e.target.value)}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            {...state}
+            // A select cannot be read-only.
+            onChange={(e) => { if (!working) setSendingDomainId(e.target.value); }}
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:bg-muted"
             data-testid={`sending-identity-${stream}-domain`}
           >
             {targets.map((d) => (
@@ -211,10 +209,10 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
             type="text"
             {...invalidProps('displayname')}
             value={displayName}
-            disabled={busy}
+            {...fieldState}
             onChange={(e) => { setDisplayName(e.target.value); if (error) setError(null); }}
             placeholder={t('partnerSendingDomains.identityDisplayNamePlaceholder')}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm read-only:bg-muted"
             data-testid={`sending-identity-${stream}-displayname`}
           />
           {errorOf('displayname')}
@@ -228,9 +226,9 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
             type="text"
             {...invalidProps('replyto')}
             value={replyTo}
-            disabled={busy}
+            {...fieldState}
             onChange={(e) => { setReplyTo(e.target.value); if (error) setError(null); }}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm read-only:bg-muted"
             data-testid={`sending-identity-${stream}-replyto`}
           />
           {errorOf('replyto')}
@@ -247,11 +245,11 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
         {t(/* i18n-dynamic */ `partnerSendingDomains.${repliesSuffix}`, { inbound: inbound.address ?? '' })}
       </p>
 
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2" onKeyDown={ignoreHeldEnter}>
         <button
           ref={saveRef}
           type="button"
-          {...buttonState}
+          {...state}
           onClick={save}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid={`sending-identity-${stream}-save`}
@@ -261,7 +259,7 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
         {existing && (
           <button
             type="button"
-            {...buttonState}
+            {...state}
             onClick={clear}
             className="rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid={`sending-identity-${stream}-clear`}

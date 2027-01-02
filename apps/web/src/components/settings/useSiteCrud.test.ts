@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSiteCrud } from './useSiteCrud';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { held } from '@/testUtils/waitingButton';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -463,6 +464,47 @@ describe('useSiteCrud', () => {
       });
       expect(result.current.sites).toEqual([SITE_B]);
       expect(result.current.sitesLoading).toBe(false);
+    });
+
+    it.each(['submit', 'confirmDelete'] as const)('a %s that ends after the org was switched does not bring back the list of the org before', async (write) => {
+      const SITE_2 = { id: 'site-2', name: 'Harbour', timezone: 'UTC', deviceCount: 0, orgId: 'org-2' };
+      const saved = held<Response>();
+      fetchMock.mockImplementation((url, init) => {
+        if (init?.method) return saved.promise;
+        return Promise.resolve(jsonResponse({ data: String(url).includes('organizationId=org-2') ? [SITE_2] : [SITE] }));
+      });
+      const { result, rerender } = renderHook(({ org }) => useSiteCrud(org, { onUnauthorized, t }), { initialProps: { org: ORG_ID } });
+      await act(async () => { await result.current.refresh(); });
+      act(() => (write === 'submit' ? result.current.openEdit(SITE) : result.current.openDelete(SITE)));
+      let writing!: Promise<void>;
+      act(() => { writing = result.current[write]({ name: 'Renamed' }); });
+
+      rerender({ org: 'org-2' });
+      await act(async () => { await result.current.refresh(); });
+      expect(result.current.sites).toEqual([SITE_2]);
+
+      await act(async () => {
+        saved.answer(jsonResponse({ success: true }));
+        await writing;
+      });
+      expect(result.current.sites).toEqual([SITE_2]);
+      expect(result.current.sitesListed).toBe(true);
+      expect(result.current.sitesLoading).toBe(false);
+    });
+
+    it('an answer for the org before, with no newer reading yet, is not taken for the list of the new one', async () => {
+      const slow = held<Response>();
+      fetchMock.mockReturnValue(slow.promise);
+      const { result, rerender } = renderHook(({ org }) => useSiteCrud(org, { onUnauthorized, t }), { initialProps: { org: ORG_ID } });
+      let reading!: Promise<unknown>;
+      act(() => { reading = result.current.refresh(); });
+      rerender({ org: 'org-2' });
+      await act(async () => {
+        slow.answer(jsonResponse({ data: [SITE] }));
+        await reading;
+      });
+      expect(result.current.sites).toEqual([]);
+      expect(result.current.sitesListed).toBe(false);
     });
 
     it('a write with no resolvable org is refused loudly, not silently', async () => {

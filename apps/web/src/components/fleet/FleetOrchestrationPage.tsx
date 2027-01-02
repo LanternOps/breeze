@@ -114,7 +114,7 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
     read('patchCompliance', '/patches/compliance'),
     read('alerts', '/alerts/summary'),
     read('automations', '/automations?limit=1'),
-    fleetView ? null : read('maintenance', '/maintenance/windows'),
+    fleetView ? null : read('maintenance', '/maintenance/active'),
     read('groups', '/groups'),
     read('reports', '/reports?limit=1'),
   ]);
@@ -127,7 +127,8 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
   /** A status with no deployments is not in the answer: that is a real 0. */
   const deploymentsIn = (...statuses: string[]): Figure =>
     byStatus && statuses.reduce((sum, status) => sum + (figure(byStatus[status]) ?? 0), 0);
-  const windows = maintenance?.data;
+  // What is open now is in the dates of a window, not in its stored status. One answer for each date of it.
+  const openDates = maintenance?.data;
 
   return { failedEndpoints, stats: {
     policies: {
@@ -157,8 +158,8 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
       active: figure(part(alerts, 'byStatus')?.active),
     } : null,
     automationCount: listTotal(automations),
-    maintenanceActive: Array.isArray(windows)
-      ? windows.filter((w: Record<string, unknown>) => w.status === 'active' || w.isActive).length
+    maintenanceActive: Array.isArray(openDates)
+      ? new Set(openDates.map((date: Record<string, unknown>) => date.windowId)).size
       : null,
     groupCount: listTotal(groups),
     reportCount: listTotal(reports),

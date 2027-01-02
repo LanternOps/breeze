@@ -14,6 +14,7 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
+import { useListFocus } from '../shared/list/useListFocus';
 import {
   createSendingDomain,
   deleteSenderIdentity,
@@ -27,7 +28,8 @@ import AddDomainForm from './sendingDomains/AddDomainForm';
 import DomainStatusPanel from './sendingDomains/DomainStatusPanel';
 import SenderIdentitiesForm from './sendingDomains/SenderIdentitiesForm';
 import TestSendControl from './sendingDomains/TestSendControl';
-import { isTabVisible, isTrustLock, lockedCopySuffix, pollIntervalMs } from './sendingDomains/domainView';
+import { isTabVisible, isTrustLock, lockedCopySuffix } from './sendingDomains/domainView';
+import { useDomainPolling } from './sendingDomains/useDomainPolling';
 import '@/lib/i18n';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
@@ -56,7 +58,9 @@ export default function PartnerSendingDomainTab() {
   const [data, setData] = useState<SendingDomainsListResponse | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  /** Reads in a row that failed since the last one that came through. */
+  const [failures, setFailures] = useState(0);
+  const loadFailed = failures > 0;
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [inbound, setInbound] = useState<InboundState>({ configured: false, address: null });
@@ -64,6 +68,9 @@ export default function PartnerSendingDomainTab() {
 
   // The answer of a reading counts only while no newer one was started.
   const readSeq = useRef(0);
+  // Here and not in the panel of a domain, which goes with the domain.
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('partnerSendingDomains.title'));
   const load = useCallback(async (showSpinner: boolean) => {
     const seq = ++readSeq.current;
     if (showSpinner) setLoading(true);
@@ -78,9 +85,9 @@ export default function PartnerSendingDomainTab() {
         setUnsupported(false);
         setData(result.data);
       }
-      setLoadFailed(false);
+      setFailures(0);
     } catch {
-      if (seq === readSeq.current) setLoadFailed(true);
+      if (seq === readSeq.current) setFailures((n) => n + 1);
     } finally {
       if (showSpinner) setLoading(false);
     }
@@ -100,36 +107,8 @@ export default function PartnerSendingDomainTab() {
       .catch(() => setInbound({ configured: false, address: null }));
   }, [load]);
 
-  // One timer per data version. `load` replaces `data`, which re-runs this
-  // effect and re-arms — so there is never more than one timer in flight.
-  useEffect(() => {
-    if (!data) return;
-    const interval = pollIntervalMs(data.domains);
-    if (interval === null) return;
-
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const arm = () => {
-      if (cancelled || timer !== null) return;
-      timer = setTimeout(() => {
-        timer = null;
-        if (cancelled || document.visibilityState === 'hidden') return;
-        void load(false);
-      }, interval);
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') arm();
-    };
-
-    arm();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      cancelled = true;
-      if (timer !== null) clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [data, load]);
+  const readQuietly = useCallback(() => load(false), [load]);
+  useDomainPolling({ domains: data?.domains ?? null, failures, read: readQuietly });
 
   const maxDomains = data?.capability.maxDomains ?? 0;
 
@@ -231,7 +210,7 @@ export default function PartnerSendingDomainTab() {
   };
 
   return region(
-    <div className="max-w-3xl space-y-4" data-testid="partner-sending-domains-tab">
+    <div ref={focusRoot} className="max-w-3xl space-y-4" data-testid="partner-sending-domains-tab">
       {/* A reading after the first one failed: what was read before stays. */}
       {loadFailed && (
         <ReadFailed

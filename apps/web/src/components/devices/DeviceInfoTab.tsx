@@ -1090,7 +1090,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                     setEditingDisplayName(true);
                     setSaveError(null);
                   }}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
                   data-focus-first=""
                   aria-label={t("deviceInfoTab.editDisplayName")}
                   title={t("deviceInfoTab.editDisplayName")}
@@ -1203,7 +1203,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       setEditingRole(true);
                       setSaveError(null);
                     }}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
                     data-focus-first=""
                     aria-label={t("deviceInfoTab.changeRole")}
                     title={t("deviceInfoTab.changeRole")}
@@ -1726,7 +1726,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                   key={def.fieldKey}
                   className="flex items-center justify-between gap-x-4 py-2 max-sm:flex-wrap"
                 >
-                  <dt className="text-sm text-muted-foreground sm:shrink-0">
+                  <dt className="text-sm text-muted-foreground sm:max-w-3/5">
                     {isEditing ? (
                       <label id={`${formId}-field-label`} htmlFor={`${formId}-field`}>{def.name}</label>
                     ) : (
@@ -1775,7 +1775,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                             setEditValue(currentValue);
                             setSaveError(null);
                           }}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
                           data-focus-first=""
                           aria-label={t("deviceInfoTab.editNamed", { name: def.name })}
                           title={t("deviceInfoTab.edit")}

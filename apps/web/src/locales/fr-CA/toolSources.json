@@ -14,6 +14,7 @@
     "lastDiscovered": "Dernière découverte",
     "never": "Jamais",
     "toolCount": "{{enabled}} sur {{total}} activés",
+    "toolMissing": "Outil manquant",
     "actionsFor": "Autres actions pour {{name}}",
     "deleteTitle": "Supprimer la source d’outils « {{name}} »?",
     "loadFailed": "Impossible de charger les sources d’outils."

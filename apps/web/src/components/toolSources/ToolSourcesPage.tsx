@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { navigateTo } from '@/lib/navigation';
 import { Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useMayChange } from '../settings/PermissionFieldset';
@@ -68,6 +69,21 @@ export default function ToolSourcesPage() {
     list.column('tools', t('list.tools')),
     list.column('discovered', t('list.lastDiscovered')),
   ];
+  /** An active source keeps a note when a discovery found an enabled tool gone; its page names the tool. */
+  const statusOf = (source: ToolSourceDto) => (
+    <>
+      <StatusChip status={source.status} lastError={source.lastError} />
+      {source.status === 'active' && source.lastError && (
+        <a
+          href={`/settings/tool-sources/${source.id}`}
+          className="inline-flex rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning-ink hover:underline"
+          data-testid={`tool-source-tool-missing-${source.id}`}
+        >
+          {t('list.toolMissing')}
+        </a>
+      )}
+    </>
+  );
   const discoveredText = (source: ToolSourceDto) =>
     isDiscovering(source.id) ? t('detail.discovering') : formatDiscoveredAt(source.lastDiscoveredAt) ?? t('list.never');
   const { menu, dialogs, isDiscovering } = useToolSourceActions({
@@ -132,7 +148,7 @@ export default function ToolSourcesPage() {
                       </div>
                     </td>
                     <td className="p-2">{kindLabel(source)}</td>
-                    <td className="p-2"><StatusChip status={source.status} lastError={source.lastError} /></td>
+                    <td className="p-2"><div className="flex flex-wrap items-center gap-1">{statusOf(source)}</div></td>
                     <td className="p-2">
                       {t('list.toolCount', { enabled: source.enabledToolCount, total: source.toolCount })}
                     </td>
@@ -156,7 +172,7 @@ export default function ToolSourcesPage() {
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span className="font-mono">{source.slug}</span>
                     <ScopeBadge orgId={source.orgId} partnerId={source.partnerId} isSystem={false} />
-                    <StatusChip status={source.status} lastError={source.lastError} />
+                    {statusOf(source)}
                     <span>{t('list.toolCount', { enabled: source.enabledToolCount, total: source.toolCount })}</span>
                     {isDiscovering(source.id) && <span>{t('detail.discovering')}</span>}
                   </div>
@@ -180,7 +196,7 @@ export default function ToolSourcesPage() {
               setCreating(false);
               // Straight to the detail page: a freshly created source has a
               // discovery job queued and nothing to show in the list yet.
-              window.location.href = `/settings/tool-sources/${saved.id}`;
+              void navigateTo(`/settings/tool-sources/${saved.id}`);
             }}
           />}
         </ToolSourceDialog>

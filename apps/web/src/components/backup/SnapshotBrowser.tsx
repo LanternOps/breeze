@@ -23,6 +23,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
 import { ErrorState } from '../shared/states/ErrorState';
+import ReadFailed from '../shared/ReadFailed';
 import SnapshotIntegrityBadge, { snapshotIntegrityTone } from './SnapshotIntegrityBadge';
 import {
   LARGE_FOLDER_SELECTION_THRESHOLD,
@@ -224,6 +225,8 @@ export default function SnapshotBrowser() {
   /** The list was read at least once: a later read keeps the page, and the button that asked for it. */
   const [listRead, setListRead] = useState(false);
   const [error, setError] = useState<string>();
+  /** The last read of the list failed. Stays until one succeeds, so that Retry keeps the focus. */
+  const [readFailed, setReadFailed] = useState(false);
   const [reason, setReason] = useState('');
   const [pendingProtection, setPendingProtection] = useState<AskedProtection | null>(null);
   const [immutableDays, setImmutableDays] = useState(30);
@@ -277,13 +280,14 @@ export default function SnapshotBrowser() {
       const snapshotList = Array.isArray(data) ? data : data.snapshots ?? [];
       setSnapshots(Array.isArray(snapshotList) ? snapshotList : []);
       setListRead(true);
+      setReadFailed(false);
     } catch (err) {
       console.error('Failed to fetch snapshots', err);
-      setError(stableT('snapshotBrowser.loadFailed'));
+      setReadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [stableT]);
+  }, []);
 
   useEffect(() => {
     fetchSnapshots();
@@ -297,7 +301,7 @@ export default function SnapshotBrowser() {
   const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
     id: linkedSnapshot,
     found: linked !== undefined,
-    listed: !loading && !error,
+    listed: !loading && !error && !readFailed,
     clear: forgetLink,
   });
   // Nothing is chosen across devices: a snapshot opens by itself only when all are of one device.
@@ -823,10 +827,11 @@ export default function SnapshotBrowser() {
     );
   }
 
-  if (error && snapshots.length === 0) {
+  const pageError = error ?? (readFailed && !loading ? t('snapshotBrowser.loadFailed') : undefined);
+  if (pageError && snapshots.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p role="alert" className="text-sm text-destructive">{pageError}</p>
         <button
           type="button"
           ref={readButton}
@@ -873,16 +878,32 @@ export default function SnapshotBrowser() {
       </div>
 
       <div className="rounded-lg border bg-card p-5 shadow-xs space-y-4">
-        {(error || actionError) && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-            {actionError ?? error}
-          </div>
+        {readFailed && snapshots.length > 0 && (
+          <ReadFailed
+            variant="warning"
+            message={t('common:stateParts.error.refreshFailed')}
+            retrying={loading}
+            onRetry={() => {
+              if (document.activeElement instanceof HTMLElement) holdRead(document.activeElement);
+              return fetchSnapshots();
+            }}
+            testId="snapshot-refresh-failed"
+            retryTestId="snapshot-refresh-retry"
+          />
         )}
-        {actionMessage && (
-          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
-            {actionMessage}
-          </div>
-        )}
+        {/* There before its text, or a screen reader may miss it. */}
+        <div role="status" className="space-y-4 empty:sr-only" data-testid="snapshot-results">
+          {(error || actionError) && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+              {actionError ?? error}
+            </div>
+          )}
+          {actionMessage && (
+            <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
+              {actionMessage}
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap items-end justify-between gap-3">
           {snapshots.length > 0 && (
             <SnapshotPicker
