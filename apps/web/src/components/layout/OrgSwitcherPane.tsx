@@ -102,7 +102,7 @@ export default function OrgSwitcherPane({
     <div data-testid="org-switcher-pane" className="flex flex-col gap-2 py-1">
       <div className="space-y-1 px-1">
         <div className="flex items-center gap-2">
-          <span className="min-w-0 truncate text-sm font-semibold">{org.name}</span>
+          <span className="min-w-0 text-sm font-semibold wrap-anywhere">{org.name}</span>
           <OrgStatusBadge status={org.status} />
         </div>
         {address !== '' && (

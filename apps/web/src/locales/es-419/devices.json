@@ -3549,6 +3549,7 @@
     "searchNamed": "Buscar {{label}}…",
     "searchSoftware": "Buscar software...",
     "sites": "Sitios",
+    "softwareLimit": "Se muestran hasta {{limit}} programas. Escribe más del nombre para encontrar otros.",
     "value": "Valor"
   },
   "macOSPermissionsBanner": {
@@ -3844,11 +3845,8 @@
     "autoLinkSuppressed": "La vinculación automática está desactivada para este activo porque alguien lo desvinculó. Vincúlalo manualmente para reactivarla.",
     "autoLinkSuppressedRead": "La vinculación automática está desactivada para este activo porque alguien lo desvinculó.",
     "linkManually": "Vincular manualmente…",
-    "linkManuallySelectDevice": "Seleccionar un dispositivo",
     "linkManuallyLinking": "Vinculando…",
     "linkManuallyErrors": {
-      "loadDevices": "Error al cargar los dispositivos",
-      "noDevices": "No hay dispositivos administrados en este sitio.",
       "noSite": "No se pudo determinar el sitio de este activo."
     },
     "provenance": {

@@ -58,7 +58,7 @@ describe('GET /search?include=flows', () => {
   it('returns the flows of the list, with status, link and organization', async () => {
     const res = await app.request(`/search?q=nightly&include=flows&orgId=${ORG_A}&preferOrgId=${ORG_B}&limit=8`);
     expect(res.status).toBe(200);
-    expect(listFlows).toHaveBeenCalledExactlyOnceWith(state.auth, { search: 'nightly', orgId: ORG_A, preferOrgId: ORG_B, limit: 2 });
+    expect(listFlows).toHaveBeenCalledExactlyOnceWith(state.auth, { search: 'nightly', orgId: ORG_A, preferOrgId: ORG_B, limit: 3 });
     expect((await res.json()).results).toEqual([
       { id: 'flow-1', type: 'flows', title: 'Nightly cleanup', description: 'paused', href: '/flows/flow-1', orgId: ORG_A, orgName: 'Acme' },
       { id: 'flow-2', type: 'flows', title: 'Nightly cleanup', description: 'draft', href: '/flows/flow-2', orgId: null, orgName: null },
@@ -76,6 +76,13 @@ describe('GET /search?include=flows', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ results: [] });
     expect(listFlows).not.toHaveBeenCalled();
+  });
+
+  it('says that there are more flows than it gives', async () => {
+    listFlows.mockResolvedValue({ flows: [1, 2, 3].map((n) => ({ ...flow, id: `flow-${n}` })), total: 3 });
+    const body = await (await app.request('/search?q=nightly&include=flows&limit=8')).json();
+    expect(body.results.map((r: { id: string }) => r.id)).toEqual(['flow-1', 'flow-2']);
+    expect(body.more).toEqual(['flows']);
   });
 
   it('says that flows are missing when they cannot be read', async () => {

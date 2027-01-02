@@ -167,6 +167,7 @@ describe('CommandPalette — organizations as results (#14527)', () => {
   });
 
   it("a sub-result opens the record on that tab's hash", async () => {
+    respondWith(ORG_RESULTS.slice(0, 1));
     open();
     search('acme');
 

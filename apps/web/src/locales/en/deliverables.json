@@ -59,6 +59,7 @@
     "description": "Description",
     "contract": "Contract",
     "noContract": "Not tied to a contract",
+    "contractsLimit": "Up to {{limit}} contracts are listed.",
     "contractsUnavailable": "Could not load this organization's contracts. Reload the page before saving.",
     "contractsCut": "Showing {{shown}} of {{total}} contracts. For another one, add the deliverable on that contract's page.",
     "cadence": "Cadence",

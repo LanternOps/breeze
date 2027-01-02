@@ -3549,6 +3549,7 @@
     "searchNamed": "Ara {{label}}…",
     "searchSoftware": "Arama yazılımı…",
     "sites": "Siteler",
+    "softwareLimit": "En fazla {{limit}} program listelenir. Diğerlerini bulmak için adın daha fazlasını yazın.",
     "value": "Değer"
   },
   "macOSPermissionsBanner": {
@@ -3844,11 +3845,8 @@
     "autoLinkSuppressed": "Birisi bağlantısını kaldırdığı için bu varlık için otomatik bağlama kapalı. Tekrar açmak için manuel olarak bağlayın.",
     "autoLinkSuppressedRead": "Birisi bağlantısını kaldırdığı için bu varlık için otomatik bağlama kapalı.",
     "linkManually": "Manuel olarak bağlantı kurun…",
-    "linkManuallySelectDevice": "Bir cihaz seçin",
     "linkManuallyLinking": "Bağlanıyor…",
     "linkManuallyErrors": {
-      "loadDevices": "Cihazlar yüklenemedi",
-      "noDevices": "Bu sitede yönetilen cihaz yok.",
       "noSite": "Bu varlığın sitesi belirlenemiyor."
     },
     "provenance": {

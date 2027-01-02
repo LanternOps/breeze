@@ -811,3 +811,50 @@ describe('OrgSwitcher (unified control)', () => {
     });
   });
 });
+
+describe('two customers whose names begin the same', () => {
+  const NORTH = 'Association of Independent Municipal Waterworks, Northern Region';
+  const SOUTH = 'Association of Independent Municipal Waterworks, Southern Region';
+
+  function renderWith(currentOrgId: string | null) {
+    stubMatchMedia(true);
+    jwtClaimsRef.current = jwtClaims('partner');
+    summaryLookupMock.mockReturnValue({ status: 'idle', summary: undefined });
+    const [north, south] = makeOrgs(2);
+    mockStoreRef.current = {
+      currentOrgId, allOrgs: currentOrgId === null, isLoading: false, recentOrgIds: [], serviceManagementMode: 'native',
+      organizations: [{ ...north, name: NORTH }, { ...south, name: SOUTH }],
+    };
+    render(<OrgSwitcher />);
+  }
+  afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+  it('shows the whole name in the list and in the head beside it', () => {
+    renderWith(null);
+    fireEvent.click(screen.getByTestId('org-switcher-trigger'));
+    const names = [
+      within(screen.getByTestId('org-option-org-b')).getByText(SOUTH),
+      within(screen.getByTestId('org-switcher-pane')).getByText(NORTH),
+    ];
+    for (const name of names) {
+      expect(name).toHaveClass('wrap-anywhere', 'min-w-0');
+      expect(name).not.toHaveClass('truncate');
+    }
+  });
+
+  it('gives the name in the top bar a title only while it is cut', () => {
+    renderWith('org-a');
+    const label = screen.getByTestId('org-switcher-label');
+    fireEvent.pointerEnter(label);
+    expect(label).not.toHaveAttribute('title');
+
+    Object.defineProperty(label, 'scrollWidth', { configurable: true, value: 500 });
+    Object.defineProperty(label, 'clientWidth', { configurable: true, value: 200 });
+    fireEvent.pointerEnter(label);
+    expect(label).toHaveAttribute('title', NORTH);
+    expect(label).toHaveClass('truncate');
+    // The button keeps its own hint, and its name is said once.
+    expect(screen.getByTestId('org-switcher-trigger').title).toContain('+O');
+    expect(screen.getByRole('button', { name: new RegExp(`^${NORTH}`) })).toBe(screen.getByTestId('org-switcher-trigger'));
+  });
+});

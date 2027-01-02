@@ -933,6 +933,15 @@
         "macAddress": "MAC address: {{value}}",
         "ipAddress": "IP address: {{value}}"
       },
+      "more": {
+        "devices": "All devices matching \"{{text}}\"",
+        "organizations": "All organizations matching \"{{text}}\"",
+        "sites": "All sites matching \"{{text}}\"",
+        "scripts": "All scripts matching \"{{text}}\"",
+        "alerts": "All alerts matching \"{{text}}\"",
+        "tickets": "Open tickets matching \"{{text}}\"",
+        "first": "Showing the first {{shown}}"
+      },
       "actions": {
         "newDevice": "New device",
         "newDeviceDescription": "Add a device to your fleet",

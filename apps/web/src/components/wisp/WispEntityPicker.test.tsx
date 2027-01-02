@@ -12,6 +12,8 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: h.fetchWithAuth,
   useAuthStore: (sel: (s: { user: unknown }) => unknown) => sel({ user: h.user }),
 }));
+const orgs = vi.hoisted(() => ({ currentOrgId: null as string | null, organizations: [] as { id: string; name: string }[] }));
+vi.mock('@/stores/orgStore', () => ({ useOrgStore: (sel: (s: typeof orgs) => unknown) => sel(orgs) }));
 vi.mock('@/lib/wispLinksApi', () => ({ addWispLink: h.addWispLink }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: h.showToast }));
 
@@ -56,6 +58,8 @@ const users = { data: [{ id: 'u-2', name: 'Ada Lovelace', email: 'ada@example.co
 beforeEach(() => {
   vi.clearAllMocks();
   h.user = ALL_ORG_ADMIN;
+  orgs.currentOrgId = null;
+  orgs.organizations = [{ id: 'org-a', name: 'Example Waterworks' }];
   h.fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/quotes') ? res(200, quotes) : res(200, tickets)));
 });
 
@@ -118,26 +122,93 @@ describe('WispEntityPicker (W08 T9)', () => {
     expect((screen.getByTestId('wisp-picker-row-ticket-t1') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('fetches Quotes once and filters them client-side', async () => {
-    renderPicker();
-    await screen.findByTestId('wisp-picker-row-ticket-t1');
-    fireEvent.click(screen.getByTestId('wisp-picker-kind-quote'));
-    expect(await screen.findByTestId('wisp-picker-row-quote-q1')).toBeTruthy();
-    expect(screen.getByTestId('wisp-picker-kind-quote').getAttribute('aria-selected')).toBe('true');
-    fireEvent.change(screen.getByTestId('wisp-picker-search'), { target: { value: 'firew' } });
-    await waitFor(() => expect(screen.queryByTestId('wisp-picker-row-quote-q1')).toBeNull());
-    expect(screen.getByTestId('wisp-picker-row-quote-q2')).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 350)); // past the debounce: still no re-fetch
-    const quoteCalls = h.fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/quotes'));
-    expect(quoteCalls).toEqual([['/quotes?limit=50']]);
-  });
-
-  it('shows the empty state when nothing matches', async () => {
+  it('hands the search for quotes to the server, which knows all of them', async () => {
+    h.fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/quotes?limit=50&search=firew') return res(200, { data: [{ id: 'q99', orgId: 'org-a', quoteNumber: 'Q-0099', title: 'Old firewall', status: 'sent' }] });
+      return res(200, url.startsWith('/quotes') ? quotes : tickets);
+    });
     renderPicker();
     fireEvent.click(screen.getByTestId('wisp-picker-kind-quote'));
     await screen.findByTestId('wisp-picker-row-quote-q1');
+    fireEvent.change(screen.getByTestId('wisp-picker-search'), { target: { value: 'firew' } });
+    expect(await screen.findByTestId('wisp-picker-row-quote-q99')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-picker-row-quote-q1')).toBeNull();
+  });
+
+  it('fetches the agent runs once and filters them here, as their route takes no search', async () => {
+    const runs = { data: [{ id: 'k1', orgId: 'org-a', agentName: 'Offboard', status: 'done' }, { id: 'k2', orgId: 'org-a', agentName: 'Renew', status: 'done' }] };
+    h.fetchWithAuth.mockImplementation(async (url: string) => res(200, url.startsWith('/ai/agents') ? runs : tickets));
+    renderPicker();
+    fireEvent.click(screen.getByTestId('wisp-picker-kind-run'));
+    await screen.findByTestId('wisp-picker-row-run-k1');
+    fireEvent.change(screen.getByTestId('wisp-picker-search'), { target: { value: 'renew' } });
+    await waitFor(() => expect(screen.queryByTestId('wisp-picker-row-run-k1')).toBeNull());
+    await new Promise((r) => setTimeout(r, 350)); // past the debounce: still no re-fetch
+    expect(h.fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/ai/agents'))).toEqual([['/ai/agents/runs?limit=50']]);
+  });
+
+  it('shows the empty state when nothing matches', async () => {
+    h.fetchWithAuth.mockImplementation(async (url: string) => res(200, url.includes('search=zzz') ? { data: [] } : tickets));
+    renderPicker();
+    await screen.findByTestId('wisp-picker-row-ticket-t1');
     fireEvent.change(screen.getByTestId('wisp-picker-search'), { target: { value: 'zzz' } });
     expect((await screen.findByTestId('wisp-picker-empty')).textContent).toBe('No matches.');
+    expect(screen.queryByTestId('wisp-picker-limit')).toBeNull();
+  });
+
+  describe('a list that does not hold everything', () => {
+    const many = (n: number) => ({ data: Array.from({ length: n }, (_, i) => ({ id: `m${i}`, orgId: 'org-a', subject: `Item ${i}`, agentName: `Item ${i}` })) });
+
+    it('says how many it lists and that a search finds the others', async () => {
+      h.fetchWithAuth.mockResolvedValue(res(200, many(25)));
+      renderPicker();
+      expect((await screen.findByTestId('wisp-picker-limit')).textContent).toBe('Up to 25 are listed. Search to find others.');
+      expect(screen.getByTestId('wisp-picker-search')).toHaveAccessibleDescription('Up to 25 are listed. Search to find others.');
+    });
+
+    it('says nothing when it holds fewer than it could', async () => {
+      h.fetchWithAuth.mockResolvedValue(res(200, many(24)));
+      renderPicker();
+      await screen.findByTestId('wisp-picker-row-ticket-m0');
+      expect(screen.queryByTestId('wisp-picker-limit')).toBeNull();
+    });
+
+    it('says what was searched where only the newest can be, also beside "No matches."', async () => {
+      h.fetchWithAuth.mockImplementation(async (url: string) => res(200, many(url.startsWith('/ai/agents') ? 50 : 1)));
+      renderPicker();
+      fireEvent.click(screen.getByTestId('wisp-picker-kind-run'));
+      expect((await screen.findByTestId('wisp-picker-limit')).textContent).toBe('Searched in the newest 50.');
+      fireEvent.change(screen.getByTestId('wisp-picker-search'), { target: { value: 'zzz' } });
+      expect(await screen.findByTestId('wisp-picker-empty')).toBeTruthy();
+      expect(screen.getByTestId('wisp-picker-limit').textContent).toBe('Searched in the newest 50.');
+    });
+  });
+
+  describe('several organizations', () => {
+    const two = [{ id: 'org-a', name: 'Example Waterworks, Northern Region' }, { id: 'org-b', name: 'Example Waterworks, Southern Region' }];
+    const row = async () => (await screen.findByTestId('wisp-picker-row-ticket-t1')).textContent;
+
+    it('names the organization of each row', async () => {
+      orgs.organizations = two;
+      renderPicker();
+      expect(await row()).toContain('Example Waterworks, Northern Region');
+    });
+
+    it('does not repeat it while the header shows one organization, or there is only one', async () => {
+      orgs.organizations = two;
+      orgs.currentOrgId = 'org-a';
+      renderPicker();
+      expect(await row()).not.toContain('Northern Region');
+    });
+
+    it('does not name an organization twice', async () => {
+      orgs.organizations = two;
+      h.fetchWithAuth.mockImplementation(async (url: string) => res(200, url.startsWith('/orgs/organizations') ? { data: [{ id: 'org-a', name: two[0]!.name, status: 'active' }] } : tickets));
+      renderPicker();
+      fireEvent.click(screen.getByTestId('wisp-picker-kind-organization'));
+      const text = (await screen.findByTestId('wisp-picker-row-organization-org-a')).textContent!;
+      expect(text.split('Northern Region')).toHaveLength(2);
+    });
   });
 
   it('shows the error state, not an empty list, on a 500', async () => {

@@ -39,6 +39,7 @@ import { dialogInHash, setDevicesDialogHash } from '../devices/devicesDialogHash
 import { currentSiteAddress } from '../../lib/siteAddress';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
 import { identifierLookup } from '../../lib/paletteIdentifiers';
+import { listWithSearch, openInAllOrganizations, pickMore } from '../../lib/paletteMore';
 import { modifierKey } from '../../lib/keyboard/shortcutKeys';
 import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
@@ -80,7 +81,7 @@ type CommandItem = {
   icon: LucideIcon;
   kind: 'action' | 'recent' | 'result';
   category?: SearchCategory;
-  /** Customer label shown beside a server result (#11803). */
+  /** Customer, the second line of a server result (#11803). */
   orgLabel?: string;
   /** A tab of the result above it (a site's Devices tab), drawn indented. */
   subResult?: boolean;
@@ -93,6 +94,8 @@ type Section = {
   labelKey?: string;
   icon: LucideIcon;
   items: CommandItem[];
+  /** There are more of this kind than its items, and no list that could be opened with the search. */
+  cut?: boolean;
 };
 
 const CATEGORY_ORDER: SearchCategory[] = [
@@ -411,10 +414,12 @@ type SearchAnswer = {
   lateDevices: SearchResult[];
   lookup: 'idle' | 'pending' | 'failed';
   flowsFailed: boolean;
+  /** Kinds of which the server has more than it answered (`lib/paletteMore`). */
+  more: string[];
 };
 
 const NO_ANSWER: SearchAnswer = {
-  key: '', loading: false, error: null, results: [], lateDevices: [], lookup: 'idle', flowsFailed: false
+  key: '', loading: false, error: null, results: [], lateDevices: [], lookup: 'idle', flowsFailed: false, more: []
 };
 
 const answerKey = (text: string, orgId: string | null, narrowed: boolean) => JSON.stringify([text, orgId, narrowed]);
@@ -507,7 +512,7 @@ export default function CommandPalette() {
   // Rows of the server are shown, and can be chosen, only for the text and the
   // customer of this render: an answer for anything else counts as none.
   const isCurrent = showResults && answer.key === answerKey(trimmedQuery, selectedOrgId, narrowed);
-  const { results, lateDevices, lookup: lookupState, flowsFailed, error: errorMessage } = isCurrent ? answer : NO_ANSWER;
+  const { results, lateDevices, lookup: lookupState, flowsFailed, more, error: errorMessage } = isCurrent ? answer : NO_ANSWER;
   const isLoading = showResults && (!isCurrent || answer.loading);
 
   useEffect(() => {
@@ -738,7 +743,7 @@ export default function CommandPalette() {
       next?.();
     };
 
-    const findByIdentifier = async (params: URLSearchParams, shown: Set<string>) => {
+    const findByIdentifier = async (params: URLSearchParams, shown: Set<string>, namesMore: string[]) => {
       slot.running = true;
       try {
         const response = await fetchWithAuth(`/search?${params.toString()}`, {
@@ -750,6 +755,7 @@ export default function CommandPalette() {
           // The answer holds the names again: only what an identifier found is new.
           lateDevices: normalizeResults(payload).filter((result) => result.type === 'devices' && result.match && !shown.has(`devices:${result.id}`)),
           lookup: pickIncomplete(payload).includes('identifiers') ? 'failed' : 'idle',
+          more: [...namesMore, ...pickMore(payload).filter((kind) => kind === 'identifiers')],
         });
       } catch (error: unknown) {
         if (isActive) console.warn('[CommandPalette] search by identifier failed', error);
@@ -809,12 +815,13 @@ export default function CommandPalette() {
           loading: false,
           lookup: lookupFollows ? 'pending' : incomplete.includes('identifiers') ? 'failed' : 'idle',
           flowsFailed: incomplete.includes('flows'),
+          more: pickMore(payload),
         });
         if (lookupFollows) {
           params.delete('include');
           params.set('deviceFields', 'identifiers');
           const shown = new Set(found.map((result) => `${result.type}:${result.id}`));
-          const start = () => { void findByIdentifier(params, shown); };
+          const start = () => { void findByIdentifier(params, shown, pickMore(payload)); };
           // Only the newest text waits: a change of the text empties the place.
           if (slot.running) slot.waiting = start;
           else start();
@@ -911,6 +918,7 @@ export default function CommandPalette() {
       };
     };
 
+    const onlyOneOrganization = !more.includes('organizations') && results.filter((result) => result.type === 'organizations').length === 1;
     results.forEach((result, index) => {
       // The server no longer owns settings results; ignore any from an older API.
       if (result.type === 'settings' || result.type === 'pages') return;
@@ -919,8 +927,9 @@ export default function CommandPalette() {
       const item = toItem(result, index);
       const { key, href } = item;
       grouped[result.type].push(item);
-      // An organization offers its record's tabs, each found from its name.
-      if (result.type === 'organizations' && result.id) {
+      // The only organization found offers its record's tabs, each found from its name.
+      // Of several, the tabs would push the next organization out of sight.
+      if (result.type === 'organizations' && result.id && onlyOneOrganization) {
         orgRecordTabs.forEach((tab) => {
           grouped.organizations.push({
             key: `${key}#${tab}`,
@@ -949,10 +958,27 @@ export default function CommandPalette() {
       }
     });
 
+    // The last row of a kind of which there is more: its list, with this search.
+    more.forEach((kind) => {
+      const href = listWithSearch(kind, trimmedQuery);
+      if (!href || (kind === 'tickets' && !showTickets)) return;
+      // A list shows the header's customer; this search covered all of them.
+      const inAll = canNarrow && !narrowed && kind !== 'organizations';
+      grouped[kind as SearchCategory].push({
+        key: `more:${kind}`,
+        title: t(/* i18n-dynamic */ `layout.search.more.${kind}`, { text: trimmedQuery }),
+        description: inAll ? t('layout.org.allOrganizations') : undefined,
+        href,
+        onSelect: inAll ? () => void openInAllOrganizations(href, t('layout.org.toast.showingAll')) : undefined,
+        icon: Search,
+        kind: 'result'
+      });
+    });
+
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
     return { resultItemsByCategory: grouped, lateDeviceItems: lateDevices.map(toItem) };
-  }, [results, lateDevices, offersFlows, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
+  }, [results, lateDevices, more, trimmedQuery, canNarrow, offersFlows, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
     const builtSections: Section[] = [];
@@ -1015,7 +1041,8 @@ export default function CommandPalette() {
           label: CATEGORY_CONFIG[category].label,
           labelKey: SECTION_LABEL_KEYS[category],
           icon: CATEGORY_CONFIG[category].icon,
-          items
+          items,
+          cut: more.includes(category === 'devices' && lateDeviceItems.length === 0 ? 'identifiers' : category) && !items.some((item) => item.key === `more:${category}`)
         });
       });
       // Last, because it arrives last: nothing the user reads or has marked moves.
@@ -1023,7 +1050,8 @@ export default function CommandPalette() {
         id: 'devices-by-identifier',
         label: 'Devices by address or serial number',
         icon: Monitor,
-        items: lateDeviceItems
+        items: lateDeviceItems,
+        cut: more.includes('identifiers')
       });
     }
 
@@ -1031,6 +1059,7 @@ export default function CommandPalette() {
   }, [
     localActionMatches,
     lateDeviceItems,
+    more,
     localRecentMatches,
     quickActionItems,
     recentDeviceItems,
@@ -1222,7 +1251,7 @@ export default function CommandPalette() {
               {sections.length > 0 && (
               <div id={listId} role="listbox" aria-label={t('layout.search.prompt')} className="border-t first:border-t-0">
               {sections.map((section) => (
-                  <div key={section.id} role="group" aria-labelledby={`${listId}-section-${section.id}`} data-testid={`palette-section-${section.id}`} className="border-t first:border-t-0">
+                  <div key={section.id} role="group" aria-labelledby={`${listId}-section-${section.id}`} aria-describedby={section.cut ? `${listId}-cut-${section.id}` : undefined} data-testid={`palette-section-${section.id}`} className="border-t first:border-t-0">
                     <div
                       id={`${listId}-section-${section.id}`}
                       role="presentation"
@@ -1268,7 +1297,15 @@ export default function CommandPalette() {
                               )}
                             />
                             <div className="min-w-0 flex-1">
-                              <div data-testid="palette-item-title" className="truncate font-medium">{item.title}</div>
+                              <div data-testid="palette-item-title" className="wrap-anywhere font-medium">{item.title}</div>
+                              {item.orgLabel && (
+                                <div
+                                  data-testid="palette-item-org"
+                                  className={cn('wrap-anywhere text-xs', isActive ? 'text-primary-foreground/90' : 'text-muted-foreground')}
+                                >
+                                  {item.orgLabel}
+                                </div>
+                              )}
                               {item.description && (
                                 <div
                                   className={cn(
@@ -1280,20 +1317,6 @@ export default function CommandPalette() {
                                 </div>
                               )}
                             </div>
-                            {item.orgLabel && (
-                              <span
-                                data-testid="palette-item-org"
-                                title={item.orgLabel}
-                                className={cn(
-                                  'max-w-[40%] shrink-0 truncate rounded border px-1.5 py-0.5 text-[11px]',
-                                  isActive
-                                    ? 'border-primary-foreground/40 text-primary-foreground/90'
-                                    : 'text-muted-foreground'
-                                )}
-                              >
-                                {item.orgLabel}
-                              </span>
-                            )}
                             {itemIndex >= 0 && itemIndex < 9 && (
                               <kbd
                                 aria-hidden="true"
@@ -1313,6 +1336,11 @@ export default function CommandPalette() {
                         );
                       })}
                     </div>
+                    {section.cut && (
+                      <div id={`${listId}-cut-${section.id}`} role="presentation" className="px-5 pb-3 text-xs text-muted-foreground">
+                        {t('layout.search.more.first', { shown: section.items.filter((item) => !item.subResult).length })}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

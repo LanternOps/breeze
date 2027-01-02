@@ -229,6 +229,22 @@ describe('GET /search?deviceFields=identifiers', () => {
     expect(render(queries[1]!.where)).toMatchObject({ sql: expect.stringContaining('"devices"."id" not in'), params: expect.arrayContaining(['dev-1']) });
   });
 
+  it('says apart whether there are more devices by name and more by an identifier', async () => {
+    const named = [1, 2].map((n) => ({ ...device, id: `dev-${n}` }));
+    const hit = (n: number) => ({ ...device, id: `hit-${n}`, matchField: 'serialNumber', matchValue: `C02XK1AB${n}` });
+    answers = [named, [hit(1)]];
+    const byName = await (await app.request('/search?q=C02XK1AB&deviceFields=identifiers&limit=4')).json();
+    expect(byName.results.map((r: { id: string }) => r.id)).toEqual(['dev-1', 'hit-1']);
+    expect(byName.more).toEqual(['devices']);
+    // Only what the answer names is left out of the read by identifier.
+    expect(render(queries[1]!.where).params).not.toContain('dev-2');
+
+    answers = [[device], [hit(1), hit(2)]];
+    const byIdentifier = await (await app.request('/search?q=C02XK1AB&deviceFields=identifiers&limit=4')).json();
+    expect(byIdentifier.results.map((r: { id: string }) => r.id)).toEqual(['dev-1', 'hit-1']);
+    expect(byIdentifier.more).toEqual(['identifiers']);
+  });
+
   it('answers with the names and says what is missing when the identifiers cannot be read', async () => {
     const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
     answers = [[device], Promise.reject(new Error('boom')) as never];
@@ -247,7 +263,7 @@ describe('GET /search?deviceFields=identifiers', () => {
 
   it('orders by relevance, name and then id before the limit', async () => {
     await app.request('/search?q=C02XK1AB&deviceFields=identifiers&limit=8');
-    expect(queries[1]!.limit).toBe(2);
+    expect(queries[1]!.limit).toBe(3);
     expect(render(queries[1]!.orderBy.at(-1)!).sql).toContain(`"${'devices'}"."${devices.id.name}" asc`);
   });
 });

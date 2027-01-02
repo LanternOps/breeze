@@ -7,10 +7,13 @@ import type { PointerEvent } from 'react';
  *
  * Put it on the element with the text, never on the link or button around it:
  * there the title would be a description, and a screen reader says the name twice.
+ *
+ * `besideOuterTitle`: the title around it is a hint (a shortcut) and not this
+ * text, so over the text the text itself is the more useful one.
  */
-export function titleWhileCut(event: PointerEvent<HTMLElement>): void {
+export function titleWhileCut(event: PointerEvent<HTMLElement>, { besideOuterTitle = false }: { besideOuterTitle?: boolean } = {}): void {
   const text = event.currentTarget;
-  if (text.scrollWidth > text.clientWidth && !text.parentElement?.closest('[title]')) {
+  if (text.scrollWidth > text.clientWidth && (besideOuterTitle || !text.parentElement?.closest('[title]'))) {
     text.title = text.textContent ?? '';
   } else {
     text.removeAttribute('title');

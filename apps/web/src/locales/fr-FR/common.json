@@ -933,6 +933,15 @@
         "macAddress": "Adresse MAC : {{value}}",
         "ipAddress": "Adresse IP : {{value}}"
       },
+      "more": {
+        "devices": "Tous les dispositifs correspondant à « {{text}} »",
+        "organizations": "Toutes les organisations correspondant à « {{text}} »",
+        "sites": "Tous les sites correspondant à « {{text}} »",
+        "scripts": "Tous les scénarios correspondant à « {{text}} »",
+        "alerts": "Toutes les alertes correspondant à « {{text}} »",
+        "tickets": "Tickets ouverts correspondant à « {{text}} »",
+        "first": "Les {{shown}} premiers sont affichés"
+      },
       "actions": {
         "newDevice": "Nouveau dispositif",
         "newDeviceDescription": "Ajouter un dispositif à votre parc",

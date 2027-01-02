@@ -1079,6 +1079,8 @@
       "loading": "Aranıyor…",
       "empty": "Eşleşme yok.",
       "loadFailed": "Bu liste yüklenemedi.",
+      "limitSearch": "En fazla {{limit}} öğe listelenir. Diğerlerini bulmak için arama yapın.",
+      "limitNewest": "En yeni {{limit}} öğe içinde arandı.",
       "alreadyLinked": "Zaten bağlı",
       "close": "Kapat"
     },

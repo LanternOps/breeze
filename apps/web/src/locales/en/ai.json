@@ -1079,6 +1079,8 @@
       "loading": "Searching…",
       "empty": "No matches.",
       "loadFailed": "Could not load this list.",
+      "limitSearch": "Up to {{limit}} are listed. Search to find others.",
+      "limitNewest": "Searched in the newest {{limit}}.",
       "alreadyLinked": "Already linked",
       "close": "Close"
     },

@@ -33,6 +33,9 @@ const props = {
   onAnnounce: vi.fn(),
 };
 
+const device = { id: 'dev-9', hostname: 'FRONTDESK-01', displayName: 'WS-FRONTDESK', osType: 'windows', status: 'online', siteId: 'site-1', siteName: 'HQ' };
+const optionsOf = (data: unknown[], total = data.length) => res({ data, page: { limit: 50, total, hasMore: total > data.length, nextCursor: total > data.length ? 'next' : null } });
+
 const writes = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method);
 
 beforeEach(() => {
@@ -122,13 +125,13 @@ describe('LinkSection — unlinked asset', () => {
 
   it('keeps the manual picker open and surfaces link failure inline', async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (!init?.method) return Promise.resolve(res({ data: [{ id: 'dev-9', displayName: 'WS-FRONTDESK', status: 'online' }] }));
+      if (!init?.method) return Promise.resolve(optionsOf([device]));
       return Promise.resolve(res({ error: 'Device belongs to a different site' }, 400));
     });
     render(<LinkSection {...props} />);
 
     fireEvent.click(screen.getByTestId('network-detail-link-manually'));
-    fireEvent.change(await screen.findByTestId('network-detail-link-manually-select'), { target: { value: 'dev-9' } });
+    fireEvent.click(await screen.findByRole('radio', { name: /WS-FRONTDESK/ }));
     fireEvent.click(screen.getByTestId('network-detail-link-manually-submit'));
 
     expect(await screen.findByTestId('network-detail-link-manually-error')).toHaveTextContent('Device belongs to a different site');
@@ -136,17 +139,45 @@ describe('LinkSection — unlinked asset', () => {
     expect(props.onSaved).not.toHaveBeenCalled();
   });
 
+  // The former list held the first 500 devices of the site and had no search.
+  it('offers the devices of the site with a search, and links one that only the search finds', async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return Promise.resolve(res());
+      const params = new URLSearchParams(url.split('?')[1]);
+      if (!url.startsWith('/devices/options') || params.get('siteId') !== 'site-1') return Promise.resolve(optionsOf([]));
+      return Promise.resolve(params.get('search') === 'front' || params.get('includeIds') ? optionsOf([device]) : optionsOf([{ ...device, id: 'dev-1', hostname: 'AAA', displayName: null }], 900));
+    });
+    render(<LinkSection {...props} />);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('network-detail-link-manually'));
+    await screen.findByRole('radio', { name: /AAA/ });
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'front' } });
+    fireEvent.click(await screen.findByRole('radio', { name: /WS-FRONTDESK/ }));
+    await waitFor(() => expect(screen.getByTestId('network-detail-link-manually-submit')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('network-detail-link-manually-submit'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse((writes()[0]![1] as RequestInit).body as string)).toEqual({ deviceId: 'dev-9' });
+  });
+
+  it('asks for nothing and says why when the asset has no site', async () => {
+    render(<LinkSection {...props} extras={{ siteId: null }} />);
+    fireEvent.click(screen.getByTestId('network-detail-link-manually'));
+    expect(await screen.findByTestId('network-detail-link-manually-error')).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByTestId('network-detail-link-manually-submit')).toBeDisabled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('links manually through the mutation hook (POST /discovery/assets/:id/link)', async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (!init?.method) return Promise.resolve(res({ data: [{ id: 'dev-9', displayName: 'WS-FRONTDESK', status: 'online' }] }));
+      if (!init?.method) return Promise.resolve(optionsOf([device]));
       return Promise.resolve(res());
     });
     render(<LinkSection {...props} />);
 
     fireEvent.click(screen.getByTestId('network-detail-link-manually'));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/devices?siteId=site-1'));
-    expect(await screen.findByRole('combobox', { name: 'Select a device' })).toBeInTheDocument();
-    fireEvent.change(screen.getByTestId('network-detail-link-manually-select'), { target: { value: 'dev-9' } });
+    fireEvent.click(await screen.findByRole('radio', { name: /WS-FRONTDESK/ }));
     fireEvent.click(screen.getByTestId('network-detail-link-manually-submit'));
 
     await waitFor(() => expect(writes()).toHaveLength(1));

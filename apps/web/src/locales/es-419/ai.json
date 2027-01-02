@@ -1079,6 +1079,8 @@
       "loading": "Buscando…",
       "empty": "Sin coincidencias.",
       "loadFailed": "No se pudo cargar esta lista.",
+      "limitSearch": "Se muestran hasta {{limit}}. Busca para encontrar otros.",
+      "limitNewest": "Se buscó en los {{limit}} más recientes.",
       "alreadyLinked": "Ya vinculado",
       "close": "Cerrar"
     },

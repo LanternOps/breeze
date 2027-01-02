@@ -59,6 +59,7 @@
     "description": "Beschreibung",
     "contract": "Vertrag",
     "noContract": "Keinem Vertrag zugeordnet",
+    "contractsLimit": "Bis zu {{limit}} Verträge werden angezeigt.",
     "contractsUnavailable": "Die Verträge dieser Organisation konnten nicht geladen werden. Laden Sie die Seite neu, bevor Sie speichern.",
     "contractsCut": "{{shown}} von {{total}} Verträgen werden angezeigt. Für einen anderen fügen Sie die Leistung auf der Seite dieses Vertrags hinzu.",
     "cadence": "Turnus",

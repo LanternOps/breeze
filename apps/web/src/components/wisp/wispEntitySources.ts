@@ -13,6 +13,8 @@ export type EntitySource = {
   listUrl: (search: string) => string;
   /** True when the endpoint filters by `search`; otherwise the picker filters client-side. */
   serverSearch: boolean;
+  /** The most rows one answer holds (the `limit` of `listUrl`); null for a list that always comes whole. */
+  limit: number | null;
   /** Throws on a body without a `data` array — a contract break must not read as "no matches". */
   rows: (body: unknown) => PickerRow[];
 };
@@ -30,6 +32,7 @@ function source(
   return {
     kind,
     serverSearch,
+    limit: Number(/limit=(\d+)/.exec(base)?.[1]) || null,
     listUrl: (search) => {
       const q = search.trim();
       return serverSearch && q ? `${base}&search=${encodeURIComponent(q)}` : base;
@@ -58,13 +61,13 @@ export const WISP_ENTITY_SOURCES: Record<WispEntityKind, EntitySource> = {
     const n = typeof r.internalNumber === 'number' || str(r.internalNumber) ? `#${String(r.internalNumber).trim()}` : null;
     return { label: joined(n, ' ', str(r.subject)), status: str(r.status), orgId: orgOf(r) };
   }),
-  quote: source('quote', '/quotes?limit=50', false, (r) => ({
+  quote: source('quote', '/quotes?limit=50', true, (r) => ({
     label: joined(str(r.quoteNumber), ' ', str(r.title)), status: str(r.status), orgId: orgOf(r),
   })),
-  invoice: source('invoice', '/invoices?limit=50', false, (r) => ({
+  invoice: source('invoice', '/invoices?limit=50', true, (r) => ({
     label: str(r.invoiceNumber), status: str(r.status), orgId: orgOf(r),
   })),
-  contract: source('contract', '/contracts?limit=50', false, (r) => ({
+  contract: source('contract', '/contracts?limit=50', true, (r) => ({
     label: str(r.name), status: str(r.status), orgId: orgOf(r),
   })),
   device: source('device', '/devices?limit=25', true, (r) => ({
@@ -74,15 +77,16 @@ export const WISP_ENTITY_SOURCES: Record<WispEntityKind, EntitySource> = {
   organization: source('organization', '/orgs/organizations?limit=25', true, (r, id) => ({
     label: str(r.name), status: str(r.status), orgId: id,
   })),
-  site: source('site', '/orgs/sites?limit=50', false, (r) => ({ label: str(r.name), status: null, orgId: orgOf(r) })),
-  alert: source('alert', '/alerts?limit=50', false, (r) => ({ label: str(r.title), status: str(r.status), orgId: orgOf(r) })),
+  site: source('site', '/orgs/sites?limit=50', true, (r) => ({ label: str(r.name), status: null, orgId: orgOf(r) })),
+  alert: source('alert', '/alerts?limit=50', true, (r) => ({ label: str(r.title), status: str(r.status), orgId: orgOf(r) })),
+  // This route takes no search: newest first, and the picker filters what it got.
   run: source('run', '/ai/agents/runs?limit=50', false, (r) => ({
     // A run without an agent name is still linkable; its id is the label of last resort.
     label: str(r.agentName) ? joined(str(r.agentName), ' — ', str(r.summaryExcerpt)) : null,
     status: str(r.status),
     orgId: orgOf(r),
   })),
-  task: source('task', '/ai/operator/tasks?limit=50', false, (r) => {
+  task: source('task', '/ai/operator/tasks?limit=50', true, (r) => {
     const target = r.target && typeof r.target === 'object' ? (r.target as Raw) : null;
     return { label: str(r.objective) ?? str(target?.label), status: str(r.state), orgId: orgOf(r) };
   }),

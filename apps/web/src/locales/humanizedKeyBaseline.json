@@ -1388,7 +1388,6 @@
   "devices.networkDeviceDetailPage.fields.networkMonitoring",
   "devices.networkDeviceDetailPage.fields.pollStatus",
   "devices.networkDeviceDetailPage.fields.pollingInterval",
-  "devices.networkDeviceDetailPage.linkManuallyErrors.loadDevices",
   "devices.networkDeviceDetailPage.manuallySet",
   "devices.networkDeviceDetailPage.notConfigured",
   "devices.networkDeviceDetailPage.printer.errors.doorOpen",

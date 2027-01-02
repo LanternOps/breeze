@@ -193,6 +193,9 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   // palette's default request) and a full page of records never crowds out the
   // organization or the ticket.
   const perCategoryLimit = Math.max(1, Math.min(8, Math.ceil(limit / 4)));
+  // Each read asks for one row more than the answer gives: with that row there
+  // is more than the person sees, and no second query has to count.
+  const readLimit = perCategoryLimit + 1;
   const searchTerm = `%${escapeLike(q)}%`;
   // Pass the token scope, as requirePermission does (#5733): the resolver's
   // platform-admin branch needs it, and without it a system token resolved to
@@ -387,14 +390,14 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     ? ticketMatch(auth, q, selectedOrgId, orgConditionFor(tickets.orgId))
     : null;
 
-  const [deviceNameRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows] = await Promise.all([
+  const [readDevices, readSites, readScripts, readAlerts, readOrganizations, readTickets] = await Promise.all([
     canReadDevices
       ? db
           .select(deviceColumns)
           .from(devices)
           .where(deviceWhereCondition)
           .orderBy(...deviceOrder)
-          .limit(perCategoryLimit)
+          .limit(readLimit)
       : Promise.resolve([]),
     searchSites
       ? db
@@ -402,7 +405,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .from(sites)
           .where(siteWhereCondition)
           .orderBy(...siteOrder)
-          .limit(perCategoryLimit)
+          .limit(readLimit)
       : Promise.resolve([]),
     canReadScripts
       ? db
@@ -415,7 +418,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .from(scripts)
           .where(scriptsOrgCondition ? and(scriptsOrgCondition as never, scriptQuery as never) : scriptQuery)
           .orderBy(...scriptOrder)
-          .limit(perCategoryLimit)
+          .limit(readLimit)
       : Promise.resolve([]),
     canReadAlerts
       ? allowedSiteIds
@@ -431,7 +434,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .leftJoin(devices, eq(alerts.deviceId, devices.id))
           .where(and(orgConditionFor(alerts.orgId), alertSiteCondition, alertQuery))
           .orderBy(...alertOrder)
-          .limit(perCategoryLimit)
+          .limit(readLimit)
         : db
           .select({
             id: alerts.id,
@@ -443,7 +446,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .from(alerts)
           .where(orgConditionFor(alerts.orgId) ? and(orgConditionFor(alerts.orgId) as never, alertQuery as never) : alertQuery)
           .orderBy(...alertOrder)
-          .limit(perCategoryLimit)
+          .limit(readLimit)
       : Promise.resolve([]),
     searchOrganizations
       ? db
@@ -451,7 +454,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .from(organizations)
           .where(organizationWhereCondition)
           .orderBy(...organizationOrder)
-          .limit(perCategoryLimit)
+          .limit(readLimit)
       : Promise.resolve([]),
     ticketQuery
       ? db
@@ -474,9 +477,17 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
             desc(tickets.updatedAt),
             asc(tickets.id),
           )
-          .limit(perCategoryLimit)
+          .limit(readLimit)
       : Promise.resolve([])
   ]);
+
+  const given = <T>(rows: T[]): T[] => rows.slice(0, perCategoryLimit);
+  const deviceNameRows = given(readDevices);
+  const siteRows = given(readSites);
+  const scriptRows = given(readScripts);
+  const alertRows = given(readAlerts);
+  const organizationRows = given(readOrganizations);
+  const ticketRows = given(readTickets);
 
   // What the answer can do without comes after the batch, one at a time and
   // each with a time limit: the names are returned whatever happens here.
@@ -488,7 +499,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     return rows ?? [];
   };
   const namedDeviceIds = deviceNameRows.map((row) => row.id);
-  const deviceIdentifierRows = await optional('identifiers', canReadDevices && deviceIdentifiers !== null, async () =>
+  const readIdentifiers = await optional('identifiers', canReadDevices && deviceIdentifiers !== null, async () =>
     db
       .select({
         ...deviceColumns,
@@ -499,10 +510,13 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       .innerJoin(deviceIdentifierHits(deviceIdentifiers!, orgConditionFor), sql`hit.device_id = ${devices.id}`)
       .where(and(deviceReach, namedDeviceIds.length > 0 ? notInArray(devices.id, namedDeviceIds) : undefined))
       .orderBy(...devicePreferred, asc(deviceIdentifierRank), ...deviceNameOrder)
-      .limit(perCategoryLimit));
+      .limit(readLimit));
+  const deviceIdentifierRows = given(readIdentifiers);
   // The read of the list of flows itself, so that both reach the same rows.
-  const flowRows = await optional('flows', searchFlows, async () =>
-    (await listFlows(auth, { search: q, orgId: selectedOrgId, preferOrgId, limit: perCategoryLimit })).flows);
+  const readFlows = await optional('flows', searchFlows, async () =>
+    (await listFlows(auth, { search: q, orgId: selectedOrgId, preferOrgId, limit: readLimit })).flows);
+
+  const flowRows = given(readFlows);
 
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
     ...deviceNameRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
@@ -529,6 +543,19 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       description: row.severity || row.message || undefined
     }))
   ].slice(0, limit);
+  // The kinds of which something was read that the answer does not hold, also
+  // because `limit` cut it off. `identifiers` are the devices found by one.
+  const shown = (type: string) => results.filter((row) => row.type === type).length;
+  const more = ([
+    ['devices', readDevices.length > shown('devices')],
+    ['sites', readSites.length > shown('sites')],
+    ['scripts', readScripts.length > shown('scripts')],
+    ['alerts', readAlerts.length > shown('alerts')],
+    ['organizations', readOrganizations.length > organizationRows.length],
+    ['tickets', readTickets.length > ticketRows.length],
+    ['flows', readFlows.length > flowRows.length],
+    ['identifiers', readIdentifiers.length > deviceIdentifierRows.length],
+  ] as const).flatMap(([kind, isMore]) => (isMore ? [kind] : []));
   // Beside `limit` and after the names, so that they take no place from any of them.
   results.push(...deviceIdentifierRows.map(({ matchField, matchValue, ...row }) =>
     deviceSearchResult({ ...row, match: { field: matchField, value: matchValue } }) as Record<string, unknown> & { orgId: string }));
@@ -574,6 +601,8 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       ...ticketResults.map(withOrgName),
       ...flowResults.map(withOrgName),
     ],
+    // Only when there is more of a kind than `results` holds.
+    ...(more.length > 0 ? { more } : {}),
     // Only when an optional part could not be read: the list is not complete.
     ...(incomplete.length > 0 ? { incomplete } : {}),
   });
