@@ -263,11 +263,11 @@ describe('AuditFilters (#9672)', () => {
     });
 
     it('typed with a mistake can be corrected: Tab closes the list, and opening it again shows the text', async () => {
-      await type('dana@exmaple.com');
+      await type('dana@exampel.test');
       await userEvent.tab();
       expect(screen.queryByRole('listbox')).toBeNull();
       await userEvent.click(field());
-      expect(screen.getByPlaceholderText('Search users')).toHaveValue('dana@exmaple.com');
+      expect(screen.getByPlaceholderText('Search users')).toHaveValue('dana@exampel.test');
     });
 
     it.each([['dana reed', 'u1'], [' SAM@example.com ', 'u2']])('typed as exactly one name or email ("%s") is that one', async (text, id) => {
