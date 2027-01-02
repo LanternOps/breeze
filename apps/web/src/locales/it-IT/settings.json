@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Pianificazioni",
-      "description": "Pianificazioni cron che eseguono la scansione della flotta di questo agente. I partner definiscono la baseline; le organizzazioni possono solo restringerla.",
-      "partnerOnly": "Le pianificazioni di scansione possono essere collegate solo a un agente valido per tutto il partner.",
+      "description": "Pianificazioni cron che avviano questo agente. I partner definiscono la baseline; le organizzazioni possono solo restringerla.",
+      "partnerOnly": "Le pianificazioni possono essere collegate solo a un agente valido per tutto il partner.",
       "loading": "Caricamento delle pianificazioni…",
-      "loadFailed": "Impossibile caricare le pianificazioni di scansione.",
-      "empty": "Nessuna pianificazione di scansione.",
+      "loadFailed": "Impossibile caricare le pianificazioni.",
+      "empty": "Nessuna pianificazione.",
       "add": "Aggiungi pianificazione",
       "edit": "Modifica",
       "save": "Salva pianificazione",

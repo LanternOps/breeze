@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Horaires",
-      "description": "Horaires cron qui exécutent le balayage du parc de cet agent. Les partenaires définissent la référence; les organisations peuvent seulement la restreindre.",
-      "partnerOnly": "Les horaires de balayage ne peuvent être associés qu'à un agent valable pour tout le partenaire.",
+      "description": "Horaires cron qui lancent cet agent. Les partenaires définissent la référence; les organisations peuvent seulement la restreindre.",
+      "partnerOnly": "Les horaires ne peuvent être associés qu'à un agent valable pour tout le partenaire.",
       "loading": "Chargement des horaires…",
-      "loadFailed": "Impossible de charger les horaires de balayage.",
-      "empty": "Aucun horaire de balayage pour l'instant.",
+      "loadFailed": "Impossible de charger les horaires.",
+      "empty": "Aucun horaire pour l'instant.",
       "add": "Ajouter un horaire",
       "edit": "Modifier",
       "save": "Enregistrer l'horaire",

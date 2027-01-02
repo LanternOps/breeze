@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Schedules",
-      "description": "Cron schedules that run this agent's fleet sweep. Partners set the baseline; organizations can only tighten it.",
-      "partnerOnly": "Sweep schedules can only be attached to a partner-wide agent.",
+      "description": "Cron schedules that start this agent. Partners set the baseline; organizations can only tighten it.",
+      "partnerOnly": "Schedules can only be attached to a partner-wide agent.",
       "loading": "Loading schedules…",
-      "loadFailed": "Could not load sweep schedules.",
-      "empty": "No sweep schedules yet.",
+      "loadFailed": "Could not load the schedules.",
+      "empty": "No schedules yet.",
       "add": "Add schedule",
       "edit": "Edit",
       "save": "Save schedule",

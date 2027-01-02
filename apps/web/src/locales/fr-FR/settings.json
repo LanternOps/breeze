@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Planifications",
-      "description": "Planifications cron qui exécutent le balayage de parc de cet agent. Les partenaires définissent la référence ; les organisations peuvent seulement la restreindre.",
-      "partnerOnly": "Les planifications de balayage ne peuvent être associées qu'à un agent valable pour tout le partenaire.",
+      "description": "Planifications cron qui lancent cet agent. Les partenaires définissent la référence ; les organisations peuvent seulement la restreindre.",
+      "partnerOnly": "Les planifications ne peuvent être associées qu'à un agent valable pour tout le partenaire.",
       "loading": "Chargement des planifications…",
-      "loadFailed": "Impossible de charger les planifications de balayage.",
-      "empty": "Aucune planification de balayage pour l'instant.",
+      "loadFailed": "Impossible de charger les planifications.",
+      "empty": "Aucune planification pour l'instant.",
       "add": "Ajouter une planification",
       "edit": "Modifier",
       "save": "Enregistrer la planification",

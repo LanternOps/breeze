@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Zamanlamalar",
-      "description": "Bu aracının filo taramasını çalıştıran cron zamanlamaları. Temel çizgiyi iş ortakları belirler; kuruluşlar yalnızca daraltabilir.",
-      "partnerOnly": "Tarama zamanlamaları yalnızca iş ortağı genelindeki bir aracıya eklenebilir.",
+      "description": "Bu aracıyı başlatan cron zamanlamaları. Temel çizgiyi iş ortakları belirler; kuruluşlar yalnızca daraltabilir.",
+      "partnerOnly": "Zamanlamalar yalnızca iş ortağı genelindeki bir aracıya eklenebilir.",
       "loading": "Zamanlamalar yükleniyor…",
-      "loadFailed": "Tarama zamanlamaları yüklenemedi.",
-      "empty": "Henüz tarama zamanlaması yok.",
+      "loadFailed": "Zamanlamalar yüklenemedi.",
+      "empty": "Henüz zamanlama yok.",
       "add": "Zamanlama ekle",
       "edit": "Düzenle",
       "save": "Zamanlamayı kaydet",

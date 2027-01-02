@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Zeitpläne",
-      "description": "Cron-Zeitpläne, die den Flotten-Sweep dieses Agenten ausführen. Partner legen die Basis fest; Organisationen können sie nur einschränken.",
-      "partnerOnly": "Sweep-Zeitpläne können nur an einen partnerweiten Agenten angehängt werden.",
+      "description": "Cron-Zeitpläne, die diesen Agenten starten. Partner legen die Basis fest; Organisationen können sie nur einschränken.",
+      "partnerOnly": "Zeitpläne können nur an einen partnerweiten Agenten angehängt werden.",
       "loading": "Zeitpläne werden geladen …",
-      "loadFailed": "Sweep-Zeitpläne konnten nicht geladen werden.",
-      "empty": "Noch keine Sweep-Zeitpläne.",
+      "loadFailed": "Die Zeitpläne konnten nicht geladen werden.",
+      "empty": "Noch keine Zeitpläne.",
       "add": "Zeitplan hinzufügen",
       "edit": "Bearbeiten",
       "save": "Zeitplan speichern",
