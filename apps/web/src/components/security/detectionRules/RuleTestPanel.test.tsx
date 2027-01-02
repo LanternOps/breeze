@@ -11,6 +11,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../../shared/Toast', () => ({ showToast }));
 
+import { held } from '@/testUtils/waitingButton';
 import RuleTestPanel from './RuleTestPanel';
 
 const json = (status: number, payload: unknown) =>
@@ -326,6 +327,17 @@ describe('RuleTestPanel (W04-2, D1)', () => {
       expect(showToast).not.toHaveBeenCalled();
       expect(alertText()).toBe('');
       expect(run).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('a failed answer about the former file that arrives late says nothing either', async () => {
+      const { promise, answer } = held<Response>();
+      fetchWithAuth.mockReturnValue(promise);
+      const { user } = await start();
+      await user.keyboard('{Enter}');
+      pick(new File(['other'], 'other.txt'));
+      await act(async () => answer(json(500, { error: 'raw' })));
+      await settle();
+      expect(showToast).not.toHaveBeenCalled();
     });
 
     it('a test that took too long still says that it did not finish', async () => {
