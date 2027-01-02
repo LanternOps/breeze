@@ -271,6 +271,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   hasTicketRef.current = ticket !== null;
   const load = useCallback(async (opts?: { background?: boolean; keepIfUnchanged?: boolean }) => {
     const background = opts?.background ?? false;
+    // After an action, or asked for by the person: if this read fails, the next return to the window reads at once.
+    if (!opts?.keepIfUnchanged) readAtRef.current = 0;
     const requestedId = ticketId;
     const epoch = mutationEpochRef.current;
     const asked = ++askedRef.current;

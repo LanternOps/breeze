@@ -670,6 +670,24 @@ describe('back in the window', () => {
     expect(ticketReads()).toBe(opened + 2);
   });
 
+  it('a change whose read failed is read at the next return, however soon', async () => {
+    let status = 200;
+    api((url, init) => {
+      if (reads(url, init)) return json({ data: makeTicket() }, status);
+      return init?.method === 'PATCH' ? json({ data: { priority: 'high' } }) : undefined;
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const priority = await screen.findByTestId('ticket-workbench-priority');
+    const opened = ticketReads();
+    status = 503;
+    await act(async () => { fireEvent.change(priority, { target: { value: 'high' } }); });
+    await waitFor(() => expect(ticketReads()).toBe(opened + 1));
+    status = 200;
+    later(5);
+    await comeBack();
+    expect(ticketReads()).toBe(opened + 2);
+  });
+
   it('keeps everything that is being typed', async () => {
     let ticket = makeTicket();
     api((url, init) => (reads(url, init) ? json({ data: ticket }) : undefined));

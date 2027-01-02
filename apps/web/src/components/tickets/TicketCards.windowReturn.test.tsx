@@ -128,6 +128,19 @@ describe('back in the window, the parts after a change of the person', () => {
     await comeBack(20);
     expect(reads('/tickets/tk-1/parts')).toBe(before + 2);
   });
+
+  it('whose read after it failed are read at the next return', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-1'));
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => init?.method ? Promise.resolve(json({ success: true })) : answer(url, init));
+    status = 500;
+    await act(async () => { fireEvent.click(await screen.findByTestId('ticket-part-delete-confirm')); });
+    status = 200;
+    const before = reads('/tickets/tk-1/parts');
+    await comeBack(5);
+    expect(reads('/tickets/tk-1/parts')).toBe(before + 1);
+  });
 });
 
 describe('back in the window, with something half typed', () => {

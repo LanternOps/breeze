@@ -118,6 +118,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     // A mutation started on an earlier ticket asks for that ticket's list.
     if (orgScope || ticketId !== latestTicketId.current) return;
     const seq = quiet ? loadSeq.current : ++loadSeq.current;
+    // If this read fails, the next return to the window reads at once.
+    if (!quiet) readAt.current = 0;
     const res = await fetchWithAuth(`/tickets/${ticketId}/parts`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
