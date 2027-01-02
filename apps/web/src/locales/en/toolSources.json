@@ -166,6 +166,8 @@
     "tierLeave": "A risk tier you chose is not saved. Leave this page and discard it?",
     "enabledFor": "Enabled: {{name}}",
     "testFor": "Test: {{name}}",
+    "testEnableFirst": "Enable the tool first: only an enabled tool can be tested",
+    "testSourceInactive": "The source is not active, so its tools cannot be tested",
     "tierDropped": "Your choice was not kept: the tool has changed",
     "tierDroppedStatus": "Changed meanwhile, so your choice of risk tier was not kept: {{names}}"
   },

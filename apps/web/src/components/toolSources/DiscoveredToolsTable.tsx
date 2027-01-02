@@ -35,6 +35,7 @@ export function DiscoveredToolsTable({
   kind = 'mcp',
   tools,
   canChange = true,
+  sourceActive = true,
   updateTools,
   onChanged,
   onTest,
@@ -45,6 +46,8 @@ export function DiscoveredToolsTable({
   tools: ToolSourceToolDto[];
   /** The viewer may change this source's tools; without it none can be selected. */
   canChange?: boolean;
+  /** The source works; the server tests no tool of one that does not. */
+  sourceActive?: boolean;
   /** Takes what an answer says about the tools into the list, before it is read again. */
   updateTools?: UpdateTools;
   onChanged: () => void;
@@ -324,18 +327,24 @@ export function DiscoveredToolsTable({
     );
   };
 
-  const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') =>
-    mayTest && tool.tier === 1 && !isUnusable(tool) ? (
+  const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
+    if (!mayTest || tool.tier !== 1 || isUnusable(tool)) return null;
+    // The test route takes the tools that the assistant can call: enabled, and of an active source.
+    const offReason = !sourceActive ? t('tools.testSourceInactive') : !tool.enabled ? t('tools.testEnableFirst') : null;
+    return (
       <button
         type="button"
         data-testid={`tool-${surface}-${tool.id}-test`}
         aria-label={t('tools.testFor', { name: tool.qualifiedName })}
-        className="h-8 rounded-md border px-2 text-sm"
-        onClick={() => onTest(tool)}
+        aria-disabled={offReason !== null || undefined}
+        title={offReason ?? undefined}
+        className="h-8 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        onClick={() => { if (offReason === null) onTest(tool); }}
       >
         {t('tools.test')}
       </button>
-    ) : null;
+    );
+  };
 
   const selectAll = (testId: string) => (
     <input

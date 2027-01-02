@@ -166,6 +166,8 @@
     "tierLeave": "Eine gewählte Risikostufe ist nicht gespeichert. Seite verlassen und die Auswahl verwerfen?",
     "enabledFor": "Aktiviert: {{name}}",
     "testFor": "Testen: {{name}}",
+    "testEnableFirst": "Aktivieren Sie zuerst das Tool: Nur ein aktiviertes Tool kann getestet werden",
+    "testSourceInactive": "Die Quelle ist nicht aktiv, daher können ihre Tools nicht getestet werden",
     "tierDropped": "Ihre Auswahl wurde nicht übernommen: Das Tool hat sich geändert",
     "tierDroppedStatus": "Inzwischen geändert, daher wurde Ihre Auswahl der Risikostufe nicht übernommen: {{names}}"
   },

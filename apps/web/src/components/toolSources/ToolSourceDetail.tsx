@@ -330,6 +330,7 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
                     kind={record.kind}
                     tools={tools}
                     canChange={mayChange(record)}
+                    sourceActive={record.status === 'active'}
                     updateTools={updateTools}
                     onChanged={() => {
                       if (!refused.current) void load();

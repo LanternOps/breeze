@@ -166,6 +166,8 @@
     "tierLeave": "Hay un nivel de riesgo elegido sin guardar. ¿Salir de esta página y descartarlo?",
     "enabledFor": "Habilitada: {{name}}",
     "testFor": "Probar: {{name}}",
+    "testEnableFirst": "Primero habilite la herramienta: solo se puede probar una herramienta habilitada",
+    "testSourceInactive": "La fuente no está activa, por lo que no se pueden probar sus herramientas",
     "tierDropped": "No se conservó tu elección: la herramienta cambió",
     "tierDroppedStatus": "Cambió mientras tanto, por lo que no se conservó tu elección de nivel de riesgo: {{names}}"
   },

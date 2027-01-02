@@ -72,6 +72,36 @@ describe('DiscoveredToolsTable', () => {
     expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 't-1', { tier: 2 }]);
   });
 
+  it.each([
+    ['a tool that is off', { enabled: false }, true, 'Enable the tool first: only an enabled tool can be tested'],
+    ['a tool of a source that is not active', { enabled: true }, false, 'The source is not active, so its tools cannot be tested'],
+  ])('Test of %s can be reached, says why it is off, and opens nothing', async (_what, overrides, sourceActive, reason) => {
+    const user = userEvent.setup();
+    const onTest = vi.fn();
+    const table = (row: ToolSourceToolDto, active: boolean) => (
+      <DiscoveredToolsTable sourceId="s-1" tools={[row]} sourceActive={active} onChanged={vi.fn()} onTest={onTest} />
+    );
+    const { rerender } = render(table(tool(overrides), sourceActive));
+    for (const surface of ['row', 'card']) {
+      const button = screen.getByTestId(`tool-${surface}-t-1-test`);
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleName('Test: hudu__get_asset');
+      expect(button).toHaveAccessibleDescription(reason);
+      button.focus();
+      expect(button).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await user.click(button);
+    }
+    expect(onTest).not.toHaveBeenCalled();
+
+    rerender(table(tool({ enabled: true }), true));
+    const button = screen.getByTestId('tool-row-t-1-test');
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).not.toHaveAttribute('title');
+    await user.click(button);
+    expect(onTest).toHaveBeenCalledTimes(1);
+  });
+
   it('offers the test call for a Tier-1 tool only', () => {
     renderTable([tool(), tool({ id: 't-2', qualifiedName: 'hudu__create_asset', tier: 3 })]);
     expect(screen.getByTestId('tool-row-t-1-test')).toBeTruthy();
@@ -176,7 +206,7 @@ describe('DiscoveredToolsTable', () => {
   it('clicking Test hands the tool to the drawer instead of calling the API itself', async () => {
     const user = userEvent.setup();
     const onTest = vi.fn();
-    render(<DiscoveredToolsTable sourceId="s-1" tools={[tool()]} onChanged={vi.fn()} onTest={onTest} />);
+    render(<DiscoveredToolsTable sourceId="s-1" tools={[tool({ enabled: true })]} onChanged={vi.fn()} onTest={onTest} />);
     await user.click(screen.getByTestId('tool-row-t-1-test'));
     expect(onTest).toHaveBeenCalledWith(expect.objectContaining({ id: 't-1' }));
     expect(patchSourceTool).not.toHaveBeenCalled();

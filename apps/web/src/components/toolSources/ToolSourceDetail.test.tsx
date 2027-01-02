@@ -242,6 +242,15 @@ describe('ToolSourceDetail', () => {
     expect(leave()).toBe(asks);
     navigateTo.mockReset();
   });
+  it.each([['active', false], ['error', true], ['disabled', true]])('a source with the status %s: Test of an enabled tool is off: %s', async (status, off) => {
+    api.getToolSource.mockResolvedValue(source({ status }));
+    api.listSourceTools.mockResolvedValue([{
+      id: 't-1', sourceId: 's-1', name: 'get', qualifiedName: 'hudu__get', description: '', annotations: {}, proposedTier: 1, tier: 1,
+      enabled: true, reviewNeeded: false, revision: 'rev-1', removedAt: null, lastError: null,
+    }]);
+    render(<ToolSourceDetail sourceId="s-1" />);
+    expect((await screen.findByTestId('tool-row-t-1-test')).getAttribute('aria-disabled')).toBe(off ? 'true' : null);
+  });
   it('a delete that fails stays on the page', async () => {
     api.deleteToolSource.mockRejectedValue(new ActionError('boom', 500));
     const user = userEvent.setup();

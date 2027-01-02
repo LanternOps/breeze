@@ -166,6 +166,8 @@
     "tierLeave": "Un niveau de risque choisi n'est pas enregistré. Quitter cette page et l'abandonner?",
     "enabledFor": "Activé : {{name}}",
     "testFor": "Tester : {{name}}",
+    "testEnableFirst": "Activez d'abord l'outil : seul un outil activé peut être testé",
+    "testSourceInactive": "La source n'est pas active, ses outils ne peuvent donc pas être testés",
     "tierDropped": "Votre choix n'a pas été conservé : l'outil a changé",
     "tierDroppedStatus": "Modifié entre-temps, votre choix de niveau de risque n'a donc pas été conservé : {{names}}"
   },
