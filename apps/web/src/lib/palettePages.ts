@@ -173,8 +173,8 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/ai-risk', href: '/ai-risk#discovery', name: 'Tool discovery', labelKey: 'security:aiRiskAiRiskDashboard.discovery', requiredPermission: aiAudit },
   { parent: '/operator', href: '/operator#tab=library', name: 'Library', labelKey: 'aiOperator:workspace.tabs.library', keywords: ['recipes', 'recipe library'], generic: true },
   // Administration
-  { parent: '/admin/system', href: '/admin/system?tab=deprecations', name: 'Deprecations', labelKey: 'admin:admin.systemPage.tabs.deprecations', keywords: ['deprecated'] },
-  { parent: '/admin/system', href: '/admin/system?tab=health', name: 'Health', labelKey: 'admin:admin.systemPage.tabs.health', keywords: ['system health', 'server status'], generic: true },
+  { parent: '/admin/system', href: '/admin/system#deprecations', name: 'Deprecations', labelKey: 'admin:admin.systemPage.tabs.deprecations', keywords: ['deprecated'] },
+  { parent: '/admin/system', href: '/admin/system#health', name: 'Health', labelKey: 'admin:admin.systemPage.tabs.health', keywords: ['system health', 'server status'], generic: true },
   // Integrations. Permissions are those the tab's own reads ask for.
   { parent: '/integrations', href: '/integrations#overview', name: 'Connection health', labelKey: 'integrations:connectionHealthPanel.title', keywords: ['integration status', 'integration health'], ...INTEGRATION_GATES.overview },
   { parent: '/integrations', href: '/integrations#psa', name: 'PSA', labelKey: 'integrations:integrationsPage.psa', keywords: ['connectwise', 'autotask', 'ticket sync', 'professional services automation'], ...INTEGRATION_GATES.psa },

@@ -11,7 +11,7 @@ const WEB_SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 describe('system page routes (W02)', () => {
   it('redirects the old Deprecations settings URL to the System page tab with a 301', () => {
     const src = readFileSync(join(WEB_SRC, 'pages/settings/system/deprecations.astro'), 'utf-8');
-    expect(src).toContain("return Astro.redirect('/admin/system?tab=deprecations', 301);");
+    expect(src).toContain("return Astro.redirect('/admin/system#deprecations', 301);");
     expect(src).not.toMatch(/DeprecationsTab|SystemDeprecationsPage|DashboardLayout/);
   });
 
