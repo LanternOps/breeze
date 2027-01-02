@@ -74,7 +74,7 @@ describe('Stop', () => {
     const { controller, stopped, state, api } = await answering();
     void controller.stop();
     expect(state()).toMatchObject({ busy: true, stopping: true });
-    expect(api.stopSession).toHaveBeenCalledWith('sess-1');
+    expect(api.stopSession).toHaveBeenCalledWith('sess-1', expect.anything());
     stopped.resolve({ stopped: true });
     await flush();
     expect(state()).toMatchObject({ busy: true, stopping: false, canStop: true, announcement: '' });
@@ -250,11 +250,30 @@ describe('Stop that does not go through', () => {
     expect(state()).toMatchObject({ busy: false, announcement: 'Answer stopped' });
   });
 
-  it('no answer at all counts as no connection', async () => {
-    const { controller, state } = await answering({ api: { stopSession: vi.fn(() => new Promise<never>(() => {})) } });
+  it('no answer at all counts as no connection, and the request is taken back: it must not stop a later answer', async () => {
+    let signal: AbortSignal | undefined;
+    const stopSession = vi.fn((_id: string, given?: AbortSignal) => {
+      signal = given;
+      return new Promise<never>(() => {});
+    });
+    const { controller, state } = await answering({ api: { stopSession } });
     void controller.stop();
-    await vi.advanceTimersByTimeAsync(21_000);
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(state()).toMatchObject({ busy: true, stopping: false, banner: { text: FAILED } });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it.each([
+    ['failed', new ApiError(500, 'stop_failed')],
+    ['not available', new ApiError(404, 'http_404')],
+  ])('%s, and then the answer ends by itself: the sentence goes with it', async (_name, err) => {
+    const { controller, state } = await answering({ api: { stopSession: vi.fn(async () => { throw err; }) } });
+    await controller.stop();
+    expect(state().banner).not.toBeNull();
+    controller.handleEvent(end);
+    expect(state()).toMatchObject({ busy: false, banner: null });
   });
 
   it('the answer ended meanwhile: nothing is left to stop, so nothing is said', async () => {

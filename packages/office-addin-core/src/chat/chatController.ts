@@ -166,7 +166,7 @@ export type ChatApi = {
   getSession: (sessionId: string) => Promise<SessionHistory>;
   listSessions: (host?: ClientHost) => Promise<SessionListItem[]>;
   flagSession: (sessionId: string, reason?: string) => Promise<void>;
-  stopSession: (sessionId: string) => Promise<SessionStopped>;
+  stopSession: (sessionId: string, signal?: AbortSignal) => Promise<SessionStopped>;
 };
 
 const realApi: ChatApi = {
@@ -396,6 +396,8 @@ export class ChatController {
     if (next.busy) next.announcement = '';
     else if (this.state.busy) {
       if (this.stopped === 'confirmed') next.announcement = WAS_STOPPED;
+      // There is nothing left to stop.
+      if (next.banner && [NOT_STOPPED, NO_STOP_HERE].includes(next.banner.text)) next.banner = null;
       this.forgetStop();
     }
     this.state = next;
@@ -425,10 +427,12 @@ export class ChatController {
     this.update({ stopping: true, ...(this.state.banner?.text === NOT_STOPPED ? { banner: null } : {}) });
     let outcome: SessionStopped | null = null;
     let failure: unknown;
+    const request = new AbortController();
     try {
-      outcome = await within(STOP_TIMEOUT_MS, this.api.stopSession(sessionId));
+      outcome = await within(STOP_TIMEOUT_MS, this.api.stopSession(sessionId, request.signal));
     } catch (err) {
       failure = err;
+      request.abort(); // given up: it must not arrive later and stop the next answer
     }
     if (chat !== this.chat) return;
     if (outcome?.stopped) this.stopped = 'confirmed';
@@ -594,14 +598,25 @@ export class ChatController {
     this.streamReady = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const timer = setTimeout(release, STREAM_OPEN_TIMEOUT_MS);
+    let isLate = false;
+    const timer = setTimeout(() => {
+      isLate = true;
+      release();
+    }, STREAM_OPEN_TIMEOUT_MS);
     const markReady = () => {
       clearTimeout(timer);
       release();
     };
     const chat = this.chat;
     this.stream = this.api.streamEvents(sessionId, {
-      onOpen: markReady,
+      onOpen: () => {
+        markReady();
+        if (!isLate || chat !== this.chat) return;
+        // The question went without waiting: what was answered before now did not come here.
+        isLate = false;
+        this.missed = true;
+        void this.settle();
+      },
       onEvent: (event) => {
         if (chat === this.chat) this.handleEvent(event);
       },
@@ -879,6 +894,16 @@ export class ChatController {
       }
       if (mayHaveArrived(err)) this.maybeSent.add(id);
       this.patchQuestion(id, { delivery: 'failed', ...(isTooLong(err) ? { tooLong: true } : {}) });
+      if (this.endedWhileSending && this.maybeSent.has(id)) {
+        // An answer came and ended meanwhile. If it was the one to this question, only the
+        // confirmation was lost.
+        const turn = await this.resync();
+        if (chat !== this.chat) return;
+        if (!this.state.thread.some((m) => m.id === id)) {
+          if (turn === 'unknown') this.becomeUnsure();
+          return;
+        }
+      }
       // A data rule is also told over the stream, with the full sentence: keep that one.
       const told = this.state.banner && isBareCode(err, 'dlp_blocked');
       this.update({

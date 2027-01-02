@@ -238,10 +238,20 @@ export async function postToolResult(
   );
 }
 
-/** POST /client-ai/sessions/:id/stop: ends the answer that is being written; the chat stays open. */
-export async function stopSession(sessionId: string, fetchImpl?: FetchLike): Promise<SessionStopped> {
+/**
+ * POST /client-ai/sessions/:id/stop: ends the answer that is being written; the chat stays open.
+ * `signal` takes the request back, also while it waits for the sign-in: it does not say which
+ * answer it means, so a late one would stop the next. It is not for conversationFetch, where a
+ * signal says that the request waits until the person has signed in again.
+ */
+export async function stopSession(
+  sessionId: string,
+  signal?: AbortSignal,
+  fetchImpl: FetchLike = fetch,
+): Promise<SessionStopped> {
+  const send: FetchLike = (url, init) => fetchImpl(url, signal ? { ...init, signal } : init);
   return (await expectOk(
-    await conversationFetch(sessionId, '/stop', { method: 'POST', body: '{}' }, fetchImpl),
+    await conversationFetch(sessionId, '/stop', { method: 'POST', body: '{}' }, send),
   )) as SessionStopped;
 }
 

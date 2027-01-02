@@ -661,3 +661,83 @@ describe('what comes after the end of a turn', () => {
     expect(controller.getState().busy).toBe(false);
   });
 });
+
+describe('what a slow connection hides', () => {
+  it('the stream opens only after the answer is over: the history brings it, and Send comes back', async () => {
+    let rows = [question()];
+    const callbacks: Array<{ onOpen?: () => void }> = [];
+    const { controller } = setup({
+      api: {
+        getSession: vi.fn(async () => historyOf(rows, { running: rows.length < 2 })),
+        streamEvents: vi.fn((_id, given) => {
+          callbacks.push(given);
+          return { stop: vi.fn() };
+        }),
+      },
+    });
+    void controller.send('q1');
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(controller.getState()).toMatchObject({ busy: true, canStop: true });
+    rows = [question(), answer('The whole answer')];
+    callbacks[0]!.onOpen?.();
+    await flush();
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'The whole answer']);
+  });
+
+  it('the stream opens in the middle of an answer: the end brings the beginning', async () => {
+    let rows = [question()];
+    const callbacks: Array<{ onOpen?: () => void }> = [];
+    const { controller } = setup({
+      api: {
+        getSession: vi.fn(async () => historyOf(rows, { running: rows.length < 2 })),
+        streamEvents: vi.fn((_id, given) => {
+          callbacks.push(given);
+          return { stop: vi.fn() };
+        }),
+      },
+    });
+    void controller.send('q1');
+    await vi.advanceTimersByTimeAsync(2_500);
+    callbacks[0]!.onOpen?.();
+    await flush();
+    controller.handleEvent({ type: 'message_delta', text: 'the end' });
+    rows = [question(), answer('The beginning and the end')];
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'The beginning and the end']);
+  });
+
+  it('the whole answer came, only the confirmation of the question did not: it is not "Not sent"', async () => {
+    const taken = deferred<SendMessageAccepted>();
+    const { controller } = setup({
+      api: {
+        sendMessage: vi.fn(() => taken.promise),
+        getSession: vi.fn(async () => historyOf([question(), answer('The answer')], { running: false })),
+      },
+    });
+    void controller.send('q1');
+    await flush();
+    controller.handleEvent({ type: 'message_delta', text: 'The answer' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    taken.reject(new TypeError('Failed to fetch'));
+    await flush();
+    expect(controller.getState()).toMatchObject({ busy: false, banner: null });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'The answer']);
+    expect(controller.getState().thread[0]).not.toHaveProperty('delivery', 'failed');
+  });
+
+  it('the end was that of the former answer and the question did not arrive: it stays "Not sent"', async () => {
+    const taken = deferred<SendMessageAccepted>();
+    const { controller } = setup({
+      api: { sendMessage: vi.fn(() => taken.promise), getSession: vi.fn(async () => historyOf([], { running: false })) },
+    });
+    void controller.send('q1');
+    await flush();
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    taken.reject(new TypeError('Failed to fetch'));
+    await flush();
+    expect(controller.getState()).toMatchObject({ busy: false, banner: { kind: 'error' } });
+    expect(controller.getState().thread).toMatchObject([{ text: 'q1', delivery: 'failed' }]);
+  });
+});

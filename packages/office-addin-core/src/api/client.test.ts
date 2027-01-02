@@ -171,11 +171,21 @@ describe('apiFetch wrappers', () => {
 
   it('stopSession POSTs an empty object to /sessions/:id/stop and gives the answer back', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { stopped: false, reason: 'not_running' }));
-    await expect(stopSession('sess-9', fetchImpl as unknown as typeof fetch)).resolves.toEqual({ stopped: false, reason: 'not_running' });
+    await expect(stopSession('sess-9', undefined, fetchImpl as unknown as typeof fetch)).resolves.toEqual({ stopped: false, reason: 'not_running' });
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/client-ai/sessions/sess-9/stop');
     expect(init.method).toBe('POST');
     expect(init.body).toBe('{}');
+  });
+
+  it('a stopSession that was taken back does not go out any more', async () => {
+    const taken = new AbortController();
+    taken.abort();
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      init.signal?.throwIfAborted();
+      return jsonResponse(200, { stopped: true });
+    });
+    await expect(stopSession('sess-9', taken.signal, fetchImpl as unknown as typeof fetch)).rejects.toBeTruthy();
   });
 
   it('flagSession sends an empty body when no reason is given', async () => {
