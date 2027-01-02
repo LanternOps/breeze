@@ -22,7 +22,19 @@ Branch `fix/keys-reports-and-ai`, base `fix/shared-parts-joined-38`. No pull req
 
 ## Checks
 
-Running; the counts follow.
+All on the last commit of the branch (`bfeefbdea0`).
+
+| Check | Result |
+|---|---|
+| Web tests: all files of the five changed folders (173) and all files that read the source from disk (229), together 398 of the 3653 test files of `apps/web` | 397 files passed, 1 failed; 7035 tests passed, 1 failed, 1 todo |
+| `npx astro check` in `apps/web` | 7173 files, 0 errors, 0 warnings |
+| `pnpm pre-pr` | 80 passed, 1 failed: `golangci-lint` could not compile, because a system header (`pcap.h`) was missing in the session |
+| `golangci-lint` alone, after the header was installed | 0 issues. `pnpm pre-pr` was not run to its end a second time |
+| API tests | not run, nothing under `apps/api` changed |
+
+The one failed test is `src/lib/i18n/keyUsage.test.ts`. It names one place only, `organizations/Pax8OrderBuilder.tsx:314`. This branch does not touch that file; the line for it is below. It will keep the web job red until the base has it.
+
+The other web test files did not run here.
 
 ### Seen red first
 
@@ -138,7 +150,9 @@ Refs #14905
 
 - [x] Added new tests. They press real keys and check where the focus is; each was seen red before the change.
 
-(The counts follow.)
+- [x] `apps/web`: 398 of 3653 test files (the changed folders and every test that reads the source from disk), 397 passed. `keyUsage.test.ts` fails on `Pax8OrderBuilder.tsx:314`, which is the same on the base.
+- [x] `npx astro check`: 0 errors. `pnpm pre-pr`: 80 of 81 passed; the Go lint needed a system header and passed after that was installed.
+- [ ] Manual testing: not looked at in a browser.
 
 ## Checklist
 
@@ -148,4 +162,4 @@ Refs #14905
 - [x] Page type and shared parts (`docs/agents/ui-coherence.md`, section 6): no new page. Uses `Dialog`, `OverflowTabs`, `ReadFailed` and `StateRegion`. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0; one tab strip removed.
 
 ## State
-Working: all points are done and pushed. The source-reading web tests, the type check and `pnpm pre-pr` are running. Nothing holds the work up.
+Done. Nothing is running.
