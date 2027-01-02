@@ -11,6 +11,9 @@ import { LinkedPolicyReadFailed, useLinkedPolicySummary } from "./useLinkedPolic
 import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBadge";
 import { useOrgStore } from "../../../stores/orgStore";
 import { useTranslation } from "react-i18next";
+import { useFeaturePolicy } from "./featurePolicyContext";
+import { useAllowlistConfirm } from "../../software/useAllowlistConfirm";
+import { readSaveImpact } from "../../software/allowlistReach";
 import { i18n } from "@/lib/i18n";
 type PolicySummary = {
   name: string;
@@ -51,12 +54,26 @@ export default function SoftwarePolicyTab({
   const linkedPolicySummary = linkedPolicy.data;
   // Save was clicked with no policy chosen.
   const [choiceMissing, setChoiceMissing] = useState(false);
+  // #3381: a default-deny allowlist is confirmed before it reaches devices.
+  const reachContext = useFeaturePolicy()?.reach;
+  const allowlist = useAllowlistConfirm();
+  const confirmReach = async (softwarePolicyId: string | null | undefined, confirmLabel: string) => {
+    // The same policy is already in effect, or this one applies nowhere.
+    if (!softwarePolicyId || softwarePolicyId === effectiveLink?.featurePolicyId) return true;
+    if (!reachContext || (reachContext.status !== "active" && reachContext.childPolicyCount === 0)) return true;
+    return allowlist.confirm({
+      softwarePolicyId,
+      confirmLabel,
+      readImpact: () => readSaveImpact(policyId, reachContext),
+    });
+  };
   const handleSave = async () => {
     if (!selectedPolicyId) {
       setChoiceMissing(true);
       return;
     }
     clearError();
+    if (!(await confirmReach(selectedPolicyId, i18n.t("common:actions.save")))) return;
     const result = await save(existingLink?.id ?? null, {
       featureType: "software_policy",
       featurePolicyId: selectedPolicyId,
@@ -65,6 +82,8 @@ export default function SoftwarePolicyTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
+    // Removing an override brings the parent's software policy back.
+    if (!(await confirmReach(parentLink?.featurePolicyId, i18n.t("common:actions.remove")))) return;
     const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "software_policy");
@@ -73,6 +92,8 @@ export default function SoftwarePolicyTab({
   };
   const handleRevert = async () => {
     if (!existingLink || !parentLink) return;
+    const label = i18n.t("policies:configurationPolicies.featureTabs.featureTabShell.revertToParent");
+    if (!(await confirmReach(parentLink.featurePolicyId, label))) return;
     const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "software_policy");
@@ -80,6 +101,8 @@ export default function SoftwarePolicyTab({
     }
   };
   return (
+    <>
+    {allowlist.dialog}
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
@@ -186,5 +209,6 @@ export default function SoftwarePolicyTab({
         )}
       </div>
     </FeatureTabShell>
+    </>
   );
 }

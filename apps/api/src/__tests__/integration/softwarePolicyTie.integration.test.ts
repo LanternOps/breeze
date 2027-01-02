@@ -125,6 +125,13 @@ function writeParams(orgId: string, softwareName: string) {
   return { auth: { scope: 'organization', orgId, orgCondition: (column: PgColumn) => eq(column, orgId) } as any, orgId, softwareName, actorUserId: null, audit: vi.fn() };
 }
 
+/** A Deny that takes devices over: the first answer is the question, the second request says yes to it. */
+async function denyConfirmed(ctx: DbAccessContext, params: ReturnType<typeof writeParams>) {
+  const asked = await withDbAccessContext(ctx, () => denyInventorySoftware(params));
+  expect(asked).toMatchObject({ status: 409, body: { code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED' } });
+  return withDbAccessContext(ctx, () => denyInventorySoftware({ ...params, confirm: { takeover: asked.body.confirmCode as string } }));
+}
+
 async function defaultPolicy(f: Fixture, name: string) {
   return withSystemDbAccessContext(async () => {
     const [row] = await db
@@ -241,7 +248,7 @@ describe('#9635 software policy tie — live Postgres', () => {
         .where(eq(configPolicyFeatureLinks.configPolicyId, cfg!.id));
     });
 
-    const again = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'Slack')));
+    const again = await denyConfirmed(ctx, writeParams(f.orgId, 'Slack'));
     expect(again.status).toBe(200);
   });
 
@@ -263,7 +270,7 @@ describe('#9635 software policy tie — live Postgres', () => {
     const ctx = orgContext(f.orgId, f.partnerId);
     await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Fallback Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId, priority: 5 });
 
-    const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    const denied = await denyConfirmed(ctx, writeParams(f.orgId, 'Zoom'));
     expect(denied.status).toBe(201);
     expect(denied.body.overrides).toEqual([
       expect.objectContaining({ name: 'Fallback Allowlist', partnerWide: false, deviceCount: 2 }),
@@ -278,7 +285,7 @@ describe('#9635 software policy tie — live Postgres', () => {
     const before = await withDbAccessContext(ctx, () => getSoftwarePolicyCoverage(partnerWide.softwarePolicyId));
     expect(before.appliesToDeviceCount).toBe(2);
 
-    const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    const denied = await denyConfirmed(ctx, writeParams(f.orgId, 'Zoom'));
     expect(denied.status).toBe(201);
     expect(denied.body.overrides).toEqual([
       expect.objectContaining({ policyId: partnerWide.softwarePolicyId, name: 'MSP Allowlist', partnerWide: true, deviceCount: 2 }),

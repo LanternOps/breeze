@@ -151,8 +151,12 @@
     "bulletList": "Madde işaretli liste",
     "orderedList": "Numaralı liste",
     "link": "Bağlantı",
-    "linkPrompt": "Bir URL girin (http:// veya https://)",
+    "linkAdd": "Bağlantı ekle",
+    "linkChange": "Bağlantıyı değiştir",
+    "linkAddress": "Adres",
+    "linkRemove": "Bağlantıyı kaldır",
     "linkInvalid": "Yalnızca http:// ve https:// bağlantılarına izin verilir",
+    "linkTooLong": "Bu adresle metin çok uzun oluyor. Daha kısa bir adres kullanın.",
     "insertTable": "Tablo",
     "addRow": "Satır ekle",
     "deleteRow": "Satırı sil",
@@ -249,6 +253,20 @@
       "title": "Erişim engellendi",
       "message": "Bunu görüntüleme izniniz yok.",
       "contactAdmin": "Erişiminizin olması gerektiğini düşünüyorsanız yöneticinizle iletişime geçin."
+    },
+    "loadFailure": {
+      "reconnectingTitle": "Yeniden bağlanılıyor",
+      "reconnecting": "Oturumunuzu yenilemek için sunucuya ulaşılamadı. Oturumunuz hâlâ açık; birazdan tekrar deneyin.",
+      "connectionTitle": "Bağlantı hatası",
+      "connection": "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.",
+      "sessionTitle": "Oturumun süresi doldu",
+      "session": "Oturumunuzun süresi doldu. Lütfen yeniden oturum açın.",
+      "waitTitle": "Lütfen bekleyin",
+      "wait": "Şu anda çok fazla istek var. Lütfen birazdan tekrar deneyin.",
+      "serverTitle": "Sunucu hatası",
+      "server": "Bizim tarafımızda bir sorun oluştu. İlgileniyoruz.",
+      "otherTitle": "Yüklenemedi",
+      "other": "Veriler yüklenemedi. Sayfayı yenileyin."
     },
     "help": "Yardım",
     "more": "Daha Fazla",
@@ -1180,10 +1198,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Şimdi kontrolü çalıştır",
+          "runCheckNowNamed": "Şimdi kontrolü çalıştır: {{name}}",
           "viewDetails": "Ayrıntıları görüntüle",
           "newCheck": "Yeni denetim"
         },
         "assetFilter": "Monitörler seçilen varlığa göre filtreleniyor.",
+        "searchPlaceholder": "Ad, hedef veya varlığa göre arayın",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir türe ve bir duruma göre filtrelenebilir.",
         "empty": {
           "action": "Monitör oluştur.",
           "prefix": "Henüz ağ denetimi yok."
@@ -1196,10 +1217,6 @@
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
           "triggerCheck": "Denetim tetiklenemedi"
-        },
-        "filters": {
-          "allStatus": "Tüm Durumlar",
-          "allTypes": "Tüm Türler"
         },
         "headers": {
           "interval": "Aralık",
@@ -1422,29 +1439,23 @@
         "actions": {
           "pause": "Duraklat",
           "resume": "Devam Et",
-          "syncNow": "Şimdi senkronize et",
           "importCompanies": "İthalat şirketleri"
         },
-        "connectionCount": "{{filtered}} / {{total}} bağlantı",
         "empty": {
           "noConnections": "Bir PSA sağlayıcısını test etmek ve şirketlerini içe aktarmak için bağlayın.",
-          "noMatches": "Aramanızla veya filtrelerinizle eşleşen bağlantı yok.",
           "title": "Yapılandırılmış PSA bağlantısı yok"
-        },
-        "filters": {
-          "allStatuses": "Tüm durumlar",
-          "statusFilterLabel": "Bağlantı durumu"
         },
         "headers": {
           "connection": "Bağlantı",
-          "lastSync": "Son Senkronizasyon",
           "provider": "Sağlayıcı"
         },
-        "never": "Hiçbir zaman",
+        "object": "PSA bağlantısı",
+        "cut": "{{total}} bağlantıdan ilk {{shown}} tanesi gösteriliyor. Arama ve filtreler yalnızca bunlara bakar.",
+        "sortCut": "Liste tüm bağlantıları içermediği için sıralanamaz.",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir.",
         "searchPlaceholder": "Bağlantıları arayın",
         "status": {
-          "paused": "Duraklatıldı",
-          "syncing": "Senkronizasyon"
+          "paused": "Duraklatıldı"
         },
         "title": "PSA Bağlantıları",
         "allOrgs": "Tüm kuruluşlar",
@@ -1506,26 +1517,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Aramanızla veya filtrelerinizle eşleşen bilet yok.",
           "noMatchesOnPage": "Bu sayfada aramanızla eşleşen bilet yok. Diğer sayfalardaki biletler aranmaz.",
           "noTickets": "Henüz uyarı bileti yok. Başlamak için bağlı ConnectWise Manage bağlantısında uyarı biletlerini etkinleştirin.",
           "title": "PSA bileti yok"
-        },
-        "filters": {
-          "allStatuses": "Tüm durumlar",
-          "statusFilterLabel": "Bilet durumu"
         },
         "headers": {
           "linkedAlert": "Bağlantılı Uyarı",
           "ticket": "Bilet",
           "updated": "Güncellendi"
         },
+        "sortNotHere": "En son değişen biletler önce gelir. Bu liste henüz başka bir sıraya konulamaz.",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir.",
         "searchPlaceholder": "Bilet arayın",
         "searchPagePlaceholder": "Bu sayfada arayın",
         "ticketCount": "{{filtered}} / {{total}} bilet",
         "ticketCountOnPage": "Bu sayfadaki {{shown}} biletten {{filtered}} tanesi",
-        "ticketTotal_one": "{{count}} bilet",
-        "ticketTotal_other": "{{count}} bilet",
         "title": "Uyarı biletleri",
         "unlinked": "Bağlantı kaldırıldı",
         "notCreated": "Oluşturulmadı",
@@ -1582,7 +1588,6 @@
         "empty": "Henüz teslimat girişimi yok.",
         "emptyAfterRetention": "Gösterilecek teslimat denemesi yok. Tamamlanan denemeler bir süre sonra silinir (varsayılan olarak 90 gün); bu nedenle listedeki sayılar artık saklanmayan denemeleri içerebilir.",
         "headers": {
-          "action": "Eylem",
           "event": "Etkinlik",
           "response": "Yanıt",
           "timestamp": "Zaman Damgası"
@@ -2218,7 +2223,6 @@
         "noEntries": "Giriş yok",
         "billable": "Faturalandırılabilir",
         "rate": "Oranı",
-        "selectEntry": "Girişi seçin: {{entry}}",
         "selectDay": "{{day}} gününün tümünü seç",
         "selectWeek": "Haftanın onaylanabilecek tüm girişlerini seç",
         "selectRunning": "Bu zamanlayıcı hâlâ çalışıyor. Girişi onaylamak için durdurun.",
@@ -2338,7 +2342,12 @@
           "templateDeleted": "\"{{name}}\" şablonu silindi"
         },
         "builtIn": "Dahili",
-        "loading": "SNMP şablonları yükleniyor...",
+        "custom": "Özel",
+        "source": "Kaynak",
+        "builtInNote": "Yerleşik şablonlar değiştirilemez ve silinemez. Ne okuduğunu görmek için birini açın.",
+        "object": "SNMP şablonları",
+        "searchPlaceholder": "Ad, satıcı veya cihaz türüne göre arayın",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir kaynağa göre filtrelenebilir.",
         "title": "SNMP Şablonlar",
         "templatesAvailable": "{{count}} şablonları mevcut",
         "addTemplate": "Şablon ekle",
@@ -2556,8 +2565,6 @@
         "serviceNamePlaceholder": "ör. Biriktirici",
         "rebootWarning": "Seçilen cihazlar, bu çalıştırma gönderildiğinde hemen yeniden başlatılır. Etkin oturumlar sona erer ve kaydedilmeyen çalışmalar kaybolur.",
         "targetsHeading": "Düzeltilecek cihazlar",
-        "selectAll": "Tümünü seç",
-        "selectNone": "Seçimi temizle",
         "selectedCount": "{{selected}} / {{total}} cihaz seçildi",
         "noTargets": "Devam etmek için en az bir cihaz seçin.",
         "osIncompatibleNotice": "{{count}} cihazlar bu komut dosyasını çalıştıramaz ve hariç tutuldu. Yalnızca {{os}}'yi destekler.",
@@ -3188,8 +3195,7 @@
           "upstreamInvalidResponse": "Destek hizmeti beklenmeyen bir yanıt verdi. Lütfen tekrar deneyin.",
           "rateLimited": "Çok fazla istek var. Lütfen birkaç dakika bekleyip tekrar deneyin.",
           "invalidBody": "Lütfen konuyu ve mesajınızı girin.",
-          "sendFailed": "Destek isteği gönderilemedi. Lütfen tekrar deneyin.",
-          "requestFailed": "Destek isteği başarısız oldu"
+          "sendFailed": "Destek isteği gönderilemedi. Lütfen tekrar deneyin."
         },
         "title": "Destek ekibiyle iletişime geçin",
         "sendingAs": "Farklı olarak gönderiliyor",
@@ -3417,7 +3423,9 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Tümünü seç",
       "selectPage": "Bu sayfadaki tümünü seç",
+      "noneSelectable": "Bu sayfada seçilebilecek satır yok",
       "selectRow": "{{name}} öğesini seç",
       "selectAllMatching": "Eşleşen {{formatted}} satırın tümünü seç",
       "selectAllMatching_one": "Eşleşen {{formatted}} satırı seç",
@@ -3459,6 +3467,7 @@
       "showColumn": "{{column}} sütununu göster",
       "hideColumn": "{{column}} sütununu gizle",
       "alwaysShown": "Her zaman gösterilir",
+      "about": "{{column}} hakkında",
       "moveUp": "{{column}} sütununu yukarı taşı",
       "moveDown": "{{column}} sütununu aşağı taşı",
       "reset": "Varsayılanlara sıfırla"

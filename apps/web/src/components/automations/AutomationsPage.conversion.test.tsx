@@ -34,6 +34,7 @@ vi.mock('../flows/api', () => ({ getFlow: vi.fn() }));
 
 import AutomationsPage from './AutomationsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { isOff, jobAction, jobRow, jobSwitch } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -85,14 +86,14 @@ describe('AutomationsPage — Move to Flows (#5221)', () => {
 
   it('the Move button writes #convert-<id> and opens the panel', async () => {
     render(<AutomationsPage />);
-    fireEvent.click(await screen.findByTestId('automation-move-a-1'));
+    fireEvent.click(within(await jobRow('Nightly cleanup')).getByTestId('automation-move-a-1'));
     expect(window.location.hash).toBe('#convert-a-1');
     expect(await screen.findByTestId('conversion-panel')).toBeTruthy();
   });
 
   it('a live conversion shows its fidelity badge in the column', async () => {
     render(<AutomationsPage />);
-    const cell = await screen.findByTestId('automation-move-cell-a-3');
+    const cell = within(await jobRow('Patch check')).getByTestId('automation-move-cell-a-3');
     await waitFor(() => expect(within(cell).getByTestId('conversion-fidelity-badge').textContent).toBe('Needs review'));
   });
 
@@ -106,24 +107,21 @@ describe('AutomationsPage — Move to Flows (#5221)', () => {
       return { conversions: [{ id: 'c-3', automationId: 'a-3', flowId: 'f-3', state: 'shadow', fidelity: 'needs_review', findings: [] }], total: 101 };
     });
     render(<AutomationsPage />);
-    const cell = await screen.findByTestId('automation-move-cell-a-3');
+    const cell = within(await jobRow('Patch check')).getByTestId('automation-move-cell-a-3');
     await waitFor(() => expect(within(cell).getByTestId('conversion-fidelity-badge').textContent).toBe('Needs review'));
     expect(conv.listConversions).toHaveBeenCalledWith(expect.objectContaining({ state: 'shadow', offset: 100 }));
   });
 
   it('switched row is read-only with a flow link', async () => {
     render(<AutomationsPage />);
-    const link = await screen.findByTestId('automation-moved-link-a-2');
-    expect(link.getAttribute('href')).toBe('/flows/f-2');
-    expect((screen.getByTestId('automation-toggle-a-2') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByTestId('automation-run-a-2') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId('automation-edit-a-2') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByTestId('automation-menu-a-2'));
-    expect((screen.getByTestId('automation-delete-a-2') as HTMLButtonElement).disabled).toBe(true);
+    const row = await jobRow('Disk report');
+    expect(within(row).getByTestId('automation-moved-link-a-2').getAttribute('href')).toBe('/flows/f-2');
+    expect(isOff(jobSwitch(row))).toBe(true);
+    for (const action of ['run', 'edit', 'delete'] as const) expect(isOff(jobAction(row, action))).toBe(true);
     // An unswitched row stays editable.
-    expect((screen.getByTestId('automation-edit-a-1') as HTMLButtonElement).disabled).toBe(false);
+    expect(isOff(jobAction(await jobRow('Nightly cleanup'), 'edit'))).toBe(false);
     // The panel (and so Revert) is reachable from the switched row.
-    fireEvent.click(screen.getByTestId('automation-move-a-2'));
+    fireEvent.click(within(row).getByTestId('automation-move-a-2'));
     expect(window.location.hash).toBe('#convert-a-2');
   });
 
@@ -170,7 +168,7 @@ describe('AutomationsPage — Move to Flows (#5221)', () => {
     gate.value = { enabled: false, loaded: true };
     window.location.hash = '#convert-a-1';
     render(<AutomationsPage />);
-    await screen.findByText('Nightly cleanup');
+    await jobRow('Nightly cleanup');
     expect(screen.queryByTestId('automation-move-cell-a-1')).toBeNull();
     expect(screen.queryByTestId('jobs-migration-banner')).toBeNull();
     expect(screen.queryByTestId('conversion-panel')).toBeNull();
@@ -184,7 +182,7 @@ describe('AutomationsPage — Move to Flows (#5221)', () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
       init?.method === 'POST' ? json({ error: 'automation_converted', flowId: 'f-1' }, 409) : json({ data: ROWS }));
     render(<AutomationsPage />);
-    fireEvent.click(await screen.findByTestId('automation-run-a-1'));
+    fireEvent.click(jobAction(await jobRow('Nightly cleanup'), 'run')!);
     await waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     const message = spy.mock.calls.at(-1)![0].message as string;
     expect(message).toMatch(/moved to Flows/);

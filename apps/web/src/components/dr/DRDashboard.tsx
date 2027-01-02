@@ -156,12 +156,11 @@ function DRDashboardInner() {
             )}
             {!!plans?.length && (
               <DRPlansTable
-                key={address?.arrival}
                 plans={shownPlans}
                 sizes={planSizes}
                 toolbar={(
                   <>
-                    <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
+                    <SearchBox framed value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
                     {statusFilter(PLAN_STATUSES)}
                     {onePlan && planFilter}
                   </>
@@ -195,8 +194,6 @@ function DRDashboardInner() {
               />
             )}
             <DRExecutionsTable
-              // A list goes to its first page when its filter changes; one that a link brought opens at the page of the link.
-              key={address?.arrival}
               list={executions}
               failed={!!executionRead.error}
               more={more}

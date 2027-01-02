@@ -420,7 +420,7 @@ describe('the list of devices', () => {
     const line = within(await screen.findByTestId('time-row-Member'));
     expect(line.getByRole('link', { name: 'Member' })).toHaveAttribute('href', '/devices/Member');
     expect(line.getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
-    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/settings/sites/${site}`);
+    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/sites/${site}`);
   });
 
   it('names the organization and the site as text for a reader who may not open them', async () => {
@@ -971,10 +971,31 @@ describe('the organization', () => {
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');
     expect(screen.queryByRole('combobox', { name: /Organization/ })).toBeNull();
-    expect(screen.getByTestId('time-filter-org')).toHaveTextContent('Customer');
+    expect(within(screen.getByTestId('time-filter-org')).getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
     fireEvent.click(screen.getByTestId('time-clear-org'));
     await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('orgId='));
     expect(screen.queryByTestId('time-filter-org')).toBeNull();
+  });
+
+  it('is text in the filter for a person who may not open it', async () => {
+    m.can.mockImplementation((resource) => resource !== 'organizations');
+    window.location.hash = `orgId=${org}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    const filter = screen.getByTestId('time-filter-org');
+    expect(filter).toHaveTextContent('Customer');
+    expect(within(filter).queryByRole('link')).toBeNull();
+  });
+
+  it('stands beside each site to choose from, unless one organization is in view', async () => {
+    m.sites.mockResolvedValue([{ id: 's1', name: 'Main office', orgId: org }, { id: 's2', name: 'Main office', orgId: '99999999-9999-4999-8999-999999999999' }]);
+    const options = () => within(screen.getByTestId('time-filter-site')).getAllByRole('option').map((option) => option.textContent);
+    const { unmount } = render(<FleetTimeSyncReport />);
+    await waitFor(() => expect(options().slice(1)).toEqual(['Main office · Customer', 'Main office · Other customer']));
+    unmount();
+    m.currentOrgId = org;
+    render(<FleetTimeSyncReport />);
+    await waitFor(() => expect(options().slice(1)).toEqual(['Main office', 'Main office']));
   });
 
   it('is not repeated when the header names one', async () => {

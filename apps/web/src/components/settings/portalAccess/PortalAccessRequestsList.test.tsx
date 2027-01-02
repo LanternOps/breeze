@@ -2,9 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+const session = vi.hoisted(() => ({ grants: ['organizations:read', 'organizations:write'] }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => session.grants.includes(`${resource}:${action}`) }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const showToastMock = vi.fn();
+// The phone cards draw every request a second time (`PortalAccessRequestsList.cards.test.tsx`); here the table is enough.
+vi.mock('../../shared/ResponsiveTable', async (original) => ({
+  ...(await original<typeof import('../../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: unknown }) => table,
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToastMock(...a) }));
 
 import { navigateTo } from '@/lib/navigation';
@@ -50,6 +59,100 @@ describe('PortalAccessRequestsList', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(`${BASE}?status=pending`));
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe('sorting and pages', () => {
+    const people = () => screen.getAllByTestId(/^portal-access-request-row-/).map((row) => row.getAttribute('data-testid')!.replace('portal-access-request-row-', ''));
+    const sixty = () => Array.from({ length: 60 }, (_, i) => req(`r${String(i).padStart(2, '0')}`));
+
+    it('a tick set while a decision on others runs is still there when it ends; what was sent is not', async () => {
+      let answer: (value: Response) => void = () => {};
+      mockApi([sixty()], () => new Promise<Response>((resolve) => { answer = resolve; }));
+      render(<PortalAccessRequestsList orgId={ORG} />);
+      fireEvent.click(await screen.findByLabelText('Select the request from r00@acme.test'));
+      fireEvent.click(screen.getByLabelText('Select the request from r01@acme.test'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      fireEvent.click(screen.getByTestId('portal-access-requests-pager-next'));
+      fireEvent.click(screen.getByLabelText('Select the request from r55@acme.test'));
+      const result = await res({ data: [{ requestId: 'r00', result: 'approved' }, { requestId: 'r01', result: 'PORTAL_ACCESS_REQUEST_NOT_PENDING' }] });
+      await act(async () => { answer(result); });
+      await waitFor(() => expect(screen.getByTestId('portal-access-requests-bulk-approve')).toBeEnabled());
+      expect(screen.getByLabelText('Select the request from r55@acme.test')).toBeChecked();
+      expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('1');
+      expect(screen.queryByTestId('portal-access-requests-selected-elsewhere')).toBeNull();
+    });
+
+    it('sorts by person, way of asking and date', async () => {
+      mockApi([[
+        req('b', { source: 'self', lastRequestedAt: '2026-11-03T00:00:00.000Z' }),
+        req('a', { source: 'entra', lastRequestedAt: '2026-11-02T00:00:00.000Z' }),
+        req('c', { source: 'entra', lastRequestedAt: '2026-11-01T00:00:00.000Z' }),
+      ]]);
+      render(<PortalAccessRequestsList orgId={ORG} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Sort by Person' }));
+      expect(people()).toEqual(['a', 'b', 'c']);
+      fireEvent.click(screen.getByTestId('portal-access-requests-sort-requested'));
+      expect(people()).toEqual(['c', 'a', 'b']);
+      fireEvent.click(screen.getByTestId('portal-access-requests-sort-source'));
+      expect(people().at(-1)).toBe('b');
+    });
+
+    it('a tick stays over a sort and a change of page, and the list says where it is', async () => {
+      mockApi([sixty()]);
+      render(<PortalAccessRequestsList orgId={ORG} />);
+      fireEvent.click(await screen.findByLabelText('Select the request from r00@acme.test'));
+      expect(screen.queryByTestId('portal-access-requests-selected-elsewhere')).toBeNull();
+      fireEvent.click(screen.getByTestId('portal-access-requests-pager-next'));
+      expect(people()).toHaveLength(10);
+      expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('Approve selected (1)');
+      expect(screen.getByTestId('portal-access-requests-selected-elsewhere')).toHaveTextContent('Selected on other pages: 1');
+      fireEvent.click(screen.getByTestId('portal-access-requests-sort-person'));
+      expect(screen.getByLabelText('Select the request from r00@acme.test')).toBeChecked();
+    });
+
+    it('a request that was not decided is named when it stands on another page', async () => {
+      mockApi([sixty()], (_url, init) => {
+        const { requestIds } = JSON.parse((init as RequestInit).body as string) as { requestIds: string[] };
+        return res({ data: requestIds.map((requestId) => ({ requestId, result: requestId === 'r55' ? 'PORTAL_ACCESS_REQUEST_IDENTITY_LINKED' : 'approved' })) });
+      });
+      render(<PortalAccessRequestsList orgId={ORG} />);
+      fireEvent.click(await screen.findByLabelText('Select all requests'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+      expect(await screen.findByTestId('portal-access-requests-failed-elsewhere')).toHaveTextContent('Not decided, on other pages: r55@acme.test');
+    });
+
+    it('a list that the server cut is not sorted here', async () => {
+      fetchWithAuth.mockImplementation(() => res({ data: [req('b'), req('a')], hasMore: true }));
+      render(<PortalAccessRequestsList orgId={ORG} />);
+      await screen.findByTestId('portal-access-requests-more');
+      expect(screen.queryByRole('button', { name: 'Sort by Person' })).toBeNull();
+      expect(people()).toEqual(['b', 'a']);
+    });
+  });
+
+  it('offers no decision without organizations:write, and still shows who is waiting', async () => {
+    session.grants = ['organizations:read'];
+    mockApi([[req('r1')]]);
+    render(<PortalAccessRequestsList orgId={ORG} />);
+    expect(await screen.findByText('r1@acme.test')).toBeInTheDocument();
+    expect(screen.queryByTestId('portal-access-request-approve-r1')).toBeNull();
+    expect(screen.queryByTestId('portal-access-request-deny-r1')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    session.grants = ['organizations:read', 'organizations:write'];
+  });
+
+  it('an older answer does not replace a newer one', async () => {
+    const answers: Array<(rows: PortalAccessRequestListItem[]) => void> = [];
+    fetchWithAuth.mockImplementation(() => new Promise((resolve) => {
+      answers.push((rows) => void res({ data: rows, hasMore: false }).then(resolve));
+    }));
+    const { rerender } = render(<PortalAccessRequestsList orgId={ORG} />);
+    rerender(<PortalAccessRequestsList orgId="org-2" />);
+    await act(async () => { answers[1]([req('new')]); await Promise.resolve(); });
+    expect(await screen.findByText('new@acme.test')).toBeInTheDocument();
+    await act(async () => { answers[0]([req('old')]); await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByText('old@acme.test')).toBeNull();
   });
 
   it('renders nothing on 403', async () => {

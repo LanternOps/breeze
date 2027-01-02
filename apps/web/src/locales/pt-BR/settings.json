@@ -46,8 +46,7 @@
       "agentsFailed": "Não foi possível ler os agentes, por isso este filtro não está completo."
     },
     "detail": {
-      "notFoundDescription": "Esta execução pode ter sido excluída, ou o link pode estar desatualizado.",
-      "pageTitle": "{{agent}} · {{started}} · Execução | Breeze RMM",
+      "object": "execução do agente",
       "header": {
         "title": "Execução de {{agent}}",
         "startedLabel": "Iniciado",
@@ -886,6 +885,9 @@
       "system": "Sistema / agentes",
       "loading": "Carregando o uso…",
       "empty": "Nenhuma chamada de modelo neste período.",
+      "searchScope": "Pesquisar por nome",
+      "rows": "entradas",
+      "cut": "Apenas as {{count}} linhas de maior custo são listadas. Os totais abrangem todas.",
       "error": "Não foi possível carregar o detalhamento de uso.",
       "disconnected": "Desconectada",
       "disconnectedHint": "A conexão que atendeu estas chamadas foi desconectada desde então.",
@@ -1729,8 +1731,6 @@
     "darkAssetsPreview": "Prévia dos recursos escuros"
   },
   "enrollmentKeys": {
-    "fetchFailed": "Falha ao buscar chaves de registro",
-    "genericError": "Ocorreu um erro",
     "createFailed": "Falha ao criar a chave de registro",
     "expiresAtPast": "A expiração deve estar no futuro.",
     "expiresAtTooLate": "A expiração pode ser no máximo {{duration}} a partir de agora.",
@@ -1751,7 +1751,6 @@
       "exhausted": "Esgotada",
       "active": "Ativa"
     },
-    "loading": "Carregando chaves de registro...",
     "title": "Chaves de registro",
     "description": "Crie e gerencie chaves para o registro de agentes. Use estas chaves com <code>breeze-agent enroll <key/></code>",
     "createKey": "Criar chave",
@@ -1774,7 +1773,10 @@
     "copyShortCode": "Copiar código curto",
     "shortCodeCopyFailed": "O código curto não foi copiado. Selecione-o na lista e copie-o manualmente.",
     "never": "Nunca",
-    "downloadInstaller": "Baixar instalador pré-configurado",
+    "downloadWindows": "Baixar para Windows (.msi)",
+    "downloadMacos": "Baixar para macOS (.zip)",
+    "sortNotHere": "Sempre a chave mais recente primeiro: esta lista não pode ser ordenada.",
+    "pageEmptied": "Não restam chaves nesta página.",
     "downloading": "Baixando...",
     "installerDialogTitle": "Baixar instalador para \"{{name}}\"",
     "installerDialogDescription": "O instalador é gerado para um número fixo de dispositivos. Cada dispositivo que o executa usa um.",
@@ -1785,8 +1787,6 @@
     "installerDeviceCountUnlimited": "Esta chave não tem limite de uso.",
     "installerDeviceCountRange": "Digite um número inteiro de 1 a {{max}}.",
     "rotate": "Rotacionar",
-    "page": "Página {{current}} de {{total}}",
-    "previous": "Anterior",
     "createTitle": "Criar chave de registro",
     "createDescription": "Gere uma nova chave para registro de agentes.",
     "namePlaceholder": "ex.: Servidores de produção",
@@ -2628,12 +2628,14 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Carregando usuários do portal…",
     "title": "Usuários do portal",
     "description": "Contatos de clientes com acesso ao portal desta organização.",
+    "object": "usuários do portal",
+    "searchPlaceholder": "Pesquisar por e-mail ou nome",
     "invitePending": "Convidar pendentes ({{count}})",
     "inviteUser": "Convidar usuário",
     "empty": "Ainda não há usuários do portal.",
+    "refreshFailed": "Não foi possível atualizar os usuários do portal, então esta lista pode estar desatualizada. Nada pode ser alterado nela até que seja atualizada.",
     "columns": {
       "email": "E-mail",
       "lastLogin": "Último acesso"
@@ -2995,12 +2997,8 @@
     "messagesToday": "Mensagens de hoje",
     "tokensThisMonth": "Tokens deste mês",
     "usageLoadFailed": "Não foi possível carregar o uso da IA",
-    "sessionsLoadFailed": "Não foi possível carregar as sessões de IA",
     "selectOrgForSessions": "As sessões são listadas para uma organização por vez. Os números acima abrangem todas.",
     "noFlaggedSessions": "Nenhuma sessão de IA sinalizada",
-    "sessionsTruncated": "Apenas as {{count}} conversas mais recentes são listadas.",
-    "loadOlder": "Carregar anteriores",
-    "olderLoadFailed": "Não foi possível carregar as conversas anteriores.",
     "sessionStatus": {
       "active": "Ativa",
       "closed": "Encerrada",
@@ -3593,11 +3591,8 @@
       "detail": {
         "title": "Detalhe da execução",
         "back": "Voltar para execuções",
-        "notFound": "Execução não encontrada.",
-        "loading": "Carregando execução…",
         "errors": {
-          "load": "Não foi possível carregar esta execução.",
-          "notFound": "Execução não encontrada."
+          "load": "Não foi possível carregar esta execução."
         },
         "labels": {
           "agent": "Agente",
@@ -5717,8 +5712,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "Chaves de API",
-    "countSummary": "{{shown}} de {{total}} chaves",
-    "pageSummary": "Página {{current}} de {{total}}",
+    "object": "chaves de API",
     "searchByName": "Pesquisar por nome",
     "name": "Nome",
     "keyPrefix": "Prefixo chave",
@@ -5726,16 +5720,12 @@
     "created": "Criado",
     "lastUsed": "Último uso",
     "status": "Status",
-    "actions": "Ações",
     "noAPIKeysFound": "Nenhuma chave de API encontrada",
     "mintedByTheMCPAgentBootstrapFlow": "Criado pelo fluxo de inicialização do agente MCP",
     "mCPProvisioning": "Provisionamento MCP",
     "view": "Visualizar",
     "rotate": "Rotacionar",
     "revoke": "Revogar",
-    "previous": "Anterior",
-    "next": "Próximo",
-    "allStatuses": "Todos os status",
     "createYourFirstAPIKeyToGetStarted": "Crie sua primeira chave de API para começar.",
     "active": "Ativo",
     "revoked": "Revogado",
@@ -5746,8 +5736,6 @@
     "organizationUnknown": "Nome da organização não disponível"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "Carregando chaves de API...",
-    "tryAgain": "Tente novamente",
     "aPIKeys": "Chaves de API",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Gerencie chaves de API para acesso programático à sua conta.",
     "createKey": "Criar chave",
@@ -5777,7 +5765,6 @@
     "noOrganizationSelected": "Nenhuma organização selecionada",
     "failedToRotateAPIKey": "Falha ao rotacionar a chave de API",
     "failedToRevokeAPIKey": "Falha ao revogar a chave de API",
-    "anErrorOccurred": "Ocorreu um erro",
     "failedToCreateAPIKey": "Falha ao criar chave de API",
     "createANewAPIKeyWithSpecificPermissions": "Crie uma nova chave de API com permissões específicas.",
     "never": "Nunca",
@@ -5992,7 +5979,6 @@
     "choicesNotRead": "Não foi possível ler os itens que você pode adicionar"
   },
   "catalogItemsTab": {
-    "viewActive": "Ativos",
     "viewArchived": "Arquivados",
     "typeLabel": {
       "hardware": "Hardware",
@@ -6003,14 +5989,9 @@
     "itemRestored": "Item restaurado",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "O catálogo de produtos está disponível apenas para contas de parceiros.",
     "searchNameOrSKU": "Pesquisar nome ou SKU",
-    "searchCatalog": "Pesquisar catálogo",
-    "filterByType": "Filtrar por tipo",
-    "activeOrArchived": "Ativo ou arquivado",
     "importFromTDSYNNEX": "Importar do TD SYNNEX",
     "importFromPax8": "Importar do Pax8",
     "addItem": "Adicionar item",
-    "catalogFailedToLoad": "Falha ao carregar o catálogo.",
-    "noArchivedItems": "Nenhum item arquivado.",
     "buildYourCatalog": "Construa seu catálogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Adicione os itens de hardware, software e serviços que você vende. Os itens do catálogo são usados em cotações, contratos e faturas.",
     "addYourFirstItem": "Adicione seu primeiro item",
@@ -6027,14 +6008,12 @@
     "componentCost": "Custo do componente",
     "bundleMargin": "Margem do pacote",
     "archiveItem": "Arquivar item",
-    "rowActions": "Ações de linha",
     "edit": "Editar",
     "archive": "Arquivar",
     "restore": "Restaurar",
     "archiveConfirm": "Arquivar \"{{name}}\"? O item ficará oculto nos seletores ativos (cotações, faturas e pacotes). Você poderá restaurá-lo na visualização Arquivados.",
     "archiveFailedRetry": "Falha no arquivamento. Tente novamente.",
     "restoreFailedRetry": "Falha na restauração. Tente novamente.",
-    "all": "Todos",
     "name": "Nome",
     "unitPrice": "Preço unitário",
     "margin": "Margem",
@@ -6048,7 +6027,8 @@
     "marginUnavailableCostIn": "Custo em {{currency}} — margem indisponível",
     "marginUnknownMissingCost_one": "Margem desconhecida — {{count}} componente não tem custo",
     "marginUnknownMissingCost_other": "Margem desconhecida — {{count}} componentes não têm custo",
-    "listLabel": "Itens do catálogo"
+    "listLabel": "Itens do catálogo",
+    "oneValue": "Esta lista aceita um tipo por vez, e itens ativos ou arquivados."
   },
   "catalogSettingsPage": {
     "productCatalog": "Catálogo de Produtos",
@@ -6102,9 +6082,11 @@
     "idpVerifyFailed": "O Breeze não conseguiu verificar o login retornado pelo seu provedor de identidade. Tente novamente."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Carregando aplicativos conectados…",
     "redirectingToSignIn": "Redirecionando para fazer login…",
     "noConnectedAppsYet": "Nenhum aplicativo conectado ainda",
+    "listLabel": "Aplicativos conectados",
+    "object": "aplicativos conectados",
+    "searchPlaceholder": "Pesquisar por aplicativo ou pessoa",
     "emptyHint": "Quando alguém autorizar um cliente MCP (Claude.ai, ChatGPT, Cursor, …) a acessar os dados do seu parceiro, ele aparecerá aqui para que você possa revogar o acesso a qualquer momento.",
     "app": "Aplicativo",
     "registered": "Registrado",
@@ -6117,7 +6099,6 @@
     "peopleNotNamed_other": "e mais {{count}} pessoas",
     "lastUsed": "Usado pela última vez",
     "never": "Nunca",
-    "actions": "Ações",
     "requestFailed": "Falha na solicitação ({{status}})",
     "notEnabledTitle": "Os apps conectados não estão ativados neste servidor",
     "notEnabledBody": "O MCP OAuth está desativado neste servidor. Defina MCP_OAUTH_ENABLED=true e reinicie a API para permitir apps conectados.",
@@ -7426,7 +7407,6 @@
     "description": "Revise quantidades faturáveis, prepare alterações e envie pedidos Pax8.",
     "actions": {
       "newOrder": "Novo pedido",
-      "showMore": "Mostrar mais",
       "retry": "Tentar novamente"
     },
     "states": {
@@ -7484,13 +7464,13 @@
       "title": "Registro de assinaturas",
       "description": "As quantidades do Breeze são a fonte do faturamento. Os valores Pax8 são as observações mais recentes.",
       "empty": "Nenhuma assinatura Pax8 foi observada para esta organização.",
-      "shown": "{{shown}} de {{total}} assinaturas exibidas",
+      "object": "assinaturas",
+      "search": "Pesquisar por produto, fornecedor ou empresa",
       "product": "Produto",
       "breeze": "Quantidade Breeze",
       "pax8": "Informado pela Pax8",
       "status": "Situação",
       "observed": "Última observação",
-      "actions": "Ações",
       "unknownProduct": "Produto desconhecido",
       "unknownStatus": "Desconhecido",
       "neverObserved": "Nunca",
@@ -7498,6 +7478,8 @@
       "notReported": "Não informado",
       "drift": "Divergência",
       "targetQuantity": "Quantidade desejada para {{product}}",
+      "target": "Quantidade desejada",
+      "typeQuantity": "Digite primeiro outra quantidade.",
       "stageChange": "Preparar alteração",
       "cancel": "Cancelar",
       "actionUnavailable": "Vincule esta assinatura a uma linha manual de contrato antes de alterá-la.",
@@ -8397,6 +8379,8 @@
       "label": "Rótulo",
       "notes": "Notas"
     },
+    "object": "convidados conhecidos",
+    "search": "Pesquisar por endereço MAC, rótulo ou notas",
     "empty": "Nenhum convidado conhecido ainda.",
     "removeConfirm": {
       "title": "Remover convidado conhecido?",
@@ -8459,6 +8443,7 @@
   },
   "userList": {
     "title": "Usuários",
+    "object": "usuários",
     "description": "Gerencie acessos e funções.",
     "actions": {
       "invite": "Convidar usuário",
@@ -8467,9 +8452,7 @@
       "mobileDevices": "Dispositivos móveis",
       "resetMfa": "Redefinir MFA"
     },
-    "searchLabel": "Pesquisar usuários",
     "searchPlaceholder": "Pesquise por nome, e-mail ou função",
-    "count": "{{filtered}} de usuários {{total}}",
     "siteAccess": {
       "all": "Todos os locais",
       "count_one": "{{count}} local",
@@ -8500,7 +8483,6 @@
       "invited": "Convidado",
       "disabled": "Desativado"
     },
-    "empty": "Nenhum usuário corresponde à sua pesquisa.",
     "partnerTitle": "Equipe do parceiro",
     "partnerDescription": "As pessoas da sua própria equipe, seja qual for o cliente selecionado. Os usuários de um cliente não aparecem aqui.",
     "organizationTitle": "Usuários da organização",
@@ -8627,6 +8609,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "As variáveis de cada organização são listadas na respectiva organização.",
     "title": "Variáveis",
+    "object": "variáveis",
     "description": "Defina um valor uma única vez — um token de site de fornecedor, a URL de um repositório interno — e faça referência a ele nos scripts em vez de fixá-lo para cada cliente.",
     "loading": "Carregando variáveis…",
     "valueUnreadable": "Não é possível ler o valor armazenado. Insira-o novamente.",
@@ -8634,9 +8617,7 @@
     "actions": {
       "add": "Nova variável",
       "save": "Salvar",
-      "cancel": "Cancelar",
-      "edit": "Editar variável",
-      "delete": "Excluir variável"
+      "cancel": "Cancelar"
     },
     "fields": {
       "key": "Chave",
@@ -8669,14 +8650,7 @@
       "description": "Crie uma para parar de colar o mesmo token nos scripts de cada cliente."
     },
     "filters": {
-      "searchLabel": "Pesquisar variáveis",
-      "searchPlaceholder": "Pesquisar por chave ou descrição",
-      "scopeGroupLabel": "Filtrar por escopo",
-      "scopeAll": "Todos os escopos"
-    },
-    "noMatches": {
-      "title": "Nenhuma variável corresponde aos seus filtros",
-      "description": "Tente um termo de pesquisa diferente ou limpe o filtro de escopo."
+      "searchPlaceholder": "Pesquisar por chave ou descrição"
     },
     "errors": {
       "load": "Não foi possível carregar as variáveis."
@@ -9869,6 +9843,8 @@
     },
     "selectAll": "Selecionar todas as solicitações",
     "selectOne": "Selecionar a solicitação de {{email}}",
+    "selectedElsewhere": "Selecionadas em outras páginas: {{count}}",
+    "failedElsewhere": "Não decididas, em outras páginas: {{people}}",
     "accountExists": "Já tem uma conta — Negue para descartar",
     "domainUnverified": "Domínio não está mais verificado",
     "domainUnverifiedReason": "Não é possível aprovar: convide esta pessoa diretamente se ela precisar de acesso.",

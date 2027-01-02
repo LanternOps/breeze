@@ -2,9 +2,11 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { CONFIG_FEATURE_TYPES } from '@breeze/shared';
 import { groupReference } from '../devices/deviceGroupMenuData';
 import { devicesListHref } from '../devices/list/devicesHref';
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
+import { FEATURE_META } from './featureTabs/types';
 import { inTable, ROW } from './policyListTestUtils';
 
 const partnerWide: ConfigPolicy = {
@@ -163,7 +165,7 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
     const { rerender } = render(<ConfigPolicyList policies={[withTargets([target('organization', 'o1', 'Acme'), target('site', 's1', 'HQ'), target('device', 'd1', 'PC-1')])]} />);
     const cell = () => within(inTable.getByTestId('config-policy-applies-to-cell'));
     expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Acme', '/organizations/o1'], ['HQ', '/settings/sites/s1'], ['PC-1', '/devices/d1'],
+      ['Acme', '/organizations/o1'], ['HQ', '/sites/s1'], ['PC-1', '/devices/d1'],
     ]);
     rerender(<ConfigPolicyList policies={[withTargets([target('partner', 'p1', null), target('device_group', 'g1', 'Laptops')])]} />);
     expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Laptops', devicesListHref({ orgId: orgOwned.orgId, cls: 'agent', filter: groupReference('g1') })]]);
@@ -274,6 +276,26 @@ describe('ConfigPolicyList Features column (#2950)', () => {
     const unknown = inTable.getByTestId('config-policy-features-unknown');
     expect(unknown).toHaveAttribute('aria-hidden', 'true');
     expect(unknown).not.toHaveTextContent('None');
+  });
+});
+
+describe('ConfigPolicyList feature filter', () => {
+  it('names every feature as the editor does, in the order of the alphabet, and no retired one', () => {
+    render(<ConfigPolicyList policies={[orgOwned]} />);
+    const options = within(screen.getByRole('combobox', { name: 'Feature' })).getAllByRole('option');
+    expect(options[0]).toHaveTextContent('All features');
+    const features = options.slice(1).map((o) => [(o as HTMLOptionElement).value, o.textContent]);
+    expect(Object.fromEntries(features)).toEqual(Object.fromEntries(CONFIG_FEATURE_TYPES.map((id) => [id, FEATURE_META[id].label])));
+    const labels = features.map(([, label]) => label!);
+    expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('says that a policy which only inherits the feature is not in the list, while a feature is chosen', () => {
+    const filters = { search: '', status: 'all' as const, notApplied: false, org: 'all' };
+    const view = render(<ConfigPolicyList policies={[orgOwned]} filters={{ ...filters, feature: 'all' }} />);
+    expect(screen.queryByTestId('config-policy-feature-hint')).toBeNull();
+    view.rerender(<ConfigPolicyList policies={[orgOwned]} filters={{ ...filters, feature: 'patch' }} />);
+    expect(screen.getByTestId('config-policy-feature-hint')).toHaveTextContent('inherit');
   });
 });
 

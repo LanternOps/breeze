@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, Plus } from 'lucide-react';
 import '@/lib/i18n';
@@ -21,7 +21,17 @@ import {
   type TemplateOwnerScope,
 } from '../../lib/api/contractTemplates';
 import ArchiveTemplateDialog from './ArchiveTemplateDialog';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { useAuthStore } from '../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
+import { setHashParams, useHashParam } from '@/lib/useHashParam';
+import { useWholeList } from '@/hooks/useWholeList';
+import { OrgName } from '../scripts/ScriptScope';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { CHIP_TONE } from '../shared/chipTones';
+import { ENTITY_LINK_CLASS, entityHref } from '../shared/EntityLink';
+import { EmptyState, loadErrorFromStatus } from '../shared/states';
+import { FilterBar } from '../shared/filter';
+import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -30,6 +40,7 @@ interface Organization {
   name: string;
 }
 
+const COLUMNS = ['name', 'owner', 'status', 'latestVersion'];
 const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
 
 /** The agreement-template library at /agreements/templates (spec §6).
@@ -41,19 +52,23 @@ const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
  *  create dialog already open. */
 export default function TemplatesPage({ openCreate = false }: { openCreate?: boolean }) {
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const jwt = useJwtClaims();
+  const isOrgScope = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
   const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
 
-  const [templates, setTemplates] = useState<ContractTemplateWithLatest[]>([]);
+  // UX only: every write route asks for agreements:write, and one on a template
+  // of all organizations for the right to manage those as well.
+  const canWrite = usePermissions().can('agreements', 'write');
+  const managesAllOrgs = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const offerPartnerWide = isPartnerScope && managesAllOrgs;
+
   const [orgs, setOrgs] = useState<Organization[]>([]);
   // A failed read leaves the org column blank; the create dialog has to say so,
   // because there an organization must be picked.
   const [orgsStatus, setOrgsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const [archivedParam] = useHashParam('archived');
+  const includeArchived = archivedParam === '1';
 
   // The template that the archive question names; the request takes its id.
   const [archiving, setArchiving] = useState<{ id: string; name: string } | null>(null);
@@ -63,32 +78,20 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
   const [formName, setFormName] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formOwnerScope, setFormOwnerScope] = useState<TemplateOwnerScope>(
-    isPartnerScope ? 'partner' : 'organization',
+    offerPartnerWide ? 'partner' : 'organization',
   );
   const [formOrgId, setFormOrgId] = useState('');
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const res = await listContractTemplates({ includeArchived });
-      if (res.status === 401) return UNAUTHORIZED();
-      if (!res.ok) throw new Error(stableT('contracts.templatesTab.loadError'));
-      const body = (await res.json().catch(() => null)) as { data: ContractTemplateWithLatest[] } | null;
-      if (!body) throw new Error(stableT('contracts.templatesTab.loadError'));
-      setTemplates(body.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('contracts.templatesTab.loadError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [includeArchived, stableT]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const list = useWholeList<ContractTemplateWithLatest>(includeArchived ? 'with archived' : 'in use', async () => {
+    const res = await listContractTemplates({ includeArchived });
+    if (res.status === 401) UNAUTHORIZED();
+    const body = (await res.json().catch(() => null)) as { data?: ContractTemplateWithLatest[] } | null;
+    if (!res.ok) throw loadErrorFromStatus(res.status, body);
+    if (!body?.data) throw new Error('the agreement templates came without a body');
+    return body.data;
+  });
 
   const loadOrgs = useCallback(async () => {
     setOrgsStatus('loading');
@@ -106,7 +109,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
   const openDialog = () => {
     setFormName('');
     setFormDescription('');
-    setFormOwnerScope(isPartnerScope ? 'partner' : 'organization');
+    setFormOwnerScope(offerPartnerWide ? 'partner' : 'organization');
     setFormOrgId('');
     setFormError(undefined);
     setDialogOpen(true);
@@ -114,15 +117,15 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
 
   // /agreements/templates/new renders this list with the create dialog already
   // open — openDialog resets every field, so this is exactly the "New" button.
-  // It opens once, when the scope is known: the owner's default follows from it,
+  // It opens once, when the scope and the grants are known: the owner's default follows from it,
   // and a second run would reopen the dialog the user just dismissed.
   const createPending = useRef(openCreate);
-  const scopeKnown = jwt.status === 'resolved';
+  const mayOpen = jwt.status === 'resolved' && canWrite;
   useEffect(() => {
-    if (!createPending.current || !scopeKnown) return;
+    if (!createPending.current || !mayOpen) return;
     createPending.current = false;
     openDialog();
-  }, [scopeKnown]);
+  }, [mayOpen]);
 
   const submitCreate = async () => {
     const name = formName.trim();
@@ -159,7 +162,8 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
     }
   };
 
-  const archive = async (id: string) => {
+  // Both answer whether the list has to be read again.
+  const archive = async (id: string): Promise<boolean> => {
     try {
       await runAction({
         request: () => archiveContractTemplate(id),
@@ -169,19 +173,13 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
-      await load();
+      return true;
     } catch (err) {
-      if (reportActionError(err, t('contracts.templatesTab.archiveError'))) await load();
+      return reportActionError(err, t('contracts.templatesTab.archiveError'));
     }
   };
 
-  // The templates that are being restored: a second press sends nothing.
-  const restoringRef = useRef(new Set<string>());
-  const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set());
-  const restore = async ({ id, name }: { id: string; name: string }) => {
-    if (restoringRef.current.has(id)) return;
-    restoringRef.current.add(id);
-    setRestoring(new Set(restoringRef.current));
+  const restore = async ({ id, name }: { id: string; name: string }): Promise<boolean> => {
     try {
       await runAction({
         request: () => restoreContractTemplate(id),
@@ -191,37 +189,118 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
-      await load();
+      return true;
     } catch (err) {
-      const stale = err instanceof ActionError && err.status === 409; // restored by someone else
-      if (reportActionError(err, t('contracts.templatesTab.restoreError')) || stale) await load();
-    } finally {
-      restoringRef.current.delete(id);
-      setRestoring(new Set(restoringRef.current));
+      const restoredByOther = err instanceof ActionError && err.status === 409;
+      return reportActionError(err, t('contracts.templatesTab.restoreError')) || restoredByOther;
     }
   };
 
-  const ownerLabel = (tpl: ContractTemplateWithLatest): string => {
-    if (tpl.ownerScope === 'partner') return t('contracts.templatesTab.allOrgs');
-    return orgNames[tpl.orgId] ?? t('contracts.templatesTab.ownerOrg');
-  };
+  const ownerLabel = useCallback((tpl: ContractTemplateWithLatest): string => (
+    tpl.ownerScope === 'partner' ? t('contracts.templatesTab.allOrgs') : orgNames[tpl.orgId] ?? t('contracts.templatesTab.ownerOrg')
+  ), [orgNames, t]);
+
+  const columns = useMemo<ListColumn<ContractTemplateWithLatest>[]>(() => {
+    const statusLabel = (tpl: ContractTemplateWithLatest) => t(/* i18n-dynamic */ `contracts.templatesTab.status.${tpl.status}`);
+    return [
+      {
+        id: 'name', label: t('contracts.templatesTab.columns.name'), locked: true, card: 'title',
+        sortKey: 'name', exportValue: (tpl) => tpl.name,
+        cell: (tpl) => (
+          <div data-testid="contract-template-row" data-template-id={tpl.id}>
+            <a
+              href={entityHref('agreementTemplate', tpl.id)}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                void navigateTo(entityHref('agreementTemplate', tpl.id));
+              }}
+              className={`${ENTITY_LINK_CLASS} font-medium text-foreground`}
+              data-testid="contract-template-open"
+            >
+              {tpl.name}
+            </a>
+            {tpl.description && <div className="text-xs text-muted-foreground">{tpl.description}</div>}
+          </div>
+        ),
+      },
+      {
+        id: 'owner', label: t('contracts.templatesTab.columns.owner'), sortKey: 'owner', exportValue: ownerLabel,
+        cell: (tpl) => (tpl.ownerScope === 'partner' ? (
+          <span
+            data-testid="contract-template-all-orgs-badge"
+            className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.info}`}
+          >
+            {t('contracts.templatesTab.allOrgs')}
+          </span>
+        ) : orgNames[tpl.orgId] ? (
+          <OrgName orgId={tpl.orgId} name={orgNames[tpl.orgId]!} />
+        ) : (
+          <span className="text-muted-foreground">{ownerLabel(tpl)}</span>
+        )),
+      },
+      {
+        id: 'status', label: t('contracts.templatesTab.columns.status'), sortKey: 'status', exportValue: statusLabel,
+        cell: (tpl) => <StatusPill role={STATUS_ROLE[tpl.status]} label={statusLabel(tpl)} />,
+      },
+      {
+        id: 'latestVersion', label: t('contracts.templatesTab.columns.latestVersion'),
+        sortKey: 'latestVersion', exportValue: (tpl) => tpl.latestVersion?.versionNumber ?? null,
+        cell: (tpl) => (
+          <span className="text-muted-foreground">
+            {tpl.latestVersion
+              ? t('contracts.templatesTab.versionLabel', {
+                  number: tpl.latestVersion.versionNumber,
+                  status: t(/* i18n-dynamic */ `contracts.templateEditor.versionStatus.${tpl.latestVersion.status}`),
+                })
+              : t('contracts.templatesTab.noVersions')}
+          </span>
+        ),
+      },
+    ];
+  }, [t, orgNames, ownerLabel]);
+
+  const mayWrite = (tpl: ContractTemplateWithLatest) => tpl.ownerScope !== 'partner' || (!isOrgScope && managesAllOrgs);
+  const actionOn = (
+    id: 'archive' | 'restore',
+    status: ContractTemplateWithLatest['status'],
+    act: (tpl: ContractTemplateWithLatest) => unknown,
+  ): ObjectAction<ContractTemplateWithLatest, never> => ({
+    id,
+    label: t(/* i18n-dynamic */ `contracts.templatesTab.${id}`),
+    permission: 'agreements:write',
+    surfaces: ['row'],
+    primary: true,
+    accessibleName: id === 'restore' ? (tpl) => t('contracts.templatesTab.restoreNamed', { name: tpl.name }) : undefined,
+    visibleFor: (tpl) => tpl.status === status && mayWrite(tpl),
+    appliesTo: (tpl) => (list.isBusy(tpl.id) ? { reason: t('common:states.loading') } : true),
+    run: async (targets) => {
+      const tpl = targets.mode === 'ids' ? list.source.rows.find((row) => row.id === targets.ids[0]) : undefined;
+      if (tpl) await act(tpl);
+    },
+  });
+  const actions = [
+    actionOn('archive', 'active', (tpl) => setArchiving({ id: tpl.id, name: tpl.name })),
+    actionOn('restore', 'archived', (tpl) => list.once(tpl.id, () => restore(tpl))),
+  ];
+  const matches = useCallback((tpl: ContractTemplateWithLatest, { search }: ListQueryState) => {
+    const needle = search.trim().toLowerCase();
+    return needle === '' || [tpl.name, tpl.description ?? '', ownerLabel(tpl)].some((text) => text.toLowerCase().includes(needle));
+  }, [ownerLabel]);
+
+  const closeCreate = () => setDialogOpen(false);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: formName !== '' || formDescription !== '' || formOrgId !== '',
+    busy: submitting,
+    onClose: closeCreate,
+  });
 
   return (
     <div className="space-y-4" data-testid="contract-templates-tab">
       {/* No description: AgreementsShell renders the relationship sentence (spec §6). */}
       <PageHeader
         title={t('agreements.tabs.templates')}
-        actions={<>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-border"
-              checked={includeArchived}
-              onChange={(e) => setIncludeArchived(e.target.checked)}
-              data-testid="contract-templates-include-archived"
-            />
-            {t('contracts.templatesTab.includeArchived')}
-          </label>
+        actions={canWrite && (
           <button
             type="button"
             onClick={openDialog}
@@ -231,123 +310,58 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
             <Plus className="h-4 w-4" />
             {t('contracts.templatesTab.newTemplate')}
           </button>
-        </>}
+        )}
       />
 
-      {loading ? (
-        <div className="flex items-center justify-center py-16" data-testid="contract-templates-loading">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-        </div>
-      ) : error ? (
-        <div
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive"
-          data-testid="contract-templates-error"
-        >
-          {error}
-        </div>
-      ) : templates.length === 0 ? (
-        <div
-          className="rounded-lg border border-dashed p-10 text-center"
-          data-testid="contract-templates-empty"
-        >
-          <FileText className="mx-auto h-8 w-8 text-muted-foreground" />
-          <p className="mt-2 text-sm font-medium">{t('contracts.templatesTab.empty.title')}</p>
-          <p className="text-sm text-muted-foreground">{t('contracts.templatesTab.empty.description')}</p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 font-medium">{t('contracts.templatesTab.columns.name')}</th>
-                <th className="px-3 py-2 font-medium">{t('contracts.templatesTab.columns.owner')}</th>
-                <th className="px-3 py-2 font-medium">{t('contracts.templatesTab.columns.status')}</th>
-                <th className="px-3 py-2 font-medium">{t('contracts.templatesTab.columns.latestVersion')}</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {templates.map((tpl) => (
-                <tr key={tpl.id} data-testid="contract-template-row" className="border-t hover:bg-muted/20">
-                  <td className="px-3 py-2">
-                    <a
-                      href={`/agreements/templates/${tpl.id}`}
-                      onClick={(e) => { e.preventDefault(); void navigateTo(`/agreements/templates/${tpl.id}`); }}
-                      className="font-medium text-primary hover:underline"
-                      data-testid="contract-template-open"
-                    >
-                      {tpl.name}
-                    </a>
-                    {tpl.description && (
-                      <div className="text-xs text-muted-foreground">{tpl.description}</div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    {tpl.ownerScope === 'partner' ? (
-                      <span
-                        data-testid="contract-template-all-orgs-badge"
-                        className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-                      >
-                        {t('contracts.templatesTab.allOrgs')}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">{ownerLabel(tpl)}</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusPill
-                      role={STATUS_ROLE[tpl.status]}
-                      label={t(/* i18n-dynamic */ `contracts.templatesTab.status.${tpl.status}`)}
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {tpl.latestVersion
-                      ? t('contracts.templatesTab.versionLabel', {
-                          number: tpl.latestVersion.versionNumber,
-                          status: t(/* i18n-dynamic */ `contracts.templateEditor.versionStatus.${tpl.latestVersion.status}`),
-                        })
-                      : t('contracts.templatesTab.noVersions')}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {tpl.status === 'active' && (
-                      <button
-                        type="button"
-                        onClick={() => setArchiving({ id: tpl.id, name: tpl.name })}
-                        data-testid="contract-template-archive"
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-                      >
-                        {t('contracts.templatesTab.archive')}
-                      </button>
-                    )}
-                    {tpl.status === 'archived' && (
-                      <button
-                        type="button"
-                        onClick={() => void restore({ id: tpl.id, name: tpl.name })}
-                        disabled={restoring.has(tpl.id)}
-                        aria-label={t('contracts.templatesTab.restoreNamed', { name: tpl.name })}
-                        data-testid="contract-template-restore"
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                      >
-                        {t('contracts.templatesTab.restore')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ObjectList<ContractTemplateWithLatest, never>
+        listId="agreement-templates"
+        label={t('agreements.tabs.templates')}
+        object={t('contracts.templatesTab.object')}
+        columns={columns}
+        defaultColumns={COLUMNS}
+        source={{ ...list.source, matches }}
+        sortAllowed={(key) => COLUMNS.includes(key)}
+        getRowId={(tpl) => tpl.id}
+        getRowLabel={(tpl) => tpl.name}
+        rowSelection={false}
+        actions={actions}
+        toolbar={(bar) => (
+          <>
+            <FilterBar state={bar} fields={[]} search={{ scope: t('contracts.templatesTab.search'), wait: false }} testId="contract-templates-filter" />
+            <label className="flex min-h-[24px] items-center gap-1.5 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-border"
+                checked={includeArchived}
+                onChange={(e) => setHashParams({ archived: e.target.checked ? '1' : '', page: '' })}
+                data-testid="contract-templates-include-archived"
+              />
+              {t('contracts.templatesTab.includeArchived')}
+            </label>
+          </>
+        )}
+        states={{
+          empty: (
+            <EmptyState
+              icon={<FileText className="h-7 w-7" aria-hidden="true" />}
+              title={t('contracts.templatesTab.empty.title')}
+              description={t('contracts.templatesTab.empty.description')}
+              testId="contract-templates-empty"
+            />
+          ),
+        }}
+        testId="contract-templates"
+      />
 
       <ArchiveTemplateDialog
         template={archiving}
         onClose={() => setArchiving(null)}
-        onConfirm={(id) => { setArchiving(null); void archive(id); }}
+        onConfirm={(id) => { setArchiving(null); void list.once(id, () => archive(id)); }}
       />
 
       <Dialog
         open={dialogOpen}
-        onClose={() => { if (!submitting) setDialogOpen(false); }}
+        onClose={requestClose}
         title={t('contracts.templatesTab.createDialog.title')}
         labelledBy="contract-template-create-title"
         maxWidth="md"
@@ -385,7 +399,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
             />
           </div>
 
-          {isPartnerScope && (
+          {offerPartnerWide && (
             <fieldset className="space-y-2 rounded-md border p-3" data-testid="contract-template-owner">
               <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
                 {t('contracts.templatesTab.createDialog.scope')}
@@ -475,6 +489,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
           </div>
         </div>
       </Dialog>
+      {discardDialog}
     </div>
   );
 }

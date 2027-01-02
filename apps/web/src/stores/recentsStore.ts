@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { currentSiteAddress } from '../lib/siteAddress';
 
 /**
  * Recently opened devices and recently visited pages, per signed-in user.
@@ -68,6 +69,18 @@ export function isRecordablePagePath(path: string): boolean {
 
 type Persisted = { devices: RecentDevice[]; pages: RecentPage[] };
 
+/** Former addresses become today's; a page saved under both stands once, at its last visit, with its name. */
+function atCurrentAddresses(pages: RecentPage[]): RecentPage[] {
+  const byPath = new Map<string, RecentPage>();
+  for (const page of pages) {
+    const path = currentSiteAddress(page.path);
+    const newer = byPath.get(path);
+    if (!newer) byPath.set(path, { ...page, path });
+    else if (!newer.name && page.name) byPath.set(path, { ...newer, name: page.name });
+  }
+  return [...byPath.values()];
+}
+
 function readPersisted(userId: string): Persisted {
   const empty: Persisted = { devices: [], pages: [] };
   try {
@@ -81,13 +94,14 @@ function readPersisted(userId: string): Persisted {
           !!d && typeof d === 'object' && typeof d.id === 'string' && typeof d.name === 'string',
       )
       .slice(0, MAX_RECENT_DEVICES);
-    const pages = (Array.isArray(parsed.pages) ? parsed.pages : [])
-      .filter(
-        (p): p is RecentPage =>
-          !!p && typeof p === 'object' && typeof p.path === 'string' && typeof p.title === 'string',
-      )
-      .map((p) => (p.name === undefined || typeof p.name === 'string' ? p : { ...p, name: undefined }))
-      .slice(0, MAX_RECENT_PAGES);
+    const pages = atCurrentAddresses(
+      (Array.isArray(parsed.pages) ? parsed.pages : [])
+        .filter(
+          (p): p is RecentPage =>
+            !!p && typeof p === 'object' && typeof p.path === 'string' && typeof p.title === 'string',
+        )
+        .map((p) => (p.name === undefined || typeof p.name === 'string' ? p : { ...p, name: undefined })),
+    ).slice(0, MAX_RECENT_PAGES);
     return { devices, pages };
   } catch {
     return empty;
@@ -168,6 +182,8 @@ export interface RecentEntry {
   href: string;
   label: string;
   at: number;
+  /** Known for a device; a page is remembered without its organization. */
+  orgId?: string;
 }
 
 export const DEFAULT_RECENT_ENTRY_LIMIT = 10;
@@ -176,7 +192,7 @@ const RECORD_KIND_PATTERNS: Array<[RegExp, RecentEntryKind]> = [
   [/^\/organizations\/[^/]+$/, 'org'],
   [/^\/tickets\/[^/]+$/, 'ticket'],
   [/^\/alerts\/[^/]+$/, 'alert'],
-  [/^\/settings\/sites\/[^/]+$/, 'site'],
+  [/^\/sites\/[^/]+$/, 'site'],
 ];
 
 function kindFromPath(path: string): RecentEntryKind {
@@ -197,7 +213,7 @@ export function selectRecentEntries(
   const current = currentPath.split('?')[0];
   const entries: RecentEntry[] = [];
   for (const d of state.devices) {
-    entries.push({ kind: 'device', href: `/devices/${d.id}`, label: d.name, at: d.openedAt });
+    entries.push({ kind: 'device', href: `/devices/${d.id}`, label: d.name, at: d.openedAt, ...(d.orgId ? { orgId: d.orgId } : {}) });
   }
   for (const p of state.pages) {
     const label = p.name?.trim();

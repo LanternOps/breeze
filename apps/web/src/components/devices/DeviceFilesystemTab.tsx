@@ -336,7 +336,7 @@ export default function DeviceFilesystemTab({
       {/* OS-native cleaners (Disk Cleanup v2 §8). A SECOND engine on the same
           surface: it is not path-scoped, so it deliberately sits below the
           volume-scoped panels and does not react to the volume chips. */}
-      {canReachDevice && <SystemCleanupPanel deviceId={deviceId} />}
+      {canReachDevice && <SystemCleanupPanel key={deviceId} deviceId={deviceId} />}
 
       <CleanupRunHistory deviceId={deviceId} refreshToken={historyToken} />
     </div>

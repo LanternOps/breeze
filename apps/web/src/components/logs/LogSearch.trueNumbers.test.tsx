@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: unknown) => unknown) => select({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } }) }));
 const session = vi.hoisted(() => ({ denied: [] as string[] }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string) => !session.denied.includes(resource) }) }));
 vi.mock('../../stores/orgStore', () => ({
@@ -54,9 +55,19 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     expect(screen.getByTestId('log-search-count')).toBeEmptyDOMElement();
 
     fireEvent.click(screen.getByTestId('log-search-error-retry'));
-    expect(await screen.findByText('Message a')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Message a')).toBeInTheDocument();
     expect(screen.queryByTestId('log-search-error')).toBeNull();
     expect(screen.getByTestId('log-search-count')).toHaveTextContent('1 shown of 1 total');
+  });
+
+  it('a search that reaches no server says so in the words of the page, not of the browser', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      if (url === '/logs/search') throw new TypeError('Failed to fetch');
+      return response({ data: [] });
+    });
+    render(<LogSearch />);
+    expect(await screen.findByTestId('log-search-error')).toHaveTextContent('Failed to search logs');
+    expect(screen.getByTestId('log-search-error')).not.toHaveTextContent('Failed to fetch');
   });
 
   it('an empty answer still says that nothing matched', async () => {
@@ -86,7 +97,7 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
   it('Search again reaches the logs written since, and a second page stays on the same time', async () => {
     serve(response({ results: rows(2), total: 9, totalMode: 'exact', limit: 2, hasMore: true }));
     render(<LogSearch />);
-    await screen.findByText('Message log-0');
+    await tableScreen.findByText('Message log-0');
     expect(searches()[0].timeRange).toEqual({ start: '2026-06-09T12:00:00.000Z', end: '2026-06-10T12:00:00.000Z' });
 
     setNow('2026-06-10T15:00:00.000Z');
@@ -184,11 +195,11 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
   it('leads from the site of a line to its record, and only for who may open it', async () => {
     serve(response({ results: [row('a')], total: 1, totalMode: 'exact', limit: 100 }));
     const { unmount } = render(<LogSearch />);
-    expect(await screen.findByRole('link', { name: 'Site One' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(await tableScreen.findByRole('link', { name: 'Site One' })).toHaveAttribute('href', '/sites/site-1');
     unmount();
     session.denied = ['sites'];
     render(<LogSearch />);
-    expect(await screen.findByText('Site One')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Site One')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Site One' })).toBeNull();
     session.denied = [];
   });

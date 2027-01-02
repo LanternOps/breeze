@@ -11,8 +11,12 @@
  *    removed. Every denial of the title goes, from each active default list. An
  *    approval that only `approved` of a blocklist could hold is not stored in
  *    this version: the title is skipped, or the request refused if none can be.
- *  - Deny writes `{ name, vendor }` to the Default Blocklist and takes the title
- *    off the Default Allowlist. The two lists stay exclusive.
+ *  - Deny writes `{ name, vendor }` to the Default Blocklist, unless a rule of
+ *    its own already denies every version; a denial with a version or a catalog
+ *    limit stays as it is beside it. Every rule that allows the title goes, from
+ *    each active default list, a required one too. A Blocklist that is switched
+ *    off refuses the request. A title that another required rule of an active
+ *    Default Allowlist covers, or that Breeze installs, is not written.
  *  - Clear takes the title off both, with the opposite answers they hold
  *    (active lists only, as it always has). A
  *    title another active policy still names is reported as governed by it.
@@ -34,18 +38,18 @@
  * Approve and Clear go on to wait for the status rows of the uninstalls they
  * cancel, and who holds such a row may write an audit that refers to the list.
  */
-import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { ERROR_CODES, SOFTWARE_RULE_LISTS, type SoftwareRuleList } from '@breeze/shared';
 import type {
-  SoftwareTitleApproveSkipCode, SoftwareTitleBulkAction, SoftwareTitleBulkCode, SoftwareTitleCoveringRule, SoftwareTitleKey,
+  SoftwareTitleApproveSkipCode, SoftwareTitleBulkAction, SoftwareTitleBulkCode, SoftwareTitleCoveringRule, SoftwareTitleDenySkipCode, SoftwareTitleKey,
 } from '@breeze/shared/types';
 import { titleKeyIdentity } from '@breeze/shared/validators';
 import { db } from '../db';
-import { organizations, softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
+import { devices, organizations, softwareInventory, softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { bumpApprovalGeneration } from './approvalGeneration';
 import { checkDefaultListPlacement, type SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
-import { readRuleList, stampDenialsSince } from './softwarePolicyRuleLists';
+import { readRuleList, rulesCanMeet, stampDenialsSince } from './softwarePolicyRuleLists';
 import { foldRuleName } from './softwareRuleNameMatch';
 import { evaluateRuleArming, matchesSoftwareRule } from './softwarePolicyService';
 
@@ -72,9 +76,9 @@ type ListRules = Record<string, unknown> & { software: StoredRule[]; approved?: 
 
 export interface DefaultListTitleResult {
   title: SoftwareTitleKey;
-  /** `skipped`: only an Approve that this version cannot store, beside titles that it can. */
+  /** `skipped`: an Approve that this version cannot store, or a Deny of a title that is required or managed, beside titles that are written. */
   outcome: 'succeeded' | 'unchanged' | 'skipped';
-  code?: SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode;
+  code?: SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode | SoftwareTitleDenySkipCode;
   /** Existing list rows this title changed (a list created by the write is not one). Only on `succeeded`. */
   changedRows?: string[];
   /** Approve: the other denials of the active default lists that still cover the title. Absent when there is none. */
@@ -85,6 +89,18 @@ export interface DefaultListTitleResult {
   switchedOff?: Array<{ name: string; answer: 'approved' | 'denied' }>;
   /** Clear: the allowlist rows whose `denied` the title left. */
   leftDenied?: string[];
+  /** Deny, skipped with SOFTWARE_TITLE_REQUIRED: the name of the rule that requires the title. */
+  requiredBy?: string;
+  /** Deny, skipped with SOFTWARE_MANAGED_BY_POLICY: the configuration policy, null where the caller may not see its name. */
+  managedBy?: string | null;
+}
+
+/** What a Deny has to know about its titles beside the two lists, by titleKeyIdentity. */
+export interface DenyTitleFacts {
+  /** Titles that Breeze installs on a device of the organization (managedTitlesInOrg). */
+  managed?: ReadonlyMap<string, { configPolicyName: string | null }>;
+  /** The catalog items under which the organization has the titles installed. */
+  catalogIds?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export interface DefaultListRefusal {
@@ -122,8 +138,8 @@ function ruleForTitle(title: SoftwareTitleKey, action: 'approve' | 'deny'): Stor
 
 const blank = (value: unknown) => typeof value !== 'string' || value.trim() === '';
 
-/** True when the title's own rule allows it in every version. */
-function allowsEveryVersion(rule: StoredRule, title: SoftwareTitleKey): boolean {
+/** True when the rule is the title's own, for every version and under every catalog item. */
+export function coversEveryVersion(rule: StoredRule, title: SoftwareTitleKey): boolean {
   return ruleMatchesTitle(rule, title)
     && blank(rule.minVersion) && blank(rule.maxVersion) && blank(rule.catalogId);
 }
@@ -222,6 +238,7 @@ export function planDefaultListChange(input: {
   action: SoftwareTitleBulkAction;
   rows: DefaultListRow[];
   titles: SoftwareTitleKey[];
+  facts?: DenyTitleFacts;
 }): DefaultListPlan {
   const { action, rows } = input;
   const titles = distinctTitles(input.titles);
@@ -249,34 +266,57 @@ export function planDefaultListChange(input: {
     return { target: null, create: null, changed: pick(rows, working, touched), results };
   }
 
+  return planDeny(rows, titles, input.facts ?? {});
+}
+
+/** A rule that requires the title beside its own ones: a wildcard, the name without a vendor, or the same catalog item under another name. */
+function requiredBy(allowlists: DefaultListRow[], title: SoftwareTitleKey, catalogIds: ReadonlySet<string> | undefined): string | null {
+  const own = (rule: StoredRule) => ruleMatchesTitle(rule, title);
+  const asDenied = { name: title.name, vendor: title.vendor, literalName: true };
+  for (const { rules } of allowlists) {
+    const software = readRuleList(rules, 'software');
+    const items = [...catalogIds ?? [], ...software.filter(own).map((rule) => rule.catalogId)].filter((id) => !blank(id));
+    const denied = [asDenied, ...items.map((catalogId) => ({ ...asDenied, catalogId }))];
+    const found = software.find((rule) => rule.permittedOnly !== true && !own(rule) && denied.some((title) => rulesCanMeet(title, rule)));
+    if (found) return String(found.name);
+  }
+  return null;
+}
+
+/** Deny. Only active default lists are written; the caller refuses a Blocklist that is switched off. */
+function planDeny(rows: DefaultListRow[], titles: SoftwareTitleKey[], facts: DenyTitleFacts): DefaultListPlan {
+  const working = new Map<string, ListRules>(rows.map((row) => [row.id, readRules(row.rules)]));
+  const touched = new Set<string>();
   const target = rows.find((row) => isDefaultList(row, 'blocklist')) ?? null;
-  const others = rows.filter((row) => isDefaultList(row, 'allowlist'));
+  const active = (mode: DefaultMode) => rows.filter((row) => row.isActive && isDefaultList(row, mode));
+  const [allowlists, blocklists] = [active('allowlist'), active('blocklist')];
   const create: ListRules | null = target ? null : { software: [] };
 
-  for (const title of titles) {
-    const changedRows: string[] = [];
-    let changed = false;
+  const results = titles.map((title): DefaultListTitleResult => {
+    const identity = titleKeyIdentity(title);
+    const required = requiredBy(allowlists, title, facts.catalogIds?.get(identity));
+    if (required !== null) return { title, outcome: 'skipped', code: 'SOFTWARE_TITLE_REQUIRED', requiredBy: required };
+    const managed = facts.managed?.get(identity);
+    if (managed) return { title, outcome: 'skipped', code: 'SOFTWARE_MANAGED_BY_POLICY', managedBy: managed.configPolicyName };
 
-    const targetRules = target ? working.get(target.id)! : create!;
-    if (!targetRules.software.some((rule) => ruleMatchesTitle(rule, title))) {
-      targetRules.software.push(ruleForTitle(title, 'deny'));
-      changed = true;
+    const changedRows = new Set<string>();
+    const { software } = target ? working.get(target.id)! : create!;
+    const adds = !software.some((rule) => coversEveryVersion(rule, title));
+    if (adds) {
+      // Beside the title's other denials: those with a version or a catalog limit keep their flag and their time.
+      software.push(ruleForTitle(title, 'deny'));
       if (target) {
-        changedRows.push(target.id);
+        changedRows.add(target.id);
         touched.add(target.id);
       }
     }
+    for (const id of takeTitleOff(blocklists, working, touched, title, 'approved')) changedRows.add(id);
+    const left = takeTitleOff(allowlists, working, touched, title, 'software');
+    for (const id of left) changedRows.add(id);
 
-    const left = takeTitleOff(others, working, touched, title, 'software');
-    changedRows.push(...left);
-    const moved = left.length > 0;
-
-    if (changed || moved) {
-      results.push({ title, outcome: 'succeeded', ...(moved ? { code: 'MOVED_FROM_OTHER_LIST' as const } : {}), changedRows });
-    } else {
-      results.push({ title, outcome: 'unchanged' });
-    }
-  }
+    if (!adds && changedRows.size === 0) return { title, outcome: 'unchanged' };
+    return { title, outcome: 'succeeded', ...(left.length > 0 ? { code: 'MOVED_FROM_OTHER_LIST' as const } : {}), changedRows: [...changedRows] };
+  });
 
   return {
     target,
@@ -323,7 +363,7 @@ function planApprove(rows: DefaultListRow[], titles: SoftwareTitleKey[]): Defaul
     let alreadyRequired = false;
     for (const row of allowlists) {
       const { software } = working.get(row.id)!;
-      const own = software.filter((rule) => allowsEveryVersion(rule, title));
+      const own = software.filter((rule) => coversEveryVersion(rule, title));
       if (own.some((rule) => rule.permittedOnly !== true)) alreadyRequired = true;
       if (own.length > 0) continue;
       // Beside the title's other rules: those with a version or a catalog limit stay as they are.
@@ -364,7 +404,10 @@ function approveRefusal(rows: DefaultListRow[], results: DefaultListTitleResult[
   // The list that could take the answer: a blocklist only where it is the one that denies the title.
   const off = defaultLists(rows).filter(({ row }) => !row.isActive);
   const allowlists = off.filter(({ mode }) => mode === 'allowlist');
-  const lists = [...new Set((allowlists.length > 0 ? allowlists : off).map(({ row }) => row.name))];
+  return listOffRefusal([...new Set((allowlists.length > 0 ? allowlists : off).map(({ row }) => row.name))]);
+}
+
+function listOffRefusal(lists: string[]): DefaultListRefusal {
   return {
     status: 409,
     body: {
@@ -372,6 +415,31 @@ function approveRefusal(rows: DefaultListRow[], results: DefaultListTitleResult[
         + 'Switch the list on under Software policies, then try again.',
       code: SOFTWARE_DEFAULT_LIST_OFF,
       lists,
+    },
+  };
+}
+
+/** Stable error code: Breeze installs the title by itself. No text of its own in the web app, like SOFTWARE_DEFAULT_LIST_OFF. */
+export const SOFTWARE_MANAGED_BY_POLICY = 'SOFTWARE_MANAGED_BY_POLICY';
+
+/** The refusal of a Deny that may not leave a title out, or null. */
+function denySkipRefusal(results: DefaultListTitleResult[]): DefaultListRefusal | null {
+  const first = results.find((result) => result.outcome === 'skipped');
+  if (!first) return null;
+  const error = first.code === 'SOFTWARE_TITLE_REQUIRED'
+    ? `The rule "${first.requiredBy}" on the "${DEFAULT_ALLOWLIST_NAME}" requires this application, so nothing was saved. `
+      + 'Remove or narrow that rule under Software policies, then try again.'
+    : `Breeze installs this application on devices of this organization, by ${first.managedBy ? `the configuration policy "${first.managedBy}"` : 'a configuration policy'}, `
+      + 'so nothing was saved. Change the security agents setting of that policy first.';
+  return {
+    status: 409,
+    body: {
+      error,
+      code: first.code,
+      titles: results.filter((result) => result.code === first.code).map((result) => result.title),
+      ...(first.requiredBy ? { rule: { name: first.requiredBy } } : {}),
+      // Null for a caller who may not see the policy.
+      ...(first.code === SOFTWARE_MANAGED_BY_POLICY ? { configPolicyName: first.managedBy ?? null } : {}),
     },
   };
 }
@@ -403,7 +471,27 @@ function pick(rows: DefaultListRow[], working: Map<string, ListRules>, touched: 
   return out;
 }
 
-/** Serializes every default-list write in one organization until the outermost transaction ends. */
+/**
+ * Serializes every default-list write in one organization until the outermost
+ * transaction ends. The first lock of Approve, Deny, Clear, "keep removing" and
+ * "stop removing". Each of them takes its locks in this order, and skips the
+ * ones it does not need:
+ *
+ *  1. this lock;
+ *  2. the `software_policies` rows, Default Allowlist before Default Blocklist.
+ *     "Keep removing" takes the Blocklist FOR UPDATE, every other writer FOR NO
+ *     KEY UPDATE (the reason is at settlePolicyForce, softwarePolicyService.ts);
+ *  3. the configuration policy rows in id order, then their links, then their
+ *     assignments (lockJudgedConfiguration, softwareInventoryDenial.ts). "Keep
+ *     removing" does not wait for them: an edit that holds one refers to the
+ *     list, which the FOR UPDATE of step 2 would keep from it;
+ *  4. commands in id order;
+ *  5. compliance rows in id order.
+ *
+ * All of 1 to 3 come before the first write: a trigger takes the organization's
+ * export lock with a write, and an edit of a configuration policy holds that
+ * policy's row when it waits for the export lock.
+ */
 export async function takeDefaultListsLock(tx: Pick<DefaultListTx, 'execute'>, orgId: string): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`software-default-lists:${orgId}`}, 0))`);
 }
@@ -439,6 +527,37 @@ async function lockDefaultListRows(tx: DefaultListTx, orgId: string): Promise<De
     .orderBy(asc(softwarePolicies.name), asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
     .for('no key update');
   return rows as DefaultListRow[];
+}
+
+/**
+ * The catalog items under which the organization has the titles installed.
+ * Asked only where an active Default Allowlist requires a catalog item.
+ */
+async function readCatalogIds(tx: DefaultListTx, orgId: string, rows: DefaultListRow[], titles: SoftwareTitleKey[]): Promise<Map<string, Set<string>>> {
+  const found = new Map<string, Set<string>>();
+  const asks = rows.some((row) => row.isActive && isDefaultList(row, 'allowlist')
+    && readRuleList(row.rules, 'software').some((rule) => rule.permittedOnly !== true && !blank(rule.catalogId)));
+  if (!asks || titles.length === 0) return found;
+  const installed = await tx
+    .selectDistinct({
+      name: sql<string>`lower(btrim(${softwareInventory.name}))`,
+      vendor: sql<string>`lower(btrim(coalesce(${softwareInventory.vendor}, '')))`,
+      catalogId: softwareInventory.catalogId,
+    })
+    .from(softwareInventory)
+    .innerJoin(devices, and(eq(softwareInventory.deviceId, devices.id), eq(softwareInventory.orgId, devices.orgId)))
+    .where(and(
+      eq(softwareInventory.orgId, orgId),
+      isNotNull(softwareInventory.catalogId),
+      sql`lower(btrim(${softwareInventory.name})) IN (SELECT lower(btrim(n)) FROM jsonb_array_elements_text(${JSON.stringify(titles.map((title) => title.name))}::jsonb) AS n)`,
+    ));
+  for (const title of titles) {
+    const [name, vendor] = [title.name.trim().toLowerCase(), (title.vendor ?? '').trim().toLowerCase()];
+    // A denial without a vendor covers the name from every vendor.
+    const ids = installed.filter((row) => row.name === name && (vendor === '' || row.vendor === vendor)).map((row) => row.catalogId!);
+    if (ids.length > 0) found.set(titleKeyIdentity(title), new Set(ids));
+  }
+  return found;
 }
 
 /** The rules as they are written: a title that is denied anew starts its waiting time now (#15435). */
@@ -497,7 +616,7 @@ export type DefaultListChangeResult =
   | { refused: DefaultListRefusal }
   | {
     applied: {
-      /** Deny: the list the titles went to (found or created). Approve: the active Default Allowlist, or null. Clear: null. */
+      /** Deny: the list the titles went to (found or created), null when every title was skipped. Approve: the active Default Allowlist, or null. Clear: null. */
       target: { id: string; name: string } | null;
       created: boolean;
       /** Software policies a newly created default now takes devices from (placement check). */
@@ -526,6 +645,13 @@ export type DefaultListChangeResult =
  * ends the write the same way. A list the write creates is not enforced, so it
  * is not among them.
  *
+ * `beforeWrite` (Deny) is the last step before the first write, after every
+ * permission: it gets the locked target and the titles that will be denied, and
+ * throws to end the write.
+ *
+ * A Deny whose titles are all left out (bulk) writes nothing and calls none of
+ * the three.
+ *
  * An Approve asks neither, and no placement: it links nothing, and it adds no
  * uninstall and no install.
  */
@@ -538,6 +664,11 @@ export async function applyDefaultListChange(
     actorUserId: string | null;
     onLocked?: (target: DefaultListRow | null) => Promise<DefaultListRefusal | null>;
     onChange?: (changes: DefaultListChange[]) => Promise<DefaultListRefusal | null>;
+    beforeWrite?: (target: DefaultListRow | null, titles: SoftwareTitleKey[]) => Promise<void>;
+    /** Deny: the titles of the request that Breeze installs (managedTitlesInOrg). */
+    managed?: DenyTitleFacts['managed'];
+    /** Deny in bulk: a title that is required or managed is skipped. Otherwise it refuses the request. */
+    skipTitles?: boolean;
   },
 ): Promise<DefaultListChangeResult> {
   const { orgId, action, actorUserId } = params;
@@ -556,10 +687,21 @@ export async function applyDefaultListChange(
   }
 
   const rows = await lockDefaultListRows(tx, orgId);
-  const plan = planDefaultListChange({ action, rows, titles: params.titles });
+  if (action === 'deny') {
+    const blocklist = rows.find((row) => isDefaultList(row, 'blocklist'));
+    if (blocklist && !blocklist.isActive) return { refused: listOffRefusal([blocklist.name]) };
+  }
+  const facts = action === 'deny' ? { managed: params.managed, catalogIds: await readCatalogIds(tx, orgId, rows, params.titles) } : undefined;
+  const plan = planDefaultListChange({ action, rows, titles: params.titles, facts });
   if (action === 'approve') {
     const refusal = approveRefusal(rows, plan.results);
     if (refusal) return { refused: refusal };
+  }
+  const denied = plan.results.filter((result) => result.outcome !== 'skipped').map((result) => result.title);
+  if (action === 'deny') {
+    const refusal = params.skipTitles ? null : denySkipRefusal(plan.results);
+    if (refusal) return { refused: refusal };
+    if (denied.length === 0) return { applied: { target: null, created: false, overrides: [], results: plan.results, changedRows: [] } };
   }
   if (params.onLocked && action === 'deny') {
     const refusal = await params.onLocked(plan.target);
@@ -573,6 +715,7 @@ export async function applyDefaultListChange(
     const refusal = await params.onChange(changes);
     if (refusal) return { refused: refusal };
   }
+  if (action === 'deny') await params.beforeWrite?.(plan.target, denied);
 
   for (const [rowId, rules] of plan.changed) {
     await tx

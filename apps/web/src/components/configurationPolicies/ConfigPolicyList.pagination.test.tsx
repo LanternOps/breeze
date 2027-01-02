@@ -15,7 +15,7 @@ function policies(count: number, prefix = 'Policy'): ConfigPolicy[] {
   }));
 }
 
-const noFilters: ListViewFilters = { search: '', status: 'all', notApplied: false, org: 'all' };
+const noFilters: ListViewFilters = { search: '', status: 'all', notApplied: false, org: 'all', feature: 'all' };
 
 function rowNames(): string[] {
   return inTable.getAllByTestId(ROW)

@@ -46,8 +46,7 @@
       "agentsFailed": "The agents could not be read, so this filter is not complete."
     },
     "detail": {
-      "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
-      "pageTitle": "{{agent}} · {{started}} · Run | Breeze RMM",
+      "object": "agent run",
       "header": {
         "title": "{{agent}} run",
         "startedLabel": "Started",
@@ -886,6 +885,9 @@
       "system": "System / agents",
       "loading": "Loading usage…",
       "empty": "No model calls in this period.",
+      "searchScope": "Search by name",
+      "rows": "entries",
+      "cut": "Only the {{count}} most expensive rows are listed. The totals cover all of them.",
       "error": "Couldn't load the usage breakdown.",
       "disconnected": "Disconnected",
       "disconnectedHint": "The connection that served these calls has since been disconnected.",
@@ -1729,8 +1731,6 @@
     "darkAssetsPreview": "Preview of dark assets"
   },
   "enrollmentKeys": {
-    "fetchFailed": "Failed to fetch enrollment keys",
-    "genericError": "An error occurred",
     "createFailed": "Failed to create enrollment key",
     "expiresAtPast": "Expiry must be in the future.",
     "expiresAtTooLate": "Expiry can be at most {{duration}} from now.",
@@ -1751,7 +1751,6 @@
       "exhausted": "Exhausted",
       "active": "Active"
     },
-    "loading": "Loading enrollment keys...",
     "title": "Enrollment Keys",
     "description": "Create and manage keys for agent enrollment. Use these keys with <code>breeze-agent enroll <key/></code>",
     "createKey": "Create Key",
@@ -1774,7 +1773,10 @@
     "copyShortCode": "Copy short code",
     "shortCodeCopyFailed": "The short code was not copied. Select it in the list and copy it by hand.",
     "never": "Never",
-    "downloadInstaller": "Download pre-configured installer",
+    "downloadWindows": "Download for Windows (.msi)",
+    "downloadMacos": "Download for macOS (.zip)",
+    "sortNotHere": "Always the newest key first: this list cannot be sorted.",
+    "pageEmptied": "No keys are left on this page.",
     "downloading": "Downloading...",
     "installerDialogTitle": "Download installer for \"{{name}}\"",
     "installerDialogDescription": "The installer is built for a set number of devices. Each device that runs it uses one.",
@@ -1785,8 +1787,6 @@
     "installerDeviceCountUnlimited": "This key has no usage limit.",
     "installerDeviceCountRange": "Enter a whole number from 1 to {{max}}.",
     "rotate": "Rotate",
-    "page": "Page {{current}} of {{total}}",
-    "previous": "Previous",
     "createTitle": "Create Enrollment Key",
     "createDescription": "Generate a new key for agent enrollment.",
     "namePlaceholder": "e.g., Production servers",
@@ -2628,12 +2628,14 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Loading portal users…",
     "title": "Portal users",
     "description": "Customer contacts with access to this organization's portal.",
+    "object": "portal users",
+    "searchPlaceholder": "Search by email or name",
     "invitePending": "Invite pending ({{count}})",
     "inviteUser": "Invite user",
     "empty": "No portal users yet.",
+    "refreshFailed": "Couldn't refresh the portal users, so this list may be out of date. Nothing can be changed on it until it is refreshed.",
     "columns": {
       "email": "Email",
       "lastLogin": "Last login"
@@ -2995,12 +2997,8 @@
     "messagesToday": "Messages today",
     "tokensThisMonth": "Tokens this month",
     "usageLoadFailed": "The AI usage could not be loaded",
-    "sessionsLoadFailed": "The AI sessions could not be loaded",
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
     "noFlaggedSessions": "No flagged AI sessions",
-    "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
-    "loadOlder": "Load older",
-    "olderLoadFailed": "The older conversations could not be loaded.",
     "sessionStatus": {
       "active": "Active",
       "closed": "Closed",
@@ -3593,11 +3591,8 @@
       "detail": {
         "title": "Run detail",
         "back": "Back to runs",
-        "notFound": "Run not found.",
-        "loading": "Loading run…",
         "errors": {
-          "load": "Could not load this run.",
-          "notFound": "Run not found."
+          "load": "Could not load this run."
         },
         "labels": {
           "agent": "Agent",
@@ -5717,8 +5712,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "API Keys",
-    "countSummary": "{{shown}} of {{total}} keys",
-    "pageSummary": "Page {{current}} of {{total}}",
+    "object": "API keys",
     "searchByName": "Search by name",
     "name": "Name",
     "keyPrefix": "Key Prefix",
@@ -5726,16 +5720,12 @@
     "created": "Created",
     "lastUsed": "Last Used",
     "status": "Status",
-    "actions": "Actions",
     "noAPIKeysFound": "No API keys found",
     "mintedByTheMCPAgentBootstrapFlow": "Minted by the MCP agent-bootstrap flow",
     "mCPProvisioning": "MCP Provisioning",
     "view": "View",
     "rotate": "Rotate",
     "revoke": "Revoke",
-    "previous": "Previous",
-    "next": "Next",
-    "allStatuses": "All statuses",
     "createYourFirstAPIKeyToGetStarted": "Create your first API key to get started.",
     "active": "Active",
     "revoked": "Revoked",
@@ -5746,8 +5736,6 @@
     "organizationUnknown": "Organization name not available"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "Loading API keys...",
-    "tryAgain": "Try again",
     "aPIKeys": "API Keys",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Manage API keys for programmatic access to your account.",
     "createKey": "Create Key",
@@ -5777,7 +5765,6 @@
     "noOrganizationSelected": "No organization selected",
     "failedToRotateAPIKey": "Failed to rotate API key",
     "failedToRevokeAPIKey": "Failed to revoke API key",
-    "anErrorOccurred": "An error occurred",
     "failedToCreateAPIKey": "Failed to create API key",
     "createANewAPIKeyWithSpecificPermissions": "Create a new API key with specific permissions.",
     "never": "Never",
@@ -5992,7 +5979,6 @@
     "choicesNotRead": "The items you can add could not be read"
   },
   "catalogItemsTab": {
-    "viewActive": "Active",
     "viewArchived": "Archived",
     "typeLabel": {
       "hardware": "Hardware",
@@ -6003,14 +5989,9 @@
     "itemRestored": "Item restored",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "The product catalog is available to partner accounts only.",
     "searchNameOrSKU": "Search name or SKU",
-    "searchCatalog": "Search catalog",
-    "filterByType": "Filter by type",
-    "activeOrArchived": "Active or archived",
     "importFromTDSYNNEX": "Import from TD SYNNEX",
     "importFromPax8": "Import from Pax8",
     "addItem": "Add item",
-    "catalogFailedToLoad": "Catalog failed to load.",
-    "noArchivedItems": "No archived items.",
     "buildYourCatalog": "Build your catalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Add the hardware, software, and service items you sell. Catalog items power quotes, contracts, and invoices.",
     "addYourFirstItem": "Add your first item",
@@ -6027,14 +6008,12 @@
     "componentCost": "Component cost",
     "bundleMargin": "Bundle margin",
     "archiveItem": "Archive item",
-    "rowActions": "Row actions",
     "edit": "Edit",
     "archive": "Archive",
     "restore": "Restore",
     "archiveConfirm": "Archive \"{{name}}\"? It will be hidden from active pickers (quotes, invoices, bundles). You can restore it from the Archived view.",
     "archiveFailedRetry": "Archive failed. Retry.",
     "restoreFailedRetry": "Restore failed. Retry.",
-    "all": "All",
     "name": "Name",
     "unitPrice": "Unit price",
     "margin": "Margin",
@@ -6048,7 +6027,8 @@
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "marginUnknownMissingCost_one": "Margin unknown — {{count}} component has no cost",
     "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost",
-    "listLabel": "Catalog items"
+    "listLabel": "Catalog items",
+    "oneValue": "This list takes one type at a time, and active or archived items."
   },
   "catalogSettingsPage": {
     "productCatalog": "Product Catalog",
@@ -6102,9 +6082,11 @@
     "idpVerifyFailed": "Breeze could not verify the sign-in your identity provider returned. Please try again."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Loading connected apps…",
     "redirectingToSignIn": "Redirecting to sign in…",
     "noConnectedAppsYet": "No connected apps yet",
+    "listLabel": "Connected apps",
+    "object": "connected apps",
+    "searchPlaceholder": "Search by app or person",
     "emptyHint": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) to access your partner's data, it will appear here so you can revoke access at any time.",
     "app": "App",
     "registered": "Registered",
@@ -6117,7 +6099,6 @@
     "peopleNotNamed_other": "and {{count}} more people",
     "lastUsed": "Last used",
     "never": "Never",
-    "actions": "Actions",
     "requestFailed": "Request failed ({{status}})",
     "notEnabledTitle": "Connected apps are not enabled on this server",
     "notEnabledBody": "MCP OAuth is disabled on this server. Set MCP_OAUTH_ENABLED=true and restart the API to allow connected apps.",
@@ -7421,7 +7402,6 @@
     "description": "Review billable quantities, stage changes, and submit Pax8 orders.",
     "actions": {
       "newOrder": "New order",
-      "showMore": "Show more",
       "retry": "Try again"
     },
     "states": {
@@ -7479,13 +7459,13 @@
       "title": "Subscription ledger",
       "description": "Breeze quantities are authoritative for billing. Pax8 values are last-known observations.",
       "empty": "No Pax8 subscriptions have been observed for this organization.",
-      "shown": "{{shown}} of {{total}} subscriptions shown",
+      "object": "subscriptions",
+      "search": "Search by product, vendor or company",
       "product": "Product",
       "breeze": "Breeze quantity",
       "pax8": "Pax8 reported",
       "status": "Status",
       "observed": "Last observed",
-      "actions": "Actions",
       "unknownProduct": "Unknown product",
       "unknownStatus": "Unknown",
       "neverObserved": "Never",
@@ -7493,6 +7473,8 @@
       "notReported": "Not reported",
       "drift": "Drift",
       "targetQuantity": "Target quantity for {{product}}",
+      "target": "Target quantity",
+      "typeQuantity": "Type another quantity first.",
       "stageChange": "Stage change",
       "cancel": "Cancel",
       "actionUnavailable": "Link this subscription to a manual contract line before changing it.",
@@ -8392,6 +8374,8 @@
       "label": "Label",
       "notes": "Notes"
     },
+    "object": "known guests",
+    "search": "Search MAC address, label or notes",
     "empty": "No known guests yet.",
     "removeConfirm": {
       "title": "Remove known guest?",
@@ -8454,6 +8438,7 @@
   },
   "userList": {
     "title": "Users",
+    "object": "users",
     "description": "Manage access and roles.",
     "actions": {
       "invite": "Invite user",
@@ -8462,9 +8447,7 @@
       "mobileDevices": "Mobile devices",
       "resetMfa": "Reset MFA"
     },
-    "searchLabel": "Search users",
     "searchPlaceholder": "Search by name, email, or role",
-    "count": "{{filtered}} of {{total}} users",
     "siteAccess": {
       "all": "All sites",
       "count_one": "{{count}} site",
@@ -8495,7 +8478,6 @@
       "overdue": "Overdue",
       "notRequired": "Not required"
     },
-    "empty": "No users match your search.",
     "partnerTitle": "Partner staff",
     "partnerDescription": "The people of your own team, whichever customer is selected. Users of a customer are not listed here.",
     "organizationTitle": "Organization users",
@@ -8622,6 +8604,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Organization-owned variables are listed under each organization.",
     "title": "Variables",
+    "object": "variables",
     "description": "Define a value once — a vendor site token, an internal repo URL — and reference it from scripts instead of hardcoding it per customer.",
     "loading": "Loading variables…",
     "valueUnreadable": "The stored value cannot be read. Enter it again.",
@@ -8629,9 +8612,7 @@
     "actions": {
       "add": "New variable",
       "save": "Save",
-      "cancel": "Cancel",
-      "edit": "Edit variable",
-      "delete": "Delete variable"
+      "cancel": "Cancel"
     },
     "fields": {
       "key": "Key",
@@ -8664,14 +8645,7 @@
       "description": "Create one to stop pasting the same token into every customer's scripts."
     },
     "filters": {
-      "searchLabel": "Search variables",
-      "searchPlaceholder": "Search by key or description",
-      "scopeGroupLabel": "Filter by scope",
-      "scopeAll": "All scopes"
-    },
-    "noMatches": {
-      "title": "No variables match your filters",
-      "description": "Try a different search term or clear the scope filter."
+      "searchPlaceholder": "Search by key or description"
     },
     "errors": {
       "load": "Could not load variables."
@@ -9869,6 +9843,8 @@
     },
     "selectAll": "Select all requests",
     "selectOne": "Select the request from {{email}}",
+    "selectedElsewhere": "Selected on other pages: {{count}}",
+    "failedElsewhere": "Not decided, on other pages: {{people}}",
     "accountExists": "Already has an account — Deny to dismiss",
     "domainUnverified": "Domain no longer verified",
     "domainUnverifiedReason": "Approve is unavailable: invite this person directly if they should have access.",

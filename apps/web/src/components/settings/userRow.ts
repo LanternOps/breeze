@@ -13,6 +13,7 @@ export function toUserRow(u: Record<string, unknown>, formatLastLogin: (at: stri
     role: (u.roleName as string) || '',
     status: (u.status as string) || '',
     lastLogin: formatLastLogin((u.lastLoginAt as string | null | undefined) || null),
+    lastLoginAt: (u.lastLoginAt as string | null | undefined) ?? null,
     mfaEnabled: Boolean(u.mfaEnabled),
     mfaProtected: Boolean(u.mfaProtected ?? u.mfaEnabled),
     // #5690 — omitted entirely (undefined) on a legacy payload with no

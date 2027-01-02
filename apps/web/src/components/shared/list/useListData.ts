@@ -32,8 +32,8 @@ export interface ListData<Row, Q> {
   sorted: Row[] | null;
   /** The list state of the request `error` answers; null without an error. */
   errorState: ListQueryState | null;
-  /** The last quiet re-read failed, so the rows shown may be old. Null when they are not. */
-  stale: { retry(): void; retrying: boolean } | null;
+  /** The last re-read failed, so the rows shown may be old. Null when they are not. */
+  stale: { retry(): unknown; retrying: boolean } | null;
   retry(): void;
 }
 
@@ -58,6 +58,9 @@ function toLoadError(err: unknown): ListLoadError | null {
   if (!retryable) return { kind: 'invalid', message: message ?? '' };
   return { kind: 'network', message: message ?? (err instanceof Error ? err.message : '') };
 }
+
+/** The server said no, and a second try of the same read gets the same answer: no access, or what was asked about is gone. */
+const isRefusal = (error: ListLoadError | null): boolean => error?.kind === 'forbidden' || error?.kind === 'invalid';
 
 function isAbort(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError';
@@ -150,6 +153,10 @@ export function useListData<Row, Q>({
   const [refreshing, setRefreshing] = useState(false);
   // Presses of the Retry above old rows: each is one more quiet re-read.
   const [rereads, setRereads] = useState(0);
+  // The change (`refreshToken`) that the newest read was started with or after. One that
+  // comes while a page is on its way is owed a read, which follows once that page is there.
+  const readChange = useRef(refreshToken);
+  const [pagesRead, setPagesRead] = useState(0);
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -179,6 +186,7 @@ export function useListData<Row, Q>({
     const reuse = cached !== null && cached.key === totalKey && Date.now() - cached.at < TOTAL_REUSE_MS;
     const query = current.toServerQuery({ ...settled, includeTotal: !reuse });
     const controller = new AbortController();
+    readChange.current = refreshToken;
     setLoading(true);
     setFailure(null);
     current.load(query, controller.signal).then(
@@ -191,6 +199,7 @@ export function useListData<Row, Q>({
         setFailure(null);
         setRefreshFailed(false);
         setLoading(false);
+        setPagesRead((n) => n + 1);
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
@@ -202,17 +211,22 @@ export function useListData<Row, Q>({
     return () => controller.abort();
     // `settled` and `source` are left out on purpose: `queryKey` covers the part of
     // `settled` the server sees, and the source object may be rebuilt every render.
+    // `refreshToken` is only noted here; a change of it is the quiet re-read's.
   }, [enabled, queryKey, totalKey, dataKey, reloadToken]);
 
-  // The quiet re-read. Its request ends when the query changes: that load wins.
-  const quietKey = `${refreshToken}/${rereads}`;
-  const quietToken = useRef(quietKey);
-  const quietReady = result !== null && result.dataKey === dataKey && !loading && error === null;
+  // The quiet re-read. Its request ends when the query changes: that load wins. It runs after
+  // the effect above, so a load that starts in the same commit has the change already.
+  const readPress = useRef(rereads);
+  // After a refusal it reads too: there is no Retry, so a change is the only way back to the rows.
+  const quietReady = !loading && (isRefusal(error) || (result !== null && result.dataKey === dataKey && error === null));
   useEffect(() => {
-    if (quietToken.current === quietKey) return undefined;
-    quietToken.current = quietKey;
+    // A press during a load is answered by that load; a change is not, so it stays owed.
+    const pressed = readPress.current !== rereads;
+    readPress.current = rereads;
+    if (!pressed && readChange.current === refreshToken) return undefined;
     const current = sourceRef.current;
     if (!enabled || !quietReady || current.kind !== 'server') return undefined;
+    readChange.current = refreshToken;
     const query = current.toServerQuery({ ...settled, includeTotal: true });
     const controller = new AbortController();
     setRefreshing(true);
@@ -221,18 +235,28 @@ export function useListData<Row, Q>({
         if (controller.signal.aborted) return;
         setRefreshing(false);
         setRefreshFailed(false);
+        setFailure(null);
         if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
         setResult((shown) => ({
-          rows: page.rows, total: page.total ?? shown?.total ?? null, query, state: settled, dataKey, setKey: settledKey,
+          rows: page.rows, total: page.total ?? (shown?.dataKey === dataKey && shown.setKey === settledKey ? shown.total : null), query, state: settled, dataKey, setKey: settledKey,
         }));
       },
       (err: unknown) => {
         if (controller.signal.aborted) return;
         setRefreshing(false);
         if (isAbort(err)) return;
+        const failed = toLoadError(err);
+        if (failed && isRefusal(failed)) {
+          // Nothing that was read before may stay: the list ends as after a first load that is refused.
+          totalCache.current = null;
+          setResult(null);
+          setRefreshFailed(false);
+          setFailure({ error: failed, state: settled });
+          return;
+        }
         console.warn('[list] re-reading the rows failed; the ones shown stay', err);
         // An ended session has nothing to say here: the login page is on its way.
-        if (toLoadError(err)) setRefreshFailed(true);
+        if (failed) setRefreshFailed(true);
       },
     );
     return () => {
@@ -240,7 +264,8 @@ export function useListData<Row, Q>({
       setRefreshing(false);
     };
     // `quietReady` and `settled` are read at the time of the change only.
-  }, [quietKey, enabled, queryKey, totalKey, dataKey, reloadToken]);
+    // `pagesRead` counts the loads that ended well: after an error the change waits for Retry, or for the next one.
+  }, [refreshToken, rereads, pagesRead, enabled, queryKey, totalKey, dataKey, reloadToken]);
 
   const matches = source.kind === 'static' ? source.matches : undefined;
   const allRows = source.kind === 'static' ? source.rows : null;
@@ -297,12 +322,15 @@ export function useListData<Row, Q>({
 
   if (staticPage && source.kind === 'static') {
     const staticLoading = source.loading === true;
-    const staticError = source.error ? toLoadError(source.error) : null;
+    const staleError = source.staleError ? toLoadError(source.staleError) : null;
+    // As from a server source: nothing that was read before stays after a refusal.
+    const refused = isRefusal(staleError);
+    const staticError = source.error ? toLoadError(source.error) : refused ? staleError : null;
     return {
-      rows: staticPage.rows,
-      total: staticPage.total,
+      rows: refused ? [] : staticPage.rows,
+      total: refused ? null : staticPage.total,
       // The first fetch has not answered yet: the loading state, not "empty".
-      loaded: !(staticLoading && source.rows.length === 0),
+      loaded: !refused && !(staticLoading && source.rows.length === 0),
       loading: staticLoading,
       error: staticError,
       query: null,
@@ -311,7 +339,7 @@ export function useListData<Row, Q>({
       matching: staticRows,
       sorted: sortedRows,
       errorState: staticError ? state : null,
-      stale: null,
+      stale: staleError && !refused ? { retry: () => source.onRetry?.(), retrying: staticLoading } : null,
       retry,
     };
   }

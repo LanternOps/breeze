@@ -4,6 +4,7 @@ import type { AiQualityBreakdownDto, AiQualityGroupBy, AiQualityMetricsDto, AiQu
 import { fetchWithAuth } from '../../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { SURFACE_LABEL_KEYS } from './surfaceLabels';
 
 /** Below this many conversations a row is marked as too small to read much into. */
@@ -118,7 +119,8 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
   };
 
   const notRecorded = t('aiModels.quality.notRecorded');
-  const dash = (hint?: string) => <span title={hint}>—</span>;
+  // A rate, cost or median of nothing (no conversation, no run) is null: it does not apply.
+  const notApplicable = <MissingValue reason="notApplicable" />;
   const sub = (text: string) => <span className="block text-xs text-muted-foreground">{text}</span>;
 
   const cells = (m: AiQualityMetricsDto, key: string) => (
@@ -129,17 +131,17 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
           <span className="block text-xs text-muted-foreground" data-testid={`ai-quality-few-${key}`}>{t('aiModels.quality.few')}</span>
         )}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums">{m.costPerConversationCents === null ? dash() : formatCurrency(m.costPerConversationCents / 100)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{m.costPerConversationCents === null ? notApplicable : formatCurrency(m.costPerConversationCents / 100)}</td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-refusal-${key}`}>{pct(m.refusalRate)}</td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-refused-batch-${key}`}>
         {pct(m.refusedToolBatchRate)}
         {m.refusedToolBatches > 0 && sub(t('aiModels.quality.refusedToolBatchCount', { count: m.refusedToolBatches }))}
       </td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-failover-${key}`}>
-        {m.failoverRate === null ? dash(m.failovers === null ? notRecorded : undefined) : pct(m.failoverRate)}
+        {m.failoverRate === null ? (m.failovers === null ? <MissingValue reason="notReported" hint={notRecorded} /> : notApplicable) : pct(m.failoverRate)}
       </td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-flag-${key}`}>
-        {m.flagRate === null ? dash() : pct(m.flagRate)}
+        {m.flagRate === null ? notApplicable : pct(m.flagRate)}
         {m.autoFlagged > 0 && sub(t('aiModels.quality.autoFlagged', { count: m.autoFlagged }))}
       </td>
       <td
@@ -147,15 +149,15 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
         data-testid={`ai-quality-left-${key}`}
         title={t('aiModels.quality.leftBreakdown', { switched: m.switchedAway, continued: m.continued ?? 0 })}
       >
-        {m.leftRate === null ? dash() : pct(m.leftRate)}
+        {m.leftRate === null ? notApplicable : pct(m.leftRate)}
         {m.continued === null && sub(t('aiModels.quality.switchesOnly'))}
       </td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-turns-${key}`}>
-        {m.medianTurnsToResolution === null ? dash() : formatNumber(m.medianTurnsToResolution)}
+        {m.medianTurnsToResolution === null ? notApplicable : formatNumber(m.medianTurnsToResolution)}
         {m.resolvedSessions > 0 && sub(t('aiModels.quality.resolvedCount', { count: m.resolvedSessions }))}
       </td>
       <td className="px-6 py-2 text-right tabular-nums" data-testid={`ai-quality-agents-${key}`}>
-        {m.agentCompletionRate === null ? dash() : pct(m.agentCompletionRate)}
+        {m.agentCompletionRate === null ? notApplicable : pct(m.agentCompletionRate)}
       </td>
     </>
   );

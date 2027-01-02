@@ -12,16 +12,26 @@ import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
+import { accountingMappingFilterFields } from '../integrations/AccountingMappingList';
+import { pax8CompanyFilterFields } from '../integrations/Pax8CompanyList';
 import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
+import { jobFilterFields } from '../automations/AutomationList';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
+import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
+import { patchAdvisoryFilterFields } from '../admin/patchAdvisoryFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { networkCheckFilterFields } from '../monitors/networkCheckFilter';
+import { peripheralEventFilterFields } from '../peripherals/peripheralEvents';
+import { peripheralPolicyFilterFields } from '../peripherals/peripheralPolicyFilter';
+import { snmpTemplateFilterFields } from '../snmp/SNMPTemplateList';
+import { ruleFilterFields } from '../monitoring/ruleListFilter';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
 import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
@@ -32,8 +42,15 @@ import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
+import { discoveryJobFilterFields, discoveryProfileFilterFields, networkChangeFilterFields } from '../discovery/discoveryFilterFields';
 import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
 import { printerFilterFields } from '../networkAssets/printerFilters';
+import { invoiceFilterFields } from '../billing/invoiceListFilter';
+import { quoteFilterFields } from '../billing/quotes/quoteColumns';
+import { catalogItemFilterFields } from '../settings/CatalogItemsTab';
+import { deliverableFilterFields } from '../deliverables/DeliverableTable';
+import { trustAccessFilterFields } from '../trustCenter/TrustAccessRequestList';
+import { contractFilterFields } from '../contracts/contractColumns';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
@@ -46,10 +63,15 @@ import { factFamilyLabel } from './facts';
 import { factFilterFields } from './facts/factRequest';
 import { SECURITY_FACT_COLUMNS } from './facts/security';
 import { postureFilterFields } from './fleetPostureList';
+import { apiKeyFilterFields } from '../settings/ApiKeyList';
+import { tenantVariableFilterFields } from '../settings/TenantVariablesPage';
+import { psaConnectionFilterFields } from '../psa/PsaConnectionList';
+import { psaTicketFilterFields } from '../psa/PsaTicketList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
 import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
+import { connectionFilterFields } from './DeviceNetworkConnections';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
 import { PageFilterFieldsContext } from './pageFilterFields';
@@ -75,15 +97,29 @@ const securityFactFilterFields: Factory = (t) =>
  * A new page's factory is added here (the scan below fails until it is).
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
+  accountingMappingFilterFields: { factory: (t) => accountingMappingFilterFields(t, 'QuickBooks'), ns: 'integrations' },
   alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
+  apiKeyFilterFields: { factory: apiKeyFilterFields, ns: 'settings' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
   recoveryTokenFilterFields: { factory: recoveryTokenFilterFields, ns: 'backup' },
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
+  patchAdvisoryFilterFields: { factory: patchAdvisoryFilterFields, ns: 'admin' },
+  catalogItemFilterFields: { factory: catalogItemFilterFields, ns: 'settings' },
+  connectionFilterFields: { factory: (t) => connectionFilterFields(t), ns: 'devices' },
+  deliverableFilterFields: { factory: deliverableFilterFields, ns: 'deliverables' },
+  trustAccessFilterFields: { factory: trustAccessFilterFields, ns: 'organizations' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  networkCheckFilterFields: { factory: networkCheckFilterFields as Factory, ns: 'common' },
+  peripheralEventFilterFields: { factory: (t) => peripheralEventFilterFields(t, null), ns: 'peripherals' },
+  peripheralPolicyFilterFields: { factory: peripheralPolicyFilterFields, ns: 'peripherals' },
+  snmpTemplateFilterFields: { factory: snmpTemplateFilterFields, ns: 'common' },
+  ruleFilterFields: { factory: ruleFilterFields, ns: 'monitoring' },
+  jobFilterFields: { factory: jobFilterFields, ns: 'scripts' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
   policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
@@ -104,6 +140,22 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
     }, null),
     ns: 'networkAssets',
   },
+  discoveryProfileFilterFields: {
+    factory: (t) => discoveryProfileFilterFields(t, { profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone' }),
+    ns: 'discovery',
+  },
+  discoveryJobFilterFields: {
+    factory: (t) => discoveryJobFilterFields(t, {
+      profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone', subnets: ['192.0.2.0/24'],
+    }),
+    ns: 'discovery',
+  },
+  networkChangeFilterFields: {
+    factory: (t) => networkChangeFilterFields(t, {
+      profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone', baseline: { id: 'b1', subnet: null },
+    }),
+    ns: 'discovery',
+  },
   printerFilterFields: {
     factory: (t) => printerFilterFields(t, {
       organizations: [{ id: 'o1', name: 'Acme' }],
@@ -111,17 +163,24 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
     }, null),
     ns: 'networkAssets',
   },
+  invoiceFilterFields: { factory: invoiceFilterFields, ns: 'billing' },
+  quoteFilterFields: { factory: quoteFilterFields, ns: 'billing' },
+  contractFilterFields: { factory: contractFilterFields, ns: 'billing' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
+  pax8CompanyFilterFields: { factory: pax8CompanyFilterFields, ns: 'integrations' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchJobFilterFields: { factory: patchJobFilterFields, ns: 'patches' },
   patchJobResultFilterFields: { factory: patchJobResultFilterFields, ns: 'patches' },
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   patchOperationFilterFields: { factory: patchOperationFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  psaConnectionFilterFields: { factory: psaConnectionFilterFields as Factory, ns: 'common' },
+  psaTicketFilterFields: { factory: psaTicketFilterFields as Factory, ns: 'common' },
   runFilterFields: { factory: runFilterFields, ns: 'settings' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
+  tenantVariableFilterFields: { factory: tenantVariableFilterFields, ns: 'settings' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
   softwareTitleFilterFields: { factory: softwareTitleFilterFields, ns: 'policies' },
 };
@@ -132,11 +191,13 @@ const FIELD_HOOKS: Record<string, unknown> = { useDeviceFilterFields };
 /**
  * What a `<FilterBar>` in this source is given that cannot be checked here: its
  * fields must be a name, set from a listed factory (`useMemo(() => xFilterFields(t), …)`,
- * which may take more than `t`) or a listed hook.
+ * which may take more than `t`) or a listed hook. A bar with the search alone says so
+ * with an empty list, which has no label to check.
  */
 function uncheckedBarFields(source: string): string[] {
   return [...source.matchAll(/<FilterBar(?=\s)/g)].flatMap((m) => {
     const name = /\sfields=\{([^}]*)\}/.exec(source.slice(m.index))?.[1]!.trim() ?? 'no fields';
+    if (name === '[]') return [];
     if (!/^\w+$/.test(name)) return [name];
     const set = new RegExp(`const ${name}(?::[^=]+)? = (?:useMemo(?:<[^(]*>)?\\(\\s*\\(\\)\\s*=>\\s*(\\w+)\\(t[,)]|(\\w+)\\(\\))`).exec(source);
     const known = set && ((set[1] && set[1] in FACTORIES) || (set[2] && set[2] in FIELD_HOOKS));
@@ -252,6 +313,10 @@ describe('every page builds its filter fields from a listed factory', () => {
     ['a hook that is not listed', 'const fields = useTicketFilterFields();\n<FilterBar fields={fields} />'],
   ])('refuses a bar with %s', (_case, source) => {
     expect(uncheckedBarFields(source)).toHaveLength(1);
+  });
+
+  it('takes a bar with the search alone', () => {
+    expect(uncheckedBarFields('<FilterBar state={s} fields={[]} testId="b" />')).toEqual([]);
   });
 
   it('takes a bar with a listed factory or hook', () => {

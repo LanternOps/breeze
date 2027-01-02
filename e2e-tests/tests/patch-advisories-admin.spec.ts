@@ -19,6 +19,10 @@ test.describe('Patch advisories (platform admin)', () => {
   let fx: PatchAdvisoriesFixture;
   let wasPlatformAdmin = false;
 
+  // The phone cards hold the same cells as the table, so a cell is looked up in its row.
+  const row = (id: string) => page.getByTestId(`patch-advisories-table-row-${id}`);
+  const state = (id: string) => row(id).getByTestId(`patch-advisory-state-${id}`);
+
   test.beforeAll(async ({ browser, workerStorageState }) => {
     wasPlatformAdmin = setPlatformAdmin(true);
     fx = seedPatchAdvisories();
@@ -34,27 +38,29 @@ test.describe('Patch advisories (platform admin)', () => {
   test('lists the candidate and the active advisory, with the not-enforced note', async () => {
     await page.goto('/admin/patch-advisories');
     await expect(page.getByTestId('patch-advisories-note')).toContainText('not enforced until activated');
-    await expect(page.getByTestId(`patch-advisory-state-${fx.candidate.id}`)).toHaveText('Candidate');
-    await expect(page.getByTestId(`patch-advisory-state-${fx.active.id}`)).toHaveText('Active');
-    await expect(page.getByTestId(`patch-advisory-activate-${fx.active.id}`)).toHaveCount(0);
-    await expect(page.getByTestId(`patch-advisory-withdraw-${fx.candidate.id}`)).toHaveCount(0);
+    await expect(state(fx.candidate.id)).toHaveText('Candidate');
+    await expect(state(fx.active.id)).toHaveText('Active');
+    await expect(row(fx.active.id).getByTestId(`patch-advisories-inline-activate-${fx.active.id}`)).toHaveCount(0);
+    // A candidate has its one button and no menu, so no Withdraw.
+    await expect(row(fx.candidate.id).getByTestId(`patch-advisories-menu-${fx.candidate.id}`)).toHaveCount(0);
   });
 
   test('activates the candidate after confirming', async () => {
     await page.goto('/admin/patch-advisories');
-    await page.getByTestId(`patch-advisory-activate-${fx.candidate.id}`).click();
+    await row(fx.candidate.id).getByTestId(`patch-advisories-inline-activate-${fx.candidate.id}`).click();
     await page.getByTestId('patch-advisory-activate-confirm').click();
-    await expect(page.getByTestId(`patch-advisory-state-${fx.candidate.id}`)).toHaveText('Active');
+    await expect(state(fx.candidate.id)).toHaveText('Active');
     expect(advisoryRow(fx.candidate.id)).toBe('active:');
   });
 
   test('withdraws the active advisory only with a reason', async () => {
     await page.goto('/admin/patch-advisories');
-    await page.getByTestId(`patch-advisory-withdraw-${fx.active.id}`).click();
+    await row(fx.active.id).getByTestId(`patch-advisories-menu-${fx.active.id}`).click();
+    await page.getByTestId(`patch-advisories-action-withdraw-${fx.active.id}`).click();
     await expect(page.getByTestId('patch-advisory-withdraw-submit')).toBeDisabled();
     await page.getByTestId('patch-advisory-withdraw-reason').fill('fixed upstream');
     await page.getByTestId('patch-advisory-withdraw-submit').click();
-    await expect(page.getByTestId(`patch-advisory-state-${fx.active.id}`)).toContainText('Withdrawn');
+    await expect(state(fx.active.id)).toContainText('Withdrawn');
     expect(advisoryRow(fx.active.id)).toBe('withdrawn:fixed upstream');
   });
 });

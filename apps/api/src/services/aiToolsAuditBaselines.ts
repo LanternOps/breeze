@@ -32,6 +32,7 @@ import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { getTemplateSettings } from './auditBaselineService';
 import { lockAuditBaselines, switchedOffDetails, switchOffActiveBaselines } from './auditBaselineActivation';
 import { baselineApplyRecord } from './auditBaselineApplyBinding';
+import { latestAuditBaselineResults } from './auditBaselineLatest';
 import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
 import { siteScopeCondition } from './aiToolsSiteScope';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
@@ -137,22 +138,26 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
 
   if (action === 'compliance') {
     if (orgId && !auth.canAccessOrg(orgId)) return notFound('Organization');
-    const conditions = visibleDeviceConditions(auth);
+    const visible = visibleDeviceConditions(auth);
+    const conditions: SQL[] = [];
+    // For speed only, the outer query applies the same limits: a caller limited to some devices reads only their rows.
+    if (auth.allowedSiteIds || auth.allowedDeviceIds) {
+      conditions.push(inArray(auditBaselineResults.deviceId, db.select({ id: devices.id }).from(devices).where(and(...visible))));
+    }
+    if (osType) visible.push(eq(auditBaselines.osType, osType as (typeof OS_TYPES)[number]));
     if (orgId) conditions.push(eq(auditBaselineResults.orgId, orgId));
     if (str(input.baselineId)) conditions.push(eq(auditBaselineResults.baselineId, String(input.baselineId)));
-    if (osType) conditions.push(eq(auditBaselines.osType, osType as (typeof OS_TYPES)[number]));
-    // Latest result per (device, baseline), over visible devices only.
+    const newest = latestAuditBaselineResults(conditions);
     const latest = await db
-      .selectDistinctOn([auditBaselineResults.deviceId, auditBaselineResults.baselineId], {
-        deviceId: auditBaselineResults.deviceId, baselineId: auditBaselineResults.baselineId,
-        compliant: auditBaselineResults.compliant, score: auditBaselineResults.score,
+      .select({
+        deviceId: newest.deviceId, baselineId: newest.baselineId, compliant: newest.compliant, score: newest.score,
         baselineName: auditBaselines.name, osType: auditBaselines.osType,
       })
-      .from(auditBaselineResults)
-      .innerJoin(auditBaselines, eq(auditBaselineResults.baselineId, auditBaselines.id))
-      .innerJoin(devices, eq(auditBaselineResults.deviceId, devices.id))
-      .where(and(...conditions))
-      .orderBy(auditBaselineResults.deviceId, auditBaselineResults.baselineId, desc(auditBaselineResults.checkedAt));
+      .from(newest)
+      .innerJoin(auditBaselines, eq(newest.baselineId, auditBaselines.id))
+      .innerJoin(devices, eq(newest.deviceId, devices.id))
+      .where(and(...visible))
+      .orderBy(newest.deviceId, newest.baselineId);
     const byBaseline = new Map<string, { baselineId: string; baselineName: string; osType: string; total: number; compliant: number; scoreSum: number }>();
     for (const row of latest) {
       const entry = byBaseline.get(row.baselineId) ?? { baselineId: row.baselineId, baselineName: row.baselineName, osType: row.osType, total: 0, compliant: 0, scoreSum: 0 };

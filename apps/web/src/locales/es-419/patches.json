@@ -48,6 +48,7 @@
       "selectedRing": "(sin nombre)",
       "messageRingOne": "¿Aprobar “{{patch}}” en {{count}} dispositivo de todas las organizaciones en el anillo {{ring}}?",
       "messageRingMany": "¿Aprobar “{{patch}}” en {{count}} dispositivos de todas las organizaciones en el anillo {{ring}}?",
+      "messageRingUncounted": "¿Aprobar “{{patch}}” para todos los dispositivos del anillo {{ring}}, en todas las organizaciones?",
       "messagePartnerWide": "¿Aprobar “{{patch}}” para todas las organizaciones de su partner?"
     },
     "checkingAccess": "Verificando tu acceso..."
@@ -793,16 +794,13 @@
     }
   },
   "updateRingList": {
-    "title": "Actualizar anillos",
-    "summary": "{{shown}} de anillos {{total}}",
+    "title": "Anillos de actualización",
     "searchPlaceholder": "Buscar anillos...",
     "empty": "No se encontraron anillos de actualización.",
-    "emptyValue": "—",
     "none": "Ninguno",
     "days": "{{count}} días",
     "editRing": "Editar {{name}}",
     "deleteRing": "Eliminar {{name}}",
-    "pageStatus": "Página {{current}} de {{total}}",
     "table": {
       "order": "Orden",
       "ring": "Anillo",
@@ -810,7 +808,6 @@
       "deadline": "Fecha límite",
       "devices": "Dispositivos",
       "updated": "Actualizado",
-      "actions": "Acciones",
       "autoApprove": "Aprobación automática",
       "heldIndefinitely": "Retenidos indefinidamente"
     },

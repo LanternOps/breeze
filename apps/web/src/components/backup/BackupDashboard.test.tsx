@@ -793,6 +793,22 @@ describe('BackupDashboard usage history chart', () => {
     expect(result).toHaveTextContent('The backup profile has no usable data source (1) – Beta');
   });
 
+  it('leads from a device that did not start to that device, and not where two share the name', async () => {
+    serveRunAll({
+      created: 0,
+      notStarted: [
+        { deviceId: 'd-1', deviceName: 'Alpha', reason: 'create_failed' },
+        { deviceId: 'd-2', deviceName: 'Twin', reason: 'create_failed' },
+        { deviceId: 'd-3', deviceName: 'Twin', reason: 'create_failed' },
+      ],
+    });
+    render(<BackupDashboard />);
+    await runAll();
+    const result = within(await screen.findByTestId('backup-run-all-result'));
+    expect(result.getByRole('link', { name: 'Alpha' })).toHaveAttribute('href', '/devices/d-1');
+    expect(result.queryByRole('link', { name: 'Twin' })).toBeNull();
+  });
+
   it('is green when every backup started (F21)', async () => {
     serveRunAll({ created: 2, notStarted: [] });
     render(<BackupDashboard />);

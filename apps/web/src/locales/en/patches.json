@@ -48,6 +48,7 @@
       "selectedRing": "(unnamed)",
       "messageRingOne": "Approve “{{patch}}” on {{count}} device across all organizations in ring {{ring}}?",
       "messageRingMany": "Approve “{{patch}}” on {{count}} devices across all organizations in ring {{ring}}?",
+      "messageRingUncounted": "Approve “{{patch}}” for every device in ring {{ring}}, across all organizations?",
       "messagePartnerWide": "Approve “{{patch}}” for all organizations under your partner?"
     },
     "checkingAccess": "Checking your access..."
@@ -794,15 +795,12 @@
   },
   "updateRingList": {
     "title": "Update Rings",
-    "summary": "{{shown}} of {{total}} rings",
     "searchPlaceholder": "Search rings...",
     "empty": "No update rings found.",
-    "emptyValue": "—",
     "none": "None",
     "days": "{{count}} days",
     "editRing": "Edit {{name}}",
     "deleteRing": "Delete {{name}}",
-    "pageStatus": "Page {{current}} of {{total}}",
     "table": {
       "order": "Order",
       "ring": "Ring",
@@ -810,7 +808,6 @@
       "deadline": "Deadline",
       "devices": "Devices",
       "updated": "Updated",
-      "actions": "Actions",
       "autoApprove": "Auto-approve",
       "heldIndefinitely": "Held indefinitely"
     },

@@ -849,9 +849,12 @@ export async function processSendNotification(
     }
     if (redis) {
       const rateKey = `notify:${alert.orgId}:${channel.type}`;
-      const rateLimitResult = await rateLimiter(redis, rateKey, 60, 300); // 60 per 5 min
+      const rateLimitResult = await rateLimiter(redis, rateKey, 60, 300, 1, { refundOnReject: true }); // 60 per 5 min; a send that waits does not count
       if (!rateLimitResult.allowed) {
         console.warn(`[NotificationDispatcher] Rate limited for ${channel.type} channel in org ${alert.orgId}. Remaining: ${rateLimitResult.remaining}`);
+        // The regular pass (services/alertNotices/recovery.ts) queues it again
+        // when the limit has room, under its own rules: not once the alert is
+        // taken, closed or more than an hour old (#16032).
         // Update pending record to reflect rate limiting — guarded by the
         // same claim CAS as every other terminal write on this row (#4085):
         // two concurrent attempts can share one row id after the
@@ -861,7 +864,7 @@ export async function processSendNotification(
         // and re-send.
         if (notificationRecord?.id) {
           const [written] = await db.update(alertNotifications)
-            .set({ status: 'failed', sentAt: null, errorMessage: 'Rate limited', dueAt: null })
+            .set({ status: 'failed', sentAt: null, errorMessage: 'Rate limited', dueAt: rateLimitResult.resetAt })
             .where(buildAlertNotificationClaimCas(notificationRecord.id))
             .returning();
           if (!written) {

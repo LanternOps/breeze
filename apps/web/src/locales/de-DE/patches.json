@@ -48,6 +48,7 @@
       "selectedRing": "(unbenannt)",
       "messageRingOne": "„{{patch}}“ auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
       "messageRingMany": "„{{patch}}“ auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
+      "messageRingUncounted": "„{{patch}}“ für alle Geräte im Ring {{ring}} in allen Organisationen freigeben?",
       "messagePartnerWide": "„{{patch}}“ für alle Organisationen Ihres Partners freigeben?"
     },
     "checkingAccess": "Zugriff wird geprüft..."
@@ -794,15 +795,12 @@
   },
   "updateRingList": {
     "title": "Updateringe",
-    "summary": "{{shown}} von {{total}} Ringen",
     "searchPlaceholder": "Ringe suchen...",
     "empty": "Keine Updateringe gefunden.",
-    "emptyValue": "—",
     "none": "Keine",
     "days": "{{count}} Tage",
     "editRing": "{{name}} bearbeiten",
     "deleteRing": "{{name}} löschen",
-    "pageStatus": "Seite {{current}} von {{total}}",
     "table": {
       "order": "Reihenfolge",
       "ring": "Updatering",
@@ -810,7 +808,6 @@
       "deadline": "Frist",
       "devices": "Geräte",
       "updated": "Aktualisiert",
-      "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",
       "heldIndefinitely": "Unbegrenzt zurückgehalten"
     },

@@ -38,6 +38,9 @@ const { deleteSpy, reportScopeMocks, reportPreflightMock, patchHelperMocks, auto
     unrestrictedReportRunScopeSqlPredicate: vi.fn(),
   },
 }));
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('./patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),

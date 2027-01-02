@@ -151,8 +151,12 @@
     "bulletList": "Lista com marcadores",
     "orderedList": "Lista numerada",
     "link": "Link",
-    "linkPrompt": "Insira uma URL (http:// ou https://)",
+    "linkAdd": "Adicionar um link",
+    "linkChange": "Alterar o link",
+    "linkAddress": "Endereço",
+    "linkRemove": "Remover link",
     "linkInvalid": "Somente links http:// e https:// são permitidos",
+    "linkTooLong": "Com este endereço, o texto fica longo demais. Use um mais curto.",
     "insertTable": "Tabela",
     "addRow": "Adicionar linha",
     "deleteRow": "Excluir linha",
@@ -249,6 +253,20 @@
       "title": "Acesso negado",
       "message": "Você não tem permissão para visualizar isto.",
       "contactAdmin": "Se acredita que deveria ter acesso, entre em contato com seu administrador."
+    },
+    "loadFailure": {
+      "reconnectingTitle": "Reconectando",
+      "reconnecting": "Não foi possível acessar o servidor para renovar sua sessão. Você continua conectado; tente novamente em instantes.",
+      "connectionTitle": "Erro de conexão",
+      "connection": "Não foi possível acessar o servidor. Verifique sua conexão e tente novamente.",
+      "sessionTitle": "Sessão expirada",
+      "session": "Sua sessão expirou. Entre novamente.",
+      "waitTitle": "Aguarde",
+      "wait": "Há solicitações demais no momento. Tente novamente em instantes.",
+      "serverTitle": "Erro do servidor",
+      "server": "Algo deu errado do nosso lado. Estamos verificando.",
+      "otherTitle": "Falha ao carregar",
+      "other": "Não foi possível carregar os dados. Atualize a página."
     },
     "help": "Ajuda",
     "more": "Mais",
@@ -1180,10 +1198,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Executar verificação agora",
+          "runCheckNowNamed": "Executar verificação agora: {{name}}",
           "viewDetails": "Ver detalhes",
           "newCheck": "Nova verificação"
         },
         "assetFilter": "Filtrando monitores para o ativo selecionado.",
+        "searchPlaceholder": "Pesquisar por nome, destino ou ativo",
+        "filterNotHere": "Esta lista só pode ser filtrada por um tipo e um status de cada vez.",
         "empty": {
           "action": "Criar um monitor.",
           "prefix": "Nenhuma verificação de rede."
@@ -1196,10 +1217,6 @@
         "errors": {
           "fetchMonitors": "Falha ao buscar monitores",
           "triggerCheck": "Falha ao acionar verificação"
-        },
-        "filters": {
-          "allStatus": "Todos os status",
-          "allTypes": "Todos os tipos"
         },
         "headers": {
           "interval": "Intervalo",
@@ -1422,29 +1439,23 @@
         "actions": {
           "pause": "Pausar",
           "resume": "Retomar",
-          "syncNow": "Sincronizar agora",
           "importCompanies": "Importar empresas"
         },
-        "connectionCount": "{{filtered}} de {{total}} conexões",
         "empty": {
           "noConnections": "Conecte um provedor PSA para testá-lo e importar suas empresas.",
-          "noMatches": "Nenhuma conexão corresponde à sua pesquisa ou filtros.",
           "title": "Nenhuma conexão PSA configurada"
-        },
-        "filters": {
-          "allStatuses": "Todos os status",
-          "statusFilterLabel": "Status da conexão"
         },
         "headers": {
           "connection": "Conexão",
-          "lastSync": "Última sincronização",
           "provider": "Provedor"
         },
-        "never": "Nunca",
+        "object": "conexões PSA",
+        "cut": "Mostrando as primeiras {{shown}} de {{total}} conexões. A pesquisa e os filtros consideram apenas estas.",
+        "sortCut": "A lista não contém todas as conexões, por isso não pode ser ordenada.",
+        "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
         "searchPlaceholder": "Pesquisar conexões",
         "status": {
-          "paused": "Pausada",
-          "syncing": "Sincronizando"
+          "paused": "Pausada"
         },
         "title": "Conexões PSA",
         "allOrgs": "Todas as orgs",
@@ -1506,26 +1517,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Nenhum ticket corresponde à sua pesquisa ou filtros.",
           "noMatchesOnPage": "Nenhum ticket desta página corresponde à sua pesquisa. Os tickets de outras páginas não são pesquisados.",
           "noTickets": "Ainda não há tickets de alertas. Ative os tickets de alertas na conexão vinculada do ConnectWise Manage.",
           "title": "Nenhum ticket do PSA"
-        },
-        "filters": {
-          "allStatuses": "Todos os status",
-          "statusFilterLabel": "Status do chamado"
         },
         "headers": {
           "linkedAlert": "Alerta vinculado",
           "ticket": "Chamado",
           "updated": "Atualizado"
         },
+        "sortNotHere": "Os tickets com as alterações mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
+        "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
         "searchPlaceholder": "Pesquisar tickets",
         "searchPagePlaceholder": "Pesquisar nesta página",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} de {{shown}} tickets nesta página",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} tickets",
         "title": "Tickets de alertas",
         "unlinked": "Não vinculado",
         "notCreated": "Não criado",
@@ -1582,7 +1588,6 @@
         "empty": "Ainda não há tentativas de entrega.",
         "emptyAfterRetention": "Nenhuma tentativa de entrega para mostrar. As tentativas concluídas são excluídas depois de um tempo (90 dias por padrão), portanto as contagens da lista podem incluir tentativas que não são mais mantidas.",
         "headers": {
-          "action": "Ação",
           "event": "Evento",
           "response": "Resposta",
           "timestamp": "Carimbo de data/hora"
@@ -2218,7 +2223,6 @@
         "noEntries": "Nenhuma entrada",
         "billable": "Faturável",
         "rate": "Taxa",
-        "selectEntry": "Selecionar entrada {{entry}}",
         "selectDay": "Selecionar tudo de {{day}}",
         "selectWeek": "Selecionar todas as entradas da semana que podem ser aprovadas",
         "selectRunning": "Este cronômetro ainda está em andamento. Pare-o para aprovar a entrada.",
@@ -2338,7 +2342,12 @@
           "templateDeleted": "Modelo \"{{name}}\" excluído"
         },
         "builtIn": "Integrado",
-        "loading": "Carregando modelos SNMP...",
+        "custom": "Personalizado",
+        "source": "Origem",
+        "builtInNote": "Os modelos integrados não podem ser alterados nem excluídos. Abra um para ver o que ele lê.",
+        "object": "modelos SNMP",
+        "searchPlaceholder": "Pesquisar por nome, fabricante ou tipo de dispositivo",
+        "filterNotHere": "Esta lista só pode ser filtrada por uma origem de cada vez.",
         "title": "Modelos SNMP",
         "templatesAvailable": "{{count}} modelos disponíveis",
         "addTemplate": "Adicionar modelo",
@@ -2556,8 +2565,6 @@
         "serviceNamePlaceholder": "ex.: Spooler",
         "rebootWarning": "Os dispositivos selecionados reiniciam imediatamente assim que esta execução for despachada. As sessões ativas terminam e o trabalho não salvo é perdido.",
         "targetsHeading": "Dispositivos a remediar",
-        "selectAll": "Selecionar todos",
-        "selectNone": "Limpar seleção",
         "selectedCount": "{{selected}} de {{total}} dispositivos selecionados",
         "noTargets": "Selecione pelo menos um dispositivo para continuar.",
         "osIncompatibleNotice": "{{count}} dispositivos não podem executar este script e foram excluídos. Ele só é compatível com {{os}}.",
@@ -3188,8 +3195,7 @@
           "upstreamInvalidResponse": "O serviço de suporte retornou uma resposta inesperada. Tente novamente.",
           "rateLimited": "Muitas solicitações. Aguarde alguns minutos e tente novamente.",
           "invalidBody": "Preencha o assunto e a mensagem.",
-          "sendFailed": "Falha ao enviar solicitação de suporte. Tente novamente.",
-          "requestFailed": "Falha na solicitação de suporte"
+          "sendFailed": "Falha ao enviar solicitação de suporte. Tente novamente."
         },
         "title": "Contatar suporte",
         "sendingAs": "Enviando como",
@@ -3417,7 +3423,9 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Selecionar tudo",
       "selectPage": "Selecionar tudo nesta página",
+      "noneSelectable": "Nenhuma linha desta página pode ser selecionada",
       "selectRow": "Selecionar {{name}}",
       "selectAllMatching": "Selecionar todos os {{formatted}} resultados correspondentes",
       "selectAllMatching_one": "Selecionar a linha correspondente ({{formatted}})",
@@ -3459,6 +3467,7 @@
       "showColumn": "Exibir {{column}}",
       "hideColumn": "Ocultar {{column}}",
       "alwaysShown": "Sempre exibida",
+      "about": "Sobre {{column}}",
       "moveUp": "Mover {{column}} para cima",
       "moveDown": "Mover {{column}} para baixo",
       "reset": "Restaurar padrões"
