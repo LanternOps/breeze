@@ -163,7 +163,8 @@ const FOCUS_ROOM = 8;
  * What stands above the content: nothing around it, or one block that stays in view.
  * The negative margins bleed over the padding of `<main>` (p-4, md:p-6), so that the
  * content passes behind the block and not beside it. The negative `top` does the same
- * above: a sticky offset counts from inside that padding.
+ * above: a sticky offset counts from inside that padding. `-mt-4` is the distance a
+ * notice of the frame keeps below it (`mb-4`): more would lie over that notice.
  */
 function Top({ pinned, activeTab, testId, children }: { pinned: boolean; activeTab: string | undefined; testId: string; children: ReactNode }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
@@ -195,7 +196,7 @@ function Top({ pinned, activeTab, testId, children }: { pinned: boolean; activeT
     <div
       ref={ref}
       data-testid={`${testId}-pinned`}
-      className="sticky -top-4 z-20 -mx-4 -mt-4 space-y-2 bg-background px-4 pt-4 md:-top-6 md:-mx-6 md:-mt-6 md:px-6 md:pt-6"
+      className="sticky -top-4 z-20 -mx-4 -mt-4 space-y-2 bg-background px-4 pt-4 md:-top-6 md:-mx-6 md:px-6"
     >
       {children}
     </div>

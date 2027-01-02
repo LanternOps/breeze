@@ -594,6 +594,8 @@ describe('row links and tone (old polish)', () => {
     const wrapper = screen.getByTestId('org-record-link').closest('span.block') as HTMLElement;
     expect(wrapper.className).not.toContain('max-w-[160px]');
     expect(wrapper).toHaveClass('min-w-0');
+    // Only the table limits it, which `ResponsiveTable` draws from `sm:` on: on the card of a phone the row beside it is empty.
+    expect(wrapper.className.split(/\s+/).filter((name) => name.includes('max-w-'))).toEqual(['sm:max-w-[min(20rem,25vw)]']);
   });
 
   it('draws no pill text below 11px (class, status, pending reboot)', () => {

@@ -191,7 +191,7 @@ function OwnerName({ kind, id, name }: { kind: 'org' | 'site'; id: string; name:
 
 export function organizationCell(row: DeviceRow): ReactNode {
   return (
-    <span className="block min-w-0 max-w-[min(20rem,25vw)] truncate text-muted-foreground" title={row.orgName}>
+    <span className="block min-w-0 truncate sm:max-w-[min(20rem,25vw)] text-muted-foreground" title={row.orgName}>
       <OwnerName kind="org" id={row.orgId} name={row.orgName} />
     </span>
   );
