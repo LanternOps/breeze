@@ -48,6 +48,7 @@ const readAgain = async (times: number) => {
   await waitFor(() => expect(server.queries.length).toBe(times));
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
+const off = (button: HTMLElement) => (button as HTMLButtonElement).disabled || button.getAttribute('aria-disabled') === 'true';
 const ticked = () => [1, 2, 3].filter((n) => within(table()).queryByTestId(`${LIST}-table-select-agent:${uuid(n)}`) !== null && box(n).checked);
 
 describe('DeviceListView: read again after a change', () => {
@@ -132,7 +133,62 @@ describe('DeviceListView: read again after a change', () => {
     expect(server.queries.length).toBe(asked + 1);
   });
 
-  it('a ticked device that the action no longer fits is named, not passed over in silence', async () => {
+  it('a ticked device is as it was read last: an action that no longer fits it is off', async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
+    const note: DeviceAction = { ...ACTIONS[0]!, appliesTo: (facts) => facts.status === 'online' || 'Only online' };
+    answer = () => ({ rows: [summary(1), summary(2)], total: 2 });
+    const view = render(<DeviceListView {...PROPS} pageActions={[note]} refreshKey={0} />);
+    await waitFor(() => expect(box(1)).toBeInTheDocument());
+    fireEvent.click(box(1));
+    expect(await screen.findByTestId(`${LIST}-bulk-action-note`)).toBeEnabled();
+    answer = () => ({ rows: [summary(1, { status: 'offline' }), summary(2)], total: 2 });
+    view.rerender(<DeviceListView {...PROPS} pageActions={[note]} refreshKey={1} />);
+    await readAgain(2);
+    expect(box(1)).toBeChecked();
+    await waitFor(() => expect(off(screen.getByTestId(`${LIST}-bulk-action-note`))).toBe(true));
+  });
+
+  it('"all matching" counts what matches now, and asks each action again', async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
+    answer = () => ({ rows: [1, 2, 3].map((n) => summary(n)), total: 80 });
+    const refresh = await open();
+    fireEvent.click(within(table()).getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    await waitFor(() => expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('80'));
+    answer = () => ({ rows: [1, 2, 3].map((n) => summary(n)), total: 79 });
+    refresh(1);
+    await readAgain(2);
+    await waitFor(() => expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('79'));
+  });
+
+  it('ticks that an action left are not taken a second time by a list that is built again', async () => {
+    const ref: { current: (() => unknown) | null } = { current: null };
+    let next: unknown = null;
+    const takeNext = vi.fn(() => { const now = next; next = null; return now; });
+    const store = { ref, read: () => takeNext(), takeNext };
+    const props = (refreshKey: number): DeviceListViewProps => ({ ...PROPS, selectionStore: store as never, refreshKey });
+    const view = render(<DeviceListView {...props(0)} />);
+    await waitFor(() => expect(box(1)).toBeInTheDocument());
+    fireEvent.click(box(2));
+    next = ref.current!();
+    fireEvent.click(box(1));
+    view.rerender(<DeviceListView {...props(1)} />);
+    await readAgain(2);
+    await waitFor(() => expect(ticked()).toEqual([2]));
+    fireEvent.click(box(2));
+    expect(ticked()).toEqual([]);
+    // A filter that cannot be read, and a refresh after it.
+    answer = () => json({ error: 'no' }, 500);
+    act(() => { window.location.hash = 'page=2'; });
+    await screen.findByRole('button', { name: /retry|try again/i });
+    answer = () => ({ rows: [1, 2, 3].map((n) => summary(n)), total: 3 });
+    view.rerender(<DeviceListView {...props(2)} />);
+    await waitFor(() => expect(box(1)).toBeInTheDocument());
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(ticked()).toEqual([]);
+  });
+
+  it('an action that no ticked device fits any more is off, with the reason', async () => {
     useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
     const wake = vi.fn(async () => {});
     const props: DeviceListViewProps = { ...PROPS, pageActions: undefined, handlers: { wake } };
@@ -144,8 +200,11 @@ describe('DeviceListView: read again after a change', () => {
     answer = () => ({ rows: [summary(1, { status: 'online' }), summary(2)], total: 2 });
     view.rerender(<DeviceListView {...props} refreshKey={1} />);
     await readAgain(2);
-    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-wake`));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Wake does not apply to any selected row.' })));
+    const button = await screen.findByTestId(`${LIST}-bulk-action-wake`);
+    await waitFor(() => expect(off(button)).toBe(true));
+    expect(screen.getByText('Wake does not apply to any selected row.')).toBeInTheDocument();
+    fireEvent.click(button);
     expect(wake).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

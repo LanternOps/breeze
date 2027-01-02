@@ -45,6 +45,24 @@ it('says how many of all devices a part shows, and names the way to the others a
   expect(screen.queryByRole('button', { name: 'Back to the first part' })).toBeNull();
 });
 
+it('counts the devices of networks that are not drawn, so a switch does not change the size of the site', async () => {
+  const graph = groupedGraphFixture([{ prefix: '10.1.2.0/24', members: 5, declaration: 'declared' }, { prefix: '10.9.9.0/24', members: 4, declaration: 'undeclared' }]);
+  parts = { base: { ...graph, frontier: [{ token: 'after-3', label: 'More devices', memberCount: 3 }], counts: { ...graph.counts, omittedNodes: 3 } } as GraphResponse };
+  await open();
+  expect(header()).toHaveTextContent('5 of 12 devices');
+});
+
+it('a failed search takes its message with it when the field is emptied', async () => {
+  parts = { base: part(5, 0, 0) };
+  await open();
+  const answers = vi.mocked(fetchWithAuth).getMockImplementation()!;
+  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => /\/nodes\?/.test(String(url)) ? new Response('{}', { status: 500 }) : answers(url, init));
+  fireEvent.change(screen.getByTestId('topology-search'), { target: { value: 'host' } });
+  await screen.findByRole('alert');
+  fireEvent.change(screen.getByTestId('topology-search'), { target: { value: '' } });
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+});
+
 it('does not promise all the others when they do not fit in one part', async () => {
   parts = { base: part(4, 9, 9), 'after-9': part(4, 5, 9), 'after-5': part(4, 1, 9), 'after-1': part(1, 0, 12) };
   await open();

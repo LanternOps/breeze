@@ -36,7 +36,7 @@ export function LineSwitches({ title, lines, drawn, onToggle }: {
                   {look && <line x1="0" y1="4" x2="28" y2="4" stroke={look.color} strokeWidth="3" strokeDasharray={look.dash} />}
                 </svg>
                 <span className={look ? 'min-w-0 flex-1 break-words text-foreground' : 'min-w-0 flex-1 break-words'}>{line.label}</span>{' '}
-                <span className="shrink-0 tabular-nums">{line.average === null ? <MissingValue reason="none" /> : figure(line.average)}</span>
+                <span className="shrink-0 tabular-nums">{line.average === null ? <MissingValue reason="notReported" /> : figure(line.average)}</span>
               </label>
             );
           })}

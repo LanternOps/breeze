@@ -143,7 +143,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const measurementKey = render ? renderLayoutKey(render.nodes) : '[]';
   const nodes = useMemo(() => render?.nodes ?? [], [measurementKey, graph?.view]);
   useEffect(() => {
-    if (!navigation.search.trim()) { setFound(NOTHING_FOUND); return; }
+    if (!navigation.search.trim()) { setFound(NOTHING_FOUND); setSearchFailure(undefined); return; }
     const abort = new AbortController(); setSearchFailure(undefined);
     const timer = setTimeout(() => {
       const query = new URLSearchParams({ q: navigation.search, limit: '200' });
@@ -250,7 +250,9 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const operations = { interfaceHealth: !!settings.capabilities.interfaceHealth?.available, monitoring: !!settings.capabilities.recurringMonitoring?.available, canConfigure: canConfigureMonitoring };
   const overview = view === 'overview';
   const rest = graph?.frontier.find((frontier) => frontier.label === MORE_DEVICES)?.memberCount ?? 0;
-  const totalDevices = part?.total ?? (rest ? (render?.site.devices ?? 0) + rest : undefined);
+  // All devices that were read, also those a switch keeps off the map: the size of the site does not change with it.
+  const devicesRead = graph?.nodes.filter((node) => node.kind === 'endpoint' || node.kind === 'manual').length ?? 0;
+  const totalDevices = part?.total ?? (rest ? devicesRead + rest : undefined);
   const expandFrontier = (frontier: { token: string; label: string }) => {
     // The further connections of a part are still that part.
     if (totalDevices !== undefined && (part || frontier.label === MORE_DEVICES)) parts.current.set(frontier.token, { total: totalDevices, wayBack: part?.wayBack ?? expansion === null });

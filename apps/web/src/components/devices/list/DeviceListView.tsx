@@ -612,6 +612,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     firstToken.current = refreshToken;
     if (nothingRead.current) {
       nothingRead.current = false;
+      // The list that is built takes the newest from the store by itself, and not what an earlier action left.
+      setNextSelection(null);
       setRebuilt((n) => n + 1);
     } else {
       // What the action left undone stays ticked; a list that is built again asks for it by itself.

@@ -492,7 +492,8 @@ export default function FleetPostureReport() {
 
           {manyOrgs && (
             <div className="flex flex-wrap items-center gap-3">
-              <FilterBar
+              {/* Without the names there is nothing to search. */}
+              {(organizations.length > 0 || orgSearch !== "") && <FilterBar
                 state={{
                   filter: null,
                   setFilter: () => {},
@@ -504,7 +505,7 @@ export default function FleetPostureReport() {
                 fields={[]}
                 search={{ scope: t("fleetPosture.searchOrgs") }}
                 testId="posture-org-filter"
-              />
+              />}
               {/* Always there, so that a change in it is read out; on paper it says that not all are listed. */}
               <p role="status" className="text-sm text-muted-foreground" data-testid="posture-org-count">
                 {wanted && t("fleetPosture.orgsFound", { shown: formatNumber(shownOrgs.length), total: formatNumber(orgsByName.length) })}

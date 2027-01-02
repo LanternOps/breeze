@@ -51,7 +51,7 @@ export function ScriptProposalsPanel({ data, loading, featureOff = false }: Prop
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis dataKey="date" className="fill-muted-foreground text-xs" />
                 <YAxis allowDecimals={false} className="fill-muted-foreground text-xs" />
-                <Tooltip />
+                <Tooltip wrapperClassName="chart-tooltip" />
                 <Line type="monotone" isAnimationActive={false} dataKey="count" stroke="#3b82f6" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>

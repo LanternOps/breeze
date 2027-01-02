@@ -669,10 +669,23 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   // Before paint: no frame shows every row ticked that the action was run on.
   useIsomorphicLayoutEffect(() => {
-    if (!nextSelection || !selection.restore(nextSelection.snapshot, { rows: pageRows, total: data.total })) return;
+    if (!nextSelection) return;
+    // Under another filter than they were made in: then nothing of the old selection stays either.
+    if (!selection.restore(nextSelection.snapshot, { rows: pageRows, total: data.total })) return selection.clear();
     comeback.current = { step: 'stored', as: null };
+    untickRows(leftOut);
     selectionStore?.onRestored?.(snapshot());
   }, [nextSelection]);
+
+  // Read again: the ticked rows are as they are now. That is no change by the person, so stored ticks stay stored.
+  const renewedFor = useRef(data.rows);
+  useIsomorphicLayoutEffect(() => {
+    if (renewedFor.current === data.rows) return;
+    renewedFor.current = data.rows;
+    if (source.kind !== 'server' || !data.loaded || !rowsCurrent) return;
+    const wasStored = comeback.current.step === 'stored';
+    if (selection.renew(pageRows, data.total) && wasStored) comeback.current = { step: 'stored', as: null };
+  }, [data.rows]);
 
   const bulkActions = useMemo(
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
@@ -710,7 +723,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const [preflight, setPreflight] = useState<Record<string, MatchingCount> | 'pending' | 'failed' | null>(null);
   const matchingKey =
     selection.selection.mode === 'matching'
-      ? JSON.stringify([selection.selection.query, [...selection.selection.excluded]])
+      ? JSON.stringify([selection.selection.query, [...selection.selection.excluded], selection.selection.total])
       : null;
   const preflightSeq = useRef(0);
   const preflightInputs = useRef({ onMatchingPreflight, matchingActions });

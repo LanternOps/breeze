@@ -22,6 +22,11 @@ describe('goneRows', () => {
     expect(goneRows(page(80, 'a', 'b', 'c'), { ...page(79, 'a', 'c', 'd'), page: 2 }, [])).toEqual(['b']);
   });
 
+  it('a row between two that are still there is gone, also when another one came in its place', () => {
+    expect(goneRows(page(80, 'a', 'b', 'c'), { ...page(80, 'a', 'c', 'd'), page: 1 }, [])).toEqual(['b']);
+    expect(goneRows(page(80, 'a', 'b', 'c', 'd'), { ...page(80, 'b', 'd', 'e'), page: 2 }, [])).toEqual(['c']);
+  });
+
   it('a row an action was run on is gone once it is not read again', () => {
     expect(goneRows(page(80, 'a', 'b'), { ...page(80, 'a', 'c'), page: 2 }, ['b'])).toEqual(['b']);
     expect(goneRows(page(80, 'a', 'b'), { ...page(80, 'a', 'b'), page: 2 }, ['b'])).toEqual([]);

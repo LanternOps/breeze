@@ -89,11 +89,19 @@ async function rebootSix() {
 describe('a command that some devices refused', () => {
   it('leaves exactly the refused ones ticked, names them, and the next action takes those', async () => {
     answer = failing([2, 3, 4, 11]);
-    await rebootSix();
+    render(<DevicesPage />);
+    for (const n of [1, 2, 3, 4, 5]) await tick(n);
+    toPage(2);
+    await tick(11);
+    const drawn = (await box(11)).closest('tr');
+    await action('reboot');
+    await press('confirm-bulk-command');
     await answered();
     expect(said()).toBe('Reboot sent to 2 devices; 4 failed: host-2, host-3, host-4 and 1 more (removed). The 4 that failed are still selected.');
     await waitFor(() => expect(count()).toBe('4 selected'));
     expect(await box(11)).toBeChecked();
+    // In place: the row is not drawn anew.
+    expect((await box(11)).closest('tr')).toBe(drawn);
     toPage(1);
     await waitFor(async () => expect(await box(2)).toBeChecked());
     expect(await box(1)).not.toBeChecked();

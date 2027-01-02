@@ -160,7 +160,7 @@ describe('the device record speaks the operator language', () => {
     await waitFor(() => expect(screen.getByTestId('device-logs-count').textContent).toBe(words));
   });
 
-  it.each([['completed', 'Abgeschlossen'], ['sent', 'Läuft'], ['pending', 'Wartet'], ['timeout', 'Zeitüberschreitung']])('Patches: how the last scan went (%s)', async (lastPatchScanStatus, word) => {
+  it.each([['completed', 'Abgeschlossen'], ['sent', 'An das Gerät gesendet'], ['pending', 'Ausstehend'], ['timeout', 'Keine Antwort rechtzeitig']])('Patches: how the last scan went (%s)', async (lastPatchScanStatus, word) => {
     answer({ '/patches': { data: { lastPatchScanAt: HOUR_AGO, lastPatchScanStatus, pending: [], installed: [], missing: [], patches: [] } } });
     const text = await shown(<DevicePatchStatusTab deviceId="d1" osType="windows" />, /Letzter Scan: \d/);
     expect(text).toContain(`(${word})`);

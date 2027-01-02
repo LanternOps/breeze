@@ -91,7 +91,7 @@ export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicke
     () => ({ filter: CAN_RECEIVE, label: t("software.deploymentWizard.canReceive"), openInDevicesFilter: null }),
     [t],
   );
-  // A new list has no ticks: those that were added are done with.
+  // The list is read again: the ticks that were added go with that.
   const [round, setRound] = useState(0);
   const callbacks = useRef({ onAdd, onRemove });
   callbacks.current = { onAdd, onRemove };

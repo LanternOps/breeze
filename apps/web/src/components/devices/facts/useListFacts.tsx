@@ -147,7 +147,7 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
   filterFields: readonly PageFilterField[];
   /** The list's own order, used while a fact sort cannot be sent yet. */
   defaultSort: DeviceListQuery['sort'];
-  /** Another value mounts the list again, with the same address. */
+  /** Another value: the list is read again, with the same address. */
   refreshed: string;
 }): ListFacts {
   const { t: translate } = useTranslation(['devices', 'factsSecurity', 'factsOnedrive']);
@@ -213,7 +213,7 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
     return { columns: all, familyOfColumn: families };
   }, [full, extraColumns, requested, page, offer, waiting, saved, visitColumns, limitReason, loading, t]);
 
-  // A refresh mounts the list again, and its chooser forgets what the person hid of the visit's columns: kept here.
+  // A list that is mounted again (after a read that left nothing) has a chooser that forgot what the person hid of the visit's columns: kept here.
   const visit = useRef({ named: visitColumns, seen: new Set<string>(), hidden: new Set<string>() });
   if (visit.current.named !== visitColumns) visit.current = { named: visitColumns, seen: new Set(), hidden: new Set() };
   const columnsRef = useRef(columns);

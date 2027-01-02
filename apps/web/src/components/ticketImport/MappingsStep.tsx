@@ -323,7 +323,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     return (
       <div key={key} className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2">
         <span className="min-w-0 wrap-anywhere">{name}</span>
-        <OrgCombobox options={options} value={value} onSelect={(id) => setIn('orgs', key, id)}
+        <OrgCombobox wraps options={options} value={value} onSelect={(id) => setIn('orgs', key, id)}
           label={`${name}: ${options.find((o) => o.id === value)!.name}`} testId={`ticket-import-mappings-org-${key}`} />
       </div>
     );
@@ -357,8 +357,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
           {shownOrgs.length === 0 && foundOrgs !== null && (
             <p role="status" className="text-sm text-muted-foreground">{orgSearch.trim() === '' ? t('mappings.allMapped') : t('mappings.noOrgMatch')}</p>
           )}
-          {/* An open list needs room inside the box that scrolls, so that grows by the height of the list, and no row moves under the pointer. The list is no wider than the box. */}
-          <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1 has-[[aria-expanded=true]]:max-h-[46rem] has-[[aria-expanded=true]]:min-h-96 [&_[data-testid$=-popover]]:max-w-full" data-testid="ticket-import-mappings-org-rows">
+          <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1" data-testid="ticket-import-mappings-org-rows">
             {shownOrgs.map((entry) => orgRow(entry.key, `${entry.name}${entry.active === false ? ` (${t('mappings.inactive')})` : ''}`, t('mappings.skip')))}
           </div>
           {Object.keys(form.goneOrgs).length > 0 && (
