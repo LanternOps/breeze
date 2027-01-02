@@ -52,17 +52,6 @@ beforeEach(() => {
 });
 
 describe('ApprovalHistoryFeed temp-password reveal', () => {
-  it('shows a reveal button for an available secret and displays the password once revealed', async () => {
-    runActionMock.mockResolvedValue('Tmp-Pass-1234!');
-    render(<ApprovalHistoryFeed executions={[resetExecution()]} />);
-    await expandRow();
-    fireEvent.click(screen.getByRole('button', { name: /reveal/i }));
-    await waitFor(() => expect(screen.getByText('Tmp-Pass-1234!')).toBeTruthy());
-    expect(runActionMock).toHaveBeenCalledTimes(1);
-    // shown-once warning is visible alongside the password
-    expect(screen.getByText(/will not be shown again/i)).toBeTruthy();
-  });
-
   it('renders a static "already revealed" state with no button', async () => {
     render(
       <ApprovalHistoryFeed

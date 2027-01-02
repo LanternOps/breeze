@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FleetDesignApplyPreview, FleetDesignApplyResult, FleetDesignOutcome, FleetDesignRollbackResult } from '@breeze/shared';
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
 import ApplyDrawer from './ApplyDrawer';
 
 const previewApplyMock = vi.fn();
@@ -45,7 +47,7 @@ describe('ApplyDrawer', () => {
 
     await waitFor(() => expect(previewApplyMock).toHaveBeenCalled());
     expect(screen.getByTestId('fleet-design-apply-drawer-nothing-selected')).toBeTruthy();
-    expect((screen.getByTestId('fleet-design-apply-drawer-confirm') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('fleet-design-apply-drawer-confirm')).toHaveAttribute('aria-disabled', 'true');
   });
 
   // D8 (v0.116.0 sweep): the drawer hardcoded pct:100 for every function
@@ -104,13 +106,13 @@ describe('ApplyDrawer', () => {
     render(<ApplyDrawer open reportRunId="run-1" approvalBase={base} onClose={vi.fn()} onApplied={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-accept-policy-a')).toBeTruthy());
-    expect((screen.getByTestId('fleet-design-apply-drawer-confirm') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('fleet-design-apply-drawer-confirm')).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.click(screen.getByTestId('fleet-design-apply-drawer-accept-policy-a'));
-    expect((screen.getByTestId('fleet-design-apply-drawer-confirm') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('fleet-design-apply-drawer-confirm')).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.click(screen.getByTestId('fleet-design-apply-drawer-accept-policy-b'));
-    expect((screen.getByTestId('fleet-design-apply-drawer-confirm') as HTMLButtonElement).disabled).toBe(false);
+    expectReady(screen.getByTestId('fleet-design-apply-drawer-confirm'));
   });
 
   it('posts the approval body with displacementsAccepted exactly matching what was checked', async () => {
@@ -232,7 +234,7 @@ describe('ApplyDrawer', () => {
     render(<ApplyDrawer open reportRunId="run-1" approvalBase={base} onClose={vi.fn()} onApplied={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-blockers')).toBeTruthy());
-    expect((screen.getByTestId('fleet-design-apply-drawer-confirm') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('fleet-design-apply-drawer-confirm')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('says what stands in the way by its name and in words, and writes roles as roles', async () => {
@@ -324,5 +326,101 @@ describe('ApplyDrawer', () => {
     fireEvent.click(screen.getByTestId('fleet-design-apply-drawer-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-scripts-write-required')).toBeTruthy());
+  });
+
+  it('names the policy on each box that accepts a displacement', async () => {
+    previewApplyMock.mockResolvedValue(jsonResponse({
+      ...EMPTY_PREVIEW,
+      policies: [{
+        functionKey: 'workstation', policyName: 'Fleet Design: Workstation', watchCount: 1, ruleCount: 0,
+        displaces: [
+          { policyId: 'policy-a', policyName: 'Existing Monitors A', featureType: 'monitors', deviceCount: 4 },
+          { policyId: 'policy-b', policyName: 'Existing Monitors B', featureType: 'monitors', deviceCount: 4 },
+        ],
+      }],
+    }));
+    render(<ApplyDrawer open reportRunId="run-1" approvalBase={{ ...EMPTY_BASE, functions: ['workstation'] }} onClose={vi.fn()} onApplied={vi.fn()} />);
+    const user = userEvent.setup();
+    const second = await screen.findByRole('checkbox', { name: 'Accept displacement: Existing Monitors B' });
+    screen.getByRole('checkbox', { name: 'Accept displacement: Existing Monitors A' }).focus();
+    await user.tab();
+    expect(second).toHaveFocus();
+    await user.keyboard(' ');
+    expect(second).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Accept displacement: Existing Monitors A' })).not.toBeChecked();
+  });
+
+  describe('what came of Confirm is read out', () => {
+    const PARTIAL: FleetDesignApplyResult = {
+      applied: ['functions:workstation', 'functions:server'], skipped: ['functions:printer'], rollbackAvailable: true,
+      partial: { failedStep: 3, reason: 'x' },
+    };
+    /** Opens the drawer and presses Confirm by key; the answer comes when the test says so. */
+    async function confirmByKey() {
+      const slow = held<Response>();
+      previewApplyMock.mockResolvedValue(jsonResponse(EMPTY_PREVIEW));
+      applyMock.mockReturnValue(slow.promise);
+      const onClose = vi.fn();
+      render(<ApplyDrawer open reportRunId="run-1" approvalBase={{ ...EMPTY_BASE, functions: ['workstation'] }} onClose={onClose} onApplied={vi.fn()} />);
+      const user = userEvent.setup();
+      const confirm = screen.getByTestId('fleet-design-apply-drawer-confirm');
+      await waitFor(() => expectReady(confirm));
+      confirm.focus();
+      await user.keyboard('{Enter}');
+      const drawer = screen.getByTestId('fleet-design-apply-drawer');
+      const status = within(drawer).getByRole('status');
+      const alert = within(drawer).getByRole('alert');
+      expect(status).toBeEmptyDOMElement();
+      expect(alert).toBeEmptyDOMElement();
+      return { user, slow, confirm, status, alert, onClose };
+    }
+
+    it('keeps the focus on Confirm meanwhile, and takes no second press', async () => {
+      const { user, confirm, slow } = await confirmByKey();
+      expectWaiting(confirm);
+      await user.keyboard('{Enter}');
+      expect(applyMock).toHaveBeenCalledTimes(1);
+      await act(async () => slow.answer(jsonResponse({ error: 'site_restricted' }, false, 403)));
+      expectReady(confirm);
+      expect(confirm).toHaveFocus();
+    });
+
+    it('a whole design: what was applied, without an alert, and the focus on Close', async () => {
+      const { user, slow, status, alert, onClose } = await confirmByKey();
+      await act(async () => slow.answer(jsonResponse({ applied: ['functions:workstation'], skipped: [], partial: null, rollbackAvailable: false })));
+      expect(status).toHaveTextContent('Applied 1 item(s).');
+      expect(alert).toBeEmptyDOMElement();
+      const close = within(screen.getByTestId('fleet-design-apply-drawer')).getAllByRole('button', { name: 'Close' }).at(-1)!;
+      expect(close).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('a part of it: what was applied, and what was not as an alert', async () => {
+      const { user, slow, status, alert } = await confirmByKey();
+      await act(async () => slow.answer(jsonResponse(PARTIAL)));
+      expect(status).toHaveTextContent('Applied 2 item(s).');
+      expect(status).toHaveTextContent('Skipped 1 item(s) already applied.');
+      expect(alert).toHaveTextContent('Only part of the design was applied. It stopped at the monitoring policies');
+      expect(alert.querySelector('button')).toBeNull();
+      await user.tab({ shift: true });
+      expect(screen.getByTestId('fleet-design-apply-drawer-rollback')).toHaveFocus();
+    });
+
+    it('what could not be rolled back is an alert, and the focus stays in the drawer', async () => {
+      const { user, slow, alert } = await confirmByKey();
+      await act(async () => slow.answer(jsonResponse(PARTIAL)));
+      rollbackMock.mockResolvedValue(jsonResponse({ rolledBack: [], refused: [{ itemRef: 'functions:workstation', reason: 'modified_since_apply' }] }));
+      await user.tab({ shift: true });
+      await user.keyboard('{Enter}');
+      const yes = await screen.findByTestId('fleet-design-apply-drawer-rollback-confirm');
+      yes.focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(alert).toHaveTextContent('Some items could not be rolled back'));
+      expect(alert).toHaveTextContent('Device group “workstation”');
+      // Said before; not once more.
+      expect(alert).not.toHaveTextContent('Only part of the design');
+      await waitFor(() => expect(within(screen.getByTestId('fleet-design-apply-drawer')).getAllByRole('button', { name: 'Close' }).at(-1)).toHaveFocus());
+    });
   });
 });

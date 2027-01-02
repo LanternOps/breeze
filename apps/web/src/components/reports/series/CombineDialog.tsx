@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -43,6 +43,7 @@ export default function CombineDialog({ open, groups, timezone, onClose, onChang
   const [serverUnresolved, setServerUnresolved] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
+  const ccHeldById = useId();
 
   useEffect(() => {
     setName(group?.suggestedName ?? '');
@@ -226,15 +227,17 @@ export default function CombineDialog({ open, groups, timezone, onClose, onChang
           {group.conflictingCc.length > 0 && (
             <div className="space-y-2">
               <p>{t('reports.seriesCombine.ccConflictHeading')}</p>
-              {group.conflictingCc.map((cc) => (
-                <div
+              {group.conflictingCc.map((cc, index) => (
+                <fieldset
                   key={cc.email}
+                  aria-describedby={`${ccHeldById}-${index}`}
                   data-testid={`combine-cc-${cc.email}`}
                   data-server-unresolved={serverUnresolved.includes(cc.email) ? 'true' : 'false'}
-                  className={serverUnresolved.includes(cc.email) ? 'rounded-md border border-destructive/60 px-3 py-2' : 'rounded-md border px-3 py-2'}
+                  className={serverUnresolved.includes(cc.email) ? 'min-w-0 rounded-md border border-destructive/60 px-3 py-2' : 'min-w-0 rounded-md border px-3 py-2'}
                 >
-                  <span className="font-mono text-xs">{cc.email}</span>
-                  <p data-testid={`combine-cc-${cc.email}-held-by`} className="text-xs text-muted-foreground">
+                  {/* Floated: a legend that is not would sit on the border. */}
+                  <legend className="float-left w-full break-all font-mono text-xs">{cc.email}</legend>
+                  <p id={`${ccHeldById}-${index}`} data-testid={`combine-cc-${cc.email}-held-by`} className="clear-both text-xs text-muted-foreground">
                     {t('reports.seriesCombine.ccHeldBy', {
                       list: cc.reportIds.map((id) => rowLabels.get(id) ?? id).join(', '),
                     })}
@@ -253,7 +256,7 @@ export default function CombineDialog({ open, groups, timezone, onClose, onChang
                       {t('reports.seriesCombine.ccDrop')}
                     </label>
                   </div>
-                </div>
+                </fieldset>
               ))}
               {unresolved.length > 0 && (
                 <p data-testid="combine-cc-unresolved" className="text-xs text-muted-foreground">{t('reports.seriesCombine.ccUnresolved')}</p>

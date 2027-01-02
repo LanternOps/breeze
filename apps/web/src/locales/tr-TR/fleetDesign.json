@@ -126,6 +126,7 @@
     "displaces": "Yerini alır",
     "displacesCount": "{{count}} cihaz",
     "acceptDisplacement": "Yer değişimini kabul et",
+    "acceptDisplacementOf": "Yer değişimini kabul et: {{name}}",
     "roleCorrections": "Rol düzeltmeleri",
     "billingWarning": "Rol değişiklikleri faturalandırmayı etkileyebilir.",
     "alreadyApplied": "Zaten uygulandı",

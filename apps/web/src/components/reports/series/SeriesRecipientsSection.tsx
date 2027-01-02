@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, Mail, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CONTACT_ROLES, CONTACT_ROLE_LABEL_KEYS } from '@/lib/contactRoles';
@@ -33,6 +33,7 @@ export function SeriesRecipientsSection({
   const [preview, setPreview] = useState<SeriesRecipientPreview | null>(null);
   const [previewState, setPreviewState] = useState<PreviewState>('idle');
   const requestSeq = useRef(0);
+  const ccId = useId();
   const { recipientRule, internalCc } = value;
 
   const orgIdsKey = targets.orgIds.join(',');
@@ -109,8 +110,8 @@ export function SeriesRecipientsSection({
         {t('reports.series.recipients.primaryContact')}
       </label>
 
-      <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">{t('reports.series.recipients.roles')}</p>
+      <div role="group" aria-labelledby={`${ccId}-roles`} className="space-y-2">
+        <p id={`${ccId}-roles`} className="text-xs font-medium text-muted-foreground">{t('reports.series.recipients.roles')}</p>
         <div className="flex flex-wrap gap-2">
           {CONTACT_ROLES.map((role) => (
             <label key={role} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs">
@@ -135,9 +136,9 @@ export function SeriesRecipientsSection({
       <div className="space-y-2">
         <div className="flex items-center gap-2">
           <Mail className="h-4 w-4 text-muted-foreground" />
-          <p className="text-xs font-medium text-muted-foreground">{t('reports.series.recipients.internalCc')}</p>
+          <label htmlFor={ccId} className="text-xs font-medium text-muted-foreground">{t('reports.series.recipients.internalCc')}</label>
         </div>
-        <p className="text-xs text-muted-foreground">{t('reports.series.recipients.internalCcHint')}</p>
+        <p id={`${ccId}-hint`} className="text-xs text-muted-foreground">{t('reports.series.recipients.internalCcHint')}</p>
         {internalCc.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {internalCc.map((email) => (
@@ -156,7 +157,10 @@ export function SeriesRecipientsSection({
         )}
         <div className="flex gap-2">
           <input
+            id={ccId}
             type="email"
+            aria-invalid={ccError}
+            aria-describedby={ccError ? `${ccId}-hint ${ccId}-error` : `${ccId}-hint`}
             data-testid="series-cc-input"
             value={ccInput}
             placeholder={t('reports.series.recipients.ccPlaceholder')}
@@ -173,7 +177,9 @@ export function SeriesRecipientsSection({
             {t('reports.series.recipients.ccAdd')}
           </button>
         </div>
-        {ccError && <p data-testid="series-cc-error" className="text-xs text-destructive">{t('reports.series.recipients.ccInvalid')}</p>}
+        <div role="alert">
+          {ccError && <p id={`${ccId}-error`} data-testid="series-cc-error" className="text-xs text-destructive">{t('reports.series.recipients.ccInvalid')}</p>}
+        </div>
       </div>
 
       <div data-testid="series-recipient-preview" data-state={previewState} aria-live="polite" className="rounded-md bg-muted/40 px-3 py-2 text-xs">

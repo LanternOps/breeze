@@ -154,12 +154,16 @@
     "tempPasswordAlreadyRevealed": "La password temporanea è già stata rivelata.",
     "tempPasswordCopied": "Copiato",
     "tempPasswordCopy": "Copia",
+    "tempPasswordCopyFailed": "La password non è stata copiata. Selezionala qui sopra e copiala a mano prima di chiudere questa finestra.",
     "tempPasswordExpired": "La password temporanea è scaduta senza essere rivelata.",
     "tempPasswordForbidden": "Solo il tecnico che ha richiesto questo reset può rivelare la password.",
+    "tempPasswordLeave": "La password temporanea è ancora aperta e non verrà mostrata di nuovo. Uscire da questa pagina?",
     "tempPasswordReveal": "Rivela password temporanea",
     "tempPasswordRevealFailed": "Rivelazione della password temporanea non riuscita",
+    "tempPasswordRevealing": "Recupero della password temporanea…",
     "tempPasswordShownOnce": "Salvala ora — non verrà mostrata di nuovo. L'utente dovrà cambiarla al prossimo accesso.",
-    "tempPasswordTitle": "Password temporanea"
+    "tempPasswordTitle": "Password temporanea",
+    "tempPasswordUnavailable": "Questa password temporanea non è più disponibile. Reimposta di nuovo la password per ottenerne una nuova."
   },
   "aiRiskRateLimitStatus": {
     "defaultLimit": "(predefinito {{limit}})",
