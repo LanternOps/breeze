@@ -87,6 +87,7 @@ describe('trustExport', () => {
       expect(blobs[0]!.type).toBe('text/csv;charset=utf-8');
       expect(clicked[0]!.download).toBe('trust-questionnaire-acme-2026-10-17.csv');
       expect(await blobs[0]!.text()).toContain('"control_id","category"');
+      expect([...new Uint8Array(await blobs[0]!.arrayBuffer())].slice(0, 3)).toEqual([0xef, 0xbb, 0xbf]);
     });
 
     it('does not revoke the object URL synchronously after click (async download starts)', async () => {

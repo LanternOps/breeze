@@ -9,10 +9,9 @@ import {
   trustQuestionnaireJson,
   type TrustPagePublicPayload,
 } from '@breeze/shared';
+import { downloadBlob } from './downloadBlob';
 
 const API_BASE = (import.meta.env.PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-
-const REVOKE_DELAY_MS = 60_000;
 
 export type TrustExportFormat = 'csv' | 'json';
 
@@ -64,18 +63,6 @@ export async function downloadTrustQuestionnaire(
   const slug = ctx.isPartnerHome ? ctx.partnerSlug : ctx.orgSlug;
   const name = `trust-questionnaire-${slug}-${now.toISOString().slice(0, 10)}.${format}`;
 
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  } finally {
-    // Some browsers start the download asynchronously; revoking in the same tick can yield an empty file.
-    setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
-  }
+  await downloadBlob(new Blob([text], { type }), name);
   return true;
 }

@@ -167,6 +167,7 @@ describe('older versions of an agreement template', () => {
 
     it('downloads the file on a press and gives the blob address back', async () => {
       const { create, revoke, click } = urls();
+      const later = vi.spyOn(window, 'setTimeout');
       await editor();
       open(3);
       const button = await screen.findByTestId('template-version-download');
@@ -175,6 +176,8 @@ describe('older versions of an agreement template', () => {
       await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
       expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('MSA v3.pdf');
       expect(create).toHaveBeenCalledTimes(1);
+      expect(revoke).not.toHaveBeenCalled();
+      (later.mock.calls.find(([, wait]) => wait === 60_000)![0] as () => void)();
       expect(revoke).toHaveBeenCalledWith('blob:x');
     });
 

@@ -439,6 +439,7 @@ describe('files and links', () => {
     expect(await makeHost().saveScreenshot(new Uint8Array([1, 2]), 'shot.png')).toBe('shot.png');
     expect(download).toBe('blob:x shot.png');
     expect(createObjectURL.mock.calls[0]![0]).toMatchObject({ type: 'image/png', size: 2 });
+    vi.advanceTimersByTime(60_000);
     expect(revokeObjectURL.mock.calls).toEqual([['blob:x']]);
   });
 
