@@ -72,9 +72,10 @@ async function save() {
 async function fillGroup(index: number, name: string) {
   const card = () => screen.getAllByRole('article')[index]!;
   fireEvent.change(within(card()).getByPlaceholderText('Core services'), { target: { value: name } });
-  fireEvent.change(within(card()).getByTestId('dr-group-step-type'), { target: { value: 'hyperv_restore' } });
   const row = await within(card()).findByText('srv-01');
   fireEvent.click(row.closest('label')!.querySelector('input')!);
+  // The step that needs no recovery source (#11822). It lists the devices again, as rebuild hosts.
+  fireEvent.change(within(card()).getByTestId('dr-group-step-type'), { target: { value: 'BARE_METAL_REBUILD' } });
 }
 
 const dependencySelect = (index: number) =>
@@ -105,7 +106,7 @@ describe('saving a new recovery plan (#14917 F1)', () => {
       body: {
         name: 'Head office', description: null, rpoTargetMinutes: null, rtoTargetMinutes: 240,
         groups: [
-          { name: 'Tier 1', sequence: 0, dependsOnIndex: null, devices: ['d-1'], estimatedDurationMinutes: null, restoreConfig: { commandType: 'hyperv_restore' } },
+          { name: 'Tier 1', sequence: 0, dependsOnIndex: null, devices: ['d-1'], estimatedDurationMinutes: null, restoreConfig: { commandType: 'BARE_METAL_REBUILD' } },
           { name: 'Tier 2', sequence: 1, dependsOnIndex: 0, devices: ['d-1'] },
         ],
       },
@@ -325,9 +326,9 @@ describe('a server that saves the plan but not its groups', () => {
   });
 
   it('adds nothing twice when the groups were saved and only the answer left them out', async () => {
-    const writes = serve({
+    const writes: Call[] = serve({
       '/dr/plans': () => json({ data: { id: 'plan-1' } }, 201),
-      '/dr/plans/plan-1': () => json({ data: plan([group(1, { estimatedDurationMinutes: null })]) }),
+      '/dr/plans/plan-1': () => json({ data: plan([group(1, { estimatedDurationMinutes: null, restoreConfig: writes[0]!.body.groups[0].restoreConfig })]) }),
     });
     const onSaved = vi.fn();
     render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={onSaved} />);

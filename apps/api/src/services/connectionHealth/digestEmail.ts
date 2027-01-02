@@ -17,6 +17,7 @@ export const DIGEST_CONDITION_LABELS: Readonly<Record<string, string>> = {
   error: 'Error',
   mailbox_error: 'Mailbox error',
   poll_failing: 'Polling failing',
+  rebaseline_required: 'Re-baseline required',
   needs_consent: 'Consent needed',
   degraded: 'Degraded',
   suspended: 'Suspended',

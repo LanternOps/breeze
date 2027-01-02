@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../../db';
 import { fleetFindingDevices, fleetFindings } from '../../db/schema/fleetFindings';
@@ -21,8 +22,12 @@ function episodeKey(row: { kind: string; semanticKey: string }): string {
   return `${row.kind}::${row.semanticKey}`;
 }
 
-function jsonEqual(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Is `stored`, read from a jsonb column, what storing `next` gives? Postgres
+ * does not keep the order of the keys, and JSON drops a key that is undefined (#16045).
+ */
+function sameAsStored(stored: unknown, next: unknown): boolean {
+  return isDeepStrictEqual(stored, JSON.parse(JSON.stringify(next)));
 }
 
 /**
@@ -184,8 +189,11 @@ async function reconcileExistingFinding(existing: FleetFindingRow, candidate: Ca
     if (existing.status === 'dismissed') return false;
 
     const membershipChanged = toInsert.length > 0 || toDeleteIds.length > 0;
-    const evidenceChanged = !jsonEqual(existing.evidence, candidate.evidence);
-    if (!membershipChanged && !evidenceChanged) {
+    const contentChanged = existing.severity !== candidate.severity
+      || existing.title !== candidate.title
+      || existing.summary !== candidate.summary
+      || !sameAsStored(existing.evidence, candidate.evidence);
+    if (!membershipChanged && !contentChanged) {
       // Unchanged, but still DETECTED this pass — the liveness stamps have to
       // advance or the feed's sort key (last_seen_at, query.ts) freezes on a
       // finding the producers are re-emitting every 10 minutes, and

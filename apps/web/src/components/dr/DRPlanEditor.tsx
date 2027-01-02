@@ -19,6 +19,7 @@ import DRPlanGroupCard, {
   REBUILD_WAIT_TIMEOUT_MAX,
   REBUILD_OUTPUT_DIR_MAX_LENGTH,
   REBUILD_WAIT_TIMEOUT_MIN,
+  lacksRecoverySource,
   normalizeDRStepType,
   type DRGroupForm,
 } from './DRPlanGroupCard';
@@ -413,6 +414,17 @@ export default function DRPlanEditor({
     }
     if (groups.some((group) => !group.stepType)) {
       fail(t('dRPlanEditor.chooseAStepTypeForEachGroup'));
+      return;
+    }
+    // #11822: such a step is refused at every start. A stored one that this
+    // save does not change stays savable, so the plan can still be renamed or archived.
+    const withoutSource = groups.find((group) => {
+      if (!lacksRecoverySource(group)) return false;
+      const stored = originalGroups.find((entry) => entry.localId === group.localId);
+      return !stored || stored.stepType !== group.stepType;
+    });
+    if (withoutSource) {
+      fail(t('dRPlanEditor.groupHasNoRecoverySource', { group: withoutSource.name.trim() }));
       return;
     }
     if (

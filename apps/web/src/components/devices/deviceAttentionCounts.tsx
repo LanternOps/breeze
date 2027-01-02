@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -217,11 +217,15 @@ export function useDeviceAttentionCounts(ids: readonly string[], enabled: boolea
     return () => clearTimeout(timer);
   }, [idsKey, enabled]);
 
-  return (deviceId: string): AttentionEntry => {
-    if (deviceId in cache) return { status: "ready", counts: cache[deviceId] ?? null };
-    if (failed.has(deviceId)) return { status: "error" };
-    return { status: "loading" };
-  };
+  // The device columns are built from it: a new function only with new counts.
+  return useCallback(
+    (deviceId: string): AttentionEntry => {
+      if (deviceId in cache) return { status: "ready", counts: cache[deviceId] ?? null };
+      if (failed.has(deviceId)) return { status: "error" };
+      return { status: "loading" };
+    },
+    [cache, failed],
+  );
 }
 
 // Explicit per-severity calls (not a computed key) so the i18n key-usage

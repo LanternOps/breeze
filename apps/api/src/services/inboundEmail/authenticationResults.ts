@@ -1,9 +1,11 @@
 import type { SenderAuth, SenderAuthVerdict } from './types';
 
-// Shared Authentication-Results verdict parsing for inbound mail (Gmail and
-// Microsoft Graph). WHICH header is trusted stays provider-specific (each
-// normalizer's own header selection); this module only reads verdicts out of the
-// header the caller already chose to trust.
+// Shared Authentication-Results verdict parsing for inbound mail (Gmail,
+// Microsoft Graph, Mailgun, and the self-hosted IMAP path). WHICH header is
+// trusted stays provider-specific (each normalizer's own header selection);
+// this module only reads verdicts out of the header the caller already chose
+// to trust. The lexical reading is strict by default: the relaxations in
+// AuthParseOptions are opt-in, and only the IMAP path turns them on.
 
 export function normalizeVerdict(raw: string | undefined): SenderAuthVerdict {
   const v = raw?.trim().toLowerCase();
@@ -12,6 +14,23 @@ export function normalizeVerdict(raw: string | undefined): SenderAuthVerdict {
   if (v === 'neutral') return 'neutral';
   if (v === 'none') return 'none';
   return 'unknown';
+}
+
+/**
+ * Lexical relaxations a caller may opt into; the default reading is strict.
+ * Gmail, Microsoft Graph and Mailgun are known writers and keep the strict
+ * reading, so the relaxations stay off for them.
+ */
+export interface AuthParseOptions {
+  /** Read a `"` inside a CFWS comment instead of voiding the whole value. A
+   * quote there is legal CFWS and verifiers write it into ARC seal info
+   * (`arc=pass ("google.com:s=…:i=1")`); the writers do not put one in their
+   * own comments. */
+  quoteInComments?: boolean;
+  /** Accept an `spf` clause after the DMARC clause. rspamd-based MTAs
+   * (Mailerdaemon) still owe DMARC their spf clause; the provider writers
+   * trail DMARC with compauth, dara or arc only. */
+  spfAfterDmarc?: boolean;
 }
 
 /**
@@ -24,9 +43,11 @@ export function normalizeVerdict(raw: string | undefined): SenderAuthVerdict {
  * comments and properties, sometimes unescaped, so a value is accepted only when
  * it reads one way. Returns null (read no verdict) for an unterminated comment,
  * quoted-string or quoted-pair, a `)` outside any comment, or a comment holding
- * `"` or `\` (which the writers do not put in their own comments).
+ * `\`, or (strictly) a comment holding `"`. With `quoteInComments` a `"` drops
+ * with the comment instead of voiding the whole value — verifiers do write
+ * quoted strings into ARC seal info, `arc=pass ("google.com:s=…:i=1")`.
  */
-export function splitAuthClauses(value: string): string[] | null {
+export function splitAuthClauses(value: string, options?: AuthParseOptions): string[] | null {
   const clauses: string[] = [];
   let cur = '';
   let depth = 0;          // comment nesting
@@ -34,7 +55,8 @@ export function splitAuthClauses(value: string): string[] | null {
   let pair = false;       // previous char was a quoted-pair backslash (in a quoted-string)
   for (const ch of value) {
     if (depth > 0) {
-      if (ch === '"' || ch === '\\') return null;
+      if (ch === '\\') return null;
+      if (ch === '"' && !options?.quoteInComments) return null;
       if (ch === '(') depth++;
       else if (ch === ')') depth--;
       if (depth === 0) cur += ' ';
@@ -73,6 +95,13 @@ const PLAIN_TOKEN = /^[^\s()";\\]+$/;
 // Methods a writer may put after DMARC: Exchange follows it with compauth,
 // Google with dara, Mailgun with arc (`…; dmarc=pass header.from=x; arc=pass`).
 const AFTER_DMARC = new Set(['compauth', 'dara', 'arc']);
+// rspamd-based MTAs (Mailerdaemon) still owe DMARC their spf clause
+// (`…; dmarc=pass …; arc=pass ("…"); spf=… smtp.mailfrom=…`). An echoed spf
+// cannot forge the verdict — DMARC anchors it, and a second mailfrom clause
+// refuses above — so the widest harm is a misreported spf field. Only the IMAP
+// path opts in (`spfAfterDmarc`); the provider writers never trail DMARC with
+// spf.
+const AFTER_DMARC_WITH_SPF = new Set([...AFTER_DMARC, 'spf']);
 const DMARC_PROPERTY = /^(header\.from|action|reason|policy\.[\w.-]+)$/;
 
 /** The value starting at `text[0]`: up to the next whitespace outside a quoted-string. */
@@ -144,8 +173,8 @@ export function isHeloSpfClause(c: AuthClause): boolean {
  * give one DMARC clause and one SPF clause per identity, MAIL FROM and HELO; a
  * second one can only be text the writer echoed). Callers treat null as "no verdict" (not verified).
  */
-export function parseAuthClausesOrNull(authResults: string): AuthClause[] | null {
-  const parts = splitAuthClauses(authResults);
+export function parseAuthClausesOrNull(authResults: string, options?: AuthParseOptions): AuthClause[] | null {
+  const parts = splitAuthClauses(authResults, options);
   if (!parts || !AUTHSERV_ID.test(parts[0] ?? '')) return null;
   const clauses: AuthClause[] = [];
   for (const clause of parts.slice(1)) {
@@ -164,12 +193,14 @@ export function parseAuthClausesOrNull(authResults: string): AuthClause[] | null
   const spf = clauses.filter((c) => c.method === 'spf');
   if (spf.filter(isHeloSpfClause).length > 1) return null;
   if (spf.filter((c) => !isHeloSpfClause(c)).length > 1) return null;
-  // Writers put DMARC last (Exchange follows it with compauth, Google with dara),
-  // and give it only header.from, action, reason and policy.* properties. A DMARC
-  // clause anywhere else, or carrying another property, is text a writer echoed.
+  // Writers put DMARC at the end or near it (Exchange follows it with compauth,
+  // Google with dara, Mailgun with arc), and give it only header.from, action,
+  // reason and policy.* properties. A DMARC clause anywhere else, or carrying
+  // another property, is text a writer echoed.
+  const afterDmarc = options?.spfAfterDmarc ? AFTER_DMARC_WITH_SPF : AFTER_DMARC;
   const dmarcAt = clauses.findIndex((c) => c.method === 'dmarc');
   if (dmarcAt >= 0) {
-    if (clauses.slice(dmarcAt + 1).some((c) => !AFTER_DMARC.has(c.method))) return null;
+    if (clauses.slice(dmarcAt + 1).some((c) => !afterDmarc.has(c.method))) return null;
     if ([...clauses[dmarcAt]!.props.keys()].some((k) => !DMARC_PROPERTY.test(k))) return null;
   }
   return clauses;
@@ -234,8 +265,8 @@ export function stampsUnreadableReason(input: {
 }
 
 /** The leading authserv-id token of a value that splits, lower-cased; null otherwise. */
-export function leadingAuthservId(value: string): string | null {
-  const first = splitAuthClauses(value)?.[0];
+export function leadingAuthservId(value: string, options?: AuthParseOptions): string | null {
+  const first = splitAuthClauses(value, options)?.[0];
   return first === undefined ? null : first.trim().split(/\s+/)[0]!.toLowerCase();
 }
 
@@ -260,20 +291,20 @@ export function authservIdOf(authResults: string): string | null {
 }
 
 /** Every `method=result` clause with its properties; none for a value that cannot be read. */
-export function parseAuthClauses(authResults: string | undefined): AuthClause[] {
-  return authResults ? parseAuthClausesOrNull(authResults) ?? [] : [];
+export function parseAuthClauses(authResults: string | undefined, options?: AuthParseOptions): AuthClause[] {
+  return authResults ? parseAuthClausesOrNull(authResults, options) ?? [] : [];
 }
 
 /** The result of the first `name` clause, or undefined when there is none. */
-export function mechanism(authResults: string | undefined, name: string): string | undefined {
+export function mechanism(authResults: string | undefined, name: string, options?: AuthParseOptions): string | undefined {
   const method = name.toLowerCase();
   // An SPF verdict means the MAIL FROM check; a HELO-only clause never stands in for it.
-  return parseAuthClauses(authResults).find((c) => c.method === method && !isHeloSpfClause(c))?.result;
+  return parseAuthClauses(authResults, options).find((c) => c.method === method && !isHeloSpfClause(c))?.result;
 }
 
 /** The DMARC result across every DMARC clause: 'pass' only when all of them pass. */
-function dmarcResult(authResults: string | undefined): string | undefined {
-  const results = parseAuthClauses(authResults).filter((c) => c.method === 'dmarc').map((c) => c.result);
+function dmarcResult(authResults: string | undefined, options?: AuthParseOptions): string | undefined {
+  const results = parseAuthClauses(authResults, options).filter((c) => c.method === 'dmarc').map((c) => c.result);
   if (results.length === 0) return undefined;
   return results.find((r) => normalizeVerdict(r) !== 'pass') ?? results[0];
 }
@@ -317,6 +348,7 @@ export function dmarcAuthenticatedDomain(
   authResults: readonly string[],
   fromAddress: string | null | undefined,
   fromHeaders?: string | readonly unknown[] | null,
+  options?: AuthParseOptions,
 ): string | null {
   const domain = addressDomain(fromAddress);
   if (!domain) return null;
@@ -324,7 +356,7 @@ export function dmarcAuthenticatedDomain(
   // A From value we cannot read as text names an unknown sender.
   if (raw.some((v) => typeof v !== 'string')) return null;
   for (const value of authResults) {
-    for (const clause of parseAuthClauses(value)) {
+    for (const clause of parseAuthClauses(value, options)) {
       if (clause.method !== 'dmarc' || !clause.props.has('header.from')) continue;
       if (clause.props.get('header.from') !== domain) return null;
     }
@@ -348,11 +380,12 @@ export function buildSenderAuth(
   authResults: string | undefined,
   fromAddress?: string | null,
   fromHeaders?: string | readonly unknown[] | null,
+  options?: AuthParseOptions,
 ): SenderAuth {
-  const spf = normalizeVerdict(mechanism(authResults, 'spf'));
-  const dkim = normalizeVerdict(mechanism(authResults, 'dkim'));
-  const dmarc = normalizeVerdict(dmarcResult(authResults));
+  const spf = normalizeVerdict(mechanism(authResults, 'spf', options));
+  const dkim = normalizeVerdict(mechanism(authResults, 'dkim', options));
+  const dmarc = normalizeVerdict(dmarcResult(authResults, options));
   const verified = dmarc === 'pass';
   if (!verified) return { spf, dkim, dmarc, verified };
-  return { spf, dkim, dmarc, verified, authenticatedDomain: dmarcAuthenticatedDomain([authResults ?? ''], fromAddress, fromHeaders) };
+  return { spf, dkim, dmarc, verified, authenticatedDomain: dmarcAuthenticatedDomain([authResults ?? ''], fromAddress, fromHeaders, options) };
 }

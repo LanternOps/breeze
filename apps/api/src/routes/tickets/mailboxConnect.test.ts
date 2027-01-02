@@ -39,6 +39,7 @@ const { authRef, mocks, IdentityError } = vi.hoisted(() => ({
     restoreVerifiedConnection: vi.fn(async () => true),
     isMailboxConnectionSnapshotCurrent: vi.fn(async () => true),
     probeMailbox: vi.fn(),
+    rebaselineImapCursor: vi.fn(),
     refreshErrorReason: vi.fn(),
     bindVerifiedTenant: vi.fn(async () => {}),
     listMailboxConnections: vi.fn(async (): Promise<unknown[]> => []),
@@ -115,6 +116,7 @@ vi.mock('../../services/ticketMailbox/connectionService', () => ({
   restoreVerifiedConnection: mocks.restoreVerifiedConnection,
   isMailboxConnectionSnapshotCurrent: mocks.isMailboxConnectionSnapshotCurrent,
   probeMailbox: mocks.probeMailbox,
+  rebaselineImapCursor: mocks.rebaselineImapCursor,
   refreshErrorReason: mocks.refreshErrorReason,
   bindVerifiedTenant: mocks.bindVerifiedTenant,
   listMailboxConnections: mocks.listMailboxConnections,
@@ -1526,6 +1528,103 @@ describe('PATCH /connections/:id/gmail-handling (per-mailbox mark handled, #7949
     mocks.updateGmailHandling.mockResolvedValue(null);
     const response = await patch(app, { label: 'Breeze', archive: true });
     expect(response.status).toBe(404);
+    expect(mocks.writeRouteAudit).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /connections/:id/imap/rebaseline (#10952)', () => {
+  let app: Hono;
+
+  const rebaseline = (target: Hono) =>
+    target.request(`/connections/${CONNECTION_ID}/imap/rebaseline`, { method: 'POST' });
+
+  function pausedConnection(overrides: Record<string, unknown> = {}) {
+    return connection({
+      tenantId: null,
+      status: 'rebaseline_required',
+      lastError: "folder UIDVALIDITY changed from 123 to 456; the folder's UIDs were recycled",
+      ...overrides,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authRef.current = adminAuth();
+    mocks.getMailboxConnection.mockResolvedValue(pausedConnection());
+    mocks.rebaselineImapCursor.mockResolvedValue(true);
+    app = new Hono();
+    app.route('/', mailboxRoutes);
+  });
+
+  it('denies callers missing mailbox admin', async () => {
+    authRef.current = adminAuth({ permissions: new Set(['ticket_mailbox:read']) });
+    expect((await rebaseline(app)).status).toBe(403);
+    expect(mocks.getMailboxConnection).not.toHaveBeenCalled();
+  });
+
+  it('denies callers missing MFA', async () => {
+    authRef.current = adminAuth({ mfa: false });
+    expect((await rebaseline(app)).status).toBe(403);
+    expect(mocks.getMailboxConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(['selected', 'none'] as const)('denies partner orgAccess=%s before service or audit calls', async (orgAccess) => {
+    authRef.current = adminAuth({ partnerOrgAccess: orgAccess });
+    const response = await rebaseline(app);
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: ERROR_CODES.ACCESS_DENIED });
+    expect(mocks.getMailboxConnection).not.toHaveBeenCalled();
+  });
+
+  it('allows system scope with a server-derived partner', async () => {
+    authRef.current = adminAuth({ scope: 'system', partnerId: PARTNER_ID, partnerOrgAccess: null });
+    expect((await rebaseline(app)).status).toBe(200);
+  });
+
+  it('clears the cursor, returns connected, and audits exactly once', async () => {
+    const response = await rebaseline(app);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true, status: 'connected' });
+    expect(mocks.rebaselineImapCursor).toHaveBeenCalledWith({
+      id: CONNECTION_ID, partnerId: PARTNER_ID, consentAttemptId: ATTEMPT_ID,
+    });
+    expect(mocks.writeRouteAudit).toHaveBeenCalledTimes(1);
+    expect(mocks.writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: null, action: 'ticket_mailbox.imap_rebaselined',
+      resourceType: 'ticket_mailbox_connection', resourceId: CONNECTION_ID,
+      resourceName: 'support@example.com',
+      details: { partnerId: PARTNER_ID, connectionId: CONNECTION_ID, mailboxAddress: 'support@example.com', outcome: 'rebaselined' },
+    }));
+  });
+
+  it('rejects a malformed connection id', async () => {
+    const response = await app.request('/connections/not-a-uuid/imap/rebaseline', { method: 'POST' });
+    expect(response.status).toBe(400);
+    expect(mocks.getMailboxConnection).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 and does not audit when no live connection of this partner matched', async () => {
+    mocks.getMailboxConnection.mockResolvedValue(null);
+    const response = await rebaseline(app);
+    expect(response.status).toBe(404);
+    expect(mocks.rebaselineImapCursor).not.toHaveBeenCalled();
+    expect(mocks.writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it.each(['connected', 'pending_consent', 'error', 'reauth_required', 'disabled'] as const)(
+    'returns 409 for a %s row without re-baselining', async (status) => {
+      mocks.getMailboxConnection.mockResolvedValue(connection({ status }));
+      const response = await rebaseline(app);
+      expect(response.status).toBe(409);
+      expect(mocks.rebaselineImapCursor).not.toHaveBeenCalled();
+      expect(mocks.writeRouteAudit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns 409 when the row changed under the re-baseline and does not audit', async () => {
+    mocks.rebaselineImapCursor.mockResolvedValue(false);
+    const response = await rebaseline(app);
+    expect(response.status).toBe(409);
     expect(mocks.writeRouteAudit).not.toHaveBeenCalled();
   });
 });

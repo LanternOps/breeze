@@ -16,6 +16,7 @@ import { forgetRunningCoverage, PolicyCoverageVersionContext } from "./policyCov
 import { useHashState } from "@/lib/useHashState";
 import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
+import { formatNumber } from "@/lib/i18n/format";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { replaceUrl, seedRouterHistoryState } from '../../lib/replaceUrl';
@@ -47,6 +48,7 @@ import {
   type CoverageVendorSummary,
 } from "../../lib/securityAgentCoverage";
 import { DeviceCell } from "../shared/list";
+import type { PolicyPrefill, SoftwareTitleKey } from "./titles/types";
 import RecentViolations, { MAX_VIOLATIONS, useRecentViolations } from "./RecentViolations";
 type ComplianceOverview = {
   total: number;
@@ -56,12 +58,27 @@ type ComplianceOverview = {
 };
 type ModalMode = "closed" | "create" | "edit" | "delete";
 type ComplianceDashboardProps = {
-  prefill?: {
-    name: string;
-    vendor?: string;
-    mode?: string;
-  } | null;
+  prefill?: PolicyPrefill | null;
 };
+type SoftwareRule = NonNullable<Policy["rules"]>["software"][number];
+/** The rule that names a title of the inventory: a `*` in its name is no wildcard. */
+const ruleOfTitle = ({ name, vendor }: SoftwareTitleKey): SoftwareRule => ({
+  name,
+  vendor: vendor || undefined,
+  ...(name.includes("*") ? { literalName: true } : {}),
+});
+/** The rule of a title that is put into the form. As Approve does it, an allowlist allows it where it is
+ *  installed and does not demand it everywhere; the form keeps to that when the mode changes. */
+const ruleOfAddedTitle = (title: SoftwareTitleKey, mode: Policy["mode"]): SoftwareRule & { addedTitle: true } => ({
+  ...ruleOfTitle(title),
+  addedTitle: true,
+  ...(mode === "allowlist" ? { permittedOnly: true } : {}),
+});
+/** Whether a rule already names exactly this title. */
+const namesTitle = (rule: SoftwareRule, title: SoftwareTitleKey) =>
+  rule.name.toLowerCase() === title.name.toLowerCase() &&
+  (rule.vendor ?? "").toLowerCase() === (title.vendor ?? "").toLowerCase() &&
+  (!rule.name.includes("*") || rule.literalName === true);
 /** The software rules of the form as a request holds them under a mode. */
 function softwareRulesToSend(software: PolicyFormValues["software"], mode: Policy["mode"]) {
   return software.map((s) => ({
@@ -380,6 +397,36 @@ export default function ComplianceDashboard({
   useEffect(() => {
     refresh();
   }, [refresh]);
+  // The titles that were put into the open form, and those its policy had already (#15264).
+  // `selectedPolicy` stays as it was read: the save compares it with what is stored then.
+  const [titlesAdded, setTitlesAdded] = useState<{ added: SoftwareRule[]; already: string[] } | null>(null);
+  const openWithTitles = async (id: string, titles: SoftwareTitleKey[], left: () => boolean) => {
+    try {
+      const policy = await readPolicy(id);
+      if (!policy) throw new Error("software policy: malformed response");
+      // Gone to another tab, or another form was opened meanwhile.
+      if (left() || modalModeRef.current !== "closed") return;
+      if (policy.managedByLinkId) {
+        showToast({ type: "info", message: i18n.t("policies:software.complianceDashboard.managedByConfigPolicyHint") });
+        return;
+      }
+      // Its form could not be saved.
+      if (policy.orgId === null && !mayChangePartnerWide) {
+        showToast({ type: "info", message: i18n.t("policies:software.complianceDashboard.partnerWideReadOnlyHint") });
+        return;
+      }
+      const stored = policy.rules?.software ?? [];
+      const isStored = (title: SoftwareTitleKey) => stored.some((rule) => namesTitle(rule, title));
+      const added = titles.filter((title) => !isStored(title)).map((title) => ruleOfAddedTitle(title, policy.mode));
+      setTitlesAdded({ added, already: titles.filter(isStored).map((title) => title.name) });
+      setSelectedPolicy(policy);
+      setModalMode("edit");
+    } catch (err) {
+      // Null: the session ended, and the redirect to the login page takes over.
+      if (loadErrorFromThrown(err) === null || left()) return;
+      showToast({ type: "error", message: i18n.t("policies:software.complianceDashboard.policyReadFailed") });
+    }
+  };
   const canWrite = can("devices", "write");
   // Such a person creates policies for one organization, so one has to be chosen.
   const createNeedsOrganization = canWrite && isPartnerScope && !mayChangePartnerWide && !currentOrgId && organizations.length > 1;
@@ -391,18 +438,23 @@ export default function ComplianceDashboard({
   // Support prefill from prop or URL: ?prefill=1&name=...&vendor=...&mode=...
   useEffect(() => {
     if (!permissionsKnown) return;
-    let name = "";
-    let prefillVendor = "";
+    let titles: SoftwareTitleKey[] = [];
     let mode: "allowlist" | "blocklist" | "audit" | null = null;
-    if (prefill?.name) {
-      name = prefill.name;
-      prefillVendor = prefill.vendor ?? "";
-      mode = parsePolicyMode(prefill.mode);
+    if (prefill?.policyId) {
+      let left = false;
+      void openWithTitles(prefill.policyId, prefill.titles, () => left);
+      return () => {
+        left = true;
+      };
+    }
+    if (prefill) {
+      titles = prefill.titles;
+      mode = prefill.mode ?? null;
     } else if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("prefill") !== "1") return;
-      name = params.get("name") ?? "";
-      prefillVendor = params.get("vendor") ?? "";
+      const name = params.get("name");
+      if (name) titles = [{ name, vendor: params.get("vendor") }];
       mode = parsePolicyMode(params.get("mode"));
       for (const key of ["prefill", "name", "vendor", "mode"]) params.delete(key);
       const search = params.toString();
@@ -410,13 +462,14 @@ export default function ComplianceDashboard({
         window.location.pathname + (search ? `?${search}` : "") + window.location.hash,
       );
     }
-    if (name && mayCreate.current) {
+    if (titles.length > 0 && mayCreate.current) {
       setSelectedPolicy({
         id: "",
-        name: `${name} Policy`,
+        // Several titles have no name of their own: the person gives one.
+        name: titles.length === 1 ? `${titles[0]!.name} Policy` : "",
         mode: mode ?? "blocklist",
         rules: {
-          software: [{ name, vendor: prefillVendor || undefined }],
+          software: titles.map((title) => ruleOfAddedTitle(title, mode ?? "blocklist")),
         },
         isActive: true,
         enforceMode: false,
@@ -783,6 +836,7 @@ export default function ComplianceDashboard({
     setModalMode("closed");
     setSelectedPolicy(null);
     setAutoUninstallError(null);
+    setTitlesAdded(null);
     setChangedMeanwhile(null);
     setChosenScope(undefined);
   };
@@ -816,11 +870,12 @@ export default function ComplianceDashboard({
       : formReadOnly
         ? i18n.t("policies:software.complianceDashboard.viewSoftwarePolicy")
         : i18n.t("policies:software.complianceDashboard.editSoftwarePolicy");
-  const policyToFormDefaults = (policy: Policy): Partial<PolicyFormValues> => ({
+  /** `added`: the rules put into the open form (#15264). Without them it is what is stored, which a save compares with. */
+  const policyToFormDefaults = (policy: Policy, added: SoftwareRule[] = []): Partial<PolicyFormValues> => ({
     name: policy.name,
     description: policy.description ?? "",
     mode: policy.mode,
-    software: policy.rules?.software?.map((s) => ({
+    software: (added.length > 0 ? [...(policy.rules?.software ?? []), ...added] : policy.rules?.software)?.map((s) => ({
       name: s.name,
       vendor: s.vendor ?? "",
       minVersion: s.minVersion ?? "",
@@ -829,6 +884,7 @@ export default function ComplianceDashboard({
       catalogId: s.catalogId ?? "",
       ...(s.permittedOnly ? { permittedOnly: true } : {}),
       ...(s.literalName ? { literalName: true } : {}),
+      ...("addedTitle" in s ? { addedTitle: true } : {}),
       ...(s.autoRemove ? { autoRemove: true } : {}),
     })) ??
       // One blank row to fill in, unless approved or denied titles stand alone.
@@ -1164,6 +1220,16 @@ export default function ComplianceDashboard({
               </button>
             </div>
             <div className="overflow-y-auto px-6 py-4">
+              {titlesAdded && (
+                <div role="status" data-testid="policy-titles-added" className="mb-4 space-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                  {titlesAdded.added.length > 0 && (
+                    <p>{i18n.t("policies:software.addToPolicy.added", { formatted: formatNumber(titlesAdded.added.length) })}</p>
+                  )}
+                  {titlesAdded.already.length > 0 && (
+                    <p>{i18n.t("policies:software.addToPolicy.already", { names: titlesAdded.already.join(", ") })}</p>
+                  )}
+                </div>
+              )}
               {formReadOnly && (
                 <p className="mb-4 rounded-md border bg-muted/20 p-3 text-sm" data-testid="software-policy-read-only">
                   {selectedPolicy?.managedByLinkId
@@ -1187,7 +1253,7 @@ export default function ComplianceDashboard({
                 defaultValues={
                   modalMode === "edit" && selectedPolicy
                     ? {
-                        ...policyToFormDefaults(selectedPolicy),
+                        ...policyToFormDefaults(selectedPolicy, titlesAdded?.added),
                         // What the compliance worker applies, unset included;
                         // before enforcement, a new policy's default (#14840).
                         gracePeriod:
@@ -1198,7 +1264,7 @@ export default function ComplianceDashboard({
                       }
                     : modalMode === "create" && selectedPolicy
                       ? {
-                          ...policyToFormDefaults(selectedPolicy),
+                          ...policyToFormDefaults(selectedPolicy, titlesAdded?.added),
                           ownerScope: defaultOwnerScope,
                         }
                       : { ownerScope: defaultOwnerScope }

@@ -972,6 +972,7 @@ export * from './aiAgentRunFilters';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 export * from './aiAgentImpactHelpdesk';
+export * from './aiAgentImpactSpend';
 
 // ============================================
 // Billing Enum SSOT

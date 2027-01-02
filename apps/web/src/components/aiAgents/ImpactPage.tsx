@@ -34,6 +34,7 @@ import ImpactWeightsDrawer from './ImpactWeightsDrawer';
 import ImpactEstimateBand, { estTimeSavedLabel, weightLabel } from './ImpactEstimateBand';
 import ImpactMeasuredBand from './ImpactMeasuredBand';
 import ImpactHelpdeskBand from './ImpactHelpdeskBand';
+import ImpactSpendSection, { impactSpendPdfRows, useImpactSpend } from './ImpactSpendSection';
 import WispTrustSection from './WispTrustSection';
 
 import {
@@ -213,7 +214,7 @@ export function buildImpactPdfRows(
     value: formatCurrency(dto.totals.llmCents / 100),
   });
   rows.push({ metric: t('aiAgentsPage.impact.pdf.metrics.window'), value: String(dto.window) });
-  rows.push({ metric: t('aiAgentsPage.impact.pdf.metrics.through'), value: utcDay(dto.through) });
+  rows.push({ metric: t('aiAgentsPage.impact.pdf.metrics.through'), value: utcDay(dto.dataThrough ?? dto.through) });
   rows.push({
     metric: t('aiAgentsPage.impact.pdf.metrics.rebuiltAt'),
     // Pinned to UTC — the PDF as a whole is a UTC document (every bucket is a
@@ -221,7 +222,7 @@ export function buildImpactPdfRows(
     // 'UTC'`), so this cell must not silently switch to the exporting
     // browser's local zone.
     value: dto.rebuiltAt
-      ? formatDateTime(dto.rebuiltAt, { timeZone: 'UTC' })
+      ? formatDateTime(dto.dataRebuiltAt ?? dto.rebuiltAt, { timeZone: 'UTC' })
       : t('aiAgentsPage.impact.pdf.neverRebuilt'),
   });
 
@@ -411,10 +412,15 @@ export default function ImpactPage() {
     setReloadToken((token) => token + 1);
   }, []);
 
+  // Read once the figures above are known (or could not be read), and again when
+  // a rebuild changed them.
+  const spendVersion = loading ? null : dto && !error ? `${dto.dataThrough ?? dto.through}|${dto.dataRebuiltAt ?? ''}` : 'unread';
+  const spend = useImpactSpend(windowDays, currentOrgId, spendVersion);
+
   const handleExportPdf = useCallback(async () => {
     if (!dto) return;
     try {
-      await exportReport(buildImpactPdfRows(dto, t), {
+      await exportReport([...buildImpactPdfRows(dto, t), ...impactSpendPdfRows(spend.data, t)], {
         format: 'pdf',
         reportType: 'ai_agent_impact',
         // Pinned to UTC, not the browser's zone — every bucket in this report
@@ -424,7 +430,7 @@ export default function ImpactPage() {
     } catch {
       showToast({ message: t('aiAgentsPage.impact.errors.exportPdf'), type: 'error' });
     }
-  }, [dto, t]);
+  }, [dto, spend.data, t]);
 
   const weights: ImpactWeights = dto?.weights.effective ?? DEFAULT_IMPACT_WEIGHTS;
 
@@ -519,8 +525,8 @@ export default function ImpactPage() {
                   <span data-testid="ai-impact-freshness">
                     {dto.rebuiltAt
                       ? t('aiAgentsPage.impact.freshness', {
-                          through: utcDay(dto.through),
-                          rebuiltAt: formatDateTime(dto.rebuiltAt),
+                          through: utcDay(dto.dataThrough ?? dto.through),
+                          rebuiltAt: formatDateTime(dto.dataRebuiltAt ?? dto.rebuiltAt),
                         })
                       : t('aiAgentsPage.impact.freshnessNeverRebuilt', { through: utcDay(dto.through) })}
                   </span>
@@ -638,12 +644,15 @@ export default function ImpactPage() {
             hasAnyOutcome={hasAnyOutcome}
             hasChartOutcome={hasChartOutcome}
             weights={weights}
+            spend={<ImpactSpendSection read={spend} />}
           />
       )}
 
       {/* These read for themselves, so they stay when the main report fails. */}
       {!loading && (error || dto) && (
         <>
+          {error && <ImpactSpendSection read={spend} />}
+
           {/* W04 (#5761) — the MEASURED band fetches its own data, so a slow
               measured query never blocks the estimate band above it. */}
           <ImpactMeasuredBand window={windowDays} />

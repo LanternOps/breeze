@@ -24,6 +24,7 @@ vi.mock('../api', async (importOriginal) => ({
 }));
 
 import DesktopViewer from './DesktopViewer';
+import { noticeTimeMs } from './ViewerWarnings';
 
 const SHORTCUT = 'Ctrl+Alt+Shift+F';
 const NOTICE = `Press ${SHORTCUT} to exit fullscreen.`;
@@ -177,7 +178,7 @@ describe('window full screen', () => {
     expect(status()).not.toContain(NOTICE);
     await become(true);
     expect(status()).toContain(NOTICE);
-    await wait(4000);
+    await wait(noticeTimeMs(NOTICE));
     expect(status()).not.toContain(NOTICE);
     await become(false);
     await become(true);
@@ -210,7 +211,7 @@ describe('window full screen', () => {
     const { peers } = await open(true, {}, () => new Promise<void>((resolve) => { arrive = resolve; }));
     // Still connecting: nothing on the screen takes the shortcut yet.
     expect(status()).toContain(BUTTON_NOTICE);
-    await wait(4000);
+    await wait(noticeTimeMs(NOTICE));
     await act(async () => { arrive(); });
     await connected(peers[0]);
     expect(status()).toContain(NOTICE);

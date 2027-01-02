@@ -45,6 +45,7 @@ export default function ImapMailboxCard() {
   const [typed, setTyped] = useState(false);
   useUnsavedForm(editing !== null && typed);
   const [disconnecting, setDisconnecting] = useState<Row | null>(null);
+  const [rebaselining, setRebaselining] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
 
   const onUnauthorized = useCallback(() => navigateTo(loginPathWithNext()), []);
@@ -132,7 +133,26 @@ export default function ImapMailboxCard() {
     }
   }
 
-  const notePressed = useDialogReturnFocus(disconnecting !== null, disconnecting !== null);
+  const asking = disconnecting !== null || rebaselining !== null;
+  const notePressed = useDialogReturnFocus(asking, asking);
+
+  async function rebaseline(row: Row) {
+    setBusy(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/tickets/mailbox/connections/${row.id}/imap/rebaseline`, { method: 'POST' }),
+        errorFallback: t('imapMailbox.rebaselineFailed'),
+        successMessage: t('imapMailbox.rebaselined'),
+        onUnauthorized,
+      });
+      setRebaselining(null);
+      await refresh();
+    } catch (error) {
+      if (!(error instanceof ActionError)) handleActionError(error, t('imapMailbox.rebaselineFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!available && !rows.length && !loadError && !retrying) return null;
   const partnerWideReason = canAdmin && !canManagePartnerWide && (available || rows.length > 0) ? 'imap-partner-wide-reason' : undefined;
@@ -157,20 +177,25 @@ export default function ImapMailboxCard() {
         ) : null}
       </StateRegion>
       {!available && rows.length > 0 && <p className="text-sm text-muted-foreground">{t('imapMailbox.unavailable')}</p>}
-      {rows.map(row => (
+      {rows.map(row => {
+        const paused = row.status === 'rebaseline_required';
+        return (
         <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
           <div>
             <p className="text-sm font-medium">{row.mailboxAddress}</p>
-            <p className="text-sm text-muted-foreground">{row.status === 'connected' ? t('imapMailbox.verified') : t('imapMailbox.disabled')}</p>
+            <p className="text-sm text-muted-foreground">{row.status === 'connected' ? t('imapMailbox.verified') : paused ? t('imapMailbox.paused') : t(/* i18n-dynamic */ `imapMailbox.status.${row.status}`)}</p>
+            {paused && <p className="text-sm text-muted-foreground">{t('imapMailbox.pausedNotice')}</p>}
           </div>
           {canAdmin && (
             <div className="flex gap-2">
+              {paused && <button type="button" className={secondary} disabled={off} aria-describedby={partnerWideReason} onClick={() => setRebaselining(row)}>{t('imapMailbox.rebaseline')}</button>}
               {available && <button type="button" className={secondary} disabled={off} aria-describedby={partnerWideReason} onClick={() => { setEditing(row); setTyped(false); }}>{t('imapMailbox.edit')}</button>}
               {row.status !== 'disabled' && <button type="button" className={secondary} disabled={off} aria-describedby={partnerWideReason} onClick={() => setDisconnecting(row)}>{t('imapMailbox.disable')}</button>}
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
       {canAdmin && available && (editing ? (
         <form key={selected?.id ?? 'new'} className="grid gap-3 sm:grid-cols-2" onChange={(event) => setTyped(Array.from(event.currentTarget.elements).some((field) => field instanceof HTMLInputElement && field.value !== field.defaultValue))} onSubmit={(event) => void save(event)}>
           <label className="space-y-1 text-sm">{t('imapMailbox.address')}
@@ -198,6 +223,10 @@ export default function ImapMailboxCard() {
         onConfirm={() => { if (disconnecting) void disable(disconnecting); }}
         title={t('imapMailbox.disable')} confirmLabel={t('imapMailbox.disable')}
         message={t('imapMailbox.disableDescription')} isLoading={busy} />
+      <ConfirmDialog open={!!rebaselining} onClose={() => setRebaselining(null)}
+        onConfirm={() => { if (rebaselining) void rebaseline(rebaselining); }}
+        title={t('imapMailbox.rebaseline')} confirmLabel={t('imapMailbox.rebaseline')}
+        message={t('imapMailbox.rebaselineDescription')} isLoading={busy} />
     </section>
   );
 }

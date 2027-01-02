@@ -64,6 +64,8 @@ Every recovery group has one step type, which determines how its devices are res
 
 Only the bare-metal rebuild step can run in a rehearsal. See [What can be rehearsed](#what-can-be-rehearsed).
 
+The bare-metal rebuild step uses each device's latest **Bare-metal restorable** snapshot. The other step types need a recovery source, such as a snapshot, and the plan editor cannot set one yet: it says so under the step type and does not save such a new group. Set the source through the [API](/backup/api-reference/), in the `payload` of the group's `restoreConfig`.
+
 <Aside type="caution" title="Steps never store credentials (v0.118.0+)">
   A step's restore settings cannot include a recovery token or storage credentials. Breeze resolves the storage destination from the snapshot when the step runs. Saving a step that includes one is rejected. Steps saved on an earlier release that stored one **fail when they run**; the v0.118.0 upgrade removes those keys, so open each such step and save it again.
 </Aside>

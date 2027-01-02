@@ -454,6 +454,8 @@ describe('configuration policy read scoping on real Postgres (#12462 W03a)', () 
     const OX = await insertPolicy('OX Acme archived nowhere', m.orgA.id, 'archived');
     // MSP-managed, active and applying nowhere: an org filter does not add it.
     const PN = await insertPolicy('PN MSP active nowhere', null, 'active');
+    // MSP-managed, archived and applying nowhere: listed as it was while inactive (#16056).
+    const PX = await insertPolicy('PX MSP archived nowhere', null, 'archived');
     const ownedA = [m.C5, OA, OX];
 
     const callers = [['org', t.org], ['selected', t.selected], ['full', t.full]] as const;
@@ -465,7 +467,7 @@ describe('configuration policy read scoping on real Postgres (#12462 W03a)', () 
 
     for (const [who, token] of callers) {
       // Each caller's partner is this test's own, so the lists hold only this matrix.
-      const mspA = who === 'full' ? [...Object.values(m.readable), m.P6] : Object.values(m.readable);
+      const mspA = who === 'full' ? [...Object.values(m.readable), m.P6, PX] : Object.values(m.readable);
       const all = await list(token, `limit=100&appliesToOrgId=${m.orgA.id}`);
       const allIds = all.data.map((p) => p.id);
       expect([...allIds].sort(), `${who} Acme list`).toEqual([...mspA, ...ownedA].sort());
@@ -484,8 +486,13 @@ describe('configuration policy read scoping on real Postgres (#12462 W03a)', () 
       // "Not applied" with the org filter now finds Acme's own unapplied policies.
       const nowhere = await list(token, `limit=100&appliesToOrgId=${m.orgA.id}&notApplied=true`);
       const nowhereIds = nowhere.data.map((p) => p.id).sort();
-      expect(nowhereIds, `${who} Acme not applied`).toEqual((who === 'full' ? [...ownedA, m.P6] : ownedA).sort());
+      expect(nowhereIds, `${who} Acme not applied`).toEqual((who === 'full' ? [...ownedA, m.P6, PX] : ownedA).sort());
       expect(nowhere.pagination.total, `${who} not-applied total`).toBe(nowhereIds.length);
+
+      // Status "Archived" finds them too, so they can be restored from this list.
+      const archived = (await list(token, `limit=100&appliesToOrgId=${m.orgA.id}&status=archived`)).data.map((p) => p.id);
+      for (const id of who === 'full' ? [OX, PX] : [OX]) expect(archived, `${who} archived`).toContain(id);
+      if (who !== 'full') expect(archived, `${who} never lists PX`).not.toContain(PX);
     }
 
     // Birch's own policies, of every status, applied or not, change nothing in
