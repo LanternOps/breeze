@@ -111,7 +111,7 @@ export default function QuoteDocumentPreview({
           </div>
         )}
         {ready && hostComponents && (
-          <div ref={accentRef} data-testid="quote-preview-paper" className="mx-auto max-w-3xl">
+          <div ref={accentRef} data-print-alone data-testid="quote-preview-paper" className="mx-auto max-w-3xl">
             <QuoteDocumentView
               model={ready.model}
               components={hostComponents}
