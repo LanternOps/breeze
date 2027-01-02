@@ -1087,7 +1087,7 @@
     "stripeDisconnected": "Stripe déconnecté",
     "onlinePayments": "Paiements en ligne",
     "pasteYourStripeSecretKeyToLetCustomers": "Collez votre Stripe clé secrète pour permettre aux clients de payer leurs factures en ligne. Les frais s’effectuent directement sur votre propre compte Stripe — les fonds ne touchent jamais Breeze. Créez une clé restreinte (ou utilisez votre clé secrète) dans votre",
-    "stripeDashboard": "tableau de bord Stripe ",
+    "stripeDashboard": "tableau de bord Stripe",
     "loadingStripeConnection": "Chargement de la connexion Stripe...",
     "couldNotLoadStripeConnection": "Impossible de charger la connexion Stripe.",
     "key": "Clé •••• {{last4}}",

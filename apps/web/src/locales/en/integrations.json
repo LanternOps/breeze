@@ -1066,7 +1066,7 @@
     "stripeDisconnected": "Stripe disconnected",
     "onlinePayments": "Online payments",
     "pasteYourStripeSecretKeyToLetCustomers": "Paste your Stripe secret key to let customers pay invoices online. Charges run directly on your own Stripe account — funds never touch Breeze. Create a restricted key (or use your secret key) in your",
-    "stripeDashboard": "Stripe dashboard ",
+    "stripeDashboard": "Stripe dashboard",
     "loadingStripeConnection": "Loading Stripe connection…",
     "couldNotLoadStripeConnection": "Could not load Stripe connection.",
     "key": "key •••• {{last4}}",

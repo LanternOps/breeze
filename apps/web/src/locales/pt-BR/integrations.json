@@ -1087,7 +1087,7 @@
     "stripeDisconnected": "Faixa desconectada",
     "onlinePayments": "Pagamentos on-line",
     "pasteYourStripeSecretKeyToLetCustomers": "Cole sua chave secreta do Stripe para permitir que os clientes paguem faturas on-line. As cobranças são executadas diretamente em sua própria conta Stripe – os fundos nunca chegam ao Breeze. Crie uma chave restrita (ou use sua chave secreta) em seu",
-    "stripeDashboard": "Painel de listras ",
+    "stripeDashboard": "Painel de listras",
     "loadingStripeConnection": "Carregando conexão Stripe…",
     "couldNotLoadStripeConnection": "Não foi possível carregar a conexão Stripe.",
     "key": "chave •••• {{last4}}",

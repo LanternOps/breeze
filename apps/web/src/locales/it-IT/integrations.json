@@ -1087,7 +1087,7 @@
     "stripeDisconnected": "Stripe disconnesso",
     "onlinePayments": "Pagamenti online",
     "pasteYourStripeSecretKeyToLetCustomers": "Incolla la tua chiave segreta Stripe per consentire ai clienti di pagare le fatture online. Gli addebiti vengono eseguiti direttamente sul tuo account Stripe - i fondi non transitano mai da Breeze. Crea una chiave con restrizioni (o usa la tua chiave segreta) nella tua",
-    "stripeDashboard": "dashboard Stripe ",
+    "stripeDashboard": "dashboard Stripe",
     "loadingStripeConnection": "Caricamento connessione Stripe...",
     "couldNotLoadStripeConnection": "Impossibile caricare la connessione Stripe.",
     "key": "chiave •••• {{last4}}",
