@@ -22,6 +22,7 @@ import PoliciesTab from './PoliciesTab';
 import ScansTab from './ScansTab';
 import RemediationModal from './RemediationModal';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { REMEDIATION_ACTIONS } from './constants';
 import { humanizeRaw, sortByRisk } from './useSensitiveDataLabels';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -184,4 +185,8 @@ describe('Sensitive Data label helpers (#9928)', () => {
   it('humanizes an unmapped enum value instead of rendering it raw', () => {
     expect(humanizeRaw('needs_review')).toBe('Needs review');
   });
+});
+
+it('the list of remediation actions holds no English name: the dialog takes its words from the language files', () => {
+  expect(REMEDIATION_ACTIONS.filter((action) => 'label' in action)).toEqual([]);
 });

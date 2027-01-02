@@ -3786,6 +3786,9 @@
     "failed": "No se pudieron cargar los dispositivos",
     "label": "Dispositivo"
   },
+  "openAfterRead": {
+    "readFirst": "Los datos no se pudieron volver a leer después de tu cambio, por lo que esto no se abre con valores que pueden ser antiguos. Elige primero «Reintentar» y luego ábrelo de nuevo."
+  },
   "loadErrors": {
     "unexpected": "Ocurrió un error inesperado. Vuelva a intentarlo.",
     "network": "Error de red: revise su conexión y vuelva a intentarlo.",

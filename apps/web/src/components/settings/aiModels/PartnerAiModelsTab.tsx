@@ -47,7 +47,7 @@ export function useAiModelsSnapshot() {
     }
   }, []);
   const reload = useCallback(() => (newest.current = load(false)), [load]);
-  const poll = useCallback(async () => { await load(true); }, [load]);
+  const poll = useCallback(() => load(true), [load]);
 
   useEffect(() => { void reload(); }, [reload]);
   return { snapshot, loading, error, reload, poll };
@@ -58,6 +58,8 @@ export default function PartnerAiModelsTab() {
   const { snapshot, loading, error, reload, poll } = useAiModelsSnapshot();
   // Retry is a read that a saved row waits for, like the one after the save, which failed.
   const opening = useOpenAfterRead();
+  // One that failed in the background says nothing and changes nothing.
+  const pollAndOpen = async () => { if (await poll()) await opening.savedThenRead(null, Promise.resolve(true)); };
 
   if (loading) {
     return (
@@ -88,8 +90,8 @@ export default function PartnerAiModelsTab() {
       {/* The last good list stays, with a window that was opened meanwhile and its text. */}
       {error && loadError}
       <p className="max-w-prose text-sm text-muted-foreground">{t('aiModels.subtitle')}</p>
-      <ConnectionsCard snapshot={snapshot} onChanged={reload} onPoll={poll} />
-      <ModelsCard snapshot={snapshot} onChanged={reload} onPoll={poll} opening={opening} />
+      <ConnectionsCard snapshot={snapshot} onChanged={reload} onPoll={pollAndOpen} opening={opening} />
+      <ModelsCard snapshot={snapshot} onChanged={reload} onPoll={pollAndOpen} opening={opening} />
       {/* The tab's form card: the partner settings header Save sends its draft. */}
       <FormCard className=""><FeatureDefaultsCard snapshot={snapshot} onSaved={() => opening.savedThenRead(null, reload())} /></FormCard>
       <p className="text-xs text-muted-foreground">{t('aiModels.workspaceNote')}</p>

@@ -86,7 +86,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setOnDraft(null);
       setInvoicesMade((n) => n + 1);
       const newId = result?.data?.invoice?.id;
-      const leftOut = (result?.data as { leftOut?: LeftOutWork } | undefined)?.leftOut;
+      const leftOut = result?.data?.leftOut;
       const blocked = result?.data?.blockedByCurrency ?? [];
       const missing = result?.data?.missingRate ?? [];
       // Entries inside a block-hours window are held until the block period closes (#4547).
@@ -143,9 +143,11 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       <button
         type="button"
         onClick={() => void createInvoice()}
-        disabled={creatingInvoice || unavailable}
+        // Not `disabled` while it sends, which would drop the focus that the question gives back.
+        disabled={unavailable}
+        aria-disabled={creatingInvoice || undefined}
         title={unavailableReason}
-        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         data-testid="ticket-workbench-create-invoice"
       >
         {creatingInvoice ? t('ticketWorkbench.invoice.creating') : t('ticketWorkbench.invoice.create')}

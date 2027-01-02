@@ -3786,6 +3786,9 @@
     "failed": "Cihazlar yüklenemedi",
     "label": "Cihaz"
   },
+  "openAfterRead": {
+    "readFirst": "Veriler değişikliğinizden sonra yeniden okunamadı; bu nedenle bu öğe eski olabilecek değerlerle açılmıyor. Önce \"Tekrar dene\" seçeneğini belirleyin, sonra yeniden açın."
+  },
   "loadErrors": {
     "unexpected": "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.",
     "network": "Ağ hatası — bağlantınızı kontrol edip tekrar deneyin.",

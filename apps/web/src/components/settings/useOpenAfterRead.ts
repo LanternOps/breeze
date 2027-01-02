@@ -1,4 +1,6 @@
 import { useCallback, useRef } from 'react';
+import { i18n } from '@/lib/i18n';
+import { showToast } from '../shared/Toast';
 
 /**
  * A window closes before the list behind it was read again. Opened on the same
@@ -6,7 +8,9 @@ import { useCallback, useRef } from 'react';
  * the change. So that row opens when the read is done; every other row, and the
  * window for a new one (`null`), opens at once. The last click counts, and a
  * click that waited for a read that failed (`false`, or an error) is dropped:
- * the page says that it failed, and its list still has the old values.
+ * the page says that it failed, and its list still has the old values. Until a
+ * read has worked, a click on that row opens nothing and says why. So every read
+ * that can bring the list up to date has to be told to `savedThenRead`.
  */
 export function useOpenAfterRead() {
   const saved = useRef(new Set<string>());
@@ -37,7 +41,11 @@ export function useOpenAfterRead() {
     const attempt = () => {
       if (click !== clicks.current) return;
       const read = reading.current;
-      if (id === null || !read || !saved.current.has(id)) { open(); return; }
+      if (id === null || !saved.current.has(id)) { open(); return; }
+      if (!read) {
+        showToast({ type: 'warning', message: i18n.t('common:openAfterRead.readFirst') });
+        return;
+      }
       // A newer read that started meanwhile is waited for as well, also when this one failed.
       void read.then((ok) => { if (ok || reading.current) attempt(); });
     };

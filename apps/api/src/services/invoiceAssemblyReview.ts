@@ -15,7 +15,7 @@ import { hourBlockHoldWindows } from './contractHourBlockHolds';
 import type { DraftLineSpec } from './invoiceAssembly';
 import { invoiceAccessConditions } from './invoiceListQuery';
 import { toPartnerLocalDate } from './invoiceWorkDate';
-import { InvoiceServiceError, requireOrgAccess, type InvoiceActor, type InvoiceServiceErrorCode } from './invoiceTypes';
+import { InvoiceServiceError, requireOrgAccess, type InvoiceActor } from './invoiceTypes';
 
 /** The caller of an assembly, with what they may open. An absent right names nothing of that kind. */
 export interface AssemblyActor extends InvoiceActor {
@@ -76,8 +76,7 @@ export async function findDraftsHolding(
 /** 409: the page shows the drafts and asks; the answer comes with `draftsSeen: onDrafts.seen`. */
 export const workOnDraftError = (onDrafts: WorkOnDrafts) => new InvoiceServiceError(
   'This work is on a draft invoice already', 409,
-  // Not in the union of invoiceTypes.ts yet.
-  'WORK_ON_DRAFT' as string as InvoiceServiceErrorCode, { onDrafts },
+  'WORK_ON_DRAFT', { onDrafts },
 );
 
 export interface LeftOutEntry {
@@ -191,10 +190,12 @@ export async function listTicketInvoices(ticketId: string, actor: InvoiceActor) 
 }
 
 /**
- * Which of these invoices are drafts of a contract: deleting one leaves its
- * period billed. Told by their contract lines, since the draft that replaces a
- * voided invoice and the one for hours over a block hold no billing period; the
- * period counts for a draft whose contract lines were removed.
+ * Which of these invoices are drafts of a contract: where one billed a period,
+ * deleting it leaves the period billed. Told by their contract lines, since the
+ * draft that replaces a voided invoice and the one for hours over a block hold no
+ * billing period; the period counts for a draft whose contract lines were removed.
+ * A contract's line that somebody added by hand counts too, and bills no period,
+ * so the question says it with "if".
  */
 export async function draftsOfContracts(ids: readonly string[], actor: InvoiceActor): Promise<string[]> {
   const rows = await db.select({ id: invoices.id }).from(invoices).where(and(

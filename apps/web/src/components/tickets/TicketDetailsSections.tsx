@@ -11,6 +11,7 @@ import TicketLinksCard from './TicketLinksCard';
 import TicketTypeChip from './TicketTypeChip';
 import TicketTagEditor from './TicketTagEditor';
 import TicketInvoiceAction from './TicketInvoiceAction';
+import TicketInvoiceLinks from './TicketInvoiceLinks';
 import { usePermissions } from '../../lib/permissions';
 import { MissingValue } from '../shared/states/MissingValue';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
@@ -253,6 +254,8 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, canWrit
             <TicketInvoiceAction key={ticket.id} ticketId={ticket.id} billingRead={billingRead?.ticketId === ticket.id ? billingRead.state : 'loading'} />
           </div>
         )}
+        {/* "Create invoice" lists them itself. It asks for its own permission; its route refuses an organization. */}
+        {!orgScope && (merged || !canInvoice) && <TicketInvoiceLinks key={ticket.id} ticketId={ticket.id} />}
       </DetailsSection>
 
       <DetailsSection

@@ -9,7 +9,6 @@ import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannel
 import { formSecretValue, isRedactedSecret } from '../../../lib/redactedSecret';
 import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { borrow } from '../../shared/states/StateRegion';
-import PermissionFieldset from '../../settings/PermissionFieldset';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { Drawer } from '../../shared/Drawer';
 import PermissionMissing from './PermissionMissing';
@@ -420,12 +419,12 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
       {/* The notice of the page says why a link opens no form for a person limited to some sites. */}
       {form.missing && !creating && !siteLimited && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
       <NotificationChannelList channels={channels} getsNoAlerts={getsNoAlerts} onGoToRouting={goToRouting}
-        {...(!mayChange ? {} : { onEdit: handleEdit, onDelete: handleDelete, onTest: handleTest, onCreate: handleCreate })} />
+        {...(!mayChange ? {} : { onEdit: handleEdit, onDelete: handleDelete, onTest: handleTest, onCreate: handleCreate })}
+        {...(reading && !siteLimited ? { onView: handleEdit } : {})} />
       <Drawer
         open={formOpen} onClose={requestClose} closeDisabled={submitting} width="max-w-3xl" dataTestId="channel-drawer"
         title={reading ? t('deliveryPage.actions.viewNamed', { name: editing?.name ?? '' }) : creating ? t('notificationChannelsPage.createNotificationChannel') : t('notificationChannelsPage.editNotificationChannel')}
       >
-        <PermissionFieldset allowed={mayWrite} note={false} className="contents">
         <NotificationChannelForm
           key={creating ? 'new' : `${reading ? 'view' : 'edit'}-${editing?.id}`}
           onSubmit={handleSubmit}
@@ -435,6 +434,7 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
           submitLabel={creating ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
           loading={submitting}
           typeLocked={!creating}
+          readOnly={reading}
           lead={<>
             {reading && <PermissionMissing />}
             {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
@@ -457,7 +457,6 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
             )}
           </>}
         />
-        </PermissionFieldset>
       </Drawer>
       <DiscardQuestion
         title={t('deliveryPage.discardTitle')} testId="channel-discard" unsaved={formOpen && dirty}

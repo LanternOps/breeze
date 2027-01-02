@@ -3786,6 +3786,9 @@
     "failed": "Devices could not be loaded",
     "label": "Device"
   },
+  "openAfterRead": {
+    "readFirst": "The data could not be read again after your change, so this does not open with values that may be old. Choose Retry first, then open it again."
+  },
   "loadErrors": {
     "unexpected": "An unexpected error occurred. Please try again.",
     "network": "Network error — check your connection and try again.",

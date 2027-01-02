@@ -3786,6 +3786,9 @@
     "failed": "Impossible de charger les appareils",
     "label": "Dispositif"
   },
+  "openAfterRead": {
+    "readFirst": "Les données n'ont pas pu être relues après votre modification; l'élément ne s'ouvre donc pas avec des valeurs peut-être anciennes. Choisissez d'abord « Réessayer », puis ouvrez-le de nouveau."
+  },
   "loadErrors": {
     "unexpected": "Une erreur inattendue s’est produite. Veuillez réessayer.",
     "network": "Erreur réseau — vérifiez votre connexion et réessayez.",

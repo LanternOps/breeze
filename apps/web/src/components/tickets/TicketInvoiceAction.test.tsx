@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 const fetchWithAuth = vi.fn();
 const rights = vi.hoisted(() => ({ may: (_r: string, _a: string): boolean => true }));
@@ -122,6 +124,26 @@ describe('the work is on a draft already', () => {
     fireEvent.click(again);
     await waitFor(() => expect(screen.queryByTestId('work-on-draft')).toBeNull());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+});
+
+describe('the focus of a person at the keyboard', () => {
+  const button = () => screen.getByTestId('ticket-workbench-create-invoice');
+
+  it('stays on "Create invoice" while it sends, a second press sends nothing, and Cancel brings it back', async () => {
+    const answer = held<Response>();
+    post = () => answer.promise;
+    show();
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    expectWaiting(button());
+    await userEvent.keyboard('{Enter}');
+    expect(posts()).toHaveLength(1);
+    await act(async () => answer.answer(onDraft([D1], 0, 'a'.repeat(64))));
+    await userEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(screen.queryByTestId('work-on-draft')).toBeNull());
+    expectReady(button());
+    expect(button()).toHaveFocus();
   });
 });
 
