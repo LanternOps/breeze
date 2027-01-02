@@ -22,6 +22,7 @@ import {
   StatusBadge,
   TableSkeleton,
   actionsClass,
+  requestName,
   btnOutlineDestructiveClass,
   tableClass,
   tableWrapClass,
@@ -363,6 +364,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
             {data.active.length === 0 ? (
               <EmptyState
                 icon={ShieldCheck}
+                headingLevel={3}
                 title={t('pamPamOverviewTab.active.emptyTitle', { defaultValue: 'No active elevations' })}
                 description={t('pamPamOverviewTab.active.emptyDescription', {
                   defaultValue:
@@ -410,6 +412,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                                   type="button"
                                   onClick={() => setRevoking(r)}
                                   data-testid={`pam-active-revoke-${r.id}`}
+                                  aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(r)}`}
                                   className={btnOutlineDestructiveClass}
                                 >
                                   {t('pamPamRequestsTab.actions.revoke')}
@@ -446,6 +449,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
             {noneDecided && (
               <EmptyState
                 icon={History}
+                headingLevel={3}
                 title={t('pamPamOverviewTab.recent.empty', { defaultValue: 'No decided requests yet.' })}
               />
             )}

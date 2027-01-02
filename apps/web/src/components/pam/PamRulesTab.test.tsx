@@ -141,7 +141,7 @@ describe('PamRulesTab', () => {
       });
     });
 
-    it('PUTs the new default verdict on change', async () => {
+    it('PUTs the new default verdict on Save', async () => {
       installFetchRoutes({ rules: [] });
       render(<PamRulesTab />);
       await waitFor(() => {
@@ -153,6 +153,7 @@ describe('PamRulesTab', () => {
       fireEvent.change(screen.getByTestId('pam-default-unmatched-verdict'), {
         target: { value: 'auto_deny' },
       });
+      fireEvent.click(screen.getByTestId('pam-default-verdict-save'));
 
       await waitFor(() => {
         expect(findMutationCall('/pam/config', 'PUT')).toBeDefined();
@@ -253,6 +254,7 @@ describe('PamRulesTab', () => {
       serveInTurn([Promise.resolve(verdict('require_approval')), Promise.resolve(verdict('auto_deny'))], [save.promise]);
       render(<PamRulesTab />);
       fireEvent.change(await select(), { target: { value: 'auto_deny' } });
+      fireEvent.click(screen.getByTestId('pam-default-verdict-save'));
       await go('org-2');
       expect(await select()).toHaveValue('auto_deny');
       await settle(save, makeJsonResponse({ error: 'x' }, false, 500));
@@ -264,6 +266,7 @@ describe('PamRulesTab', () => {
       serveInTurn([Promise.resolve(verdict('require_approval'))], [save.promise]);
       render(<PamRulesTab />);
       fireEvent.change(await select(), { target: { value: 'auto_deny' } });
+      fireEvent.click(screen.getByTestId('pam-default-verdict-save'));
       await go('org-2');
       await go('org-1');
       expect(await select()).toHaveValue('require_approval');

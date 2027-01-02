@@ -1601,6 +1601,8 @@
       "requireApproval": "Require approval",
       "autoDeny": "Auto-deny",
       "help": "Verdict when an elevation matches no policy or rule.",
+      "discard": "Discard",
+      "unsavedConfirm": "The default verdict has a change that is not saved. Leave and discard it?",
       "orgRequired": "The default verdict is set per organization. Select one to see and change it."
     },
     "empty": {

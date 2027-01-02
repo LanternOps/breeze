@@ -14,6 +14,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { useListFocus } from '../shared/list/useListFocus';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { DNS_TABS, providerLabel } from './dnsView';
@@ -84,6 +85,8 @@ type FetchOutcome = 'ok' | 'failed' | 'stale' | 'aborted' | 'unauthorized';
 
 const NO_ROWS: Integration[] = [];
 
+const ROW_BUTTON = 'inline-flex h-7 w-7 items-center justify-center rounded aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
 export default function DnsSecurityIntegrationsTab() {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
@@ -103,8 +106,17 @@ export default function DnsSecurityIntegrationsTab() {
   const integrations = rowsAreHere ? read.rows : NO_ROWS;
   const [requesting, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
-  const loading = requesting || (!rowsAreHere && !error);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  // Rows that are here stay while they are read again, so that the place in the list is kept.
+  const loading = (requesting && integrations.length === 0) || (!rowsAreHere && !error);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const setBusy = (id: string, busy: boolean) => setBusyIds((prev) => {
+    const next = new Set(prev);
+    if (busy) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, t('dnsSecurityDnsSecurityIntegrationsTab.title'));
   const [showAddModal, setShowAddModal] = useState(false);
   const [retentionTarget, setRetentionTarget] = useState<Integration | null>(null);
   useCloseWhenSiteLimited(siteLimited, showAddModal || retentionTarget !== null || deleteTarget !== null, () => {
@@ -122,8 +134,8 @@ export default function DnsSecurityIntegrationsTab() {
   // answer is applied, so an older list can never overwrite a newer one.
   const latestRequest = useRef(0);
 
-  // `quiet` is the background poll: it keeps the table on screen (no spinner)
-  // and leaves an existing error banner up until a request succeeds.
+  // `quiet` is the background poll: it says nothing while it reads. An error
+  // banner stays up until a request succeeds, so its Retry keeps the focus.
   const fetchIntegrations = useCallback(async (
     signal?: AbortSignal,
     { quiet = false }: { quiet?: boolean } = {},
@@ -131,10 +143,7 @@ export default function DnsSecurityIntegrationsTab() {
     const requestId = ++latestRequest.current;
     // The selection that `fetchWithAuth` sends along.
     const scope = orgScopeKey(getOrgScope());
-    if (!quiet) {
-      setLoading(true);
-      setError(null);
-    }
+    if (!quiet) setLoading(true);
     // The session is over: nothing is known, and the login page takes over.
     let ended = false;
     try {
@@ -260,7 +269,7 @@ export default function DnsSecurityIntegrationsTab() {
   }, [anyDeleting, pollEpoch, fetchIntegrations]);
 
   const handleSync = async (integration: Integration) => {
-    setBusyId(integration.id);
+    setBusy(integration.id, true);
     try {
       await runAction({
         request: () => fetchWithAuth(`/dns-security/integrations/${integration.id}/sync`, {
@@ -276,14 +285,14 @@ export default function DnsSecurityIntegrationsTab() {
       if (err instanceof ActionError && err.status === 401) return;
       // runAction already toasted; nothing inline to surface beyond that.
     } finally {
-      setBusyId(null);
+      setBusy(integration.id, false);
     }
   };
 
   const handleDelete = async (integration: Integration) => {
     const scope = orgScopeKey(getOrgScope());
     setDeleteTarget(null);
-    setBusyId(integration.id);
+    setBusy(integration.id, true);
     try {
       await runAction({
         request: () => fetchWithAuth(`/dns-security/integrations/${integration.id}`, {
@@ -298,12 +307,12 @@ export default function DnsSecurityIntegrationsTab() {
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
     } finally {
-      setBusyId(null);
+      setBusy(integration.id, false);
     }
   };
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-medium">{t('dnsSecurityDnsSecurityIntegrationsTab.title')}</h2>
         {mayChange && (
@@ -362,9 +371,17 @@ export default function DnsSecurityIntegrationsTab() {
               </tr>
             </thead>
             <tbody>
-              {integrations.map((it) => (
+              {integrations.map((it) => {
+                // Not `disabled`, which would drop the focus of the button that was pressed.
+                const off = busyIds.has(it.id) || isDeleting(it);
+                const named = (action: 'editRetention' | 'syncNow' | 'deleteIntegration') => {
+                  const name = `${t(`dnsSecurityDnsSecurityIntegrationsTab.actions.${action}`)}: ${it.name}`;
+                  return { title: name, 'aria-label': name };
+                };
+                return (
                 <tr
                   key={it.id}
+                  data-focus-row={it.id}
                   ref={it.id === pointedAt ? pointedRow : undefined}
                   aria-current={it.id === pointedAt || undefined}
                   className="border-b last:border-b-0 aria-[current=true]:bg-primary/5"
@@ -427,31 +444,28 @@ export default function DnsSecurityIntegrationsTab() {
                       <div className="inline-flex items-center gap-1">
                         {mayChange && <button
                           type="button"
-                          onClick={() => setRetentionTarget(it)}
-                          disabled={busyId === it.id || isDeleting(it)}
-                          title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.editRetention')}
-                          aria-label={t('dnsSecurityDnsSecurityIntegrationsTab.actions.editRetention')}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                          onClick={() => { if (!off) setRetentionTarget(it); }}
+                          aria-disabled={off}
+                          {...named('editRetention')}
+                          className={`${ROW_BUTTON} text-muted-foreground hover:bg-muted hover:text-foreground`}
                         >
                           <Clock className="h-4 w-4" />
                         </button>}
                         <button
                           type="button"
-                          onClick={() => handleSync(it)}
-                          disabled={busyId === it.id || isDeleting(it)}
-                          title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.syncNow')}
-                          aria-label={t('dnsSecurityDnsSecurityIntegrationsTab.actions.syncNow')}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                          onClick={() => { if (!off) void handleSync(it); }}
+                          aria-disabled={off}
+                          {...named('syncNow')}
+                          className={`${ROW_BUTTON} text-muted-foreground hover:bg-muted hover:text-foreground`}
                         >
-                          <RefreshCw className={`h-4 w-4 ${busyId === it.id ? 'animate-spin' : ''}`} />
+                          <RefreshCw className={`h-4 w-4 ${busyIds.has(it.id) ? 'animate-spin' : ''}`} />
                         </button>
                         {mayChange && <button
                           type="button"
-                          onClick={() => setDeleteTarget(it)}
-                          disabled={busyId === it.id || isDeleting(it)}
-                          title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
-                          aria-label={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                          onClick={() => { if (!off) setDeleteTarget(it); }}
+                          aria-disabled={off}
+                          {...named('deleteIntegration')}
+                          className={`${ROW_BUTTON} text-destructive hover:bg-destructive/10`}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>}
@@ -459,7 +473,8 @@ export default function DnsSecurityIntegrationsTab() {
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -4,12 +4,15 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
 import { useShowRowOrganization } from '../security/RowOrganization';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import {
   type ElevationFlowType,
+  type ElevationRequest,
   type ElevationStatus,
   FLOW_ICONS,
   FLOW_LABELS,
   STATUS_LABELS,
+  requestTarget,
   statusBadgeClass,
 } from './types';
 
@@ -40,19 +43,24 @@ export const inputCompactClass = 'w-full rounded-md border bg-background px-3 py
 export const selectClass = 'h-9 rounded-md border bg-background px-2.5 text-sm shadow-xs';
 
 export const btnPrimaryClass =
-  'inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50';
+  'inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary';
 export const btnOutlineClass =
-  'inline-flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50';
+  'inline-flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-card';
 export const btnOutlineDestructiveClass =
   'inline-flex items-center gap-1.5 rounded-md border border-destructive/40 bg-card px-2.5 py-1.5 text-xs font-medium text-destructive shadow-xs transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50';
 export const btnGhostClass =
-  'inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50';
+  'inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-card';
 
 /** Whether a row says whose it is: not with one organization in view, nor for who has only one. */
 export function useSeveralOrganizations(): boolean {
   const all = useShowRowOrganization();
   const count = useOrgStore((s) => s.organizations.length);
   return all && count !== 1;
+}
+
+/** Who asks for what on which device: what a button of the request's row adds to its name. */
+export function requestName(r: ElevationRequest): string {
+  return [r.subjectUsername, requestTarget(r), deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)].filter(Boolean).join(', ');
 }
 
 /** Inline error banner (role=alert), shared shape across every PAM surface. */
@@ -100,13 +108,17 @@ export function EmptyState({
   description,
   children,
   testId,
+  headingLevel = 2,
 }: {
   icon: LucideIcon;
   title: string;
   description?: ReactNode;
   children?: ReactNode;
   testId?: string;
+  /** 3 under a section that has a heading of its own. */
+  headingLevel?: 2 | 3;
 }) {
+  const Heading = `h${headingLevel}` as const;
   return (
     <div
       className="rounded-lg border border-dashed bg-card px-6 py-10 text-center"
@@ -115,7 +127,7 @@ export function EmptyState({
       <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-muted">
         <Icon className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
       </div>
-      <p className="mt-3 text-sm font-semibold">{title}</p>
+      <Heading className="mt-3 text-sm font-semibold">{title}</Heading>
       {description && (
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
       )}
@@ -174,7 +186,8 @@ export function FlowCell({ flowType }: { flowType: ElevationFlowType }) {
 
 /**
  * Prev/next pager. Labels arrive as props so each tab keeps its existing
- * translation keys.
+ * translation keys. The buttons are never `disabled`, which would drop the
+ * focus of the one that was pressed; the page is read out when it changes.
  */
 export function Pager({
   page,
@@ -194,17 +207,19 @@ export function Pager({
   pageLabel: string;
 }) {
   if (totalPages <= 1) return null;
+  const atStart = page <= 1;
+  const atEnd = page >= totalPages;
   return (
     <div className="flex items-center justify-end gap-2 text-sm">
-      <button type="button" disabled={page <= 1} onClick={onPrev} className={btnOutlineClass}>
+      <button type="button" aria-disabled={atStart || undefined} onClick={() => { if (!atStart) onPrev(); }} className={btnOutlineClass}>
         <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
         {prevLabel}
       </button>
-      <span className="px-1 text-xs tabular-nums text-muted-foreground">{pageLabel}</span>
+      <span role="status" className="px-1 text-xs tabular-nums text-muted-foreground">{pageLabel}</span>
       <button
         type="button"
-        disabled={page >= totalPages}
-        onClick={onNext}
+        aria-disabled={atEnd || undefined}
+        onClick={() => { if (!atEnd) onNext(); }}
         className={btnOutlineClass}
       >
         {nextLabel}

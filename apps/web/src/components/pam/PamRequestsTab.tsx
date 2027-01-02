@@ -24,6 +24,7 @@ import {
   RiskTierBadge,
   StatusBadge,
   actionsClass,
+  requestName,
   btnOutlineClass,
   btnOutlineDestructiveClass,
   tableClass,
@@ -402,6 +403,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setResponding(r)}
                             data-testid={`pam-respond-btn-${r.id}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.respond')}: ${requestName(r)}`}
                             className={btnOutlineClass}
                           >
                             {t('pamPamRequestsTab.actions.respond', { defaultValue: 'Respond' })}
@@ -412,6 +414,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setRevoking(r)}
                             data-testid={`pam-revoke-btn-${r.id}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(r)}`}
                             className={btnOutlineDestructiveClass}
                           >
                             {t('pamPamRequestsTab.actions.revoke', { defaultValue: 'Revoke' })}
@@ -422,6 +425,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setRuleDraft(r)}
                             data-testid={`pam-create-rule-btn-${r.id}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.rule')}: ${requestName(r)}`}
                             title={t('pamPamRequestsTab.actions.ruleTitle', {
                               defaultValue: 'Create a PAM rule pre-filled from this request',
                             })}
