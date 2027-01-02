@@ -16,7 +16,6 @@
     "csp:guard": "node --experimental-strip-types scripts/check-csp-violations.ts",
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint src",
     "clean": "rm -rf dist .astro"
   },
   "dependencies": {

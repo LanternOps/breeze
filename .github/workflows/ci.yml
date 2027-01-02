@@ -600,7 +600,7 @@ jobs:
         run: node --test --test-timeout=300000 .github/scripts/shard-partition.test.mjs
         timeout-minutes: 10
 
-      - name: Run ESLint
+      - name: Run Oxlint
         run: pnpm lint
 
       # scripts/dev is outside the pnpm workspace, so `turbo run test` never
@@ -1618,8 +1618,8 @@ jobs:
   # in no CI job at all until issue #3410 added a regression test here and found
   # the gap — only the Rust half (apps/viewer/src-tauri) was covered, by
   # rust-check. Uses test:run because the package's `test` script is watch mode.
-  # Covers tests + types only: @breeze/viewer still defines no `lint` script, so
-  # `turbo run lint` skips it and the repo-wide Lint job does not reach it.
+  # Covers tests + types only: `lint:oxlint` does not list apps/viewer,
+  # so the repo-wide Lint job does not lint it.
   test-viewer:
     name: Test Viewer
     runs-on: ubuntu-latest

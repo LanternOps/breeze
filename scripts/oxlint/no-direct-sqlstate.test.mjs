@@ -1,8 +1,7 @@
-import { RuleTester } from 'eslint';
-import tsParser from '@typescript-eslint/parser';
+import { RuleTester } from 'oxlint/plugins-dev';
 import { noDirectSqlstate } from './no-direct-sqlstate.mjs';
 
-const tester = new RuleTester({ languageOptions: { parser: tsParser } });
+const tester = new RuleTester({ languageOptions: { parserOptions: { lang: 'ts' } } });
 tester.run('no-direct-sqlstate', noDirectSqlstate, {
   valid: [
     "pgErrorCode(error) === '23505'",

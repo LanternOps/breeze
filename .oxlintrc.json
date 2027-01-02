@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint"],
+  "categories": { "correctness": "off" },
+  "jsPlugins": ["./scripts/oxlint/no-direct-sqlstate.mjs"],
+  "rules": { "breeze/no-direct-sqlstate": "error" },
+  "overrides": [
+    {
+      "files": ["packages/shared/src/utils/pgErrors.ts"],
+      "rules": { "breeze/no-direct-sqlstate": "off" }
+    },
+    {
+      "files": ["apps/api/src/**/*.ts"],
+      "excludeFiles": ["apps/api/src/**/*.test.ts", "apps/api/src/lib/validation.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "paths": [{ "name": "@hono/zod-validator", "message": "Import zValidator from src/lib/validation instead." }]
+        }]
+      }
+    }
+  ]
+}

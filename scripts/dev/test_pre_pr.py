@@ -67,39 +67,12 @@ class PrePrTests(unittest.TestCase):
             self.assertEqual(pre_pr.main(), expected)
         return log.getvalue().splitlines()
 
-    def test_lint_selection(self):
-        with TemporaryDirectory() as tmp, patch.object(pre_pr, "ROOT", Path(tmp).resolve()):
-            directory = pre_pr.ROOT / "apps/example"
-            src = directory / "src"
-            src.mkdir(parents=True)
-            for name in ["route.test.ts", "page [id].tsx", "script.js", "data.json"]:
-                (src / name).touch()
-            (src / "link.ts").symlink_to(src / "route.test.ts")
-            (directory / "config.ts").touch()
-            manifest = directory / "package.json"
-            manifest.write_text('{"scripts":{"lint":"eslint src"}}')
-            paths = {p.relative_to(pre_pr.ROOT).as_posix() for p in directory.rglob("*")}
-            paths.update(["apps/example/src/deleted.ts", "apps/other/src/route.ts"])
-            self.assertEqual(pre_pr.lint_files(directory, paths),
-                             ["src/page [id].tsx", "src/route.test.ts", "src/script.js"])
-            manifest.write_text('{"scripts":{"lint":"custom-lint"}}')
-            self.assertEqual(pre_pr.lint_files(directory, paths), [])
-
-    def test_changed_file_lint_fails_the_run_without_skipping_typecheck(self):
+    def test_lint_failure_does_not_skip_typecheck(self):
         with patch.object(pre_pr, "check", side_effect=[False, True]) as check:
             self.run_main(["apps/api/src/index.ts"], expected=1)
         lint, types = check.call_args_list
-        self.assertEqual(lint.args, ("eslint apps/api", pre_pr.ROOT / "apps/api",
-                                     ["pnpm", "exec", "eslint", "--", "src/index.ts"]))
+        self.assertEqual(lint.args, ("oxlint", pre_pr.ROOT, ["pnpm", "lint:oxlint"]))
         self.assertEqual(types.args[0], "typecheck apps/api")
-
-    def test_lint_batches_cover_large_renames_once(self):
-        files = [f"src/test {i}.ts" for i in range(257)]
-        with patch.object(pre_pr, "lint_files", return_value=files), \
-             patch.object(pre_pr, "check", return_value=True) as check:
-            self.run_main(["apps/api/src/index.ts"])
-        batches = [call.args[2][4:] for call in check.call_args_list if call.args[0].startswith("eslint ")]
-        self.assertEqual(batches, [files[:256], files[256:]])
 
     def test_heap_for_each_typecheck(self):
         for options, heap in [("", 14336), ("--trace-warnings --max-old-space-size=2048", 14336),
@@ -109,8 +82,8 @@ class PrePrTests(unittest.TestCase):
                  patch.object(pre_pr.subprocess, "run") as run:
                 run.return_value.returncode = 0
                 self.run_main(["packages/shared/package.json", "apps/api/package.json", "apps/web/package.json"])
-                self.assertEqual(run.call_count, 3)
-                for call in run.call_args_list:
+                self.assertEqual(run.call_count, 4)
+                for call in run.call_args_list[1:]:  # The first call is lint.
                     self.assertEqual(call.args[0][:2], [pre_pr.HEAVY, "--"])
                     actual = call.kwargs["env"]["NODE_OPTIONS"].split()
                     self.assertIn(f"--max-old-space-size={heap}", actual)
@@ -118,7 +91,8 @@ class PrePrTests(unittest.TestCase):
                         self.assertIn("--trace-warnings", actual)
 
     def test_missing_go_lint_reported_after_summary(self):
-        with patch.object(pre_pr.shutil, "which", return_value=None):
+        with patch.object(pre_pr.shutil, "which", return_value=None), \
+             patch.object(pre_pr, "check", return_value=True):
             lines = self.run_main(["agent/main.go"])
         self.assertIn("1 skipped", lines[-2])
         self.assertEqual(lines[-1], "WARN: Go lint NOT RUN (golangci-lint not installed); CI will run it")
@@ -128,6 +102,7 @@ class PrePrTests(unittest.TestCase):
         contracts = [".github/scripts/ci-gate.test.mjs", ".github/scripts/ci-policy.test.mjs",
                      ".github/scripts/ci-area-gating.test.mjs", ".github/scripts/flaky-ledger.test.mjs"]
         with patch.object(pre_pr, "CONTRACTS", contracts), \
+             patch.object(pre_pr, "check", return_value=True), \
              patch.object(pre_pr, "check_contract", side_effect=lambda c: calls.append(c) or True), \
              patch.object(pre_pr, "ThreadPoolExecutor") as pool, \
              patch.object(pre_pr, "changed_paths", return_value=[]), \

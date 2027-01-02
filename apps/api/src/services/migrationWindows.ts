@@ -160,7 +160,7 @@ function isUniqueViolationOf(error: unknown, constraint: string): boolean {
     if (typeof candidate !== 'object') break;
     const pg = candidate as { code?: unknown; constraint?: unknown; constraint_name?: unknown; message?: unknown; cause?: unknown };
     const name = pg.constraint_name ?? pg.constraint;
-    // eslint-disable-next-line breeze/no-direct-sqlstate -- Cause-chain walk for one named partial unique index.
+    // oxlint-disable-next-line breeze/no-direct-sqlstate -- Cause-chain walk for one named partial unique index.
     if (pg.code === '23505' && name === constraint) return true;
     if (typeof pg.message === 'string' && pg.message.includes(constraint)) return true;
     candidate = pg.cause;

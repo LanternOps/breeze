@@ -1,4 +1,4 @@
-"""Run the Lint Node contracts and static checks for changed workspace packages."""
+"""Run the Lint Node contracts, the full Oxlint check and type checks for changed workspace packages."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -50,7 +50,8 @@ CONTRACTS = [
     "scripts/check-db-connection-budget.test.mjs",
     "scripts/check-tauri-versions.test.mjs",
     "scripts/ci-shepherd/*.test.mjs",
-    "scripts/eslint/no-direct-sqlstate.test.mjs",
+    "scripts/oxlint/no-direct-sqlstate.test.mjs",
+    "scripts/oxlint/oxlint-config.test.mjs",
     "scripts/patch-advisory-feed/*.test.mjs",
     "scripts/prod/caddy-route-parity.test.mjs",
     "scripts/prod/multi-api-roll.test.mjs",
@@ -92,24 +93,6 @@ def typecheck_packages(paths, packages):
         relative = Path(package["path"]).relative_to(ROOT).as_posix()
         if relative in selected or any(path.startswith(relative + "/") for path in paths):
             yield package
-
-
-def lint_files(directory, paths):
-    # Match packages whose CI lint command scans src. Invoking the script
-    # with extra filenames would still lint the entire source tree.
-    prefix = directory.relative_to(ROOT).as_posix() + "/"
-    files = []
-    for path in sorted(paths):
-        if not path.startswith(prefix + "src/") or not path.endswith((".ts", ".tsx", ".js", ".mjs", ".cjs")):
-            continue
-        source = ROOT / path
-        if source.is_file() and source.resolve() == source:
-            files.append(path[len(prefix):])
-    if files:
-        manifest = json.loads((directory / "package.json").read_text())
-        if manifest.get("scripts", {}).get("lint") == "eslint src":
-            return files
-    return []
 
 
 def typecheck(package):
@@ -189,18 +172,10 @@ def main():
 
     paths = changed_paths()
     packages = json.loads(output("pnpm", "-r", "list", "--depth", "-1", "--json"))
-    results = []
+    results = [check("oxlint", ROOT, ["pnpm", "lint:oxlint"])]
     skipped = 0
     warnings = []
     selected = list(typecheck_packages(paths, packages))
-    for package in selected:
-        directory = Path(package["path"])
-        files = lint_files(directory, paths)
-        # Bound argument size for large renames. An empty file list would
-        # make ESLint scan the package, so never invoke it without a batch.
-        for start in range(0, len(files), 256):
-            results.append(check(f"eslint {package['name']}", directory,
-                                 ["pnpm", "exec", "eslint", "--", *files[start:start + 256]]))
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         results.extend(pool.map(check_contract, [c for c in contracts if c not in SERIAL_CONTRACTS]))
     results.extend(check_contract(c) for c in contracts if c in SERIAL_CONTRACTS)

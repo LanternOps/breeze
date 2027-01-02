@@ -321,7 +321,7 @@ export class OrgMergeBlockedError extends Error {
  */
 export function typedPamMergeRefusal(err: unknown): OrgMergeBlockedError | null {
   const node = pgErrorNode(err);
-  // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by pgErrorNode.
+  // oxlint-disable-next-line breeze/no-direct-sqlstate -- Driver node already unwrapped by pgErrorNode.
   if (node?.code !== '23514') return null;
   const transfer = node.constraint_name === PAM_MOVE_OPEN_ACTUATION_CONSTRAINT
     ? true
