@@ -321,6 +321,36 @@ describe('the review hint beside the rule', () => {
     expect(screen.queryByTestId('group-rule-review-hint')).not.toBeInTheDocument();
   });
 
+  describe('on a rule that refers to another group', () => {
+    const refersTo = async (source: string, ...more: FilterConditionGroup['conditions']) => {
+      mockFetch.mockImplementation(async (url) => response({
+        data: String(url).startsWith('/device-groups')
+          ? [{ id: 'g-kiosks', name: 'Kiosks', type: 'dynamic', orgId: 'org-1', execution: { source, memberCount: 3 } }]
+          : [],
+      }));
+      render(<DeviceGroupFormDialog open mode="create" organizationOnly
+        initialFilter={and({ field: 'groupId', operator: 'equals', value: 'g-kiosks' }, ...more)} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await screen.findByRole('option', { name: 'Kiosks' });
+    };
+
+    it('names that group when it is reviewed, without a request of its own', async () => {
+      await refersTo('admissions');
+      expect(screen.getByTestId('group-rule-review-hint')).toHaveTextContent(
+        "Scripts, automations and software deployments run on a device of this group only after it is admitted in the group's review list: the rule refers to a reviewed group (Kiosks).");
+      expect(mockFetch.mock.calls.filter(([url]) => /execution-verdicts|g-kiosks/.test(String(url)))).toEqual([]);
+    });
+
+    it('names the fields when the rule has both', async () => {
+      await refersTo('admissions', { field: 'hostname', operator: 'contains', value: 'web' });
+      expect(screen.getByTestId('group-rule-review-hint')).toHaveTextContent(text(fieldLabel('hostname')));
+    });
+
+    it('is absent when that group is an ordinary one', async () => {
+      await refersTo('members');
+      expect(screen.queryByTestId('group-rule-review-hint')).not.toBeInTheDocument();
+    });
+  });
+
   it('comes with the value that completes the condition and goes for a manual group', async () => {
     serve();
     render(<DeviceGroupFormDialog open mode="create" organizationOnly onClose={vi.fn()} onSaved={vi.fn()} />);

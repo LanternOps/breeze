@@ -5942,6 +5942,7 @@
     "partnerRefusedReason": "Nicht verfügbar: Die Regel verwendet eine Bedingung für eine Organisation oder Gerätegruppe. Solche Bedingungen sind in partnerweiten Gruppen nicht zulässig.",
     "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
     "reviewHint": "Skripte, Automatisierungen und Softwarebereitstellungen laufen auf einem Gerät dieser Gruppe erst, nachdem es in der Prüfliste der Gruppe zugelassen wurde: Die Regel verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+    "reviewHintReferenced": "Skripte, Automatisierungen und Softwarebereitstellungen laufen auf einem Gerät dieser Gruppe erst, nachdem es in der Prüfliste der Gruppe zugelassen wurde: Die Regel verweist auf eine Gruppe mit Prüfliste ({{groups}}).",
     "notSavedTitle": "Nicht mit der Gruppe gespeichert",
     "nameRequired": "Ein Gruppenname ist erforderlich.",
     "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu.",
