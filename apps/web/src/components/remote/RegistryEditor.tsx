@@ -1140,15 +1140,15 @@ export default function RegistryEditor({
   };
 
   return (
-    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col overflow-hidden rounded-lg border bg-background md:h-full md:shrink', className)}>
+    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col overflow-hidden rounded-lg border bg-background md:h-full md:min-h-120 md:shrink', className)}>
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/20">
-        <div className="flex items-center gap-3">
-          <Database className="h-5 w-5 text-primary" />
-          <div>
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-muted/20">
+        <div className="flex min-w-0 items-center gap-3">
+          <Database className="h-5 w-5 shrink-0 text-primary" />
+          <div className="min-w-0">
             <h2 className="font-semibold">{t('registryEditor.title')}</h2>
             {deviceName && (
-              <p className="text-xs text-muted-foreground">{deviceName}</p>
+              <p className="text-xs text-muted-foreground wrap-break-word">{deviceName}</p>
             )}
           </div>
         </div>
@@ -1403,7 +1403,7 @@ export default function RegistryEditor({
           </div>
 
           {/* Status Bar */}
-          <div className="flex items-center justify-between px-4 py-2 border-t bg-muted/10 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 border-t bg-muted/10 text-xs text-muted-foreground">
             <span>{t('registryEditor.valueCount', { count: filteredValues.length })}</span>
             <span>{t('registryEditor.device', { id: deviceId })}</span>
           </div>
