@@ -13,7 +13,7 @@ import { watchOutcome } from '../lib/watchOutcome';
 import { requireApiAnswer } from '../lib/unknownOutcome';
 import { readForCheck, readUntilAnswered, type CheckState, type OutcomeCheck, type ServerRead } from '../lib/outcomeCheck';
 import { showToast } from '../components/shared/Toast';
-import { sameWords, wasStored, type LostMessage } from './ticketSent';
+import { sameWords, wasStored, type LostMessage, type SentMessage } from './ticketSent';
 import { baseOf, newsSince, sameNews, type OthersNews, type WritingBase } from './ticketOthers';
 import { fetchWithAuth, useAuthStore } from './auth';
 import { claimDock, registerDockTool, releaseDock, useDockStore } from './dockStore';
@@ -484,14 +484,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     const text = toastText ?? ((words: string) => words);
     const earlier = unsettled.get(ticketId)?.find(lost => sameWords(lost, payload));
     // What came late can be one of two with the same words: both look from the first press on.
-    const lost: LostMessage = {
-      ...payload, userId: useAuthStore.getState().user?.id,
-      before: earlier?.before ?? knownComments(ticketId), pressedAt: earlier?.pressedAt ?? pressedAt,
-    };
-    const settle = (next?: LostMessage) => {
-      const others = (unsettled.get(ticketId) ?? []).filter(item => !sameWords(item, payload));
-      unsettled.set(ticketId, next ? [...others, next] : others);
-    };
+    const lost: LostMessage = { ...lostMessageOf(ticketId, payload), ...(earlier && { before: earlier.before, pressedAt: earlier.pressedAt }) };
     const look = await lookBeforeSend(ticketId, earlier, isPublic && !opts?.withoutFiles);
     if (generation !== owner) throw new Error('Signed out');
     if (look === 'others') {
@@ -537,7 +530,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       if (generation !== owner) throw err;
       if (!answer || !isThere(answer)) {
         // The files of the first press: what it stored has those.
-        settle(earlier ?? lost);
+        rememberUnsettled(ticketId, lost);
         const error = answer ? i18n.t('tickets:ticketComposer.notInConversation') : i18n.t('tickets:ticketComposer.sendNotKnown');
         update({ ...pending, status: 'error', error, ...(answer ? {} : { notKnown: true }) });
         showToast({
@@ -551,7 +544,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       saySent();
     }
     if (generation !== owner) return;
-    settle();
+    unsettled.set(ticketId, (unsettled.get(ticketId) ?? []).filter(item => !sameWords(item, payload)));
     // Answered with the news in sight: from here on only what comes later is news.
     const mine = writing.get(ticketId);
     if (mine && isPublic) {
@@ -624,7 +617,17 @@ function shownTicket(ticketId: string): TicketDetail | undefined {
 /** The comments of a ticket that this tab has shown. */
 const knownComments = (ticketId: string): ReadonlySet<string> => baseOf(shownTicket(ticketId)).ids ?? new Set();
 
-/** The ticket was read: says what others did since the person began to write. True when that is new. */
+/** A message as it is at the press. */
+export const lostMessageOf = (ticketId: string, sent: SentMessage): LostMessage =>
+  ({ ...sent, userId: useAuthStore.getState().user?.id, before: knownComments(ticketId), pressedAt: Date.now() });
+
+/** It got no answer and was not found: the next message with the same words looks first. The first press counts, with its files. */
+export function rememberUnsettled(ticketId: string, lost: LostMessage): void {
+  const items = unsettled.get(ticketId) ?? [];
+  if (!items.some(item => sameWords(item, lost))) unsettled.set(ticketId, [...items, lost]);
+}
+
+/** The ticket was read: says what others did since the person began to write. */
 function noteRead(ticketId: string, ticket: TicketDetail): void {
   readAt.set(ticketId, Date.now());
   const mine = writing.get(ticketId);

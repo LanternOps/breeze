@@ -7,6 +7,7 @@ import { scrollWithinNearest } from '@/lib/scrollWithin';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
 import { useKeptFocus } from '../backup/useKeptFocus';
+import OutcomeNotice from '../shared/OutcomeNotice';
 import { borrow } from '../shared/states/StateRegion';
 import type { TicketAiAssist } from './useTicketAiAssist';
 import { draftDisplayText, translatedPriorityLabel, type TicketAiDraft } from './ticketWorkbenchTypes';
@@ -238,7 +239,9 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
         // #13580: canSendAsAi is also false once the reply is approved or sent.
         const decision = replyDecision(draft, ai);
         // Not `disabled` while a request runs: a browser takes the focus from a button that is.
-        const sendingOrDiscarding = sendingDraftId === draft.id || discardingDraftId === draft.id;
+        const lookingState = ai.draftSendChecks?.[draft.id];
+        const notKnownId = lookingState ? `${headId}-${draft.id}-not-known` : undefined;
+        const sendingOrDiscarding = sendingDraftId === draft.id || discardingDraftId === draft.id || !!lookingState;
         const busy = sendingOrDiscarding || sendingAsAi;
         const aiReplySent = decision === 'sent';
         const aiReplyApproved = decision === 'approved';
@@ -270,6 +273,8 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
             value={currentText}
             onChange={(e) => setDraftContent((prev) => ({ ...prev, [draft.id]: e.target.value }))}
             rows={3}
+            // What is typed now would go with the card once the reply is found.
+            readOnly={sendingOrDiscarding || sendingAsAi}
             className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid={`ticket-ai-draft-${draft.kind}-content`}
           />
@@ -297,11 +302,23 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
               )}
             </div>
           )}
+          {lookingState && (
+            <OutcomeNotice
+              id={notKnownId!}
+              state={lookingState}
+              message={t('ticketComposer.sendNotKnown')}
+              onRetry={() => ai.checkDraftSendAgain(draft.id)}
+              returnFocus={() => cards.current?.querySelector<HTMLElement>('[data-testid="ticket-ai-draft-reply-send"]')?.focus()}
+              testId="ticket-ai-draft-not-known"
+              retryTestId="ticket-ai-draft-check-again"
+            />
+          )}
           <div className="mt-1.5 flex justify-end gap-2">
             <button
               type="button"
               onClick={() => { if (!sendingOrDiscarding) void ai.discardAiDraft(draft); }}
               aria-disabled={sendingOrDiscarding}
+              aria-describedby={notKnownId}
               className={`rounded-md border px-2 py-1 text-xs hover:bg-muted ${SWITCHED_OFF}`}
               data-testid={`ticket-ai-draft-${draft.kind}-discard`}
             >
@@ -313,10 +330,11 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
                 onClick={() => { if (!busy) void ai.sendAiDraft(draft); }}
                 disabled={!currentText.trim()}
                 aria-disabled={busy}
+                aria-describedby={notKnownId}
                 className={`rounded-md px-2 py-1 text-xs ${SWITCHED_OFF} ${reviewState ? 'border hover:bg-muted' : 'bg-primary font-medium text-primary-foreground'}`}
                 data-testid={`ticket-ai-draft-${draft.kind}-send`}
               >
-                {sendingDraftId === draft.id ? t('ticketWorkbench.aiDraft.sending') : t('ticketWorkbench.aiDraft.sendAsMe')}
+                {sendingDraftId === draft.id && !lookingState ? t('ticketWorkbench.aiDraft.sending') : t('ticketWorkbench.aiDraft.sendAsMe')}
               </button>
             )}
             {reviewState && (
@@ -325,6 +343,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
                 onClick={() => { if (!busy) void ai.sendAiDraftAsAi(draft, currentText); }}
                 disabled={!reviewState.canSendAsAi || !currentText.trim()}
                 aria-disabled={busy}
+                aria-describedby={notKnownId}
                 className={`rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground ${SWITCHED_OFF}`}
                 data-testid="ticket-ai-draft-reply-send-as-ai"
               >
