@@ -10285,7 +10285,7 @@
   "remoteToolSettings": {
     "title": "Bevorzugtes Remote-Tool",
     "description": "Welches Fernzugriffs-Tool „Verbinden“ für Sie verwendet. Betrifft nur Ihre eigenen Sitzungen.",
-    "loadFailed": "Die verfügbaren Remote-Tools konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+    "loadFailed": "Die verfügbaren Remote-Tools konnten nicht geladen werden.",
     "noneConfigured": "Für Ihre Organisation sind noch keine Remote-Tools konfiguriert.",
     "useDefault": "Standard der Organisation verwenden",
     "useDefaultNamed": "Standard der Organisation verwenden ({{name}})",

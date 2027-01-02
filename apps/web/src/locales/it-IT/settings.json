@@ -10285,7 +10285,7 @@
   "remoteToolSettings": {
     "title": "Strumento remoto preferito",
     "description": "Lo strumento di accesso remoto che «Connetti» usa per te. Riguarda solo le tue sessioni.",
-    "loadFailed": "Impossibile caricare gli strumenti remoti disponibili. Ricarica la pagina per riprovare.",
+    "loadFailed": "Impossibile caricare gli strumenti remoti disponibili.",
     "noneConfigured": "Nessuno strumento remoto è ancora configurato per la tua organizzazione.",
     "useDefault": "Usa il valore predefinito dell’organizzazione",
     "useDefaultNamed": "Usa il valore predefinito dell’organizzazione ({{name}})",
