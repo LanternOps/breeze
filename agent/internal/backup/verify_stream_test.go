@@ -143,17 +143,29 @@ func TestVerifyStreamsWithTheResultOfTheFileCheck(t *testing.T) {
 			if rng.IntN(8) == 0 {
 				f.Size += int64(rng.IntN(5)) - 2
 			}
+			// Chance alone sometimes makes no file that passes in attested mode
+			// with gzip, or none whose failure sets the code integrity_mismatch.
+			fixed := map[int]string{0: "plain"}
+			if compress {
+				fixed[1] = "extra"
+			}
+			if fixed[i] != "" {
+				f.Size, f.Checksum, f.Volatile = int64(len(content)), integrity.DigestBytes(content), false
+			}
 			snap.Files = append(snap.Files, f)
 			for _, copyOf := range []rawStore{vault, primary} {
 				kind := "good"
 				if rng.IntN(2) == 0 {
 					kind = kinds[rng.IntN(len(kinds))]
 				}
+				if fixed[i] != "" {
+					kind = fixed[i]
+				}
 				if d := damage[kind]; d != nil {
 					copyOf[key] = d(stored, content)
 				}
 			}
-			cut[key] = rng.IntN(20) == 0
+			cut[key] = rng.IntN(20) == 0 && fixed[i] == ""
 		}
 		manifest, err := json.Marshal(snap)
 		if err != nil {
