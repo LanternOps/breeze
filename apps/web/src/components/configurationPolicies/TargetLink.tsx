@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { useOrgStore } from '@/stores/orgStore';
 import { groupReference } from '../devices/deviceGroupMenuData';
 import { devicesListHref } from '../devices/list/devicesHref';
-import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
+import { ENTITY_LINK_CLASS, EntityLink, EntityName } from '../shared/EntityLink';
 import type { ConfigPolicyTargetLevel } from './appliesToSummary';
 
 /**
@@ -25,7 +25,7 @@ export function DeviceGroupLink({ id, name, orgId, className }: { id: string; na
       className={cn(ENTITY_LINK_CLASS, className)}
       data-testid="device-group-link"
     >
-      <span className="min-w-0 truncate">{name}</span>
+      <EntityName name={name} />
     </a>
   );
 }

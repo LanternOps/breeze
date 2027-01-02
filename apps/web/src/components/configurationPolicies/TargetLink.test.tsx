@@ -32,6 +32,16 @@ describe('the link of a device group', () => {
     expect(screen.getByText('Laptops')).toBeInTheDocument();
   });
 
+  it('has the whole name as its title while the name is cut', () => {
+    group('org-b');
+    const text = screen.getByText('Laptops');
+    Object.defineProperty(text, 'scrollWidth', { configurable: true, value: 200 });
+    Object.defineProperty(text, 'clientWidth', { configurable: true, value: 90 });
+    fireEvent.pointerEnter(text);
+    expect(screen.getByTitle('Laptops')).toBe(text);
+    expect(screen.getByRole('link')).not.toHaveAccessibleDescription();
+  });
+
   it('opens in the one organization the person sees', () => {
     sees('org-a');
     group(undefined);
