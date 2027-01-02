@@ -11,7 +11,7 @@ vi.mock('./BackupVerificationTab', () => ({ default: () => null }));
 vi.mock('./DeviceVaultStatus', () => ({ default: () => null }));
 vi.mock('../shared/AlphaBadge', () => ({ default: () => null }));
 vi.mock('./ExternalBackupCard', () => ({ default: () => null }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: (resource: string, action: string) => `${resource}:${action}` === 'devices:execute' }) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => ['devices:execute', 'backup:read'].includes(`${resource}:${action}`) }) }));
 
 import DeviceBackupTab from './DeviceBackupTab';
 

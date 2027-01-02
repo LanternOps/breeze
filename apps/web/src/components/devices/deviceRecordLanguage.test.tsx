@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { i18n, loadLocale } from '../../lib/i18n';
 import { formatTimeAgo } from '../../lib/formatTime';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleSourceLabel } from '../../lib/deviceRoles';
 import { familyLabel } from './anomalyEpisodeSentence';
 import DeviceActivityFeed from './DeviceActivityFeed';
@@ -154,6 +154,7 @@ describe('the device record speaks the operator language', () => {
   });
 
   it('Backup: how a job was started and what a check was', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'backup', action: 'read' }] } as never });
     const job = { deviceId: 'd1', status: 'completed', startedAt: HOUR_AGO, completedAt: HOUR_AGO, totalSize: 1, errorCount: 0 };
     answer({
       '/backup/status/d1': { data: { protected: true, lastSuccessAt: HOUR_AGO } },

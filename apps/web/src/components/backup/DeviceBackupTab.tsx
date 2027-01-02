@@ -21,6 +21,7 @@ import ReadFailed from '../shared/ReadFailed';
 import AccessDenied from '../shared/AccessDenied';
 import { ErrorState } from '../shared/states/ErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
+import { PermissionsRegion } from '../shared/states/PermissionsRegion';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { useScrollToError } from '../../lib/scrollToError';
@@ -328,9 +329,21 @@ type DeviceBackupTabProps = {
   timezone?: string;
 };
 
-/** One tab per device: what was read for another device never stays on screen. */
+/**
+ * One tab per device: what was read for another device never stays on screen.
+ * Nothing is read before it is known that the role can read any of it: without
+ * both permissions the server refuses every read of the tab.
+ */
 export default function DeviceBackupTab(props: DeviceBackupTabProps) {
-  return <DeviceBackup key={props.deviceId} {...props} />;
+  const { t } = useTranslation('devices');
+  const { can } = usePermissions();
+  return (
+    <PermissionsRegion label={t('deviceDetails.backup')} testId="device-backup-permissions">
+      {mayReadTab('overview', can)
+        ? <DeviceBackup key={props.deviceId} {...props} />
+        : <AccessDenied testId="device-backup-denied" />}
+    </PermissionsRegion>
+  );
 }
 
 function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps) {
