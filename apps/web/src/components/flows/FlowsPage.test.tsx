@@ -143,7 +143,8 @@ describe('FlowsPage', () => {
     api.listFlows.mockRejectedValueOnce(failure).mockResolvedValue({ flows: [flow()], total: 1 });
     render(<FlowsPage />);
     const state = await screen.findByTestId('flow-state-error');
-    expect(state).toHaveTextContent('Could not load flows.');
+    // The list's own words, made when they are drawn: a sentence made at the failure would keep its language.
+    expect(state).toHaveTextContent('The list could not be loaded');
     fireEvent.click(within(state).getByRole('button'));
     expect((await screen.findAllByTestId(/^flow-table-row-/)).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('flow-state-error')).toBeNull();
