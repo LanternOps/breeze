@@ -458,6 +458,29 @@ describe('ToolSourcesPage', () => {
     });
   });
 
+  describe('an active source with a tool that is missing', () => {
+    const note = { lastError: 'enabled tools removed by re-discovery: search' };
+
+    it('has a mark beside "Active", in the table and on the card, that leads to the page that names it', async () => {
+      api.listToolSources.mockResolvedValue([source(note), source({ id: 's-2', name: 'Docs' })]);
+      render(<ToolSourcesPage />);
+      await screen.findByTestId('tool-source-row-s-1');
+      const marks = screen.getAllByRole('link', { name: 'Tool missing' });
+      expect(marks).toHaveLength(2);
+      for (const mark of marks) {
+        expect(mark).toHaveAttribute('href', '/settings/tool-sources/s-1');
+        expect(mark.parentElement).toHaveTextContent('Active');
+      }
+    });
+
+    it.each(['error', 'disabled'])('is not said of a source in the state %s', async (status) => {
+      api.listToolSources.mockResolvedValue([source({ ...note, status })]);
+      render(<ToolSourcesPage />);
+      await screen.findByTestId('tool-source-row-s-1');
+      expect(screen.queryByText('Tool missing')).toBeNull();
+    });
+  });
+
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {
     const user = userEvent.setup();
     const asked: boolean[] = [];

@@ -14,6 +14,7 @@
     "lastDiscovered": "Última descoberta",
     "never": "Nunca",
     "toolCount": "{{enabled}} de {{total}} habilitadas",
+    "toolMissing": "Ferramenta ausente",
     "actionsFor": "Mais ações para {{name}}",
     "deleteTitle": "Excluir a fonte de ferramentas “{{name}}”?",
     "loadFailed": "Não foi possível carregar as fontes de ferramentas."
