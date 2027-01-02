@@ -393,7 +393,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                     name
                   )}
                 </p>
-                <p className="text-xs text-muted-foreground sm:truncate">
+                <p className="text-xs text-muted-foreground">
                   {/* `createdBy` is a bare user id (no name join on this
                       endpoint) — a raw UUID would be meaningless to an
                       operator, so this only distinguishes human- from
