@@ -3049,9 +3049,9 @@
           "builtin": "action intégrée {{action}}"
         },
         "targetDevices": {
-          "none": "Aucun dispositif ciblé dans cette suggestion",
-          "one": "appareil {{id}}",
-          "many": "{{count}} dispositifs : {{ids}}"
+          "none": "Aucun appareil ciblé dans cette suggestion",
+          "one": "Un appareil",
+          "many": "{{count}} appareils"
         },
         "errors": {
           "loadFailed": "Impossible de charger les solutions suggérées",
@@ -3193,6 +3193,18 @@
           "saved": "Enregistré comme étapes révisées",
           "failed": "Impossible d’enregistrer les étapes révisées",
           "stepsLabel": "Étapes (une par ligne)"
+        },
+        "builtinActions": {
+          "reboot": "Redémarrer l’appareil",
+          "restart_service": "Redémarrer un service",
+          "kill_process": "Arrêter un processus",
+          "disk_cleanup": "Nettoyage du disque"
+        },
+        "sources": {
+          "alert": "Cette alerte",
+          "anomaly": "Cette anomalie",
+          "correlation": "Ce groupe d’alertes",
+          "rca": "Cette analyse des causes racines"
         }
       }
     },

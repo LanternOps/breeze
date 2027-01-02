@@ -10,18 +10,22 @@ import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadErr
 import { LoadErrorState } from '../../shared/states/LoadErrorState';
 import { StateRegion } from '../../shared/states/StateRegion';
 import { conversionFriendly, conversionPaths, fetchLedgerPage, type ConversionLedgerEntry } from './conversionApi';
-export default function ConversionLedger({ orgId, policyId, sourceTable, revision = 0, onChanged }: {
+export default function ConversionLedger({ orgId, policyId, sourceTable, revision = 0, readOnly = false, onChanged }: {
   orgId?: string; policyId?: string; sourceTable?: ConversionLedgerEntry['sourceTable']; revision?: number; onChanged?: () => void;
+  /** The viewer may not change the policy the history belongs to. */
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation(['monitoring', 'common']);
   // POST /conversion/:id/revert; the history itself is for readers too.
-  const mayUndo = usePermissions().can('alerts', 'write');
+  const mayUndo = usePermissions().can('alerts', 'write') && !readOnly;
   const [rows, setRows] = useState<ConversionLedgerEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   // `cursor` is the page that failed: Retry reads that one again, not the pages on screen.
   const [failure, setFailure] = useState<{ error: LoadError; cursor?: string } | null>(null);
   const error = failure !== null;
+  // As in NeedsConversionPanel: a reader whom the server refuses is not told of it.
+  const [mayRead, setMayRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const load = useCallback(async (next?: string) => {
@@ -34,6 +38,7 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
       if (!Array.isArray(page?.items)) throw new Error('conversion ledger: malformed answer');
       const items = page.items;
       setRows((old) => next ? [...old, ...items] : items); setCursor(page.nextCursor ?? null);
+      setMayRead(true);
       setLoading(false);
     } catch (err) {
       if (current !== generation.current) return;
@@ -41,6 +46,7 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
       // Null: the session ended and the auth redirect takes over.
       if (!failed) return;
       if (failed.kind === 'forbidden') { setRows([]); setCursor(null); }
+      setMayRead(failed.kind !== 'forbidden' && failed.kind !== 'notFound');
       setFailure({ error: failed, cursor: next });
       setLoading(false);
     }
@@ -59,6 +65,7 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
     } finally { setBusy(false); await load(); }
   };
   const retry = () => load(failure?.cursor);
+  if (readOnly && !mayRead) return null;
   return <section data-testid="conversion-ledger" className="rounded border p-4">
     <StateRegion label={t('monitoring:conversion.ledger.title')} className="space-y-3">
     <h3>{t('monitoring:conversion.ledger.title')}</h3>

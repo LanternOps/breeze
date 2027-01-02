@@ -3040,9 +3040,9 @@
         },
         "targetIdentifiers": {
           "script": "komut dosyası {{id}}\nKomut dosyası kimliği olmayan ",
-          "scriptMissing": "komut dosyası",
+          "scriptMissing": "komut dosyası kimliği olmayan komut dosyası",
           "template": "şablonu {{id}}\nŞablon kimliği olmayan ",
-          "templateMissing": "şablonu",
+          "templateMissing": "şablon kimliği olmayan şablon",
           "playbook": "başucu kitabı {{id}}",
           "playbookMissing": "Başucu kitabı kimliği olmayan başucu kitabı",
           "diagnostic": "teşhis eylemi",
@@ -3050,8 +3050,8 @@
         },
         "targetDevices": {
           "none": "Bu öneride hedef cihaz yok",
-          "one": "cihaz {{id}}",
-          "many": "{{count}} cihazlar: {{ids}}"
+          "one": "Bir cihaz",
+          "many": "{{count}} cihaz"
         },
         "errors": {
           "loadFailed": "Önerilen düzeltmeler yüklenemedi",
@@ -3193,6 +3193,18 @@
           "saved": "Gözden geçirilmiş adımlar olarak kaydedildi",
           "failed": "Gözden geçirilmiş adımlar kaydedilemedi",
           "stepsLabel": "Adımlar (satır başına bir)"
+        },
+        "builtinActions": {
+          "reboot": "Cihazı yeniden başlat",
+          "restart_service": "Bir hizmeti yeniden başlat",
+          "kill_process": "Bir işlemi sonlandır",
+          "disk_cleanup": "Disk temizliği"
+        },
+        "sources": {
+          "alert": "Bu uyarı",
+          "anomaly": "Bu anomali",
+          "correlation": "Bu uyarı grubu",
+          "rca": "Bu kök neden analizi"
         }
       }
     },

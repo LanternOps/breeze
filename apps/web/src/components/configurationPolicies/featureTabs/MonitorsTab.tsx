@@ -108,7 +108,8 @@ export default function MonitorsTab({
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   // It refuses a person who is limited to some sites, whatever the policy.
   const siteLimited = useSiteLimit() === "limited";
-  const mayCreateMonitor = usePermissions().can("alerts", "write") && !siteLimited && (!isPartnerPolicy || canManagePartnerWide);
+  const { can } = usePermissions();
+  const mayCreateMonitor = can("alerts", "write") && !siteLimited && (!isPartnerPolicy || canManagePartnerWide);
   const { t } = useTranslation("policies");
   const linkOf = (type: string) => allLinks.find((link) => link.featureType === type);
   const inlineRules = (linkOf("alert_rule")?.inlineSettings as { items?: Array<{ name?: string; conditions?: Array<Record<string, unknown>> }> } | undefined)?.items ?? [];
@@ -335,7 +336,16 @@ export default function MonitorsTab({
     if (ok) await refreshLinks();
   };
 
+  // Retired links are hidden by the policy API; conversion checks its own sources and hides empty previews.
+  const conversion = policyId && (
+    <>
+      <NeedsConversionPanel key={policyId} policyId={policyId} hasLegacyRows readOnly={readOnly} onChanged={() => void refreshLinks()} />
+      <ConversionLedger policyId={policyId} revision={ledgerRevision} readOnly={readOnly} onChanged={() => void refreshLinks()} />
+    </>
+  );
+
   return (
+    <>
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
@@ -354,6 +364,7 @@ export default function MonitorsTab({
           {t('configurationPolicies.featureTabs.monitorsTab.helpText')}
         </p>
         <div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <label className="text-sm font-medium" htmlFor="monitors-tab-attach-select">
             {i18n.t(
               "policies:configurationPolicies.featureTabs.monitorsTab.attachMonitor",
@@ -367,6 +378,7 @@ export default function MonitorsTab({
               {t('configurationPolicies.featureTabs.monitorsTab.createMonitor')}
             </a>
           )}
+          </div>
           <select
             id="monitors-tab-attach-select"
             data-testid="monitors-tab-attach-select"
@@ -429,7 +441,7 @@ export default function MonitorsTab({
               })}</p>
             </div>
             <button type="button" data-testid="monitors-tab-recommended-attach"
-              className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-primary-foreground"
+              className="inline-flex min-h-9 items-center rounded-md bg-primary px-3 text-left text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
               onClick={attachBuiltIns}>
               {t('configurationPolicies.featureTabs.monitorsTab.recommended.action')}
             </button>
@@ -676,16 +688,14 @@ export default function MonitorsTab({
             })}
           </ul>
         )}
-        {/* Retired links are hidden by the policy API; conversion checks its own sources and hides empty previews. */}
-        {/* Conversion writes its own records and is not part of this form's
-            Save (#12469); a read-only viewer gets none of its controls. */}
-        {!readOnly && policyId && (
-          <div data-feature-dirty-ignore>
-            <NeedsConversionPanel key={policyId} policyId={policyId} hasLegacyRows onChanged={() => void refreshLinks()} />
-            <ConversionLedger policyId={policyId} revision={ledgerRevision} onChanged={() => void refreshLinks()} />
-          </div>
-        )}
+        {/* Conversion writes its own records and is not part of this form's Save (#12469). */}
+        {!readOnly && conversion && <div data-feature-dirty-ignore>{conversion}</div>}
       </div>
     </FeatureTabShell>
+    {/* For reading it stands outside the locked form, where Retry and "more" would do nothing. Both reads ask for alerts:read. */}
+    {readOnly && conversion && can("alerts", "read") && (
+      <div data-testid="monitors-tab-conversion-reading" className="mt-6 space-y-6 empty:hidden">{conversion}</div>
+    )}
+    </>
   );
 }

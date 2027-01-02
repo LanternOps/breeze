@@ -295,7 +295,7 @@ export default function TargetPicker({
           {choosingOrg && level !== 'organization' && (
             <p className="text-xs text-muted-foreground">{t('configurationPolicies.targetPicker.chooseOrganizationFirst')}</p>
           )}
-          <div className="flex items-center rounded-md border px-3 py-2">
+          <div className="flex items-center rounded-md border px-3 py-2 focus-within:ring-2 focus-within:ring-ring">
             <Search className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <input
               data-testid="target-picker-search"
@@ -303,7 +303,7 @@ export default function TargetPicker({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('configurationPolicies.targetPicker.searchPlaceholder')}
               aria-label={t('configurationPolicies.targetPicker.searchPlaceholder')}
-              className="w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
+              className="w-full min-w-0 appearance-none border-0 bg-transparent p-0 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
             />
           </div>
         </>

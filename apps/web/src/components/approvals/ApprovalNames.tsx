@@ -11,6 +11,12 @@ import { EntityLink, type EntityLinkTone, WHOLE_ENTITY_NAME } from '../shared/En
  * A name is what the decision is about, so it wraps and is never cut off.
  */
 
+/**
+ * In running text a name is text: as a box of its own it took two lines for a
+ * long name, and the comma after it stood alone at the start of the next one.
+ */
+const IN_TEXT = 'inline [&>span]:inline!';
+
 interface NameProps {
   id: string;
   name: string;
@@ -21,7 +27,7 @@ interface NameProps {
 
 export function DeviceName({ id, className, ...rest }: NameProps) {
   const mayOpen = usePermissions().can('devices', 'read');
-  return <EntityLink kind="device" id={mayOpen ? id : ''} className={cn(WHOLE_ENTITY_NAME, className)} {...rest} />;
+  return <EntityLink kind="device" id={mayOpen ? id : ''} className={cn(WHOLE_ENTITY_NAME, IN_TEXT, className)} {...rest} />;
 }
 
 export function TicketName({ id, className, ...rest }: NameProps) {

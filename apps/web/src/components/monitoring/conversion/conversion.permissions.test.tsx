@@ -41,11 +41,11 @@ beforeEach(() => {
   } as never);
 });
 
-const showAll = () => render(
+const showAll = (readOnly?: boolean) => render(
   <>
     <ConversionPendingBanner orgId={null} onReview={vi.fn()} />
-    <NeedsConversionPanel policyId="pol-1" hasLegacyRows onChanged={vi.fn()} />
-    <ConversionLedger />
+    <NeedsConversionPanel policyId="pol-1" hasLegacyRows readOnly={readOnly} onChanged={vi.fn()} />
+    <ConversionLedger readOnly={readOnly} />
   </>,
 );
 const WRITES = ['conversion-convert-everything', 'conversion-convert-all', 'conversion-retire-no', 'ledger-undo-c1'];
@@ -63,6 +63,16 @@ describe('the conversion notices ask for alerts:write', () => {
     for (const id of WRITES) expect(screen.queryByTestId(id), id).toBeNull();
   });
 
+  it('with it, on a policy the person may not change, the lists are read and have no button', async () => {
+    signIn(['alerts:read', 'alerts:write']);
+    showAll(true);
+    expect(await screen.findByText('Own rule')).toBeInTheDocument();
+    expect(await screen.findByText(/Ping/)).toBeInTheDocument();
+    for (const id of ['needs-conversion-panel', 'conversion-ledger']) {
+      expect(screen.getByTestId(id).querySelectorAll('button'), id).toHaveLength(0);
+    }
+  });
+
   it('with it all four are there, also when the permissions come late', async () => {
     signIn(undefined);
     showAll();
@@ -70,5 +80,36 @@ describe('the conversion notices ask for alerts:write', () => {
     await screen.findByText(/Ping/);
     act(() => signIn(['alerts:write']));
     for (const id of WRITES) expect(await screen.findByTestId(id), id).toBeEnabled();
+  });
+});
+
+describe('a reader whom the server refuses', () => {
+  const refusal = (status: number) => Object.assign(new Error('Full partner access is required'), { status });
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done)); });
+
+  it.each([403, 404])('sees neither list for a %s, and no error that they cannot do anything about', async (status) => {
+    signIn(['alerts:read']);
+    vi.mocked(fetchPolicyPreview).mockRejectedValue(refusal(status));
+    vi.mocked(fetchLedgerPage).mockRejectedValue(refusal(status));
+    showAll(true);
+    await settle();
+    expect(screen.queryByTestId('needs-conversion-panel')).toBeNull();
+    expect(screen.queryByTestId('conversion-ledger')).toBeNull();
+  });
+
+  it('is told of a fault, and can try again', async () => {
+    signIn(['alerts:read']);
+    vi.mocked(fetchPolicyPreview).mockRejectedValue(refusal(500));
+    vi.mocked(fetchLedgerPage).mockRejectedValue(refusal(500));
+    showAll(true);
+    expect(await screen.findByTestId('needs-conversion-panel')).toHaveTextContent('Retry');
+    expect(await screen.findByTestId('conversion-ledger-error')).toBeInTheDocument();
+  });
+
+  it('a person who may change the policy still sees the refusal', async () => {
+    signIn(['alerts:read', 'alerts:write']);
+    vi.mocked(fetchPolicyPreview).mockRejectedValue(refusal(403));
+    showAll();
+    expect(await screen.findByText('Full partner access is required')).toBeInTheDocument();
   });
 });

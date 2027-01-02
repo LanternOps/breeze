@@ -3050,8 +3050,8 @@
         },
         "targetDevices": {
           "none": "No target device in this suggestion",
-          "one": "device {{id}}",
-          "many": "{{count}} devices: {{ids}}"
+          "one": "One device",
+          "many": "{{count}} devices"
         },
         "errors": {
           "loadFailed": "Failed to load suggested fixes",
@@ -3193,6 +3193,18 @@
           "saved": "Saved as reviewed steps",
           "failed": "Could not save reviewed steps",
           "stepsLabel": "Steps (one per line)"
+        },
+        "builtinActions": {
+          "reboot": "Restart the device",
+          "restart_service": "Restart a service",
+          "kill_process": "End a process",
+          "disk_cleanup": "Disk cleanup"
+        },
+        "sources": {
+          "alert": "This alert",
+          "anomaly": "This anomaly",
+          "correlation": "This group of alerts",
+          "rca": "This root cause analysis"
         }
       }
     },
