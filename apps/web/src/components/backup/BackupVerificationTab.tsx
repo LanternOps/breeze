@@ -311,7 +311,7 @@ export default function BackupVerificationTab({
               type="button"
               onClick={() => triggerVerification('integrity')}
               disabled={triggering !== null || startBlock !== null}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
             >
               {triggering === 'integrity' ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

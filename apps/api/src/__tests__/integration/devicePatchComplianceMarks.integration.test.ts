@@ -22,6 +22,7 @@ import {
 import { deleteDeviceGroup } from '../../services/deviceGroupDelete';
 import { markPatchComplianceChanges } from '../../services/patchCompliance/affectedDevices';
 import { schedulePatchComplianceMarks } from '../../services/patchCompliance/marks';
+import { executeOrgMerge } from '../../services/orgMerge';
 import * as store from '../../services/patchCompliance/store';
 import { createDevice, createIntegrationTestClient, createOrganization, createPartner, createSite, type IntegrationTestClient } from './db-utils';
 import { buildUserApp } from './patchPerTenantFixtures';
@@ -49,7 +50,7 @@ beforeEach(async () => {
   other = (await createDevice({ orgId: orgX, siteId: (await createSite({ orgId: orgX }))!.id })).id;
   await getTestDb().update(devices).set({ osType: 'windows' });
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 /** Judges every device, so none is marked. */
 async function clean(): Promise<void> {
@@ -163,6 +164,19 @@ describe('rings and policies', () => {
     await expectMarked(a1, a2);
   });
 
+  it('an edit of its name, description or position alone marks nothing, also when the whole ring is sent', async () => {
+    const same = { enabled: true, deferralDays: 7, deadlineDays: 14, autoApprove: { enabled: true, severities: ['critical'], deferralDays: 7 } };
+    const res = await client.post('/update-rings', { name: 'Ring', ...same });
+    const mine = (await res.json() as { id: string }).id;
+    await policy(mine);
+    await clean();
+    await send('patch', `/update-rings/${mine}`, { name: 'Renamed', description: 'Text', ringOrder: 4 });
+    await send('patch', `/update-rings/${mine}`, { name: 'Renamed again', ...same });
+    await expectNoMark();
+    await send('patch', `/update-rings/${mine}`, { name: 'Renamed again', ...same, autoApprove: { ...same.autoApprove, severities: ['critical', 'important'] } });
+    await expectMarked(a1, a2, b1);
+  });
+
   it('a ring that is disabled marks them, and so does one that is enabled again', async () => {
     const mine = await ring();
     await policy(mine);
@@ -224,6 +238,30 @@ describe('rings and policies', () => {
     await inSystem(() => updateConfigPolicy(unrelated.id, { status: 'inactive' }, system));
     await expectNoMark();
   });
+});
+
+describe('a merge of two organizations', () => {
+  const merge = async () => {
+    vi.stubEnv('ORG_MERGE_FENCE_DRAIN_MS', '0');
+    const [orgB] = await getTestDb().select({ id: devices.orgId }).from(devices).where(eq(devices.id, b1));
+    const { user } = client.env;
+    await executeOrgMerge({ loserOrgId: orgA, survivorOrgId: orgB!.id, partnerId, performedBy: user.id, performedByEmail: user.email });
+  };
+
+  it('also marks the devices of the one that remains, when it gets an assignment of the other', async () => {
+    await policy(await ring(), { orgId: orgA });
+    await clean();
+    await merge();
+    await expectMarked(a1, a2, b1);
+  }, 60_000);
+
+  it('but not when it gets none', async () => {
+    await policy(await ring());
+    await clean();
+    await merge();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(await marked()).toEqual([a1, a2].sort());
+  }, 60_000);
 });
 
 describe('the marks', () => {

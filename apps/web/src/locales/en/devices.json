@@ -2452,6 +2452,7 @@
       "pending": "Pending Approval",
       "needsApprovalRingTitle": "Update ring {{ring}} does not auto-approve this patch. Approve it manually to install it.",
       "needsApprovalNoRingTitle": "No update ring is linked to this device's patch policy, so this patch installs only after a manual approval.",
+      "approveNamed": "Approve {{patch}}",
       "needsApprovalDeviceReportTitle": "Waiting for this device to report this update again: its category is not known yet, so category rules and automatic approval do not apply to it. After a manual approval, Install on this device installs it now. Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update whose title this device has not reported or that names a Windows release. The first scheduled run after the device's next scan includes it if the reported category is allowed.",
       "unnamedRing": "the linked update ring",
       "ringLine": "Approvals follow update ring: {{ring}}",
@@ -4198,7 +4199,7 @@
     "csvMetric": "Metric",
     "csvFresh": "Fresh scans (within {{days}} days)",
     "loading": "Loading fleet posture…",
-    "retry": "Retry",
+    "loadFailed": "The posture report could not be loaded",
     "totalDevices": "Enrolled devices",
     "detected": "Competing product detected",
     "cleanFresh": "Scanned, none detected",
@@ -4604,6 +4605,9 @@
     "loadFailed": "Could not load deploy keys.",
     "onlyNamed": "Shows only the keys named “{{name}}”.",
     "showAll": "Show all keys",
+    "cut": "There are more keys than the {{shown}} listed here. Every key that still works is listed; only the oldest revoked or expired ones are left out. Order and search look only through the listed keys.",
+    "object": "deploy keys",
+    "search": "Search by name or image label",
     "showParked_one": "Show the {{count}} waiting device enrolled with “{{name}}”",
     "showParked_other": "Show the {{count}} waiting devices enrolled with “{{name}}”",
     "rotatedSuccessor": "Rotation successor",
@@ -4622,8 +4626,7 @@
       "uses": "Enrollments",
       "parked": "Waiting",
       "lastUsed": "Last used",
-      "sources": "Source networks",
-      "actions": "Actions"
+      "sources": "Source networks"
     },
     "actions": {
       "mint": "New deploy key",

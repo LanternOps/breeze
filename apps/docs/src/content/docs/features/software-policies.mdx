@@ -499,6 +499,8 @@ All policy operations are recorded in two audit systems:
 
 2. **Policy-specific audit** -- Detailed records in the `software_policy_audit` table with actions like `policy_created`, `policy_updated`, `policy_deleted`, `compliance_check_requested`, and `remediation_requested`. These records include the actor type (`user` or `system`), actor ID, and a details JSONB column.
 
+   Compliance checks record changes, not every check. `violation_detected` is written when a device starts to violate the policy, when its findings change, and when the policy applies to it again. `violation_cleared` is written when a check finds the device compliant again. A violation lasted from the first `violation_detected` after the previous `violation_cleared` until the next `violation_cleared`. A policy that is turned off, deleted, or no longer assigned to the device does not write `violation_cleared`, and neither does a check that fails (`compliance_check_failed`).
+
 ---
 
 ## API Reference

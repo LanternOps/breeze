@@ -98,7 +98,7 @@ export type ConditionEditorSlot = (
 
 export interface FilterBarProps {
   state: FilterBarState;
-  /** Every field the bar offers. It reads no field catalog of its own. */
+  /** Every field the bar offers. It reads no field catalog of its own. None, with neither `deviceFields` nor `groups`: no button to add one. */
   fields: FilterFieldDefinition[];
   /** Fields of the device a row belongs to, already named and categorized for this list. */
   deviceFields?: FilterFieldDefinition[];

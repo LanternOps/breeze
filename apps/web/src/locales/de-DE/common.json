@@ -254,6 +254,20 @@
       "message": "Sie sind nicht berechtigt, diese Inhalte anzuzeigen.",
       "contactAdmin": "Wenn Sie Zugriff benötigen, wenden Sie sich an Ihre Administration."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Verbindung wird wiederhergestellt",
+      "reconnecting": "Der Server war nicht erreichbar, um Ihre Sitzung zu erneuern. Sie sind weiterhin angemeldet; versuchen Sie es gleich noch einmal.",
+      "connectionTitle": "Verbindungsfehler",
+      "connection": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+      "sessionTitle": "Sitzung abgelaufen",
+      "session": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
+      "waitTitle": "Bitte warten",
+      "wait": "Im Moment gibt es zu viele Anfragen. Bitte versuchen Sie es gleich noch einmal.",
+      "serverTitle": "Serverfehler",
+      "server": "Bei uns ist etwas schiefgelaufen. Wir kümmern uns darum.",
+      "otherTitle": "Laden fehlgeschlagen",
+      "other": "Die Daten konnten nicht geladen werden. Laden Sie die Seite neu."
+    },
     "help": "Hilfe",
     "more": "Mehr",
     "mcp": {
@@ -1574,7 +1588,6 @@
         "empty": "Noch keine Zustellversuche.",
         "emptyAfterRetention": "Keine Zustellversuche vorhanden. Abgeschlossene Versuche werden nach einiger Zeit gelöscht (standardmäßig nach 90 Tagen). Die Zahlen in der Liste können daher Versuche enthalten, die nicht mehr gespeichert sind.",
         "headers": {
-          "action": "Aktion",
           "event": "Ereignis",
           "response": "Antwort",
           "timestamp": "Zeitstempel"
@@ -3412,6 +3425,7 @@
     "selection": {
       "selectAll": "Alle auswählen",
       "selectPage": "Alle auf dieser Seite auswählen",
+      "noneSelectable": "Auf dieser Seite kann keine Zeile ausgewählt werden",
       "selectRow": "{{name}} auswählen",
       "selectAllMatching": "Alle {{formatted}} Treffer auswählen",
       "selectAllMatching_one": "Die {{formatted}} passende Zeile auswählen",
@@ -3453,6 +3467,7 @@
       "showColumn": "{{column}} anzeigen",
       "hideColumn": "{{column}} ausblenden",
       "alwaysShown": "Immer angezeigt",
+      "about": "Über {{column}}",
       "moveUp": "{{column}} nach oben verschieben",
       "moveDown": "{{column}} nach unten verschieben",
       "reset": "Auf Standard zurücksetzen"

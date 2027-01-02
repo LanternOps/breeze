@@ -1,9 +1,13 @@
 import '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import WebhookDeliveryHistory, { normalizeDelivery } from './WebhookDeliveryHistory';
+
+// The history draws each delivery also as a card for a phone: webhookDeliveries.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 
 // The API (GET /webhooks/:id/deliveries) returns status ∈ pending|delivered|failed|retrying,
 // createdAt and responseStatus. The table must render every one of them.
@@ -124,10 +128,17 @@ describe('WebhookDeliveryHistory waiting for another try', () => {
 });
 
 describe('WebhookDeliveryHistory organization of a partner-wide webhook', () => {
-  afterEach(() => useOrgStore.setState({ organizations: [], organizationsLoaded: false }));
+  afterEach(() => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false });
+    useAuthStore.setState({ user: null, tokens: null });
+  });
   const delivery = normalizeDelivery({ ...apiRow('delivered'), orgId: 'org-event' });
 
-  it('links the name of the organization', () => {
+  it('links the name of the organization for someone who may open it', () => {
+    useAuthStore.setState({
+      user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'read' }] } as never,
+      tokens: { accessToken: `header.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1' }))}.signature`, expiresInSeconds: 3600 },
+    });
     useOrgStore.setState({ organizations: [{ id: 'org-event', name: 'Contoso' } as Organization], organizationsLoaded: true });
     render(<WebhookDeliveryHistory showOrganization deliveries={[delivery]} />);
     expect(screen.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-event');

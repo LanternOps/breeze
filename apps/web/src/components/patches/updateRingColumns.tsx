@@ -137,9 +137,9 @@ export function updateRingColumns(t: TFunction<'patches'>, onSelect?: (ring: Upd
     },
     { id: 'autoApprove', label: t('patches:updateRingList.table.autoApprove'), cell: (ring) => <AutoApproveBadges ring={ring} t={t} /> },
     {
-      id: 'heldIndefinitely', label: t('patches:updateRingList.table.heldIndefinitely'), sortKey: 'heldIndefinitely',
+      id: 'heldIndefinitely', label: t('patches:updateRingList.table.heldIndefinitely'), hint: t('patches:updateRingList.heldIndefinitelyHint'), sortKey: 'heldIndefinitely',
       exportValue: (ring) => ring.heldIndefinitely?.patchCount ?? null,
-      cell: (ring) => <span className="text-muted-foreground" title={t('patches:updateRingList.heldIndefinitelyHint')}><HeldIndefinitelyCell ring={ring} t={t} /></span>,
+      cell: (ring) => <span className="text-muted-foreground"><HeldIndefinitelyCell ring={ring} t={t} /></span>,
     },
     {
       id: 'devices', label: t('patches:updateRingList.table.devices'), sortKey: 'devices', exportValue: (ring) => ring.deviceCount ?? null,
