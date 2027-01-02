@@ -426,6 +426,20 @@ describe('AgreementRequestsTable', () => {
       expect(api.voidAgreementRequest).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [['a@example.com'], ['a@example.com']],
+      [['a@example.com', 'b@example.com', 'c@example.com'], ['a@example.com', 'b@example.com', 'c@example.com']],
+      [['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com', 'e@example.com'], ['a@example.com', 'b@example.com', 'c@example.com', '+2 more']],
+      [[], []],
+    ])('names the recipients %j of the request that would be voided', async (recipients, named) => {
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [row({ recipients })] }));
+      render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
+      await press('r1', 'Void');
+      const question = await screen.findByTestId('agreement-request-void-dialog');
+      expect(within(question).queryAllByRole('listitem').map((li) => li.textContent)).toEqual(named);
+      expect(within(question).queryAllByRole('list')).toHaveLength(named.length > 0 ? 1 : 0);
+    });
+
     it('asks the same when "Cancel" would drop the typed reason', async () => {
       render(<AgreementRequestsTable bucket="pending" orgNames={{ 'org-1': 'Acme' }} />);
       await press('r1', 'Void');

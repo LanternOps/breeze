@@ -35,6 +35,7 @@ import { EMBEDDED_PAGE_SIZES } from './SignedAgreementsList';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 const MAX_INLINE_RECIPIENTS = 2;
+const MAX_VOID_RECIPIENTS = 3;
 
 const COLUMNS = ['template', 'organization', 'recipients', 'sent', 'expires', 'status'];
 
@@ -383,6 +384,14 @@ export default function AgreementRequestsTable({
             </div>
           )}
           <p className="mt-2 text-sm text-muted-foreground">{t('agreements.requests.void.description')}</p>
+          {voiding && voiding.recipients.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-sm">
+              {voiding.recipients.slice(0, MAX_VOID_RECIPIENTS).map((email) => <li key={email} className="break-all">{email}</li>)}
+              {voiding.recipients.length > MAX_VOID_RECIPIENTS && (
+                <li>{t('agreements.requests.recipientsMore', { count: voiding.recipients.length - MAX_VOID_RECIPIENTS })}</li>
+              )}
+            </ul>
+          )}
           <label className="mt-4 block">
             <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.requests.void.reasonLabel')}</span>
             <textarea
