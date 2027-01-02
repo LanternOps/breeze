@@ -675,7 +675,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             framed
             className="px-2 sm:h-8"
           />
-          <label className="block text-xs">
+          <label className="flex flex-wrap items-baseline gap-x-2 text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.site')}</span>
             <select
               data-testid="org-contacts-filter-site"
@@ -694,7 +694,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               )}
             </select>
           </label>
-          <label className="block text-xs">
+          <label className="flex flex-wrap items-baseline gap-x-2 text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.role')}</span>
             <select
               data-testid="org-contacts-filter-role"
