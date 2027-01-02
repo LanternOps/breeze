@@ -17,11 +17,13 @@ function findPlace(stack: HTMLElement): ToastPlace | null {
   if (panel) {
     const rect = panel.getBoundingClientRect();
     const top = Math.max(0, rect.top);
-    const bottom = Math.min(screen, rect.bottom);
+    // The keyboard on the screen covers the lower part and leaves `innerHeight` as it is.
+    const seen = Math.min(screen, window.visualViewport?.height ?? screen);
+    const bottom = Math.min(seen, rect.bottom);
     const height = stack.offsetHeight;
     const room = height + 2 * GAP;
     if (top >= room) return { top: `${GAP}px`, bottom: 'auto' };
-    if (screen - bottom >= room) return { top: 'auto', bottom: `${GAP}px` };
+    if (seen - bottom >= room) return { top: `${Math.round(bottom + GAP)}px`, bottom: 'auto' };
     const middle = Math.min((top + bottom - height) / 2, bottom - FOOT - GAP - height);
     return { top: `${Math.round(Math.max(GAP, middle))}px`, bottom: 'auto' };
   }
@@ -62,6 +64,7 @@ export function useToastPhonePlace(stack: RefObject<HTMLElement | null>, shown: 
     // Not the body: a page change puts a new one in place, and the messages stay.
     changed.observe(document.documentElement, { childList: true, subtree: true });
     window.addEventListener('resize', soon);
+    window.visualViewport?.addEventListener('resize', soon);
     // A window is measured smaller than it is while it comes in.
     document.addEventListener('animationend', soon);
     document.addEventListener('scroll', soon, { capture: true, passive: true });
@@ -70,6 +73,7 @@ export function useToastPhonePlace(stack: RefObject<HTMLElement | null>, shown: 
       resized?.disconnect();
       changed.disconnect();
       window.removeEventListener('resize', soon);
+      window.visualViewport?.removeEventListener('resize', soon);
       document.removeEventListener('animationend', soon);
       document.removeEventListener('scroll', soon, { capture: true });
       setPlace(null);

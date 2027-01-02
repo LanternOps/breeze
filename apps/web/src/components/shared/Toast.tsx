@@ -402,6 +402,8 @@ export default function ToastContainer() {
         right: 'var(--breeze-toast-right, 1.5rem)',
         top: phonePlace?.top ?? 'var(--breeze-toast-top, auto)',
         left: 'var(--breeze-toast-left, auto)',
+        // Above a tall bar on a phone the stack begins higher, so it may be less high.
+        maxHeight: toasts.length > 4 && phonePlace && phonePlace.bottom !== 'auto' ? `min(100dvh - 8rem, 100dvh - ${phonePlace.bottom} - 1rem)` : undefined,
       }}
       data-testid="toast-container"
       onFocus={(event) => { if (cameFrom.current === undefined) cameFrom.current = event.relatedTarget; }}

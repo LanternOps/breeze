@@ -458,7 +458,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // The move deletes the drafts of the assistant. They are read when its window
   // opens: those on the page can be from a while ago. 0 until that is known.
   const moveOpen = moveOrgOpen && canMove;
-  const [draftsToMove, setDraftsToMove] = useState(0);
+  const [draftsToMove, setDraftsToMove] = useState<number | null>(0);
   useEffect(() => {
     setDraftsToMove(0);
     if (!moveOpen) return;
@@ -468,11 +468,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       .catch(() => null)
       .then((drafts) => {
         if (!current) return;
-        if (Array.isArray(drafts)) setDraftsToMove(drafts.length);
-        else showToast({ type: 'warning', message: stableT('ticketWorkbench.move.draftsUnknown') });
+        setDraftsToMove(Array.isArray(drafts) ? drafts.length : null);
       });
     return () => { current = false; };
-  }, [moveOpen, ticketId, stableT]);
+  }, [moveOpen, ticketId]);
 
   // Opens the resolve form and, when an active `resolution_note` AI draft
   // exists, prefills the note field from it and remembers its id so

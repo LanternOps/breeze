@@ -44,6 +44,22 @@ describe('messages on a phone', () => {
     expect(stack().bottom).toBe('auto');
   });
 
+  it('stand right under a short window at the top, where the keyboard on the screen does not cover them', async () => {
+    panel = { top: 0, bottom: 300 };
+    render(windowOf());
+    say();
+    await vi.waitFor(() => expect(stack().top).toBe('308px'));
+    expect(stack().bottom).toBe('auto');
+  });
+
+  it('stand in the window when the keyboard leaves no room under it', async () => {
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { height: 340 }));
+    panel = { top: 0, bottom: 300 };
+    render(windowOf());
+    say();
+    await vi.waitFor(() => expect(stack().top).toBe('125px'));
+  });
+
   it('stand in the middle of a window that leaves none, off its head and its buttons', async () => {
     panel = { top: 50, bottom: 690 };
     render(windowOf());
@@ -117,6 +133,13 @@ describe('messages on a phone', () => {
     render(<><div role="toolbar" style={{ position: 'fixed' }} /><ToastContainer /></>);
     say();
     await vi.waitFor(() => expect(stack().bottom).toBe('113px'));
+  });
+
+  it('are no higher than the room above a tall bar when there are many', async () => {
+    bar = { top: 500, bottom: HEIGHT };
+    render(<><div role="toolbar" style={{ position: 'fixed' }} /><ToastContainer /></>);
+    for (let i = 0; i < 5; i += 1) act(() => showToast({ type: 'success', message: `Saved ${i}`, duration: 0 }));
+    await vi.waitFor(() => expect(stack().maxHeight).toContain('100dvh - 248px - 1rem'));
   });
 
   it('take no notice of a toolbar inside the page', async () => {

@@ -777,6 +777,7 @@ describe('moving the ticket to another organization', () => {
   const route = (ticket: ReturnType<typeof makeTicket>, links: () => Response) => api((url, init) => {
     if (reads(url, init)) return json({ data: ticket });
     if (url.startsWith('/orgs/organizations')) return orgs;
+    if (url === '/tickets/tk-1/ai-drafts') return json({ data: [] });
     return url === '/tickets/tk-1/links' ? links() : undefined;
   });
 
@@ -849,9 +850,8 @@ describe('moving the ticket to another organization', () => {
       await act(async () => {});
       answer = failed;
       await open();
-      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
-      expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'Could not check for AI drafts. The move deletes them if there are any.' });
-      expect(line()).toBeNull();
+      await waitFor(() => expect(line()).toHaveTextContent('Could not check for AI drafts. The move deletes them if there are any.'));
+      expect(showToast).not.toHaveBeenCalled();
     });
 
     it('a window that was closed meanwhile says nothing', async () => {

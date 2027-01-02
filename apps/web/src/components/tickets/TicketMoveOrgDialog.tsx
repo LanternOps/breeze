@@ -22,7 +22,8 @@ interface Props {
   ticket: TicketDetail;
   orgs: OrgOption[];
   /** Drafts of the assistant that wait on the ticket; a move deletes them. */
-  draftCount?: number;
+  /** AI drafts that wait on the ticket; a move deletes them. 0 while they are read, null when they could not be. */
+  draftCount?: number | null;
   /** Fired after a move, and when it is not known whether it happened: the host reads the ticket and its list again. */
   onMoved: () => void;
 }
@@ -65,7 +66,7 @@ export default function TicketMoveOrgDialog({ open, onClose, ticket, orgs, draft
       .catch(() => { /* not known: the dialog says "if it has any" */ });
     return () => { current = false; };
   }, [open, ticketId]);
-  const losesSomething = Boolean(ticket.deviceId || ticket.requesterContactId) || linkCount !== 0 || draftCount > 0;
+  const losesSomething = Boolean(ticket.deviceId || ticket.requesterContactId) || linkCount !== 0 || draftCount !== 0;
 
   // Returns true when done (or when no answer came: the ticket is read again) so the caller decides whether to close. A 409
   // TICKET_MOVE_CURRENCY_BLOCKED keeps it open with guidance; every other
@@ -150,7 +151,11 @@ export default function TicketMoveOrgDialog({ open, onClose, ticket, orgs, draft
                   {linkCount === null ? t('ticketWorkbench.move.losesLinksUnknown') : t('ticketWorkbench.move.losesLinks', { count: linkCount })}
                 </li>
               )}
-              {draftCount > 0 && <li data-testid="ticket-move-loses-drafts">{t('ticketWorkbench.merge.counts.ticket_drafts', { count: draftCount })}</li>}
+              {draftCount !== 0 && (
+                <li data-testid="ticket-move-loses-drafts">
+                  {draftCount === null ? t('ticketWorkbench.move.draftsUnknown') : t('ticketWorkbench.merge.counts.ticket_drafts', { count: draftCount })}
+                </li>
+              )}
             </ul>
           </div>
         )}
