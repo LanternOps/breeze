@@ -808,7 +808,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
             onChange={(e) => handleTechChange(e.target.value)}
             aria-label={t('longTail.time.TimesheetPage.selectTechnician')}
             data-testid="timesheet-tech-select"
-            className="h-8 max-w-full rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
+            className="h-8 max-w-48 rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
           >
             <option value="">{t('longTail.time.TimesheetPage.myTimesheet')}</option>
             {users.map((u) => (
