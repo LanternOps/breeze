@@ -440,6 +440,23 @@ describe('AgreementRequestsTable', () => {
       expect(within(question).queryAllByRole('list')).toHaveLength(named.length > 0 ? 1 : 0);
     });
 
+    it('keeps each address of a row on one line of its own, whole as its title while it is cut', async () => {
+      const long = 'accounts.receivable.department@example.com';
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [row({ recipients: [long, 'b@example.com', 'c@example.com'] })] }));
+      render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
+      const address = within(await rowOf('r1')).getByText(long);
+      expect(address).toHaveClass('truncate');
+      // jsdom has no layout: this one does not fit.
+      Object.defineProperty(address, 'scrollWidth', { value: 300 });
+      Object.defineProperty(address, 'clientWidth', { value: 200 });
+      fireEvent.pointerEnter(address);
+      expect(address).toHaveAttribute('title', long);
+      const other = within(await rowOf('r1')).getByText('b@example.com');
+      fireEvent.pointerEnter(other);
+      expect(other).not.toHaveAttribute('title');
+      expect(await rowOf('r1')).toHaveTextContent('+1 more');
+    });
+
     it('asks the same when "Cancel" would drop the typed reason', async () => {
       render(<AgreementRequestsTable bucket="pending" orgNames={{ 'org-1': 'Acme' }} />);
       await press('r1', 'Void');

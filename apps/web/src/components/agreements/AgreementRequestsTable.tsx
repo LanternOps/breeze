@@ -24,6 +24,7 @@ import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import { formatDate } from '../billing/invoiceTypes';
 import { OrgName } from '../scripts/ScriptScope';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { titleWhileCut } from '../shared/titleWhileCut';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -229,11 +230,12 @@ export default function AgreementRequestsTable({
           const shown = row.recipients.slice(0, MAX_INLINE_RECIPIENTS);
           const more = row.recipients.length - shown.length;
           if (shown.length === 0) return <MissingValue reason="none" />;
+          // The flexible track asks for the whole address where there is room, and gives way down to 10rem where there is none.
           return (
-            <span className="block min-w-40 text-muted-foreground [overflow-wrap:anywhere]">
-              {shown.join(', ')}
-              {more > 0 && <span className="ml-1">{t('agreements.requests.recipientsMore', { count: more })}</span>}
-            </span>
+            <div className="grid min-w-40 grid-cols-[minmax(0,1fr)] text-muted-foreground">
+              {shown.map((email) => <span key={email} className="truncate" onPointerEnter={titleWhileCut}>{email}</span>)}
+              {more > 0 && <span>{t('agreements.requests.recipientsMore', { count: more })}</span>}
+            </div>
           );
         },
       },
