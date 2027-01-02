@@ -41,8 +41,15 @@ vi.mock('../services/ticketMailbox/connectionService', () => ({
   isConnectedMailboxSnapshotCurrent: vi.fn(async () => true),
   listConnectedMailboxes: vi.fn(),
   // The sweep also enumerates Gmail mailboxes now; this suite covers the M365
-  // path, so return none (its own suites cover the Gmail sweep).
+  // path, so return none (its own suites cover the Gmail sweep). The IMAP lane
+  // returns none here too; the sweepOneImap suite sets its own connections.
   listConnectedGmailMailboxes: vi.fn(async () => []),
+  listConnectedImapMailboxes: vi.fn(async () => []),
+  isConnectedImapMailboxCurrent: vi.fn(async () => true),
+  seedImapCursor: vi.fn(async () => true),
+  updateImapCursor: vi.fn(async () => true),
+  setImapMailboxStatus: vi.fn(async () => true),
+  recordImapTransientPollFailure: vi.fn(async () => 1),
   updateDeltaCursor: vi.fn(async () => {}),
   resetDeltaCursor: vi.fn(async () => {}),
   recordTransientPollFailure: vi.fn(async () => 1),
@@ -70,6 +77,33 @@ vi.mock('../services/ticketMailbox/normalizeGraphMessage', () => ({
 vi.mock('../services/ticketMailbox/arcSeal', () => ({
   evaluateTrustedArc: vi.fn(async () => undefined),
 }));
+// The IMAP lane's own modules. The real error class, cap constant, addressed-to
+// rule and normalizer shapes stay; the four functions the sweep calls directly
+// are stubbed per suite. decryptSecret spreads the real secretCrypto so
+// encryptedColumnRegistry's import surface keeps loading.
+vi.mock('../services/ticketMailbox/imapDestination', () => ({
+  getImapDestination: vi.fn(),
+}));
+vi.mock('../services/ticketMailbox/imapPollClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/ticketMailbox/imapPollClient')>()),
+  pollImapMailbox: vi.fn(),
+}));
+vi.mock('../services/ticketMailbox/normalizeImapMessage', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../services/ticketMailbox/normalizeImapMessage')>();
+  return {
+    ...real,
+    normalizeImapMessage: vi.fn((msg: any, partnerId: string, mailbox: string, connectionId: string, uidValidity: string) => ({
+      provider: 'imap', providerMessageId: `imap:${connectionId}:${uidValidity}:${msg.uid}`, resolvedPartnerId: partnerId, to: mailbox,
+      from: 'x@y.com', subject: '', text: '', attachments: [], raw: {},
+    })),
+    isAddressedToImapMailbox: vi.fn(() => true),
+    parseImapMessageSource: vi.fn(async () => ({ headerLines: [] })),
+  };
+});
+vi.mock('../services/secretCrypto', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/secretCrypto')>()),
+  decryptSecret: vi.fn(() => 'app-pw'),
+}));
 vi.mock('../services/inboundEmail/intake', () => ({ acceptInboundEmail: vi.fn(async () => {}) }));
 vi.mock('../services/inboundEmail/intakeRun', () => ({ runInboundIntakePass: vi.fn(async () => {}) }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
@@ -84,9 +118,20 @@ import {
   releasePollAttempt,
   setConnectedMailboxStatus,
   seedDeltaFloor,
+  listConnectedGmailMailboxes,
+  listConnectedImapMailboxes,
+  isConnectedImapMailboxCurrent,
+  seedImapCursor,
+  updateImapCursor,
+  setImapMailboxStatus,
+  recordImapTransientPollFailure,
 } from '../services/ticketMailbox/connectionService';
 import { getMailboxToken } from '../services/ticketMailbox/mailboxToken';
 import { GraphSweepBudgetError, listInboxDelta, markRead } from '../services/ticketMailbox/graphMailClient';
+import { getImapDestination } from '../services/ticketMailbox/imapDestination';
+import { ImapPollError, pollImapMailbox } from '../services/ticketMailbox/imapPollClient';
+import { isAddressedToImapMailbox, normalizeImapMessage, parseImapMessageSource, MAX_IMAP_MESSAGE_BYTES } from '../services/ticketMailbox/normalizeImapMessage';
+import { decryptSecret } from '../services/secretCrypto';
 import { acceptInboundEmail } from '../services/inboundEmail/intake';
 import { runInboundIntakePass } from '../services/inboundEmail/intakeRun';
 import { evaluateTrustedArc } from '../services/ticketMailbox/arcSeal';
@@ -112,6 +157,22 @@ const conn = (over: Partial<any> = {}) => ({
   consentAttemptId: '22222222-2222-4222-8222-222222222222',
   mailboxAddress: 'support@a.com', status: 'connected', deltaLink: STORED_CURSOR,
   eligibleAfter: null, baselineCompletedAt: null, ...over,
+});
+
+// A connected IMAP mailbox: seeded cursor at UID 100 of UIDVALIDITY 123.
+const IMAP_SNAPSHOT = { id: 'im1', partnerId: 'p1', consentAttemptId: '22222222-2222-4222-8222-222222222222' };
+
+const imapConn = (over: Partial<any> = {}): any => ({
+  id: 'im1', partnerId: 'p1', consentAttemptId: '22222222-2222-4222-8222-222222222222',
+  mailboxAddress: 'support@a.com', imapHost: 'mail.a.com', imapUsername: 'support@a.com', imapFolder: 'INBOX',
+  imapPasswordEncrypted: 'v3:sealed', imapUidValidity: '123', imapLastUid: 100, eligibleAfter: null,
+  ...over,
+});
+
+const imapMsg = (over: Partial<{ uid: number; internalDate: Date | null; source: Buffer }> = {}) => ({
+  uid: 101, internalDate: new Date('2026-12-29T10:00:00Z'),
+  source: Buffer.from('From: x@y.com\r\nSubject: hi\r\n\r\nbody'),
+  ...over,
 });
 
 describe('runMailboxTick (#15358)', () => {
@@ -1223,5 +1284,259 @@ describe('shutdownTicketMailboxPollWorker', () => {
     await expect(shutdownTicketMailboxPollWorker()).resolves.toBeUndefined();
     expect(workerCloseMock).not.toHaveBeenCalled();
     expect(queueCloseMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('sweepOneImap (#10952)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listConnectedMailboxes).mockResolvedValue([]);
+    vi.mocked(listConnectedGmailMailboxes).mockResolvedValue([]);
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([]);
+    vi.mocked(getImapDestination).mockImplementation((host: string) =>
+      ({ host, port: 993, servername: host, rejectUnauthorized: true, lookup: undefined }) as any);
+    vi.mocked(isConnectedImapMailboxCurrent).mockResolvedValue(true);
+    vi.mocked(parseImapMessageSource).mockResolvedValue({ headerLines: [] } as any);
+    vi.mocked(isAddressedToImapMailbox).mockReturnValue(true);
+    vi.mocked(decryptSecret).mockReturnValue('app-pw');
+    vi.mocked(pollImapMailbox).mockResolvedValue({ uidValidity: '123', uidNext: 101, messages: [] });
+  });
+
+  it('seeds the cursor below the folder highest UID on the first sweep and imports nothing', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn({ imapUidValidity: null, imapLastUid: null })]);
+    vi.mocked(pollImapMailbox).mockResolvedValue({ uidValidity: '123', uidNext: 57, messages: [imapMsg()] });
+
+    await runMailboxSweep();
+
+    expect(pollImapMailbox).toHaveBeenCalledWith(
+      expect.objectContaining({ host: 'mail.a.com' }),
+      expect.objectContaining({ afterUid: 0, limit: 0 }),
+    );
+    expect(seedImapCursor).toHaveBeenCalledWith(IMAP_SNAPSHOT, '123', 56);
+    expect(acceptInboundEmail).not.toHaveBeenCalled();
+    expect(updateImapCursor).not.toHaveBeenCalled();
+  });
+
+  it('fetches above the cursor, stores each message, then CAS-advances the cursor', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123',
+      uidNext: 103,
+      messages: [
+        imapMsg({ uid: 101, internalDate: new Date('2026-12-29T10:00:00Z') }),
+        imapMsg({ uid: 102, internalDate: new Date('2026-12-29T11:00:00Z') }),
+      ],
+    });
+
+    await runMailboxSweep();
+
+    expect(pollImapMailbox).toHaveBeenCalledWith(
+      { host: 'mail.a.com', port: 993, servername: 'mail.a.com', rejectUnauthorized: true, lookup: undefined },
+      { username: 'support@a.com', password: 'app-pw', folder: 'INBOX', afterUid: 100, limit: 50 },
+    );
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(2);
+    expect(acceptInboundEmail).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ providerMessageId: 'imap:im1:123:101' }),
+      { provider: 'imap', connectionId: 'im1', partnerId: 'p1', tenantId: null, consentAttemptId: IMAP_SNAPSHOT.consentAttemptId },
+    );
+    expect(normalizeImapMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ uid: 101 }), 'p1', 'support@a.com', 'im1', '123',
+    );
+    expect(updateImapCursor).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), new Date('2026-12-29T11:00:00Z'),
+    );
+    // Every message is stored before the cursor moves.
+    expect(vi.mocked(acceptInboundEmail).mock.invocationCallOrder.at(-1)!)
+      .toBeLessThan(vi.mocked(updateImapCursor).mock.invocationCallOrder[0]!);
+  });
+
+  it('pauses at rebaseline_required when the folder UIDVALIDITY changed', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(pollImapMailbox).mockResolvedValue({ uidValidity: '456', uidNext: 103, messages: [imapMsg()] });
+
+    await runMailboxSweep();
+
+    expect(setImapMailboxStatus).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, 'rebaseline_required',
+      expect.stringContaining('UIDVALIDITY changed from 123 to 456'),
+    );
+    expect(acceptInboundEmail).not.toHaveBeenCalled();
+    expect(updateImapCursor).not.toHaveBeenCalled();
+    expect(seedImapCursor).not.toHaveBeenCalled();
+  });
+
+  it('marks reauth_required on an IMAP auth failure without counting it transient', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(pollImapMailbox).mockRejectedValue(
+      new ImapPollError('Could not sign in to IMAP. Check the hostname, TLS certificate, and app password.', 'auth'),
+    );
+
+    await runMailboxSweep();
+
+    expect(setImapMailboxStatus).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, 'reauth_required',
+      'Could not sign in to IMAP. Check the hostname, TLS certificate, and app password.',
+    );
+    expect(recordImapTransientPollFailure).not.toHaveBeenCalled();
+    expect(updateImapCursor).not.toHaveBeenCalled();
+  });
+
+  it('counts a transient failure and leaves the mailbox connected', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(pollImapMailbox).mockRejectedValue(new ImapPollError('The IMAP poll timed out.', 'transient'));
+
+    await runMailboxSweep();
+
+    expect(recordImapTransientPollFailure).toHaveBeenCalledWith(IMAP_SNAPSHOT, expect.any(Date));
+    expect(setImapMailboxStatus).not.toHaveBeenCalled();
+    expect(updateImapCursor).not.toHaveBeenCalled();
+  });
+
+  it('skips a message not delivered to the mailbox and advances the cursor past it', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(isAddressedToImapMailbox).mockReturnValue(false);
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123', uidNext: 103,
+      messages: [imapMsg({ uid: 101 }), imapMsg({ uid: 102 })],
+    });
+
+    await runMailboxSweep();
+
+    expect(acceptInboundEmail).not.toHaveBeenCalled();
+    expect(updateImapCursor).toHaveBeenCalledWith(IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), null);
+  });
+
+  it('skips mail with an INTERNALDATE before the eligibility floor', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn({ eligibleAfter: new Date('2026-12-29T10:30:00Z') })]);
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123', uidNext: 103,
+      messages: [
+        imapMsg({ uid: 101, internalDate: new Date('2026-12-29T10:00:00Z') }),
+        imapMsg({ uid: 102, internalDate: new Date('2026-12-29T11:00:00Z') }),
+      ],
+    });
+
+    await runMailboxSweep();
+
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
+    expect(acceptInboundEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ providerMessageId: 'imap:im1:123:102' }), expect.anything(),
+    );
+    expect(updateImapCursor).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), new Date('2026-12-29T11:00:00Z'),
+    );
+  });
+
+  it('refuses an over-cap source before parsing and moves the cursor past it', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123', uidNext: 103,
+      messages: [imapMsg({ uid: 101, source: Buffer.alloc(MAX_IMAP_MESSAGE_BYTES + 1) }), imapMsg({ uid: 102 })],
+    });
+
+    await runMailboxSweep();
+
+    expect(parseImapMessageSource).toHaveBeenCalledTimes(1);
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
+    expect(updateImapCursor).toHaveBeenCalledWith(IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), expect.any(Date));
+  });
+
+  it('skips a message whose source will not parse and advances the cursor past it', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    // The once-fault applies to uid 101; uid 102 falls through to the suite's
+    // default parse mock.
+    vi.mocked(parseImapMessageSource).mockRejectedValueOnce(new Error('malformed source'));
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123', uidNext: 103,
+      messages: [imapMsg({ uid: 101 }), imapMsg({ uid: 102 })],
+    });
+
+    await runMailboxSweep();
+
+    // Parsing degrades instead of throwing: the poison message is skipped with
+    // the exception captured, and the next sweep starts above it.
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'malformed source' }));
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
+    expect(acceptInboundEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ providerMessageId: 'imap:im1:123:102' }), expect.anything(),
+    );
+    expect(updateImapCursor).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), expect.any(Date),
+    );
+  });
+
+  it('skips a message the normalizer throws on and advances the cursor past it', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    // The once-fault applies to uid 101; uid 102 falls through to the mock
+    // factory's default normalizer.
+    vi.mocked(normalizeImapMessage).mockRejectedValueOnce(new Error('normalizer fault'));
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123', uidNext: 103,
+      messages: [imapMsg({ uid: 101 }), imapMsg({ uid: 102 })],
+    });
+
+    await runMailboxSweep();
+
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'normalizer fault' }));
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
+    expect(updateImapCursor).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), expect.any(Date),
+    );
+  });
+
+  it('aborts before the store when the generation goes stale mid-ingest', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(isConnectedImapMailboxCurrent).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    vi.mocked(pollImapMailbox).mockResolvedValue({ uidValidity: '123', uidNext: 103, messages: [imapMsg()] });
+
+    await runMailboxSweep();
+
+    expect(acceptInboundEmail).not.toHaveBeenCalled();
+    expect(updateImapCursor).not.toHaveBeenCalled();
+  });
+
+  it('does not poll a mailbox whose generation is no longer current', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(isConnectedImapMailboxCurrent).mockResolvedValue(false);
+
+    await runMailboxSweep();
+
+    expect(decryptSecret).not.toHaveBeenCalled();
+    expect(pollImapMailbox).not.toHaveBeenCalled();
+  });
+
+  it('leaves the mailbox connected when its host dropped out of the allowlist', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(getImapDestination).mockImplementation(() => {
+      throw new Error('imap host is not in TICKET_MAILBOX_IMAP_ALLOWED_HOSTS');
+    });
+
+    await runMailboxSweep();
+
+    expect(pollImapMailbox).not.toHaveBeenCalled();
+    expect(setImapMailboxStatus).not.toHaveBeenCalled();
+    expect(recordImapTransientPollFailure).not.toHaveBeenCalled();
+    expect(captureException).toHaveBeenCalled();
+  });
+
+  it('leaves the mailbox connected when the app password will not open', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    vi.mocked(decryptSecret).mockReturnValue(null);
+
+    await runMailboxSweep();
+
+    expect(pollImapMailbox).not.toHaveBeenCalled();
+    expect(setImapMailboxStatus).not.toHaveBeenCalled();
+  });
+
+  it('sweeps the IMAP lane after the Gmail lane', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+
+    await runMailboxSweep();
+
+    expect(vi.mocked(listConnectedGmailMailboxes).mock.invocationCallOrder[0]!)
+      .toBeLessThan(vi.mocked(listConnectedImapMailboxes).mock.invocationCallOrder[0]!);
+    expect(pollImapMailbox).toHaveBeenCalledTimes(1);
   });
 });

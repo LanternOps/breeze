@@ -14,6 +14,7 @@ export const KNOWN_CONDITIONS = [
   "error",
   "mailbox_error",
   "poll_failing",
+  "rebaseline_required",
   "needs_consent",
   "degraded",
   "suspended",

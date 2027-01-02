@@ -21,7 +21,10 @@ export async function connectImapMailbox(input: ImapCredentials & {
   const mailboxAddress = input.mailboxAddress.trim().toLowerCase();
   const sameAddress = and(eq(mailbox.partnerId, input.partnerId), eq(mailbox.mailboxAddress, mailboxAddress));
   const [existing] = await withDbAccessContext(context, () =>
-    db.select({ id: mailbox.id, generation: mailbox.consentAttemptId, provider: mailbox.provider })
+    db.select({
+      id: mailbox.id, generation: mailbox.consentAttemptId, provider: mailbox.provider,
+      imapHost: mailbox.imapHost, imapFolder: mailbox.imapFolder,
+    })
       .from(mailbox).where(sameAddress).limit(1),
   );
   if (existing && existing.provider !== 'imap') return null;
@@ -35,6 +38,11 @@ export async function connectImapMailbox(input: ImapCredentials & {
   const eligibleAfter = new Date();
   await probeImapMailbox(destination, input);
 
+  // A different host or folder is a different mailbox: the stored UID cursor
+  // indexes the old folder's UID space, so clear both cursor columns and let
+  // the next sweep re-seed from the new folder (null cursor = seed sweep).
+  const cursorStale = existing !== undefined
+    && (existing.imapHost !== destination.host || existing.imapFolder !== input.folder);
   const settings = {
     status: 'connected',
     consentAttemptId: randomUUID(),
@@ -45,6 +53,7 @@ export async function connectImapMailbox(input: ImapCredentials & {
     eligibleAfter,
     lastError: null,
     updatedAt: new Date(),
+    ...(cursorStale ? { imapUidValidity: null, imapLastUid: null } : {}),
   };
   const [saved] = await withDbAccessContext(context, () => existing
     ? db.update(mailbox).set(settings).where(and(

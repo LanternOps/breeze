@@ -313,6 +313,7 @@
       "error": "Fehler",
       "mailbox_error": "Postfachfehler",
       "poll_failing": "Abfrage schlägt fehl",
+      "rebaseline_required": "Neu abgrenzen erforderlich",
       "needs_consent": "Zustimmung erforderlich",
       "degraded": "Eingeschränkt",
       "suspended": "Ausgesetzt",

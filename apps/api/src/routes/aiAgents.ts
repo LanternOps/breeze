@@ -67,6 +67,7 @@ import { enqueueImpactRollupForOrgs } from '../jobs/aiAgentImpactRollup';
 import { loadImpactSummary } from '../services/aiAgents/impactQuery';
 import { loadMeasuredImpact } from '../services/aiAgents/impactMeasured';
 import { loadHelpdeskImpact } from '../services/aiAgents/impactHelpdesk';
+import { loadImpactSpend } from '../services/aiAgents/impactSpend';
 import { lastCompleteUtcDay, shiftUtcDay } from '../services/aiAgents/impactRollup';
 import {
   ImpactPartnerNotFoundError,
@@ -2151,6 +2152,37 @@ aiAgentsRoutes.get(
     }
 
     const data = await loadHelpdeskImpact(auth, query);
+    return c.json({ data });
+  },
+);
+
+/**
+ * `GET /ai/agents/impact/spend?window=7|30|90[&orgId]` (#16113) — agent spend
+ * by kind of work, and what that work produced. Same gate and org rules as
+ * `/impact/helpdesk`; a site-restricted caller gets it omitted (not a 403)
+ * inside `loadImpactSpend`.
+ */
+aiAgentsRoutes.get(
+  '/impact/spend',
+  scopes,
+  requireAiRead,
+  zValidator('query', impactMeasuredQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+
+    if (query.orgId !== undefined) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return c.json({ error: 'Access to this organization denied' }, 403);
+      }
+    } else if (auth.scope === 'system') {
+      return c.json({
+        error: 'org_id_required',
+        message: 'A system-scoped impact query must name one organization.',
+      }, 400);
+    }
+
+    const data = await loadImpactSpend(auth, query);
     return c.json({ data });
   },
 );
