@@ -3,7 +3,7 @@
     "title": "Importer des billets",
     "subtitle": "Rapatriez dans Breeze les billets d'un autre outil d'assistance, une source à la fois.",
     "loading": "Chargement…",
-    "denied": "L'import de billets est réservé aux administrateurs du partenaire ayant accès à toutes les organisations.",
+    "denied": "Pour importer des billets, vous devez avoir l'autorisation de modifier les organisations et l'accès à toutes les organisations.",
     "back": "Retour aux billets",
     "allSources": "Toutes les sources",
     "currentSource": "Source : {{label}}",

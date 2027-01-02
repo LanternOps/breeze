@@ -3,7 +3,7 @@
     "title": "Importa ticket",
     "subtitle": "Porta in Breeze i ticket di un altro help desk, una sorgente alla volta.",
     "loading": "Caricamento…",
-    "denied": "L'importazione dei ticket è disponibile per gli amministratori del partner con accesso a tutte le organizzazioni.",
+    "denied": "Per importare i ticket servono l'autorizzazione a modificare le organizzazioni e l'accesso a tutte le organizzazioni.",
     "back": "Torna ai ticket",
     "allSources": "Tutte le sorgenti",
     "currentSource": "Sorgente: {{label}}",
