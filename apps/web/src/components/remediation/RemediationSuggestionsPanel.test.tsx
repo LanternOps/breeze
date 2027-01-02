@@ -975,3 +975,63 @@ describe('the list, when Generate and a read meet', () => {
     expect(screen.queryByTestId('suggestions-error')).toBeNull();
   });
 });
+
+it('a panel whose source changes drops the fixes and the running Generate of the source before', async () => {
+  useOrgStore.setState({ currentOrgId: 'org-1' });
+  let generated: () => void = () => {};
+  const list = (sourceId: string) => [{ ...suggestion, id: `of-${sourceId}`, title: `Fix for ${sourceId}` }];
+  fetchWithAuthMock.mockImplementation((input) => {
+    const url = String(input);
+    if (url === '/config/ml-feature-flags') return Promise.resolve(makeJsonResponse(remediationFlags(true)));
+    if (url === '/remediation-suggestions/generate') {
+      return new Promise<Response>((resolve) => { generated = () => resolve(makeJsonResponse({ data: list('late') })); });
+    }
+    if (url.startsWith('/remediation-suggestions?')) {
+      // The list of the new source takes until after the late answer.
+      return url.includes('anomaly-2')
+        ? new Promise<Response>((resolve) => setTimeout(() => resolve(makeJsonResponse({ data: list('anomaly-2') })), 60))
+        : Promise.resolve(makeJsonResponse({ data: list('anomaly-1') }));
+    }
+    return Promise.resolve(makeJsonResponse({}, false, 404));
+  });
+  const view = render(<RemediationSuggestionsPanel sourceType="anomaly" sourceId="anomaly-1" />);
+  expect(await screen.findByText('Fix for anomaly-1')).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('suggestions-generate'));
+  await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/remediation-suggestions/generate', expect.anything()));
+
+  view.rerender(<RemediationSuggestionsPanel sourceType="anomaly" sourceId="anomaly-2" />);
+  expect(screen.queryByText('Fix for anomaly-1')).toBeNull();
+  generated();
+  expect(await screen.findByText('Fix for anomaly-2')).toBeInTheDocument();
+  expect(screen.queryByText('Fix for late')).toBeNull();
+});
+
+it('a late answer does not replace the newer groups of proven fixes', async () => {
+  useOrgStore.setState({ currentOrgId: 'org-1' });
+  const record = (scriptName: string) => ({ data: { proven: [{ memoryId: 'mem-1', scope: 'all_clients', fixKind: 'org_script', scriptName, builtinAction: null, instructionsTitle: null, attempts: 8, verified: 7, successRate: 0.875, lastVerifiedAt: null, status: 'active' }], similar: [] } });
+  const answers: Array<(name: string) => void> = [];
+  fetchWithAuthMock.mockImplementation((input) => {
+    const url = String(input);
+    if (url === '/config/ml-feature-flags') return Promise.resolve(makeJsonResponse(remediationFlags(true)));
+    if (url === '/remediation-suggestions/generate') return Promise.resolve(makeJsonResponse({ data: [] }));
+    if (url.startsWith('/remediation-suggestions/memory?')) {
+      return new Promise<Response>((resolve) => answers.push((name) => resolve(makeJsonResponse(record(name)))));
+    }
+    if (url.startsWith('/remediation-suggestions?')) return Promise.resolve(makeJsonResponse({}, false, 500));
+    return Promise.resolve(makeJsonResponse({}, false, 404));
+  });
+  render(<RemediationSuggestionsPanel sourceType="alert" sourceId="alert-1" />);
+  await waitFor(() => expect(answers).toHaveLength(1));
+  answers[0]!('First fix');
+  // Retry asks for the groups, and so does Generate after it.
+  fireEvent.click(await screen.findByTestId('suggestions-error-retry'));
+  await waitFor(() => expect(answers).toHaveLength(2));
+  fireEvent.click(screen.getByTestId('suggestions-generate'));
+  await waitFor(() => expect(answers).toHaveLength(3));
+  answers[2]!('Newer fix');
+  expect(await screen.findByText('Newer fix')).toBeInTheDocument();
+  answers[1]!('Older fix');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.getByText('Newer fix')).toBeInTheDocument();
+  expect(screen.queryByText('Older fix')).toBeNull();
+});
