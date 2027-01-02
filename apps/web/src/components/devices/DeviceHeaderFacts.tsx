@@ -335,7 +335,7 @@ function useOneLine(facts: Fact[]) {
     const ul = listRef.current;
     if (!ul) return;
     for (const li of ul.querySelectorAll<HTMLElement>(':scope > li[data-fact]')) {
-      if (!li.hidden) widths.current.set(li.dataset.fact!, li.getBoundingClientRect().width);
+      if (li.dataset.folded === undefined) widths.current.set(li.dataset.fact!, li.getBoundingClientRect().width);
     }
     const gap = parseFloat(getComputedStyle(ul).columnGap) || 0;
     const next = factsToFold(
@@ -626,11 +626,12 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
       data-testid="device-header-facts"
       aria-label={t('deviceHeaderFacts.ariaLabel')}
       aria-busy={settled ? undefined : true}
-      className={`flex items-center gap-x-5 text-sm text-muted-foreground max-sm:gap-x-2.5 ${expanded ? 'flex-wrap gap-y-1.5' : revealed ? 'min-h-7 flex-wrap' : 'h-7 flex-nowrap'}`}
+      className={`flex items-center gap-x-5 text-sm text-muted-foreground max-sm:gap-x-2.5 ${expanded ? 'flex-wrap gap-y-1.5' : revealed ? 'min-h-7 flex-wrap' : 'h-7 flex-nowrap'} print:h-auto print:flex-wrap print:gap-y-1.5`}
     >
       {/* The sentence of a failed load is long in some languages: it leaves room for "N more". */}
+      {/* On paper the folded ones stand there too: it has no "N more". */}
       {facts.map((f) => (
-        <li key={f.key} data-fact={f.key} hidden={!expanded && folded.has(f.key)} className={`flex shrink-0 items-center ${f.key === 'load-failed' && facts.length > 1 ? 'max-w-[calc(100%-7.5rem)]' : 'max-w-full'}`}>
+        <li key={f.key} data-fact={f.key} data-folded={!expanded && folded.has(f.key) ? '' : undefined} className={`${!expanded && folded.has(f.key) ? 'hidden print:flex' : 'flex'} shrink-0 items-center ${f.key === 'load-failed' && facts.length > 1 ? 'max-w-[calc(100%-7.5rem)]' : 'max-w-full'}`}>
           {f.node}
         </li>
       ))}

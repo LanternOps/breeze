@@ -1120,7 +1120,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   );
 
   return (
-    <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-print={inFocus ? 'whole' : undefined} data-testid="tickets-page">
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-print="whole" data-testid="tickets-page">
       {/* Outside the board, which is hidden in focus: j/k on the board and
           every ticket opened (from the board, j/k in focus, the next-ticket
           offer) are announced here. */}

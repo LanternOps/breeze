@@ -178,6 +178,7 @@ export default function BaselineList() {
       cell: (bl) => (
         <button
           type="button"
+          data-print="keep"
           onClick={() => askOrToggle(bl)}
           disabled={!canManage}
           className={cn(

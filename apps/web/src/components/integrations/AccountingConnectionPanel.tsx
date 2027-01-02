@@ -824,6 +824,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                   <button
                     key={mode}
                     type="button"
+                    data-print={active ? "keep" : undefined}
                     onClick={() => void handleSetPushMode(mode)}
                     disabled={savingMode}
                     className={`px-3 py-1.5 text-sm transition disabled:opacity-50 ${

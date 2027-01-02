@@ -390,6 +390,7 @@ export default function PoliciesTab() {
                   <button
                     key={cls.value}
                     type="button"
+                    data-print={form.detectionClasses.includes(cls.value) ? 'keep' : undefined}
                     onClick={() => toggleClass(cls.value)}
                     className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                       form.detectionClasses.includes(cls.value)

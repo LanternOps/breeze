@@ -80,6 +80,7 @@ export function AssignmentRoleOsFilters({
                 key={role}
                 type="button"
                 disabled={disabled}
+                data-print={isSelected ? "keep" : undefined}
                 onClick={() => onRoleFilterChange(toggleValue(roleFilter, role))}
                 className={cn(
                   "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium transition",
@@ -116,6 +117,7 @@ export function AssignmentRoleOsFilters({
                 key={os.value}
                 type="button"
                 disabled={disabled}
+                data-print={isSelected ? "keep" : undefined}
                 onClick={() =>
                   onOsFilterChange(toggleValue(osFilter, os.value))
                 }

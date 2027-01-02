@@ -1183,6 +1183,7 @@ export default function RegistryEditor({
               {index > 0 && <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
               <button
                 type="button"
+                data-print="keep"
                 onClick={() => handleBreadcrumbClick(index)}
                 className={cn(
                   'px-2 py-1 text-sm rounded hover:bg-muted whitespace-nowrap',

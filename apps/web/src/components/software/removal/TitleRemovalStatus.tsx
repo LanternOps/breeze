@@ -360,7 +360,7 @@ function CountLine({ label, counts, testId }: { label: string; counts: LineCount
         <span key={count.key} className="whitespace-nowrap">
           {i > 0 && <span aria-hidden="true" className="mr-1 text-muted-foreground">·</span>}
           {count.onOpen ? (
-            <button type="button" onClick={count.onOpen} className={LINK} data-testid={count.testId}>
+            <button type="button" data-print="keep" onClick={count.onOpen} className={LINK} data-testid={count.testId}>
               {count.label}
             </button>
           ) : (
@@ -509,6 +509,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
         <p>
           <button
             type="button"
+            data-print="keep"
             onClick={() => openDrawerOn(title, 'softwareRemoval.status', FAILURE_STATES)}
             className="text-destructive hover:underline"
             data-testid="software-title-removal-failures"

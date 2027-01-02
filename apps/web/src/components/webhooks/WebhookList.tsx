@@ -217,6 +217,7 @@ export default function WebhookList({
         return (
           <button
             type="button"
+            data-print="keep"
             // Not `disabled`: the button would lose the keyboard focus while the answer is on its way.
             aria-disabled={isToggling || undefined}
             onClick={() => {

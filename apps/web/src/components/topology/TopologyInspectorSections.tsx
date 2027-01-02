@@ -102,7 +102,7 @@ export function GroupSummary({ graph, group, onSelectNode, siteName }: { graph: 
       {(g.gatewayMacs?.length ?? 0) > 0 && <ul data-testid="topology-gateway-macs" className="space-y-1 text-muted-foreground">{g.gatewayMacs!.map((entry) =>
         <li key={entry.mac}>{t('grouped.gatewayMac', { mac: entry.mac, count: entry.observerCount, when: when(entry.confirmedAt) })}</li>)}</ul>}
       {sameAddress.map((node) => <p key={node.id} data-testid="topology-gateway-address-match" className="text-muted-foreground">{t('grouped.gatewayAddressMatch')}{' '}
-        <button className="text-primary underline underline-offset-4" onClick={() => onSelectNode?.(node.id)}>{[node.inventory?.vendor, node.inventory?.model].filter(Boolean).join(' ') || node.label}</button></p>)}
+        <button data-print="keep" className="text-primary underline underline-offset-4" onClick={() => onSelectNode?.(node.id)}>{[node.inventory?.vendor, node.inventory?.model].filter(Boolean).join(' ') || node.label}</button></p>)}
       <div><p className="font-medium">{t('grouped.reportedBy')}</p><ul className="mt-1 max-h-64 space-y-1 overflow-auto">{reporters.map((item) =>
         <li key={`${item.gatewayId}:${item.reporter}`}><button className="text-left text-primary underline underline-offset-4" onClick={() => onSelectNode?.(item.gatewayId)}>{item.reporter}</button>
           {item.freshness === 'stale' && <span className="ml-2 text-xs text-muted-foreground">{t('grouped.stale')}</span>}</li>)}</ul>

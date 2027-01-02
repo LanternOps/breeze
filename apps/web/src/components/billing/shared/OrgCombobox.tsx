@@ -335,7 +335,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
           // A press beside the entries, on a note or an edge, leaves the focus in the search box: from
           // the page itself the next Escape would close the window around.
           onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
-          className="fixed inset-auto z-50 m-0 flex flex-col overflow-hidden rounded-md border bg-card p-0 text-left text-foreground shadow-lg"
+          className="fixed inset-auto z-50 m-0 flex flex-col overflow-hidden rounded-md border bg-card p-0 text-left text-foreground shadow-lg print:hidden"
           data-testid={`${testId}-popover`}
         >
           <div className="shrink-0 border-b p-1.5">

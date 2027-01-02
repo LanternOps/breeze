@@ -56,7 +56,7 @@ export default function TopologySiteRoster({ siteName, roster, nodesById, onSele
   const device = (entry: PresenceAssignedEntry) => {
     const nodeId = deviceNodeIds?.get(entry.deviceId);
     return nodeId
-      ? <button type="button" className="rounded border px-2 py-1 text-xs text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      ? <button type="button" data-print="keep" className="rounded border px-2 py-1 text-xs text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         onClick={() => onSelect({ kind: 'node', id: nodeId })}>{entry.label}</button>
       : <span className="text-xs font-medium">{entry.label}</span>;
   };
@@ -85,7 +85,7 @@ export default function TopologySiteRoster({ siteName, roster, nodesById, onSele
         confirmedAt={entry.siteAssignmentConfirmedAt} canMove={canMoveDevices} onChanged={() => onPresenceChanged?.()} />}</li>;
   })}</ul>;
   return <section ref={root} data-testid="topology-site-roster" className={`${STATUS_ANCHOR} text-sm`} onKeyDown={onKeyDown}>
-    <button ref={toggle} type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)} className={STATUS_TOGGLE}>
+    <button ref={toggle} type="button" data-print="keep" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)} className={STATUS_TOGGLE}>
       <Chevron className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />{t('grouped.crossSite.rosterToggle', { count: deviceCount })}
     </button>
     {open && <div id={bodyId} className={`${STATUS_PANEL} max-h-[min(70vh,36rem)] w-[32rem] space-y-4 overflow-y-auto text-foreground`}>
@@ -100,7 +100,7 @@ export default function TopologySiteRoster({ siteName, roster, nodesById, onSele
               : t('grouped.rosterUnidentified')}</p>
             {network.kind === 'undeclared' && <p className="text-xs text-muted-foreground">{t('grouped.notDeclared', { site: siteName })}</p>}
             <ul className="mt-1 flex flex-wrap gap-1.5">{network.memberNodeIds.map((nodeId) => <li key={nodeId}>
-              <button type="button" className="rounded border px-2 py-1 text-xs text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              <button type="button" data-print="keep" className="rounded border px-2 py-1 text-xs text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 onClick={() => onSelect({ kind: 'node', id: nodeId })}>{nodesById.get(nodeId)?.label ?? t('outsideProjection')}</button></li>)}</ul>
           </div>)}
           {other.length > 0 && list(other)}

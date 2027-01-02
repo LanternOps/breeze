@@ -763,6 +763,7 @@ export default function SnapshotBrowser() {
               ensureDirLoaded(dirPath);
               setSelectedFolder(dirPath);
             }}
+            data-print="keep"
             aria-current={dirPath === selectedFolder ? 'true' : undefined}
             className="flex items-center gap-2"
           >
@@ -1347,6 +1348,7 @@ export default function SnapshotBrowser() {
                       <td className="px-4 py-3">
                         <button
                           type="button"
+                          data-print="keep"
                           onClick={(event) => {
                             openedInTable.current = { byKeyboard: event.detail === 0 };
                             ensureDirLoaded(folder.path);
