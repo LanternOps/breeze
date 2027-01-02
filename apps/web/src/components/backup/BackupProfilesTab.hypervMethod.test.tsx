@@ -58,7 +58,7 @@ const setup = (stored: ReturnType<typeof profile>, available: boolean) => {
 
 const openEditor = async () => {
   render(<BackupProfilesTab />);
-  fireEvent.click(await screen.findByText('Edit'));
+  fireEvent.click((await screen.findAllByTestId('backup-profiles-inline-edit-prof-1'))[0]!);
 };
 
 const isPatch = ([url, init]: Parameters<typeof fetchWithAuth>) =>
@@ -73,6 +73,7 @@ const patchedHyperv = async () => {
 
 describe('BackupProfilesTab Hyper-V backup method (#13125 W07b)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     vi.clearAllMocks();
     resetHypervCheckpointAvailabilityCache();
   });

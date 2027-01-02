@@ -132,7 +132,7 @@ export function useSnapshotIndexState({ snapshotId, onReady }: { snapshotId: str
     try {
       await runAction({
         request: () => fetchWithAuth(`/backup/snapshots/${id}/file-index/rebuild`, { method: 'POST' }),
-        errorFallback: "Couldn't start rebuilding the file list",
+        errorFallback: i18n.t('backup:snapshotBrowser.fileIndexRetryFailed'),
         // The cooldown 429 says why and for how long; the generic localized
         // RATE_LIMITED headline would replace that (#11280).
         friendly: (code, _message, body) => {
@@ -144,7 +144,7 @@ export function useSnapshotIndexState({ snapshotId, onReady }: { snapshotId: str
       });
       if (latest.current.snapshotId === id) setCurrent({ snapshotId: id, view: { state: 'building' } });
     } catch (err) {
-      handleActionError(err, "Couldn't start rebuilding the file list");
+      handleActionError(err, i18n.t('backup:snapshotBrowser.fileIndexRetryFailed'));
     } finally {
       setRetrying(false);
     }
