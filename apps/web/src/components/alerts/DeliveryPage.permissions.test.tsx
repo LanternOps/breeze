@@ -214,3 +214,15 @@ describe('a person who may only read a channel, with the keyboard', () => {
     expect(screen.queryByRole('button', { name: 'View: Ops mail' })).toBeNull();
   });
 });
+
+it('asks for no result of the rules until it is known whether the person is limited to some sites', async () => {
+  const resolves = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/alerts/delivery/resolve'));
+  site.limit = 'unknown';
+  await open();
+  expect(resolves()).toEqual([]);
+  site.limit = 'limited';
+  act(() => become([READ, WRITE]));
+  await act(async () => {});
+  expect(resolves()).toHaveLength(1);
+  expect(resolves()[0]).toContain('siteId=s-1');
+});

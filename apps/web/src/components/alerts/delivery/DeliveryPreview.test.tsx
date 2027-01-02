@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
@@ -126,6 +126,42 @@ describe('DeliveryRuleSetPreview for a person who is limited to some sites', () 
     fireEvent.click(screen.getByTestId('delivery-preview-sites-retry'));
     expect(await screen.findByTestId('delivery-preview-result')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+  describe('while it is not known whether they are limited', () => {
+    const twoSites = () => withSites(async () => json({ data: [{ id: 's-1', name: 'Branch' }, { id: SITE, name: 'Head office' }] }));
+    const SITE = '00000000-0000-4000-8000-000000000002';
+    afterEach(() => vi.useRealTimers());
+
+    it('asks nothing, and then only for one of their sites', async () => {
+      twoSites();
+      const view = render(<DeliveryRuleSetPreview siteLimitUnknown orgId="org-1" />);
+      await waitFor(() => expect(options()).toEqual(['No site', 'Branch', 'Head office']));
+      expect(screen.getByRole('status')).toHaveTextContent('Resolving delivery…');
+      expect(resolves()).toEqual([]);
+      view.rerender(<DeliveryRuleSetPreview siteLimited orgId="org-1" />);
+      expect(await screen.findByTestId('delivery-preview-result')).toBeInTheDocument();
+      expect(resolves()).toHaveLength(1);
+      expect(resolves()[0]).toContain('siteId=s-1');
+    });
+    it('asks at once for a site that the person chooses', async () => {
+      twoSites();
+      render(<DeliveryRuleSetPreview siteLimitUnknown orgId="org-1" />);
+      await waitFor(() => expect(options()).toHaveLength(3));
+      fireEvent.change(screen.getByTestId('delivery-preview-site'), { target: { value: SITE } });
+      expect(await screen.findByTestId('delivery-preview-result')).toBeInTheDocument();
+      expect(resolves()).toHaveLength(1);
+      expect(resolves()[0]).toContain(`siteId=${SITE}`);
+    });
+    it('asks as for everybody when that stays unknown', async () => {
+      vi.useFakeTimers();
+      twoSites();
+      render(<DeliveryRuleSetPreview siteLimitUnknown orgId="org-1" />);
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(resolves()).toEqual([]);
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(resolves()).toHaveLength(1);
+      expect(screen.getByTestId('delivery-preview-result')).toBeInTheDocument();
+    });
   });
   it('a person without the limit still starts without a site', async () => {
     withSites(async () => json({ data: [{ id: 's-1', name: 'Head office' }] }));

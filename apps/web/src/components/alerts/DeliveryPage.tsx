@@ -98,7 +98,7 @@ export default function DeliveryPage() {
     {channels.status === 'success' && routing.status === 'success' && policies.status === 'success' &&
       <RoutingSection {...props} siteLimitUnknown={siteLimit === 'unknown'} channels={choices} rules={routing.data} policies={policies.data} />}
     </StateRegion>
-    <DeliveryRuleSetPreview siteLimited={siteLimited} orgId={currentOrgId} refreshToken={rulesVersion} channels={choices} />
+    <DeliveryRuleSetPreview siteLimited={siteLimited} siteLimitUnknown={siteLimit === 'unknown'} orgId={currentOrgId} refreshToken={rulesVersion} channels={choices} />
     <StateRegion label={t('deliveryPage.sections.escalation')}>
     {state(policies, 'escalation')}
     {channels.status === 'success' && policies.status === 'success' &&

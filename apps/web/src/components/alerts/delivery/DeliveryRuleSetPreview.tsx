@@ -6,6 +6,8 @@ import { useHashState } from '@/lib/useHashState';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import DeliveryPreview from './DeliveryPreview';
 const initial = 'preview/high/all/all';
+/** As long as a list waits for what a person saved. A limit that cannot be read stays unknown, and the server then decides. */
+const LIMIT_READ_MS = 5_000;
 function parseHash(hash: string): string | undefined {
   // The other parts of the page keep their own `&key=value` behind this choice.
   const own = hash.split('&')[0] ?? '';
@@ -15,10 +17,12 @@ function parseHash(hash: string): string | undefined {
   if (site !== 'all' && !/^[0-9a-f-]{36}$/i.test(site ?? '')) return undefined;
   return own;
 }
-export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, refreshToken, channels }: {
+export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, siteLimitUnknown = false, refreshToken, channels }: {
   orgId: string | null;
   /** The person is limited to some sites: the server answers them only for one of these, never without a site. */
   siteLimited?: boolean;
+  /** That is not known yet: a question without a site would be refused if they are. */
+  siteLimitUnknown?: boolean;
   refreshToken?: number; channels?: ReadonlyArray<{ id: string; name: string }>;
 }) {
   const { t } = useTranslation('monitoring');
@@ -38,11 +42,17 @@ export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, ref
       .catch(() => { if (active) setSitesError(true); });
     return () => { active = false; };
   }, [orgId, sitesAttempt]);
+  const [limitOverdue, setLimitOverdue] = useState(false);
+  useEffect(() => {
+    if (!siteLimitUnknown) return;
+    const timer = setTimeout(() => setLimitOverdue(true), LIMIT_READ_MS);
+    return () => { clearTimeout(timer); setLimitOverdue(false); };
+  }, [siteLimitUnknown]);
   const chosen = sites.some(s => s.id === siteValue) ? siteValue : undefined;
   const site = chosen ?? (siteLimited ? sites[0]?.id : undefined);
   const noSiteToTest = siteLimited && orgId !== null && sitesReadFor === orgId && sites.length === 0;
   // Without a site there is nothing to ask for a limited person; the failed read of the sites says so itself.
-  const waits = siteLimited && orgId !== null && site === undefined;
+  const waits = (siteLimited || (siteLimitUnknown && !limitOverdue)) && orgId !== null && site === undefined;
   const change = (severity: string, kind: string, site: string) => {
     const next = `preview/${severity}/${kind}/${site}`;
     setHash(next);
@@ -62,7 +72,7 @@ export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, ref
         <option value="all">{t('editor.deliveryPreview.noKind')}</option>
         {MONITOR_KINDS.map(k => <option key={k} value={k}>{t(/* i18n-dynamic */ `kinds.${k}`)}</option>)}
       </select></label>
-      <label className="space-y-1 text-sm">{t('editor.deliveryPreview.site')}<select className="block h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" value={site ?? (siteLimited ? '' : 'all')} disabled={waits} data-testid="delivery-preview-site"
+      <label className="space-y-1 text-sm">{t('editor.deliveryPreview.site')}<select className="block h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" value={site ?? (siteLimited ? '' : 'all')} disabled={siteLimited && waits} data-testid="delivery-preview-site"
         onChange={e => change(severity, kindValue!, e.target.value)}>
         {!siteLimited && <option value="all">{t('editor.deliveryPreview.noSite')}</option>}
         {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -70,7 +80,7 @@ export default function DeliveryRuleSetPreview({ orgId, siteLimited = false, ref
     </div>
     {sitesError && <p role="alert">{t('editor.deliveryPreview.sitesFailed')} <button type="button" className="underline" data-testid="delivery-preview-sites-retry" onClick={() => readSitesAgain(n => n + 1)}>{t('common:actions.retry')}</button></p>}
     {noSiteToTest && <p role="status" className="text-sm text-muted-foreground" data-testid="delivery-preview-no-site">{t('editor.deliveryPreview.noSiteToTest')}</p>}
-    {waits && !noSiteToTest && !sitesError && <p role="status" className="text-sm text-muted-foreground">{t('editor.deliveryPreview.loading')}</p>}
+    {waits && !noSiteToTest && !(siteLimited && sitesError) && <p role="status" className="text-sm text-muted-foreground">{t('editor.deliveryPreview.loading')}</p>}
     {!waits && <DeliveryPreview orgId={orgId} severity={severity} kind={kind} siteId={site} refreshToken={refreshToken} channels={channels} />}
   </section>;
 }

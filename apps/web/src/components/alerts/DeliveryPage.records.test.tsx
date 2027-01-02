@@ -7,6 +7,7 @@ vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) =>
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({ useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }) }));
+vi.mock('@/lib/siteLimit', async (original) => ({ ...await original<typeof import('@/lib/siteLimit')>(), useSiteLimit: () => 'none' }));
 vi.mock('./AlertsTabStrip', () => ({ default: () => null }));
 import { fetchWithAuth } from '../../stores/auth';
 import DeliveryPage from './DeliveryPage';
