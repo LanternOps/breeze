@@ -2054,6 +2054,16 @@ describe('backup dashboard routes', () => {
       expect(data).toMatchObject({ attentionError: true, attentionTotalIsMinimum: true });
     });
 
+    it('does not call the alert total exact when the provider read gave up before the end', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockImplementationOnce(async (_org: unknown, opts: unknown) => {
+        (opts as { onScanStopped?: () => void }).onScanStopped?.();
+        return [{ id: 'provider:1', title: 't', description: 'd', severity: 'critical' }];
+      });
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data).toMatchObject({ attentionTotal: 1, attentionTotalIsMinimum: true, attentionError: false });
+    });
+
     it.each([[3, 3, false], [20, 20, true]])('says how many alerts there are with %i from the provider (F17)', async (found, total, atLeast) => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderAttentionItemsMock.mockResolvedValueOnce(

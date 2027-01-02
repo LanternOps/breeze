@@ -500,9 +500,9 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       overdueError: providerError || assignedError,
       attentionItems: attention.items.slice(0, ATTENTION_MAX_ITEMS),
       attentionTotal: attention.items.length,
-      // The provider read stops at its limit, and a failed read counts as none:
-      // there can be more behind either.
-      attentionTotalIsMinimum: attention.totalIsMinimum || assignedError,
+      // The provider read stops at its limit or gives up before the end, and a
+      // failed read counts as none: there can be more behind each.
+      attentionTotalIsMinimum: attention.totalIsMinimum || attention.scanStopped || assignedError,
       // Additive, backward-compatible degraded signal: true when the
       // attention-items sub-query failed and the list could not be computed.
       // The UI must treat this as "unknown", not "all clear". A failed assigned-
