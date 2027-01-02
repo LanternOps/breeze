@@ -202,7 +202,7 @@ export function derivePrinterState(input: {
   if (input.collectionStatus === 'paused') {
     return input.hasPrinterData
       ? { state: 'not_reporting', reason: 'paused' }
-      : { state: 'not_monitored', reason: null };
+      : { state: 'not_monitored', reason: 'paused' };
   }
   if (input.collectionStatus !== 'ok') {
     return { state: 'not_reporting', reason: input.collectionStatus };

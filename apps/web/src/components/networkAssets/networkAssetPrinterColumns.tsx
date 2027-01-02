@@ -39,6 +39,8 @@ function lastKnown(t: TFunction, printer: NetworkAssetPrinterFacts, value: React
 
 function statusLine(t: TFunction, id: string, printer: NetworkAssetPrinterFacts): ReactNode {
   const quiet = (words: string) => <span className="text-xs text-muted-foreground">{words}</span>;
+  // Also a printer that was paused before it ever reported: it is set up already.
+  if (printer.stateReason === 'paused') return quiet(t('monitoring:printers.state.paused'));
   if (printer.state === 'not_monitored') {
     return (
       <div className="flex flex-wrap items-center gap-2">
@@ -56,7 +58,6 @@ function statusLine(t: TFunction, id: string, printer: NetworkAssetPrinterFacts)
   }
   if (printer.state === 'no_supply_data') return quiet(t('monitoring:printers.state.noSupplyData'));
   if (printer.state !== 'not_reporting') return null;
-  if (printer.stateReason === 'paused') return quiet(t('monitoring:printers.state.paused'));
   const reasonKey = printer.stateReason ? REASON_KEYS[printer.stateReason] : undefined;
   return (
     <div className="space-y-0.5">

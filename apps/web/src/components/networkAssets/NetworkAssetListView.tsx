@@ -53,9 +53,10 @@ const NO_ACTIONS: ObjectAction<NetworkAssetListRow, NetworkAssetQuery>[] = [];
 /** What the row menu knows of the polling. */
 function snmpOf({ facts, printer }: NetworkAssetListRow): { configured: boolean; isActive: boolean } | undefined {
   if (facts) return { configured: facts.snmp !== null, isActive: facts.snmp?.isActive === true };
-  // "Not monitored" also stands for a paused printer that never reported, so the
-  // row cannot tell which it is: its menu leaves polling to the settings.
-  return printer && { configured: printer.state !== 'not_monitored', isActive: printer.stateReason !== 'paused' };
+  return printer && {
+    configured: printer.state !== 'not_monitored' || printer.stateReason === 'paused',
+    isActive: printer.stateReason !== 'paused',
+  };
 }
 
 export default function NetworkAssetListView({
