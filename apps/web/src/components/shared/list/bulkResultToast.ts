@@ -8,7 +8,7 @@
 import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../Toast';
-import { namesThatFit, shortenNames, stillSelected } from './refusedRows';
+import { namedLines, stillSelected } from './refusedRows';
 
 /**
  * The counts of a bulk result, as contract C1 of the multi-select plan defines
@@ -107,8 +107,7 @@ export function bulkResultMessage<Code extends string, Id = string>(
       total: result.failed,
     });
   }
-  const most = namesThatFit(refused.map(({ names }) => names));
-  const details = refused.map(({ line, names, total }) => (names.length > 0 ? `${line} (${shortenNames(names, { most, total })})` : line));
+  const details = namedLines(refused);
   const problems = result.skipped > 0 || result.failed > 0;
   if (!problems && result.succeeded === 0 && result.unchanged > 0) {
     return { type: 'info', message: i18n.t('common:list.bulkResult.nothingChanged'), details: [] };

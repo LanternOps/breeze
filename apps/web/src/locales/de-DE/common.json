@@ -3659,10 +3659,10 @@
         "moved": "{{changed}} von {{total}} in die Kategorie verschoben"
       },
       "namesMore": "{{names}} und {{more}} weitere",
-      "stillSelected_one": "Der fehlgeschlagene Eintrag ist weiterhin ausgewählt.",
-      "stillSelected_other": "Die {{count}} fehlgeschlagenen Einträge sind weiterhin ausgewählt.",
-      "someStillSelected_one": "{{count}} der {{failed}} fehlgeschlagenen Einträge ist weiterhin ausgewählt.",
-      "someStillSelected_other": "{{count}} der {{failed}} fehlgeschlagenen Einträge sind weiterhin ausgewählt."
+      "stillSelected_one": "Der nicht erledigte Eintrag ist weiterhin ausgewählt.",
+      "stillSelected_other": "Die {{count}} nicht erledigten Einträge sind weiterhin ausgewählt.",
+      "someStillSelected_one": "{{count}} der {{failed}} nicht erledigten Einträge ist weiterhin ausgewählt.",
+      "someStillSelected_other": "{{count}} der {{failed}} nicht erledigten Einträge sind weiterhin ausgewählt."
     }
   },
   "stateParts": {

@@ -36,8 +36,8 @@ describe('refusedRows', () => {
 
 describe('withStillSelected', () => {
   it('says how many of the refused rows are still ticked, and nothing when none is', () => {
-    expect(withStillSelected('2 of 4 changed', 2, 2)).toBe('2 of 4 changed. The 2 that failed are still selected.');
-    expect(withStillSelected('2 of 4 changed.', 1, 2)).toBe('2 of 4 changed. 1 of the 2 that failed is still selected.');
+    expect(withStillSelected('2 of 4 changed', 2, 2)).toBe('2 of 4 changed. The 2 not done are still selected.');
+    expect(withStillSelected('2 of 4 changed.', 1, 2)).toBe('2 of 4 changed. 1 of the 2 not done is still selected.');
     expect(withStillSelected('2 of 4 changed', 0, 2)).toBe('2 of 4 changed');
   });
 });

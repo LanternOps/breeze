@@ -122,7 +122,7 @@ describe('the ticks after a bulk result', () => {
     showBulkResult(answer, labels, { final: ['NOT_FOUND'], finish });
     expect(finish).toHaveBeenCalledExactlyOnceWith(['done', 'so', 'gone'], ['other', 'broken']);
     expect(showToastMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      type: 'warning', detail: expect.stringMatching(/ · 2 of the 3 that failed are still selected\.$/),
+      type: 'warning', detail: expect.stringMatching(/ · 2 of the 3 not done are still selected\.$/),
     }));
   });
 

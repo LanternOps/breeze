@@ -36,6 +36,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
+import { namedLines, nameWithOrg, shortenNames, stillSelected } from '../shared/list/refusedRows';
 import { runAction, ActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { replaceUrl } from '@/lib/replaceUrl';
@@ -368,6 +369,8 @@ export default function AlertsPage() {
   // A read for a new scope, filter or page has not landed yet. A later read that
   // replaces it (one after an action) takes over that duty when it fails.
   const rowsOutdated = useRef(false);
+  /** The rows of the newest answer, before they are rendered. */
+  const rowsRead = useRef<Alert[]>([]);
   const latestLoadedView = useRef(loadedView);
   latestLoadedView.current = loadedView;
 
@@ -413,7 +416,8 @@ export default function AlertsPage() {
       // Never "All clear" for an answer without a list.
       if (![data, data?.data, data?.alerts].some(Array.isArray)) throw new Error('alerts: malformed answer');
       const raw: Record<string, unknown>[] = asList(data, 'alerts');
-      setAlerts(normalizeAlertRows(raw, stableT('alertsPage.unknownDevice')));
+      rowsRead.current = normalizeAlertRows(raw, stableT('alertsPage.unknownDevice'));
+      setAlerts(rowsRead.current);
       setListTotal(readListTotal(data, raw.length, pageSize));
       setTotalOf(filterKey);
       setLoadedView(view);
@@ -787,19 +791,43 @@ export default function AlertsPage() {
         return;
       }
       if (selectedAlerts === null) return;
-      const changed = askedAlerts.length - selectedAlerts.length;
-      if (selectedAlerts.length === 0) {
-        setBulkDone(askedAlerts.map(a => a.id));
-        matchingAlerts.drop();
-        showToast({ type: 'warning', message: t('alertsPage.bulkNothingSent') });
+      const sent = new Set(selectedAlerts.map(a => a.id));
+      const changed = askedAlerts.filter(a => !sent.has(a.id));
+      const asked = new Map(askedAlerts.map(a => [a.id, a]));
+      const namesOf = (ids: readonly string[] = []) => ids.flatMap((id) => {
+        const alert = asked.get(id);
+        return alert ? [nameWithOrg(alert.title, isFleetView ? alert.orgName : null)] : [];
+      });
+      // The ones to try again stay selected: what failed, on whichever page, and of what
+      // was not sent the ones this page shows, as they are now. Says how many.
+      const keepSelected = async (failedAlerts: Alert[]): Promise<number> => {
+        const again = new Set([...failedAlerts, ...changed].map(a => a.id));
+        setBulkDone(askedAlerts.map(a => a.id).filter(id => !again.has(id)));
         await refreshNow.current();
+        // Another page or filter: the selection went with the old one.
+        if (viewNow.current !== view) return 0;
+        const onPage = new Set(rowsRead.current.map(a => a.id));
+        const kept = [...failedAlerts, ...changed.filter(a => onPage.has(a.id))];
+        if (kept.some(a => !onPage.has(a.id))) matchingAlerts.keep(kept);
+        else matchingAlerts.drop();
+        return kept.length;
+      };
+      if (selectedAlerts.length === 0) {
+        const kept = await keepSelected([]);
+        showToast({
+          type: 'warning',
+          message: t('alertsPage.bulkNothingSent'),
+          detail: [shortenNames(namesOf(changed.map(a => a.id))), stillSelected(kept, changed.length)].filter(Boolean).join(' · '),
+        });
         return;
       }
       // The bulk endpoint returns HTTP 200 with per-alert counts even when
       // nothing changed (e.g. every selected alert was already resolved, so
       // suppress skips them all). Toast from the real counts — never a blanket
       // "N suppressed" off the selection size — so a no-op isn't shown as success.
-      const result = await runAction<{ updated?: number; skipped?: number; failed?: number; failedIds?: string[]; notStaleIds?: string[] }>({
+      const result = await runAction<{
+        updated?: number; skipped?: number; failed?: number; skippedIds?: string[]; failedIds?: string[]; notStaleIds?: string[];
+      }>({
         request: () => fetchWithAuth('/alerts/bulk', {
           method: 'POST',
           body: JSON.stringify({
@@ -812,35 +840,35 @@ export default function AlertsPage() {
         errorFallback: t('alertsPage.failedBulkAction', { action }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      // Done with these; the ones that failed stay selected for another try, on whichever page they are.
       const failedIds = new Set(result?.failedIds ?? []);
-      setBulkDone(askedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
-      const failedAlerts = selectedAlerts.filter(a => failedIds.has(a.id));
-      if (failedAlerts.length > 0 && viewNow.current === view) matchingAlerts.keep(failedAlerts);
-      else matchingAlerts.drop();
-      await refreshNow.current();
+      const kept = await keepSelected(selectedAlerts.filter(a => failedIds.has(a.id)));
 
       const past = BULK_PAST_TENSE_KEY[action] ? t(/* i18n-dynamic */ `alertsPage.bulkPast.${BULK_PAST_TENSE_KEY[action]}`) : action;
       const updated = result?.updated ?? 0;
       // Among the skipped ones: left open because the device came back.
-      const notStale = result?.notStaleIds?.length ?? 0;
+      const notStaleIds = result?.notStaleIds ?? [];
+      const notStale = notStaleIds.length;
       const skipped = (result?.skipped ?? 0) - notStale;
       const failed = result?.failed ?? 0;
-      const extras = [
-        changed ? t('alertsPage.changedCount', { count: changed }) : '',
-        notStale ? t('alertStale.notStaleCount', { count: notStale }) : '',
-        skipped ? t('alertsPage.skippedCount', { count: skipped }) : '',
-        failed ? t('alertsPage.failedCount', { count: failed }) : ''
-      ]
-        .filter(Boolean).join(', ');
+      const detail = [
+        ...namedLines([
+          { total: changed.length, line: t('alertsPage.changedCount', { count: changed.length }), names: namesOf(changed.map(a => a.id)) },
+          { total: notStale, line: t('alertStale.notStaleCount', { count: notStale }), names: namesOf(notStaleIds) },
+          { total: skipped, line: t('alertsPage.skippedCount', { count: skipped }), names: namesOf(result?.skippedIds?.filter(id => !notStaleIds.includes(id))) },
+          { total: failed, line: t('alertsPage.failedCount', { count: failed }), names: namesOf(result?.failedIds) },
+        ].filter(({ total }) => total > 0)),
+        stillSelected(kept, changed.length + notStale + skipped + failed),
+      ].filter(Boolean).join(' · ');
       if (updated === 0) {
         showToast({
-          message: t('alertsPage.noAlertsBulkActioned', { action: past, extras: extras ? ` — ${extras}` : '' }),
+          message: t('alertsPage.noAlertsBulkActioned', { action: past, extras: '' }),
+          ...(detail ? { detail } : {}),
           type: failed > 0 ? 'error' : 'warning',
         });
       } else {
         showToast({
-          message: t('alertsPage.alertsBulkActioned', { count: updated, action: past, extras: extras ? ` (${extras})` : '' }),
+          message: t('alertsPage.alertsBulkActioned', { count: updated, action: past, extras: '' }),
+          ...(detail ? { detail } : {}),
           type: failed > 0 ? 'warning' : 'success',
         });
       }

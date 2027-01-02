@@ -3659,10 +3659,10 @@
         "moved": "{{changed}} of {{total}} moved to the category"
       },
       "namesMore": "{{names}} and {{more}} more",
-      "stillSelected_one": "The one that failed is still selected.",
-      "stillSelected_other": "The {{count}} that failed are still selected.",
-      "someStillSelected_one": "{{count}} of the {{failed}} that failed is still selected.",
-      "someStillSelected_other": "{{count}} of the {{failed}} that failed are still selected."
+      "stillSelected_one": "The one not done is still selected.",
+      "stillSelected_other": "The {{count}} not done are still selected.",
+      "someStillSelected_one": "{{count}} of the {{failed}} not done is still selected.",
+      "someStillSelected_other": "{{count}} of the {{failed}} not done are still selected."
     }
   },
   "stateParts": {

@@ -17,10 +17,11 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
   hasPermission: () => true,
 }));
+const everyOrg = vi.hoisted(() => ({ on: false }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
-      orgScope: 'current', currentOrgId: 'org-1', allOrgs: false, error: null,
+      orgScope: 'current', currentOrgId: everyOrg.on ? null : 'org-1', allOrgs: everyOrg.on, error: null,
       organizationsLoaded: true, organizations: [], serviceManagementMode: 'off',
     }),
 }));
@@ -47,6 +48,7 @@ const matchingReads = () => fetchMock.mock.calls.map(([url]) => String(url)).fil
 
 beforeEach(() => {
   vi.clearAllMocks();
+  everyOrg.on = false;
   window.location.hash = '#size=10';
   all = Array.from({ length: 34 }, (_, i) => make(i + 1));
   onMatching = null;
@@ -246,14 +248,31 @@ describe('AlertsPage: select all of the filtered set', () => {
       await dismissAll();
       await waitFor(() => expect(bodies()).toHaveLength(1));
       expect(bodies()[0]!.alertIds).toEqual(all.map((a) => a.id).filter((id) => ![idOf(30), idOf(31)].includes(id)));
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '32 alerts dismissed (2 left out: changed by someone else)' })));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        message: '32 alerts dismissed', detail: '2 left out: changed by someone else (Alert 30, Alert 31)',
+      })));
     });
 
     it('nothing is sent when none is as it was', async () => {
       onCheck = () => json({ data: all.map((a) => ({ ...a, status: 'resolved' })), pagination: { total: 34 } });
       await dismissAll();
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'Nothing was sent: these alerts were changed by someone else in the meantime.' }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+        type: 'warning', message: 'Nothing was sent: these alerts were changed by someone else in the meantime.',
+        detail: 'Alert 1, Alert 2, Alert 3 and 31 more · 10 of the 34 not done are still selected.',
+      }));
       expect(bodies()).toEqual([]);
+      // Those of the page, which now shows what became of them.
+      expect(await screen.findByText('10 selected')).toBeInTheDocument();
+    });
+
+    it('on this page: it was not sent, so its tick stays', async () => {
+      onCheck = () => json({ data: all.map((a) => (a.id === idOf(2) ? { ...a, status: 'acknowledged' } : a)), pagination: { total: 34 } });
+      await dismissAll();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        message: '33 alerts dismissed', detail: '1 left out: changed by someone else (Alert 2) · The one not done is still selected.',
+      })));
+      expect(await screen.findByText('1 selected')).toBeInTheDocument();
+      expect(box(2)).toBeChecked();
     });
 
     it('nothing is sent when that cannot be read, and the selection stays', async () => {
@@ -297,6 +316,21 @@ describe('AlertsPage: select all of the filtered set', () => {
     fireEvent.click(screen.getByTestId('suppress-confirm'));
     await waitFor(() => expect(bodies()).toHaveLength(2));
     expect([...bodies()[1]!.alertIds].sort()).toEqual([...failed, idOf(5)].sort());
+  });
+
+  it('names what was refused, with the customer when all are in view, and says what is still selected', async () => {
+    everyOrg.on = true;
+    all = all.map((a) => ({ ...a, orgId: 'o', orgName: 'Customer A' }));
+    onPost = () => json({ updated: 31, skipped: 1, failed: 2, skippedIds: [idOf(6)], failedIds: [idOf(4), idOf(20)] });
+    render(<AlertsPage />);
+    await selectAll();
+    bulk('Resolve');
+    fireEvent.click(await screen.findByTestId('bulk-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith({
+      type: 'warning', message: '31 alerts resolved',
+      detail: '1 skipped (Alert 6 (Customer A)) · 2 failed (Alert 4 (Customer A), Alert 20 (Customer A)) · 2 of the 3 not done are still selected.',
+    }));
+    expect(await screen.findByText('2 selected')).toBeInTheDocument();
   });
 
   it('no bulk action can start while the other alerts are being read', async () => {

@@ -164,12 +164,14 @@ describe('AlertsPage: alerts of offline devices', () => {
 
   it('says how many were left open because the device came back', async () => {
     rows = [make(1, offline), make(3, offline), make(4, offline)];
-    onBulk = () => json({ updated: 1, skipped: 2, failed: 0, failedIds: [], notStaleIds: [make(3).id] });
+    onBulk = () => json({ updated: 1, skipped: 2, failed: 0, failedIds: [], skippedIds: [make(3).id, make(4).id], notStaleIds: [make(3).id] });
     render(<AlertsPage />);
     await filterStale();
     await chooseResolve(1, 3, 4);
     fireEvent.click(await screen.findByTestId('bulk-confirm'));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: '1 alert resolved (1 left open because the device is no longer offline, 1 skipped)', type: 'success' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      message: '1 alert resolved', detail: '1 left open because the device is no longer offline (Alert 3) · 1 skipped (Alert 4)', type: 'success',
+    }));
   });
 
   it('without the filter, Resolve is sent as before and other actions never carry the option', async () => {
@@ -215,7 +217,9 @@ describe('AlertsPage: alerts of offline devices', () => {
     onBulk = () => json({ updated: 1, skipped: 1, failed: 0, failedIds: [], notStaleIds: [make(3).id] });
     fireEvent.click(await screen.findByTestId('bulk-confirm'));
     await waitFor(() => expect(bulkBodies()).toEqual([{ action: 'resolve', alertIds: [make(1).id, make(3).id], onlyIfStale: true }]));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '1 alert resolved (1 left open because the device is no longer offline)' })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      message: '1 alert resolved', detail: '1 left open because the device is no longer offline (Alert 3)',
+    })));
   });
 
   it('"Select all matching" reads only the alerts of offline devices, and resolves them only while they are offline', async () => {

@@ -837,7 +837,7 @@ describe('AlertsPage — bulk suppress', () => {
     // A truthful warning, NOT a green "1 suppressed".
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'warning', message: 'No alerts suppressed — 1 skipped' }),
+        expect.objectContaining({ type: 'warning', message: 'No alerts suppressed', detail: '1 skipped' }),
       );
     });
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));

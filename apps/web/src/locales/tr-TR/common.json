@@ -3659,10 +3659,10 @@
         "moved": "{{total}} öğeden {{changed}} tanesi kategoriye taşındı"
       },
       "namesMore": "{{names}} ve {{more}} tane daha",
-      "stillSelected_one": "Başarısız olan öğe hâlâ seçili.",
-      "stillSelected_other": "Başarısız olan {{count}} öğe hâlâ seçili.",
-      "someStillSelected_one": "Başarısız olan {{failed}} öğeden {{count}} tanesi hâlâ seçili.",
-      "someStillSelected_other": "Başarısız olan {{failed}} öğeden {{count}} tanesi hâlâ seçili."
+      "stillSelected_one": "Tamamlanmayan öğe hâlâ seçili.",
+      "stillSelected_other": "Tamamlanmayan {{count}} öğe hâlâ seçili.",
+      "someStillSelected_one": "Tamamlanmayan {{failed}} öğeden {{count}} tanesi hâlâ seçili.",
+      "someStillSelected_other": "Tamamlanmayan {{failed}} öğeden {{count}} tanesi hâlâ seçili."
     }
   },
   "stateParts": {

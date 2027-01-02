@@ -28,6 +28,12 @@ export function namesThatFit(groups: ReadonlyArray<readonly string[]>): number {
   return most;
 }
 
+/** One line for each reason, with the names of its rows in brackets where they are known: "2 failed (A, B)". */
+export function namedLines(groups: ReadonlyArray<{ line: string; names: readonly string[]; total: number }>): string[] {
+  const most = namesThatFit(groups.map(({ names }) => names));
+  return groups.map(({ line, names, total }) => (names.length > 0 ? `${line} (${shortenNames(names, { most, total })})` : line));
+}
+
 /** The row's name, with its customer where the list shows several. */
 export const nameWithOrg = (name: string, orgName: string | null | undefined): string => (orgName ? `${name} (${orgName})` : name);
 

@@ -3659,10 +3659,10 @@
         "moved": "{{changed}} sur {{total}} déplacés dans la catégorie"
       },
       "namesMore": "{{names}} et {{more}} de plus",
-      "stillSelected_one": "L’élément en échec reste sélectionné.",
-      "stillSelected_other": "Les {{count}} éléments en échec restent sélectionnés.",
-      "someStillSelected_one": "{{count}} des {{failed}} éléments en échec reste sélectionné.",
-      "someStillSelected_other": "{{count}} des {{failed}} éléments en échec restent sélectionnés."
+      "stillSelected_one": "L’élément non traité reste sélectionné.",
+      "stillSelected_other": "Les {{count}} éléments non traités restent sélectionnés.",
+      "someStillSelected_one": "{{count}} des {{failed}} éléments non traités reste sélectionné.",
+      "someStillSelected_other": "{{count}} des {{failed}} éléments non traités restent sélectionnés."
     }
   },
   "stateParts": {

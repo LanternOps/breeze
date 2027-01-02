@@ -3659,10 +3659,10 @@
         "moved": "{{changed}} di {{total}} spostati nella categoria"
       },
       "namesMore": "{{names}} e altri {{more}}",
-      "stillSelected_one": "Quello non riuscito è ancora selezionato.",
-      "stillSelected_other": "I {{count}} non riusciti sono ancora selezionati.",
-      "someStillSelected_one": "{{count}} dei {{failed}} non riusciti è ancora selezionato.",
-      "someStillSelected_other": "{{count}} dei {{failed}} non riusciti sono ancora selezionati."
+      "stillSelected_one": "Quello non completato è ancora selezionato.",
+      "stillSelected_other": "I {{count}} non completati sono ancora selezionati.",
+      "someStillSelected_one": "{{count}} dei {{failed}} non completati è ancora selezionato.",
+      "someStillSelected_other": "{{count}} dei {{failed}} non completati sono ancora selezionati."
     }
   },
   "stateParts": {

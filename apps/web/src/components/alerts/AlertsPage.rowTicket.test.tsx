@@ -244,7 +244,7 @@ it.each(['resolved', 'dismissed'])('Resolve on one selected alert that is alread
   await select(1);
   expect(screen.queryByTestId('alert-resolve-confirm')).toBeNull();
   fireEvent.click(await screen.findByTestId('bulk-confirm'));
-  await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('1 skipped') })));
+  await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ detail: '1 skipped' })));
   expect(posts().map(([url]) => url)).toEqual(['/alerts/bulk']);
 });
 
