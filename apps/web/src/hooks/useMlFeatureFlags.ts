@@ -37,6 +37,30 @@ interface Answer { orgId: string | null; flags: Flags; error: string | null }
 
 const NO_FLAGS: Flags = {};
 
+/**
+ * The reads under way, by organization, shared by the parts of a page that ask at
+ * the same time. In-flight only, as `lib/api/partnersMe.ts` does it: once a read
+ * settles, the next caller asks again. `fresh` never joins an older read.
+ */
+const inflight = new Map<string, Promise<Flags>>();
+
+function readFlags(orgId: string | undefined, forOrgId: string, fresh: boolean): Promise<Flags> {
+  const underWay = fresh ? undefined : inflight.get(forOrgId);
+  if (underWay) return underWay;
+  const read = (async () => {
+    const response = await fetchForOrg(orgId, '/config/ml-feature-flags');
+    if (!response.ok) {
+      throw new Error(`Failed to load ML feature flags (${response.status})`);
+    }
+    const body = await response.json() as MlFeatureFlagsResponse;
+    return body.mlFeatureFlags ?? body.data ?? NO_FLAGS;
+  })();
+  inflight.set(forOrgId, read);
+  const clear = () => { if (inflight.get(forOrgId) === read) inflight.delete(forOrgId); };
+  read.then(clear, clear);
+  return read;
+}
+
 export interface MlFeatureFlagsOptions {
   /** While false nothing is asked. */
   enabled?: boolean;
@@ -62,7 +86,7 @@ export function useMlFeatureFlags(orgId?: string, { enabled = true, maxAgeMs = 0
 
   const forOrgId = orgId || currentOrgId || null;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     const request = ++latestRequest.current;
     // No active org (e.g. the "All orgs" scope) → there's nothing to resolve
     // flags against. Skip the request rather than firing one that 400s, and
@@ -74,12 +98,7 @@ export function useMlFeatureFlags(orgId?: string, { enabled = true, maxAgeMs = 0
     let flags = NO_FLAGS;
     let error: string | null = null;
     try {
-      const response = await fetchForOrg(orgId, '/config/ml-feature-flags');
-      if (!response.ok) {
-        throw new Error(`Failed to load ML feature flags (${response.status})`);
-      }
-      const body = await response.json() as MlFeatureFlagsResponse;
-      flags = body.mlFeatureFlags ?? body.data ?? NO_FLAGS;
+      flags = await readFlags(orgId, forOrgId, fresh);
       goodAnswers.current.set(forOrgId, { at: Date.now(), flags });
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load ML feature flags';
@@ -101,10 +120,12 @@ export function useMlFeatureFlags(orgId?: string, { enabled = true, maxAgeMs = 0
     void load();
   }, [load, enabled, forOrgId, maxAgeMs]);
 
+  const reload = useCallback(() => load(true), [load]);
+
   const own = answer?.orgId === forOrgId ? answer : null;
   const flags = own?.flags ?? NO_FLAGS;
   const loaded = own !== null;
   const isDisabled = useCallback((flag: MlFeatureFlagName) => flags[flag]?.enabled === false, [flags]);
 
-  return { flags, loaded, error: own?.error ?? null, isDisabled, reload: load };
+  return { flags, loaded, error: own?.error ?? null, isDisabled, reload };
 }

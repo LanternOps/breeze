@@ -122,7 +122,8 @@ describe('useMlFeatureFlags', () => {
   it('treats flags as not-disabled until loaded resolves', () => {
     fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>(() => {}));
 
-    const { result } = renderHook(() => useMlFeatureFlags());
+    // An organization of its own: the next test would join a read that never ends.
+    const { result } = renderHook(() => useMlFeatureFlags('org-unanswered'));
 
     expect(result.current.loaded).toBe(false);
     expect(result.current.isDisabled('ml.anomalies.enabled')).toBe(false);
@@ -137,6 +138,9 @@ describe('useMlFeatureFlags', () => {
       answers.clear();
       fetchWithAuthMock.mockImplementation(() => new Promise((resolve) => { answers.set(useOrgStore.getState().currentOrgId!, resolve); }));
     });
+
+    // A read without an answer would be joined by the next test.
+    afterEach(async () => { for (const orgId of answers.keys()) await answer(orgId, true); });
 
     it('forgets the flags of the former one until the new answer is there', async () => {
       const { result } = renderHook(() => useMlFeatureFlags());
@@ -164,6 +168,56 @@ describe('useMlFeatureFlags', () => {
       await answer('org-2', true);
       await answer('org-1', false);
       expect(result.current.isDisabled('ml.anomalies.enabled')).toBe(false);
+    });
+  });
+
+  describe('asked for by several parts of a page at the same time', () => {
+    const answers: ((response: Response) => void)[] = [];
+    const flagged = (enabled: boolean) => makeJsonResponse({ mlFeatureFlags: { 'ml.anomalies.enabled': { ...disabledFlag, enabled } } });
+    beforeEach(() => {
+      answers.length = 0;
+      fetchWithAuthMock.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    });
+    const flush = () => act(async () => { for (const answer of answers.splice(0)) answer(flagged(false)); });
+
+    it('goes out once for one organization, and every part has the answer', async () => {
+      const parts = [renderHook(() => useMlFeatureFlags('org-1')), renderHook(() => useMlFeatureFlags('org-1')), renderHook(() => useMlFeatureFlags('org-1'))];
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+      await flush();
+      for (const { result } of parts) expect(result.current.isDisabled('ml.anomalies.enabled')).toBe(true);
+    });
+
+    it('goes out for each of two organizations', async () => {
+      renderHook(() => useMlFeatureFlags('org-1'));
+      renderHook(() => useMlFeatureFlags('org-2'));
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+      await flush();
+    });
+
+    it('is not kept: a part that comes after the answer asks again, also after a failed one', async () => {
+      renderHook(() => useMlFeatureFlags('org-1'));
+      await flush();
+      renderHook(() => useMlFeatureFlags('org-1'));
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+      await act(async () => { answers.splice(0)[0]!(makeJsonResponse({}, false, 500)); });
+      const { result } = renderHook(() => useMlFeatureFlags('org-1'));
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
+      await flush();
+      expect(result.current.error).toBeNull();
+    });
+
+    it('a reload never takes the answer to a question from before it', async () => {
+      const { result } = renderHook(() => useMlFeatureFlags('org-1'));
+      act(() => { void result.current.reload(); });
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+      // Who comes now asks with the reload, not with the older question.
+      const late = renderHook(() => useMlFeatureFlags('org-1'));
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+      const [before, after] = answers.splice(0);
+      await act(async () => { after!(flagged(false)); });
+      await act(async () => { before!(flagged(true)); });
+      expect(result.current.isDisabled('ml.anomalies.enabled')).toBe(true);
+      expect(late.result.current.isDisabled('ml.anomalies.enabled')).toBe(true);
     });
   });
 
