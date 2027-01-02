@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ActionError } from '../../lib/runAction';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth, restoreAccessTokenFromCookie } from '../../stores/auth';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 
@@ -282,6 +283,7 @@ export function useUnattestedRestoreStepUp(): {
             maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+            onKeyDown={submitOnEnter(code.length === 6, () => void confirm())}
             disabled={busy}
           />
         </label>
