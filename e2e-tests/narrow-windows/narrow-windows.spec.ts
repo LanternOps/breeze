@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { KNOWN_TOO_WIDE } from './knownTooWide';
+import { IN_GERMAN, LANGUAGE } from './language';
 import { measure } from './measure';
 import type { Width } from './measure';
 import { COMPOUND, ID } from './names';
@@ -14,7 +15,11 @@ import type { Stage } from './stage';
  * BUILT web application; every answer of the API is made up (stage.ts) and full of long names.
  */
 
-const WINDOWS = [{ width: 360, height: 740 }, { width: 1280, height: 800 }];
+const WINDOWS = [
+  { width: 360, height: 740 },
+  ...(IN_GERMAN ? [{ width: 768, height: 1024 }, { width: 1024, height: 768 }] : []),
+  { width: 1280, height: 800 },
+];
 /** Letters are not equally wide on every machine, so a known page may differ by this much. */
 const SLACK = 8;
 
@@ -27,13 +32,16 @@ async function readiness(page: Page, stage: Stage, target: PageUnderTest): Promi
   const at = new URL(page.url()).pathname;
   if (at !== destination(target)) return `led to ${at}`;
   const asked = stage.asked();
-  const state = await page.evaluate(async ({ words, within, dialog }) => {
+  const state = await page.evaluate(async ({ words, within, dialog, language }) => {
     await document.fonts.ready;
+    // Every page comes alive in English and then changes to the language of the person (lib/i18n/index.ts).
+    const speaks = document.documentElement.lang;
     // Two frames: what the last answer changed is drawn, and what that asks for is asked.
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     const dialogs = [...document.querySelectorAll('[role="dialog"]')];
     if (dialog && dialogs.length === 0) return 'has not opened its dialog';
     if (document.querySelector('astro-island[ssr]')) return 'an island is not alive yet';
+    if (speaks !== language) return `still speaks ${speaks}`;
     const scopes = [document.querySelector('main') ?? document.body, ...dialogs];
     const part = within ? [...document.querySelectorAll(within)].filter((el) => el.checkVisibility()) : scopes;
     // What a person can read: not the choices of a closed list, nor what is hidden.
@@ -52,7 +60,7 @@ async function readiness(page: Page, stage: Stage, target: PageUnderTest): Promi
     if (missing !== undefined) return `does not show "${missing}"`;
     const busy = scopes.flatMap((scope) => [...scope.querySelectorAll('[aria-busy="true"], .animate-pulse, .animate-spin')]).find((el) => el.checkVisibility());
     return busy ? `still loads: ${busy.getAttribute('data-testid') ?? busy.getAttribute('class')}` : 'ready';
-  }, { words: target.shows, within: target.within, dialog: target.opensDialog === true });
+  }, { words: target.shows, within: target.within, dialog: target.opensDialog === true, language: LANGUAGE });
   if (state !== 'ready') return state;
   return stage.pending.size > 0 || stage.asked() !== asked ? 'asked for more' : 'ready';
 }
@@ -117,8 +125,11 @@ test('the list of known pages names only pages that are opened', () => {
   expect(new Set(names).size, 'no page is listed twice').toBe(names.length);
 });
 
+// These look at the guard itself and wait for English words, so the English run is enough.
+const inEnglish = IN_GERMAN ? test.skip : test;
+
 // The frame of the pages clips, so a check of the document alone would pass whatever a page does.
-test('a page that a style makes too wide is found, with the element', async ({ page }) => {
+inEnglish('a page that a style makes too wide is found, with the element', async ({ page }) => {
   await page.setViewportSize(WINDOWS[0]);
   await open(page, { path: '/settings', shows: ['Custom Fields'] });
   expect((await measure(page)).page.px).toBe(0);
@@ -130,18 +141,18 @@ test('a page that a style makes too wide is found, with the element', async ({ p
 
 // The table of the requests scrolls in a frame of its own, and its last column stays in view over the others.
 test('the state of a request for privileged access is not under its buttons', async ({ page }) => {
-  await page.setViewportSize(WINDOWS[1]);
+  await page.setViewportSize(WINDOWS.at(-1)!);
   const target = PAGES.find(({ path }) => path === '/pam#requests')!;
   await open(page, target);
   const covered = await page.locator('[data-testid^="pam-request-row-"]').evaluateAll((rows) => rows.map((row) => {
-    const state = [...row.querySelectorAll('span')].find((el) => /^(Pending|Approved|Denied)$/.test(el.textContent ?? ''))!;
+    const state = [...row.querySelectorAll('span')].find((el) => /^(Pending|Approved|Denied|Ausstehend|Genehmigt|Abgelehnt)$/.test(el.textContent ?? ''))!;
     return Math.max(0, Math.round(state.getBoundingClientRect().right - row.querySelector('td:last-child')!.getBoundingClientRect().left));
   }));
   expect(covered).toEqual([0, 0, 0, 0]);
 });
 
 // A strip of tabs moves its open tab into view, and the first tab is then outside. Nothing is cut off.
-test('a strip that shows its last tab is not a cut button, a strip that is pushed out is', async ({ page }) => {
+inEnglish('a strip that shows its last tab is not a cut button, a strip that is pushed out is', async ({ page }) => {
   await page.setViewportSize(WINDOWS[0]);
   await open(page, { path: '/alerts/delivery', shows: [COMPOUND] });
   const strip = page.locator('nav:has([data-testid="alerts-tab-alerts"])');
@@ -153,7 +164,7 @@ test('a strip that shows its last tab is not a cut button, a strip that is pushe
 });
 
 // The panel of one tab can hold the words of another one, and the path is the same for both.
-test('a tab that is measured while another one is open is found', async ({ page }) => {
+inEnglish('a tab that is measured while another one is open is found', async ({ page }) => {
   const device = `/devices/${ID.device}`, shows = ['12.4.1'];
   const software = { path: `${device}#software`, shows, within: panelOf('software') };
   const stage = await open(page, software);
@@ -162,7 +173,7 @@ test('a tab that is measured while another one is open is found', async ({ page 
 });
 
 // The sign-in page shows the name of the partner too, so the words alone would take it for the page.
-test('an address that leads to the sign-in page is found', async ({ page }) => {
+inEnglish('an address that leads to the sign-in page is found', async ({ page }) => {
   const target = { path: '/organizations', shows: [COMPOUND] };
   const stage = await setStage(page, { signedIn: true, refused: true });
   await page.goto(target.path);
