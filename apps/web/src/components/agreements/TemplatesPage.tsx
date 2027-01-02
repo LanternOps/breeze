@@ -8,6 +8,7 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
+import { OrgChoice } from '../shared/OrgChoice';
 import ReadFailed from '../shared/ReadFailed';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
@@ -428,24 +429,18 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
 
           {formOwnerScope === 'organization' && (
             <div className="space-y-1">
-              <label htmlFor="tpl-org" className="text-sm font-medium">
-                {t('contracts.templatesTab.createDialog.organization')}
-              </label>
-              <select
+              <OrgChoice
                 id="tpl-org"
+                testId="contract-template-org"
+                label={t('contracts.templatesTab.createDialog.organization')}
+                labelClassName="text-sm font-medium"
+                options={orgs}
                 value={formOrgId}
-                onChange={(e) => setFormOrgId(e.target.value)}
-                data-testid="contract-template-org"
+                chosenName={orgsStatus === 'loading' ? t('common:states.loading') : undefined}
+                onChange={setFormOrgId}
+                unchosen={orgsStatus === 'loading' ? t('common:states.loading') : t('contracts.templatesTab.createDialog.selectOrg')}
                 disabled={orgsStatus !== 'ready'}
-                className="disabled:opacity-50 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="">{orgsStatus === 'loading' ? t('common:states.loading') : t('contracts.templatesTab.createDialog.selectOrg')}</option>
-                {orgs.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
+              />
               {orgsStatus === 'error' && (
                 <ReadFailed
                   testId="contract-template-org-error"

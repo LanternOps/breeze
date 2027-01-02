@@ -7,6 +7,7 @@ import { runAction } from '../../lib/runAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { OrgChoice } from '../shared/OrgChoice';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listAllContracts } from '../../lib/listAllContracts';
 import { reportActionError } from '../../lib/reportActionError';
@@ -361,19 +362,19 @@ export default function RecordSignedAgreementDialog({
           </h3>
 
           <div className="mt-4 space-y-3">
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.organization')}</span>
-              <select
+            <div>
+              <OrgChoice
+                id="agreements-record-org"
+                label={t('agreements.recordSigned.organization')}
+                labelClassName="mb-1 block text-sm font-medium text-foreground"
+                options={orgs}
                 value={orgId}
-                onChange={(e) => { setPickedOrgId(e.target.value); setTemplateId(''); setContractId(''); setUnresolved([]); }}
+                chosenName={orgName}
+                onChange={(id) => { setPickedOrgId(id); setTemplateId(''); setContractId(''); setUnresolved([]); }}
+                unchosen={t('agreements.recordSigned.organizationPlaceholder')}
                 disabled={submitting || orgLocked}
-                data-testid="agreements-record-org"
                 className={inputCls}
-              >
-                {!orgId && <option value="">{t('agreements.recordSigned.organizationPlaceholder')}</option>}
-                {orgId && !orgs.some((o) => o.id === orgId) && <option value={orgId}>{orgName}</option>}
-                {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
+              />
               {orgsFailed && !orgLocked && (
                 <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-orgs-error">
                   {t('agreements.recordSigned.orgsError')}
@@ -384,7 +385,7 @@ export default function RecordSignedAgreementDialog({
                   {t('agreements.recordSigned.contractError')}
                 </span>
               )}
-            </label>
+            </div>
 
             <label className="block">
               <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.template')}</span>

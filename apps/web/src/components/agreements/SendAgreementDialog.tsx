@@ -8,6 +8,7 @@ import { showToast } from '../shared/Toast';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { OrgChoice } from '../shared/OrgChoice';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listAllContracts } from '../../lib/listAllContracts';
 import { reportActionError } from '../../lib/reportActionError';
@@ -580,26 +581,26 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
 
           {!step2 ? (
             <div className="mt-4 space-y-3">
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.organization')}</span>
-                <select
+              <div>
+                <OrgChoice
+                  id="agreements-send-org"
+                  label={t('agreements.recordSigned.organization')}
+                  labelClassName="mb-1 block text-sm font-medium text-foreground"
+                  options={orgs}
                   value={orgId}
-                  onChange={(e) => { setPickedOrgId(e.target.value); setTemplateId(''); setContractId(''); }}
+                  chosenName={orgName}
+                  onChange={(id) => { setPickedOrgId(id); setTemplateId(''); setContractId(''); }}
+                  unchosen={t('agreements.recordSigned.organizationPlaceholder')}
                   disabled={busy || orgLocked}
-                  data-testid="agreements-send-org"
                   className={inputCls}
-                >
-                  {!orgId && <option value="">{t('agreements.recordSigned.organizationPlaceholder')}</option>}
-                  {orgId && !orgs.some((o) => o.id === orgId) && <option value={orgId}>{orgName || orgId}</option>}
-                  {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
+                />
                 {orgsFailed && !orgLocked && (
                   <span className="mt-1 block text-xs text-destructive">{t('agreements.recordSigned.orgsError')}</span>
                 )}
                 {contractFailed && (
                   <span className="mt-1 block text-xs text-destructive">{t('agreements.recordSigned.contractError')}</span>
                 )}
-              </label>
+              </div>
 
               <div>
                 <label htmlFor="agreements-send-template" className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.template')}</label>
