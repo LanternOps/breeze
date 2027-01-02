@@ -35,6 +35,7 @@ import {
 import { navigateTo } from '@/lib/navigation';
 import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
+import { parseCsv } from '@/lib/csvParse';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { extractApiError } from '@/lib/apiError';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -87,6 +88,12 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
 }
 
 const PAGE_SIZE = 25;
+/** The lines of the log in an exported file, without its head and the note that says it was cut. */
+function exportedLines(csv: string): number {
+  const { rows } = parseCsv(csv);
+  return rows.length - (rows.at(-1)?.[0]?.startsWith('INCOMPLETE:') ? 1 : 0);
+}
+
 /** The most reads of `PAGE_SIZE` lines an address can ask for at once. Load more goes on from there. */
 const MAX_RESTORED_PAGES = 20;
 /** The same for a text search: each of its reads searches and counts anew. */
@@ -154,6 +161,9 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
   const [loadingMore, setLoadingMore] = useState(false);
   /** Further lines could not be read; the ones shown stay. */
   const [moreError, setMoreError] = useState(false);
+  /** What a screen reader hears of the export: that it is made, then its number of lines. The toast says why one failed. */
+  const [exported, setExported] = useState<'running' | number | null>(null);
+  const exportRunning = useRef(false);
   const [showFilters, setShowFilters] = useState(false);
   // Null until the hash is read: nothing is asked for before that.
   const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
@@ -449,6 +459,10 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
   const handleExportLogs = async () => {
     // The export accepts the same filters as the list (date range, user,
     // action, resource, search) so the file matches what is on screen.
+    if (exportRunning.current) return;
+    exportRunning.current = true;
+    setExported('running');
+    let lines: number | null = null;
     try {
       // Built inside the try: an unparseable custom date throws in
       // computeDateRange and must surface as the export-error toast.
@@ -474,9 +488,15 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
         return;
       }
 
-      downloadBlob(await response.blob(), `audit-logs-${new Date().toISOString().split('T')[0]}.csv`);
+      const file = await response.blob();
+      const count = exportedLines(await file.text());
+      downloadBlob(file, `audit-logs-${new Date().toISOString().split('T')[0]}.csv`);
+      lines = count;
     } catch {
       showToast({ type: 'error', message: stableT('audit.auditLogViewer.errors.export') });
+    } finally {
+      exportRunning.current = false;
+      setExported(lines);
     }
   };
 
@@ -664,7 +684,8 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
             type="button"
             onClick={exportReason ? undefined : handleExportLogs}
             // Not `disabled`: the reason must be found with the keyboard too.
-            aria-disabled={exportReason ? true : undefined}
+            aria-disabled={exportReason || exported === 'running' ? true : undefined}
+            aria-busy={exported === 'running' || undefined}
             aria-describedby={exportReason ? exportReasonId : undefined}
             title={exportReason ?? undefined}
             className="inline-flex h-10 items-center gap-2 self-start rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:opacity-50"
@@ -689,6 +710,12 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
           actions={actions}
         />
       )}
+
+      <p role="status" className="sr-only" data-testid="audit-export-status">
+        {exported === 'running'
+          ? t('audit.auditLogViewer.exportRunning')
+          : exported !== null && t('audit.auditLogViewer.exportDone', { count: exported, formatted: formatNumber(exported) })}
+      </p>
 
       {exportNote && (
         <p className="text-sm text-muted-foreground" data-testid="audit-export-note">{exportNote}</p>
