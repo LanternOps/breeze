@@ -1,6 +1,3 @@
-## State
-Working: all 8 points and the review are committed; the full checks run.
-
 | Point | State |
 |---|---|
 | 1. The core gets what the other two have | fixed now |
@@ -12,7 +9,7 @@ Working: all 8 points and the review are committed; the full checks run.
 | 7. A window that stays although the thing is done | `SaveProposalToLibraryDialog` fixed now; `OccurrenceDrawer`: left (another worker has it), the lines are below |
 | 8. Documentation for developers | fixed now |
 
-Branch: `fix/one-way-for-lost-answers`, made from `origin/fix/shared-parts-joined-68` (`2fed5f93e3`). Commits in the order 1, 2, 4, 3, 5, 6, 7, 8, then one commit with what the review found. No API route, no migration, no pull request.
+Branch: `fix/one-way-for-lost-answers`, made from `origin/fix/shared-parts-joined-68` (`2fed5f93e3`). Commits in the order 1, 2, 4, 3, 5, 6, 7, 8, then one commit with what the review found and one for a test that lists the keys. No API route, no migration, no pull request.
 
 ## What each set handled, before and now
 
@@ -70,7 +67,19 @@ Nothing got weaker that the tests or the review could see. Two things are wider 
 
 ## Checks
 
-@@CHECKS@@
+The commands ran in `apps/web` unless said.
+
+| Check | Result |
+|---|---|
+| Every test in the folders that changed (`components/{ai,configurationPolicies,deliverables,devices,organizations,settings,shared,tickets,webhooks}`, `hooks`, `lib`, `stores`) and every web test that reads the source from disk | 1906 files of 1906 ran: 1904 passed, 2 failed (34223 tests passed, 9 failed) |
+| of these, `locales/scriptProposalKeys.test.ts` (8 tests) | the new words were missing in its list; fixed, and passes |
+| of these, `settings/UserList.test.tsx` (1 test, "the organizations a member reaches open their records") | **still red, and not from this work**: it fails in the same way at the start of the branch (`2fed5f93e3`). Left alone. |
+| After that fix: the list of keys, the window for a proposal, `lib/i18n` (translation coverage), `UserList` | 34 files: 33 passed, the one above failed |
+| `npx astro check`, on the last commit | 0 errors, 0 warnings |
+| `pnpm pre-pr` (from the root), on the last commit | 73 passed, 0 failed, 0 skipped |
+| API, contract and integration tests | not run: no route and no service changed |
+
+The large run was before the last commit, which only renames the five new keys of the proposal window and adds them to that list. One reviewer read the difference (10 findings; 9 fixed, the tenth in part: its rest is in the lines for `scriptProposals.ts`).
 
 ## Seen red
 
@@ -113,7 +122,7 @@ Nothing was measured in a browser.
 `apps/web/src/lib/api/scriptProposals.ts`: in both calls (`promoteScriptProposal`, `overrideSaveScriptProposal`), so that no error message comes before "it is in the library already":
 
 ```ts
-suppressErrorToast: isUnknownOutcome, // from '@/lib/unknownOutcome'
+suppressErrorToast: isUnknownOutcome, // import { isUnknownOutcome } from '@/lib/unknownOutcome'
 ```
 
 For 409 and 403 the same is possible only when the window then shows the refusal itself; without it the person sees the refusal and then the success message.
@@ -137,7 +146,7 @@ const run = async (label: string, work: () => Promise<Occurrence>, isDone?: (row
   }
 ```
 
-and in `submitAction` as the third argument of `save`/`run`: deliver `(row) => row.status === 'delivered'`, waive `(row) => row.status === 'waived'`, reschedule `(row) => row.dueAt === dueAt`. New key `deliverables:toast.savedAlready` in 8 languages ("It was saved already."). `runClientAction` shows its error first; with `suppressErrorToast` for a lost answer, `useOutcomeCheck` can look at once, as in `SaveProposalToLibraryDialog`.
+and in `submitAction` as the third argument of `save`/`run`: deliver `(row) => row.status === 'delivered'`, waive `(row) => row.status === 'waived'`, reschedule `(row) => row.dueAt === dueAt`. `showToast` has to be imported from `../shared/Toast`. Not tried. New key `deliverables:toast.savedAlready` in 8 languages ("It was saved already."). `runClientAction` shows its error first; with `suppressErrorToast` for a lost answer, `useOutcomeCheck` can look at once, as in `SaveProposalToLibraryDialog`.
 
 `components/billing/shared/{useReadAgain,lostDraft}` (not touched): `useOutcomeCheck` has what they need: `check` with a question and `afterFailure`, `retry`, `leaveOpen`, and `press`/`begin` for several lost answers; `OutcomeNotice` takes what was typed as `children`.
 
