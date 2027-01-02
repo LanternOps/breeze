@@ -539,6 +539,14 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     </p>
   );
 
+  // As with a void: the period of a contract is not released with its draft.
+  const ofContract = detail.source?.billsPeriod ?? lines.some((l) => l.sourceType === 'contract');
+  const reissue = t('invoiceDetail.void.reissue');
+  // A quote of recurring lines alone leaves a draft of its own, which replaced nothing.
+  const deleteMessage = detail.source?.fromQuote && invoice.replacesInvoiceId
+    ? ofContract ? t('invoiceActions.deleteConfirm.quoteContractMessage', { reissue }) : t('invoiceActions.deleteConfirm.quoteMessage', { reissue })
+    : ofContract ? t('invoiceActions.deleteConfirm.contractMessage') : t('invoiceActions.deleteConfirm.message');
+
   return (
     <>
       <div className={layout} data-testid={`invoice-actions-${variant}`}>
@@ -756,11 +764,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         onConfirm={() => void remove()}
         isLoading={deleting}
         title={t('invoiceActions.deleteConfirm.title')}
-        // As with a void: the period of a contract is not released with its draft.
-        // A quote of recurring lines alone leaves a draft of its own, which replaced nothing.
-        message={detail.source?.fromQuote && invoice.replacesInvoiceId ? t('invoiceActions.deleteConfirm.quoteMessage', { reissue: t('invoiceDetail.void.reissue') })
-          : (detail.source?.billsPeriod ?? lines.some((l) => l.sourceType === 'contract'))
-          ? t('invoiceActions.deleteConfirm.contractMessage') : t('invoiceActions.deleteConfirm.message')}
+        message={deleteMessage}
         confirmLabel={t('invoiceActions.deleteDraft')}
         confirmTestId="invoice-delete-confirm"
       />

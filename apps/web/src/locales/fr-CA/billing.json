@@ -2235,7 +2235,8 @@
       "message": "Cette action supprime définitivement la facture brouillon. Elle est irréversible.",
       "title": "Supprimer la facture brouillon",
       "contractMessage": "Cette action supprime définitivement la facture brouillon. Elle porte sur un contrat : la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez plutôt ce brouillon. Cette action est irréversible.",
-      "quoteMessage": "Cette action supprime définitivement la facture brouillon. Elle a remplacé la facture d'une soumission acceptée. Cette facture est annulée, donc les lignes de la soumission ne peuvent plus être facturées avec « {{reissue}} ». Pour les facturer, corrigez plutôt ce brouillon. Cette action est irréversible."
+      "quoteMessage": "Cette action supprime définitivement la facture brouillon. Elle a remplacé la facture d'une soumission acceptée. Cette facture est annulée, donc les lignes de la soumission ne peuvent plus être facturées avec « {{reissue}} ». Pour les facturer, corrigez plutôt ce brouillon. Cette action est irréversible.",
+      "quoteContractMessage": "Cette action supprime définitivement la facture brouillon. Elle a remplacé la facture d'une soumission acceptée. Cette facture est annulée, donc les lignes de la soumission ne peuvent plus être facturées avec « {{reissue}} ». La facture brouillon porte aussi sur un contrat : la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer les lignes et la période, corrigez plutôt ce brouillon. Cette action est irréversible."
     },
     "deleteDraft": "Supprimer le brouillon",
     "deleteError": "Impossible de supprimer le brouillon.",

@@ -823,4 +823,16 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     fireEvent.click(screen.getByTestId('invoice-delete-open'));
     expect(screen.getByRole('dialog')).toHaveTextContent('That invoice is void, so the lines of the quote cannot be billed again with "Reissue as a new draft".');
   });
+
+  it('deleting a draft with a quote and a contract behind it says both', () => {
+    const source = { contracts: [], quote: null, fromQuote: true, billsPeriod: true };
+    render(<InvoiceActions detail={{ ...detail([visibleLine], { replacesInvoiceId: 'inv-0' }), source }} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    const question = screen.getByRole('dialog');
+    expect(question).toHaveTextContent('the lines of the quote cannot be billed again with "Reissue as a new draft".');
+    expect(question).toHaveTextContent("the contract's billing period stays billed and no new invoice is made for it");
+    // Once each, also what both have in common.
+    expect(question.textContent!.match(/permanently deletes/g)).toHaveLength(1);
+    expect(question.textContent!.match(/cannot be undone/g)).toHaveLength(1);
+  });
 });

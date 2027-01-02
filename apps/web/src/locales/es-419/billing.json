@@ -2235,7 +2235,8 @@
       "message": "Esto elimina permanentemente el borrador de la factura. Esto no se puede deshacer.",
       "title": "Eliminar borrador de factura",
       "contractMessage": "Esto elimina permanentemente el borrador de la factura. El borrador cobra un contrato: el período de facturación del contrato sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer.",
-      "quoteMessage": "Esto elimina permanentemente el borrador de la factura. El borrador reemplazó la factura de una cotización aceptada. Esa factura está anulada, por lo que las líneas de la cotización no se pueden volver a facturar con «{{reissue}}». Para facturarlas, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer."
+      "quoteMessage": "Esto elimina permanentemente el borrador de la factura. El borrador reemplazó la factura de una cotización aceptada. Esa factura está anulada, por lo que las líneas de la cotización no se pueden volver a facturar con «{{reissue}}». Para facturarlas, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer.",
+      "quoteContractMessage": "Esto elimina permanentemente el borrador de la factura. El borrador reemplazó la factura de una cotización aceptada. Esa factura está anulada, por lo que las líneas de la cotización no se pueden volver a facturar con «{{reissue}}». El borrador también cobra un contrato: el período de facturación del contrato sigue facturado y no se crea una factura nueva para él. Para facturar las líneas y el período, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer."
     },
     "deleteDraft": "Eliminar borrador",
     "deleteError": "No se pudo eliminar el borrador.",
