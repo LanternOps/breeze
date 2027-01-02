@@ -470,6 +470,45 @@ describe('StorageRunway', () => {
       expect(screen.queryByTestId('storage-runway-stale')).toBeNull();
     });
 
+    it('a page that fails again is said again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { user } = await turnByKey(Promise.resolve(failed(500)));
+      const first = await screen.findByTestId('storage-runway-stale');
+      fetchWithAuth.mockResolvedValueOnce(failed(500));
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByTestId('storage-runway-stale')).not.toBe(first));
+      // Its own Retry keeps the focus through that.
+      fetchWithAuth.mockResolvedValueOnce(failed(500));
+      screen.getByTestId('storage-runway-stale-retry').focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(4));
+      await waitFor(() => expectReady(screen.getByTestId('storage-runway-stale-retry')));
+      await waitFor(() => expect(screen.getByTestId('storage-runway-stale-retry')).toHaveFocus());
+    });
+
+    it('a change of the organization alone does not leave a list that loads for ever', async () => {
+      const { user } = await turnByKey(Promise.resolve(okJson(pageOf(2))));
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p2']));
+      // As the switcher does when it picks the first organization by itself; any render can follow.
+      orgScopeChanged();
+      fetchWithAuth.mockResolvedValue(okJson(pageOf(3)));
+      await user.click(next());
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p3']));
+      orgScopeChanged();
+      await user.click(screen.getByTestId('storage-runway-window-30'));
+      await user.click(screen.getByTestId('storage-runway-window-90'));
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p3']));
+    });
+
+    it('an answer that began before the organization was chosen is still shown', async () => {
+      const slow = held<Response>();
+      fetchWithAuth.mockReturnValueOnce(slow.promise);
+      render(<StorageRunway refreshToken={0} />);
+      orgScopeChanged();
+      await act(async () => slow.answer(okJson(pageOf(1))));
+      expect(shownRows()).toEqual(['vol-p1']);
+    });
+
     it('a refusal takes the rows away', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       await turnByKey(Promise.resolve(failed(403)));

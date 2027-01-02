@@ -98,7 +98,7 @@ export function useTempPasswordReveal(): TempPasswordReveal {
   };
 
   const done = () => {
-    if (!shown) return;
+    if (!shown || shown.password === null) return;
     busy.current = false;
     settle(shown.intentId, shown.rowId, "revealed");
     setShown(null);
@@ -188,27 +188,28 @@ function TempPasswordWindow({ password, onDone }: { password: string | null; onD
       <div role="alert" className="text-sm text-destructive">
         {copy === "failed" && t("aiRiskApprovalHistoryFeed.tempPasswordCopyFailed")}
       </div>
-      {password !== null && (
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => void copyPassword()}
-            className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-            data-testid="temp-password-copy"
-          >
-            <Copy className="h-4 w-4" aria-hidden="true" />
-            {t("aiRiskApprovalHistoryFeed.tempPasswordCopy")}
-          </button>
-          <button
-            type="button"
-            onClick={onDone}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            data-testid="temp-password-done"
-          >
-            {t("common:actions.done")}
-          </button>
-        </div>
-      )}
+      {/* There from the start: without a control in it, Tab would leave the window while the request runs. */}
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          aria-disabled={password === null}
+          onClick={() => void copyPassword()}
+          className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          data-testid="temp-password-copy"
+        >
+          <Copy className="h-4 w-4" aria-hidden="true" />
+          {t("aiRiskApprovalHistoryFeed.tempPasswordCopy")}
+        </button>
+        <button
+          type="button"
+          aria-disabled={password === null}
+          onClick={onDone}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          data-testid="temp-password-done"
+        >
+          {t("common:actions.done")}
+        </button>
+      </div>
     </Dialog>
   );
 }

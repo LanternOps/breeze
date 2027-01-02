@@ -101,7 +101,13 @@ describe('the temporary password that is shown once', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('status')).toHaveTextContent('Revealing the temporary password');
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('dialog', { name: 'Temporary password' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Temporary password' });
+    // Neither button does anything yet, and Tab does not leave the window.
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    for (const shift of [false, false, false, true, true, true]) {
+      await user.tab({ shift });
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
     view.rerender(<ApprovalHistoryFeed executions={[]} />);
     await act(async () => slow.answer(secret()));
     expect(await screen.findByRole('textbox', { name: 'Temporary password' })).toHaveFocus();

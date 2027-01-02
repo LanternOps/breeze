@@ -110,8 +110,8 @@ export function SeriesRecipientsSection({
         {t('reports.series.recipients.primaryContact')}
       </label>
 
-      <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">{t('reports.series.recipients.roles')}</p>
+      <div role="group" aria-labelledby={`${ccId}-roles`} className="space-y-2">
+        <p id={`${ccId}-roles`} className="text-xs font-medium text-muted-foreground">{t('reports.series.recipients.roles')}</p>
         <div className="flex flex-wrap gap-2">
           {CONTACT_ROLES.map((role) => (
             <label key={role} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs">
@@ -177,7 +177,9 @@ export function SeriesRecipientsSection({
             {t('reports.series.recipients.ccAdd')}
           </button>
         </div>
-        {ccError && <p id={`${ccId}-error`} data-testid="series-cc-error" className="text-xs text-destructive">{t('reports.series.recipients.ccInvalid')}</p>}
+        <div role="alert">
+          {ccError && <p id={`${ccId}-error`} data-testid="series-cc-error" className="text-xs text-destructive">{t('reports.series.recipients.ccInvalid')}</p>}
+        </div>
       </div>
 
       <div data-testid="series-recipient-preview" data-state={previewState} aria-live="polite" className="rounded-md bg-muted/40 px-3 py-2 text-xs">

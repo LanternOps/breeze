@@ -129,7 +129,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     setView(parseAnalyticsHash(window.location.hash));
   }, [setView]);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [failure, setFailure] = useState<{ error: LoadError; within: RunwayWindow } | null>(null);
+  const [failure, setFailure] = useState<{ error: LoadError; within: RunwayWindow; count: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const requestRef = useRef<CancellableRequest | null>(null);
 
@@ -140,6 +140,8 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     const request = createCancellableRequest();
     requestRef.current = request;
     const scope = orgScopeStamp();
+    // Rows of the organization that was in view before do not stand in for the new ones.
+    setShown((prev) => (prev && prev.scope !== scope ? null : prev));
     setLoading(true);
     try {
       const response = await fetchWithAuth(
@@ -163,8 +165,9 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
       if (request.cancelled) return;
       console.error('[StorageRunway] failed to load the storage runway', err);
       const error: LoadError = loadErrorFromThrown(err) ?? { kind: 'error', retryable: true };
-      if (error.kind === 'forbidden' || error.kind === 'notFound') setShown(null);
-      setFailure({ error, within: windowDays });
+      const gone = error.kind === 'forbidden' || error.kind === 'notFound';
+      setShown((prev) => (gone || prev?.scope !== orgScopeStamp() ? null : prev));
+      setFailure((prev) => ({ error, within: windowDays, count: (prev?.count ?? 0) + 1 }));
       setLoading(false);
     } finally {
       request.settle();
@@ -179,8 +182,8 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
 
   const chooseWindow = (option: RunwayWindow) => show({ within: option, page: 1 });
 
-  // Rows of another window, or of the organization that was in view before, would pass for the chosen ones.
-  const kept = shown && shown.within === windowDays && shown.scope === orgScopeStamp() ? shown.response : null;
+  // Rows of another window would pass for the chosen one's.
+  const kept = shown?.within === windowDays ? shown.response : null;
   const error = failure && failure.within === windowDays ? failure.error : null;
 
   const turnTo = (target: number) => {
@@ -412,6 +415,8 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
           <div className="space-y-3">
             {error && (
               <ReadFailed
+                // A new one for each failure, so that a second one is read out too.
+                key={failure?.count}
                 variant="warning"
                 message={t('analytics.storageRunway.loadError')}
                 onRetry={() => void load()}

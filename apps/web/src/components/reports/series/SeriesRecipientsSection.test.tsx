@@ -96,9 +96,13 @@ describe('SeriesRecipientsSection', () => {
     const field = screen.getByRole('textbox', { name: 'Internal copies' });
     expect(field).toHaveAccessibleDescription("Every organization's copy is also sent to these addresses on your team.");
     expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    const alert = screen.getByRole('alert');
+    expect(alert).toBeEmptyDOMElement();
     fireEvent.change(field, { target: { value: 'nope' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAccessibleDescription(/Enter a valid email address\.$/);
+    expect(alert).toHaveTextContent('Enter a valid email address.');
+    expect(screen.getByRole('group', { name: 'Contacts with these roles' })).toContainElement(screen.getByTestId('series-rule-role-billing'));
   });
 });
