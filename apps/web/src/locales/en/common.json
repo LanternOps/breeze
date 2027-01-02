@@ -1684,6 +1684,22 @@
             "description": "Triggered when a ticket is assigned or unassigned.",
             "label": "Ticket Assigned"
           },
+          "backupSlaBreach": {
+            "description": "Triggered when a device breaches a backup SLA that has \"Alert on breach\" on.",
+            "label": "Backup SLA Breach"
+          },
+          "backupSeedStalled": {
+            "description": "Triggered when the first full backup of a device stops making progress.",
+            "label": "Backup Seeding Stalled"
+          },
+          "backupSeedOverdue": {
+            "description": "Triggered when the first full backup of a device is not finished after its grace period.",
+            "label": "Backup Seeding Overdue"
+          },
+          "backupVerificationFailed": {
+            "description": "Triggered when a backup verification or test restore fails.",
+            "label": "Backup Verification Failed"
+          },
           "migrationWindowClosed": {
             "description": "Triggered once per organization when a ticket migration window closes, with the counts it imported.",
             "label": "Migration Window Closed"

@@ -41,6 +41,7 @@ import {
 } from '../../db/schema';
 import { BUILT_IN_ALERT_RULE_SOURCES } from '../../services/builtInAlertRules';
 import { emitRunFailingAlert } from '../../services/oemUpdates/alerts';
+import { ensureBackupSlaRule } from '../../services/backupSlaAlerts';
 import { ensurePatchJobFailureRule, ensureRebootPendingRule } from '../../services/patchAlerts';
 import { ensureRule as ensurePolicyRule } from '../../services/policyAlertBridge';
 import {
@@ -54,10 +55,8 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 const MIGRATION = '2026-12-03-120000-builtin-alert-rule-unique-index.sql';
 // Recreates the index with the sources added after the collapse migration. The
-// tests below replay the older file, so each replay must end with this one. The
-// newest one also creates the patch-outcome tables (#14129); every statement in it
-// is idempotent, so replaying the whole file is safe.
-const LATEST_INDEX_MIGRATION = '2027-02-22-100300-patch-install-outcomes.sql';
+// tests below replay the older file, so each replay must end with this one.
+const LATEST_INDEX_MIGRATION = '2027-03-06-132500-builtin-alert-rule-backup-sla.sql';
 const INDEX_NAME = 'alert_rules_builtin_anchor_uidx';
 const RACERS = 8;
 
@@ -111,6 +110,14 @@ describe('built-in alert rules: concurrent first fire (#7650)', () => {
     const { orgId } = await seedOrg();
     const ids = await race(() => ensureRebootPendingRule(orgId));
     const rows = await liveRules(orgId, 'Reboot pending too long');
+    expect(rows).toHaveLength(1);
+    expect(new Set(ids)).toEqual(new Set([rows[0]!.id]));
+  });
+
+  runDb('ensureBackupSlaRule creates one rule under a concurrent first fire', async () => {
+    const { orgId } = await seedOrg();
+    const ids = await race(() => ensureBackupSlaRule(orgId));
+    const rows = await liveRules(orgId, 'Backup SLA breach');
     expect(rows).toHaveLength(1);
     expect(new Set(ids)).toEqual(new Set([rows[0]!.id]));
   });

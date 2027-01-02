@@ -168,6 +168,13 @@ Webhooks subscribe to events emitted by the Breeze event bus. Pass one or more e
 | `patch.installed` | A patch was installed successfully |
 | `patch.failed` | A patch installation failed |
 
+### Backup Events
+
+| Event | Payload | Description |
+|-------|---------|-------------|
+| `backup.sla_breach` | `slaConfigId`, `slaConfigName`, `deviceId`, `eventType`, `details` | A device breached a backup SLA that has **Alert on breach** on. `eventType` is `rpo_breach`, `rto_breach` or `missed_backup` |
+| `backup.verification_failed` | `verificationId`, `deviceId`, `backupJobId`, `verificationType`, `status` | A backup verification or test restore failed |
+
 ### Backup Seeding Events
 
 Each event has a stable ID for the series and event type. The payload identifies the selection by `seriesId`, `deviceId` and `configId`.

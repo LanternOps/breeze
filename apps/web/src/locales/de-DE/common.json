@@ -1684,6 +1684,22 @@
             "description": "Wird ausgelöst, wenn ein Ticket zugewiesen oder die Zuweisung aufgehoben wird.",
             "label": "Ticket zugewiesen"
           },
+          "backupSlaBreach": {
+            "description": "Wird ausgelöst, wenn ein Gerät ein Backup-SLA verletzt, bei dem die Benachrichtigung bei Verletzung aktiviert ist.",
+            "label": "Backup-SLA verletzt"
+          },
+          "backupSeedStalled": {
+            "description": "Wird ausgelöst, wenn die erste vollständige Sicherung eines Geräts nicht mehr vorankommt.",
+            "label": "Erstsicherung steht still"
+          },
+          "backupSeedOverdue": {
+            "description": "Wird ausgelöst, wenn die erste vollständige Sicherung eines Geräts nach Ablauf der Karenzzeit nicht abgeschlossen ist.",
+            "label": "Erstsicherung überfällig"
+          },
+          "backupVerificationFailed": {
+            "description": "Wird ausgelöst, wenn eine Backup-Überprüfung oder Testwiederherstellung fehlschlägt.",
+            "label": "Backup-Überprüfung fehlgeschlagen"
+          },
           "migrationWindowClosed": {
             "description": "Wird einmal pro Organisation ausgelöst, wenn ein Ticket-Migrationsfenster geschlossen wird, mit den importierten Zählungen.",
             "label": "Migrationsfenster geschlossen"

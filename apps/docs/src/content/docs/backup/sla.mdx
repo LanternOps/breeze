@@ -85,6 +85,17 @@ Breeze checks the active configurations every 5 minutes, and every 10 minutes it
 
 Breach detection runs automatically — no manual action needed.
 
+## Breach Alerts
+
+With **Alert on breach** on, a new breach raises an alert named **Backup SLA breach**. It follows your alert routing like any other alert, so it can reach email, chat, SMS or a ticket.
+
+- A device has one open alert, which names the SLA policies and what is not met.
+- An alert waits while a maintenance window suppresses alerts on the device. It is raised after the window if the breach is still open.
+- The alert resolves by itself once the device has no open breach.
+- To stop these alerts for an organization, switch off the built-in alert rule **Backup SLA breach**.
+
+A webhook can also subscribe to the **Backup SLA Breach** event.
+
 ---
 
 ## Recommended SLA Targets

@@ -21,6 +21,7 @@ import { createAlert, createSourcedAlert } from '../../services/alertService';
 import { BUILT_IN_ALERT_RULE_SOURCES } from '../../services/builtInAlertRules';
 import { ensureRule as ensureComplianceRule } from '../../services/configComplianceAlertBridge';
 import { addFeatureLink, createConfigPolicy } from '../../services/configurationPolicy';
+import { ensureBackupSlaRule } from '../../services/backupSlaAlerts';
 import { emitRunFailingAlert } from '../../services/oemUpdates/alerts';
 import { executeOrgMerge, previewOrgMerge } from '../../services/orgMerge';
 import { ALERT_RULE_REFERENCES, ALERT_RULE_REFERENCES_KEPT } from '../../services/orgMergeAlertRules';
@@ -91,6 +92,7 @@ const CREATORS: Record<(typeof BUILT_IN_ALERT_RULE_SOURCES)[number], (t: Pair, o
     name: APP_MISSING_TEMPLATE_NAME, severity: 'high', cooldownMinutes: 60, conditions: { source: APP_MISSING_ALERT_SOURCE },
     titleTemplate: 't', messageTemplate: 'm',
   }),
+  'backup-sla': (_t, orgId) => ensureBackupSlaRule(orgId),
 };
 
 describe('what the fold relies on in the database', () => {

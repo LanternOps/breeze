@@ -1684,6 +1684,22 @@
             "description": "Attivato quando un ticket viene assegnato o rimosso dall’assegnazione.",
             "label": "Ticket assegnato"
           },
+          "backupSlaBreach": {
+            "description": "Attivato quando un dispositivo viola uno SLA di backup con l’avviso in caso di violazione attivo.",
+            "label": "SLA di backup violato"
+          },
+          "backupSeedStalled": {
+            "description": "Attivato quando il primo backup completo di un dispositivo non avanza più.",
+            "label": "Backup iniziale bloccato"
+          },
+          "backupSeedOverdue": {
+            "description": "Attivato quando il primo backup completo di un dispositivo non è terminato dopo il periodo di tolleranza.",
+            "label": "Backup iniziale in ritardo"
+          },
+          "backupVerificationFailed": {
+            "description": "Attivato quando una verifica del backup o un ripristino di prova non riesce.",
+            "label": "Verifica del backup non riuscita"
+          },
           "migrationWindowClosed": {
             "description": "Attivato una volta per organizzazione quando una finestra di migrazione dei ticket si chiude, con i conteggi importati.",
             "label": "Finestra di migrazione chiusa"

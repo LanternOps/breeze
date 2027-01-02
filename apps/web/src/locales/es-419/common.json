@@ -1684,6 +1684,22 @@
             "description": "Se activa cuando un ticket se asigna o se desasigna.",
             "label": "Ticket asignado"
           },
+          "backupSlaBreach": {
+            "description": "Se activa cuando un dispositivo incumple un SLA de respaldo que tiene activada la alerta por incumplimiento.",
+            "label": "SLA de respaldo incumplido"
+          },
+          "backupSeedStalled": {
+            "description": "Se activa cuando el primer respaldo completo de un dispositivo deja de avanzar.",
+            "label": "Respaldo inicial detenido"
+          },
+          "backupSeedOverdue": {
+            "description": "Se activa cuando el primer respaldo completo de un dispositivo no termina dentro de su período de gracia.",
+            "label": "Respaldo inicial atrasado"
+          },
+          "backupVerificationFailed": {
+            "description": "Se activa cuando falla una verificación de respaldo o una restauración de prueba.",
+            "label": "Verificación de respaldo fallida"
+          },
           "migrationWindowClosed": {
             "description": "Se activa una vez por organización cuando se cierra una ventana de migración de tickets, con los conteos importados.",
             "label": "Ventana de migración cerrada"

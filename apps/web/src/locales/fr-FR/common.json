@@ -1684,6 +1684,22 @@
             "description": "Déclenché lorsqu’un ticket est attribué ou désattribué.",
             "label": "Ticket attribué"
           },
+          "backupSlaBreach": {
+            "description": "Déclenché lorsqu’un appareil ne respecte pas un SLA de sauvegarde dont l’alerte en cas de manquement est activée.",
+            "label": "SLA de sauvegarde non respecté"
+          },
+          "backupSeedStalled": {
+            "description": "Déclenché lorsque la première sauvegarde complète d’un appareil n’avance plus.",
+            "label": "Sauvegarde initiale bloquée"
+          },
+          "backupSeedOverdue": {
+            "description": "Déclenché lorsque la première sauvegarde complète d’un appareil n’est pas terminée après son délai de grâce.",
+            "label": "Sauvegarde initiale en retard"
+          },
+          "backupVerificationFailed": {
+            "description": "Déclenché lorsqu’une vérification de sauvegarde ou une restauration de test échoue.",
+            "label": "Échec de la vérification de sauvegarde"
+          },
           "migrationWindowClosed": {
             "description": "Déclenché une fois par organisation à la fermeture d'une fenêtre de migration de tickets, avec les nombres importés.",
             "label": "Fenêtre de migration fermée"

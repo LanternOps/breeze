@@ -34,6 +34,9 @@ export const BUILT_IN_ALERT_RULE_SOURCES = [
   // Third-party patch outcomes (#14129): the "App missing after update" alert,
   // one rule per org; its creator lands with #14131. Recreated in 2027-02-22-100300.
   'patch-outcome',
+  // Backup SLA breach (#13895): one rule per org (services/backupSlaAlerts.ts).
+  // Recreated in 2027-03-05-143000.
+  'backup-sla',
 ] as const;
 
 export type BuiltInAlertRuleSource = (typeof BUILT_IN_ALERT_RULE_SOURCES)[number];

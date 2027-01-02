@@ -2962,7 +2962,7 @@ function getRetentionImmutableDays(retention: Record<string, unknown> | null): n
  * call time — module-level evaluation would run inside every suite that mocks
  * `drizzle-orm` at import.
  */
-function backupTargetableDeviceCondition(): SQL {
+export function backupTargetableDeviceCondition(): SQL {
   // Never a device parked in its partner's holding org.
   return sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`;
 }

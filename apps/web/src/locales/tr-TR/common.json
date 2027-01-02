@@ -1684,6 +1684,22 @@
             "description": "Bir bilet atandığında veya ataması kaldırıldığında tetiklenir.",
             "label": "Bilet Atandı"
           },
+          "backupSlaBreach": {
+            "description": "İhlal uyarısı açık olan bir yedekleme SLA’sı bir cihazda ihlal edildiğinde tetiklenir.",
+            "label": "Yedekleme SLA ihlali"
+          },
+          "backupSeedStalled": {
+            "description": "Bir cihazın ilk tam yedeklemesi ilerlemeyi bıraktığında tetiklenir.",
+            "label": "İlk yedekleme durdu"
+          },
+          "backupSeedOverdue": {
+            "description": "Bir cihazın ilk tam yedeklemesi ek süre dolduğu halde bitmediğinde tetiklenir.",
+            "label": "İlk yedekleme gecikti"
+          },
+          "backupVerificationFailed": {
+            "description": "Bir yedek doğrulaması veya deneme geri yüklemesi başarısız olduğunda tetiklenir.",
+            "label": "Yedek doğrulaması başarısız"
+          },
           "migrationWindowClosed": {
             "description": "Bir bilet taşıma penceresi kapandığında, içe aktarılan sayılarla birlikte kuruluş başına bir kez tetiklenir.",
             "label": "Taşıma penceresi kapandı"
