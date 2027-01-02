@@ -50,18 +50,21 @@ const onUnauthorized = () => void navigateTo('/login', { replace: true });
 const authoringStatuses = new Set(['draft', 'awaiting_details']);
 const submittableStatuses = new Set(['draft', 'awaiting_details', 'ready']);
 
-function lineLabel(line: Pax8OrderLine, products: Pax8ProductOption[], fallback: string): string {
+function lineLabel(line: Pax8OrderLine, products: Pax8ProductOption[], fallback: string, target?: TargetSubscription): string {
   const product = products.find((candidate) => candidate.pax8ProductId === line.pax8ProductId);
-  return product?.catalogName || line.pax8ProductId || line.targetSubscriptionId || fallback;
+  return target?.productName || product?.catalogName || line.pax8ProductId || line.targetSubscriptionId || fallback;
 }
 
 /** A change or a cancellation names only the subscription; its product and its cost stand in the list of those. */
 type TargetSubscription = Pax8Subscription & { unitCost?: string | null; currencyCode?: string | null };
 const SUBSCRIPTIONS_PER_READ = 100;
 
-/** The subscriptions that the order changes. What cannot be read is left out: the question then shows the ID. */
+const targetIds = (lines: Pax8OrderLine[]): string[] =>
+  lines.flatMap((line) => (line.action === 'new_subscription' ? [] : line.targetSubscriptionId ?? []));
+
+/** The subscriptions that the order changes. What cannot be read is left out: its ID is then shown. */
 async function readTargets({ order, lines }: Pax8OrderBundle): Promise<Map<string, TargetSubscription>> {
-  const wanted = new Set(lines.flatMap((line) => (line.action === 'new_subscription' ? [] : line.targetSubscriptionId ?? [])));
+  const wanted = new Set(targetIds(lines));
   const found = new Map<string, TargetSubscription>();
   try {
     for (let page = 1; found.size < wanted.size; page += 1) {
@@ -174,6 +177,17 @@ export default function Pax8OrderBuilder({
   } | null>(null);
   const question = asked?.page === bundle ? asked : null;
   const askedLines = question?.bundle.lines ?? [];
+  // The names in the table of a draft. The question reads its own again.
+  const [lineTargets, setLineTargets] = useState<ReadonlyMap<string, TargetSubscription>>(new Map());
+  const latestBundle = useRef(bundle);
+  latestBundle.current = bundle;
+  const wantedNames = submittableStatuses.has(order.status) ? [...new Set(targetIds(lines))].sort().join('\n') : '';
+  useEffect(() => {
+    if (!wantedNames) return;
+    let active = true;
+    void readTargets(latestBundle.current).then((found) => { if (active) setLineTargets(found); });
+    return () => { active = false; };
+  }, [order.id, order.orgId, wantedNames]);
   // A ref, because a second click can come before `busy` is drawn.
   const placing = useRef(false);
   const customer = useOrgStore((state) => state.organizations.find((org) => org.id === order.orgId)?.name);
@@ -495,7 +509,7 @@ export default function Pax8OrderBuilder({
               const messages = preflightErrors.byLine.get(line.sortOrder + 1) ?? [];
               return (
                 <tr key={line.id} data-testid={`pax8-order-line-${line.id}`}>
-                  <td className="px-3 py-3 font-medium">{lineLabel(line, products, t('pax8.order.unknownItem'))}{messages.map((message) => <p key={message} className="mt-1 text-xs font-normal text-destructive" data-testid={`pax8-line-error-${line.id}`}>{message}</p>)}{line.error && <p className="mt-1 text-xs font-normal text-destructive">{line.error}</p>}</td>
+                  <td className="px-3 py-3 font-medium">{lineLabel(line, products, t('pax8.order.unknownItem'), lineTargets.get(line.targetSubscriptionId ?? ''))}{messages.map((message) => <p key={message} className="mt-1 text-xs font-normal text-destructive" data-testid={`pax8-line-error-${line.id}`}>{message}</p>)}{line.error && <p className="mt-1 text-xs font-normal text-destructive">{line.error}</p>}</td>
                   <td className="px-3 py-3">{t(/* i18n-dynamic */ PAX8_ORDER_ACTION_I18N_KEYS[line.action])}</td>
                   <td className="px-3 py-3 tabular-nums">{displayQuantity(line.quantity)}</td>
                   <td className="px-3 py-3"><span className={`rounded-full border px-2 py-0.5 text-xs ${statusClasses(line.submitState)}`}>{t(/* i18n-dynamic */ PAX8_SUBMIT_STATE_I18N_KEYS[line.submitState])}</span></td>
@@ -548,7 +562,7 @@ export default function Pax8OrderBuilder({
             const before = line.action === 'change_quantity' ? quantityBefore(target) : null;
             return (
               <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
-                <span className="min-w-0 break-words font-medium">{target?.productName || lineLabel(line, products, t('pax8.order.unknownItem'))}</span>{' '}
+                <span className="min-w-0 break-words font-medium">{lineLabel(line, products, t('pax8.order.unknownItem'), target)}</span>{' '}
                 <span className="text-xs text-muted-foreground">
                   {t(/* i18n-dynamic */ PAX8_ORDER_ACTION_I18N_KEYS[line.action])}
                   {line.action === 'new_subscription' && line.billingTerm && ` · ${billingTermLabel(line.billingTerm)}`}

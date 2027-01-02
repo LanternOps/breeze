@@ -619,6 +619,53 @@ describe('the question before an order is placed', () => {
     expect(screen.getByTestId('pax8-submit-dialog')).toBeInTheDocument();
   });
 
+  describe('the lines of the draft itself', () => {
+    const cell = (line: number) => within(screen.getByTestId(`pax8-order-line-line-${line}`)).getAllByRole('cell')[0]!;
+
+    it('name the product of a subscription that is changed or cancelled, read once', async () => {
+      const bundle = mixed();
+      const view = show(bundle);
+      await waitFor(() => expect(cell(3)).toHaveTextContent('Mail archive'));
+      expect(cell(2)).toHaveTextContent('Backup seats');
+      expect(cell(1)).toHaveTextContent('Microsoft 365');
+      // The order read again, with the same subscriptions.
+      view.rerender(<Pax8OrderBuilder bundle={{ ...bundle }} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
+      expect(cell(3)).toHaveTextContent('Mail archive');
+      expect(listPax8Subscriptions).toHaveBeenCalledTimes(2); // its two pages
+    });
+
+    it.each([
+      ['the read fails', () => answer({ error: 'x' }, 500)],
+      ['the subscription has no name', () => answer({ data: [{ id: 's-3', pax8SubscriptionId: 'sub-3', productName: null }], pagination: { total: 1 } })],
+    ])('keep the number when %s, and say nothing more', async (_why, response) => {
+      vi.mocked(listPax8Subscriptions).mockImplementation(async () => response());
+      show(mixed());
+      await waitFor(() => expect(listPax8Subscriptions).toHaveBeenCalled());
+      await act(async () => {});
+      expect(cell(3)).toHaveTextContent(/^sub-3$/);
+      expect(showToast).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('ask for nothing when the order only holds new subscriptions', async () => {
+      show();
+      await act(async () => {});
+      expect(listPax8Subscriptions).not.toHaveBeenCalled();
+    });
+
+    it('take a name that arrives after another draft was opened for its own line only', async () => {
+      let late: (res: Response) => void = () => {};
+      vi.mocked(listPax8Subscriptions).mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
+      const first = withCancellation();
+      const view = show(first);
+      const other = { order: { ...first.order, id: 'order-2' }, lines: [{ ...first.lines[1]!, id: 'line-9', targetSubscriptionId: 'sub-2' }] };
+      view.rerender(<Pax8OrderBuilder bundle={other} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
+      await waitFor(() => expect(cell(9)).toHaveTextContent('Backup seats'));
+      await act(async () => late(answer({ data: [{ id: 's-3', pax8SubscriptionId: 'sub-3', productName: 'Mail archive' }], pagination: { total: 1 } })));
+      expect(cell(9)).toHaveTextContent('Backup seats');
+    });
+  });
+
   it('says so when it has only the ID of a subscription', async () => {
     vi.mocked(listPax8Subscriptions).mockImplementation(async () => answer({ error: 'x' }, 500));
     show(mixed());
