@@ -236,6 +236,20 @@ describe('SignedAgreementsPage', () => {
     expect(screen.queryByText('Organization')).not.toBeInTheDocument();
   });
 
+  it('takes the name of its organization from the record, and reads no organizations', async () => {
+    const organizationReads = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
+    const read = render(<SignedAgreementsPage lockedOrgId="org-1" />);
+    await waitFor(() => expect(organizationReads()).toBe(1));
+    read.unmount();
+    fetchWithAuth.mockClear();
+    render(<SignedAgreementsPage lockedOrgId="org-1" lockedOrgName="Name of the record" />);
+    await documentRows();
+    // The search of the list finds a row by the organization's name too.
+    fireEvent.change(screen.getByTestId('contract-documents-filter-search'), { target: { value: 'name of the record' } });
+    expect(await documentRows()).not.toHaveLength(0);
+    expect(organizationReads()).toBe(0);
+  });
+
   it('pins to one contract, hides the Contract column and offers no link action', async () => {
     render(<SignedAgreementsPage lockedContractId="ct-1" />);
     await waitFor(() =>

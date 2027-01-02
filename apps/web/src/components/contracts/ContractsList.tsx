@@ -82,13 +82,18 @@ interface Props {
    *  it. Its filters are kept under their own names in the address, beside the
    *  host page's tab. */
   lockedOrgId?: string;
+  /** Its name, where the host knows it: then the organizations are not read. */
+  lockedOrgName?: string;
 }
 
-export function ContractsList({ lockedOrgId }: Props = {}) {
+export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
-  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  // The host that knows its organization spares the read of them all.
+  const orgNamed = Boolean(lockedOrgId && lockedOrgName);
+  const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // — but NOT in the locked embed, where `#orgId=` is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
@@ -142,7 +147,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
     }
   }, [stableT]);
 
-  useEffect(() => { void loadOrgs(); }, [loadOrgs]);
+  useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 
   const newContractHref = lockedOrgId ? `/contracts/new#orgId=${lockedOrgId}` : '/contracts/new';
 

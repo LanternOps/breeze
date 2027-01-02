@@ -61,6 +61,10 @@ type DeviceActivityFeedProps = {
   // alerts) so the parent can pick the data-driven default (open when there's
   // content, collapsed when empty).
   onHasContentChange?: (hasContent: boolean) => void;
+  // The number on the Alerts tab: active and acknowledged. The record reads it.
+  openAlerts?: number;
+  // "Retry" reads the events again; the record reads its number again with them.
+  onRetry?: () => void;
 };
 
 // "Deliberate actions taken on this endpoint." An event is shown only if its
@@ -146,14 +150,14 @@ export default function DeviceActivityFeed({
   collapsed = false,
   onToggleCollapse,
   onHasContentChange,
+  openAlerts = 0,
+  onRetry,
 }: DeviceActivityFeedProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const activityTitle = useActivityTitle();
   const correctionText = useAuditCorrectionText();
   const [events, setEvents] = useState<ActivityEvent[]>([]);
-  // The number on the Alerts tab: active and acknowledged.
-  const [openAlerts, setOpenAlerts] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
@@ -186,8 +190,6 @@ export default function DeviceActivityFeed({
       if (isFirst) {
         setLoading(true);
         setError(false);
-        // A number that cannot be read must not stay from the device before.
-        setOpenAlerts(0);
       } else {
         setLoadingMore(true);
         setLoadMoreError(false);
@@ -196,16 +198,7 @@ export default function DeviceActivityFeed({
         const eventsUrl = `/devices/${deviceId}/events?limit=${PAGE_SIZE}&page=${page}&includeAutomated=true&actions=${encodeURIComponent(
           ACTION_PREFIXES,
         )}`;
-        // The number of open alerts is only needed on the initial load.
-        const [eventsRes, countsRes] = await Promise.all([
-          fetchWithAuth(eventsUrl, { signal }),
-          isFirst
-            ? fetchWithAuth(`/devices/${deviceId}/tab-counts`, { signal }).catch((err) => {
-                if (!signal.aborted) console.error("[device-activity] open alerts could not be counted", err);
-                return null;
-              })
-            : Promise.resolve(null),
-        ]);
+        const eventsRes = await fetchWithAuth(eventsUrl, { signal });
         if (signal.aborted) return;
         if (!eventsRes.ok) throw new Error("events");
 
@@ -216,15 +209,6 @@ export default function DeviceActivityFeed({
         setEvents((prev) => (isFirst ? pageEvents : [...prev, ...pageEvents]));
         setHasMore(pageEvents.length === PAGE_SIZE);
         setLoadedPage(page);
-
-        if (isFirst && countsRes && countsRes.ok) {
-          const countsJson = await countsRes.json();
-          if (signal.aborted) return;
-          setOpenAlerts(Number(countsJson?.data?.alerts) || 0);
-        }
-        // Deliberate: if the events fetch succeeded but the count failed, we
-        // don't fail the whole pane — the feed is the primary content and the
-        // pinned alert banner is a secondary signal that simply doesn't render.
       } catch {
         if (signal.aborted) return;
         // Surface the failure: whole-pane error on the first page, inline
@@ -271,7 +255,8 @@ export default function DeviceActivityFeed({
     abortRef.current = controller;
     setLoadedPage(0);
     void loadPage(1, controller.signal);
-  }, [loadPage]);
+    onRetry?.();
+  }, [loadPage, onRetry]);
 
   const loadMore = useCallback(() => {
     const signal = abortRef.current?.signal;

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   PartnerSettings,
   SupportedLocale,
@@ -37,7 +37,8 @@ import {
   AI_LIMIT_FIELD_IDS, invalidAiLimits, invalidProviderFields, isEnrollmentDeviceCountValid, providerFieldId,
 } from './partnerFieldLimits';
 import { UNIT_TABS, type PartnersMeTab, type SaveOutcome, type SaveUnit, type TabValidity } from './saveUnits';
-import type { TabKey } from './tabRegistry';
+import { tabFromHash, type TabKey } from './tabRegistry';
+import { useHashState } from '@/lib/useHashState';
 import { useFeaturesStore } from '@/stores/featuresStore';
 
 export type Partner = {
@@ -455,6 +456,8 @@ export function usePartnersMeUnit() {
   const [ipStatus, setIpStatus] = useState<IpAllowlistStatus | null>(null);
   const [ipStatusUnavailable, setIpStatusUnavailable] = useState(false);
   const [pinnableVersions, setPinnableVersions] = useState<PinnableVersions | null>(null);
+  // The load whose settings are shown, for what a tab reads when it is opened.
+  const [loadedGeneration, setLoadedGeneration] = useState(0);
   const [sendingDomainsCapability, setSendingDomainsCapability] = useState<SendingDomainsCapabilityDto | null>(null);
   const [sendingDomainsChecked, setSendingDomainsChecked] = useState(false);
 
@@ -483,6 +486,7 @@ export function usePartnersMeUnit() {
       setPartner(null);
       setState(null);
       setBaseline(null);
+      setPinnableVersions(null);
       clearServerErrors();
     }
     try {
@@ -501,6 +505,7 @@ export function usePartnersMeUnit() {
       setPartner(data);
       setState(next);
       setBaseline(next);
+      setLoadedGeneration(gen);
 
       // Best-effort: IP allowlist status for the editor (non-blocking). On
       // failure flag it, so the editor warns rather than silently hiding the
@@ -509,13 +514,6 @@ export function usePartnersMeUnit() {
         .then(r => (r.ok ? r.json() : Promise.reject(new Error('status fetch failed'))))
         .then((s: IpAllowlistStatus) => { if (isCurrent()) { setIpStatus(s); setIpStatusUnavailable(false); } })
         .catch(() => { if (isCurrent()) { setIpStatus(null); setIpStatusUnavailable(true); } });
-
-      // Best-effort: registered versions for the pin selectors (#2124). On
-      // failure the dropdowns offer "Latest promoted" only.
-      fetchWithAuth('/agent-versions/pinnable')
-        .then(r => (r.ok ? r.json() : Promise.reject(new Error('pinnable fetch failed'))))
-        .then((p: PinnableVersions) => { if (isCurrent()) setPinnableVersions(p); })
-        .catch(() => { if (isCurrent()) setPinnableVersions(null); });
 
       // Best-effort: decides whether the Sender Addresses tab appears at all.
       probeSendingDomains()
@@ -534,6 +532,36 @@ export function usePartnersMeUnit() {
       if (isCurrent()) setLoading(false);
     }
   }, [clearServerErrors]);
+
+  // Best-effort: registered versions for the pin selectors (#2124), which stand on
+  // Defaults alone: read once for each load, when that tab is opened. On failure
+  // the dropdowns offer "Latest promoted" only.
+  const tabShown = useRef<TabKey | null>(null);
+  const [defaultsOpen] = useHashState(false, hash => {
+    // An address that names no tab leaves the page on the one it shows.
+    tabShown.current = tabFromHash(hash) ?? tabShown.current;
+    return tabShown.current === 'defaults';
+  });
+  const versionsAskedFor = useRef(0);
+  const [versionsAnsweredFor, setVersionsAnsweredFor] = useState(0);
+  useEffect(() => {
+    if (!defaultsOpen || loadedGeneration === 0 || versionsAskedFor.current === loadedGeneration) return;
+    versionsAskedFor.current = loadedGeneration;
+    const isCurrent = () => generation.current === loadedGeneration;
+    fetchWithAuth('/agent-versions/pinnable')
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error('pinnable fetch failed'))))
+      .then((p: PinnableVersions) => { if (isCurrent()) setPinnableVersions(p); })
+      .catch(() => { if (isCurrent()) setPinnableVersions(null); })
+      .finally(() => { if (isCurrent()) setVersionsAnsweredFor(loadedGeneration); });
+  }, [defaultsOpen, loadedGeneration]);
+
+  // Until the answer is there a saved pin stands for itself: only an answer can call it unregistered.
+  const savedPins = baseline?.defaults.agentVersionPins;
+  const offeredVersions = useMemo<PinnableVersions | null>(() => {
+    if (versionsAnsweredFor === loadedGeneration) return pinnableVersions;
+    const own = (pin: string | undefined) => ({ versions: pin && pin !== 'latest' ? [pin] : [], promoted: [] });
+    return { components: { agent: own(savedPins?.agent), watchdog: own(savedPins?.watchdog) } };
+  }, [versionsAnsweredFor, loadedGeneration, pinnableVersions, savedPins]);
 
   /** Ends the loading state for a confirmed non-partner user (nothing to load). */
   const markNoPartner = useCallback(() => setLoading(false), []);
@@ -640,7 +668,7 @@ export function usePartnersMeUnit() {
     ipStatus,
     ipStatusUnavailable,
     ipQuestion,
-    pinnableVersions,
+    pinnableVersions: offeredVersions,
     sendingDomainsCapability,
     sendingDomainsChecked,
   };

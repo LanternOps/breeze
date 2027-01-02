@@ -84,15 +84,20 @@ export interface QuotesPageProps {
    *  `ContractsList` (the two dialogs differ in shape: a plain link there vs.
    *  an inline picker here). */
   lockedOrgId?: string;
+  /** Its name, where the host knows it: then the organizations are not read. */
+  lockedOrgName?: string;
 }
 
-export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
+export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {}) {
   usePageHistory();
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canWrite = can('quotes', 'write');
-  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  // The host that knows its organization spares the read of them all.
+  const orgNamed = Boolean(lockedOrgId && lockedOrgName);
+  const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // so it doesn't silently widen the quote view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
@@ -183,7 +188,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setOrgs(list);
   }, [stableT, lockedOrgId]);
 
-  useEffect(() => { void loadOrgs(); }, [loadOrgs]);
+  useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 
   // Load sites for the org picker in the dialog.
   const loadNewSites = useCallback(async (orgId: string) => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 // Mock fetchWithAuth — called directly for loadOrgs.
 const fetchWithAuth = vi.fn();
@@ -86,5 +86,24 @@ describe('ContractsList — empty states & locked org', () => {
 
     await screen.findByTestId('contracts-table');
     expect(screen.queryByRole('columnheader', { name: 'Organization' })).not.toBeInTheDocument();
+  });
+
+  const organizationReads = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
+
+  it('takes the name of its organization from the record, and reads no organizations', async () => {
+    listContracts.mockResolvedValue(json({ data: [ACTIVE_CONTRACT] }));
+    render(<ContractsList lockedOrgId="o1" lockedOrgName="Acme Dental" />);
+    await screen.findByTestId('contracts-table');
+    expect(organizationReads()).toBe(0);
+    fireEvent.click(screen.getAllByRole('checkbox', { name: /Contract A/ })[0]!);
+    fireEvent.click(await screen.findByTestId('contracts-bulk-action-cancel'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Acme Dental');
+  });
+
+  it('still reads them where no record gives the name', async () => {
+    listContracts.mockResolvedValue(json({ data: [ACTIVE_CONTRACT] }));
+    render(<ContractsList lockedOrgId="o1" />);
+    await screen.findByTestId('contracts-table');
+    expect(organizationReads()).toBe(1);
   });
 });
