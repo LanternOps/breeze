@@ -916,6 +916,10 @@
         "recidivist_endpoint": "Automatisch: hat ein Gerät eines gesperrten Partners",
         "card_testing": "Automatisch: Verdacht auf Kartentests"
       },
+      "adminReasons": {
+        "restrict": "Von einem Plattformadministrator eingeschränkt",
+        "fraud_flag_restore": "Nach einem Betrugshinweis der Abrechnung von einem Plattformadministrator wiederhergestellt"
+      },
       "accountStates": {
         "pending": "Konto ausstehend",
         "suspended": "Konto gesperrt",

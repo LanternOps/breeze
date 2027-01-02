@@ -916,6 +916,10 @@
         "recidivist_endpoint": "Automatic: has a device of a suspended partner",
         "card_testing": "Automatic: card testing suspected"
       },
+      "adminReasons": {
+        "restrict": "Restricted by a platform administrator",
+        "fraud_flag_restore": "Restored by a platform administrator after a billing fraud flag"
+      },
       "accountStates": {
         "pending": "Account pending",
         "suspended": "Account suspended",

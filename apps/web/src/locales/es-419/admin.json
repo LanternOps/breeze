@@ -916,6 +916,10 @@
         "recidivist_endpoint": "Automático: tiene un dispositivo de un partner suspendido",
         "card_testing": "Automático: sospecha de prueba de tarjetas"
       },
+      "adminReasons": {
+        "restrict": "Restringido por un administrador de la plataforma",
+        "fraud_flag_restore": "Restaurado por un administrador de la plataforma tras una alerta de fraude de facturación"
+      },
       "accountStates": {
         "pending": "Cuenta pendiente",
         "suspended": "Cuenta suspendida",

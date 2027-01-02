@@ -916,6 +916,10 @@
         "recidivist_endpoint": "Otomatik: askıya alınmış bir iş ortağının cihazına sahip",
         "card_testing": "Otomatik: kart denemesi şüphesi"
       },
+      "adminReasons": {
+        "restrict": "Bir platform yöneticisi tarafından kısıtlandı",
+        "fraud_flag_restore": "Faturalandırma dolandırıcılık uyarısından sonra bir platform yöneticisi tarafından geri yüklendi"
+      },
       "accountStates": {
         "pending": "Hesap beklemede",
         "suspended": "Hesap askıda",

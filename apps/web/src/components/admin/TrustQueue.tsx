@@ -15,7 +15,7 @@ import { TrustClassifierBanner, type TrustQueueClassifier } from './TrustClassif
 import { TrustQueueList, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
 import { TrustActionDialog, withReasonLost, type TrustAction } from './TrustActionDialog';
 import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText } from './secondFactorNeeded';
-import { codeLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
+import { ADMIN_REASON, codeLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
 
 const failedText = (t: TFunction<'admin'>, action: TrustAction): string => action === 'approve'
@@ -179,9 +179,10 @@ export default function TrustQueue() {
       : { reason, ...(override ? { override } : {}) };
 
     // A suspension is a state of the account. The trust state keeps its reason and its time.
+    // A restriction shows the reason that the queue gives for it from the next read on, not the words typed.
     const change: Partial<TrustQueueRow> = action === 'suspend'
       ? { status: 'suspended' }
-      : { trustState: 'restricted', trustReason: reason, trustChangedAt: new Date().toISOString() };
+      : { trustState: 'restricted', trustReason: ADMIN_REASON.restrict, trustChangedAt: new Date().toISOString() };
     const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id ? { ...candidate, ...change } : candidate));
     /** Stays until it is closed: somebody has to act on it. */
     const sayLeftovers = (answer: unknown) => {
@@ -241,7 +242,7 @@ export default function TrustQueue() {
       setRows((current) => current.filter((candidate) => candidate.id !== row.id));
     } else {
       setRows((current) => current.map((candidate) => candidate.id === row.id
-        ? { ...candidate, trustState, fraudFlagRestore: null, trustChangedAt: new Date().toISOString() }
+        ? { ...candidate, trustState, trustReason: ADMIN_REASON.restore, fraudFlagRestore: null, trustChangedAt: new Date().toISOString() }
         : candidate));
     }
   };
