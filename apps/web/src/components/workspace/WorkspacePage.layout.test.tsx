@@ -10,11 +10,11 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const perms = vi.hoisted(() => ({ allow: true }));
+const perms = vi.hoisted(() => ({ allow: true, loaded: true }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
-    permissions: perms.allow ? [{ resource: 'ai_sessions', action: 'use' }] : [],
-    can: (resource: string, action: string) => perms.allow && resource === 'ai_sessions' && action === 'use',
+    permissions: !perms.loaded ? undefined : perms.allow ? [{ resource: 'ai_sessions', action: 'use' }] : [],
+    can: (resource: string, action: string) => perms.loaded && perms.allow && resource === 'ai_sessions' && action === 'use',
   }),
 }));
 vi.mock('@/stores/auth', () => ({
@@ -52,6 +52,7 @@ const PAD = 'lg:pr-[424px]';
 beforeEach(() => {
   vi.clearAllMocks();
   perms.allow = true;
+  perms.loaded = true;
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () =>
     ({ ok: false, status: 404, json: vi.fn().mockResolvedValue({}), body: null }) as unknown as Response);
@@ -113,6 +114,44 @@ describe('the page while the side panel is open', () => {
     render(<WorkspacePage />);
     expect(screen.getByTestId('workspace-access-denied')).toBeInTheDocument();
     expect(screen.queryByTestId('workspace-page')).toBeNull();
+  });
+});
+
+describe('the height of the page', () => {
+  // A window 800 high: 64 of top bar, then main with 24 of padding, a notice of 52, and the page.
+  const box = (top: number, height: number) => ({ top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  const measured = (noticeHeight: number) => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.tagName === 'MAIN' ? 736 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'MAIN' ? box(64, 736) : box(64 + 24 + noticeHeight, 0);
+    });
+  };
+  const page = (notice: boolean) => <main style={{ paddingBottom: 24 }}>{notice && <p>A notice</p>}<WorkspacePage /></main>;
+  afterEach(() => vi.restoreAllMocks());
+
+  it('ends at the bottom of the window below a notice, also when the permissions come late', () => {
+    measured(52);
+    perms.loaded = false;
+    const view = render(page(true));
+    expect(screen.queryByTestId('workspace-page')).toBeNull();
+    perms.loaded = true;
+    view.rerender(page(true));
+    // 736 of main, less 24 + 52 above and 24 below.
+    expect(screen.getByTestId('workspace-page')).toHaveStyle({ height: '636px' });
+  });
+
+  it('takes the room back when the notice goes', async () => {
+    measured(52);
+    const view = render(page(true));
+    measured(0);
+    view.rerender(page(false));
+    await waitFor(() => expect(screen.getByTestId('workspace-page')).toHaveStyle({ height: '688px' }));
+  });
+
+  it('is as high as its content on paper', () => {
+    measured(52);
+    render(page(true));
+    expect(screen.getByTestId('workspace-page')).toHaveClass('print:h-auto!');
   });
 });
 
