@@ -1367,7 +1367,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     />
     {listChanged && (
       // Below the list and sticky to the viewport bottom, so the rows above never move.
-      <div className="pointer-events-none sticky bottom-4 z-10 mt-3 flex justify-center">
+      // On a phone the bar of a selection lies at the lower edge: it then stands above that bar.
+      <div className="pointer-events-none sticky bottom-4 z-10 mt-3 flex justify-center max-sm:[body:has([data-selection-bar])_&]:bottom-40">
         <div
           role="status"
           className="pointer-events-auto inline-flex items-center gap-3 rounded-full border bg-card px-4 py-2 text-sm shadow-lg"

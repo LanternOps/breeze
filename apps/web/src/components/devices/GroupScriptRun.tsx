@@ -148,17 +148,16 @@ export function useGroupScriptRun({
 
   /** The reason of a refusal in plain words, with the names of the groups it is about. */
   const describe = (err: unknown, groups: ScriptRunGroup[], fallback: string): string => {
-    const names = new Map(groups.map((group) => [group.id, group.name]));
+    // Two groups with the same name are told apart by their owner.
+    const label = ({ name, owner }: ScriptRunGroup) =>
+      owner && groups.filter((group) => group.name === name).length > 1 ? `${name} · ${owner}` : name;
+    const names = new Map(groups.map((group) => [group.id, label(group)]));
     const ids = err instanceof ActionError ? (err.body as { groupIds?: unknown } | null | undefined)?.groupIds : undefined;
     const named = (Array.isArray(ids) ? ids : []).flatMap((id) => names.get(String(id)) ?? []);
     if (err instanceof ActionError && err.code === "GROUP_NOT_FOUND" && named.length > 0) {
       return t("deviceGroupsPage.scriptRun.groupsNotFound", { count: named.length, groups: named.join(", ") });
     }
-    const owners = new Map(groups.flatMap(({ id, orgId }) => {
-      const owner = orgId ? organizationName(orgId) : undefined;
-      return owner ? [[id, owner] as const] : [];
-    }));
-    const reason = describeScriptExecuteError(err, t, names, fallback, owners);
+    const reason = describeScriptExecuteError(err, t, names, fallback);
     return err instanceof ActionError && err.code === "PARTNER_GROUP_TARGET_UNSUPPORTED" && named.length > 0
       ? `${named.join(", ")}: ${reason}`
       : reason;

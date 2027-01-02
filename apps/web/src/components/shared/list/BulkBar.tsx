@@ -212,6 +212,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
       onKeyDown={onKeyDown}
       data-testid={testId}
       className={inList ? IN_LIST_BAR : DOCKED_BAR}
+      data-selection-bar={inList ? undefined : ""}
     >
       <span className="mr-1 text-sm font-medium tabular-nums" data-testid={`${testId}-count`}>
         {selectedLabel}

@@ -732,6 +732,28 @@ describe('what the server leaves out or refuses is said on the page', () => {
     await waitFor(() => expect(listReads()).toBe(1 + 2 * readsAgain));
   });
 
+  it('tells two groups with the same name apart by their owner', async () => {
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true,
+      organizations: [{ id: 'org-1', partnerId: 'p-1', name: 'Customer One' } as never, { id: 'org-2', partnerId: 'p-1', name: 'Customer Two' } as never],
+    });
+    const listed = LIST_RESPONSES['/device-groups'] as { data: Record<string, unknown>[] };
+    override = (url) => {
+      const path = url.split('?')[0];
+      if (path === '/device-groups') return json({ ...listed, data: listed.data.map((group, i) => ({ ...group, name: 'Servers', orgId: `org-${i + 1}` })) });
+      if (path === PREVIEW_URL) return json({ error: 'server text', code: 'GROUP_NOT_FOUND', groupIds: ['group-1', 'group-2'] }, 404);
+      return undefined;
+    };
+    render(<DeviceGroupsPage />);
+    await waitFor(() => expect(screen.getAllByText('Servers')).toHaveLength(2));
+    // First checkbox is "select all groups".
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.click(await screen.findByTestId('groups-run-script'));
+    await waitFor(() => expect(errorToasts().map((toast) => toast.message)).toEqual([
+      expect.stringMatching(/Servers · Customer One, Servers · Customer Two/),
+    ]));
+  });
+
   it.each([
     ['the request fails', () => json({ error: 'Something else' }, 500), /Something else/],
     ['the answer holds no preview', () => json({ data: { count: 3 } }), /Could not read the devices of the selected groups/],

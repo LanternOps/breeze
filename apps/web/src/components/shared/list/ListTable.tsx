@@ -204,7 +204,7 @@ const TableRow = memo(function TableRow<Row>({
           </td>
         ))}
         {renderRowActions && (
-          <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', selected && 'bg-linear-to-r from-primary/5 to-primary/5', !current && ROW_HOVER_END, current && CURRENT_ROW.opaque)}>
+          <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', selected && 'bg-linear-to-r from-primary/5 to-primary/5', !current && ROW_HOVER_END, current && [CURRENT_ROW.opaque, 'group-hover/row:from-primary/15 group-hover/row:to-primary/15'])}>
             {renderRowActions(row, index)}
           </td>
         )}

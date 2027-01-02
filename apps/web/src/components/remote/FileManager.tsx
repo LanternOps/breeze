@@ -1319,7 +1319,7 @@ export default function FileManager({
 
           <div className="min-h-0 flex-1 overflow-auto">
           {truncated && !loading && !error && (
-            <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-truncated">
+            <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning-ink" data-testid="folder-truncated">
               {t('fileManager.truncated', { count: entries.length })}
             </p>
           )}
