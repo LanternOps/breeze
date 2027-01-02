@@ -162,6 +162,7 @@ describe('TrustActionPage', () => {
 
     expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
     expect(screen.queryByText('Access denied')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Partner trust action');
   });
 
   it('labels a suspend action and accepts the suspension success body', async () => {
