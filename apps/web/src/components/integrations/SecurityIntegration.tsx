@@ -666,9 +666,9 @@ export default function SecurityIntegration() {
     mappingMove.busy(site.s1SiteId) ? (
       <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
     ) : site.mappedOrgId ? (
-      <CheckCircle2 role="img" aria-label={t("pax8Integration.mapped")} className="inline h-4 w-4 text-emerald-600" />
+      <CheckCircle2 role="img" aria-label={t("pax8Integration.mapped")} className="inline h-4 w-4 text-success-ink" />
     ) : (
-      <AlertTriangle role="img" aria-label={t("pax8Integration.unmapped")} className="inline h-4 w-4 text-amber-500" />
+      <AlertTriangle role="img" aria-label={t("pax8Integration.unmapped")} className="inline h-4 w-4 text-warning-ink" />
     );
 
   return (

@@ -868,9 +868,9 @@ export default function HuntressIntegration() {
     mappingMove.busy(row.huntressOrgId) ? (
       <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
     ) : row.mappedOrgId ? (
-      <CheckCircle2 role="img" aria-label={t("pax8Integration.mapped")} className="inline h-4 w-4 text-emerald-600" />
+      <CheckCircle2 role="img" aria-label={t("pax8Integration.mapped")} className="inline h-4 w-4 text-success-ink" />
     ) : (
-      <AlertTriangle role="img" aria-label={t("pax8Integration.unmapped")} className="inline h-4 w-4 text-amber-500" />
+      <AlertTriangle role="img" aria-label={t("pax8Integration.unmapped")} className="inline h-4 w-4 text-warning-ink" />
     );
 
   return (
@@ -1622,7 +1622,7 @@ function CopyButton({
       className={`inline-flex items-center gap-1.5 rounded-md border bg-background px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ""}`}
     >
       {copied ? (
-        <Check className="h-3.5 w-3.5 text-emerald-600" />
+        <Check className="h-3.5 w-3.5 text-success-ink" />
       ) : (
         <Copy className="h-3.5 w-3.5" />
       )}
