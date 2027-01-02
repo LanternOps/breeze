@@ -2791,6 +2791,11 @@
     "softwareInventory": {
       "allowed": "Permitido",
       "allowedRequired": "Permitido, obrigatório",
+      "perUser_one": "Por usuário em {{formatted}} dispositivo",
+      "perUser_other": "Por usuário em {{formatted}} dispositivos",
+      "perUserTitle": "Instalado por um usuário apenas para si. Políticas e remoções não alcançam essas cópias.",
+      "storeApp": "App da Store",
+      "storeAppTitle": "As políticas e as remoções não alcançam os aplicativos da Microsoft Store.",
       "blocked": "Bloqueado",
       "audit": "Auditoria",
       "noPolicy": "Nenhuma política",

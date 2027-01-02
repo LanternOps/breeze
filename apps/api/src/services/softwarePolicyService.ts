@@ -18,6 +18,7 @@ import {
   type SoftwarePolicyViolation,
 } from '../db/schema';
 import type { SoftwareRuleList } from '@breeze/shared';
+import { machineWideSoftware } from './softwareInventoryScope';
 
 export { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 
@@ -865,7 +866,7 @@ export async function getSoftwareInventoryByDeviceIds(
         catalogId: softwareInventory.catalogId,
       })
       .from(softwareInventory)
-      .where(inArray(softwareInventory.deviceId, chunk));
+      .where(and(inArray(softwareInventory.deviceId, chunk), machineWideSoftware()));
 
     for (const row of rows as DeviceSoftwareInventoryRow[]) {
       const bucket = byDeviceId.get(row.deviceId);
@@ -897,7 +898,7 @@ export async function evaluateSoftwarePolicyForDevice(
       catalogId: softwareInventory.catalogId,
     })
     .from(softwareInventory)
-    .where(eq(softwareInventory.deviceId, deviceId));
+    .where(and(eq(softwareInventory.deviceId, deviceId), machineWideSoftware()));
 
   return evaluateSoftwarePolicyAgainstInventory(policy, inventory, { isArmed: isArmedDenial(policy) });
 }

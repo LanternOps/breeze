@@ -2,8 +2,9 @@ import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 import { db, withSystemDbAccessContext } from '../db';
 import { softwareInventory, softwareProducts, softwareProductResolutions } from '../db/schema';
+import { vulnerabilityMatchedSoftware } from './softwareInventoryScope';
 import {
-  RESOLVER_VERSION, VERSION_LINE_PRODUCT, buildCatalogIndex, loadCuratedDictionary, normalizeDisplayName, resolve,
+  RESOLVER_VERSION, VERSION_LINE_PRODUCT, buildCatalogIndex, loadCuratedDictionary, normalizeDisplayName, resolve, resolveStoreApp,
   type CatalogProduct, type Resolution, type ResolutionConfidence,
 } from './cpeResolver';
 import { captureException } from './sentry';
@@ -74,6 +75,7 @@ export async function refreshResolutionCache(): Promise<Record<ResolutionConfide
         sampleName: sql<string>`min(${softwareInventory.name})`,
       })
       .from(softwareInventory)
+      .where(vulnerabilityMatchedSoftware())
       .groupBy(sql`lower(trim(${softwareInventory.name}))`, sql`lower(trim(${softwareInventory.vendor}))`);
 
     // Keys already MATCHED at the current version → settled, skip. Unmatched rows
@@ -104,7 +106,7 @@ export async function refreshResolutionCache(): Promise<Record<ResolutionConfide
       let r: Resolution;
       let normalizedName: string;
       try {
-        r = resolve(k.sampleName, k.lookupVendor, index, curated);
+        r = resolveStoreApp(k.lookupName, k.lookupVendor, index) ?? resolve(k.sampleName, k.lookupVendor, index, curated);
         // Cut to the length of the column.
         normalizedName = normalizeDisplayName(k.sampleName).slice(0, NORMALIZED_NAME_MAX);
       } catch (error) {

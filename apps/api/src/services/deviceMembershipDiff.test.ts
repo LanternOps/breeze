@@ -144,7 +144,7 @@ describe('planDeviceMembershipChanges (read phase)', () => {
     expect(sql).toContain('"device_group_memberships"."org_id" = ');
     expect(params).toEqual(expect.arrayContaining([device.id, ORG, 'g1', 'g2', 'g3']));
     expect(mocks.matches).toHaveBeenCalledTimes(3);
-    for (const call of mocks.matches.mock.calls) expect(call[2]).toEqual({ excludeDecommissioned: true });
+    for (const call of mocks.matches.mock.calls) expect(call[2]).toEqual({ excludeDecommissioned: true, machineSoftwareOnly: true });
   });
 
   it('desired state follows the add/keep/remove rule', async () => {
@@ -256,7 +256,7 @@ describe('planDeviceMembershipChanges (read phase)', () => {
     expect(deviceId).toBe(device.id);
     expect(filters.map((f: { key: string }) => f.key)).toEqual(['g1', 'g2', 'g3']);
     expect(filters[0].filter).toEqual(ruleFor('g1'));
-    expect(options).toEqual({ excludeDecommissioned: true });
+    expect(options).toEqual({ excludeDecommissioned: true, machineSoftwareOnly: true });
     expect(Object.fromEntries(plan.desired)).toEqual({ g1: 'match', g2: 'miss', g3: 'match', g4: 'outside_site' });
   });
 

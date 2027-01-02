@@ -31,7 +31,7 @@ import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
  * services/deviceLifecycle.ts), which is what drops and re-adds the rows.
  * Pinned and static rows are explicit admin choices and are kept as they are.
  */
-export const GROUP_FILTER_SCOPE = { excludeDecommissioned: true } as const;
+export const GROUP_FILTER_SCOPE = { excludeDecommissioned: true, machineSoftwareOnly: true } as const;
 
 /**
  * Advisory class of the per-device re-evaluation lock. Fixed class ids in
