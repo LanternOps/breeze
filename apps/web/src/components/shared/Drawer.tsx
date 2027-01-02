@@ -3,6 +3,7 @@ import { acquireScrollLock } from './scrollLock';
 import { tabbableNodes } from './tabbable';
 import { modalAbove, trapTab, useOverlayFocusRecovery } from './overlayFocus';
 import { useToastDrawerOffset } from './toastDrawerOffset';
+import { useBackCloses } from './drawerBack';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -100,6 +101,11 @@ export function Drawer({
     onEscape: () => {
       if (!closeDisabled) onClose();
     },
+  });
+
+  useBackCloses(open, () => {
+    // Under another window its close button cannot be pressed either.
+    if (!closeDisabled && !(panelRef.current && modalAbove(panelRef.current, false))) onClose();
   });
 
   const handleKeyDown = useCallback(
