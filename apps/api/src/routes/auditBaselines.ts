@@ -23,6 +23,7 @@ import {
   switchedOffDetails,
   switchOffActiveBaselines,
 } from '../services/auditBaselineActivation';
+import { latestAuditBaselineResults } from '../services/auditBaselineLatest';
 import {
   applyRequestBaselineMatch,
   baselineApplyRecord,
@@ -432,30 +433,19 @@ auditBaselineRoutes.get(
       )`);
     }
 
-    const rows = await db
+    const latest = latestAuditBaselineResults(conditions);
+    const latestRows = await db
       .select({
-        result: auditBaselineResults,
+        result: { baselineId: latest.baselineId, compliant: latest.compliant, score: latest.score },
         baselineName: auditBaselines.name,
         baselineOsType: auditBaselines.osType,
       })
-      .from(auditBaselineResults)
-      .innerJoin(auditBaselines, eq(auditBaselineResults.baselineId, auditBaselines.id))
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(auditBaselineResults.checkedAt));
+      .from(latest)
+      .innerJoin(auditBaselines, eq(latest.baselineId, auditBaselines.id))
+      .where(query.osType ? eq(auditBaselines.osType, query.osType) : undefined)
+      // The answer lists the baselines in this order.
+      .orderBy(desc(latest.checkedAt), desc(latest.id));
 
-    const latestByDeviceBaseline = new Map<string, (typeof rows)[number]>();
-
-    for (const row of rows) {
-      if (query.osType && row.baselineOsType !== query.osType) {
-        continue;
-      }
-      const key = `${row.result.deviceId}:${row.result.baselineId}`;
-      if (!latestByDeviceBaseline.has(key)) {
-        latestByDeviceBaseline.set(key, row);
-      }
-    }
-
-    const latestRows = Array.from(latestByDeviceBaseline.values());
     const compliant = latestRows.filter((row) => row.result.compliant).length;
     const nonCompliant = latestRows.length - compliant;
     const averageScore = latestRows.length > 0

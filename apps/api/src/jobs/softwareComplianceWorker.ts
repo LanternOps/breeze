@@ -28,6 +28,7 @@ import {
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   markInactivePoliciesOutOfForce,
+  sameFindings,
   settlePolicyForce,
   upsertSoftwareComplianceStatuses,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
@@ -1426,17 +1427,30 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         violations += 1;
         recordSoftwarePolicyViolation(policy.mode, violationsWithStableTimestamps.length);
 
+        // Changes only: the same findings on the next pass write nothing.
+        if (existing?.status !== 'violation' || existing.outOfForceAt || !sameFindings(existing.violations, violationsWithStableTimestamps)) {
+          fireAudit({
+            orgId: policy.orgId ?? orgByDevice.get(deviceId) ?? null,
+            partnerId: policy.partnerId,
+            policyId: policy.id,
+            deviceId,
+            action: 'violation_detected',
+            actor: 'system',
+            details: {
+              mode: policy.mode,
+              violationCount: violationsWithStableTimestamps.length,
+            },
+          });
+        }
+      } else if (existing?.status === 'violation') {
         fireAudit({
           orgId: policy.orgId ?? orgByDevice.get(deviceId) ?? null,
           partnerId: policy.partnerId,
           policyId: policy.id,
           deviceId,
-          action: 'violation_detected',
+          action: 'violation_cleared',
           actor: 'system',
-          details: {
-            mode: policy.mode,
-            violationCount: violationsWithStableTimestamps.length,
-          },
+          details: { mode: policy.mode },
         });
       }
     } catch (error) {
