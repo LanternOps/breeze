@@ -206,13 +206,11 @@ const namespaceDuplicateBaselines = {
     'settings.json': 161, // +1 orgRecordControls.named "{{action}}: {{name}}" (pure interpolation); +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +1 contactsCard.portal.column "Portal" (product name, identical in pt-BR); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); columns.status x2 "Status"; +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
-    // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
-    // interpolations plus the SI hour symbol — no wording to translate (#3776).
     // +1 (#9561): ticketTimeBilling.laborBreakdown "{{hours}} h × {{rate}} = {{amount}}" is
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Help desk (connect.module, source.module) is the loanword pt-BR uses; Token, Normal and Total are identical.
     'ticketImport.json': 5,
-    'tickets.json': 18, // W07: Breeze Assist and Portal (pinned below)
+    'tickets.json': 17, // W07: Breeze Assist and Portal (pinned below)
     // Tool catalog W01 PR C (#5216): one reviewed cognate per locale — see the
     // per-locale note where it is not obvious.
     'toolSources.json': 1,
@@ -417,15 +415,13 @@ const namespaceDuplicateBaselines = {
     'settings.json': 159, // +1 orgRecordControls.named "{{action}}: {{name}}" (pure interpolation); +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +1 contactsCard.portal.column "Portal"; +ticketRouting loanwords (Portal/API/Normal/Status); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation); +2 permissionLabels.resources "Scripts", "Tickets", "Variables", "Webhooks" (identical words); +1 tenantVariablesPage.object "variables" (identical word)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
-    // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
-    // interpolations plus the SI hour symbol — no wording to translate (#3776).
     // +1 (#9561): ticketTimeBilling.laborBreakdown "{{hours}} h × {{rate}} = {{amount}}" is
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Token, Normal and Total are identical; windows.tickets "Tickets" is this catalog's term.
     'ticketImport.json': 4,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 22, // W07: Breeze Assist and Portal (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
+    'tickets.json': 21, // W07: Breeze Assist and Portal (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +1 (grouped overview): grouped.mac 'MAC' is an identical es-419 acronym.
@@ -657,8 +653,6 @@ const namespaceDuplicateBaselines = {
     'settings.json': 215, // +1 #12619 themingSettings.pM "3:45 PM" (the 12-hour example must show a 12-hour time); +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #11398 tools.profile.standard "Standard" (cognate profile name); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation); +4 permissionLabels.resources (Sites, Scripts, Tickets, Variables, Webhooks: identical words)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
-    // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
-    // interpolations plus the SI hour symbol — no wording to translate (#3776).
     // +2 (#7900 W3): ticketType.incident and createTicketPage.type — "Incident"/"Type" are identical in French.
     // +1 (#9561): ticketTimeBilling.laborBreakdown "{{hours}} h × {{rate}} = {{amount}}" is
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
@@ -666,7 +660,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 30, // W07: Breeze Assist (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
+    'tickets.json': 29, // W07: Breeze Assist (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-FR cognates.
@@ -895,14 +889,12 @@ const namespaceDuplicateBaselines = {
     'settings.json': 218, // +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #11398 tools.profile.standard "Standard" (cognate profile name); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation); +3 permissionLabels.resources (Sites, Scripts, Variables, Webhooks: identical words)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
-    // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
-    // interpolations plus the SI hour symbol — no wording to translate (#3776).
     // +2 (#7900 W3): ticketType.incident and createTicketPage.type — "Incident"/"Type" are identical in French.
     // +1 (#9561): ticketTimeBilling.laborBreakdown "{{hours}} h × {{rate}} = {{amount}}" is
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Sources and inactive are identical French words.
     'ticketImport.json': 2,
-    'tickets.json': 26, // W07: Breeze Assist (pinned below)
+    'tickets.json': 25, // W07: Breeze Assist (pinned below)
     'toolSources.json': 1,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-CA cognates.
@@ -1125,14 +1117,12 @@ const namespaceDuplicateBaselines = {
     'settings.json': 229, // +1 orgRecordControls.named "{{action}}: {{name}}" (pure interpolation); +1 #12619 themingSettings.pM "3:45 PM" (the 12-hour example must show a 12-hour time); +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +ticketRouting loanwords (Portal/API/Normal/Status), +1 wispMemory.columns.status; +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); columns.status x2 "Status"; +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #11398 tools.profile.standard "Standard" (cognate profile name); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
-    // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
-    // interpolations plus the SI hour symbol — no wording to translate (#3776).
     // +1 (#7900 W3): ticketType.problem — "Problem" is the identical German word.
     // #8313 W6 ticket import wizard: Detail and Name are identical German words.
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 21, // W07: Breeze Assist and Portal (pinned below); +1 #14903 ticketRecord.heading: "Ticket" is this catalog's own word
+    'tickets.json': 20, // W07: Breeze Assist and Portal (pinned below); +1 #14903 ticketRecord.heading: "Ticket" is this catalog's own word
     'toolSources.json': 1,
     // Topology (#5997): 'Name', 'Revision' and targetFields.hostname/port
     // ('Hostname'/'Port') are identical de-DE cognates.
@@ -1313,8 +1303,6 @@ const namespaceDuplicateBaselines = {
     'settings.json': 197, // +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +ticketRouting loanwords (Portal/API/Normal/Status); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #11398 tools.profile.standard "Standard" (cognate profile name); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation); +1 rowAction "{{action}}: {{name}}" (pure interpolation)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
-    // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
-    // interpolations plus the SI hour symbol — no wording to translate (#3776).
     // +1 (#9561): ticketTimeBilling.laborBreakdown "{{hours}} h × {{rate}} = {{amount}}" is
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Help desk (connect.module, source.module) and Email are the loanwords it-IT uses.
@@ -1322,7 +1310,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
     // +1 (#14905): ticketsPage.bulk.fieldOutcome "{{field}}: {{outcome}}" only joins two translated parts.
-    'tickets.json': 16, // W07: Breeze Assist and Email (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
+    'tickets.json': 15, // W07: Breeze Assist and Email (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +2 (grouped overview): grouped.mac 'MAC' and grouped.gateway 'Gateway' are identical it-IT cognates/acronyms.

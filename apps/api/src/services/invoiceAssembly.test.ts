@@ -171,7 +171,7 @@ describe('partitionTimeEntries — null rate is a structured gap, never zero (re
     expect(result.included.map((s) => s.sourceId)).toEqual(['a']);
     expect(result.blockedByCurrency).toEqual({});
     expect(result.missingRate).toEqual([
-      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR' }
+      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', isApproved: true }
     ]);
   });
 
@@ -179,16 +179,22 @@ describe('partitionTimeEntries — null rate is a structured gap, never zero (re
     // 23:30 on 3 July in New York is already 4 July on the timesheet, which
     // lists by the UTC day of the start. The partner zone must not change it.
     const startedAt = new Date('2026-07-04T03:30:00Z');
-    const result = partitionTimeEntries([{ ...row('b', null), startedAt, userId: 'u1' }], 'EUR', 'America/New_York');
+    const result = partitionTimeEntries([{ ...row('b', null), startedAt, userId: 'u1', technicianName: 'Tech One' }], 'EUR', 'America/New_York');
     expect(result.missingRate).toEqual([
-      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', day: '2026-07-04', technicianId: 'u1' }
+      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', isApproved: true, day: '2026-07-04', technicianId: 'u1', technicianName: 'Tech One' }
     ]);
+  });
+
+  it('says of each entry whether it is approved', () => {
+    const { missingRate } = partitionTimeEntries([row('a', null), { ...row('b', null), isApproved: false }], 'EUR');
+    expect(missingRate.map((m) => [m.sourceId, m.isApproved])).toEqual([['a', true], ['b', false]]);
   });
 
   it('leaves day and technician out when the row does not carry them', () => {
     const [gap] = partitionTimeEntries([row('b', null)], 'EUR').missingRate;
     expect(gap).not.toHaveProperty('day');
     expect(gap).not.toHaveProperty('technicianId');
+    expect(gap).not.toHaveProperty('technicianName');
   });
 
   it('a null-rate entry in another currency is still a missing-rate gap (there is no amount to block)', () => {
@@ -220,7 +226,7 @@ describe('mergeAssembly', () => {
   });
 
   it('concatenates included and merges blocked keys across parts', () => {
-    const gap = (id: string) => ({ sourceType: 'time_entry' as const, sourceId: id, ticketId: null, description: id, quantity: '1.00', currencyCode: 'USD' });
+    const gap = (id: string) => ({ sourceType: 'time_entry' as const, sourceId: id, ticketId: null, description: id, quantity: '1.00', currencyCode: 'USD', isApproved: false });
     const merged = mergeAssembly(
       { included: [spec('a')], blockedByCurrency: { USD: [spec('b')], GBP: [spec('c')] }, missingRate: [gap('m1')], heldForHourBlock: { count: 0, hours: 0 } },
       { included: [spec('d')], blockedByCurrency: { USD: [spec('e')] }, missingRate: [], heldForHourBlock: { count: 0, hours: 0 } },

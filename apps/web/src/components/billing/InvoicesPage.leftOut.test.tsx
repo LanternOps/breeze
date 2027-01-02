@@ -170,6 +170,25 @@ describe('InvoicesPage — work that the draft left out', () => {
     expect(await screen.findByTestId('invoices-left-out')).toBeInTheDocument();
   });
 
+  describe('whose work it is', () => {
+    const named = () => ({ data: { ...DRAFT, missingRate: [{ ...MINE, technicianName: 'Tech Me' }, { ...THEIRS, technicianName: 'Tech Other' }] } });
+
+    it('stands in the line of each entry for a person who may see the time of others', async () => {
+      assembleAnswer = async () => json(named());
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-left-out-missing-rate-te-1')).toHaveTextContent('Printer repair · Tech Me · ');
+      expect(screen.getByTestId('invoices-left-out-missing-rate-te-2')).toHaveTextContent('Server move · Tech Other · ');
+    });
+
+    it('is not said to anybody else', async () => {
+      state.user.permissions = ['read', 'write', 'manage_billing'].map((action) => ({ resource: 'time_entries', action }))
+        .concat({ resource: 'invoices', action: 'write' });
+      assembleAnswer = async () => json(named());
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-left-out-missing-rate')).not.toHaveTextContent(/Tech (Me|Other)/);
+    });
+  });
+
   describe('a person who may not set a rate', () => {
     const INVOICES: Perm[] = [{ resource: 'invoices', action: 'read' }, { resource: 'invoices', action: 'write' }];
     const TIME: Perm[] = [{ resource: 'time_entries', action: 'read' }, { resource: 'time_entries', action: 'write' }];
@@ -190,6 +209,24 @@ describe('InvoicesPage — work that the draft left out', () => {
       expect(screen.getByTestId('invoices-left-out-set-rate-te-1')).toBeInTheDocument();
       expect(screen.queryByTestId('invoices-left-out-set-rate-te-2')).toBeNull();
       expect(screen.getByTestId('invoices-left-out-rate-rights')).toBeInTheDocument();
+    });
+
+    it('may not set the rate of their own entry once it is approved', async () => {
+      state.user.permissions = [...INVOICES, ...TIME, { resource: 'time_entries', action: 'manage_billing' }];
+      const open = { ...MINE, timeEntryId: 'te-3', description: 'Phone call', isApproved: false };
+      assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [{ ...MINE, isApproved: true }, open] } });
+      await openAndAssemble();
+      await screen.findByTestId('invoices-left-out');
+      expect(screen.queryByTestId('invoices-left-out-set-rate-te-1')).toBeNull();
+      expect(screen.getByTestId('invoices-left-out-set-rate-te-3')).toBeInTheDocument();
+      expect(screen.getByTestId('invoices-left-out-rate-rights')).toHaveTextContent(/until those are approved/);
+    });
+
+    it('an administrator sets the rate of an approved entry too', async () => {
+      assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [{ ...THEIRS, isApproved: true }] } });
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-left-out-set-rate-te-2')).toBeInTheDocument();
+      expect(screen.queryByTestId('invoices-left-out-rate-rights')).toBeNull();
     });
 
     it('an administrator is told nothing about rights', async () => {

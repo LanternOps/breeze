@@ -19,17 +19,22 @@ function timesheetHref({ day, technicianId, timeEntryId }: MissingRateEntry): st
  * Whose rate this person may set, by the rules of `PATCH /time-entries/:id`: it
  * is not open to an organization's own users, billing terms need their own
  * right, and the entry of a colleague needs an administrator. So does an approved
- * entry, but the answer does not say whether an entry is approved.
+ * entry; an older API does not say whether an entry is approved.
+ *
+ * `maySeeNames` is the rule of the time list: the time of others is for an administrator.
  */
-function useMaySetRate(): (entry: MissingRateEntry) => boolean {
+function useTimeRights(): { maySetRate: (entry: MissingRateEntry) => boolean; maySeeNames: boolean } {
   const { can } = usePermissions();
   const claims = useJwtClaims();
   const myId = useAuthStore((s) => s.user?.id);
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
-  const mayPrice = can('time_entries', 'write') && can('time_entries', 'manage_billing')
-    && !(claims.status === 'resolved' && claims.claims.scope === 'organization');
+  const isOrgUser = claims.status === 'resolved' && claims.claims.scope === 'organization';
+  const mayPrice = can('time_entries', 'write') && can('time_entries', 'manage_billing') && !isOrgUser;
   const mayEditAll = isPlatformAdmin || can('*', '*');
-  return ({ technicianId }) => mayPrice && (mayEditAll || !technicianId || technicianId === myId);
+  return {
+    maySetRate: ({ technicianId, isApproved }) => mayPrice && (mayEditAll || (!isApproved && (!technicianId || technicianId === myId))),
+    maySeeNames: mayEditAll && !isOrgUser,
+  };
 }
 
 /** Billable time entries that an invoice left out because they have no hourly rate, each with the way to set one. */
@@ -38,7 +43,7 @@ export function MissingRateList({ entries, testIdPrefix }: {
   testIdPrefix: string;
 }) {
   const { t } = useTranslation('billing');
-  const maySetRate = useMaySetRate();
+  const { maySetRate, maySeeNames } = useTimeRights();
   // An entry without a day comes last; entries of one day keep their order.
   const byDay = [...entries].sort((a, b) => Number(!a.day) - Number(!b.day) || Number((a.day ?? '') > (b.day ?? '')) - Number((a.day ?? '') < (b.day ?? '')));
   return (
@@ -59,6 +64,7 @@ export function MissingRateList({ entries, testIdPrefix }: {
             <span className="min-w-0 break-words">
               <span className="font-medium">{entry.description}</span>
               <span className="text-foreground/70">
+                {maySeeNames && entry.technicianName && <> · {entry.technicianName}</>}
                 {entry.day && <> · {formatDate(`${entry.day}T00:00:00Z`, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' })}</>}
                 {' · '}{t('missingRate.hours', { hours: formatNumber(Number(entry.hours)) })}
               </span>
