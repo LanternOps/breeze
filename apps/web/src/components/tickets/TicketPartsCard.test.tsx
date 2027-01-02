@@ -705,6 +705,62 @@ describe('TicketPartsCard reads the catalog when it is to be chosen from', () =>
   });
 });
 
+describe('TicketPartsCard changes a part in the currency of the part', () => {
+  // The organization is billed in EUR by now; the part keeps the USD it was added with.
+  const both = { id: 'cat-1', name: 'NVMe 1TB', isActive: true, isBundle: false, itemType: 'hardware', sku: null, costBasis: '60.00', costCurrency: 'USD', prices: [{ currencyCode: 'EUR', unitPrice: '120.00' }, { currencyCode: 'USD', unitPrice: '100.00' }] };
+  const price = () => screen.getByTestId('ticket-parts-form-unit-price');
+  let item: Record<string, unknown>;
+  beforeEach(() => {
+    item = both;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method) return jsonRes({});
+      if (url.startsWith('/catalog')) return jsonRes([item]);
+      if (url === '/tickets/tk-1/parts') return jsonRes([{ ...parts[0], currencyCode: 'USD', catalogItemId: 'cat-0' }, { ...parts[0], id: 'p-2' }]);
+      return jsonRes(url.startsWith('/orgs/organizations') ? [{ id: 'org-1', name: 'Acme', currencyCode: 'EUR' }] : []);
+    });
+  });
+  const pickAnother = async () => {
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="EUR" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
+    const option = await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1');
+    const offered = option.textContent;
+    fireEvent.click(option);
+    return offered;
+  };
+
+  it('a picked item gives its price and cost in that currency, and the form shows the currency', async () => {
+    expect(await pickAnother()).toContain('$100.00');
+    expect(price()).toHaveValue(100);
+    expect(screen.getByTestId('ticket-parts-form-cost-basis')).toHaveValue(60);
+    expect(screen.getByTestId('ticket-parts-form-currency')).toHaveTextContent('USD');
+    expect(price()).toHaveAccessibleDescription('USD');
+  });
+
+  it('an item without a price in it leaves the price blank and says so; Save says what is missing', async () => {
+    item = { ...both, prices: [{ currencyCode: 'EUR', unitPrice: '120.00' }] };
+    expect(await pickAnother()).toContain('No USD price');
+    expect(price()).toHaveValue(null);
+    expect(screen.getByTestId('ticket-parts-form-price-note')).toHaveTextContent('No USD price');
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    expect(screen.getByTestId('ticket-parts-form-unit-price-problem')).toHaveTextContent('Enter a unit price');
+    expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit)?.method)).toBe(false);
+    fireEvent.change(price(), { target: { value: '7' } });
+    expect(screen.getByTestId('ticket-parts-form-price-note')).toBeEmptyDOMElement();
+  });
+
+  it('shows no currency beside the price of a part in the currency of the organization, or of a new one', async () => {
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="EUR" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-2'));
+    expect(screen.queryByTestId('ticket-parts-form-currency')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-part-edit-p-1'));
+    expect(screen.getByTestId('ticket-parts-form-currency')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+    expect(screen.queryByTestId('ticket-parts-form-currency')).toBeNull();
+  });
+});
+
 describe('TicketPartsCard for a person who may not read the catalog (#14905)', () => {
   const catalogCalls = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/catalog'));
   beforeEach(() => {

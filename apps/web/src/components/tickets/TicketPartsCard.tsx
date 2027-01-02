@@ -43,9 +43,9 @@ interface Props {
   onCountChange?: (count: number | null) => void;
   ticketId: string;
   /** The ticket org's currency (ISO 4217). Drives the catalog prefill (#3775):
-   *  unit price comes from the item's price-book row in THIS currency (blank
-   *  when the book has no row), cost only when the item's cost is denominated
-   *  in it. Ticket parts themselves are still single-currency — wave-4 boundary. */
+   *  the unit price of a new part comes from the item's price-book row in THIS
+   *  currency (blank when the book has no row), cost only when the item's cost is
+   *  denominated in it. A part that is edited keeps its own. Ticket parts themselves are still single-currency — wave-4 boundary. */
   currencyCode?: string;
   /** #10073: the ticket is a merged tombstone. Every part write on it answers
    *  409 TICKET_MERGED, so the list stays visible and nothing that writes is
@@ -95,6 +95,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // The part being edited is already invoiced: the pricing fields are locked
   // (disabled in the form, omitted from the PATCH body) — #3776 review #5.
   const [editingBilled, setEditingBilled] = useState(false);
+  /** The currency of the part being edited: the API never changes it, also when the organization has another by now. */
+  const [editingCurrency, setEditingCurrency] = useState('');
   const [description, setDescription] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
@@ -149,7 +151,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // Not read again, the currency may be the one before a change: no price is taken
   // by it, and the person types the price.
   const [currencyRead, setCurrencyRead] = useState(false);
-  const priceCurrency = currencyRead ? currencyCode : undefined;
+  const priceCurrency = editingId ? editingCurrency : currencyRead ? currencyCode : undefined;
   const loadCatalog = useCallback(async () => {
     const [body, organizationsRead] = await Promise.all([
       listCatalog({ isActive: true, isBundle: false, limit: 200 })
@@ -191,7 +193,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setCatalogItemId(it.id);
     setPickedItem(it);
     setDescription(it.name);
-    // Price-book row in the org currency, or blank — never another currency's row.
+    // Price-book row in the currency of the part, or blank — never another currency's row.
     const price = priceFor(it, priceCurrency);
     setUnitPrice(price != null ? String(Number(price)) : '');
     const costUsable = it.costBasis != null && !!priceCurrency && it.costCurrency?.toUpperCase() === priceCurrency.toUpperCase();
@@ -230,6 +232,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   const openEdit = (part: PartRow) => {
     setEditingId(part.id);
     setEditingBilled(part.billingStatus === 'billed');
+    setEditingCurrency(part.currencyCode);
     setDescription(part.description);
     setQuantity(String(Number(part.quantity)));
     setUnitPrice(String(Number(part.unitPrice)));
@@ -239,6 +242,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setAsked(false);
     setFormOpen(true);
   };
+
+  const otherCurrency = editingId !== null && editingCurrency !== currencyCode;
+  const unpriced = linkedItem !== null && !locked && priceCurrency && unitPrice.trim() === '' && priceFor(linkedItem, priceCurrency) === null;
+  const priceNote = unpriced ? t('common:longTail.catalog.CatalogItemPicker.noPriceInCurrency', { currency: priceCurrency }) : null;
 
   const qty = Number(quantity);
   const price = Number(unitPrice);
@@ -541,6 +548,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
             data-testid="ticket-parts-form-quantity"
           />
           {asked && problems.quantity && <p id="ticket-parts-form-quantity-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-quantity-problem">{problems.quantity}</p>}
+          <div className="flex items-center gap-2">
           <input
             type="number"
             min={0}
@@ -549,12 +557,20 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
             onChange={(e) => setUnitPrice(e.target.value)}
             placeholder={t('ticketPartsCard.unitPrice')}
             aria-label={t('ticketPartsCard.unitPrice')}
-            className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            className="w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
             aria-invalid={asked && problems.unitPrice ? true : undefined}
-            aria-describedby={asked && problems.unitPrice ? 'ticket-parts-form-unit-price-problem' : undefined}
+            aria-describedby={[
+              otherCurrency && 'ticket-parts-form-currency',
+              priceNote && 'ticket-parts-form-price-note',
+              asked && problems.unitPrice && 'ticket-parts-form-unit-price-problem',
+            ].filter(Boolean).join(' ') || undefined}
             data-testid="ticket-parts-form-unit-price"
           />
+          {otherCurrency && <span id="ticket-parts-form-currency" className="shrink-0 text-xs text-muted-foreground" data-testid="ticket-parts-form-currency">{editingCurrency}</span>}
+          </div>
+          {/* Mounted before it has words, so that they are announced. */}
+          <p id="ticket-parts-form-price-note" role="status" className="text-xs text-muted-foreground empty:sr-only" data-testid="ticket-parts-form-price-note">{priceNote}</p>
           {asked && problems.unitPrice && <p id="ticket-parts-form-unit-price-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-unit-price-problem">{problems.unitPrice}</p>}
           <input
             type="number"
