@@ -43,7 +43,8 @@ export default function RuleSetRules({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    // Scrolls sideways on a small screen, where the buttons of a rule are beyond the edge.
+    <div className="overflow-x-auto rounded-lg border bg-card" role="region" aria-label={t("detectionRules.editor.tabs.rules")} tabIndex={0}>
       <table className="w-full text-sm">
         <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
           <tr>

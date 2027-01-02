@@ -656,3 +656,17 @@ describe('A saved change, before the set was read again', () => {
     expect(screen.getByTestId('rule-set-name-input')).toHaveValue('New name');
   });
 });
+
+describe('The rules on a small screen', () => {
+  it('stand in a part that scrolls sideways, has a name and takes the focus', async () => {
+    vi.clearAllMocks();
+    current = setDetail();
+    routeFetch();
+    renderEditor();
+    await settle();
+    const part = screen.getByRole('region', { name: 'Rules' });
+    expect(part).toContainElement(screen.getByTestId('rule-delete-r1'));
+    expect(part).toHaveAttribute('tabindex', '0');
+    expect(part).toHaveClass('overflow-x-auto');
+  });
+});
