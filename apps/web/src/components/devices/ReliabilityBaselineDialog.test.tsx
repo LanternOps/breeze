@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { confirmLeave } from '@/lib/unsavedWork';
 import ReliabilityBaselineDialog from './ReliabilityBaselineDialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
@@ -168,5 +169,29 @@ describe('ReliabilityBaselineDialog (#5876)', () => {
     expect(screen.queryByTestId('baseline-error')).toBeNull();
     expect(toastMock).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe('what was typed in the marker', () => {
+  it.each([['baseline-note', 'Replaced RAM'], ['baseline-at', '']])('is asked about once before %s is dropped', (field, value) => {
+    const onClose = vi.fn();
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<ReliabilityBaselineDialog deviceId="dev-1" open onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByTestId(field), { target: { value: value || (screen.getByTestId(field) as HTMLInputElement).min } });
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('baseline-cancel'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    leave.mockRestore();
+  });
+
+  it('closes at once when only the reason was chosen', () => {
+    const onClose = vi.fn();
+    render(<ReliabilityBaselineDialog deviceId="dev-1" open onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('baseline-reason'), { target: { value: 'reimaged' } });
+    fireEvent.click(screen.getByTestId('baseline-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
