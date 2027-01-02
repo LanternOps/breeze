@@ -29,7 +29,7 @@ import {
   type SweepPreview,
   type SweepRequest,
 } from "./sweepsApi";
-import { claimSamePageHashClick } from "@/lib/samePageHashClick";
+import { seedRouterHistoryState } from "@/lib/replaceUrl";
 
 type Step = "scope" | "type" | "duration" | "preview" | "confirm";
 const STEP_ORDER: readonly Step[] = ["scope", "type", "duration", "preview", "confirm"];
@@ -203,12 +203,21 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
             ? preview !== null
             : false);
 
-  const { requestClose, discardDialog, release } = useDiscardGuard({
-    dirty: pathsText !== (prefill.paths ?? []).join("\n")
-      || ttl !== String(SECURITY_SWEEP_TTL_HOURS_DEFAULT)
-      || [orgIds, siteIds, groupTarget.groupIds, deviceTarget.deviceIds].some((picked) => (picked?.length ?? 0) > 0),
+  const dirty = pathsText !== (prefill.paths ?? []).join("\n")
+    || ttl !== String(SECURITY_SWEEP_TTL_HOURS_DEFAULT)
+    || [orgIds, siteIds, groupTarget.groupIds, deviceTarget.deviceIds].some((picked) => (picked?.length ?? 0) > 0);
+  const { requestClose, discardDialog, release } = useDiscardGuard({ dirty, busy, onClose });
+  // The link to the sweep that runs already: on the scans page it changes only the hash, once that was answered.
+  const toRunning = useDiscardGuard({
+    dirty,
     busy,
-    onClose,
+    holdsPage: false,
+    onClose: () => {
+      release();
+      onClose();
+      if (runningGroupId) window.location.hash = sweepsHash(runningGroupId);
+      seedRouterHistoryState();
+    },
   });
 
   const clearErrors = () => {
@@ -624,7 +633,10 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                   href={sweepGroupHref(runningGroupId)}
                   onClick={(event) => {
                     // On the scans page itself nothing reloads, so the dialog must make way.
-                    if (claimSamePageHashClick(event)) requestClose();
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    if (window.location.pathname !== "/security/scans") return;
+                    event.preventDefault();
+                    toRunning.requestClose();
                   }}
                   className="mt-1 inline-block font-medium underline"
                 >
@@ -685,6 +697,7 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
       </div>
     </Dialog>
     {discardDialog}
+    {toRunning.discardDialog}
     </>
   );
 }
