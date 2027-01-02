@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { useMayChange } from '../settings/PermissionFieldset';
 import { handleActionError } from '../../lib/runAction';
@@ -19,6 +20,10 @@ import { isUnusable, operationOf } from './toolUsable';
 import { useEnableSelected, withTool, type UpdateTools } from './useEnableSelected';
 
 const TIERS: ToolTier[] = [1, 2, 3];
+
+/** The actions stay at the right edge of a table that is wider than the page, and the switch beside them: `right-24` is their width. */
+const STICKY_ACTIONS = 'sticky right-0 z-[1] w-24 min-w-24 bg-card';
+const STICKY_ENABLED = 'sticky right-24 z-[1] bg-card shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
 
 /** A tier that somebody chose and has not saved, with the tier and the definition of the tool that they saw. */
 interface TierChoice { tier: ToolTier; from: ToolTier; revision: string }
@@ -458,9 +463,9 @@ export function DiscoveredToolsTable({
                 <th className="p-2">{t('tools.description')}</th>
                 <SortableTh {...list.column('proposed', t('tools.proposedTier'))} className="p-2" />
                 <SortableTh {...list.column('tier', t('tools.tier'))} className="p-2" />
-                <SortableTh {...list.column('enabled', t('tools.enabled'))} className="p-2" />
                 <th className="p-2">{t('tools.flags')}</th>
-                <th className="p-2">{t('tools.actions')}</th>
+                <SortableTh {...list.column('enabled', t('tools.enabled'))} className={cn('p-2', STICKY_ENABLED)} />
+                <th className={cn('p-2', STICKY_ACTIONS)}>{t('tools.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -469,7 +474,7 @@ export function DiscoveredToolsTable({
                 return (
                 <tr key={tool.id} data-testid={`tool-row-${tool.id}`} data-focus-row={tool.id} className="border-t">
                   {canChange && <td className="p-2">{selectBox(tool)}</td>}
-                  <td className="p-2 font-mono text-xs">{tool.qualifiedName}</td>
+                  <td className="min-w-40 break-all p-2 font-mono text-xs">{tool.qualifiedName}</td>
                   {isOpenapi && (
                     <td className="p-2 text-xs font-medium" data-testid={`tool-row-${tool.id}-method`}>{op?.method ?? ''}</td>
                   )}
@@ -485,9 +490,9 @@ export function DiscoveredToolsTable({
                   <td className="max-w-xs truncate p-2" title={tool.description}>{tool.description}</td>
                   <td className="p-2" data-testid={`tool-row-${tool.id}-proposed`}>{tool.proposedTier}</td>
                   <td className="p-2">{tierSelect(tool)}</td>
-                  <td className="p-2">{enabledSwitch(tool)}</td>
                   <td className="p-2">{flags(tool)}</td>
-                  <td className="p-2">{testButton(tool)}</td>
+                  <td className={cn('p-2', STICKY_ENABLED)}>{enabledSwitch(tool)}</td>
+                  <td className={cn('p-2', STICKY_ACTIONS)}>{testButton(tool)}</td>
                 </tr>
                 );
               })}

@@ -304,6 +304,23 @@ describe('DiscoveredToolsTable — openapi columns (#5217)', () => {
       expect(select.parentElement!.parentElement).toHaveClass('flex-wrap');
       expect(screen.getByTestId('tools-enable-reads').parentElement).toHaveClass('flex-wrap');
     });
+
+    it('keeps the switch and the actions of the table in view at its right edge, and the name wraps', () => {
+      renderTable([tool()]);
+      const row = screen.getByTestId('tool-row-t-1');
+      const [flags, enabled, actions] = within(row).getAllByRole('cell').slice(-3);
+      const [flagsHead, enabledHead, actionsHead] = screen.getAllByRole('columnheader').slice(-3);
+      expect(flags).not.toHaveClass('sticky');
+      expect(flagsHead).toHaveTextContent('Flags');
+      expect(enabled).toContainElement(screen.getByTestId('tool-row-t-1-enabled'));
+      expect(enabledHead).toHaveTextContent('Enabled');
+      expect(actions).toContainElement(screen.getByTestId('tool-row-t-1-test'));
+      expect(actionsHead).toHaveTextContent('Actions');
+      // The switch stands beside the actions: as far from the edge as these are wide.
+      for (const cell of [actions, actionsHead]) expect(cell).toHaveClass('sticky', 'right-0', 'w-24', 'min-w-24', 'bg-card');
+      for (const cell of [enabled, enabledHead]) expect(cell).toHaveClass('sticky', 'right-24', 'bg-card');
+      expect(within(row).getByText('hudu__get_asset')).toHaveClass('break-all');
+    });
   });
 
   describe('sorting and pages', () => {
