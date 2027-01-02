@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
 import { ChatDraftContext } from '../../assistant/draft';
-import { useT } from '../../i18n/uiContext';
+import { useT, useUiContext } from '../../i18n/uiContext';
 import { chromeString } from '../../prompt/chrome';
 import { usePromptIdentity } from '../../prompt/identity';
 import { NotificationsTab, useNotificationList } from '../../prompt/NotificationsTab';
@@ -41,6 +41,7 @@ const inTauri = () => '__TAURI_INTERNALS__' in window;
  */
 export default function AppShell() {
   const t = useT();
+  const { locale } = useUiContext();
   const caps = useAssistCapabilities();
   const tabs = availableTabs(caps);
   const [view, setView] = useState<ShellView>(() => firstTabFor(caps));
@@ -83,7 +84,7 @@ export default function AppShell() {
       // Read now, not from the last render: the hash may wait for the answer.
       if (useCapabilitiesStore.getState().server?.requests !== 'on') {
         go('assistant');
-        if (prefill) setDraft((cur) => (cur.trim() ? `${prefill}${cur}` : prefill));
+        if (prefill) setDraft((cur) => (cur.includes(prefill) ? cur : cur.trim() ? `${prefill}${cur}` : prefill));
         return;
       }
       go('requests');
@@ -201,7 +202,7 @@ export default function AppShell() {
       };
     }),
     ...(showNotifications
-      ? [{ key: 'notifications', label: chromeString('chrome.notifications', identity.locale) }]
+      ? [{ key: 'notifications', label: chromeString('chrome.notifications', identity.locale ?? locale) }]
       : []),
   ];
   const active = tabs.find((tab) => tab.id === current);

@@ -54,6 +54,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) })
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ status: 500, body: '' })) }));
 
 import { listen } from '@tauri-apps/api/event';
+import { setUiContext } from '../../i18n/uiContext';
 import { resetWelcomeForTests } from '../../welcome/Welcome';
 import AppShell from './AppShell';
 import { installDropGuard } from '../../shell/dropGuard';
@@ -343,6 +344,15 @@ describe('tray events', () => {
     expect(handlers.has('requests-unread-updated')).toBe(false);
   });
 
+  it("names the Notifications tab in the person's language before the agent has sent one", async () => {
+    act(() => setUiContext({ locale: 'de-DE' }));
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-notifications')!());
+    expect(tab('Benachrichtigungen')).toHaveAttribute('aria-selected', 'true');
+    act(() => setUiContext({ locale: 'en' }));
+  });
+
   it('show-notifications opens the notifications list', async () => {
     promptList.entries = [{ promptId: 'notice:a:1' }];
     render(<AppShell />);
@@ -522,6 +532,18 @@ describe('Request Support from the session pill', () => {
     render(<AppShell />);
     await act(async () => {});
     expect(box().value).toBe(`Problem mit der Remotesitzung ${SESSION}: `);
+  });
+
+  it('reporting the same session again adds nothing to the question in the assistant', async () => {
+    window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+    render(<AppShell />);
+    await act(async () => {});
+    fireEvent.change(box(), { target: { value: `Problem with remote session ${SESSION}: no picture` } });
+    await act(async () => {
+      window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(box().value).toBe(`Problem with remote session ${SESSION}: no picture`);
   });
 
   it('opens it when the hash arrives while the window is already up', async () => {
