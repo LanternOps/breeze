@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -57,5 +57,14 @@ describe('the backup tab by permission', () => {
     render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
     expect(await screen.findByText(/Assign a backup policy/)).toBeInTheDocument();
     expect(run()).toBeNull();
+  });
+
+  it('offers no run while the permissions are not known', async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'reader@example.com', name: 'Reader', mfaEnabled: true } as never });
+    render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
+    expect(await screen.findByTestId('device-backup-last-backup')).toBeInTheDocument();
+    expect(run()).toBeNull();
+    act(() => signIn(['devices', 'execute']));
+    expect(run()).toBeEnabled();
   });
 });

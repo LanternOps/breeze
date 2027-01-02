@@ -69,7 +69,8 @@ export default function AnomalyEpisodeCard({
   const { t } = useTranslation('devices');
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
   // PATCH of an episode asks for alerts:write, whatever the action.
-  const mayAct = usePermissions().can('alerts', 'write') && !compact;
+  const { can } = usePermissions();
+  const mayAct = can('alerts', 'write') && !compact;
   const [updating, setUpdating] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const remediationEnabled = mlFlags.flags['ml.remediation_suggestions.enabled']?.enabled === true;
@@ -151,7 +152,7 @@ export default function AnomalyEpisodeCard({
             {t('deviceAnomaliesPanel.dismissedSnoozedUntil', { when: formatWhen(episode.snoozedUntil) })}
           </span>
         )}
-        {episode.promoted && episode.linkedAlertId && (
+        {episode.promoted && episode.linkedAlertId && can('alerts', 'read') && (
           <a href={`/alerts/${episode.linkedAlertId}`} aria-label={t('deviceAnomaliesPanel.openAlertNamed', { anomaly: headline })}
             className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-medium text-primary hover:underline">
             <ExternalLink className="h-3 w-3" />

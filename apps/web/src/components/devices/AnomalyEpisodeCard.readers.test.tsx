@@ -67,4 +67,10 @@ describe('the card of an anomaly by permission', () => {
     act(() => signIn(['alerts', 'write']));
     expect(buttons()).toHaveLength(4);
   });
+
+  it.each([['alerts', true], ['devices', false]])('leads to its alert with %s:read: %s', (resource, opens) => {
+    signIn(['devices', 'read'], [resource, 'read']);
+    draw({ status: 'promoted', promoted: true, linkedAlertId: 'alert-1' });
+    expect(screen.queryByRole('link', { name: /Open alert/ }) !== null).toBe(opens);
+  });
 });
