@@ -16,6 +16,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
@@ -123,8 +124,8 @@ describe('WebhooksPage form opened while the former one is still saved', () => {
   it('stays open with its text when the save finishes', async () => {
     render(<WebhooksPage />);
     await screen.findByText('Relay 2');
-    const edit = (n: number) => fireEvent.click(within(screen.getByText(`https://hooks.example.com/${n}`, { selector: 'td *, td' }).closest('tr')!).getByRole('button', { name: /edit/i }));
-    edit(1);
+    const edit = (n: number) => chooseInRow('edit', `wh-${n}`);
+    await edit(1);
     const base = fetchWithAuth.getMockImplementation()!;
     const waiting: Array<() => void> = [];
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -136,14 +137,13 @@ describe('WebhooksPage form opened while the former one is still saved', () => {
     await waitFor(() => expect(waiting).toHaveLength(1));
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    edit(2);
+    await edit(2);
     const name = await screen.findByDisplayValue('Relay 2');
     fireEvent.change(name, { target: { value: 'Typed' } });
     await act(async () => { waiting.forEach(answer => answer()); });
     expect(screen.getByDisplayValue('Typed')).toBeInTheDocument();
   });
 
-  const row = (n: number) => within(screen.getByText(`https://hooks.example.com/${n}`, { selector: 'td *, td' }).closest('tr')!);
   /** Holds what matches until it is released, and answers it then. */
   const holdRequests = (match: (url: string, init?: RequestInit) => boolean, answer?: () => Promise<Response>) => {
     const base = fetchWithAuth.getMockImplementation()!;
@@ -169,11 +169,11 @@ describe('WebhooksPage form opened while the former one is still saved', () => {
     render(<WebhooksPage />);
     await screen.findByText('Relay 2');
     const patch = holdRequests((_url, init) => init?.method === 'PATCH', () => json({ ...hook(1), url: 'https://hooks.example.com/moved' }));
-    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    await chooseInRow('edit', 'wh-1');
     const dialog = await press(/save|update/i);
     await waitFor(() => expect(patch.waiting).toHaveLength(1));
     await leave(dialog);
-    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    await chooseInRow('edit', 'wh-1');
     // The list is read again after the save; that answer is not waited for.
     const list = holdRequests(url => /^\/webhooks\?/.test(url));
     await patch.release();
@@ -186,12 +186,12 @@ describe('WebhooksPage form opened while the former one is still saved', () => {
   it('does not show a failure of the former one in the form', async () => {
     render(<WebhooksPage />);
     await screen.findByText('Relay 2');
-    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    await chooseInRow('edit', 'wh-1');
     const list = holdRequests(url => /^\/webhooks\?/.test(url), () => json({ error: 'boom' }, 500));
     const dialog = await press(/save|update/i);
     await waitFor(() => expect(list.waiting).toHaveLength(1));
     await leave(dialog);
-    fireEvent.click(row(2).getByRole('button', { name: /edit/i }));
+    await chooseInRow('edit', 'wh-2');
     await screen.findByDisplayValue('Relay 2');
     await list.release();
     expect(screen.queryByText('Failed to fetch webhooks')).toBeNull();
@@ -205,12 +205,12 @@ describe('WebhooksPage form opened while the former one is still saved', () => {
     const base = fetchWithAuth.getMockImplementation()!;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
       init?.method === 'PATCH' ? json({ error: 'Name is taken' }, 400) : base(url, init));
-    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    await chooseInRow('edit', 'wh-1');
     const dialog = await press(/save|update/i);
     expect(await within(dialog).findByText('Name is taken')).toBeInTheDocument();
     await leave(dialog);
     expect(screen.queryByText('Name is taken')).toBeNull();
-    fireEvent.click(row(2).getByRole('button', { name: /edit/i }));
+    await chooseInRow('edit', 'wh-2');
     await screen.findByDisplayValue('Relay 2');
     expect(screen.queryByText('Name is taken')).toBeNull();
   });
@@ -218,12 +218,12 @@ describe('WebhooksPage form opened while the former one is still saved', () => {
   it('stays open when a deletion finishes', async () => {
     render(<WebhooksPage />);
     await screen.findByText('Relay 2');
-    fireEvent.click(row(1).getByRole('button', { name: /delete/i }));
+    await chooseInRow('delete', 'wh-1');
     const list = holdRequests(url => /^\/webhooks\?/.test(url));
     const dialog = await press(/delete/i);
     await waitFor(() => expect(list.waiting).toHaveLength(1));
     await leave(dialog);
-    fireEvent.click(row(2).getByRole('button', { name: /edit/i }));
+    await chooseInRow('edit', 'wh-2');
     await screen.findByDisplayValue('Relay 2');
     await list.release();
     expect(screen.getByDisplayValue('Relay 2')).toBeInTheDocument();

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
+import { expectReadable, PANE_BASES, worstContrast } from '../../testUtils/themeContrast';
 
 /*
  * The colours of the integration cards in both themes, read from the source. A
@@ -54,4 +54,18 @@ const coloured = FILES.flatMap((file) => classesOf(file)
 
 describe('coloured words of the integration cards clear 4.5:1 in both themes', () => {
   it.each(coloured)('%s: %s', (file, classes) => expectReadable(file, classes, [], PANE_BASES));
+});
+
+/** A sign that alone says how a row stands. The other files still have signs in a palette colour. */
+const SIGN = /(?:^|\s)h-\d(?:\.5)? w-\d/;
+const signs = ['HuntressIntegration.tsx', 'SecurityIntegration.tsx'].flatMap((file) => classesOf(file)
+  .filter((classes) => COLOURED_TEXT.test(classes) && SIGN.test(classes))
+  .map((classes): [string, string] => [file, classes]));
+
+describe('the coloured signs of a mapping clear 3:1 in both themes', () => {
+  it.each(signs)('%s: %s', (_file, classes) => {
+    for (const theme of ['light', 'dark'] as const) {
+      expect(worstContrast(theme, classes, [], PANE_BASES).ratio, theme).toBeGreaterThanOrEqual(3);
+    }
+  });
 });

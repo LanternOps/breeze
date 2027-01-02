@@ -21,6 +21,8 @@ import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from
 import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
+import { ListSortSelect } from "../shared/list/ListSortSelect";
+import { CardField, DataCard, ResponsiveTable } from "../shared/ResponsiveTable";
 import { SortableTh } from "../shared/SortableTh";
 import { useListFocus } from "../shared/list/useListFocus";
 import { useSortedPages } from "../settings/useSortedPages";
@@ -73,12 +75,20 @@ type SiteRow = {
 };
 
 type SaveState = {
-  status: "idle" | "saving" | "saved" | "error";
+  status: "idle" | "saving" | "saved" | "warning" | "error";
   message?: string;
 };
 type SyncState = {
   status: "idle" | "syncing" | "done" | "warning" | "error";
   message?: string;
+};
+
+const SAVE_MESSAGE_CLASS: Record<SaveState["status"], string> = {
+  idle: "text-success-ink",
+  saving: "text-success-ink",
+  saved: "text-success-ink",
+  warning: "text-warning-ink",
+  error: "text-destructive-ink",
 };
 
 const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
@@ -210,7 +220,15 @@ export default function SecurityIntegration() {
   const statusSeq = useRef(0);
   const sitesSeq = useRef(0);
   const orgsSeq = useRef(0);
-  useEffect(() => () => syncAbortRef.current?.abort(), []);
+  // What a save or a sync has to say stands beside its button; only a person who left the panel is told by a toast.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      syncAbortRef.current?.abort();
+    };
+  }, []);
 
   const unmappedCount = useMemo(
     () => sites.filter((row) => !row.mappedOrgId).length,
@@ -365,17 +383,17 @@ export default function SecurityIntegration() {
         errorFallback: t(
           "securityIntegration.failedToSaveTheSentinelOneIntegration",
         ),
-        successMessage: integration
-          ? t("securityIntegration.integrationUpdated")
-          : t("securityIntegration.integrationConnected"),
+        suppressErrorToast: () => shown.current,
         onUnauthorized: UNAUTHORIZED,
       });
       if (syncBeforeRef.current && result?.data?.updatedAt)
         syncBeforeRef.current.updatedAt = result.data.updatedAt;
-      setSaveState({
-        status: "saved",
-        message: result?.warning ?? t("securityIntegration.integrationSaved"),
-      });
+      const message = result?.warning ?? t("securityIntegration.integrationSaved");
+      setSaveState({ status: result?.warning ? "warning" : "saved", message });
+      if (!shown.current) {
+        showToast({ type: result?.warning ? "warning" : "success", message });
+        return;
+      }
       setKept({ name, managementUrl });
       setApiToken("");
       setShowToken(false);
@@ -385,10 +403,6 @@ export default function SecurityIntegration() {
       const message =
         err instanceof ActionError ? err.message : t("securityIntegration.networkError");
       setSaveState({ status: "error", message });
-      handleActionError(
-        err,
-        t("securityIntegration.failedToSaveTheSentinelOneIntegration"),
-      );
     } finally {
       setSaving(false);
     }
@@ -424,9 +438,13 @@ export default function SecurityIntegration() {
         errorFallback: t(
           "securityIntegration.failedToScheduleASentinelOneSync",
         ),
-        successMessage: t("securityIntegration.sentineloneSyncTriggered"),
+        suppressErrorToast: () => shown.current,
         onUnauthorized: UNAUTHORIZED,
       });
+      if (!shown.current) {
+        showToast({ type: "success", message: t("securityIntegration.syncTriggered") });
+        return;
+      }
       const waiting = () =>
         setSyncState({
           status: "syncing",
@@ -477,10 +495,8 @@ export default function SecurityIntegration() {
       if (controller.signal.aborted) return;
       await load(true);
       if (controller.signal.aborted) return;
-      const say = (status: "done" | "warning" | "error", message: string) => {
+      const say = (status: "done" | "warning" | "error", message: string) =>
         setSyncState({ status, message });
-        showToast({ type: status === "done" ? "success" : status, message });
-      };
       if (seen.disconnected) {
         say("warning", t("securityIntegration.syncNotConnected"));
       } else if (seen.ended) {
@@ -501,10 +517,6 @@ export default function SecurityIntegration() {
       const message =
         err instanceof ActionError ? err.message : t("securityIntegration.networkError");
       setSyncState({ status: "error", message });
-      handleActionError(
-        err,
-        t("securityIntegration.failedToScheduleASentinelOneSync"),
-      );
     } finally {
       if (syncAbortRef.current === controller) {
         syncAbortRef.current = null;
@@ -615,10 +627,22 @@ export default function SecurityIntegration() {
     />
   );
 
+  const saveMessage = (
+    <span
+      role="status"
+      className={`text-sm empty:sr-only ${SAVE_MESSAGE_CLASS[saveState.status]}`}
+      data-testid="s1-save-message"
+    >
+      {saveState.message}
+    </span>
+  );
+
   if (!read) {
     return (
       <StateRegion label={t("securityIntegration.sentineloneIntegration")} className="space-y-6">
         {header}
+        {/* The first save went through and the read after it did not. */}
+        {saveState.message && <p>{saveMessage}</p>}
         {loadError && !loading ? (
           <LoadErrorState
             error={loadError}
@@ -638,6 +662,46 @@ export default function SecurityIntegration() {
       </StateRegion>
     );
   }
+
+  // A row of the mapping, in the table and on its card on a phone.
+  const siteColumns = [
+    { key: "site", label: t("securityIntegration.s1Site") },
+    { key: "agents", label: t("securityIntegration.agents") },
+    { key: "org", label: t("securityIntegration.breezeOrganization") },
+  ] as const;
+  const siteName = (site: SiteRow) => (
+    <>
+      <div className="font-medium">{site.s1SiteName || site.s1SiteId}</div>
+      <div className="text-xs text-muted-foreground">
+        ID {site.s1SiteId}
+        {site.provisional && (
+          <span className={`ml-2 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${CHIP_TONE.warning}`}>
+            {t("securityIntegration.pendingSync")}
+          </span>
+        )}
+      </div>
+    </>
+  );
+  const siteOrg = (site: SiteRow, testId: string) => (
+    <MappingOrgField
+      thing={asThing(site)}
+      organizations={orgOptions}
+      placeholder={t("securityIntegration.selectOrganization")}
+      drafts={mappingDrafts}
+      mayChange={mayChange}
+      busy={mappingMove.busy(site.s1SiteId)}
+      onSave={(orgId) => mappingMove.ask(asThing(site), orgId)}
+      testId={testId}
+    />
+  );
+  const siteStatus = (site: SiteRow) =>
+    mappingMove.busy(site.s1SiteId) ? (
+      <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
+    ) : site.mappedOrgId ? (
+      <CheckCircle2 role="img" aria-label={t("pax8Integration.mapped")} className="inline h-4 w-4 text-success-ink" />
+    ) : (
+      <AlertTriangle role="img" aria-label={t("pax8Integration.unmapped")} className="inline h-4 w-4 text-warning-ink" />
+    );
 
   return (
     <StateRegion label={t("securityIntegration.sentineloneIntegration")}>
@@ -833,13 +897,7 @@ export default function SecurityIntegration() {
               </button>
             )}
             {/* There before its text, or a screen reader may miss it. */}
-            <span
-              role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
-              data-testid="s1-save-message"
-            >
-              {saveState.message}
-            </span>
+            {saveMessage}
             <span
               role="status"
               className={`min-w-0 break-words text-sm empty:sr-only ${SYNC_MESSAGE_CLASS[syncState.status]}`}
@@ -994,80 +1052,66 @@ export default function SecurityIntegration() {
               onRetry={() => void fetchSites()}
               testId="s1-sites-error"
             />
+          ) : sites.length === 0 ? (
+            <p className="mt-4 py-6 text-sm text-muted-foreground" data-testid="s1-sites-empty">
+              {t("securityIntegration.noSentinelOneSitesDiscoveredYetSaveCredentialsAnd")}
+            </p>
           ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <SortableTh {...siteList.column("site", t("securityIntegration.s1Site"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
-                  <SortableTh {...siteList.column("agents", t("securityIntegration.agents"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
-                  <SortableTh {...siteList.column("org", t("securityIntegration.breezeOrganization"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
-                  <th className="pb-2">{t("common:labels.status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {siteList.pageRows.map((site) => (
-                  <tr
-                    key={site.s1SiteId}
-                    data-focus-row={site.s1SiteId}
-                    className="border-b last:border-0"
-                    data-testid={`s1-site-${site.s1SiteId}`}
-                  >
-                    <td className="py-3 pr-4">
-                      <div className="font-medium">
-                        {site.s1SiteName || site.s1SiteId}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        ID {site.s1SiteId}
-                        {site.provisional && (
-                          <span className={`ml-2 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${CHIP_TONE.warning}`}>
-                            {t("securityIntegration.pendingSync")}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {site.agentsCount}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <MappingOrgField
-                        thing={asThing(site)}
-                        organizations={orgOptions}
-                        placeholder={t("securityIntegration.selectOrganization")}
-                        drafts={mappingDrafts}
-                        mayChange={mayChange}
-                        busy={mappingMove.busy(site.s1SiteId)}
-                        onSave={(orgId) => mappingMove.ask(asThing(site), orgId)}
-                        testId={`s1-site-map-${site.s1SiteId}`}
-                      />
-                    </td>
-                    <td className="py-3">
-                      {mappingMove.busy(site.s1SiteId) ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                      ) : site.mappedOrgId ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      ) : (
-                        <AlertTriangle className="h-4 w-4 text-amber-500" />
-                      )}
-                    </td>
+          <ResponsiveTable
+            className="mt-4"
+            variant="flat"
+            table={
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {siteColumns.map(({ key, label }) => (
+                      <SortableTh key={key} {...siteList.column(key, label)} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                    ))}
+                    <th className="pb-2">{t("common:labels.status")}</th>
                   </tr>
-                ))}
-                {sites.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="py-6 text-sm text-muted-foreground"
-                      data-testid="s1-sites-empty"
+                </thead>
+                <tbody>
+                  {siteList.pageRows.map((site) => (
+                    <tr
+                      key={site.s1SiteId}
+                      data-focus-row={site.s1SiteId}
+                      className="border-b last:border-0"
+                      data-testid={`s1-site-${site.s1SiteId}`}
                     >
-                      {t(
-                        "securityIntegration.noSentinelOneSitesDiscoveredYetSaveCredentialsAnd",
-                      )}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                      <td className="min-w-32 py-3 pr-4 [overflow-wrap:anywhere]">{siteName(site)}</td>
+                      <td className="py-3 pr-4 text-muted-foreground">
+                        {site.agentsCount}
+                      </td>
+                      <td className="min-w-44 py-3 pr-4">{siteOrg(site, `s1-site-map-${site.s1SiteId}`)}</td>
+                      <td className="py-3">{siteStatus(site)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            }
+            cards={
+              <>
+                <ListSortSelect {...siteList.sortSelect} options={siteColumns} />
+                {siteList.pageRows.map((site) => (
+                  <div key={site.s1SiteId} data-testid={`s1-site-card-${site.s1SiteId}`}>
+                    <DataCard rowId={site.s1SiteId}>
+                      {siteName(site)}
+                      <div className="mt-2 space-y-1">
+                        <CardField label={t("securityIntegration.agents")}>{site.agentsCount}</CardField>
+                        <CardField label={t("common:labels.status")}>{siteStatus(site)}</CardField>
+                      </div>
+                      <div className="mt-3">
+                        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          {t("securityIntegration.breezeOrganization")}
+                        </p>
+                        {siteOrg(site, `s1-site-card-map-${site.s1SiteId}`)}
+                      </div>
+                    </DataCard>
+                  </div>
+                ))}
+              </>
+            }
+          />
           )}
           {siteList.pager && <ListPager {...siteList.pager} />}
         </div>

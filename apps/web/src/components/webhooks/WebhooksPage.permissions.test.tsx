@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ granted: new Set<string>() }));
@@ -58,13 +58,13 @@ async function renderLoaded() {
   await screen.findByText('HTTP 500');
 }
 
-// Every write control on the page, by accessible name. "Edit webhook" matches
-// both the list row's icon button and the detail panel's button.
+// Every write control on the page, by accessible name. Edit and delete of a row
+// stand in its menu, which is there only with an action in it.
 const WRITE_CONTROLS: Array<[string, RegExp]> = [
   ['New Webhook', /^new webhook$/i],
   ['list Test', /^test$/i],
-  ['Edit webhook (list + detail)', /^edit webhook$/i],
-  ['Delete webhook', /^delete webhook$/i],
+  ['list menu (edit, delete)', /^actions for alert relay$/i],
+  ['detail Edit webhook', /^edit webhook$/i],
   ['detail Test webhook', /^test webhook$/i],
   ['delivery Retry', /^retry$/i],
   ['status toggle', /^active$/i],
@@ -111,7 +111,8 @@ describe('WebhooksPage write controls require organizations:write', () => {
     await renderLoaded();
 
     expect(renderedWriteControls()).toEqual(WRITE_CONTROLS.map(([label]) => label));
-    expect(screen.getAllByRole('button', { name: /^edit webhook$/i })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: /^actions for alert relay$/i }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit webhook', 'Delete webhook']);
     expect(screen.getByRole('combobox', { name: 'Test event' })).toBeInTheDocument();
   });
 });

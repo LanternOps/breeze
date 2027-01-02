@@ -20,6 +20,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { showToast } from '../shared/Toast';
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 
 // #6767. PATCH /webhooks/:id speaks `status: 'active' | 'paused' | 'failed'`.
 // The list toggle sent `{ enabled }`, which the API's zod schema strips, then
@@ -106,8 +107,8 @@ describe('WebhooksPage — enable/disable (#6767)', () => {
     serve(webhook({ status: 'paused' }), (body) => json(webhook({ status: 'paused', ...body })));
     render(<WebhooksPage />);
 
-    const [editButton] = await screen.findAllByTitle('Edit webhook');
-    fireEvent.click(editButton!);
+    await screen.findByTestId('webhooks-table-row-wh-1');
+    await chooseInRow('edit');
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(patchBodies()).toHaveLength(1));
@@ -120,8 +121,8 @@ describe('WebhooksPage — enable/disable (#6767)', () => {
     serve(webhook(), (body) => json(webhook({ ...body })));
     render(<WebhooksPage />);
 
-    const [editButton] = await screen.findAllByTitle('Edit webhook');
-    fireEvent.click(editButton!);
+    await screen.findByTestId('webhooks-table-row-wh-1');
+    await chooseInRow('edit');
     fireEvent.click(screen.getByRole('button', { name: 'Enabled' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
@@ -133,8 +134,8 @@ describe('WebhooksPage — enable/disable (#6767)', () => {
     serve(webhook(), (body) => json(webhook({ ...body })));
     render(<WebhooksPage />);
 
-    const [editButton] = await screen.findAllByTitle('Edit webhook');
-    fireEvent.click(editButton!);
+    await screen.findByTestId('webhooks-table-row-wh-1');
+    await chooseInRow('edit');
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() =>

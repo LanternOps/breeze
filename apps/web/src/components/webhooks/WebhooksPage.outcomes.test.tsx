@@ -74,7 +74,8 @@ describe('WebhooksPage on a disabled webhook', () => {
     await screen.findByText('HTTP 500');
     for (const name of [/^test$/i, /^test webhook$/i, /^retry$/i]) {
       const button = screen.getByRole('button', { name });
-      expect(button).toBeDisabled();
+      // The one in the list keeps the focus and says so itself.
+      if (!button.hasAttribute('disabled')) expect(button).toHaveAttribute('aria-disabled', 'true');
       expect(button.closest('[title]')).toHaveAttribute('title', expect.stringMatching(/webhook is disabled/i));
     }
     expect(screen.getByTestId('webhook-inactive-note')).toHaveTextContent(/webhook is disabled/i);
@@ -86,6 +87,7 @@ describe('WebhooksPage on a disabled webhook', () => {
     await screen.findByText('HTTP 500');
     for (const name of [/^test$/i, /^test webhook$/i, /^retry$/i]) {
       expect(screen.getByRole('button', { name })).toBeEnabled();
+      expect(screen.getByRole('button', { name })).not.toHaveAttribute('aria-disabled');
     }
     expect(screen.queryByTestId('webhook-inactive-note')).toBeNull();
   });
@@ -164,7 +166,7 @@ describe('WebhooksPage after an action', () => {
     await screen.findByText('HTTP 418');
     finishTest();
     await waitFor(() => expect(listReads()).toBe(2));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /^test$/i })[0]).toBeEnabled());
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^test$/i })[0]).not.toHaveAttribute('aria-disabled'));
     expect(screen.getByText('HTTP 418')).toBeInTheDocument();
     expect(screen.queryByText('HTTP 500')).toBeNull();
   });
