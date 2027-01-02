@@ -500,7 +500,7 @@ describe('a contract that exists', () => {
       fireEvent.click(box());
       await waitFor(() => expect(reason()).toHaveTextContent('The term is too long.'));
       expect(box()).toBeChecked();
-      expect(asksBeforeLeaving()).toBe(true);
+      await waitFor(() => expect(asksBeforeLeaving()).toBe(true));
       vi.mocked(api.updateContract).mockResolvedValue(resp({ data: {} }));
       fireEvent.click(box());
       await act(async () => {});
