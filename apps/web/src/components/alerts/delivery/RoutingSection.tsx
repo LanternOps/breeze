@@ -163,7 +163,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   return (
     <section id="delivery-routing" className="space-y-3" data-testid="delivery-routing">
       <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
-        <div>
+        <div className="min-w-0 flex-1 basis-40">
           <h2 className="text-lg font-semibold">{t('deliveryPage.sections.routing')}</h2>
           <p className="text-sm text-muted-foreground">{t('deliveryPage.precedence')}</p>
         </div>
