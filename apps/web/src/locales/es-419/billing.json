@@ -1842,7 +1842,11 @@
       "syncedUnknown": "hora de sincronización desconocida",
       "toBeDiscontinued": "Por descontinuar",
       "warehouses": "Almacenes: {{list}}",
-      "limitReached": "Se muestran los primeros {{shown}} productos. Acota la búsqueda para encontrar otros."
+      "limitReached": "Se muestran los primeros {{shown}} productos. Acota la búsqueda para encontrar otros.",
+      "found_one": "{{count}} producto encontrado",
+      "found_other": "{{count}} productos encontrados",
+      "sellPriceNamed": "precio de venta: {{item}}",
+      "importAndAddNamed": "Importar y agregar: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1962,7 +1966,8 @@
       "term": "Término",
       "noResults": "No hay productos coincidentes.",
       "pricingUnread": "No se pudieron leer los precios de este producto.",
-      "noPrices": "Pax8 no tiene precios para este producto."
+      "noPrices": "Pax8 no tiene precios para este producto.",
+      "termNamed": "Término: {{item}}"
     },
     "recurrence": {
       "one_time": "una sola vez",

@@ -1842,7 +1842,11 @@
       "syncedUnknown": "senkronizasyon zamanı bilinmiyor",
       "toBeDiscontinued": "Üretimi durdurulacak",
       "warehouses": "Depolar: {{list}}",
-      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın."
+      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın.",
+      "found_one": "{{count}} ürün bulundu",
+      "found_other": "{{count}} ürün bulundu",
+      "sellPriceNamed": "Satış fiyatı: {{item}}",
+      "importAndAddNamed": "İçe aktar ve ekle: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1962,7 +1966,8 @@
       "term": "Dönem",
       "noResults": "Eşleşen ürün yok.",
       "pricingUnread": "Bu ürünün fiyatları okunamadı.",
-      "noPrices": "Pax8 bu ürün için fiyat listelemiyor."
+      "noPrices": "Pax8 bu ürün için fiyat listelemiyor.",
+      "termNamed": "Dönem: {{item}}"
     },
     "recurrence": {
       "one_time": "Tek seferlik",

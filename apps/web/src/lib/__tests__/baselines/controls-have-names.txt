@@ -15,8 +15,6 @@ components/automations/AutomationForm.tsx AutomationForm field 3
 components/automations/AutomationRunHistory.tsx AutomationRunHistory field 1
 components/automations/AutomationRunHistory.tsx RunItem control 1
 components/billing/InvoiceEditor.tsx InvoiceEditor field 2
-components/billing/quotes/DistributorLookup.tsx DistributorLookup field 2
-components/billing/quotes/Pax8ProductLookup.tsx Pax8ProductLookup field 3
 components/billing/quotes/QuoteBlockContentForms.tsx CalloutBlockFields field 1
 components/billing/quotes/QuoteBlockContentForms.tsx TableBlockFields field 2
 components/billing/quotes/QuoteEditor.tsx QuoteEditor field 5

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
 
 const pax8Search = vi.fn();
 const pax8Pricing = vi.fn();
@@ -124,7 +126,7 @@ describe('Pax8ProductLookup', () => {
     render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     lookUp();
     await screen.findByTestId('pax8-product-pricing-error-p1');
-    await waitFor(() => expect(screen.getByTestId('pax8-product-search-btn-b1')).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByTestId('pax8-product-search-btn-b1')));
     lookUp();
     await screen.findByTestId('pax8-product-term-p1');
   });
@@ -147,7 +149,7 @@ describe('Pax8ProductLookup', () => {
     lookUp();
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'other' } });
     answer(ok([]));
-    await waitFor(() => expect(screen.getByTestId('pax8-product-search-btn-b1')).toBeEnabled());
+    await waitFor(() => expectReady(screen.getByTestId('pax8-product-search-btn-b1')));
     expect(screen.queryByTestId('pax8-product-no-results-b1')).toBeNull();
   });
 
@@ -203,7 +205,7 @@ describe('Pax8ProductLookup', () => {
       for (const [typed, message] of [['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a unit price of 0 or more.']] as const) {
         fireEvent.change(price, { target: { value: typed } });
         expect(price.getAttribute('aria-invalid')).toBe('true');
-        expect(screen.getByRole('alert').textContent).toBe(message);
+        expect(screen.getAllByRole('alert').map((el) => el.textContent).join('')).toBe(message);
         expect((screen.getByTestId('pax8-product-add-p1') as HTMLButtonElement).disabled).toBe(true);
       }
     });
@@ -305,5 +307,73 @@ describe('Pax8ProductLookup — quote currency changes with results on screen (#
     fireEvent.change(screen.getByTestId('pax8-product-price-p1'), { target: { value: '19.00' } });
     rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('19.00');
+  });
+});
+
+describe('Pax8ProductLookup: the outcome is read out', () => {
+  const found = (n: number) => ok(Array.from({ length: n }, (_, i) => ({ pax8ProductId: `p${i}`, name: `Plan ${i}`, vendorName: null, vendorSku: null, shortDescription: null, raw: {} })));
+  const open = async () => {
+    const user = userEvent.setup();
+    const onImportAdd = vi.fn();
+    const view = render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
+    await user.type(screen.getByRole('textbox'), 'micro');
+    return { user, view, onImportAdd };
+  };
+
+  it('says how many were found, the limit, nothing, and a failure, in regions that were there before', async () => {
+    const { user } = await open();
+    expect(screen.getByTestId('pax8-product-search-b1')).toHaveAccessibleName();
+    const status = screen.getByRole('status');
+    const alert = screen.getByRole('alert');
+    const button = screen.getByTestId('pax8-product-search-btn-b1');
+    const search = async () => { await user.keyboard('{Enter}'); await waitFor(() => expectReady(button)); };
+    pax8Search.mockResolvedValueOnce(found(2));
+    await search();
+    expect(status).toHaveTextContent('2 products found');
+    pax8Search.mockResolvedValueOnce(found(21));
+    await search();
+    expect(status).toHaveTextContent(/^Showing the first 20 products\./);
+    pax8Search.mockResolvedValueOnce(found(0));
+    await search();
+    expect(status).toHaveTextContent('No matching products.');
+    pax8Search.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+    await search();
+    expect(alert).toContainElement(screen.getByTestId('pax8-product-error-b1'));
+    expect(status).toBeEmptyDOMElement();
+  });
+
+  it('keeps the focus on "Search" while it runs, and says the same number again', async () => {
+    const { user } = await open();
+    const status = screen.getByRole('status');
+    pax8Search.mockResolvedValueOnce(found(2));
+    await user.keyboard('{Enter}');
+    const button = screen.getByTestId('pax8-product-search-btn-b1');
+    await waitFor(() => expectReady(button));
+    const answer = held<Response>();
+    pax8Search.mockReturnValueOnce(answer.promise);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expectWaiting(button);
+    expect(status).toBeEmptyDOMElement();
+    await user.keyboard('{Enter}');
+    await act(async () => { answer.answer(found(2)); });
+    await waitFor(() => expect(status).toHaveTextContent('2 products found'));
+    expect(button).toHaveFocus();
+    expect(pax8Search).toHaveBeenCalledTimes(2);
+  });
+
+  it('names the fields and "Import & add" after the product, and keeps the focus while it adds', async () => {
+    const { user, view, onImportAdd } = await open();
+    await user.keyboard('{Enter}');
+    const item = 'Microsoft 365 Business Premium';
+    const add = await screen.findByRole('button', { name: `Import & add: ${item}` });
+    await screen.findByRole('combobox', { name: `Term: ${item}` });
+    expect(screen.getByRole('spinbutton', { name: `Sell price: ${item}` })).toBeInTheDocument();
+    act(() => add.focus());
+    await user.keyboard('{Enter}');
+    view.rerender(<Pax8ProductLookup blockId="b1" busy currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
+    expectWaiting(add);
+    await user.keyboard('{Enter}');
+    expect(onImportAdd).toHaveBeenCalledTimes(1);
   });
 });
