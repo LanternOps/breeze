@@ -19,6 +19,9 @@ import { waitForAppReady } from '../pages/hydration';
 
 
 test.describe('Breeze AI (/ai/chat)', () => {
+  // The first load of the chat page compiles it on a fresh stack; a test has 30 s otherwise.
+  test.describe.configure({ timeout: 90_000 });
+
   test('/workspace redirects to /ai/chat', async ({ authedPage: page }) => {
     await page.goto('/workspace');
     await page.waitForURL('**/ai/chat');

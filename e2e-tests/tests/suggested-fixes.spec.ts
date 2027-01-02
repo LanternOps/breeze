@@ -80,8 +80,8 @@ test.describe('AI suggested fixes', () => {
     await expect(panel.aiWrittenLabel(seed.stepsId)).toBeVisible();
   });
 
-  // No live model on the stack, so the request is denied; observed deterministic
-  // across repeated runs. UNCOVERED here: research-state-running/-failed/
+  // No live model on the stack, so the request is refused, or fails where the
+  // stack has a placeholder key. UNCOVERED here: research-state-running/
   // -no-safe-fix/-credits (need a real run or a billing denial) and the
   // running -> done transition; those are covered by the web unit tests.
   test('Research deeper always lands on an explicit state, never an empty panel', async () => {

@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { persistStorageState, trackRefreshes, type RefreshTracker } from '../auth-state';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -154,6 +155,7 @@ test.describe.configure({ mode: 'default' });
 test.describe('Tenant isolation (browser)', () => {
   let b: TenantB;
   let ctxA: BrowserContext;
+  let refreshesA: RefreshTracker;
   let ctxB: BrowserContext;
   let pageA: Page;
   let pageB: Page;
@@ -166,6 +168,7 @@ test.describe('Tenant isolation (browser)', () => {
     const baseURL = testInfo.project.use.baseURL as string;
     ctxA = await browser.newContext({ baseURL, storageState: workerStorageState });
     await skipProductTour(ctxA);
+    refreshesA = trackRefreshes(ctxA);
     ctxB = await loginAsTenantB(browser, baseURL);
     pageA = await ctxA.newPage();
     pageB = await ctxB.newPage();
@@ -174,7 +177,9 @@ test.describe('Tenant isolation (browser)', () => {
     expect(tokenA).not.toBe(tokenB);
   });
 
-  test.afterAll(async () => {
+  test.afterAll(async ({ workerStorageState }) => {
+    // Tenant A is this worker's own session: without its latest cookie the worker's next spec is signed out.
+    if (ctxA) await persistStorageState(ctxA, workerStorageState, refreshesA);
     await ctxA?.close();
     await ctxB?.close();
   });
