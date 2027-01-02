@@ -3727,6 +3727,9 @@
       "unchecked": "Non è ancora stato verificato se questo asset ha pagine web",
       "notConfirmed": "La scansione non ha verificato se una pagina web risponde su questa porta.",
       "notVerified": "Non è stato possibile verificare il certificato di questo asset per questo indirizzo. Per connetterti, seleziona la casella qui sotto.",
+      "tabBlocked": "Il browser ha bloccato la nuova scheda. La pagina web può essere aperta manualmente per circa 10 minuti.",
+      "openByHand": "Apri l'interfaccia web in una nuova scheda",
+      "linkExpired": "Il link è scaduto. Premi Connetti per ottenerne uno nuovo.",
       "otherPort": "Altra porta",
       "otherPortHint": "Apri una pagina web su una porta non coperta dalla scansione"
     },

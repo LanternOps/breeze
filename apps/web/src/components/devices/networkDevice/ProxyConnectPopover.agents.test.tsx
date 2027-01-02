@@ -61,7 +61,7 @@ const open = async (page = <Page />) => {
 
 beforeEach(() => {
   search.mockReset();
-  vi.spyOn(window, 'open').mockReset().mockReturnValue(null);
+  vi.spyOn(window, 'open').mockReset().mockReturnValue({} as Window);
   fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify({ tunnel: { id: 'tun-1' } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 });
 

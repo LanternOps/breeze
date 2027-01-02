@@ -1,10 +1,11 @@
 // "Open Web UI" popover: pick one of the pages that the scan found (or, on the
 // device page only, type another port), a bridge agent and whether to accept
 // a certificate that cannot be verified, then POST /tunnels/proxy-connect and open the result
-// in a new tab. Owns its own focus-trap/outside-click/escape wiring since
+// in a new tab. When the browser blocks that tab, the panel stays and holds a
+// link to it. Owns its own focus-trap/outside-click/escape wiring since
 // it's the one control on this page complex enough to need it.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { Globe, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchFromAgentOwner } from '../../../lib/agentOwnerFetch';
@@ -46,6 +47,16 @@ function panelStyle(trigger: DOMRect, align: 'left' | 'right'): CSSProperties {
     ? { left, maxHeight, bottom: window.innerHeight - trigger.top + GAP }
     : { left, maxHeight, top: trigger.bottom + GAP };
 }
+
+/** The API gives a tunnel without a visitor up after 10 minutes (PROXY_IDLE_EXPIRY_MS in routes/tunnels.ts). */
+const LINK_LIFE_MS = 10 * 60_000 - 30_000;
+
+/**
+ * Tunnels whose tab the browser blocked, by the request that made them: the same
+ * request opens the same tunnel until it has run out. Not state of the panel,
+ * which a list row takes away when it closes.
+ */
+const unopened = new Map<string, { href: string; until: number }>();
 
 /** The trigger of the `other` variant: always there on a device page, so it can take the focus of a trigger that went. */
 const otherPortTriggerId = (assetId: string) => `proxy-other-port-trigger-${assetId}`;
@@ -391,22 +402,91 @@ export function ProxyConnectPopover({
 
   const portValid = Number.isInteger(port) && port >= 1 && port <= 65535;
 
-  const handleConnect = useCallback(async () => {
+  const request = JSON.stringify({
+    deviceId,
+    discoveredAssetId: assetId,
+    port,
+    scheme,
+    skipTlsVerify: scheme === 'https' ? skipTlsVerify : false,
+  });
+  const requestNow = useRef(request);
+  requestNow.current = request;
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const blocked = unopened.get(request);
+  const link = blocked && Date.now() < blocked.until ? blocked : undefined;
+  const [expiredRequest, setExpiredRequest] = useState<string | null>(null);
+  useEffect(() => { setExpiredRequest(null); }, [open]);
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const focusNext = useRef<'link' | 'connect' | null>(null);
+  useEffect(() => {
+    if (focusNext.current === 'link') linkRef.current?.focus();
+    if (focusNext.current === 'connect') connectRef.current?.focus();
+    focusNext.current = null;
+  });
+
+  const opened = () => {
+    unopened.delete(request);
+    setOpen(false);
+    onAnnounce(t('networkDeviceDetailPage.live.webUiOpened'));
+  };
+  const expire = () => {
+    unopened.delete(request);
+    if (document.activeElement === linkRef.current) focusNext.current = 'connect';
+    setExpiredRequest(request);
+    onAnnounce(t('networkDeviceDetailPage.webPages.linkExpired'));
+  };
+  const expireRef = useRef(expire);
+  expireRef.current = expire;
+  const until = open ? link?.until : undefined;
+  useEffect(() => {
+    if (until === undefined) return;
+    const timer = setTimeout(() => expireRef.current(), until - Date.now());
+    return () => clearTimeout(timer);
+  }, [until, request]);
+
+  /** Tries to open the page. A blocked tab is answered in the panel while it still shows this request, else in a toast. */
+  const openPage = (page: { href: string; until: number }) => {
+    const tab = window.open(page.href, '_blank');
+    if (tab && !tab.closed) {
+      opened();
+      return;
+    }
+    unopened.set(request, page);
+    const message = t('networkDeviceDetailPage.webPages.tabBlocked');
+    if (panelRef.current && requestNow.current === request) {
+      focusNext.current = 'link';
+      redraw();
+      onAnnounce(message);
+      return;
+    }
+    showToast({
+      type: 'warning',
+      message,
+      action: {
+        label: t('networkDeviceDetailPage.webPages.openByHand'),
+        onClick: () => { if (window.open(page.href, '_blank')) unopened.delete(request); },
+      },
+      duration: 10_000,
+    });
+  };
+
+  const handleConnect = async () => {
     if (!deviceId || !portValid) return;
+    setExpiredRequest(null);
+    if (link) {
+      openPage(link);
+      return;
+    }
     setConnecting(true);
     setInlineError(undefined);
+    // Counted from before the request: the server's clock starts later, so the link never outlives the tunnel.
+    const until = Date.now() + LINK_LIFE_MS;
     try {
       const data = await runAction<{ tunnel: { id: string } }>({
         request: () =>
           fetchFromAgentOwner('/tunnels/proxy-connect', {
             method: 'POST',
-            body: JSON.stringify({
-              deviceId,
-              discoveredAssetId: assetId,
-              port,
-              scheme,
-              skipTlsVerify: scheme === 'https' ? skipTlsVerify : false,
-            }),
+            body: request,
           }),
         errorFallback: t('networkDeviceDetailPage.toasts.proxyConnectFailed'),
         friendly: (code) => {
@@ -415,9 +495,7 @@ export function ProxyConnectPopover({
           return undefined;
         },
       });
-      setOpen(false);
-      window.open(buildRemoteProxyPageUrl(data.tunnel.id, `${assetIp}:${port}`, assetId), '_blank');
-      onAnnounce(t('networkDeviceDetailPage.live.webUiOpened'));
+      openPage({ href: buildRemoteProxyPageUrl(data.tunnel.id, `${assetIp}:${port}`, assetId), until });
     } catch (err) {
       refocusConnectRef.current = true;
       // runAction already toasted a generic/friendly message; surface an
@@ -436,7 +514,7 @@ export function ProxyConnectPopover({
     } finally {
       setConnecting(false);
     }
-  }, [deviceId, assetId, assetIp, port, portValid, scheme, skipTlsVerify, t, onAnnounce]);
+  };
 
   // Nothing to offer. An open panel stays until it is closed, whatever a refresh brings.
   if (!mayConnect || (!portTyped && !open && choices.current.length === 0)) return null;
@@ -717,6 +795,36 @@ export function ProxyConnectPopover({
               >
                 {connecting ? t('networkDeviceDetailPage.connecting') : t('discovery:proxyConnect.connect')}
               </button>
+            </div>
+          )}
+
+          {(link || expiredRequest === request) && (
+            <div
+              className="mt-2 rounded-md border border-warning/30 bg-warning/10 px-2 py-1.5 text-xs text-warning-ink"
+              data-testid="proxy-popover-blocked"
+            >
+              <p>{link ? t('networkDeviceDetailPage.webPages.tabBlocked') : t('networkDeviceDetailPage.webPages.linkExpired')}</p>
+              {link && (
+                <a
+                  ref={linkRef}
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener"
+                  data-testid="proxy-popover-open-by-hand"
+                  onClick={(e) => {
+                    if (Date.now() < link.until) {
+                      opened();
+                      return;
+                    }
+                    e.preventDefault();
+                    expire();
+                  }}
+                  className="mt-1 inline-flex items-center gap-1 rounded-sm font-medium underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+                  {t('networkDeviceDetailPage.webPages.openByHand')}
+                </a>
+              )}
             </div>
           )}
 

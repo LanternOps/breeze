@@ -3727,6 +3727,9 @@
       "unchecked": "Les pages Web de cet actif n'ont pas encore été recherchées",
       "notConfirmed": "L'analyse n'a pas vérifié si une page Web répond sur ce port.",
       "notVerified": "Le certificat de cet actif n'a pas pu être vérifié pour cette adresse. Pour vous connecter, cochez la case ci-dessous.",
+      "tabBlocked": "Votre navigateur a bloqué le nouvel onglet. La page Web peut être ouverte manuellement pendant environ 10 minutes.",
+      "openByHand": "Ouvrir l'interface Web dans un nouvel onglet",
+      "linkExpired": "Le lien a expiré. Cliquez sur « Se connecter » pour en obtenir un nouveau.",
       "otherPort": "Autre port",
       "otherPortHint": "Ouvrir une page Web sur un port que l'analyse ne couvre pas"
     },
