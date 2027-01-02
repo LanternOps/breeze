@@ -763,7 +763,6 @@ function CreateKey({ busy, parentPath, refusal, onClose, onCreate }: CreateKeyPr
 // ============================================================================
 
 export default function RegistryEditor({
-  deviceId,
   deviceName,
   initialPath,
   onNavigate,
@@ -1405,7 +1404,6 @@ export default function RegistryEditor({
           {/* Status Bar */}
           <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 border-t bg-muted/10 text-xs text-muted-foreground">
             <span>{t('registryEditor.valueCount', { count: filteredValues.length })}</span>
-            <span>{t('registryEditor.device', { id: deviceId })}</span>
           </div>
         </div>
       </div>

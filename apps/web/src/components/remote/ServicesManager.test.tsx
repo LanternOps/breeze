@@ -2,6 +2,23 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ServicesManager from './ServicesManager';
 
+describe('the line that counts the services', () => {
+  const service = { name: 'svc', displayName: 'svc', status: 'Running' as const, startupType: 'Automatic' as const, account: '' };
+
+  it.each([
+    ['the list could not be read', { services: [], loadError: 'The device is offline.' }],
+    ['the list is read for the first time', { services: [], loading: true }],
+  ])('is left out while %s', (_when, props) => {
+    render(<ServicesManager deviceId="d1" deviceName="PC-1" {...props} />);
+    expect(screen.queryByText(/PC-1/)).toBeNull();
+  });
+
+  it('stays while a list that is on screen is read again', () => {
+    render(<ServicesManager deviceId="d1" deviceName="PC-1" services={[service]} loading />);
+    expect(screen.getByText('1 of 1 services on PC-1')).toBeInTheDocument();
+  });
+});
+
 describe('ServicesManager headings', () => {
   it('titles the Windows services view "Services"', () => {
     render(<ServicesManager deviceId="d1" deviceName="PC-1" deviceOs="windows" services={[]} />);

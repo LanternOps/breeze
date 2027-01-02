@@ -583,7 +583,6 @@ function TaskDetailPanel({
 
 // Main Component
 export default function ScheduledTasks({
-  deviceId,
   deviceName,
   tasks: propTasks,
   loading: propLoading,
@@ -910,7 +909,7 @@ export default function ScheduledTasks({
                     <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.nextRun')}</th>
                     <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.lastRun')}</th>
                     <th className="px-4 py-3 hidden sm:table-cell">{t('scheduledTasks.lastResult')}</th>
-                    <th className="px-4 py-3 text-right max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
+                    <th className="px-4 py-3 text-right sticky right-0 bg-background bg-linear-to-r from-muted/64 to-muted/64">{t('common:labels.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-card">
@@ -919,7 +918,7 @@ export default function ScheduledTasks({
                       key={task.path}
                       onClick={() => openTask(task.path)}
                       className={cn(
-                        'cursor-pointer transition-colors',
+                        'group cursor-pointer transition-colors',
                         selectedTaskPath === task.path
                           ? 'bg-primary/10'
                           : 'hover:bg-muted'
@@ -964,7 +963,15 @@ export default function ScheduledTasks({
                       <td className="px-4 py-3 hidden sm:table-cell">
                         <ResultBadge code={task.lastResult} lastRun={task.lastRun} />
                       </td>
-                      <td className="px-4 py-3 text-right max-xl:sticky max-xl:right-0 max-xl:bg-card">
+                      {/* Opaque, with the tint of its row on top: the other cells pass under it. */}
+                      <td
+                        className={cn(
+                          'px-4 py-3 text-right sticky right-0 bg-card',
+                          selectedTaskPath === task.path
+                            ? 'bg-linear-to-r from-primary/10 to-primary/10'
+                            : 'transition-colors group-hover:bg-muted'
+                        )}
+                      >
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={e => {
@@ -1053,9 +1060,6 @@ export default function ScheduledTasks({
           {cut && !loadError && (
             <span className="ml-2" data-testid="tasks-coverage">{t('scheduledTasks.listCut', { count: tasks.length, limit: 500 })}</span>
           )}
-        </span>
-        <span className="text-xs">
-          {t('scheduledTasks.deviceId', { id: deviceId })}
         </span>
       </div>
     </div>

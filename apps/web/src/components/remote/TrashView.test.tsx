@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState, type ComponentProps } from 'react';
 import TrashView, { type PurgeNote } from './TrashView';
 import { UnverifiedOperationError } from './fileOperations';
+import { expectReadable } from '../../testUtils/themeContrast';
 
 const mockListTrash = vi.fn();
 const mockRestoreFromTrash = vi.fn();
@@ -76,7 +77,7 @@ describe('TrashView restore outcomes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Empty Trash' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Empty Trash' }));
     expect(await screen.findByText(new RegExp(shown))).toBeInTheDocument();
-    expect(screen.getByText('not known, may still happen').className).toMatch(/amber/);
+    expect(screen.getByText('not known, may still happen').className).toMatch(/text-warning-ink/);
   });
 
   it.each([
@@ -99,7 +100,7 @@ describe('TrashView restore outcomes', () => {
     await screen.findByText('/tmp/one.txt');
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     fireEvent.click(screen.getByText(/Restore Selected/));
-    expect((await screen.findByText('may have been made')).className).toMatch(/amber/);
+    expect((await screen.findByText('may have been made')).className).toMatch(/text-warning-ink/);
     expect(mockListTrash).toHaveBeenCalledTimes(2);
   });
 
@@ -120,7 +121,7 @@ describe('TrashView restore outcomes', () => {
     fireEvent.click(screen.getByText(/Restore Selected/));
 
     const banner = await screen.findByText(/2 items were not confirmed by the device/);
-    expect(banner.className).toMatch(/amber/);
+    expect(banner.className).toMatch(/text-warning-ink/);
   });
 
   it('shows a red error banner with counts on mixed failure + unverified', async () => {
@@ -401,5 +402,70 @@ describe('TrashView says what the device could not do', () => {
     await screen.findByText(one!.originalPath);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(onPurgeLeft).not.toHaveBeenCalled();
+  });
+});
+
+describe('TrashView follows the theme', () => {
+  beforeEach(() => {
+    mockListTrash.mockReset();
+    mockPurgeTrash.mockReset();
+  });
+
+  /** Every word on screen, with what is painted under it, measured in both themes. */
+  function everyWordIsReadable(root: HTMLElement) {
+    const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let words = 0;
+    while (nodes.nextNode()) {
+      const surfaces: string[] = [];
+      let text = '';
+      for (let at = nodes.currentNode.parentElement; at && at !== root; at = at.parentElement) {
+        // The head is the shared one (stickyTableHead.ts).
+        if (at.tagName === 'THEAD') { text = ''; break; }
+        const colour = at.className.split(/\s+/).find((c) => /^text-[a-z]+(-[a-z]+)*(-\d+)?$/.test(c) && !/^text-(xs|sm|left|right|center)$/.test(c));
+        if (!text) text = colour ?? '';
+        surfaces.unshift(at.className.split(/\s+/).filter((c) => c.startsWith('bg-')).join(' '));
+      }
+      if (!text) continue;
+      words += 1;
+      expectReadable(nodes.currentNode.textContent ?? '', text, surfaces, ['card']);
+    }
+    return words;
+  }
+  const show = () => render(<Trash deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);
+
+  it('with items, one of them chosen', async () => {
+    mockListTrash.mockResolvedValue({ items: twoItems, truncated: true });
+    const { container } = show();
+    fireEvent.click(await screen.findByText('/tmp/one.txt'));
+    expect(screen.getByRole('button', { name: /^Restore/ })).toBeInTheDocument();
+    expect(everyWordIsReadable(container)).toBeGreaterThan(8);
+  });
+
+  it('with what a purge left behind, and with what is not known', async () => {
+    mockListTrash.mockResolvedValue({ items: twoItems, truncated: false });
+    mockPurgeTrash.mockResolvedValueOnce({ purged: 1, errors: ['trash-1: in use'] });
+    const { container } = show();
+    await screen.findByText('/tmp/one.txt');
+    const empty = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Empty Trash' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Empty Trash' }));
+    };
+    await empty();
+    await screen.findByRole('alert');
+    mockPurgeTrash.mockRejectedValueOnce(new UnverifiedOperationError('not known, may still happen'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Empty Trash' })).toBeEnabled());
+    await empty();
+    await screen.findByText('not known, may still happen');
+    expect(everyWordIsReadable(container)).toBeGreaterThan(8);
+  });
+
+  it.each([
+    ['empty', () => mockListTrash.mockResolvedValue({ items: [], truncated: false }), '^Empty$'],
+    ['not readable', () => mockListTrash.mockRejectedValue(new Error('Device unreachable')), 'Device unreachable'],
+  ])('%s', async (_state, answer, shown) => {
+    answer();
+    const { container } = show();
+    await screen.findByText(new RegExp(shown, 'i'));
+    expect(everyWordIsReadable(container)).toBeGreaterThan(1);
   });
 });
