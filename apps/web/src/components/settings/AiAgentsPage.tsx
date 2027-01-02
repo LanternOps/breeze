@@ -18,6 +18,7 @@ import { Drawer } from '../shared/Drawer';
 import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -110,6 +111,13 @@ export default function AiAgentsPage() {
    *  in place of the list, rather than the drawer. Mutually exclusive with
    *  `editing` (Edit still opens the drawer) — nothing opens both. */
   const [creating, setCreating] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusAfterAction = useFocusAfterAction(rootRef);
+  const closeCreate = () => {
+    // The flow goes, and the button in it that has the focus.
+    focusAfterAction();
+    setCreating(false);
+  };
   useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
   /** The agent `AgentCreateFlow` just created, so its row can be called out
    *  once the list reloads and the flow closes — same "cleared by any
@@ -605,7 +613,7 @@ export default function AiAgentsPage() {
   );
 
   return (
-    <div className="space-y-6" data-testid="ai-agents-page">
+    <div ref={rootRef} className="space-y-6" data-testid="ai-agents-page">
       <PageHeader
         testId="ai-agents-page-header"
         icon={<Bot className="h-5 w-5" />}
@@ -657,9 +665,9 @@ export default function AiAgentsPage() {
           partnerBaselineKinds={partnerBaselineKinds}
           showOwnerScope={isPartnerScope}
           defaultOwnerScope={defaultOwnerScope}
-          onCancel={() => setCreating(false)}
+          onCancel={closeCreate}
           onCreated={(agent) => {
-            setCreating(false);
+            closeCreate();
             setHighlightedAgentId(agent.id);
             void load();
           }}

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -2069,6 +2070,19 @@ describe('AiAgentsPage create/edit wiring (Task 13, #5051)', () => {
     expect(screen.getByTestId('ai-agents-list')).toBeInTheDocument();
   });
 
+  it.each(['at once', 'after the question about what was typed'])('Cancel %s puts the focus on the heading of the page', async (how) => {
+    mockEndpoints([PARTNER_AGENT]);
+    const user = userEvent.setup();
+    render(<AiAgentsPage />);
+    await user.click(await screen.findByTestId('ai-agent-create-button'));
+    if (how !== 'at once') await user.type(await screen.findByTestId('ai-agent-name'), 'Night watch');
+    await user.click(await screen.findByTestId('agent-create-flow-cancel'));
+    if (how !== 'at once') await user.click(await screen.findByTestId('agent-create-flow-discard-confirm'));
+
+    await waitFor(() => expect(screen.queryByTestId('agent-create-flow')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
   it('Edit still opens AiAgentForm in the Drawer, never the guided flow', async () => {
     mockEndpoints([PARTNER_AGENT]);
     render(<AiAgentsPage />);
@@ -2108,10 +2122,13 @@ describe('AiAgentsPage create/edit wiring (Task 13, #5051)', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next')); // Purpose -> What it does
     fireEvent.click(screen.getByTestId('agent-create-flow-next')); // What it does -> Safety
     fireEvent.click(screen.getByTestId('agent-create-flow-next')); // Safety -> Review
-    fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
+    const create = await screen.findByTestId('agent-create-flow-create');
+    create.focus();
+    fireEvent.click(create);
 
     await waitFor(() => expect(screen.queryByTestId('agent-create-flow')).toBeNull());
     expect(await screen.findByTestId('ai-agent-row-new-agent')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 });
 
