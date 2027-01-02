@@ -188,6 +188,8 @@ When neither `expiresAt` nor `ttlMinutes` is supplied, the key expires after the
   The `key` field is only included in the response when a key is created or rotated. It is stripped from all other responses. Store it immediately in a secure location.
 </Aside>
 
+If the connection drops while you create a key in the dashboard, Breeze checks whether the key exists and tells you. Its value cannot be shown again: rotate the key, or delete it and create a new one. The same is true of an API key under **Settings → API Keys**.
+
 ---
 
 ### Listing Keys
