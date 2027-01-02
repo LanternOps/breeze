@@ -168,6 +168,11 @@ describe('UpdateRingForm — ring auto-approve (#1317)', () => {
     ).toBeInTheDocument();
   });
 
+  it('an empty deadline says what it means, not that there is none', () => {
+    render(<UpdateRingForm onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText('Deadline (days)')).toHaveAttribute('placeholder', 'When the hold ends');
+  });
+
   it('submits deadlineDays as null when left blank', async () => {
     const onSubmit = vi.fn();
     render(<UpdateRingForm onSubmit={onSubmit} />);

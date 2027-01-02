@@ -726,7 +726,7 @@
     "placeholders": {
       "name": "es. Pilota, Ampio",
       "description": "Facoltativo — a cosa serve questo anello",
-      "noDeadline": "Nessuna scadenza"
+      "noDeadline": "Quando non è più trattenuta"
     },
     "help": {
       "rolloutOrder": "Stabilisce solo la posizione dell'anello nell'elenco. Per far attendere un anello più a lungo di un altro, attiva “Approvazione automatica” e assegnagli più giorni in “Trattieni dopo il rilascio”.",

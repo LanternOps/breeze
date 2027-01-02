@@ -726,7 +726,7 @@
     "placeholders": {
       "name": "ör. Pilot, Geniş",
       "description": "İsteğe bağlı — bu yüzük ne işe yarar?",
-      "noDeadline": "Son tarih yok"
+      "noDeadline": "Bekletme süresi bitince"
     },
     "help": {
       "rolloutOrder": "Yalnızca halkanın listedeki yerini belirler. Bir halkanın diğerinden daha uzun beklemesi için “Otomatik onaylama” seçeneğini açın ve “Yayından sonra bekletme süresi” alanına daha fazla gün girin.",

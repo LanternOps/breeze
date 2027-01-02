@@ -726,7 +726,7 @@
     "placeholders": {
       "name": "p.ej. Piloto, amplio",
       "description": "Opcional: para qué sirve este anillo",
-      "noDeadline": "Sin fecha límite"
+      "noDeadline": "Cuando termina la espera"
     },
     "help": {
       "rolloutOrder": "Solo define el lugar del anillo en la lista. Para que un anillo espere más que otro, active «Aprobar automáticamente» y asígnele más días en «Espera después del lanzamiento».",

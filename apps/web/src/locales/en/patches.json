@@ -726,7 +726,7 @@
     "placeholders": {
       "name": "e.g. Pilot, Broad",
       "description": "Optional — what this ring is for",
-      "noDeadline": "No deadline"
+      "noDeadline": "When the hold ends"
     },
     "help": {
       "rolloutOrder": "Only sets the place of the ring in the list. To make a ring wait longer than another, turn on “Auto-approve” and give it more days under “Hold after release”.",

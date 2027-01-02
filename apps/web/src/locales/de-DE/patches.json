@@ -726,7 +726,7 @@
     "placeholders": {
       "name": "z. B. Pilot, breite Bereitstellung",
       "description": "Optional – Zweck dieses Rings",
-      "noDeadline": "Keine Frist"
+      "noDeadline": "Wenn das Zurückhalten endet"
     },
     "help": {
       "rolloutOrder": "Legt nur den Platz des Rings in der Liste fest. Soll ein Ring länger warten als ein anderer, schalten Sie „Automatisch freigeben“ ein und geben Sie ihm unter „Nach Veröffentlichung zurückhalten“ mehr Tage.",
