@@ -647,7 +647,7 @@ function StatChip({
   return (
     <div
       data-testid={`fleet-stat-${testId}`}
-      className="flex flex-1 min-w-[9rem] items-center gap-2 rounded-md border px-3 py-2"
+      className="flex flex-1 min-w-[11rem] items-center gap-2 rounded-md border px-3 py-2"
     >
       <Icon className={cn('h-4 w-4 shrink-0', accentColors[accent])} />
       {opens && href ? (
