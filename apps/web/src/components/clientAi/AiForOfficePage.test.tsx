@@ -286,6 +286,15 @@ describe('AI for Office that is off', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('is announced: the live region was there before the answer', async () => {
+    fetchMock.mockResolvedValue(off('client_ai_partner_not_enabled'));
+    render(<AiForOfficePage />);
+    const region = screen.getByTestId('ai-office-switch-status');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    await waitFor(() => expect(region).toHaveTextContent('Breeze AI for Office is turned off for your partner.'));
+  });
+
   it.each(['client_ai_not_configured', undefined])('on the server (%s): the setting is named, as before', async (code) => {
     window.history.replaceState(null, '', '/ai-for-office#templates');
     fetchMock.mockResolvedValue(off(code));

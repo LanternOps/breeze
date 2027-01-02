@@ -172,7 +172,10 @@ export default function AiForOfficePage() {
         description={t("aiForOfficePage.description")}
       />
 
-      {off && <NotEnabledNotice partnerOff={officeSwitch.data === "partnerOff"} />}
+      {/* Mounted before the answer, so that the notice is announced; out of the flow while it is empty. */}
+      <div role="status" data-testid="ai-office-switch-status" className={off ? undefined : "sr-only"}>
+        {off && <NotEnabledNotice partnerOff={officeSwitch.data === "partnerOff"} />}
+      </div>
 
       <OverflowTabs
         tabs={visibleTabs.map((tab) => ({

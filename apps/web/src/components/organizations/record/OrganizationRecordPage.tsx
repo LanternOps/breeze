@@ -378,7 +378,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     setModal({ kind, org: { ...record, status: record.status as Organization['status'] } as Organization });
   };
 
-  // While its agents are still being removed the server says `offboarding`; the page says archived everywhere.
+  // While its agents are still being removed the server says `offboarding`; this page says archived, as its banner does.
   const shownStatus = (status: string) => (archived && status === 'offboarding' ? 'archived' : status);
   const statusLabel = (status: string): string => {
     const key = statusLabelKeys[status as Organization['status']];
