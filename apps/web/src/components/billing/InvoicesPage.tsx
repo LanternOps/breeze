@@ -138,6 +138,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const { t, i18n } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
+  // What `GET /orgs/sites` asks for.
+  const canReadSites = can('sites', 'read');
   // POST /accounting/:provider/invoices/push-bulk is `requireScope('partner',
   // 'system')`, so an organization-scoped session can only ever get a 403 —
   // hide the action rather than offer a guaranteed failure. The reactive hook
@@ -262,7 +264,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const loadAssembleSites = useCallback(async (orgId: string) => {
     setAssembleSiteId('');
     setAssembleSites([]);
-    if (!orgId) return;
+    if (!orgId || !canReadSites) return;
     try {
       const sites = await fetchAllSites<Site>(`/orgs/sites?organizationId=${orgId}`);
       setAssembleSites(sites);
@@ -271,7 +273,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
       handleActionError(err, t('invoicesPage.errors.loadSites'));
     }
-  }, [t]);
+  }, [t, canReadSites]);
 
   const openAssemble = useCallback(() => {
     setMode('assemble');
@@ -805,7 +807,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm">
+          {canReadSites && <label className="flex flex-col gap-1 text-sm">
             {t('invoicesPage.dialog.siteOnInvoice')}
             <select
               value={assembleSiteId}
@@ -819,7 +821,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
-          </label>
+          </label>}
 
           {mode === 'assemble' && (
             <div className="grid grid-cols-2 gap-3">
@@ -911,9 +913,11 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               <button
                 type="button"
                 onClick={() => void submitDialog()}
-                disabled={!assembleOrgId || (mode === 'assemble' && (!assembleFrom || !assembleTo)) || assembling}
+                disabled={!assembleOrgId || (mode === 'assemble' && (!assembleFrom || !assembleTo))}
+                // Not `disabled` while it sends, which would drop the focus; `submitDialog` refuses a second click.
+                aria-disabled={assembling || undefined}
                 data-testid="invoices-assemble-submit"
-                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:opacity-50"
               >
                 {assembling ? t('invoicesPage.dialog.working') : mode === 'assemble' ? t('invoicesPage.dialog.assemble') : t('invoicesPage.dialog.createDraft')}
               </button>

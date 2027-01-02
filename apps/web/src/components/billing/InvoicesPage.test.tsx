@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from './InvoicesPage';
@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { requestCreate } from '../../lib/keyboard/createIntent';
 import { useOrgStore } from '../../stores/orgStore';
 
+const grants = vi.hoisted(() => ({ current: [] as { resource: string; action: string }[] }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
@@ -15,7 +16,7 @@ vi.mock('../../stores/auth', () => ({
   // full functionality.
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) =>
-      selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+      selector({ user: { permissions: grants.current } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -71,6 +72,7 @@ const chosenStatus = (hashPrefix?: string) => {
 describe('InvoicesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    grants.current = [{ resource: '*', action: '*' }];
     window.location.hash = '';
   });
 
@@ -272,6 +274,51 @@ describe('InvoicesPage', () => {
     fireEvent.click(screen.getByTestId('invoices-assemble-submit'));
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-new'));
+  });
+
+  it.each([[false], [true]])('asks for the sites of a customer, and offers them, only with sites:read: %s', async (mayReadSites) => {
+    grants.current = [
+      { resource: 'invoices', action: 'read' }, { resource: 'invoices', action: 'write' }, { resource: 'organizations', action: 'read' },
+      ...(mayReadSites ? [{ resource: 'sites', action: 'read' }] : []),
+    ];
+    wireDefault();
+    render(<InvoicesPage />);
+    fireEvent.click(await screen.findByTestId('invoices-assemble-open'));
+    for (const mode of ['assemble', 'blank']) {
+      fireEvent.click(screen.getByTestId(`invoices-mode-${mode}`));
+      fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: mode === 'blank' ? 'org-1' : 'org-2' } });
+      expect(screen.queryByTestId('invoices-assemble-site') !== null, mode).toBe(mayReadSites);
+    }
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/sites'))).toHaveLength(mayReadSites ? 2 : 0);
+  });
+
+  it('keeps the focus on the button while it sends, sends once for two clicks, and can send again after a refusal', async () => {
+    const answers: ((res: Response) => void)[] = [];
+    fetchMock.mockImplementation(async (input: string, opts?: RequestInit) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.includes('/invoices/assemble') && opts?.method === 'POST') return new Promise<Response>((resolve) => { answers.push(resolve); });
+      if (input.startsWith('/invoices')) return json({ data: INVOICES });
+      return json({ data: [] });
+    });
+    render(<InvoicesPage />);
+    fireEvent.click(await screen.findByTestId('invoices-assemble-open'));
+    const submit = screen.getByTestId('invoices-assemble-submit');
+    // Without a customer there is nothing to send.
+    expect(submit).toBeDisabled();
+    await screen.findByRole('option', { name: 'Acme Corp' });
+    fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: 'org-1' } });
+    submit.focus();
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toHaveAttribute('aria-disabled', 'true'));
+    expect(submit).not.toBeDisabled();
+    expect(submit).toHaveFocus();
+    fireEvent.click(submit);
+    expect(answers).toHaveLength(1);
+    await act(async () => answers[0]!(json({ error: 'x' }, false, 500)));
+    await waitFor(() => expect(submit).not.toHaveAttribute('aria-disabled'));
+    expect(submit).toHaveFocus();
+    fireEvent.click(submit);
+    await waitFor(() => expect(answers).toHaveLength(2));
   });
 
   // Multi-currency wave 4 (#3776): an org whose currency changed leaves its
