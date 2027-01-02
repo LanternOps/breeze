@@ -242,6 +242,29 @@ describe('the window "Stop timer" while the person types', () => {
     expect(screen.queryByTestId('timer-stop-popover')).toBeNull();
   });
 
+  it('typed text stays when Escape is meant for something else on the page', async () => {
+    const user = await type();
+    const menu = document.createElement('button');
+    document.body.append(menu);
+    menu.focus();
+    await user.keyboard('{Escape}');
+    expect(text()).toHaveValue('fixed');
+    menu.remove();
+    // The focus went nowhere: the key is for the window again.
+    expect(document.body).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('timer-stop-popover')).toBeNull();
+  });
+
+  it('typed text stays when something above took the Escape', async () => {
+    const user = await type();
+    const take = (event: KeyboardEvent) => event.preventDefault();
+    window.addEventListener('keydown', take, true);
+    await user.keyboard('{Escape}');
+    window.removeEventListener('keydown', take, true);
+    expect(text()).toHaveValue('fixed');
+  });
+
   it('stays with a changed "Billable" too, and closes once that is changed back', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
     render(<main><h1>Devices</h1><TimerWidget /></main>);

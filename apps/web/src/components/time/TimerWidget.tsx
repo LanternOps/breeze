@@ -124,18 +124,21 @@ export default function TimerWidget() {
     return () => document.removeEventListener('mousedown', onDown);
   }, [untouched]);
 
-  // Escape closes the popover and returns focus to the stop button.
+  // Escape closes the popover and returns focus to the stop button. With something
+  // typed or changed, an Escape for a menu or a search box of the page is not for it.
   useEffect(() => {
     if (!popoverOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeStop();
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const at = document.activeElement;
+      const here = !at || at === document.body || popoverRef.current?.contains(at) || buttonRef.current?.contains(at);
+      if (!untouched && !here) return;
+      e.preventDefault();
+      closeStop();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [popoverOpen, closeStop]);
+  }, [popoverOpen, closeStop, untouched]);
 
   // Focus the description textarea when the popover opens.
   useEffect(() => {
