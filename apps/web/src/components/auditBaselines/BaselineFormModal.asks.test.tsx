@@ -6,8 +6,10 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const org = vi.hoisted(() => ({ currentOrgId: 'org-1' as string | null, allOrgs: false }));
 vi.mock('../../stores/orgStore', () => {
-  const state = { currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'Acme' }], organizationsLoaded: true, allOrgs: false, error: null };
+  const organizations = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+  const state = { get currentOrgId() { return org.currentOrgId; }, get allOrgs() { return org.allOrgs; }, organizations, organizationsLoaded: true, error: null };
   return { useOrgStore: (pick?: (s: typeof state) => unknown) => (pick ? pick(state) : state) };
 });
 
@@ -17,7 +19,7 @@ const baseline = {
 const onClose = vi.fn();
 const win = { named: 'Edit Baseline', onClose, cancel: () => screen.getByRole('button', { name: 'Cancel' }) };
 const settings = () => screen.getByLabelText(/Settings/);
-beforeEach(() => onClose.mockClear());
+beforeEach(() => { onClose.mockClear(); Object.assign(org, { currentOrgId: 'org-1', allOrgs: false }); });
 
 it('asks before typed settings are lost, with the X of the window too', async () => {
   render(<BaselineFormModal baseline={baseline} onClose={onClose} onSaved={() => {}} />);
@@ -43,4 +45,17 @@ it('stays while it saves, and keeps the text after a refusal', async () => {
   await screen.findByText('no');
   expect(screen.getByLabelText('Name')).toHaveValue('Servers');
   await expectAsks(win);
+});
+
+it('a chosen organization counts as well, the one in view does not', async () => {
+  Object.assign(org, { currentOrgId: null, allOrgs: true });
+  const view = render(<BaselineFormModal onClose={onClose} onSaved={() => {}} />);
+  const create = { ...win, named: 'New Baseline' };
+  expectClosesFreely(create);
+  fireEvent.change(screen.getByTestId('audit-baseline-org'), { target: { value: 'org-2' } });
+  await expectAsks(create);
+  view.unmount();
+  Object.assign(org, { currentOrgId: 'org-1', allOrgs: false });
+  render(<BaselineFormModal onClose={onClose} onSaved={() => {}} />);
+  expectClosesFreely(create);
 });
