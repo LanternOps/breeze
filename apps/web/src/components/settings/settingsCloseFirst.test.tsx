@@ -507,3 +507,61 @@ describe.each(Object.entries(DIRECT))('%s', (_name, it_) => {
     expect(document.querySelector('[data-state-loading], .animate-spin')).toBeNull();
   });
 });
+
+describe('a secret that is shown once', () => {
+  const ONE_TIME = 'one-time-value';
+  const keyShown = () => screen.queryByText(ONE_TIME);
+  const issue: Served = { list: SPS, rows: { data: [principal('s1', 'Backup')] }, change: ['POST', `${SPS}/s1/keys`] };
+  const rotate: Served = { ...issue, change: ['POST', `${SPS}/s1/keys/s1-k1/rotate`] };
+  const rows = { data: [principal('s1', 'Renamed')] };
+
+  const show = async (served: Served) => {
+    serve(served);
+    const user = userEvent.setup();
+    render(<PartnerServicePrincipalsPage />);
+    await screen.findByTestId('issue-key-s1');
+    if (served === issue) {
+      await press(user, byId('issue-key-s1'));
+      await user.type(screen.getByLabelText('Key name'), 'Third');
+      await press(user, byId('confirm-issue-key'));
+    } else {
+      await press(user, byId('rotate-key-s1-k1'));
+      await press(user, byId('confirm-principal-action'));
+    }
+    await answerChange(json({ keyId: 'new', key: ONE_TIME, keyPrefix: 'brz_new' }, 201));
+    return user;
+  };
+
+  it.each([
+    ['issued', 'was read', issue, json(rows)],
+    ['issued', 'could not be read', issue, json({ error: 'down' }, 500)],
+    ['rotated', 'was read', rotate, json(rows)],
+    ['rotated', 'could not be read', rotate, json({ error: 'down' }, 500)],
+  ])('a key that was %s is there at once, and stays when the list %s', async (_how, _read, served, answer) => {
+    const user = await show(served);
+    expect(keyShown()).toBeInTheDocument();
+    expect(windows()).toHaveLength(1);
+    expect(reads).toBe(2);
+    await readAgain(answer);
+    await user.keyboard('{Escape}');
+    expect(keyShown()).toBeInTheDocument();
+    await press(user, byId('close-key-reveal'));
+    expect(keyShown()).toBeNull();
+  });
+
+  it('an invitation link stays until it is closed, whatever the read behind it brings', async () => {
+    const link = 'https://app.example.com/accept-invite?token=once';
+    serve({ list: '/users', rows: { data: [{ ...member('u1', 'Tessa'), status: 'invited' }] }, change: ['POST', '/users/resend-invite'] });
+    const user = userEvent.setup();
+    render(<UsersPage />);
+    await screen.findByText('Tessa');
+    await throughMenu('user-menu-u1', 'user-resend-invite-u1')(user);
+    await answerChange(json({ success: true, inviteEmailSent: false, inviteUrl: link }));
+    expect(reads).toBe(2);
+    expect(mocks.showToast).toHaveBeenCalledTimes(1);
+    expect(mocks.showToast).toHaveBeenCalledWith(expect.objectContaining({ duration: 0 }));
+    expect(JSON.stringify(mocks.showToast.mock.calls[0])).toContain(link);
+    await readAgain(json({ error: 'down' }, 500));
+    expect(mocks.showToast).toHaveBeenCalledTimes(1);
+  });
+});
