@@ -26,8 +26,8 @@ export function useStickyScrollPadding(
     if (!el) return;
     el.style.scrollPaddingTop = `${top.current?.offsetHeight ?? 0}px`;
     // With a panel open the composer is not pinned, so it covers nothing.
-    const pinned = bottom.current?.classList.contains('sticky');
-    el.style.scrollPaddingBottom = `${pinned ? bottom.current?.offsetHeight ?? 0 : 0}px`;
+    const covers = bottom.current?.dataset.pinned !== 'false';
+    el.style.scrollPaddingBottom = `${covers ? bottom.current?.offsetHeight ?? 0 : 0}px`;
   }, [root, top, bottom]);
   useIsomorphicLayoutEffect(() => {
     if (!root.current) return;
