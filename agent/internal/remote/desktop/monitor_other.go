@@ -1,15 +1,8 @@
-//go:build !windows && !linux
+//go:build !windows && !linux && !(darwin && cgo)
 
 package desktop
 
-// ListMonitors is a stub for non-Windows platforms.
-// Multi-monitor enumeration currently only supports DXGI on Windows.
+// ListMonitors is a stub for platforms without display enumeration.
 func ListMonitors() ([]MonitorInfo, error) {
-	return []MonitorInfo{{
-		Index:     0,
-		Name:      "Default",
-		Width:     1920,
-		Height:    1080,
-		IsPrimary: true,
-	}}, nil
+	return append([]MonitorInfo(nil), defaultMonitors...), nil
 }

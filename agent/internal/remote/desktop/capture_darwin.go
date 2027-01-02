@@ -79,10 +79,23 @@ static int loadDisplayFromShareableContent(id content, int displayIndex, CGDirec
         }
     }
 
-    NSUInteger idx = (NSUInteger)displayIndex;
-    if (idx >= displays.count) idx = 0;
-    *outDisplay = displays[idx];
-    return 0;
+    // displayIndex indexes CGGetActiveDisplayList, as ListMonitors, the
+    // CoreGraphics capturers and the input offset do. SCShareableContent's
+    // order is not documented to match, so pick by display ID (#13053). A
+    // display ScreenCaptureKit does not list fails the build rather than
+    // capturing another screen the input offset does not belong to.
+    CGDirectDisplayID ids[16];
+    uint32_t n = 0;
+    if (CGGetActiveDisplayList(16, ids, &n) != kCGErrorSuccess || n == 0) return 2;
+    CGDirectDisplayID want = ids[(uint32_t)displayIndex < n ? (uint32_t)displayIndex : 0];
+    for (id d in displays) {
+        NSNumber *num = [d valueForKey:@"displayID"];
+        if (num != nil && [num unsignedIntValue] == want) {
+            *outDisplay = d;
+            return 0;
+        }
+    }
+    return 2;
 }
 
 static int fetchShareableContentDisplay(id shareableContentClass, SEL sel, BOOL useFlags, BOOL excludeDesktopWindows, BOOL onScreenWindowsOnly, int displayIndex, CGDirectDisplayID preferID, id *outDisplay) {
@@ -917,6 +930,8 @@ func (c *darwinCapturer) CaptureRegion(x, y, width, height int) (*image.RGBA, er
 func (c *darwinCapturer) GetScreenBounds() (width, height int, err error) {
 	return getScreenBoundsC(c.config.DisplayIndex)
 }
+
+func (c *darwinCapturer) holdsExclusiveCapture() {}
 
 // Close releases resources
 func (c *darwinCapturer) Close() error {

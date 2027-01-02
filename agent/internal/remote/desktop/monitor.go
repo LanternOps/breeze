@@ -13,6 +13,10 @@ type MonitorInfo struct {
 	IsPrimary bool   `json:"isPrimary"`
 }
 
+// defaultMonitors is the single placeholder display reported when the
+// platform cannot enumerate any.
+var defaultMonitors = []MonitorInfo{{Index: 0, Name: "Default", Width: 1920, Height: 1080, IsPrimary: true}} //nolint:unused // used by the darwin and fallback builds
+
 // GetScreenOrigin returns where the given monitor sits in virtual screen space.
 // An unknown index is (0, 0), matching capture's fall back to the whole screen.
 func GetScreenOrigin(displayIndex int) (int, int) {

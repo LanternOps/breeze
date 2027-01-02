@@ -34,7 +34,7 @@ import "fmt"
 
 // CaptureSize returns the size of the frame captured for display 0, the main
 // display, in pixels (twice the points on Retina). Other displays are an
-// error: macOS input always goes to the main display.
+// error: AI computer-action input always goes to the main display on macOS.
 func CaptureSize(displayIndex int) (int, int, error) {
 	if displayIndex != 0 {
 		return 0, 0, fmt.Errorf("the size of display %d is not read on macOS", displayIndex)
