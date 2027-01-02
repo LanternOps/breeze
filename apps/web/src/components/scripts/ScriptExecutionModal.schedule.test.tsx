@@ -291,6 +291,17 @@ describe('Schedule… for groups', () => {
     expect(onExecute).not.toHaveBeenCalled();
   });
 
+  it.each([['linux', 'Each run of a schedule is marked as failed for devices whose system the script does not support.'], ['windows', '']])('a %s device in the group: what a schedule does with it is said', async (osType, said) => {
+    groupCount = 2;
+    override = (url) => (url === '/device-groups/g-1/devices'
+      ? respond({ data: [{ deviceId: 'd-1', hostname: 'host-1', osType: 'windows', status: 'online' }, { deviceId: 'd-2', hostname: 'host-2', osType, status: 'online' }] })
+      : undefined);
+    render(modal());
+    await chooseGroups('g-1');
+    await waitFor(() => expect(screen.getByTestId('group-summary')).toHaveTextContent(osType === 'linux' ? /1 .*(can run|compatible|match)/i : /2 .*(can run|compatible|match)/i));
+    expect(notices()).toBe(said);
+  });
+
   it('the devices ticked before are not part of a choice of groups', async () => {
     render(modal());
     fireEvent.click(await listed());

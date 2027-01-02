@@ -123,6 +123,12 @@ Categories and tags travel by name and are created in the importing tenant when 
   Creating and updating scripts requires an MFA-assured session: if your organization or partner MFA policy requires MFA, or your account has a factor enrolled, the save action returns an error until the session has completed MFA. Accounts without an enrolled factor in a tenant that does not require MFA are admitted with a password alone.
 </Aside>
 
+### Viewing a script you cannot change
+
+Open a script from the list to read it. If you do not have the permission to edit scripts (`scripts:write`), the page is view only: you can read every setting and copy the code, and a line at the top says what is missing. With `scripts:execute` you can still run it and use **Test run**.
+
+Built-in scripts are view only. A script that your service provider shares with all its organizations can be changed only by the provider. Partner users need access to all organizations to change a partner-wide script.
+
 ### Duplicating a script
 
 Use **Duplicate script** in the row menu on the Scripts list, or **Duplicate** in the script editor toolbar, to start a new script from an existing one. Breeze copies the content, execution settings, parameter definitions, and tags into a new, fully editable script named `<name> (copy)`. Execution history is not copied; the new script starts with a clean record. Acknowledged security patterns are not copied either: [acknowledge them again](#acknowledging-strict-patterns) on the copy, or it will not run. The same holds for a script you import from the system library.

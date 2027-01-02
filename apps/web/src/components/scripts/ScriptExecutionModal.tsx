@@ -520,6 +520,9 @@ export default function ScriptExecutionModal({
   );
   const overGroupCap = groupDeviceCount !== null && groupSummary?.overLimit === true;
   const noGroupDevice = groupDeviceCount === 0;
+  /** A run now leaves these devices out; a schedule runs on the groups as they are. */
+  const groupsHoldOtherSystems = groupDeviceCount !== null && groupSummary?.compatibleDevices != null
+    && groupSummary.compatibleDevices < groupDeviceCount;
   const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
 
@@ -1247,6 +1250,7 @@ export default function ScriptExecutionModal({
             {scheduleBlock
               ? <p>{t(/* i18n-dynamic */ `scriptSchedule:block.${scheduleBlock}`)}</p>
               : overGroupCap && <p>{t('scriptSchedule:limitPerOrganization')}</p>}
+            {!scheduleBlock && groupsHoldOtherSystems && <p>{t('scriptSchedule:osMismatch.notice')}</p>}
             {/* Always there, so that a text is read out when it appears. */}
             <div role="status">
               {pressAnswer && <p className="text-foreground">{pressAnswer}</p>}
