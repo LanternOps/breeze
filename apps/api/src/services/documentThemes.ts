@@ -185,3 +185,33 @@ export function drawHeaderWordmark(doc: PDFKit.PDFDocument, name: string, x: num
   while (size > 8 && doc.fontSize(size).heightOfString(name, { width }) > 48) size -= 1;
   doc.fontSize(size).text(name, x, 50, { width });
 }
+
+/**
+ * The footer band of every page: a name on the left, the document's number and
+ * "Page X of Y" on the right. Call it after all content, on a document made
+ * with `bufferPages`, so the page count is final. The bottom margin is zeroed
+ * while stamping: pdfkit adds a page when text lands inside the margin band,
+ * which would otherwise spawn a blank trailing page per footer.
+ */
+export function drawPageFooters(
+  doc: PDFKit.PDFDocument,
+  fonts: PdfThemeFonts,
+  { left, number, pageOf = (page, count) => `Page ${page} of ${count}` }:
+  { left: string; number: string; pageOf?: (page: number, count: number) => string },
+): void {
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i++) {
+    doc.switchToPage(i);
+    const savedBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    const fLeft = doc.page.margins.left;
+    const fRight = doc.page.width - doc.page.margins.right;
+    const fWidth = fRight - fLeft;
+    const ruleY = doc.page.height - 38;
+    doc.moveTo(fLeft, ruleY).lineTo(fRight, ruleY).lineWidth(0.5).strokeColor('#e5e7eb').stroke();
+    doc.fillColor('#9ca3af').fontSize(7.5).font(fonts.body.regular);
+    doc.text(left, fLeft, ruleY + 7, { width: fWidth * 0.68, height: 10, lineBreak: false, ellipsis: true });
+    doc.text(`${number} · ${pageOf(i + 1, range.count)}`, fLeft, ruleY + 7, { width: fWidth, align: 'right', lineBreak: false });
+    doc.page.margins.bottom = savedBottom;
+  }
+}

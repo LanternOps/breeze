@@ -40,11 +40,11 @@ import type { InvoiceTimeChange } from './invoiceTimeLineRefresh';
 import { buildSellerSnapshot, type SellerSnapshot } from './sellerSnapshot';
 import { computeChargeNow, formatMoney, resolveInvoiceLineDetail, type InvoiceLineDetail } from '@breeze/shared';
 import {
-  buildInvoiceDocumentModel, documentLabelsFor, type CustomerInvoiceDocument,
+  buildInvoiceDocumentModel, DOCUMENT_LABELS_PT_BR, documentLabelsFor, type CustomerInvoiceDocument,
 } from '@breeze/shared/documents';
 import { resolvePartnerDocumentLocale } from './documentLocale';
 import { resolveDocumentFooter } from './documentFooter';
-import { drawHeaderWordmark, pdfPageSize, registerThemeFonts, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
+import { drawHeaderWordmark, drawPageFooters, pdfPageSize, registerThemeFonts, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
 import { toCustomerInvoiceHeader, type IssueInvoiceOptions } from './invoiceService';
 import { assembleCustomerInvoiceDocument, projectCustomerInvoiceLines, invoiceDisplayStatus, type PreloadedBranding } from './customerDocument';
 import { documentColumnsFor, drawDocumentLineTable, drawDocumentTotals, type DocumentPdfStyle } from './documentPdfTable';
@@ -192,7 +192,7 @@ export function drawInvoicePdf(dto: CustomerInvoiceDocument, extras: InvoicePdfE
       const model = buildInvoiceDocumentModel(dto, labels);
       const locale = model.locale;
       const primary = hexToColor(dto.branding.primaryColor, '#2563eb');
-      const doc = new PDFDocument({ size: pdfPageSize(dto.branding.pageSize), margin: 50 });
+      const doc = new PDFDocument({ size: pdfPageSize(dto.branding.pageSize), margin: 50, bufferPages: true });
       const chunks: Buffer[] = [];
       doc.on('data', (d: Buffer) => chunks.push(d));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -334,6 +334,16 @@ export function drawInvoicePdf(dto: CustomerInvoiceDocument, extras: InvoicePdfE
           doc.fillColor('#6b7280').fontSize(9).font(fonts.body.italic)
             .text(`… and ${appendix.omitted} more devices — see the invoice in Breeze.`, left, ay, { width: contentWidth });
         }
+      }
+
+      // Sheets of a longer invoice come apart: each carries the sender, the number
+      // and its page. An invoice of one sheet needs none.
+      if (doc.bufferedPageRange().count > 1) {
+        drawPageFooters(doc, fonts, {
+          left: model.branding.wordmark ?? '',
+          number: dto.invoice.invoiceNumber ?? labels.status.draft,
+          ...(labels === DOCUMENT_LABELS_PT_BR ? { pageOf: (page: number, count: number) => `Página ${page} de ${count}` } : {}),
+        });
       }
 
       doc.end();

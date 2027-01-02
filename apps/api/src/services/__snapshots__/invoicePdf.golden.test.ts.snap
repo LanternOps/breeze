@@ -1389,6 +1389,18 @@ exports[`invoice PDF — golden (wrapping title + tall row near the page bottom)
       "y": 589.706,
     },
     {
+      "page": 0,
+      "text": "Example MSP",
+      "x": 50,
+      "y": 816.275,
+    },
+    {
+      "page": 0,
+      "text": "INV-2026-0042 · Page 1 of 2",
+      "x": 450.705,
+      "y": 816.275,
+    },
+    {
       "page": 1,
       "text": "DESCRIPTION",
       "x": 50,
@@ -1621,6 +1633,18 @@ exports[`invoice PDF — golden (wrapping title + tall row near the page bottom)
       "text": "Net 30.",
       "x": 50,
       "y": 738.352,
+    },
+    {
+      "page": 1,
+      "text": "Example MSP",
+      "x": 50,
+      "y": 816.275,
+    },
+    {
+      "page": 1,
+      "text": "INV-2026-0042 · Page 2 of 2",
+      "x": 450.705,
+      "y": 816.275,
     },
   ],
 }

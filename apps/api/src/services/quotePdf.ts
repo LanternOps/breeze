@@ -24,7 +24,7 @@ import {
 import { sellerAddressLines, type SellerSnapshot, type BillToAddress } from './sellerSnapshot';
 import { captureException } from './sentry';
 import { renderRichTextIntoPdf, measureRichTextLead, parseRichText, WEB_TYPOGRAPHY } from './richTextPdf';
-import { drawHeaderWordmark, registerThemeFonts, pdfPageSize, type DocumentThemeId, type DocumentPageSize, type PdfThemeFonts } from './documentThemes';
+import { drawHeaderWordmark, drawPageFooters, registerThemeFonts, pdfPageSize, type DocumentThemeId, type DocumentPageSize, type PdfThemeFonts } from './documentThemes';
 import { parseTable, measureTable, renderTableIntoPdf, tableLeadHeight, type EnsureRoomRich } from './tablePdf';
 import { renderCalloutIntoPdf, measureCalloutLead } from './calloutPdf';
 import { checkPngDecodable, checkPngImageData, createPngDecodeSlotHolder, imageBytesFromDataUrl } from './pngDecodeLimits';
@@ -1215,30 +1215,7 @@ async function renderQuotePdfDocument(
   }
 
   // ---- Per-page footer band: branding footer + quote number + page X of Y ---
-  // Runs after all content so the page count is final. Bottom margin is zeroed
-  // while stamping: pdfkit auto-adds a page when text lands inside the margin
-  // band, which would otherwise spawn a blank trailing page per footer.
-  const range = doc.bufferedPageRange();
-  for (let i = range.start; i < range.start + range.count; i++) {
-    doc.switchToPage(i);
-    const savedBottom = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    const fLeft = doc.page.margins.left;
-    const fRight = doc.page.width - doc.page.margins.right;
-    const fWidth = fRight - fLeft;
-    const ruleY = doc.page.height - 38;
-    doc.moveTo(fLeft, ruleY).lineTo(fRight, ruleY).lineWidth(0.5).strokeColor('#e5e7eb').stroke();
-    doc.fillColor('#9ca3af').fontSize(7.5).font(fonts.body.regular);
-    // Left: branding footer (single line, ellipsized) or the partner wordmark.
-    doc.text(branding.footer?.trim() || partnerName, fLeft, ruleY + 7, {
-      width: fWidth * 0.68, height: 10, lineBreak: false, ellipsis: true,
-    });
-    // Right: quote number + page counter.
-    doc.text(`${docModel.header.number} · Page ${i + 1} of ${range.count}`, fLeft, ruleY + 7, {
-      width: fWidth, align: 'right', lineBreak: false,
-    });
-    doc.page.margins.bottom = savedBottom;
-  }
+  drawPageFooters(doc, fonts, { left: branding.footer?.trim() || partnerName, number: docModel.header.number });
 
   doc.end();
   return done;
