@@ -728,6 +728,7 @@
       "newTicket": "Nuovo ticket",
       "workHere": "Lavora in questa organizzazione",
       "settings": "Impostazioni",
+      "edit": "Modifica organizzazione",
       "archive": "Archivia organizzazione",
       "merge": "Unisci a un'altra organizzazione",
       "restore": "Ripristina",
@@ -900,11 +901,26 @@
       "submit": "Crea organizzazione",
       "created": "{{name}} aggiunta. La riga mostra cosa configurare adesso."
     },
+    "changeStatus": {
+      "title": "Cambia stato",
+      "description": "Scegli il nuovo stato per {{name}}. La modifica ha effetto immediato.",
+      "currentTarget": "Stato attuale: {{status}}",
+      "submit": "Cambia stato",
+      "updated": "Stato di {{name}} modificato.",
+      "confirm": {
+        "suspended": "{{name}} sarà sospeso: i suoi utenti perdono l'accesso e i suoi dispositivi smettono di segnalare finché non viene riattivato.",
+        "churned": "{{name}} sarà segnato come perso: l'organizzazione chiude e i suoi dati entrano nella finestra di ritenzione.",
+        "offboarding": "{{name}} entrerà nel disattivamento: il raccolto di drenaggio raccoglie il lavoro restante prima che l'organizzazione chiuda.",
+        "reactivate": "{{name}} sarà riattivato: i suoi utenti riacquistano l'accesso e i suoi dispositivi tornano a segnalare.",
+        "move": "{{name}} passerà a {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Impossibile recuperare le organizzazioni",
       "generic": "Si è verificato un errore",
       "saveOrder": "Impossibile salvare l'ordine delle organizzazioni",
-      "saveOrganization": "Impossibile salvare l'organizzazione"
+      "saveOrganization": "Impossibile salvare l'organizzazione",
+      "saveStatus": "Cambio stato non riuscito"
     },
     "unchecked": {
       "title_one": "Non è stato possibile verificare {{count}} organizzazione",

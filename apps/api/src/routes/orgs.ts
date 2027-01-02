@@ -1859,7 +1859,11 @@ const listOrganizationsSchema = z.object({
   // Archived orgs are invisible to the request's own RLS context by design, so
   // they are never part of the paginated query below — they are read through
   // the READ ONLY archived context and appended (see below).
-  includeArchived: z.enum(['true', 'false']).optional()
+  includeArchived: z.enum(['true', 'false']).optional(),
+  // #16016 — comma-separated org statuses to list (e.g. "suspended"). Replaces
+  // the partner's default visible set (active/trial only) with the requested
+  // statuses; see the handler.
+  status: z.string().optional()
 });
 
 /**
@@ -1952,12 +1956,23 @@ const requireOrgReadUnlessOwnOrg = async (c: Context, next: Next) => {
 
 orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'), requireOrgReadUnlessOwnOrg, zValidator('query', listOrganizationsSchema), async (c) => {
   const auth = c.get('auth') as AuthContext;
-  const { partnerId: queryPartnerId, search, includeArchived, ...pagination } = c.req.valid('query');
+  const { partnerId: queryPartnerId, search, includeArchived, status: statusParam, ...pagination } = c.req.valid('query');
   const { page, limit, offset } = getPagination(pagination);
   const trimmedSearch = search?.trim();
   const searchCondition = trimmedSearch
     ? ilike(organizations.name, `%${escapeLike(trimmedSearch)}%`)
     : undefined;
+
+  // #16016 — the status filter asks for statuses beyond the board's default
+  // visible set (active/trial). A suspended (or churned/offboarding) org is
+  // otherwise invisible to a partner session and its filter chip matches
+  // nothing. The parameter replaces the default visible set with the requested
+  // statuses; membership is re-read under system context for 'selected' (same
+  // rule as the lifecycle exception in updateOrgHandler).
+  const ORG_LIST_STATUSES: readonly OrgStatusValue[] = ['active', 'trial', 'suspended', 'churned', 'offboarding'];
+  const requestedStatuses = statusParam
+    ? [...new Set(statusParam.split(',').map((s) => s.trim()).filter((s): s is OrgStatusValue => (ORG_LIST_STATUSES as readonly string[]).includes(s)))]
+    : [];
 
   if (auth.scope === 'organization') {
     // Organization-scoped users can only see their own organization, and —
@@ -2014,8 +2029,34 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
   // `includeArchived` silently return nothing for exactly the tenant it exists
   // to serve — so skip the live queries instead of the response.
   let noLiveOrgs = false;
+  const statusCondition = requestedStatuses.length > 0 ? inArray(organizations.status, requestedStatuses) : undefined;
   if (auth.scope === 'partner') {
-    const orgIds = auth.accessibleOrgIds ?? [];
+    let orgIds = auth.accessibleOrgIds ?? [];
+    if (requestedStatuses.length > 0) {
+      // #16016 — `accessibleOrgIds` allowlists active/trial only (#2879), so a
+      // suspended (or churned/offboarding) org is outside it. Recompute the
+      // partner's org set for the requested statuses under system context,
+      // membership included for 'selected' (same rule as the archived scope).
+      orgIds = await runOutsideDbContext(() =>
+        withSystemDbAccessContext(async () => {
+          const rows = await db
+            .select({ id: organizations.id })
+            .from(organizations)
+            .where(and(eq(organizations.partnerId, auth.partnerId as string), inArray(organizations.status, requestedStatuses), isNull(organizations.deletedAt), notHiddenOrgType()));
+          let ids = rows.map((r) => r.id);
+          if (auth.partnerOrgAccess === 'selected') {
+            const [membership] = await db
+              .select({ orgIds: partnerUsers.orgIds })
+              .from(partnerUsers)
+              .where(and(eq(partnerUsers.userId, auth.user.id), eq(partnerUsers.partnerId, auth.partnerId as string)))
+              .limit(1);
+            const orgIdsOfMembership = membership?.orgIds;
+            if (orgIdsOfMembership) ids = ids.filter((id) => orgIdsOfMembership.includes(id));
+          }
+          return ids;
+        }),
+      );
+    }
     noLiveOrgs = orgIds.length === 0;
     // An explicit impossible predicate, not `undefined`: the live queries are
     // skipped below, but a `where(undefined)` left behind by a future edit
@@ -2023,7 +2064,7 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
     conditions = noLiveOrgs
       ? sql`false`
       // Shared with the partner settings inheritance counts (#9170).
-      : and(...partnerVisibleOrgConditions(orgIds), searchCondition);
+      : and(...partnerVisibleOrgConditions(orgIds), searchCondition, statusCondition);
   } else {
     // #4166 — system scope short-circuits every RLS predicate and this branch
     // carries NO status filter, so archive-lifecycle orgs already come back
@@ -2047,8 +2088,8 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
     // UNKNOWN.
     const notArchiveLifecycle = archivedScope ? not(archiveLifecycleCondition()) : undefined;
     conditions = queryPartnerId
-      ? and(eq(organizations.partnerId, queryPartnerId), notQuickSupport, isNull(organizations.deletedAt), notArchiveLifecycle, searchCondition)
-      : and(notQuickSupport, isNull(organizations.deletedAt), notArchiveLifecycle, searchCondition);
+      ? and(eq(organizations.partnerId, queryPartnerId), notQuickSupport, isNull(organizations.deletedAt), notArchiveLifecycle, searchCondition, statusCondition)
+      : and(notQuickSupport, isNull(organizations.deletedAt), notArchiveLifecycle, searchCondition, statusCondition);
   }
 
   if (noLiveOrgs && archivedScope === null) {

@@ -61,6 +61,8 @@ export interface BoardApiOptions {
   mode?: 'native' | 'external' | 'off';
   archivedOrgs?: Organization[];
   archivedTruncated?: boolean;
+  /** Orgs the status-filtered read (`?status=…`) returns; the board fetches them only while the filter asks. */
+  statusOrgs?: Organization[];
   /** Return a Response (or a promise of one) to override a readiness batch; undefined → default body. `call` is 1-based. */
   onReadiness?: (ids: string[], call: number) => Response | Promise<Response> | undefined;
   onOrder?: (call: number) => Response | Promise<Response>;
@@ -73,6 +75,8 @@ export interface BoardApi {
   /** What the list GET returns; mutate to model a server whose order or membership changed. */
   state: { orgs: Organization[] };
   readinessCalls: string[][];
+  /** Every PATCH to a bare `/orgs/organizations/:id` (the change-status dialog), in order. */
+  editCalls: Array<{ id: string; values: Record<string, unknown> }>;
 }
 
 /** Routes every fetch the page and its modals issue. The archived branch applies
@@ -80,6 +84,7 @@ export interface BoardApi {
 export function mockBoardApi(fetchMock: Mock, opts: BoardApiOptions = {}): BoardApi {
   const state = { orgs: [...(opts.orgs ?? [ALPHA, BETA, GAMMA])] };
   const readinessCalls: string[][] = [];
+  const editCalls: Array<{ id: string; values: Record<string, unknown> }> = [];
   let orderCalls = 0;
   fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -112,11 +117,25 @@ export function mockBoardApi(fetchMock: Mock, opts: BoardApiOptions = {}): Board
       });
     }
     if (url.startsWith('/orgs/organizations?') && !method) {
+      const status = new URL(url, 'http://localhost').searchParams.get('status');
+      if (status) {
+        const wanted = status.split(',');
+        const data = (opts.statusOrgs ?? []).filter((org) => wanted.includes(org.status));
+        return jsonResponse({ data, pagination: { page: 1, limit: 100, total: data.length } });
+      }
       return jsonResponse({ data: state.orgs, pagination: { page: 1, limit: 100, total: state.orgs.length } });
     }
     if (url === '/orgs/organizations/order' && method === 'PATCH') {
       orderCalls += 1;
       return opts.onOrder ? opts.onOrder(orderCalls) : jsonResponse({ ok: true });
+    }
+    if (method === 'PATCH' && /\/organizations\/[^/]+$/.test(url)) {
+      const values = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const id = url.split('/').pop()!;
+      const org = state.orgs.find((o) => o.id === id);
+      if (org) Object.assign(org, values);
+      editCalls.push({ id, values });
+      return jsonResponse(org ?? { id });
     }
     if (url === '/orgs/organizations' && method === 'POST') {
       const values = JSON.parse(String(init?.body)) as { name: string; status: Organization['status'] };
@@ -140,7 +159,7 @@ export function mockBoardApi(fetchMock: Mock, opts: BoardApiOptions = {}): Board
     }
     return jsonResponse({ data: [] });
   });
-  return { state, readinessCalls };
+  return { state, readinessCalls, editCalls };
 }
 
 /** Signs a person in to the real auth store, which the list reads for its saved columns and sorting. */

@@ -728,6 +728,7 @@
       "newTicket": "Nuevo ticket",
       "workHere": "Trabajar en esta organización",
       "settings": "Configuración",
+      "edit": "Editar organización",
       "archive": "Archivar organización",
       "merge": "Fusionar con otra organización",
       "restore": "Restaurar",
@@ -900,11 +901,26 @@
       "submit": "Crear organización",
       "created": "{{name}} agregada. Su fila muestra qué configurar a continuación."
     },
+    "changeStatus": {
+      "title": "Cambiar estado",
+      "description": "Elige el nuevo estado para {{name}}. El cambio tiene efecto inmediato.",
+      "currentTarget": "Estado actual: {{status}}",
+      "submit": "Cambiar estado",
+      "updated": "Estado de {{name}} cambiado.",
+      "confirm": {
+        "suspended": "{{name}} quedará suspendido: sus usuarios pierden el acceso y sus dispositivos dejan de reportar hasta que se reactive.",
+        "churned": "{{name}} se marcará como perdido: la organización cierra y sus datos entran en la ventana de retención.",
+        "offboarding": "{{name}} pasará a la salida: el recolector de drenaje recopila su trabajo pendiente antes de que la organización cierre.",
+        "reactivate": "{{name}} será reactivado: sus usuarios recuperan el acceso y sus dispositivos vuelven a reportar.",
+        "move": "{{name}} pasará a {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "No se han podido recuperar las organizaciones",
       "generic": "Se produjo un error",
       "saveOrder": "No se pudo guardar el orden de la organización",
-      "saveOrganization": "No se pudo guardar la organización"
+      "saveOrganization": "No se pudo guardar la organización",
+      "saveStatus": "Error al cambiar el estado"
     },
     "unchecked": {
       "title_one": "No se pudo verificar {{count}} organización",

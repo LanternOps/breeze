@@ -728,6 +728,7 @@
       "newTicket": "Novo chamado",
       "workHere": "Trabalhar nesta organização",
       "settings": "Configurações",
+      "edit": "Editar organização",
       "archive": "Arquivar organização",
       "merge": "Mesclar com outra organização",
       "restore": "Restaurar",
@@ -900,11 +901,26 @@
       "submit": "Criar organização",
       "created": "{{name}} adicionada. A linha mostra o que configurar a seguir."
     },
+    "changeStatus": {
+      "title": "Alterar status",
+      "description": "Escolha o novo status para {{name}}. A alteração tem efeito imediato.",
+      "currentTarget": "Status atual: {{status}}",
+      "submit": "Alterar status",
+      "updated": "Status de {{name}} alterado.",
+      "confirm": {
+        "suspended": "{{name}} será suspenso: seus usuários perdem o acesso e seus dispositivos param de reportar até ser reativado.",
+        "churned": "{{name}} será marcado como perdido: a organização fecha e seus dados entram na janela de retenção.",
+        "offboarding": "{{name}} entrará no desligamento: o coletor de drenagem recolhe seu trabalho restante antes da organização fechar.",
+        "reactivate": "{{name}} será reativado: seus usuários recuperam o acesso e seus dispositivos voltam a reportar.",
+        "move": "{{name}} passará para {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Falha ao buscar organizações",
       "generic": "Ocorreu um erro",
       "saveOrder": "Falha ao salvar a ordem das organizações",
-      "saveOrganization": "Falha ao salvar a organização"
+      "saveOrganization": "Falha ao salvar a organização",
+      "saveStatus": "Falha ao alterar o status"
     },
     "unchecked": {
       "title_one": "Não foi possível verificar {{count}} organização",

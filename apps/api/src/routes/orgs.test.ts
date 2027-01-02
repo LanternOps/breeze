@@ -4634,6 +4634,38 @@ describe('org routes', () => {
       });
     });
 
+    // #16016 — the board's status filter asks for statuses beyond the default
+    // visible set (active/trial). A partner's suspended org is outside
+    // accessibleOrgIds, so the handler recomputes the partner's org set for the
+    // requested statuses under system context and lists it.
+    it('lists a suspended org for a partner when the status filter asks for it (#16016)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', partnerOrgAccess: 'all', accessibleOrgIds: ['org-active'] });
+      const recomputeWhere = vi.fn().mockResolvedValue([{ id: 'org-sus' }]);
+      const pageQuery = (rows: Array<Record<string, unknown>>) =>
+        ({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(rows) }) }) }) }) }) as any;
+      vi.mocked(db.select)
+        // 1. the status recompute under system context (partner branch)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: recomputeWhere }) } as any)
+        // 2. the count
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 1 }]) }) } as any)
+        // 3. the preferred-order settings read
+        .mockReturnValueOnce(mockPartnerOrderSettings() as any)
+        // 4. the page query
+        .mockReturnValueOnce(pageQuery([{ id: 'org-sus', name: 'Suspended Co', slug: 'suspended-co', status: 'suspended', settings: {} }]) as any)
+        // 5. the device counts
+        .mockReturnValueOnce(mockOrgDeviceCounts([{ orgId: 'org-sus', count: 0 }]) as any);
+
+      const res = await app.request('/orgs/organizations?status=suspended');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toHaveLength(1);
+      expect(body.data[0].id).toBe('org-sus');
+      // The recompute ran for the status filter (it is what reached the org
+      // outside the active/trial accessible set).
+      expect(recomputeWhere).toHaveBeenCalledTimes(1);
+    });
+
     // The partner happy-path (permission granted → 200) is already covered by
     // the 'should return organizations with pagination' test above, which runs
     // with permissionMockState.granted = true (the beforeEach default) and
