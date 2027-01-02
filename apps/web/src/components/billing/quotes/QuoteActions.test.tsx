@@ -8,7 +8,8 @@ import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 // This covers the 'header' variant directly — specifically the empty-quote Send
 // guard: the disabled button must point at a per-variant hint id so AT announces
 // the reason, and the hint must be visible (not sr-only) in the header.
-vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+const denied = vi.hoisted(() => new Set<string>());
+vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: (resource: string, action: string) => !denied.has(`${resource}:${action}`) }) }));
 vi.mock('../../../stores/orgStore', () => ({ useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 // Controllable tokens: opening the composer reads scope claims (Stripe-status
@@ -63,7 +64,7 @@ function sendable(): QuoteDetailData {
   };
 }
 
-beforeEach(() => { vi.clearAllMocks(); authState.tokens = null; });
+beforeEach(() => { vi.clearAllMocks(); authState.tokens = null; denied.clear(); });
 
 describe('QuoteActions: the head of a draft keeps the room for why Send is held', () => {
   const head = (held: { savePending?: boolean; unsavedFieldLabel?: string | null } = {}, detail = sendable(), variant: 'header' | 'rail' = 'header') =>
@@ -351,6 +352,16 @@ describe('QuoteActions — Stripe currency-mismatch warning (#3777)', () => {
       await openComposer({ ...detail, quote: { ...detail.quote, depositType, depositPercent: depositType === 'none' ? null : '50.00', depositAmount: depositType === 'none' ? null : '50.00' } } as QuoteDetailData);
       const text = await screen.findByTestId(place);
       expect(text.querySelector('a')).toHaveAttribute('href', '/integrations#stripe');
+    });
+
+  it.each([['no', 'none', 'quote-send-payment-note'], ['a', 'percent', 'quote-send-payment-warning']])(
+    'with %s deposit and no Stripe, a sender who may not connect it reads the same sentence without a link', async (_what, depositType, place) => {
+      const detail = { ...sendable(), stripeConnected: false } as QuoteDetailData;
+      denied.add('billing:manage');
+      await openComposer({ ...detail, quote: { ...detail.quote, depositType, depositPercent: depositType === 'none' ? null : '50.00', depositAmount: depositType === 'none' ? null : '50.00' } } as QuoteDetailData);
+      const text = await screen.findByTestId(place);
+      expect(text).toHaveTextContent(/onnect Stripe in Settings → Integrations/);
+      expect(text.querySelector('a')).toBeNull();
     });
 
   it('warns when the quote currency differs from the Stripe account default — for a quotes:send-only user, without calling /partner/stripe-connect', async () => {

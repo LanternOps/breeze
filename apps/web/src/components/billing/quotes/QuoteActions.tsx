@@ -362,6 +362,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // margin visibility, same as MarginPanel: an org-scoped/read-only-cost user
   // must never see this notice imply a permission they don't have.
   const canSeeMargin = can('quotes', 'read');
+  const canConnectPayments = can('billing', 'manage');
   // ALSO gated on the "no margin on screen" preference: a tech who hit "Hide
   // cost & margin" for a screen-share must not have internal cost tracking
   // revealed by the send dialog — the moment a client is most likely watching.
@@ -1551,12 +1552,13 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {/* "Connect Stripe" is a real link, not directions to retype — the
-                fix is one click away from the moment the gap is discovered. */}
+                fix is one click away from the moment the gap is discovered.
+                Who may not connect it reads the same words without the link. */}
             <span>
               <Trans
                 i18nKey="quotes.actions.sendConfirm.paymentWarningDeposit"
                 t={t}
-                components={{ integrationsLink: <a href="/integrations#stripe" className="underline hover:opacity-80" /> }}
+                components={{ integrationsLink: canConnectPayments ? <a href="/integrations#stripe" className="underline hover:opacity-80" /> : <span /> }}
               />
             </span>
           </div>
@@ -1566,7 +1568,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             <Trans
               i18nKey="quotes.actions.sendConfirm.paymentNoteNoStripe"
               t={t}
-              components={{ integrationsLink: <a href="/integrations#stripe" className="underline hover:text-foreground" /> }}
+              components={{ integrationsLink: canConnectPayments ? <a href="/integrations#stripe" className="underline hover:text-foreground" /> : <span /> }}
             />
           </p>
         )}
