@@ -545,6 +545,8 @@ describe("DeploymentList", () => {
     ])));
     render(<DeploymentList />);
     expect(await screen.findByTestId("deployment-row-dep-2")).toHaveTextContent("Waiting for the maintenance window");
+    // The words take more than one line on a phone; the sign beside them keeps its size.
+    expect(screen.getByText("Waiting for the maintenance window").querySelector("svg")).toHaveClass("shrink-0");
     for (const id of ["dep-5", "dep-6"]) {
       expect(screen.getByTestId(`deployment-row-${id}`)).toHaveTextContent("Pending");
       expect(screen.getByTestId(`deployment-row-${id}`)).not.toHaveTextContent("Waiting");

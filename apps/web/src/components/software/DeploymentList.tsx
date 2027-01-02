@@ -609,7 +609,7 @@ export default function DeploymentList({
                               status.color,
                             )}
                           >
-                            <StatusIcon className="h-3.5 w-3.5" />
+                            <StatusIcon className="h-3.5 w-3.5 shrink-0" />
                             {waitsForMaintenanceWindow(item)
                               ? i18n.t("policies:software.deploymentList.waitingForWindow")
                               : t(/* i18n-dynamic */ status.labelKey)}
