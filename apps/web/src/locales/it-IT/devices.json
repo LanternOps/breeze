@@ -3171,6 +3171,7 @@
     "emptyNoAccess": "Ancora nessun dispositivo che puoi vedere. Chiedi a un amministratore di aggiungerne uno.",
     "addDeviceNoAccess": "Non hai l'autorizzazione per aggiungere un dispositivo. Chiedi a un amministratore di aggiungerne uno.",
     "filterChoices": {
+    "addAgentNoAccess": "Non hai l'autorizzazione per installare un agente. Chiedi a un amministratore di installarlo. Puoi aggiungere altre risorse con “{{add}}”.",
       "failed": "Impossibile caricare queste opzioni di filtro: {{names}}.",
       "denied": "Non hai l’autorizzazione per visualizzare queste opzioni di filtro: {{names}}.",
       "orgs": "organizzazioni",

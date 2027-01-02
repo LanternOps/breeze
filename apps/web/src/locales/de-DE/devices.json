@@ -3167,6 +3167,7 @@
     "emptyNoAccess": "Noch keine Geräte, die Sie sehen können. Bitten Sie einen Administrator, eines hinzuzufügen.",
     "addDeviceNoAccess": "Sie haben keine Berechtigung, ein Gerät hinzuzufügen. Bitten Sie einen Administrator, eines hinzuzufügen.",
     "filterChoices": {
+    "addAgentNoAccess": "Sie haben keine Berechtigung, einen Agenten zu installieren. Bitten Sie einen Administrator darum. Andere Assets können Sie mit „{{add}}“ hinzufügen.",
       "failed": "Diese Filterauswahlen konnten nicht geladen werden: {{names}}.",
       "denied": "Sie haben keine Berechtigung, diese Filterauswahlen anzuzeigen: {{names}}.",
       "orgs": "Organisationen",

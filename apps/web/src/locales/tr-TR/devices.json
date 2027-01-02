@@ -3171,6 +3171,7 @@
     "emptyNoAccess": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin.",
     "addDeviceNoAccess": "Cihaz ekleme izniniz yok. Bir yöneticiden cihaz eklemesini isteyin.",
     "filterChoices": {
+    "addAgentNoAccess": "Aracı yükleme izniniz yok. Bir yöneticiden aracıyı yüklemesini isteyin. Diğer varlıkları “{{add}}” ile ekleyebilirsiniz.",
       "failed": "Şu filtre seçenekleri yüklenemedi: {{names}}.",
       "denied": "Şu filtre seçeneklerini görüntüleme izniniz yok: {{names}}.",
       "orgs": "kuruluşlar",

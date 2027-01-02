@@ -2292,7 +2292,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       )}
       {showAddDevice && installDenied && !listV2Denied && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="devices-add-device-denied">
-          {t('devicesPage.addDeviceNoAccess')}
+          {canWriteDevices
+            ? t('devicesPage.addAgentNoAccess', { add: t('devicesPage.addMenu.trigger') })
+            : t('devicesPage.addDeviceNoAccess')}
         </p>
       )}
       <DeviceListView

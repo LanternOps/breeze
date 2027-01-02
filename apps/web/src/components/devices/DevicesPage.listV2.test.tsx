@@ -618,7 +618,7 @@ describe('DevicesPage — device_list_v2 on', () => {
       expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
     });
 
-    it('#add-device opens nothing without organizations:write (#14340) and says whom to ask', async () => {
+    it('#add-device says that only the agent is missing to a person who may add other assets', async () => {
       permState.grants = new Set(['devices:write']);
       history.replaceState(null, '', '/devices#add-device');
       render(<DevicesPage />);
@@ -631,6 +631,15 @@ describe('DevicesPage — device_list_v2 on', () => {
     });
 
     it('says nothing of it without the address, or while the permissions are not known', async () => {
+      expect((await screen.findByTestId('devices-add-device-denied')).textContent)
+        .toBe("You don't have permission to install an agent. Ask an administrator to install it. You can add other assets with “Add”.");
+      expect(screen.getByTestId('devices-page-add-menu-trigger')).toHaveAccessibleName('Add');
+    });
+
+    it('#add-device opens nothing without organizations:write (#14340) and says whom to ask', async () => {
+      permState.grants = new Set(['devices:read']);
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
       permState.grants = new Set(['devices:write']);
       render(<DevicesPage />);
       await screen.findByTestId('device-list-v2-stub');

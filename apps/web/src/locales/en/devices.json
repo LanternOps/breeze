@@ -3172,6 +3172,7 @@
     "emptyNoAccess": "No devices you can see yet. Ask an administrator to add one.",
     "addDeviceNoAccess": "You don't have permission to add a device. Ask an administrator to add one.",
     "filterChoices": {
+    "addAgentNoAccess": "You don't have permission to install an agent. Ask an administrator to install it. You can add other assets with “{{add}}”.",
       "failed": "These filter choices could not be loaded: {{names}}.",
       "denied": "You don't have permission to view these filter choices: {{names}}.",
       "orgs": "organizations",
