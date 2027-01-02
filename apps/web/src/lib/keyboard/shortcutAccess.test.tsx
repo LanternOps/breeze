@@ -122,6 +122,7 @@ describe('the shortcuts follow the menu', () => {
       press('g');
       below.mockClear();
       expect(press('a').defaultPrevented).toBe(true);
+      expect(below).not.toHaveBeenCalled();
       press('c');
       below.mockClear();
       press('q');

@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   state.scope = ALL;
-  session.user = {};
+  session.user = { permissions: [{ resource: '*', action: '*' }] };
   vi.mocked(fetchWithAuth).mockImplementation(async () => new Response('{}'));
   useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
   useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Contoso' }] as never });
@@ -35,7 +35,6 @@ beforeEach(() => {
 
 describe('backup tabs with all organizations in view', () => {
   it('keeps the tab strip; a tab that needs one organization says so and offers it', async () => {
-    session.user = { permissions: [{ resource: '*', action: '*' }] };
     render(<BackupDashboard />);
     expect(await screen.findByTestId('stub-health')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));

@@ -18,4 +18,10 @@ describe('which backup tabs a role can read', () => {
   ] as const)('%s with %j: %s', (tab, grants, allowed) => {
     expect(mayReadTab(tab, can(...grants))).toBe(allowed);
   });
+
+  it.each(['overview', 'verification', 'vault', 'sla'] as const)('%s is read with backup:read only inside the own organization', (tab) => {
+    expect(mayReadTab(tab, can('backup:read'), false)).toBe(false);
+    expect(mayReadTab(tab, can('backup:read'), true)).toBe(true);
+    expect(mayReadTab(tab, can('organizations:read'), false)).toBe(true);
+  });
 });

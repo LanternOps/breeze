@@ -34,6 +34,7 @@ import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { mayReadTab } from './backupTabAccess';
+import { useJwtClaims } from '@/lib/authScope';
 import AccessDenied from '../shared/AccessDenied';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { PageHeader } from '../shared/PageHeader';
@@ -110,10 +111,12 @@ function jobListOfHash(hash: string): string | undefined {
   return kept.length > 0 ? kept.join('&') : undefined;
 }
 
-/** Unknown permissions (still loading) refuse nothing: the server's answer decides. */
+/** Unknown permissions and an unknown scope (still loading) refuse nothing: the server's answer decides. */
 function useMayReadTab(): (tab: BackupTab) => boolean {
   const { permissions, can } = usePermissions();
-  return (tab) => !permissions || mayReadTab(tab, can);
+  const jwt = useJwtClaims();
+  const ownOrganization = jwt.status !== 'resolved' || jwt.claims.scope === 'organization';
+  return (tab) => !permissions || mayReadTab(tab, can, ownOrganization);
 }
 
 /** The tab that a hash opens; the same reading as the tab strip's. */
@@ -604,6 +607,7 @@ function BackupAllOrganizations() {
   const { activeTab, selectTab, visibleTabs } = useBackupTab();
   const { register, guardedSelect, leaveViewDialog } = useFormsOfTabs(activeTab, selectTab);
   const mayRead = useMayReadTab();
+  const { can } = usePermissions();
   return (
     <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
@@ -613,7 +617,7 @@ function BackupAllOrganizations() {
         <AccessDenied testId="backup-access-denied" />
       ) : activeTab === 'overview' ? (
         <>
-          <BackupHealthOverview orgId={null} />
+          {can('backup', 'read') && <BackupHealthOverview orgId={null} />}
           <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
         </>
       ) : activeTab === 'profiles' ? (

@@ -84,7 +84,7 @@ describe('TicketImportPage — access (#8313 W6)', () => {
     authState.permissions = permissions;
     route();
     render(<TicketImportPage />);
-    expect(screen.getByTestId('ticket-import-denied')).toHaveTextContent('permission to edit organizations');
+    expect(screen.getByTestId('ticket-import-denied')).toHaveTextContent('permission to view and edit organizations');
     expect(screen.getByTestId('ticket-import-denied')).toHaveTextContent('access to all organizations');
     await Promise.resolve();
     expect(importReads()).toHaveLength(0);
