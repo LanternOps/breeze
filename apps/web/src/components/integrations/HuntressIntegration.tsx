@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -1516,9 +1516,10 @@ function SecretInput(props: {
   placeholder: string;
 }) {
   const { t } = useTranslation("integrations");
+  const id = useId();
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium">
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">
         {props.label}
         {props.hint && (
           <span className="ml-1 text-xs text-muted-foreground">
@@ -1528,6 +1529,7 @@ function SecretInput(props: {
       </label>
       <div className="relative">
         <input
+          id={id}
           type={props.visible ? "text" : "password"}
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}
