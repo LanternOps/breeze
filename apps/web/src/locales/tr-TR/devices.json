@@ -1596,19 +1596,6 @@
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın"
   },
-  "deviceFilters": {
-    "status": "Durum",
-    "osType": "İşletim Sistemi Türü",
-    "deviceRole": "Cihaz Rolü",
-    "allSites": "Tüm Siteler",
-    "tags": "Etiketler",
-    "clearFilters": "Filtreleri temizle",
-    "filters": "Filtreler",
-    "clearAll": "Tümünü temizle",
-    "operatingSystem": "İşletim Sistemi",
-    "site": "Site",
-    "activeFilters": "Aktif filtreler:"
-  },
   "deviceGroupsPage": {
     "dashboard": {
       "show": "Kontrol panelinde göster",
@@ -2354,15 +2341,6 @@
       "installed": "Yüklü",
       "unknown": "Bilinmiyor"
     }
-  },
-  "deviceMetricsChart": {
-    "failedToLoadMetrics": "Metrikler yüklenemedi",
-    "tryAgain": "Tekrar deneyin",
-    "performance": "Performans",
-    "performanceMetrics": "Performans Metrikleri",
-    "realTimeSystemResourceUtilization": "Gerçek zamanlı sistem kaynağı kullanımı",
-    "disk": "Disk",
-    "current": "mevcut"
   },
   "deviceMonitoringTab": {
     "autoRestarted": "otomatik olarak yeniden başlatıldı",

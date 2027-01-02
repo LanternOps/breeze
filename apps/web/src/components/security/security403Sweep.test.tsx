@@ -37,7 +37,6 @@ import RecommendationsPage from './RecommendationsPage';
 import RecoveryKeysPanel from './RecoveryKeysPanel';
 import S1ThreatListOfPage from './S1ThreatList';
 import { useS1Quarantine } from './edr/useS1Quarantine';
-import SecurityPolicyEditor from './SecurityPolicyEditor';
 import SecurityScanManager from './SecurityScanManager';
 import ThreatDetail from './ThreatDetail';
 import ThreatList from './ThreatList';
@@ -89,7 +88,6 @@ const CONVERTED = [
   ['ThreatDetail', <ThreatDetail threatId="threat-1" />, 'security-threat-detail-denied'],
   ['DeviceSecurityStatus', <DeviceSecurityStatus deviceId="dev-1" />, 'device-security-status-denied'],
   ['RecoveryKeysPanel', <RecoveryKeysPanel deviceId="dev-1" />, 'recovery-keys-denied'],
-  ['SecurityPolicyEditor', <SecurityPolicyEditor policyId="pol-1" />, 'security-policy-editor-denied'],
   ['SecurityScanManager', <SecurityScanManager />, 'security-scan-manager-denied'],
   ['EdrSummaryPanel', <EdrSummaryPanel />, 'edr-summary-denied'],
   ['S1ThreatList', <S1ThreatList />, 's1-denied'],

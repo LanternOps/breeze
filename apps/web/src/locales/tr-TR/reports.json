@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Bu kontrol paneli verilerini görüntüleme izniniz yok.",
-      "activeAlerts": "Aktif Uyarılar",
-      "averages": "Ortalamalar",
-      "complianceScore": "Uyumluluk Puanı",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} kritik",
-      "disk": "Disk",
-      "errors": {
-        "loadDashboardData": "Kontrol paneli verileri yüklenemedi"
-      },
-      "issueCount": "{{count}} sorunu",
-      "issueCount_one": "{{count}} sorunu",
-      "issueCount_other": "{{count}} sorunlar",
-      "lastUpdated": "Son güncelleme: {{time}}",
-      "memory": "Bellek",
-      "onlinePercent": "{{percent}} çevrimiçi",
-      "refresh": "Yenile",
-      "retry": "Tekrar dene",
-      "topCpuUsage": "En İyi CPU Kullanımı",
-      "topDiskUsage": "En İyi Disk Kullanımı",
-      "topMemoryUsage": "En Yüksek Bellek Kullanımı",
-      "totalDevices": "Toplam Cihaz Sayısı"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Yedekleme kapsamı gerektir",
       "requireBackupCoverageHelp": "İsteğe bağlı olduğunda yedekleme, tarafsız kanıt olarak görünür kalır ve bir öneri oluşturmaz.",

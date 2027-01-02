@@ -615,12 +615,6 @@
     "deviceNotFoundDescription": "El dispositivo que busca no existe o no tiene acceso a él.",
     "deviceNotFoundTitle": "Dispositivo no encontrado",
     "errorTitle": "No se pudo abrir la terminal",
-    "errors": {
-      "deviceNotFound": "Dispositivo no encontrado",
-      "fetchDevice": "No se pudo recuperar el dispositivo",
-      "generic": "Se produjo un error"
-    },
-    "offlineWarning": "El estado del dispositivo es actualmente {{status}}. Intentando conectarse de todos modos.",
     "title": "Título"
   },
   "remoteToolsPage": {

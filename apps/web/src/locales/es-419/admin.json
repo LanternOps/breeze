@@ -1626,33 +1626,6 @@
       "yara_rule": "Regla de YARA",
       "yara_rule_set": "Conjunto de reglas de YARA"
     },
-    "auditExport": {
-      "title": "Exportar registros de auditoría",
-      "description": "Descargue entradas utilizando los filtros y columnas actuales.",
-      "dateRange": "Rango de fechas",
-      "defaultRange": "últimos 30 días",
-      "format": "Formato",
-      "columns": "columnas",
-      "includeDetails": "Incluir detalles y cambios",
-      "exporting": "Exportando...",
-      "exportFormat": "Exportar {{format}}",
-      "formats": {
-        "csv": "CSV",
-        "json": "JSON"
-      },
-      "columnLabels": {
-        "timestamp": "Marca de tiempo",
-        "user": "Usuario",
-        "action": "Acción",
-        "resource": "Recurso",
-        "details": "Detalles",
-        "ipAddress": "IP Dirección"
-      },
-      "errors": {
-        "status": "{{status}} {{statusText}}",
-        "export": "No se pudieron exportar los registros de auditoría"
-      }
-    },
     "auditFilters": {
       "title": "Filtros de auditoría",
       "description": "Refine las entradas de auditoría por usuario, acción y recurso.",

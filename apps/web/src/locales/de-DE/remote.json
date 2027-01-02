@@ -615,12 +615,6 @@
     "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
     "deviceNotFoundTitle": "Gerät nicht gefunden",
     "errorTitle": "Das Terminal konnte nicht geöffnet werden",
-    "errors": {
-      "deviceNotFound": "Gerät nicht gefunden",
-      "fetchDevice": "Gerät konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten"
-    },
-    "offlineWarning": "Der Gerätestatus ist derzeit {{status}}. Die Verbindung wird trotzdem versucht.",
     "title": "Titel"
   },
   "remoteToolsPage": {

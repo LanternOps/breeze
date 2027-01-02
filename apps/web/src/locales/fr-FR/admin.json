@@ -1626,33 +1626,6 @@
       "yara_rule": "Règle YARA",
       "yara_rule_set": "Ensemble de règles YARA"
     },
-    "auditExport": {
-      "title": "Journaux d’audit d’exportation",
-      "description": "Téléchargez les entrées en utilisant les filtres et colonnes actuels.",
-      "dateRange": "Plage de dates",
-      "defaultRange": "30 derniers jours",
-      "format": "Format",
-      "columns": "Colonnes",
-      "includeDetails": "Inclure détails et modifications",
-      "exporting": "Exporter...",
-      "exportFormat": "Exporter au format {{format}}",
-      "formats": {
-        "csv": "CSV",
-        "json": "JSON"
-      },
-      "columnLabels": {
-        "timestamp": "Horodatage",
-        "user": "Utilisateur",
-        "action": "Action",
-        "resource": "Ressource",
-        "details": "Détails",
-        "ipAddress": "IP Adresse"
-      },
-      "errors": {
-        "status": "{{status}} {{statusText}}",
-        "export": "Impossible d’exporter les journaux d’audit"
-      }
-    },
     "auditFilters": {
       "title": "Filtres d’audit",
       "description": "Affinez les entrées d’audit par utilisateur, action et ressource.",

@@ -26,7 +26,6 @@ const NOT_CLEAN_YET: string[] = [
   'DeviceGroupMenuConfirm.tsx',
   'DeviceHardwareInventory.tsx',
   'DeviceLogsTab.tsx',
-  'DeviceMetricsChart.tsx',
   'DeviceMonitoringTab.tsx',
   'DevicePatchStatusTab.tsx',
   'DeviceReliabilityPanel.tsx',

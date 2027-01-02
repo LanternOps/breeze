@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Você não tem permissão para ver estes dados do painel.",
-      "activeAlerts": "Alertas Ativos",
-      "averages": "Medias",
-      "complianceScore": "Pontuacao de Conformidade",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critico",
-      "disk": "Disco",
-      "errors": {
-        "loadDashboardData": "Falha ao carregar dados do painel"
-      },
-      "issueCount": "{{count}} problema",
-      "issueCount_one": "{{count}} problema",
-      "issueCount_other": "{{count}} problemas",
-      "lastUpdated": "Ultima atualizacao: {{time}}",
-      "memory": "Memoria",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Atualizar",
-      "retry": "Tentar novamente",
-      "topCpuUsage": "Maior Uso de CPU",
-      "topDiskUsage": "Maior Uso de Disco",
-      "topMemoryUsage": "Maior Uso de Memoria",
-      "totalDevices": "Total de Dispositivos"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Exigir cobertura de backup",
       "requireBackupCoverageHelp": "Quando opcional, o backup permanece visível como evidência neutra e não gera uma recomendação.",
