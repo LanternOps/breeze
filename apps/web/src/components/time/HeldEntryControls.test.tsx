@@ -8,7 +8,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchW
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { AwaitingApprovalChip, WriteOffHeldButton } from './HeldEntryControls';
-import { broadcastBillingChanged } from '../../lib/timerActions';
+import { TIMER_CHANGED_EVENT, broadcastBillingChanged } from '../../lib/timerActions';
 import { CHIP_TONE } from '../shared/chipTones';
 
 const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response;
@@ -96,12 +96,12 @@ describe('WriteOffHeldButton', () => {
     expect(reads()).toBe(1);
   });
 
-  it('neither reads nor draws anything without time_entries:manage_billing', async () => {
+  it('draws nothing without time_entries:manage_billing', async () => {
     canManageBilling = false;
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
     render(<WriteOffHeldButton entry={entry()} />);
     await settled();
     expect(button()).toBeNull();
-    expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 
   it('sends one write for two clicks on the confirmation', async () => {
@@ -187,6 +187,27 @@ describe('AwaitingApprovalChip', () => {
     act(() => broadcastBillingChanged());
     await settled();
     expect(chip()).toHaveTextContent('Not approved');
+  });
+
+  it('shares it also when the permissions arrive after the rows', async () => {
+    canManageBilling = false;
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
+    const both = () => <><AwaitingApprovalChip entry={entry()} /><WriteOffHeldButton entry={entry()} /></>;
+    const { rerender } = render(both());
+    await waitFor(() => expect(chip()).toHaveTextContent('Not approved'));
+    canManageBilling = true;
+    rerender(both());
+    expect(await screen.findByTestId('time-entry-write-off-te-1')).toBeInTheDocument();
+    expect(reads()).toBe(1);
+  });
+
+  it('reads again when a timer starts or stops, as the approvals beside it do', async () => {
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'pending']));
+    render(<AwaitingApprovalChip entry={entry()} />);
+    await settled();
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
+    act(() => { window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT)); });
+    await waitFor(() => expect(chip()).toHaveTextContent('Not approved'));
   });
 
   it('asks anew for another request: what the old one said is not for it', async () => {

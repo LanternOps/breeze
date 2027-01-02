@@ -5,7 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { approvalFriendly, type ApprovalRequest, type ApprovalStatus } from '../../lib/ticketApproval';
-import { broadcastBillingChanged, onBillingChanged } from '../../lib/timerActions';
+import { broadcastBillingChanged, onBillingChanged, onTimerChanged } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -47,8 +47,8 @@ function readRequests(ticketId: string): Promise<RequestState[] | null> {
  * is. `read`: a read has ended; its `status` is missing when the answer did
  * not have the request, or there was no answer.
  */
-function useRequestOf({ ticketId, approvalRequestId }: HeldEntry, wanted = true): { named: boolean; read: boolean; status?: ApprovalStatus } {
-  const key = wanted && ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
+function useRequestOf({ ticketId, approvalRequestId }: HeldEntry): { named: boolean; read: boolean; status?: ApprovalStatus } {
+  const key = ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
   const [known, setKnown] = useState<{ key: string; status?: ApprovalStatus } | null>(null);
   useEffect(() => {
     if (key === null) return undefined;
@@ -62,8 +62,9 @@ function useRequestOf({ ticketId, approvalRequestId }: HeldEntry, wanted = true)
       });
     };
     read();
-    const off = onBillingChanged(read);
-    return () => { newest = -1; off(); };
+    // The approvals of the ticket are read again on the same two.
+    const offs = [onBillingChanged(read), onTimerChanged(read)];
+    return () => { newest = -1; offs.forEach((off) => off()); };
   }, [key, ticketId, approvalRequestId]);
   const read = key !== null && known?.key === key;
   return { named: key !== null, read, status: read ? known.status : undefined };
@@ -91,9 +92,11 @@ export function AwaitingApprovalChip({ entry, className = '' }: { entry: HeldEnt
  * Whether held time can be written off: not while the customer may still
  * answer its request, nor before that is known. Where the request cannot be
  * read it stays offered, because the server decides and says why it refuses.
+ * It reads without the right, too: the chip beside it does, and permissions that
+ * come after the rows would make it a second request.
  */
 function useCanWriteOff(entry: HeldEntry, allowed: boolean): boolean {
-  const { named, read, status } = useRequestOf(entry, allowed);
+  const { named, read, status } = useRequestOf(entry);
   return allowed && (!named || (read && status !== 'pending'));
 }
 
