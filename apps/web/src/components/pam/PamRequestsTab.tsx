@@ -31,6 +31,7 @@ import {
   tableWrapClass,
   tbodyClass,
   tdClass,
+  tdUserClass,
   tdActionsClass,
   thClass,
   thActionsClass,
@@ -301,7 +302,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                     <td className={`${tdClass} max-w-44 font-medium 2xl:max-w-72`}>
                     <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname, orgId: r.orgId, orgName: orgNames.get(r.orgId) }} showOrg={severalOrgs} />
                   </td>
-                    <td className={tdClass}>{r.subjectUsername}</td>
+                    <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                       <div className="flex items-center gap-1.5">
                         <span className="truncate" title={requestTarget(t, r)}>

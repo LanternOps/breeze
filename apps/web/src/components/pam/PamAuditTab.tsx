@@ -19,6 +19,7 @@ import {
   ErrorAlert,
   FlowCell,
   Pager,
+  RequestDevice,
   RiskTierBadge,
   StatusBadge,
   btnGhostClass,
@@ -27,20 +28,20 @@ import {
   tableWrapClass,
   tbodyClass,
   tdClass,
+  tdDeviceClass,
+  tdUserClass,
   thClass,
   theadClass,
   theadRowClass,
   rowClass,
   useSeveralOrganizations,
 } from './ui';
-import { RowOrganization } from '../security/RowOrganization';
 import { DEFAULT_AUDIT_FILTERS, parseAuditHash, readDay, writeAuditHash, type AuditFilters } from './requestsHash';
 import { useHashState } from '@/lib/useHashState';
 import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import ReadFailed from '../shared/ReadFailed';
 import { NoMatchState, ReadRegion } from '../shared/states';
 import { useElevationRequests, type OnRead } from './useLiveRead';
-import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
 import { formatNumber } from '../../lib/utils';
@@ -357,7 +358,6 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamAuditTab.table.requested', { defaultValue: 'Requested' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.device', { defaultValue: 'Device' })}</th>
-                {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                 <th className={thClass}>{t('pamPamAuditTab.table.user', { defaultValue: 'User' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.target', { defaultValue: 'Target' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.status', { defaultValue: 'Status' })}</th>
@@ -372,11 +372,10 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                   <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
                     {formatDateTime(r.requestedAt)}
                   </td>
-                  <td className={`${tdClass} font-medium`}>
-                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
+                  <td className={tdDeviceClass}>
+                    <RequestDevice request={r} showOrg={showOrg} />
                   </td>
-                  {showOrg && <td className={tdClass}><RowOrganization orgId={r.orgId} /></td>}
-                  <td className={tdClass}>{r.subjectUsername}</td>
+                  <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                     <div className="flex items-center gap-1.5">
                       <span className="truncate" title={requestTarget(t, r)}>

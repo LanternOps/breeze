@@ -6,7 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
-import { useShowRowOrganization } from '../security/RowOrganization';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import {
   type ElevationFlowType,
@@ -18,6 +18,7 @@ import {
   statusBadgeClass,
 } from './types';
 import { requestTarget } from './requestTarget';
+import { DeviceCell } from '../shared/list';
 import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 /**
@@ -35,6 +36,9 @@ export const thClass = 'px-4 py-3 font-semibold';
 export const tbodyClass = 'divide-y';
 export const rowClass = 'transition-colors hover:bg-muted/40';
 export const tdClass = 'px-4 py-3';
+/** The cells of the device and of the user: a long name is cut, so that the status stays in view. */
+export const tdDeviceClass = `${tdClass} max-w-[200px] font-medium 2xl:max-w-72`;
+export const tdUserClass = `${tdClass} max-w-[160px] truncate 2xl:max-w-60`;
 /** The column with the row's actions stays in view while a narrow table scrolls sideways. */
 export const thActionsClass = `${thClass} sticky right-0 ${STICKY_HEAD_SHADE}`;
 export const tdActionsClass = `${tdClass} sticky right-0 bg-card whitespace-nowrap text-right`;
@@ -60,6 +64,19 @@ export function useSeveralOrganizations(): boolean {
   const all = useShowRowOrganization();
   const count = useOrgStore((s) => s.organizations.length);
   return all && count !== 1;
+}
+
+/** The device of a request with its organization under it, so that a long name takes no room from the status. */
+export function RequestDevice({ request: r, showOrg }: { request: ElevationRequest; showOrg: boolean }) {
+  return (
+    <>
+      <DeviceCell
+        device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }}
+        showOrg={false}
+      />
+      {showOrg && <div className="truncate text-xs"><RowOrganization orgId={r.orgId} /></div>}
+    </>
+  );
 }
 
 /** Who asks for what on which device: what a button of the request's row adds to its name. */

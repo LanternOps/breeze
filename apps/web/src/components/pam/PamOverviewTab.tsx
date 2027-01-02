@@ -19,6 +19,7 @@ import { requestTarget } from './requestTarget';
 import {
   EmptyState,
   ErrorAlert,
+  RequestDevice,
   StatusBadge,
   TableSkeleton,
   actionsClass,
@@ -28,6 +29,8 @@ import {
   tableWrapClass,
   tbodyClass,
   tdClass,
+  tdDeviceClass,
+  tdUserClass,
   tdActionsClass,
   thClass,
   thActionsClass,
@@ -43,7 +46,6 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { usePermissions } from '../../lib/permissions';
 import { EntityLink } from '../shared/EntityLink';
-import { DeviceCell } from '../shared/list';
 import { useListFocus } from '../shared/list/useListFocus';
 import HashLink from '../shared/HashLink';
 import { AccessDenied, ErrorState } from '../shared/states';
@@ -380,7 +382,6 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                   <thead className={theadClass}>
                     <tr className={theadRowClass}>
                       <th className={thClass}>{t('pamPamOverviewTab.table.device', { defaultValue: 'Device' })}</th>
-                      {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                       <th className={thClass}>{t('pamPamOverviewTab.table.user', { defaultValue: 'User' })}</th>
                       <th className={thClass}>{t('pamPamOverviewTab.table.target', { defaultValue: 'Target' })}</th>
                       <th className={thClass}>{t('pamPamOverviewTab.table.flow', { defaultValue: 'Flow' })}</th>
@@ -392,11 +393,10 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                   <tbody className={tbodyClass}>
                     {data.active.map((r) => (
                       <tr key={r.id} className={rowClass} data-focus-row={r.id} data-testid={`pam-active-row-${r.id}`}>
-                        <td className={`${tdClass} font-medium`}>
-                        <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
-                      </td>
-                        {showOrg && <td className={tdClass}><RowOrganization orgId={r.orgId} /></td>}
-                        <td className={tdClass}>{r.subjectUsername}</td>
+                        <td className={tdDeviceClass}>
+                          <RequestDevice request={r} showOrg={showOrg} />
+                        </td>
+                        <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
                         <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(t, r)}>
                           {requestTarget(t, r)}
                         </td>
