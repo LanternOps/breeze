@@ -4222,6 +4222,9 @@
     "cancelled": "Queued action cancelled",
     "cancelFailed": "Failed to cancel queued action",
     "loadFailed": "Couldn't load queued actions.",
+    "showAll": "Show all ({{number}})",
+    "showAllOrMore": "Show all ({{number}} or more)",
+    "showFewer": "Show fewer",
     "empty": "No queued actions",
     "powerHold": {
       "title": "{{action}} is waiting for a running command",

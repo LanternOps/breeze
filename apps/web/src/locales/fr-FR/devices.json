@@ -4531,6 +4531,9 @@
     "cancelled": "Action en file d'attente annulée",
     "cancelFailed": "Échec de l'annulation de l'action en file d'attente",
     "loadFailed": "Impossible de charger les actions en file d'attente.",
+    "showAll": "Tout afficher ({{number}})",
+    "showAllOrMore": "Tout afficher ({{number}} ou plus)",
+    "showFewer": "Afficher moins",
     "empty": "Aucune action en file d'attente",
     "powerHold": {
       "title": "{{action}} attend la fin d’une commande en cours",

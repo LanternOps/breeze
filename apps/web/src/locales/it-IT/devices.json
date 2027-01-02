@@ -4531,6 +4531,9 @@
     "cancelled": "Azione in coda annullata",
     "cancelFailed": "Impossibile annullare l'azione in coda",
     "loadFailed": "Impossibile caricare le azioni in coda.",
+    "showAll": "Mostra tutte ({{number}})",
+    "showAllOrMore": "Mostra tutte ({{number}} o più)",
+    "showFewer": "Mostra meno",
     "empty": "Nessuna azione in coda",
     "powerHold": {
       "title": "{{action}} è in attesa di un comando in esecuzione",

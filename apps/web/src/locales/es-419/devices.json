@@ -4531,6 +4531,9 @@
     "cancelled": "Acción en cola cancelada",
     "cancelFailed": "No se pudo cancelar la acción en cola",
     "loadFailed": "No se pudieron cargar las acciones en cola.",
+    "showAll": "Mostrar todas ({{number}})",
+    "showAllOrMore": "Mostrar todas ({{number}} o más)",
+    "showFewer": "Mostrar menos",
     "empty": "No hay acciones en cola",
     "powerHold": {
       "title": "{{action}} está esperando un comando en ejecución",

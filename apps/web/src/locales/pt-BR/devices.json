@@ -4531,6 +4531,9 @@
     "cancelled": "Ação na fila cancelada",
     "cancelFailed": "Falha ao cancelar a ação na fila",
     "loadFailed": "Não foi possível carregar as ações na fila.",
+    "showAll": "Mostrar todas ({{number}})",
+    "showAllOrMore": "Mostrar todas ({{number}} ou mais)",
+    "showFewer": "Mostrar menos",
     "empty": "Nenhuma ação na fila",
     "powerHold": {
       "title": "{{action}} está aguardando um comando em execução",

@@ -4531,6 +4531,9 @@
     "cancelled": "Aktion in der Warteschlange abgebrochen",
     "cancelFailed": "Abbrechen der Aktion in der Warteschlange fehlgeschlagen",
     "loadFailed": "Warteschlangenaktionen konnten nicht geladen werden.",
+    "showAll": "Alle anzeigen ({{number}})",
+    "showAllOrMore": "Alle anzeigen ({{number}} oder mehr)",
+    "showFewer": "Weniger anzeigen",
     "empty": "Keine ausstehenden Aktionen",
     "powerHold": {
       "title": "{{action}} wartet auf einen laufenden Befehl",

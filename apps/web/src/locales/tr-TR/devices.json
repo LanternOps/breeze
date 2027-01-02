@@ -4531,6 +4531,9 @@
     "cancelled": "Sıradaki eylem iptal edildi",
     "cancelFailed": "Sıradaki eylem iptal edilemedi",
     "loadFailed": "Sıradaki eylemler yüklenemedi.",
+    "showAll": "Tümünü göster ({{number}})",
+    "showAllOrMore": "Tümünü göster ({{number}} veya daha fazla)",
+    "showFewer": "Daha az göster",
     "empty": "Sıraya alınmış eylem yok",
     "powerHold": {
       "title": "{{action}} çalışan bir komutu bekliyor",

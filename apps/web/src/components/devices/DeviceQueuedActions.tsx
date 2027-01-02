@@ -43,6 +43,13 @@ function runningMinutes(command: QueuedCommand, now: number): number {
   return Math.max(0, Math.floor((now - startedAt) / 60_000));
 }
 
+/** What one read asks for. A full answer may leave some out. */
+const READ_LIMIT = 50;
+/** Rows before "Show all": the running commands first, then the waiting ones. */
+const SHOWN_FIRST = 5;
+/** The device whose rows were all shown last: the card goes with its tab, and the choice stays. */
+let allShownFor: string | null = null;
+
 type DeviceQueuedActionsProps = {
   deviceId: string;
 };
@@ -79,6 +86,11 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
   // a power command is queued, because that is the only case where they hold
   // something back.
   const [runningRows, setRunningRows] = useState<QueuedCommand[]>([]);
+  // Whether each of the two reads came back full.
+  const [rowsCut, setRowsCut] = useState(false);
+  const [runningCut, setRunningCut] = useState(false);
+  const [allFor, setAllFor] = useState(allShownFor);
+  const showAll = allFor === deviceId;
   const [markingIds, setMarkingIds] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
 
@@ -86,7 +98,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
   // hold banner but must not turn the queued list itself into an error state.
   const loadRunning = useCallback(async (outdated: () => boolean) => {
     try {
-      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=sent&limit=50`);
+      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=sent&limit=${READ_LIMIT}`);
       if (outdated()) return;
       if (!res.ok) {
         if (res.status !== 401) {
@@ -97,7 +109,9 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       }
       const json = await res.json();
       if (outdated()) return;
-      setRunningRows(Array.isArray(json?.data) ? json.data : []);
+      const data: QueuedCommand[] = Array.isArray(json?.data) ? json.data : [];
+      setRunningRows(data);
+      setRunningCut(data.length >= READ_LIMIT);
     } catch (err) {
       if (outdated()) return;
       console.error('[DeviceQueuedActions] failed to load running commands', err);
@@ -112,7 +126,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     const outdated = () => read !== newestRead.current;
     setLoadError(false);
     try {
-      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=pending&limit=50`);
+      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=pending&limit=${READ_LIMIT}`);
       if (outdated()) return;
       if (res.status === 401) {
         return;
@@ -128,6 +142,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       if (outdated()) return;
       const data: QueuedCommand[] = Array.isArray(json?.data) ? json.data : [];
       setRows(data);
+      setRowsCut(data.length >= READ_LIMIT);
       if (data.some((row) => POWER_COMMAND_TYPES.has(row.type))) {
         await loadRunning(outdated);
         if (outdated()) return;
@@ -170,6 +185,14 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     ? runningRows.filter((row) => (row.targetRole ?? "agent") === heldRole)
     : [];
   const showHold = !loadError && !!heldPowerRow && holdingRows.length > 0;
+
+  const shownRunning = showAll ? holdingRows : holdingRows.slice(0, SHOWN_FIRST);
+  const shownRows = showAll ? rows : rows.slice(0, SHOWN_FIRST - shownRunning.length);
+  const total = holdingRows.length + rows.length;
+  const toggleAll = () => {
+    allShownFor = showAll ? null : deviceId;
+    setAllFor(allShownFor);
+  };
 
   // Keep the "running for N min" age and the Mark failed eligibility current
   // while the banner is on screen.
@@ -257,7 +280,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
             {t("queuedActions.powerHold.title", { action: actionName(heldPowerRow.type) })}
           </p>
           <ul className="mt-2 space-y-2">
-            {holdingRows.map((running) => {
+            {shownRunning.map((running) => {
               const minutes = runningMinutes(running, now);
               const eligible = minutes >= MARK_FAILED_MIN_AGE_MINUTES;
               return (
@@ -310,9 +333,9 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
             {t("common:actions.retry")}
           </button>
         </p>
-      ) : (
+      ) : shownRows.length > 0 && (
         <ul className="mt-3 space-y-2">
-          {rows.map((row) => {
+          {shownRows.map((row) => {
             const runId = canReadScripts ? scriptRunId(row) : undefined;
             const kind = actionName(row.type);
             const name = row.scriptName || kind;
@@ -372,6 +395,21 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
             );
           })}
         </ul>
+      )}
+      {total > SHOWN_FIRST && (
+        <button
+          type="button"
+          data-testid="queued-actions-toggle"
+          aria-expanded={showAll}
+          onClick={toggleAll}
+          className="mt-3 rounded-sm text-sm font-medium text-primary hover:underline"
+        >
+          {showAll
+            ? t("queuedActions.showFewer")
+            : rowsCut || (showHold && runningCut)
+              ? t("queuedActions.showAllOrMore", { number: total })
+              : t("queuedActions.showAll", { number: total })}
+        </button>
       )}
     </div>
   );
