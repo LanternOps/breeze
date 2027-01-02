@@ -333,10 +333,11 @@ export default function ActionsEditor({
                         </select>
                       </div>
                       <div className="space-y-2">
-                        <label className="text-xs font-medium text-muted-foreground">
+                        <label htmlFor={`${name}-${index}-message`} className="text-xs font-medium text-muted-foreground">
                           {t('automationForm.fields.message')}
                         </label>
                         <input
+                          id={`${name}-${index}-message`}
                           placeholder={t('automationForm.placeholders.alertMessage')}
                           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                           {...register(`${name}.${index}.alertMessage`)}
@@ -347,10 +348,11 @@ export default function ActionsEditor({
 
                   {watchActions?.[index]?.type === 'execute_command' && (
                     <div className="space-y-2">
-                      <label className="text-xs font-medium text-muted-foreground">
+                      <label htmlFor={`${name}-${index}-command`} className="text-xs font-medium text-muted-foreground">
                         {t('automationForm.fields.command')}
                       </label>
                       <input
+                        id={`${name}-${index}-command`}
                         placeholder="systemctl restart nginx"
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`${name}.${index}.command`)}

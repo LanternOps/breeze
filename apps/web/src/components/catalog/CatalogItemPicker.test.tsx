@@ -211,3 +211,14 @@ describe('CatalogItemPicker (searches the whole catalog)', () => {
     expect(screen.queryByTestId('catalog-picker-error')).toBeNull();
   });
 });
+
+describe('CatalogItemPicker: names', () => {
+  it('gives the search the words that its placeholder shows, also the ones of the page', () => {
+    const { rerender } = render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
+    const input = screen.getByTestId('catalog-picker-input') as HTMLInputElement;
+    expect(input.placeholder).not.toBe('');
+    expect(input).toHaveAccessibleName(input.placeholder);
+    rerender(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" placeholder="Add a part" />);
+    expect(screen.getByRole('combobox', { name: 'Add a part' })).toBe(input);
+  });
+});

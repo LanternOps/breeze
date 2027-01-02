@@ -161,3 +161,38 @@ describe('ActionsEditor stored values that are not in the list (#14905)', () => 
     expect(screen.getByTestId('values')).toHaveTextContent('"catalogId":"c-far"');
   });
 });
+
+describe('ActionsEditor: the labels name their fields', () => {
+  it.each([
+    ['create_alert', 'Message'],
+    ['execute_command', 'Command'],
+  ])('%s', (type, label) => {
+    function ActionHost() {
+      const form = useForm({ defaultValues: { actions: [{ type }] } });
+      return (
+        <FormProvider {...form}>
+          <ActionsEditor name="actions" />
+        </FormProvider>
+      );
+    }
+    render(<ActionHost />);
+    expect(screen.getByRole('textbox', { name: label })).toBeInTheDocument();
+  });
+
+  it('keeps two editors on one page apart', () => {
+    function TwoEditors() {
+      const command = [{ type: 'execute_command', command: '' }];
+      const form = useForm({ defaultValues: { responses: command, recurrenceActions: command } });
+      return (
+        <FormProvider {...form}>
+          <section data-testid="first"><ActionsEditor name="responses" /></section>
+          <section data-testid="second"><ActionsEditor name="recurrenceActions" /></section>
+        </FormProvider>
+      );
+    }
+    render(<TwoEditors />);
+    const [first, second] = screen.getAllByLabelText('Command');
+    expect(screen.getByTestId('first')).toContainElement(first!);
+    expect(screen.getByTestId('second')).toContainElement(second!);
+  });
+});

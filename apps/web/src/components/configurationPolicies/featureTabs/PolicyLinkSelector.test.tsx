@@ -232,3 +232,11 @@ describe('PolicyLinkSelector while pages arrive', () => {
     expect(screen.queryByTestId('policy-link-selector-partial')).toBeNull();
   });
 });
+
+describe('PolicyLinkSelector: names', () => {
+  it('names the select', async () => {
+    m.fetchWithAuth.mockResolvedValue(json({ data: [] }));
+    render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId="p1" selectedName="Base" onSelect={vi.fn()} />);
+    expect(await screen.findByTestId('policy-link-selector')).toHaveAccessibleName('Select a policy...');
+  });
+});

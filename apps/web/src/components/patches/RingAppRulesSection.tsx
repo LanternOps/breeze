@@ -137,6 +137,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
                 )}
                 <select
                   value={rule.action}
+                  aria-label={t("ringAppRules.ruleFor", { application: rule.displayName ?? rule.packageId })}
                   data-testid={`app-rule-action-${key}`}
                   onChange={(event) =>
                     updateRule(key, {
@@ -163,6 +164,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
                     type="text"
                     placeholder={t("ringAppRules.maxVersion",
                     )}
+                    aria-label={t("ringAppRules.maxVersionFor", { application: rule.displayName ?? rule.packageId })}
                     value={rule.pinnedVersion ?? ""}
                     data-testid={`app-rule-pin-version-${key}`}
                     onChange={(event) =>
@@ -215,6 +217,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
             type="text"
             placeholder={t("ringAppRules.searchCatalogAndDetectedApplications",
             )}
+            aria-label={t("ringAppRules.searchCatalogAndDetectedApplications")}
             value={search}
             data-testid="app-rules-search"
             onChange={(event) => setSearch(event.target.value)}
@@ -291,6 +294,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
               type="text"
               placeholder={t("ringAppRules.orEnterAPackageIDManually",
               )}
+              aria-label={t("ringAppRules.orEnterAPackageIDManually")}
               value={manualPackageId}
               data-testid="app-rules-manual-id"
               onChange={(event) => setManualPackageId(event.target.value)}

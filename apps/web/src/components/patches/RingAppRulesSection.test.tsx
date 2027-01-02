@@ -228,3 +228,27 @@ describe('RingAppRulesSection', () => {
     expect(url).not.toContain('orgId');
   });
 });
+
+describe('RingAppRulesSection: names', () => {
+  it('names the fields of a rule after its application', () => {
+    render(
+      <RingAppRulesSection
+        rules={[
+          { source: 'third_party', packageId: 'VideoLAN.VLC', displayName: 'VLC', action: 'pin', pinnedVersion: '3.0.20' },
+          { source: 'third_party', packageId: 'Foo.Bar', action: 'block' },
+        ]}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('app-rule-action-third_party|videolan.vlc')).toHaveAccessibleName('Rule for VLC');
+    expect(screen.getByTestId('app-rule-pin-version-third_party|videolan.vlc')).toHaveAccessibleName('Max version for VLC');
+    expect(screen.getByTestId('app-rule-action-third_party|foo.bar')).toHaveAccessibleName('Rule for Foo.Bar');
+  });
+
+  it('names the search and the package ID', () => {
+    render(<RingAppRulesSection rules={[]} onChange={() => {}} />);
+    fireEvent.click(screen.getByTestId('app-rules-add'));
+    expect(screen.getByTestId('app-rules-search')).toHaveAccessibleName('Search catalog and detected applications...');
+    expect(screen.getByTestId('app-rules-manual-id')).toHaveAccessibleName('Or enter a package ID manually');
+  });
+});

@@ -841,6 +841,8 @@
     "noMatches": "No matches.",
     "orEnterAPackageIDManually": "Or enter a package ID manually",
     "removeRuleFor": "Remove rule for {{application}}",
+    "ruleFor": "Rule for {{application}}",
+    "maxVersionFor": "Max version for {{application}}",
     "scopeNote": "These rules apply to every device whose configuration policy links this ring.",
     "linuxPackage": "Linux package",
     "appPackage": "App package",
