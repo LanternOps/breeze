@@ -116,7 +116,7 @@ const EPISODE_GRID = 'gap-x-3 gap-y-1 text-xs sm:grid-cols-[minmax(0,5fr)_minmax
 /** A value under its heading: beside it on a phone, and from `sm` up read out with it. */
 function EpisodeValue({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-start justify-between gap-3 sm:block">
+    <div className="flex min-w-0 items-baseline justify-between gap-3 sm:block">
       <span className="shrink-0 text-muted-foreground sm:sr-only">{label}</span>{' '}
       <span className="min-w-0 break-words text-right sm:text-left">{children}</span>
     </div>
@@ -155,7 +155,7 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
               <li
                 key={ep.id}
                 data-testid={`monitor-activity-episode-${ep.id}`}
-                className={`grid border-b py-2 last:border-b-0 ${EPISODE_GRID}`}
+                className={`grid items-baseline border-b py-2 last:border-b-0 ${EPISODE_GRID}`}
               >
                 <EpisodeValue label={t('activity.episodes.columns.startedAt')}>
                   {formatDateTime(ep.startedAt, { dateStyle: 'medium', timeStyle: 'short' })}
