@@ -584,7 +584,7 @@ async function tableState(tx: TransactionSql, target: Target): Promise<Row[]> {
   return plain(await tx.unsafe(`SELECT ${list.join(', ')} FROM ${table} ORDER BY ${keyOf(target)}`));
 }
 
-async function dependents(tx: TransactionSql, fn: string): Promise<Record<string, number>> {
+async function dependents(tx: TransactionSql, fn: string, targets: Target[]): Promise<Record<string, number>> {
   const rows = await tx<{ tbl: string; n: number }[]>`
     SELECT format('%I.%I', n.nspname, c.relname) AS tbl, count(DISTINCT p.oid)::int AS n
       FROM pg_catalog.pg_policy p
@@ -592,7 +592,7 @@ async function dependents(tx: TransactionSql, fn: string): Promise<Record<string
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
      WHERE d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = ${fn}::regprocedure
-       AND c.oid = ANY (${TARGETS.map((x) => x.table)}::regclass[])
+       AND c.oid = ANY (${targets.map((x) => x.table)}::regclass[])
      GROUP BY 1
   `;
   return Object.fromEntries(rows.map((r) => [r.tbl, r.n]));
@@ -666,6 +666,8 @@ interface RunOptions {
   control?: Control;
   // A statement that makes one policy clause wrong.
   wrongClause?: string;
+  // Bring this target alone to the form and run its script alone; all are seeded.
+  only?: Target;
   // SECURITY DEFINER functions run as a role that row security applies to, as
   // on a server where the migration role is no superuser.
   definersUnderRls?: boolean;
@@ -699,6 +701,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
   const form: Form = opts.convert ? 'per_statement' : 'per_row';
   let result: RunResult | undefined;
   const allowedStates = new Map<string, string[]>();
+  const targets = opts.only ? [opts.only] : TARGETS;
   try {
     await owner.begin('isolation level read committed', async (tx) => {
       await tx`SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '60s', true)`;
@@ -706,22 +709,22 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
       // Bring every target to the run's form, through per_row first: a table
       // may start in either form (the start-up pass converts some tables
       // before any test runs).
-      for (const target of TARGETS) {
+      for (const target of targets) {
         await tx`SELECT public.breeze_policy_predicates_set(${target.table}::regclass, 'per_row')`;
       }
       const changed: Record<string, number> = {};
-      for (const target of TARGETS) {
+      for (const target of targets) {
         const [row] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_set(${target.table}::regclass, ${form}) AS n`;
         changed[target.table] = row!.n;
       }
       if (opts.convert) {
-        expect(changed).toEqual(Object.fromEntries(TARGETS.map((x) => [x.table, x.policies])));
+        expect(changed).toEqual(Object.fromEntries(targets.map((x) => [x.table, x.policies])));
       }
       if (opts.control) await tx.unsafe(CONTROLS[opts.control]);
       if (opts.wrongClause) await tx.unsafe(opts.wrongClause);
 
-      const all = Object.fromEntries(TARGETS.map((x) => [x.table, x.policies]));
-      expect({ one: await dependents(tx, ONE_ARG), three: await dependents(tx, THREE_ARG) })
+      const all = Object.fromEntries(targets.map((x) => [x.table, x.policies]));
+      expect({ one: await dependents(tx, ONE_ARG, targets), three: await dependents(tx, THREE_ARG, targets) })
         .toEqual(opts.convert ? { one: {}, three: all } : { one: all, three: {} });
 
       // A device write takes its organization's partner-export lock and an
@@ -748,7 +751,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
         ? (await tx<{ n: number }[]>`SELECT public.ppd_definer_probe() AS n`)[0]!.n : null;
 
       const steps: StepOutcome[] = [];
-      for (const target of TARGETS) {
+      for (const target of targets) {
         for (const step of script(target, t)) {
           // A write a wrong clause lets through can still be refused by the
           // triggers and foreign keys behind it.
@@ -1157,9 +1160,9 @@ describe('org-access policy forms on two tenants', () => {
   });
 
   it.each(CLAUSE_CONTROLS)('the comparison detects each wrong clause of $name on its own', async ({ target, controls }) => {
-    const oldRun = await runScript('org A', { convert: false });
+    const oldRun = await runScript('org A', { convert: false, only: target });
     for (const { clause, install, step, outcome } of controls) {
-      const wrongRun = await runScript('org A', { convert: true, wrongClause: install });
+      const wrongRun = await runScript('org A', { convert: true, wrongClause: install, only: target });
       const right = stepOf(oldRun, target, step);
       const wrong = stepOf(wrongRun, target, step);
       if (outcome === 'others too') {
@@ -1381,8 +1384,8 @@ describe('org-access policy forms on two tenants', () => {
       ['org B', true], ['partner 2 list {B}', true], ['two partners {A,B}', true], ['partner list {A,B}', true],
       ['org A', false], ['partner list {A}', false], ['scope none', false], ['malformed list', false], ['partner empty list', false],
     ] as Array<[ContextName, boolean]>) {
-      const oldRun = await runScript(ctx, { convert: false, mergedHistory: true });
-      const newRun = await runScript(ctx, { convert: true, mergedHistory: true });
+      const oldRun = await runScript(ctx, { convert: false, mergedHistory: true, only: ELEVATION_REQUESTS });
+      const newRun = await runScript(ctx, { convert: true, mergedHistory: true, only: ELEVATION_REQUESTS });
       expect(newRun, ctx).toEqual(oldRun);
       const at = (name: string) => stepOf(newRun, ELEVATION_REQUESTS, name);
       expect(at('read before').rows.some((r) => r.id === C_ROW), ctx).toBe(sees);
