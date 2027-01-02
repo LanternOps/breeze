@@ -161,7 +161,9 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
   }, [fetcher, orgId, deliverable.id, stableT]);
 
   // Where the keyboard goes on after a press whose button goes away: the form that
-  // opens or, once Reopen is answered, the actions that the row then has.
+  // opens, the same form once Save was refused or, once Reopen is answered, the
+  // actions that the row then has.
+  const bodyRef = useRef<HTMLDivElement>(null);
   const goOnAt = useRef<{ part: string; late?: true } | null>(null);
   useEffect(() => {
     const next = goOnAt.current;
@@ -172,7 +174,8 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     if (!part || (next.late && !focusLost() && !document.activeElement?.matches('[role="dialog"]') && !part.contains(document.activeElement))) return;
     part.querySelector<HTMLElement>('textarea, input, button')?.focus({ preventScroll: true });
     // One that is in view stays where the pointer is.
-    if (part.getBoundingClientRect().bottom > window.innerHeight) scrollWithinNearest(part);
+    const { top, bottom } = part.getBoundingClientRect();
+    if (bottom > window.innerHeight || top < (bodyRef.current?.getBoundingClientRect().top ?? 0)) scrollWithinNearest(part);
   }, [action, busy]);
 
   const openAction = (id: string, kind: ActionKind, current?: Occurrence) => {
@@ -214,19 +217,24 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
   const submitAction = () => {
     if (!action) return;
     const { id, kind } = action;
+    // Save is switched off while it runs, which takes the focus from it. After a refusal the form is still there.
+    const save = (label: string, work: () => Promise<Occurrence>) => {
+      goOnAt.current = { part: `${uid}-form`, late: true };
+      void run(label, work);
+    };
     if (kind === 'deliver') {
       const body: DeliverOccurrenceInput = {
         note: note.trim() ? note.trim() : undefined,
         ...(reportRunId ? { evidence: [{ kind: 'report_run' as const, reportRunId }] } : {}),
       };
-      void run(t('toast.delivered'), () => deliverOccurrence(fetcher, orgId, id, body));
+      save(t('toast.delivered'), () => deliverOccurrence(fetcher, orgId, id, body));
     } else if (kind === 'waive') {
       const trimmed = reason.trim();
       if (!trimmed) return;
-      void run(t('toast.waived'), () => waiveOccurrence(fetcher, orgId, id, { reason: trimmed }));
+      save(t('toast.waived'), () => waiveOccurrence(fetcher, orgId, id, { reason: trimmed }));
     } else {
       if (!dueAt) return;
-      void run(t('toast.rescheduled'), () => rescheduleOccurrence(fetcher, orgId, id, { dueAt }));
+      save(t('toast.rescheduled'), () => rescheduleOccurrence(fetcher, orgId, id, { dueAt }));
     }
   };
 
@@ -377,7 +385,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
       dataTestId="occurrence-drawer"
       closeDisabled={busy}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {loading ? (
           <div className="flex items-center justify-center py-8" data-testid="occurrence-drawer-loading">
             <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
