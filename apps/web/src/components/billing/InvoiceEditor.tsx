@@ -1027,7 +1027,8 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
             <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="invoice-line-detail">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceEditor.lineDetail.title')}</h3>
               <p className="mt-1 text-xs text-muted-foreground">{t('invoiceEditor.lineDetail.help')}</p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {/* Beside the lines the panel is too narrow for two: each select cut its own value. */}
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
                 {([
                   ['lineShowDate', 'invoice-line-detail-show-date', 'showDate'],
                   ['lineShowNote', 'invoice-line-detail-show-note', 'showNote'],
