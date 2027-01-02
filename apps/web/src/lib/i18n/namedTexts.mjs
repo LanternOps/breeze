@@ -75,15 +75,24 @@ export function namedTexts(source, file, all) {
   /** `${group}.${name}`: the group is one of the single words of this file. */
   let groupFromList = false;
 
-  /** The beginning of a template, as far as it is known. @param {ts.TemplateExpression} node */
-  const beginning = (node) => {
-    let text = node.head.text;
+  /** A whole key comes from a variable: it can be a single word that stands in another file. */
+  let keyFromVariable = false;
+
+  /** The words that a part of a template can be: a constant, or a choice between two. @param {ts.Expression} node @returns {string[]} */
+  const values = (node) => {
+    if (ts.isConditionalExpression(node) && ts.isStringLiteralLike(node.whenTrue) && ts.isStringLiteralLike(node.whenFalse)) return [node.whenTrue.text, node.whenFalse.text];
+    const constant = ts.isIdentifier(node) ? constants.get(node.text)?.text : undefined;
+    return constant === undefined ? [] : [constant];
+  };
+  /** What a template can begin with, as far as it is known. @param {ts.TemplateExpression} node */
+  const beginnings = (node) => {
+    let texts = [node.head.text];
     for (const span of node.templateSpans) {
-      const value = ts.isIdentifier(span.expression) ? constants.get(span.expression.text)?.text : undefined;
-      if (value === undefined) return { text, start: true };
-      text += value + span.literal.text;
+      const possible = values(span.expression);
+      if (possible.length === 0) return texts.map((text) => ({ text, start: true }));
+      texts = texts.flatMap((text) => possible.map((value) => text + value + span.literal.text));
     }
-    return { text, start: false };
+    return texts.map((text) => ({ text, start: false }));
   };
 
   /** @param {ts.Node} node */
@@ -95,6 +104,8 @@ export function namedTexts(source, file, all) {
         const asked = literals(node.arguments[0]);
         for (const ns of asked.length > 0 ? asked : ['common']) if (all[ns]) opened.add(ns);
       } else if (name === 't' || name === 'exists') opened.add('common');
+      const key = node.arguments[0];
+      if (name === 't' && key && (ts.isIdentifier(key) || ts.isPropertyAccessExpression(key) || ts.isElementAccessExpression(key))) keyFromVariable = true;
       if (name === 'getFixedT') for (const ns of literals(node.arguments[1])) if (all[ns]) opened.add(ns);
     }
     if (ts.isPropertyAssignment(node) && node.name.getText(tree) === 'ns') for (const ns of literals(node.initializer)) if (all[ns]) opened.add(ns);
@@ -107,17 +118,19 @@ export function namedTexts(source, file, all) {
       const alone = ts.isVariableDeclaration(around) || (ts.isCallExpression(around) && around.arguments[0] === node && ['t', 'exists'].includes(calleeName(around.expression)));
       words.push({ text: node.text, start: node.text.endsWith('.'), alone });
     } else if (ts.isTemplateExpression(node)) {
-      const known = beginning(node);
-      if (known.text === '' && node.templateSpans[0].literal.text.startsWith('.') && ts.isCallExpression(node.parent) && ['t', 'exists'].includes(calleeName(node.parent.expression))) groupFromList = true;
-      words.push({ ...known, alone: false });
+      const known = beginnings(node);
+      if (known[0].text === '' && node.templateSpans[0].literal.text.startsWith('.') && ts.isCallExpression(node.parent) && ['t', 'exists'].includes(calleeName(node.parent.expression))) groupFromList = true;
+      words.push(...known.map((one) => ({ ...one, alone: false })));
     }
     ts.forEachChild(node, visit);
   };
   visit(tree);
   for (const { text } of words) if (text.endsWith(':') && all[text.slice(0, -1)]) opened.add(text.slice(0, -1));
 
+  if (keyFromVariable) for (const ns of opened) if (Object.values(all[ns] ?? {}).some((one) => !isGroup(one))) named.add(`${ns}:*`);
+
   for (const { text, start, alone } of words) {
-    const match = /^(?:([A-Za-z]\w*):)?([\w.-]*)$/.exec(text);
+    const match = /^(?:([A-Za-z]\w*):)?([\w.-]*(?:\.[\w-]+:[\w-]+)?)$/.exec(text);
     if (!match) continue;
     const [, before, key] = match;
     if (before !== undefined) {

@@ -41,6 +41,20 @@ describe('the texts that a file names', () => {
     expect(named("const GROUPS = { a: 'chip' }; useTranslation('tickets'); t(/* i18n-dynamic */ `${GROUPS[x]}.${y}`)")).toEqual(['tickets:chip']);
   });
 
+  it('follows a choice between two words inside a key', () => {
+    expect(named("i18n.t(/* i18n-dynamic */ `tickets:${x ? 'chip' : 'list'}.${y}`)")).toEqual(['tickets:chip.*', 'tickets:list.*']);
+  });
+
+  it('takes a name that has a colon in it', () => {
+    const all = { billing: { reasons: { 'pending:skip': 'Skipped' } } };
+    expect(namedTexts("export const KEYS = { skip: 'reasons.pending:skip' }", 'x.ts', all)).toEqual(['billing:reasons.pending:skip']);
+    expect(pickTexts(['billing:reasons.pending:skip'], all)).toEqual(all);
+  });
+
+  it('takes the loose texts of its catalogues when a whole key comes from a variable', () => {
+    expect(named("useTranslation('tickets'); t(/* i18n-dynamic */ warning); t(/* i18n-dynamic */ row.key)")).toEqual(['common:*', 'tickets:*']);
+  });
+
   it('takes the loose texts of a catalogue when only its name is known, because a longer key stands written somewhere', () => {
     expect(named('i18n.t(/* i18n-dynamic */ `errors:${code}`)')).toEqual(['errors:*']);
     expect(pickTexts(['errors:*', 'tickets:*'], SMALL)).toEqual({ errors: { NOT_FOUND: 'Gone' }, tickets: { title: 'Tickets' } });
