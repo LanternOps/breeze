@@ -19,7 +19,23 @@ vi.mock('../../lib/authScope', () => ({
       : { status: 'resolved', claims: { scope: jwtScope, orgId: null, partnerId: null } },
 }));
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+// The part of the store that the kept text follows: who is signed in.
+const session = vi.hoisted(() => {
+  const watchers = new Set<() => void>();
+  const state = { user: { id: 'u-1' } as { id: string } | null };
+  return {
+    state,
+    watchers,
+    is(id: string | null) { state.user = id ? { id } : null; [...watchers].forEach((watcher) => watcher()); },
+  };
+});
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: {
+    getState: () => session.state,
+    subscribe: (watcher: () => void) => { session.watchers.add(watcher); return () => { session.watchers.delete(watcher); }; },
+  },
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TimerWidget from './TimerWidget';
@@ -34,7 +50,7 @@ const makeRunning = () => ({
 const jsonRes = (data: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
 
-beforeEach(() => fetchWithAuth.mockReset());
+beforeEach(() => { fetchWithAuth.mockReset(); session.is(null); session.is('u-1'); });
 
 describe('TimerWidget', () => {
   it('does not call the partner-only /time-entries/running for org-scoped users (#7498)', async () => {
@@ -578,5 +594,110 @@ describe('in a narrow window', () => {
     const stop = screen.getByRole('dialog');
     expect(stop).not.toHaveTextContent(/\d:\d\d/);
     expect(stop).toHaveTextContent('T-2026-0042');
+  });
+});
+
+describe('the text of a timer that still runs', () => {
+  const text = () => screen.getByTestId('timer-stop-description');
+  const clock = () => screen.getByTestId('timer-widget-stop');
+  const closing = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    act(() => { window.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+
+  async function typeAndCancel() {
+    const user = userEvent.setup();
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    const view = render(<main><h1>Devices</h1><TimerWidget /></main>);
+    await user.click(await screen.findByTestId('timer-widget-stop'));
+    await user.type(text(), 'fixed it');
+    await user.click(screen.getByTestId('timer-stop-billable'));
+    await user.click(screen.getByTestId('timer-stop-cancel'));
+    return { user, view };
+  }
+
+  it('is there again after Cancel, with "Billable"', async () => {
+    const { user } = await typeAndCancel();
+    await user.click(clock());
+    expect(text()).toHaveValue('fixed it');
+    expect(screen.getByTestId('timer-stop-billable')).toBeChecked();
+  });
+
+  it('is there again after Escape, and after a page that has no header', async () => {
+    const { user, view } = await typeAndCancel();
+    await user.click(clock());
+    await user.type(text(), ' twice{Escape}');
+    view.unmount();
+    render(<TimerWidget />);
+    await user.click(await screen.findByTestId('timer-widget-stop'));
+    expect(text()).toHaveValue('fixed it twice');
+  });
+
+  it('changed back, it is not kept', async () => {
+    const { user } = await typeAndCancel();
+    await user.click(clock());
+    await user.clear(text());
+    await user.click(screen.getByTestId('timer-stop-billable'));
+    await user.click(screen.getByTestId('timer-stop-cancel'));
+    expect(closing()).toBe(false);
+    await user.click(clock());
+    expect(text()).toHaveValue('');
+  });
+
+  it('a note saved elsewhere meanwhile stands before it', async () => {
+    const { user } = await typeAndCancel();
+    fetchWithAuth.mockResolvedValue(jsonRes({ ...makeRunning(), description: 'called first' }));
+    await act(async () => { window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT)); });
+    await user.click(clock());
+    expect(text()).toHaveValue('called first\nfixed it');
+  });
+
+  it('goes with its timer, also when that one is seen again', async () => {
+    const { user } = await typeAndCancel();
+    for (const answer of [{ ...makeRunning(), id: 'te-2' }, makeRunning()]) {
+      fetchWithAuth.mockResolvedValue(jsonRes(answer));
+      await act(async () => { window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT)); });
+      await user.click(clock());
+      expect(text()).toHaveValue('');
+      await user.click(clock());
+    }
+  });
+
+  it('goes at sign-out: the next person, and the same one signed in again, do not find it', async () => {
+    const { user, view } = await typeAndCancel();
+    act(() => session.is(null));
+    view.unmount();
+    act(() => session.is('u-1'));
+    render(<TimerWidget />);
+    await user.click(await screen.findByTestId('timer-widget-stop'));
+    expect(text()).toHaveValue('');
+  });
+
+  it('asks only when the page goes for good, with the window open or closed', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { user } = await typeAndCancel();
+    expect(closing()).toBe(true);
+    await user.click(clock());
+    expect(closing()).toBe(true);
+    const link = document.createElement('a');
+    link.href = '/alerts';
+    const followed = vi.fn((event: Event) => event.preventDefault());
+    link.addEventListener('click', followed);
+    document.body.append(link);
+    await user.click(link);
+    link.remove();
+    expect(followed).toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    ask.mockRestore();
+  });
+
+  it('saved, nothing is kept and nothing is asked', async () => {
+    const { user } = await typeAndCancel();
+    await user.click(clock());
+    fetchWithAuth.mockImplementation(async (url: string) => jsonRes(url.endsWith('/stop') ? { id: 'te-1' } : fetchWithAuth.mock.calls.some(([u]) => String(u).endsWith('/stop')) ? null : makeRunning()));
+    await user.click(screen.getByTestId('timer-stop-submit'));
+    await waitFor(() => expect(screen.queryByTestId('timer-widget')).toBeNull());
+    expect(closing()).toBe(false);
   });
 });

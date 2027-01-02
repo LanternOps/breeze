@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { showToast } from '../shared/Toast';
+import { forgetStopDraft, keepStopDraft, openingText, stopDraftFor } from '../../lib/timerStopDraft';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 /** "1 hour 12 minutes", in the reader's language. Without seconds: it is a name, and it changes each minute. */
 function spokenDuration(totalSeconds: number): string {
@@ -22,6 +24,16 @@ function spokenDuration(totalSeconds: number): string {
   return minutes % 60 === 0 ? part(hours, 'hour') : `${part(hours, 'hour')} ${part(minutes % 60, 'minute')}`;
 }
 
+/**
+ * Text that is not saved stays for its timer while the page lives: on Cancel, Escape, a
+ * link and a switch of the organization nothing is lost and nothing is asked. Only closing
+ * the tab or a full load loses it, and there the browser asks, in words of its own.
+ */
+function AsksBeforeTheTextIsLost() {
+  useUnsavedGuard(() => window.event?.type === 'beforeunload', '');
+  return null;
+}
+
 export default function TimerWidget() {
   const { t } = useTranslation('common');
   const { can } = usePermissions();
@@ -29,7 +41,8 @@ export default function TimerWidget() {
   // Below Tailwind's `md` the widget is one button with the clock: with the
   // ticket beside it, the header lay over its own menu button, organization and search.
   const compact = useMediaQuery('(max-width: 767.98px)');
-  const timer = useRunningTimer() ?? null;
+  const running = useRunningTimer();
+  const timer = running ?? null;
   const [elapsed, setElapsed] = useState(0);
   // The timer that the window is for. It stays when that timer is gone, with the text.
   const [stopFor, setStopFor] = useState<RunningTimer | null>(null);
@@ -72,8 +85,9 @@ export default function TimerWidget() {
   }, [timer]);
 
   // Only a window in which nothing was typed or changed closes by a press beside it, on
-  // the clock or on its ticket: everything else would be lost without a word.
-  const untouched = stopFor !== null && !stopping && description === (stopFor.description ?? '') && billable === stopFor.isBillable;
+  // the clock or on its ticket: whoever is typing is not done with it.
+  const changed = stopFor !== null && (description !== (stopFor.description ?? '') || billable !== stopFor.isBillable);
+  const untouched = stopFor !== null && !stopping && !changed;
   // The clock closes it by its own click: closed here already, that click would open it again.
   useClickOutside(untouched, [popoverRef, buttonRef], () => setStopFor(null));
 
@@ -93,6 +107,16 @@ export default function TimerWidget() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [popoverOpen, closeStop, untouched]);
 
+  useEffect(() => {
+    if (!stopFor) return;
+    if (changed) keepStopDraft({ timerId: stopFor.id, description, billable, from: stopFor });
+    else forgetStopDraft();
+  }, [stopFor, changed, description, billable]);
+  // Gone with its timer. An open window shows the text until it is closed; `undefined` is "not known yet".
+  useEffect(() => {
+    if (!popoverOpen && running !== undefined && !stopDraftFor(running?.id)) forgetStopDraft();
+  }, [popoverOpen, running]);
+
   // Focus the description textarea when the popover opens.
   useEffect(() => {
     if (popoverOpen) textareaRef.current?.focus();
@@ -101,8 +125,9 @@ export default function TimerWidget() {
   const openStop = (from: HTMLElement | null) => {
     if (!timer) return;
     openedFrom.current = from;
-    setDescription(timer.description ?? '');
-    setBillable(timer.isBillable);
+    const text = openingText(timer);
+    setDescription(text.description);
+    setBillable(text.billable);
     setUnanswered(false);
     setStopFor(timer);
   };
@@ -132,14 +157,15 @@ export default function TimerWidget() {
     setStopping(true);
     try {
       // The last poll may be a minute old, and the request names no timer.
-      const running = await readRunningTimer().catch(() => subject);
-      if (running?.id !== subject.id) {
-        noteRunningTimer(running);
+      const now = await readRunningTimer().catch(() => subject);
+      if (now?.id !== subject.id) {
+        noteRunningTimer(now);
         return;
       }
       // The note as it stands: emptied here, it is emptied. One that was not there when the window opened is not touched.
       const note = description || stopFor?.description ? { description } : {};
       await stopTimerAction({ ...note, ...(canManageBilling && billable !== subject.isBillable ? { isBillable: billable } : {}) });
+      forgetStopDraft();
       // Its own clock goes with the timer; a control of the page is still there.
       if (openedFrom.current !== buttonRef.current && openedFrom.current?.isConnected) openedFrom.current.focus();
       setStopFor(null);
@@ -174,6 +200,7 @@ export default function TimerWidget() {
   return (
     // Compact, the window is placed from the edge of the header (`max-md:relative`), not from the button.
     <div className={compact ? 'shrink-0' : 'relative flex items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1'} data-testid="timer-widget">
+      {(changed || (!stopFor && stopDraftFor(timer?.id))) && <AsksBeforeTheTextIsLost />}
       {!compact && clock}
       {!compact && ticketLink(shown, 'max-w-32 text-xs text-primary')}
       <button

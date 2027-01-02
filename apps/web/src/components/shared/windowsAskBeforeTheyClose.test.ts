@@ -70,9 +70,6 @@ const NO_HOOK: Record<string, string> = {
   'alerts/delivery/EscalationPolicyDrawer.tsx': 'EscalationPoliciesSection holds the form, asks and holds the page',
   'alerts/delivery/RoutingRuleDrawer.tsx': 'RoutingSection holds the form, asks and holds the page',
   'configurationPolicies/featureTabs/PatchTab.tsx': 'the ring editor asks itself; the text fields stand on the page',
-
-  // Not repaired yet: it loses what was typed on at least one way out.
-  'time/TimerWidget.tsx': 'to do: the description, on Cancel, Escape, a link and a switch of the organization',
 };
 
 /** They call `useDiscardGuard` to hold the page only. */
