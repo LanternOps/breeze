@@ -1004,7 +1004,7 @@
     "hoursAgo": "Vor Stunden",
     "daysAgo": "Vor Tagen",
     "recipientSummary": "{{recipient}}{{extra}}",
-    "moreCount": "+{{count}} mehr",
+    "moreCount": " +{{count}} mehr",
     "noRecipients": "Keine Empfänger",
     "emailNotification": "E-Mail-Benachrichtigung",
     "slackNotification": "Slack-Benachrichtigung",

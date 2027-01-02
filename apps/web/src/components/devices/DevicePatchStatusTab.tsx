@@ -1227,9 +1227,19 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     : t('devicePatchStatusTab.compliance.excluded', { count }));
   const displayedInstalledNative = normalizedOsType === 'linux' ? recentLinuxInstalls : installedNative;
   const lastPatchScanLabel = formatDateTime(payload?.lastPatchScanAt, effectiveTimezone, t('recordWords.never'));
-  const lastPatchScanStatus = payload?.lastPatchScanStatus
-    ? payload.lastPatchScanStatus.charAt(0).toUpperCase() + payload.lastPatchScanStatus.slice(1)
-    : null;
+  /** In words what the server says of the last scan: the state of its command (`device_commands.status`). */
+  const scanStateText = (status: string | null | undefined): string | null => {
+    switch (status) {
+      case 'pending': return t('devicePatchStatusTab.controls.scanState.waiting');
+      case 'sent': return t('devicePatchStatusTab.controls.scanState.running');
+      case 'completed': return t('devicePatchStatusTab.controls.scanState.completed');
+      case 'failed': return t('devicePatchStatusTab.controls.scanState.failed');
+      case 'cancelled': return t('devicePatchStatusTab.controls.scanState.cancelled');
+      case 'timeout': return t('devicePatchStatusTab.controls.scanState.timeout');
+      default: return null;
+    }
+  };
+  const lastPatchScanStatus = scanStateText(payload?.lastPatchScanStatus);
   // Only surface the "not scanned" note when the agent explicitly reported false —
   // null/undefined means the field isn't present (older agent, non-Windows device,
   // or no winget provider), which is not the same as "we tried and failed".

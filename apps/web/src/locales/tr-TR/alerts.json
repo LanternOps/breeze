@@ -1004,7 +1004,7 @@
     "hoursAgo": "Saatler Önce",
     "daysAgo": "Gün Önce",
     "recipientSummary": "{{recipient}}{{extra}}",
-    "moreCount": "+{{count}} daha fazla",
+    "moreCount": " +{{count}} daha fazla",
     "noRecipients": "Alıcı Yok",
     "emailNotification": "E-posta Bildirimi",
     "slackNotification": "Slack Bildirim",

@@ -429,7 +429,7 @@ export default function DeviceLogsTab({
           >
             {error && !kept ? "" : loading && !kept
               ? "..."
-              : `${total} log${total !== 1 ? t("deviceLogsTab.s") : ""}`}
+              : t("deviceLogsTab.logCount", { count: total })}
           </span>
         </div>
         {(!error || kept) && (totalPages > 1 || (page > 1 && !loading)) && (
