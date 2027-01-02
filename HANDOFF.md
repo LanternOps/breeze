@@ -1,7 +1,3 @@
-## State
-
-Working: all points repaired and pushed; the last checks are running.
-
 | Point | Result | Where |
 |---|---|---|
 | 1 Two customers whose names begin the same | fixed now | `layout/OrgSwitcher.tsx`, `layout/OrgSwitcherPane.tsx`, `shared/titleWhileCut.ts` |
@@ -47,11 +43,20 @@ With one customer chosen in the header, the last row was also pressed for device
 - **Point 4a:** AI tasks are searched on the server as well. Only agent runs take no search, and there the picker says "Searched in the newest 50."
 - **Point 4a, loss:** the server looks in number, title and customer separately. Pasting the whole label "Q-0007 Firewall" finds nothing, as it already did for tickets.
 - **Point 4c:** three texts of the former list were not used any more and were removed in all eight languages.
-- **Commits:** one for each point and each part of point 4, and two more after the review.
+- **Commits:** one for each point and each part of point 4, two more after the review, and one that removes a line of a test list. The handoff branch has more than one commit, as it was pushed while working; its only file is this one.
 
 ## Checks
 
-@@CHECKS@@
+| Check | Result |
+|---|---|
+| Web: the changed folders and every test that reads source from disk (252 files) | 1,163 of 3848 test files ran, 19,810 tests. One was red: a removed text still stood in `humanizedKeyBaseline.json`. Line removed, then `src/locales` again: 40 files, 1,150 tests, all green |
+| API: `routes/search*` and all contract tests | 299 of 6448 unit test files, 9,842 tests green, 3 skipped |
+| API integration: the 7 files of the search and `topologyAlertSiteOwnershipPaths` | 8 of 2562 files, 65 tests green, on Postgres 16 and Redis without Docker |
+| `npx astro check` | 0 errors |
+| `pnpm --filter @breeze/api typecheck` | no errors |
+| `pnpm pre-pr` | 80 of 81 green. `golangci-lint` was red because `pcap.h` was missing on the machine; with it, run alone: 0 issues. No Go file was changed here |
+
+The integration tests ran before the two commits after the review, which touch no file of the API. The window of point 2 was measured again after them, in English at 1280 px and in German at 360 px; the other numbers are from the build before. Not run: the remaining web, API and integration tests, and the browser suite `playwright.narrow-windows.config.ts`.
 
 ## Seen red
 
@@ -149,3 +154,5 @@ No migration. Nothing about who may see or do what has changed.
 Refs #14905
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01PmtbutC8yj11HmuEWbxVAn
