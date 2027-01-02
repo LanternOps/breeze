@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { scheduleMock, complianceMock } = vi.hoisted(() => ({ scheduleMock: vi.fn(), complianceMock: vi.fn() }));
 
+// The order of the row locks is checked against Postgres (configPolicyChangeLockOrder.integration.test.ts).
+vi.mock('./configPolicyRowLock', () => ({ lockConfigPolicies: vi.fn(async () => undefined) }));
 vi.mock('./peripheralLinkReconcileTrigger', () => ({
   schedulePeripheralLinkReconcile: scheduleMock,
   capturePeripheralLinkDeleteScope: vi.fn(async () => ({

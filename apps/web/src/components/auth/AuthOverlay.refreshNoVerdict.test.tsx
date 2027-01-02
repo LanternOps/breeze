@@ -184,6 +184,7 @@ describe('Sign out from a waiting mask', () => {
     expect(logoutCalls()).toHaveLength(1);
     const headers = new Headers((logoutCalls()[0]![1] as RequestInit).headers);
     expect(headers.get('Authorization')).toBe(`Bearer ${newTokens.accessToken}`);
+    expect((logoutCalls()[0]![1] as RequestInit).body).toBe('{"trigger":"user_request"}');
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
     expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true });
     expect(screen.queryByTestId('mask-signout-partial')).not.toBeInTheDocument();

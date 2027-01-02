@@ -1,8 +1,18 @@
-import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { automationRuns, configPolicyAutomations, configPolicyAutomationTriggers } from '../db/schema';
+import {
+  automationRunDeviceResults,
+  automationRuns,
+  configPolicyAutomations,
+  configPolicyAutomationTriggers,
+} from '../db/schema';
 import type { DbExecutor } from './monitors/monitorCompiler';
-import { CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS } from './automationRunExecutionClaim';
+import { configPolicyOccurrenceSlotInstant } from '../jobs/configPolicyAutomationJobShapes';
+import {
+  AUTOMATION_LATEST_START_MINUTES,
+  CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS,
+  runDevicesActedOn,
+} from './automationRunExecutionClaim';
 import { readItemTriggers, type ConfigPolicyTrigger, type StoredTriggerRow } from './configPolicyAutomationTriggers';
 
 /**
@@ -124,53 +134,122 @@ export async function configPolicyOccurrenceRun(
   return row ? { id: row.id, status: row.status, executionClaimed: row.executionClaimedAt !== null } : null;
 }
 
+/** Above this many devices they are matched here, not in SQL, so a fleet-sized claim adds no query parameters. */
+const DEVICE_FILTER_LIMIT = 100;
+
 /**
- * For the quiet period (automationQuietPeriod.ts): of `deviceIds`, those a
- * run of this item under this policy is really executing, with that run's id.
+ * For the quiet period (automationQuietPeriod.ts): of `deviceIds`, those
+ * another run of this item under this policy has, with that run's id. The run
+ * rows answer it, so it holds when the quiet-period key is gone.
  *
- * A run holds its devices only while it is `running` AND an execute job
- * claimed it (`claimConfigPolicyRunExecution`) within the claim window
- * (CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS, the window in which that job may
- * still resume it). A row nobody executes (its execute job was never queued,
- * was refused, or a replica died before queueing it) holds nothing: before a
- * job claims it, the quiet-period key is what covers its devices. The run
- * that owns this occurrence (`excludeOccurrenceKey`, whatever its id, as an
- * older replica gives a row a random id) and the claiming run's own id are
- * never counted: a run is not covered by itself.
+ *  - A run an execute job is really executing holds its devices until it ends:
+ *    `running` and claimed (`claimConfigPolicyRunExecution`) within the claim
+ *    window (CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS, the window in which that
+ *    job may still resume it).
+ *  - A run that was triggered less than the quiet period away holds them for
+ *    that period, once a job claimed it.
+ *  - So does a run no job has claimed yet, while it can still start: its job
+ *    may do that until AUTOMATION_LATEST_START_MINUTES. One without a job is
+ *    closed by the run sweep before, and holds nothing from then on.
+ *  - A finished run holds only the devices it sent something to. One that was
+ *    closed before that holds none, and no run holds a device it left out (in
+ *    a maintenance window, moved away).
+ *
+ * The run that owns this occurrence (`excludeOccurrenceKey`, whatever its id,
+ * as an older replica gives a row a random id) and the claiming run's own id
+ * are never counted: a run is not covered by itself.
  */
-export async function runningItemRunsHolding(
+export async function itemRunsHolding(
   input: {
     configPolicyId: string;
     itemKey: string;
     excludeRunId: string;
     excludeOccurrenceKey: string;
     deviceIds: readonly string[];
+    /** When the claiming run was triggered. */
+    at: Date;
+    quietMs: number;
+    /** How long after its slot a run may still be recorded. */
+    lateMs: number;
   },
   executor: DbExecutor = db,
 ): Promise<Map<string, string>> {
-  const held = new Map<string, string>();
-  if (input.deviceIds.length === 0) return held;
+  if (input.deviceIds.length === 0) return new Map();
   const wanted = new Set(input.deviceIds.map((id) => id.toLowerCase()));
-  const rows = await executor
-    .select({ id: automationRuns.id, targetDeviceIds: automationRuns.targetDeviceIds })
+  const ofItem = and(
+    isNull(automationRuns.automationId),
+    eq(automationRuns.configPolicyId, input.configPolicyId),
+    eq(automationRuns.configItemKey, input.itemKey),
+    ne(automationRuns.id, input.excludeRunId),
+    sql`${automationRuns.occurrenceKey} IS DISTINCT FROM ${input.excludeOccurrenceKey}`,
+    wanted.size <= DEVICE_FILTER_LIMIT ? arrayOverlaps(automationRuns.targetDeviceIds, [...wanted]) : undefined,
+  );
+
+  const executing = await executor
+    .select({ id: automationRuns.id, status: automationRuns.status, targetDeviceIds: automationRuns.targetDeviceIds })
     .from(automationRuns)
     .where(and(
-      isNull(automationRuns.automationId),
-      eq(automationRuns.configPolicyId, input.configPolicyId),
-      eq(automationRuns.configItemKey, input.itemKey),
+      ofItem,
       eq(automationRuns.status, 'running'),
-      ne(automationRuns.id, input.excludeRunId),
-      sql`${automationRuns.occurrenceKey} IS DISTINCT FROM ${input.excludeOccurrenceKey}`,
       isNotNull(automationRuns.executionClaimedAt),
       sql`${automationRuns.executionClaimedAt} > now() - make_interval(secs => ${CONFIG_POLICY_RUN_CLAIM_WINDOW_SECONDS})`,
     ));
-  // An item has few running runs at a time; their device lists are matched
-  // here rather than in SQL, so a fleet-sized claim adds no query parameters.
-  for (const row of rows) {
-    for (const id of row.targetDeviceIds ?? []) {
+
+  const recent = await executor
+    .select({
+      id: automationRuns.id,
+      status: automationRuns.status,
+      targetDeviceIds: automationRuns.targetDeviceIds,
+      occurrenceKey: automationRuns.occurrenceKey,
+      startedAt: automationRuns.startedAt,
+      executionClaimedAt: automationRuns.executionClaimedAt,
+    })
+    .from(automationRuns)
+    .where(and(
+      ofItem,
+      gt(automationRuns.startedAt, new Date(input.at.getTime() - input.quietMs)),
+      lt(automationRuns.startedAt, new Date(input.at.getTime() + input.quietMs + input.lateMs)),
+      or(
+        isNotNull(automationRuns.executionClaimedAt),
+        and(
+          eq(automationRuns.status, 'running'),
+          sql`${automationRuns.createdAt} > now() - ${AUTOMATION_LATEST_START_MINUTES} * interval '1 minute'`,
+        ),
+      ),
+    ))
+    .orderBy(desc(automationRuns.startedAt));
+  const inPeriod = recent.filter((run) => {
+    // A slot counts from its own time, an event from when it was processed.
+    const triggeredAt = configPolicyOccurrenceSlotInstant(run.occurrenceKey ?? '')?.getTime()
+      ?? Math.min(run.startedAt.getTime(), run.executionClaimedAt?.getTime() ?? Infinity);
+    return Math.abs(input.at.getTime() - triggeredAt) < input.quietMs;
+  });
+
+  const runs = [...executing, ...inPeriod];
+  if (runs.length === 0) return new Map();
+  const runIds = runs.map((run) => run.id);
+  const actedOn = await runDevicesActedOn(executor, runIds);
+  const ended = await devicesEndedInRuns(executor, runIds);
+  const held = new Map<string, string>();
+  for (const run of runs) {
+    for (const id of run.targetDeviceIds ?? []) {
       const deviceId = id.toLowerCase();
-      if (wanted.has(deviceId) && !held.has(deviceId)) held.set(deviceId, row.id);
+      if (!wanted.has(deviceId) || held.has(deviceId)) continue;
+      const pair = `${run.id}|${deviceId}`;
+      if (actedOn.has(pair) || (run.status === 'running' && !ended.has(pair))) held.set(deviceId, run.id);
     }
   }
   return new Map([...input.deviceIds].flatMap((id) => (held.has(id.toLowerCase()) ? [[id, held.get(id.toLowerCase())!]] : [])));
+}
+
+/** Of these runs, as `<run id>|<device id>`: the devices that already ended without success. */
+async function devicesEndedInRuns(executor: DbExecutor, runIds: readonly string[]): Promise<Set<string>> {
+  const rows = await executor
+    .select({ runId: automationRunDeviceResults.runId, deviceId: automationRunDeviceResults.deviceId })
+    .from(automationRunDeviceResults)
+    .where(and(
+      inArray(automationRunDeviceResults.runId, [...runIds]),
+      inArray(automationRunDeviceResults.status, ['skipped', 'failed', 'cancelled']),
+    ));
+  return new Set(rows.map((row) => `${row.runId}|${row.deviceId}`));
 }

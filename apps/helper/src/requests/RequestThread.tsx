@@ -264,6 +264,11 @@ function ReplyBox({ id }: { id: string }) {
   return (
     <form className="ws-request-reply" onSubmit={submit} data-testid="request-reply">
       <RequestError kind={error} />
+      {draft?.earlierSent && (
+        <p className="ws-request-sys" role="status">
+          {t('requests.thread.earlierSent')}
+        </p>
+      )}
       {own && <ShotProblem shot={own} />}
       <label htmlFor={fieldId} className="ws-sr-only">
         {t('requests.thread.replyLabel')}

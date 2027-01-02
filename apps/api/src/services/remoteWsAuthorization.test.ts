@@ -176,7 +176,11 @@ function installAuthorizationRows(input: {
     type?: string;
     errorMessage?: string | null;
     createdAt?: Date;
+    /** `[auth_epoch, mfa_epoch]` recorded at creation; absent for a row without a record. */
+    signIn?: readonly [number, number];
   }>;
+  /** The live `[auth_epoch, mfa_epoch]` of the user. */
+  epochs?: readonly [number, number];
   deviceStatus?: string;
   deviceOrgId?: string;
   siteIds?: readonly string[] | null;
@@ -207,11 +211,15 @@ function installAuthorizationRows(input: {
         status: input.session?.status ?? 'active',
         errorMessage: input.session?.errorMessage ?? null,
         createdAt: input.session?.createdAt ?? new Date(),
+        authEpochSnapshot: input.session?.signIn?.[0] ?? null,
+        mfaEpochSnapshot: input.session?.signIn?.[1] ?? null,
       };
   const user = {
     id: input.userId ?? USER_ID,
     status: input.userStatus ?? 'active',
     partnerId: PARTNER_ID,
+    authEpoch: input.epochs?.[0] ?? 1,
+    mfaEpoch: input.epochs?.[1] ?? 1,
   };
   const sessionRows = session
     ? [{
@@ -681,6 +689,61 @@ describe('credential-change revocation (password reset/change, MFA factor change
       userId: OTHER_USER_ID,
     });
     expect(unaffected.ok).toBe(true);
+  });
+});
+
+describe('the sign-in recorded on the session decides without Redis', () => {
+  const redisAway = () => mocks.getRedis.mockReturnValue(null);
+  const redisHangs = () => mocks.getRedis.mockReturnValue({ get: () => new Promise(() => undefined) });
+  const live = (kind: 'terminal' | 'desktop') => revalidateRemoteWsAuthority(consumed(kind));
+  const tunnel = () => authorizeRemoteSessionContinuation(
+    consumed('tunnel'), [PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE], 'live-recheck',
+  );
+  const ofKind = { terminal: () => live('terminal'), desktop: () => live('desktop'), tunnel };
+
+  it.each(['terminal', 'desktop', 'tunnel'] as const)('%s: ends after a sign-out or a factor change although Redis has no record', async (kind) => {
+    for (const epochs of [[6, 2], [5, 3]] as const) {
+      mocks.select.mockReset();
+      installAuthorizationRows({ kind, session: { signIn: [5, 2] }, epochs });
+      await expect(ofKind[kind]()).resolves.toEqual({ ok: false, status: 403, reason: 'credential_revoked' });
+    }
+  });
+
+  it.each(['terminal', 'desktop', 'tunnel'] as const)('%s: goes on while still signed in, with Redis away or not answering', async (kind) => {
+    for (const outage of [redisAway, redisHangs]) {
+      mocks.select.mockReset();
+      outage();
+      installAuthorizationRows({ kind, session: { signIn: [5, 2] }, epochs: [5, 2] });
+      await expect(ofKind[kind]()).resolves.toMatchObject({ ok: true });
+    }
+  });
+
+  it('still honours a cutoff that advanced no counter', async () => {
+    installAuthorizationRows({
+      kind: 'terminal', session: { signIn: [5, 2], createdAt: new Date(Date.now() - 60_000) }, epochs: [5, 2],
+    });
+    await revokeAllUserTokens(USER_ID);
+    await expect(live('terminal')).resolves.toMatchObject({ ok: false, reason: 'credential_revoked' });
+  });
+
+  it('a session without a record gets no answer while the cutoff cannot be read', async () => {
+    redisAway();
+    installAuthorizationRows({ kind: 'terminal', epochs: [5, 2] });
+    await expect(live('terminal')).resolves.toEqual({
+      ok: false, status: 503, reason: 'authorization_unavailable',
+    });
+    // Admission refuses on the same missing answer.
+    mocks.select.mockReset();
+    installAuthorizationRows({ kind: 'terminal', epochs: [5, 2] });
+    await expect(authorizeConsumedRemoteWsTicket(consumed('terminal'))).resolves.toMatchObject({ ok: false, status: 503 });
+  });
+
+  it('a policy that could not be read is a missing answer, not a refusal', async () => {
+    installAuthorizationRows({ kind: 'terminal', session: { signIn: [5, 2] }, epochs: [5, 2] });
+    mocks.checkRemoteAccess.mockResolvedValueOnce({ allowed: false, unverified: true } as never);
+    await expect(live('terminal')).resolves.toEqual({
+      ok: false, status: 503, reason: 'authorization_unavailable',
+    });
   });
 });
 

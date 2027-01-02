@@ -815,6 +815,9 @@ cancelled. When nothing is pending the command still completes, with
 off is off, so it is not reported as a failure. Older agents fail that case
 with `no reboot scheduled` instead.
 
+The console sends it with **Cancel restart** beside the restart badge on the
+device page (`POST /devices/{id}/cancel-restart`), to an online device only.
+
 Cancellation always stops the agent's own timers. If the OS shutdown countdown
 has already started (the final minute), the agent also aborts it where the
 platform allows — `shutdown /a` on Windows, `shutdown -c` on Linux. macOS cannot:

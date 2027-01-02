@@ -35,6 +35,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../services/sentry', () => ({ captureException: captureExceptionMock }));
 vi.mock('../services/featureConfigResolver', () => ({
@@ -42,6 +43,11 @@ vi.mock('../services/featureConfigResolver', () => ({
 }));
 vi.mock('../services/securityAgents/managedPolicyGenerator', () => ({
   repairManagedSoftwarePolicies: vi.fn(async () => ({ links: 0, changed: 0, failed: 0 })),
+}));
+vi.mock('../services/softwarePolicyService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwarePolicyService')>()),
+  settlePolicyForce: vi.fn(async () => undefined),
+  markInactivePoliciesOutOfForce: vi.fn(async () => undefined),
 }));
 
 import {
@@ -157,6 +163,16 @@ const PAST_VIOLATION = [{ type: 'unauthorized', detectedAt: '2025-01-01T00:00:00
 const RECENT_VIOLATION = [{ type: 'unauthorized', detectedAt: '2025-01-15T11:00:00Z' }];
 
 describe('shouldQueueAutoRemediation', () => {
+  it('with a wait for each title, one whose wait is over is enough, and none queues nothing', () => {
+    const input = {
+      violations: RECENT_VIOLATION, violationType: 'unauthorized' as const, previousRemediationStatus: 'none',
+      lastRemediationAttempt: null, now: NOW, gracePeriodHours: 24, cooldownMinutes: 120,
+    };
+    expect(shouldQueueAutoRemediation({ ...input, anyDue: true })).toEqual({ queue: true });
+    expect(shouldQueueAutoRemediation({ ...input, violations: PAST_VIOLATION, anyDue: false })).toEqual({ queue: false, reason: 'grace_period' });
+    expect(shouldQueueAutoRemediation({ ...input, anyDue: true, previousRemediationStatus: 'pending' })).toEqual({ queue: false, reason: 'in_progress' });
+  });
+
   it('returns queue:false when status is in_progress', () => {
     const result = shouldQueueAutoRemediation({
       violations: PAST_VIOLATION,

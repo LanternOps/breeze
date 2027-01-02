@@ -100,6 +100,10 @@ func autoParityDeferred(t *testing.T, m *BackupManager, file string) {
 		t.Fatal(err)
 	}
 	defer state.close()
+	// As in a run: the owner is known before its layout gets any state.
+	if err := updateSeedInventory(state.config, cfg.Block, nil, nil); err != nil {
+		t.Fatal(err)
+	}
 	layout, release, err := lockInventoryLayout(state.config, cfg.Block.LayoutFingerprint)
 	if err != nil {
 		t.Fatal(err)

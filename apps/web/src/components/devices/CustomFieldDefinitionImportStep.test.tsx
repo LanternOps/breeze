@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const state = vi.hoisted(() => ({
@@ -25,6 +25,7 @@ const showToastMock = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToastMock(...a) }));
 
 import CustomFieldDefinitionImportStep from './CustomFieldDefinitionImportStep';
+import { chooseFileByKeyboard, csvFile, loadHiddenClass } from '../shared/form/fileFieldTestKit';
 import type { AnnotatedDefinitionRow } from './CustomFieldDefinitionImportStep';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -221,5 +222,31 @@ describe('CustomFieldDefinitionImportStep', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.getByTestId('cf-def-summary')).toHaveClass('text-destructive');
     expect(screen.getByTestId('cf-def-errors')).toHaveTextContent('Key already used on the other scope');
+  });
+});
+
+describe('CustomFieldDefinitionImportStep without a mouse', () => {
+  let unload: () => void;
+  beforeEach(() => {
+    unload = loadHiddenClass();
+    fetchWithAuthMock.mockImplementation(() => jsonResponse({ data: [] }));
+  });
+  afterEach(() => unload());
+
+  it('a file is chosen with the keyboard, and its name is read out', async () => {
+    render(<CustomFieldDefinitionImportStep source="datto_rmm" organizationId={ORG_ID} />);
+    await chooseFileByKeyboard('cf-def-file-input', csvFile('hostname,udf1\nPC-1,x\n', 'export.csv'));
+    expect(await screen.findByTestId('cf-def-preview')).toBeInTheDocument();
+    expect(screen.getByText('export.csv').closest('[role="status"]')).toHaveTextContent('Chosen file: export.csv');
+  });
+
+  it('takes a dropped file, and refuses one that is no CSV beside the field', async () => {
+    render(<CustomFieldDefinitionImportStep source="datto_rmm" organizationId={ORG_ID} />);
+    const drop = (file: File) => fireEvent.drop(screen.getByTestId('cf-def-dropzone'), { dataTransfer: { files: [file] } });
+    drop(csvFile('PK', 'export.xlsx'));
+    expect(await screen.findByTestId('cf-def-file-error')).toHaveTextContent('export.xlsx');
+    expect(screen.queryByTestId('cf-def-preview')).toBeNull();
+    drop(csvFile('hostname,udf1\nPC-1,x\n', 'export.csv'));
+    expect(await screen.findByTestId('cf-def-preview')).toBeInTheDocument();
   });
 });

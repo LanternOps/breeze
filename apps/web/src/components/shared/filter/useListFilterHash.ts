@@ -29,10 +29,13 @@ export interface ListFilterHashState extends FilterBarState {
   ready: boolean;
   /** The filter cannot be read, or `supports` refuses it. */
   held: boolean;
+  /** Another filter and search at once, in one write to the address: a press that shows exactly these rows. */
+  replace(next: { filter: FilterConditionGroup | null; search: string }): void;
 }
 
 /**
- * The filter bar's state for a page whose list is not an `ObjectList`: the
+ * The filter bar's state for a page whose list is not an `ObjectList`, or that
+ * holds the filter for one (its `filterState`, with the same `hashPrefix`): the
  * same `filters` and `q` keys, so links survive a later move to one. It writes
  * no key of the page's own; a changed filter or search drops the list's `page`,
  * a place in other rows.
@@ -82,7 +85,8 @@ export function useListFilterHash(opts: ListFilterHashOptions): ListFilterHashSt
   const setFilter = useCallback<SetListFilter>((filter, opts) => write({ filter, stored: opts?.stored }), [write]);
   const setSearch = useCallback((search: string) => write({ search }), [write]);
   const clearFilters = useCallback(() => write({ filter: null, search: '' }), [write]);
+  const replace = useCallback<ListFilterHashState['replace']>(({ filter, search }) => write({ filter, search }), [write]);
   const filter = useStableFilter(state.filter);
   const held = state.unreadable || (filter !== null && !opts.supports(filter).ok);
-  return { ...state, filter, held, ready, setFilter, setSearch, clearFilters };
+  return { ...state, filter, held, ready, setFilter, setSearch, clearFilters, replace };
 }

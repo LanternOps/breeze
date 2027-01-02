@@ -1,60 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import { ShieldOff } from 'lucide-react';
 import { runAction, ActionError } from '@/lib/runAction';
-import { formatDate } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import ReadFailed from '../shared/ReadFailed';
-import { EmptyState, LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { EmptyState } from '../shared/EmptyState';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { ObjectList, type ListSource, type ObjectAction } from '../shared/list';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { heldVersionKey, listHeldVersions, setVersionHold, type HeldVersion } from '@/lib/api/heldVersions';
+import { HELD_VERSION_COLUMNS, heldVersionColumns, heldVersionMatches, limitedTo } from './heldVersionColumns';
 import HoldVersionDialog, { type HoldVersionInput } from './HoldVersionDialog';
 
-/**
- * Why a version is held. Counts, the note and the holder come only to a caller with
- * partner-wide access, so a row without them (or with a zero count) reads in the
- * count-less wording rather than "0 of your devices".
- */
-export function holdReason(row: HeldVersion, t: TFunction<'patches'>): { text: string; note: string | null } {
-  // A Breeze advisory carries a severity and nothing else a tenant may see: no count, no holder.
-  if (row.origin === 'advisory') {
-    return {
-      text: row.severity === 'removes_app' ? t('heldVersions.why.advisoryRemovesApp') : t('heldVersions.why.advisoryFailsToInstall'),
-      note: null,
-    };
-  }
-  switch (row.reasonCode) {
-    case 'removes_app': {
-      const count = row.damagedDevices ?? 0;
-      return { text: count > 0 ? t('heldVersions.why.removesApp', { count }) : t('heldVersions.why.removesAppNoCount'), note: null };
-    }
-    case 'fails_to_install': {
-      const count = row.failedDevices ?? 0;
-      return { text: count > 0 ? t('heldVersions.why.failsToInstall', { count }) : t('heldVersions.why.failsToInstallNoCount'), note: null };
-    }
-    default: {
-      const name = row.heldBy?.name;
-      return { text: name ? t('heldVersions.why.heldBy', { name }) : t('heldVersions.why.heldManually'), note: row.note || null };
-    }
-  }
-}
-
-/** The one organization an automatic hold applies to, or null when it applies to all. */
-const limitedTo = (row: HeldVersion) => (row.origin === 'advisory' ? null : row.limitedToOrg ?? null);
+/** Prefix of this list's hash keys: its own, so the tabs never share a search. */
+export const HELD_VERSIONS_LIST_HASH_PREFIX = 'held';
 
 /**
  * The Held versions tab (#14129, spec §8.6): the versions this partner will not install,
- * with Release per row and Hold a version for the users who may manage partner-wide state.
+ * with Release per row and Hold a version for the users who may write a hold.
  * Hold and Release need a session signed in with two-factor authentication; the server
  * refuses otherwise and the toast says so.
  */
 export default function HeldVersionsTab() {
   const { t } = useTranslation('patches');
-  // Same answer the server gives for writing a hold (/users/me `canManagePartnerWide`).
-  // Absent (not loaded yet) shows the controls; the server still refuses a caller without access.
-  const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  // What `POST /patches/held-versions` asks for: to run actions on devices, and the partner-wide right
+  // (/users/me `canManagePartnerWide`; a session from before that field counts as having it).
+  const { can } = usePermissions();
+  const partnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManage = partnerWide && can('devices', 'execute');
   const [rows, setRows] = useState<HeldVersion[] | null>(null);
   const [failure, setFailure] = useState<LoadError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -133,6 +108,31 @@ export default function HeldVersionsTab() {
       t('heldVersions.errors.holdFailed'),
     );
 
+  const columns = useMemo(() => heldVersionColumns(t), [t]);
+  const matches = useMemo(() => heldVersionMatches(t), [t]);
+  const source: ListSource<HeldVersion, never> = { kind: 'static', rows: rows ?? [], whole: true, matches, staleError: failure, onRetry: load };
+  const action = (
+    id: string, label: string, act: (row: HeldVersion) => unknown, more: Partial<ObjectAction<HeldVersion, never>>,
+  ): ObjectAction<HeldVersion, never> => ({
+    id,
+    label,
+    appliesTo: () => true,
+    // One request at a time.
+    blockedReason: busy ? t('common:states.processing') : undefined,
+    surfaces: ['row'],
+    run: async (targets) => {
+      const row = targets.mode === 'ids' ? rows?.find((one) => heldVersionKey(one) === targets.ids[0]) : undefined;
+      if (row) await act(row);
+    },
+    ...more,
+  });
+  const actions = [
+    action('release', t('heldVersions.release'), setConfirmRelease, {
+      primary: true, accessibleName: (row) => t('heldVersions.releaseRow', { packageId: row.packageId, version: row.version }),
+    }),
+    action('holdForAll', t('heldVersions.holdForAll'), holdForAll, { visibleFor: (row) => limitedTo(row) !== null }),
+  ];
+
   return <StateRegion label={t('patchesPage.tabs.heldVersions')}>{
     rows === null && failure ? (
       <LoadErrorState
@@ -161,83 +161,26 @@ export default function HeldVersionsTab() {
         )}
       </div>
 
-      {failure && (
-        <ReadFailed variant="warning" message={t('heldVersions.refreshFailed')} onRetry={load} testId="held-versions-refresh-failed" retryTestId="held-versions-refresh-retry" />
-      )}
-
-      {rows.length === 0 ? (
-        <EmptyState size="sm" title={t('heldVersions.empty')} testId="held-versions-empty" />
-      ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
-          <table className="w-full text-sm">
-            <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3 font-medium">{t('heldVersions.columns.package')}</th>
-                <th className="px-4 py-3 font-medium">{t('heldVersions.columns.version')}</th>
-                <th className="px-4 py-3 font-medium">{t('heldVersions.columns.why')}</th>
-                <th className="px-4 py-3 font-medium">{t('heldVersions.columns.until')}</th>
-                {canManage && <th className="px-4 py-3 text-right font-medium"><span className="sr-only">{t('heldVersions.columns.actions')}</span></th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.map((row) => {
-                const why = holdReason(row, t);
-                const key = heldVersionKey(row);
-                return (
-                  <tr key={key} data-testid={`held-version-row-${key}`}>
-                    <td className="px-4 py-3">
-                      <div className="font-medium">{row.name ?? row.packageId}</div>
-                      {row.name && <div className="text-xs text-muted-foreground">{row.packageId}</div>}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs">{row.version}</td>
-                    <td className="px-4 py-3" data-testid={`held-version-why-${key}`}>
-                      <span>{why.text}</span>
-                      {limitedTo(row) && (
-                        <span className="block text-xs text-muted-foreground" data-testid={`held-version-reach-${key}`}>
-                          {t('heldVersions.onlyFor', { organization: limitedTo(row)!.name ?? t('heldVersions.oneOrganization') })}
-                        </span>
-                      )}
-                      {why.note && <span className="block text-xs text-muted-foreground">{why.note}</span>}
-                      {row.origin !== 'advisory' && row.fixesCves.length > 0 && (
-                        <span className="block text-xs text-muted-foreground">{t('heldVersions.fixesCves', { cves: row.fixesCves.join(', ') })}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3" data-testid={`held-version-until-${key}`}>
-                      {row.expiresAt ? formatDate(row.expiresAt) : t('heldVersions.untilReleased')}
-                    </td>
-                    {canManage && (
-                      <td className="px-4 py-3 text-right">
-                        {limitedTo(row) && (
-                          <button
-                            type="button"
-                            data-testid={`held-version-hold-all-${key}`}
-                            disabled={busy}
-                            aria-label={t('heldVersions.holdForAllRow', { packageId: row.packageId, version: row.version })}
-                            onClick={() => void holdForAll(row)}
-                            className="mr-2 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {t('heldVersions.holdForAll')}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          data-testid={`held-version-release-${key}`}
-                          disabled={busy}
-                          aria-label={t('heldVersions.releaseRow', { packageId: row.packageId, version: row.version })}
-                          onClick={() => setConfirmRelease(row)}
-                          className="h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {t('heldVersions.release')}
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ObjectList<HeldVersion, never>
+        listId="held-versions"
+        hashPrefix={HELD_VERSIONS_LIST_HASH_PREFIX}
+        label={t('patchesPage.tabs.heldVersions')}
+        object={t('heldVersions.object')}
+        columns={columns}
+        defaultColumns={HELD_VERSION_COLUMNS}
+        source={source}
+        getRowId={heldVersionKey}
+        getRowLabel={(row) => `${row.packageId} ${row.version}`}
+        rowSelection={false}
+        actions={canManage ? actions : []}
+        toolbar={(list) => (
+          <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
+            <SearchBox value={list.search} onChange={list.setSearch} scope={t('heldVersions.search')} wait={false} testId="held-versions-search" />
+          </div>
+        )}
+        states={{ empty: <EmptyState size="sm" variant="plain" title={t('heldVersions.empty')} testId="held-versions-empty" /> }}
+        testId="held-versions"
+      />
 
       <ConfirmDialog
         open={confirmRelease !== null}

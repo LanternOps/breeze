@@ -96,6 +96,8 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   'services/fleetDesign/preview.ts': { use: 'shows', why: 'shows how a fleet design apply changes the members of its own static group' },
   'services/fleetDesign/applyTargets.ts': { use: 'shows', why: 'fingerprints the members a fleet design apply was previewed with, to refuse a stale apply' },
   'services/fleetDesign/drift.ts': { use: 'shows', why: 'counts assigned devices for a drift report; runs nothing' },
+  // Leaving devices out.
+  'services/patchRunPolicy.ts': { use: 'protects', why: 'leaves out of a made-up patch run the devices that joined a group since the missed time; it only removes devices the scheduler already resolved' },
   // Showing and counting.
   'routes/devices/core.ts': { use: 'shows', why: 'filters the device list by group and lists a device\'s groups' },
   'services/deviceListQuery/groups.ts': { use: 'shows', why: 'filters device list queries by group' },
@@ -311,6 +313,12 @@ describe('execution member reads', () => {
       expect(countCalls(body, 'executionGatedHierarchy'), `${name} reads the execution-gated hierarchy`).toBe(1);
       expect(countCalls(body, 'keepExecutionGroupRows'), `${name} keeps only execution-group rows`).toBe(1);
     }
-    expect(countCalls(functionBody(resolver, 'resolveSoftwarePolicyWinnersForDevices'), 'executionGroupsForDevices')).toBe(1);
+    // The batch delegates to the chunk resolver, which must keep asking for the execution-safe groups.
+    const batch = functionBody(resolver, 'resolveSoftwarePolicyWinnersForDevices');
+    expect(countCalls(batch, 'resolveFeatureLinkWinnerChunk')).toBe(1);
+    expect(batch).toContain("{ groups: 'executionSafe', scan }");
+    expect(countCalls(functionBody(resolver, 'resolveFeatureLinkWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationsForDevicesWithPolicy'), 'resolveAutomationWinnerChunk')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
   });
 });

@@ -8,10 +8,12 @@ const SITE_A = '11111111-1111-4111-8111-111111111111';
 
 const listMock = vi.fn();
 const summarizeMock = vi.fn();
+const orderedMock = vi.fn();
 const selectMock = vi.fn();
 
 vi.mock('../../services/backupHealthReadModel', () => ({
   listBackupHealthRows: (...a: unknown[]) => listMock(...(a as [])),
+  listOrderedBackupHealth: (...a: unknown[]) => orderedMock(...(a as [])),
   summarizeBackupHealth: (...a: unknown[]) => summarizeMock(...(a as [])),
 }));
 vi.mock('../../middleware/auth', () => ({ requirePermission: vi.fn(() => (c: any, next: any) => next()) }));
@@ -26,6 +28,8 @@ vi.mock('drizzle-orm', () => ({
 }));
 
 import { backupHealthRoutes } from './health';
+import { encodeOrderedCursor } from '../../services/backupHealthOrder';
+import { encodeBackupHealthCursor } from '../../services/backupHealthCursor';
 
 const emptySummary = {
   endpoints: { total: 0, covered: 0, uncovered: 0 },
@@ -50,6 +54,7 @@ describe('GET /backup/health/devices', () => {
     vi.clearAllMocks();
     listMock.mockResolvedValue({ rows: [], nextCursor: null });
     summarizeMock.mockResolvedValue(emptySummary);
+    orderedMock.mockResolvedValue({ complete: true, rows: [], nextCursor: null, summary: emptySummary });
     selectMock.mockImplementation(() => chain([]));
     authState = {
       scope: 'partner', orgId: null, partnerId: 'p1',
@@ -175,5 +180,187 @@ describe('GET /backup/health/devices', () => {
     const body = await (await app.request('/backup/health/devices')).json();
     expect(body.data.rows).toEqual([]);
     expect(listMock).not.toHaveBeenCalled();
+  });
+
+  describe('the filters of the bars (lastStatus, recency)', () => {
+    const KEY = 'breeze:dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const overdue = { lastStatus: ['completed' as const], recency: ['over_48h' as const, 'never' as const] };
+    const OVERDUE = 'lastStatus=completed&recency=over_48h,never';
+
+    it('hands several values of each to the list and to the summary', async () => {
+      expect((await app.request(`/backup/health/devices?${OVERDUE}&orgId=${ORG_A}`)).status).toBe(200);
+      for (const mock of [listMock, summarizeMock]) {
+        expect(mock.mock.calls[0]![0]).toMatchObject({ orgIds: [ORG_A] });
+        expect(mock.mock.calls[0]![1].filter).toMatchObject(overdue);
+      }
+    });
+
+    it.each(['lastStatus=overdue', 'lastStatus=', 'recency=old', 'recency=under_24h,old'])('refuses %s', async (query) => {
+      expect((await app.request(`/backup/health/devices?${query}`)).status).toBe(400);
+      expect(listMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the organizations and the site of the caller', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      await app.request(`/backup/health/devices?${OVERDUE}`);
+      expect(listMock.mock.calls[0]![0]).toEqual({ orgIds: [ORG_A, ORG_B], siteIds: [SITE_A] });
+      expect((await app.request(`/backup/health/devices?${OVERDUE}&orgId=99999999-9999-4999-8999-999999999999`)).status).toBe(403);
+    });
+
+    const by = { sort: 'device' as const, order: 'asc' as const };
+    const plain = (filter?: object) => encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY }, filter);
+    const ordered = (filter?: object) => encodeOrderedCursor({ v: 2, s: 'device', o: 'asc', x: 'srv01', n: 'srv01', k: KEY }, filter);
+
+    it('goes on after a cursor of the same filter, in whatever order its values are named', async () => {
+      const query = 'recency=never,over_48h&lastStatus=completed';
+      expect((await app.request(`/backup/health/devices?${query}&cursor=${plain(overdue)}`)).status).toBe(200);
+      orderedMock.mockResolvedValue({ complete: true, rows: [], nextCursor: null, summary: emptySummary });
+      expect((await app.request(`/backup/health/devices?${query}&sort=device&cursor=${ordered(overdue)}`)).status).toBe(200);
+      expect(orderedMock.mock.calls[0]![2]).toMatchObject({ by, after: { k: KEY } });
+    });
+
+    it.each([
+      ['the list without the filter', OVERDUE, undefined],
+      ['another filter', OVERDUE, { lastStatus: ['failed'] }],
+      ['a filter that the request no longer has', '', overdue],
+    ])('refuses the cursor of %s with a code', async (_of, query, filter) => {
+      for (const path of [`${query}&cursor=${plain(filter)}`, `${query}&sort=device&cursor=${ordered(filter)}`]) {
+        const res = await app.request(`/backup/health/devices?${path}`);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+      }
+      expect(listMock).not.toHaveBeenCalled();
+      expect(orderedMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with a sort', () => {
+    const KEY = 'breeze:cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const cursor = (o: Record<string, unknown> = {}) =>
+      encodeOrderedCursor({ v: 2, s: 'errors', o: 'asc', x: 1, n: 'SRV01', k: KEY, ...o } as never);
+
+    it('answers as before without one: the same fields, the same read, no order named', async () => {
+      const plain = encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY });
+      listMock.mockResolvedValue({ rows: [{ key: KEY, stale: false }], nextCursor: plain });
+      const res = await app.request(`/backup/health/devices?cursor=${plain}`);
+      expect(await res.text()).toBe(JSON.stringify({
+        data: { rows: [{ key: KEY, stale: false }], summary: emptySummary, nextCursor: plain, stale: false, unmappedDevices: 0 },
+      }));
+      expect(listMock.mock.calls[0]![1].page).toEqual({ limit: 50, cursor: plain });
+      expect(orderedMock).not.toHaveBeenCalled();
+    });
+
+    it('reads the rows once, in the order asked for, and names that order', async () => {
+      orderedMock.mockResolvedValue({ complete: true, rows: [{ key: KEY, stale: true }], nextCursor: 'next', summary: emptySummary });
+      const res = await app.request('/backup/health/devices?sort=status&order=desc&health=critical&limit=25');
+      expect(await res.json()).toEqual({
+        data: {
+          rows: [{ key: KEY, stale: true }], summary: emptySummary, nextCursor: 'next', stale: true, unmappedDevices: 0,
+          orderedBy: { sort: 'status', order: 'desc' },
+          barFilters: true,
+        },
+      });
+      expect(orderedMock).toHaveBeenCalledWith(
+        { orgIds: [ORG_A, ORG_B], siteIds: undefined },
+        expect.objectContaining({ onlyWithBackup: true, filter: expect.objectContaining({ health: ['critical'] }) }),
+        { by: { sort: 'status', order: 'desc' }, after: null, limit: 25 },
+      );
+      expect(listMock).not.toHaveBeenCalled();
+      expect(summarizeMock).not.toHaveBeenCalled();
+    });
+
+    it('sorts upwards when no direction is named', async () => {
+      const body = await (await app.request('/backup/health/devices?sort=device')).json();
+      expect(body.data.orderedBy).toEqual({ sort: 'device', order: 'asc' });
+    });
+
+    it.each([['sort=colour', 'sort'], ['sort=status&order=up', 'order'], ['order=up', 'order']])(
+      'names the parameter it does not know: %s', async (query, field) => {
+        const res = await app.request(`/backup/health/devices?${query}`);
+        expect(res.status).toBe(400);
+        expect(Object.keys((await res.json()).details.fieldErrors)).toEqual([field]);
+        expect(orderedMock).not.toHaveBeenCalled();
+      });
+
+    it('goes on after the cursor of the same order', async () => {
+      await app.request(`/backup/health/devices?sort=errors&cursor=${cursor()}`);
+      expect(orderedMock.mock.calls[0]![2]).toMatchObject({ after: { x: 1, n: 'SRV01', k: KEY } });
+    });
+
+    it.each([
+      ['another sort', `sort=used&cursor=${cursor()}`],
+      ['the other direction', `sort=errors&order=desc&cursor=${cursor()}`],
+      ['a sort, asked for without one', `cursor=${cursor()}`],
+    ])('refuses the cursor of %s with a code', async (_of, query) => {
+      const res = await app.request(`/backup/health/devices?${query}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+      expect(orderedMock).not.toHaveBeenCalled();
+      expect(listMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the list without a sort', encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY })],
+      ['nothing', 'garbage'],
+    ])('refuses the cursor of %s with a code where the server sorts', async (_of, token) => {
+      const res = await app.request(`/backup/health/devices?sort=device&cursor=${token}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+      expect(listMock).not.toHaveBeenCalled();
+      authState.allowedSiteIds = [];
+      expect((await app.request(`/backup/health/devices?sort=device&cursor=${token}`)).status).toBe(400);
+    });
+
+    describe('of a list with more rows than one read takes', () => {
+      const plain = encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY });
+      const further = encodeBackupHealthCursor({ v: 1, n: 'srv02', k: KEY });
+      const ask = (query: string) => app.request(`/backup/health/devices?health=critical&limit=25&${query}`);
+      beforeEach(() => {
+        authState.allowedSiteIds = [SITE_A];
+        orderedMock.mockResolvedValue({ complete: false, summary: { ...emptySummary, incomplete: true } });
+        listMock.mockResolvedValue({ rows: [{ key: KEY, stale: false }], nextCursor: further });
+      });
+
+      it.each([['the first page', ''], ['the page after the cursor of that list', `&cursor=${plain}`]])('answers as without a sort: %s', async (_, cursorOf) => {
+        const unsorted = await (await ask(cursorOf)).text();
+        const call = listMock.mock.calls[0];
+        listMock.mockClear();
+        const res = await ask(`sort=errors&order=desc${cursorOf}`);
+        expect(res.status).toBe(200);
+        // The same answer, the sign that this server knows the filters of the bars, and the one that the numbers are too small.
+        const plain = JSON.parse(unsorted);
+        expect(await res.json()).toEqual({ ...plain, data: { ...plain.data, summary: { ...emptySummary, incomplete: true }, barFilters: true } });
+        expect(unsorted).not.toContain('orderedBy');
+        expect(listMock.mock.calls).toEqual([call]);
+      });
+
+      it('refuses the cursor of the ordered list, so that the page starts again', async () => {
+        const res = await ask(`sort=errors&cursor=${cursor()}`);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+        expect(listMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it('checks the organization before the cursor, and keeps the site limit', async () => {
+      const denied = await app.request('/backup/health/devices?orgId=99999999-9999-4999-8999-999999999999&sort=errors&cursor=garbage');
+      expect(denied.status).toBe(403);
+      authState.allowedSiteIds = [SITE_A];
+      await app.request('/backup/health/devices?sort=errors');
+      expect(orderedMock.mock.calls[0]![0]).toEqual({ orgIds: [ORG_A, ORG_B], siteIds: [SITE_A] });
+    });
+
+    it('says that it knows the filters of the bars, also to a caller without a site', async () => {
+      expect((await (await app.request('/backup/health/devices?sort=device')).json()).data.barFilters).toBe(true);
+      authState.allowedSiteIds = [];
+      expect((await (await app.request('/backup/health/devices?sort=device')).json()).data.barFilters).toBe(true);
+    });
+
+    it('reads nothing for a caller without a site, and still names the order', async () => {
+      authState.allowedSiteIds = [];
+      const body = await (await app.request('/backup/health/devices?sort=errors')).json();
+      expect(body.data).toMatchObject({ rows: [], orderedBy: { sort: 'errors', order: 'asc' } });
+      expect(orderedMock).not.toHaveBeenCalled();
+    });
   });
 });

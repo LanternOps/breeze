@@ -1,4 +1,6 @@
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n } from '../../lib/i18n';
+import { seriesFriendlyError } from './series/seriesApi';
 
 /** The body of `POST /reports/generate`: the whole of what decides a report. */
 export type GenerateReportRequest = {
@@ -26,6 +28,13 @@ export function refusalReason(status: number, body: unknown): string | null {
   const { error, code, message } = body as { error?: unknown; code?: unknown; message?: unknown };
   const reason = code === 'report_too_many_rows' ? error : message;
   return typeof reason === 'string' && reason ? reason : null;
+}
+
+/** Why a report was refused (403), in the language of the person; undefined when the answer names no known reason. */
+export function deniedReason(body: unknown): string | undefined {
+  const { error, code } = (body ?? {}) as { error?: unknown; code?: unknown };
+  if (typeof code === 'string' && i18n.exists(`errors:${code}`)) return i18n.t(/* i18n-dynamic */ `errors:${code}`);
+  return typeof error === 'string' ? seriesFriendlyError(error, body) : undefined;
 }
 
 /** As long as `fetchWithAuth` waits when it is given no signal. */

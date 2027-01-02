@@ -46,6 +46,12 @@
       "everyMinute": "Her dakika",
       "everyNMinutes": "Her {{count}} dakikada bir",
       "everyHourAtMinute": "Her saat, dakika {{minute}}",
+      "everyDayAt": "Her gün, saat {{times}}",
+      "onWeekdays": "Her {{days}}, saat {{times}}",
+      "onMonthDay": "Her ayın {{day}}. günü, saat {{times}}",
+      "onMonthDays": "Her ayın şu günleri: {{days}}, saat {{times}}",
+      "exceptShortMonths": "{{schedule}} (o günün olmadığı aylar hariç)",
+      "skippingMissingDays": "{{schedule}} (bir ayda bulunmayan günler atlanır)",
       "timezone": "Saat dilimi: {{timezone}}",
       "quickPresets": "Hızlı ön ayarlar:",
       "presets": {
@@ -246,12 +252,14 @@
     },
     "title": "İşler",
     "summary": "{{total}} işten {{shown}} tanesi",
+    "object": "iş",
+    "sortCut": "İşlerin yalnızca bir kısmı okunduğu için sıralanamazlar.",
     "searchPlaceholder": "İş ara...",
     "filters": {
       "allTriggers": "Tüm Tetikleyiciler",
-      "allStatus": "Tüm Durumlar",
       "triggerLabel": "Tetikleyici",
-      "statusLabel": "Durum"
+      "statusLabel": "Durum",
+      "notHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir."
     },
     "trigger": {
       "schedule": "Program",
@@ -263,7 +271,7 @@
       "trigger": "Tetikleyici",
       "lastRun": "Son Çalıştırma"
     },
-    "empty": "İş bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
+    "empty": "Burada henüz iş yok.",
     "read": {
       "reading": "İşler okunuyor: şu ana kadar {{read}} / {{total}}.",
       "limit": "{{total}} işten en son değiştirilen {{read}} tanesi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
@@ -276,21 +284,16 @@
       "emptyPart": "Okunan {{read}} işte eşleşme yok. Diğerlerinde olabilir."
     },
     "partnerWideTitle": "İş ortağı genelinde iş: her kuruluş için geçerlidir",
+    "partnerWideLocked": "Bu iş her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu değiştirebilir veya çalıştırabilir.",
     "allOrgs": "İş ortağı çapında",
     "managedByAgent": "Yapay zeka aracısı tarafından yönetiliyor",
     "managedByAgentHint": "Bu iş, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
+    "runDisabled": "Bu iş devre dışı. Çalıştırmak için etkinleştirin.",
     "never": "Hiçbir zaman",
     "actions": {
-      "runNow": "Şimdi çalıştır",
       "runHistory": "Çalıştırma Geçmişi",
       "runNowNamed": "“{{name}}” işini şimdi çalıştır",
-      "editNamed": "“{{name}}” işini düzenle",
-      "moreNamed": "“{{name}}” için diğer eylemler",
       "enabledNamed": "“{{name}}” etkin"
-    },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
     },
     "movedToFlows": "{{formatted}} tane daha Akışlar’a taşındı",
     "movedToFlows_one": "{{formatted}} tane daha Akışlar’a taşındı",
@@ -445,13 +448,11 @@
     "title": "İşler",
     "description": "Zamanlanmış, isteğe bağlı, webhook ve olay tabanlı işler.",
     "actions": {
-      "new": "Yeni iş",
-      "deleting": "Siliniyor..."
+      "new": "Yeni iş"
     },
     "deleteDialog": {
       "title": "İşi sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "Bu işlem geri alınamaz."
+      "message": "“{{name}}” silinsin mi? Bu işlem geri alınamaz."
     },
     "tabs": {
       "ariaLabel": "İş türleri",
@@ -463,6 +464,7 @@
     },
     "run": {
       "started": "“{{name}}” çalıştırması başlatıldı.",
+      "noDevices": "“{{name}}” hiçbir cihazda çalışmadı: hedefinde şu anda cihaz yok.",
       "starting": "Başlatılıyor…",
       "view": "Çalıştırmayı görüntüle",
       "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
@@ -529,17 +531,20 @@
       "queued": "Komut dosyası cihaza gönderilmek üzere sırada",
       "queuedAwaitingPickup": "Henüz etkin bir ajan oturumu bunu almadı. Betik, cihazın ajanı bir sonraki bağlantısında teslim edilir.",
       "deviceOffline": "Cihaz çevrimdışı. Betik, cihaz yeniden bağlandığında teslim edilir.",
+      "notPickedUp": "Cihaz bu çalıştırmayı zamanında almadı.",
       "cancelling": "Durdurma istendi — cihazdan onay bekleniyor.",
       "cancelled": "Komut dosyası cihazda durduruldu",
       "cancelledBeforeDelivery": "Cihaza ulaşmadan iptal edildi — hiçbir şey çalışmadı"
     },
     "fields": {
       "startedAt": "Başlangıç Tarihi",
+      "requestedAt": "İstek Tarihi",
       "duration": "Süre",
       "durationNotRun": "Çalışmadı",
       "exitCode": "Çıkış Kodu",
       "completedAt": "Tamamlanma Tarihi",
-      "runAs": "Çalıştırma Bağlamı"
+      "runAs": "Çalıştırma Bağlamı",
+      "parameters": "Parametreler"
     },
     "status": {
       "running": "Çalışıyor...",
@@ -592,27 +597,56 @@
     "headers": {
       "script": "Komut Dosyası",
       "started": "Başlatıldı",
+      "completed": "Tamamlandı",
       "duration": "Süre",
-      "exitCode": "Çıkış Kodu"
+      "exitCode": "Çıkış Kodu",
+      "lastOutput": "Son çıktı"
     },
     "empty": "Hiçbir yürütme bulunamadı. Filtrelerinizi ayarlamayı deneyin.",
+    "noneYet": "Bu komut dosyası henüz çalıştırılmadı.",
+    "object": "komut dosyası yürütmeleri",
     "requested": "İstendi: {{time}}",
+    "expires": "Sona erme: {{when}}",
     "pageOnly": {
       "note": "Arama, dönem, sıralama ve “Durduruluyor” yalnızca bu sayfadaki {{count}} çalıştırmaya bakar: {{shown}} gösteriliyor. Diğer durumlar tüm çalıştırmalarda aranır.",
       "empty": "Bu sayfada eşleşen çalıştırma yok. Diğer sayfalarda olabilir."
     },
     "actions": {
       "viewDetails": "Ayrıntıları görüntüle",
-      "runAgainOn": "{{device}} üzerinde tekrar çalıştır",
       "stop": "Durdur",
       "forceStop": "Hemen durdur",
       "confirmStopTitle": "Bu yürütme durdurulsun mu?",
-      "confirmStopMessage": "Breeze, cihazdan {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır.",
-      "confirmStopOnDevice": "Breeze, {{device}} cihazından {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır."
+      "confirmStopOnDevice": "{{script}} işlemini {{device}} cihazında durdurmak üzeresiniz.",
+      "stopRules": "Cihazın henüz almadığı bir yürütme çalıştırılmaz. Aksi halde Breeze cihazdan onu durdurmasını ister; bu birkaç saniye sürebilir. Çevrimdışı bir cihaza istek, 2 saat içinde yeniden çevrimiçi olursa iletilir. “Hemen durdur” bekleme süresini atlar: cihaz, isteği alır almaz işlemi sonlandırır."
     },
     "errors": {
       "noLongerCancellable": "Bu yürütme zaten tamamlandı ve artık durdurulamaz.",
       "cancelFailed": "Yürütme durdurulamadı."
+    },
+    "stopMany": {
+      "action": "Yürütmeleri durdur",
+      "title_one": "{{count}} yürütme durdurulsun mu?",
+      "title_other": "{{count}} yürütme durdurulsun mu?",
+      "message": "{{script}} işlemini bu cihazlarda durdurmak üzeresiniz.",
+      "messageOnDevice": "Bu komut dosyalarını {{device}} cihazında durdurmak üzeresiniz.",
+      "states": "Çalışan: {{running}}. Cihazı bekleyen: {{waiting}}. Cihaz çevrimdışı: {{offline}}.",
+      "hasEnded": "Bu yürütme sona erdi.",
+      "result": "{{script}} durduruluyor: {{result}}",
+      "resultOnDevice": "{{device}} cihazındaki yürütmeler durduruluyor: {{result}}",
+      "asked_one": "{{count}} yürütme için durdurma istendi.",
+      "asked_other": "{{count}} yürütme için durdurma istendi.",
+      "stopped_one": "{{count}} yürütme durduruldu.",
+      "stopped_other": "{{count}} yürütme durduruldu.",
+      "alreadyStopping_one": "{{count}} yürütme zaten durduruluyordu.",
+      "alreadyStopping_other": "{{count}} yürütme zaten durduruluyordu.",
+      "ended_one": "{{count}} yürütme zaten sona ermişti.",
+      "ended_other": "{{count}} yürütme zaten sona ermişti.",
+      "unconfirmed_one": "{{count}} yürütmenin durduğu doğrulanmadı.",
+      "unconfirmed_other": "{{count}} yürütmenin durduğu doğrulanmadı.",
+      "failed_one": "{{count}} yürütme durdurulamadı: {{reason}}",
+      "failed_other": "{{count}} yürütme durdurulamadı: {{reason}}",
+      "noAnswer_one": "{{count}} yürütme için yanıt gelmedi: durdurma istenmiş olabilir. Durumunu kontrol edin.",
+      "noAnswer_other": "{{count}} yürütme için yanıt gelmedi: durdurma istenmiş olabilir. Durumlarını kontrol edin."
     }
   },
   "scriptAiInput": {
@@ -688,7 +722,7 @@
     },
     "deleteDialog": {
       "title": "Kategoriyi Sil",
-      "description": "Bu, kategoriyi ve alt kategorilerini kaldıracaktır. Komut dosyaları kalacak ancak kategorize edilmeyecek."
+      "message": "\"{{name}}\" ve alt kategorileri silinsin mi? Komut dosyaları kalır ancak kategorisiz olur."
     },
     "status": {
       "active": "Aktif",
@@ -704,7 +738,9 @@
     },
     "toast": {
       "created": "Komut dosyası oluşturuldu",
-      "saved": "Komut dosyası kaydedildi"
+      "saved": "Komut dosyası kaydedildi",
+      "duplicated": "Kopya oluşturuldu. Şimdi kopyayı düzenliyorsunuz.",
+      "copyMade": "Kopya oluşturuldu. Komut dosyaları listesinde bulabilirsiniz."
     },
     "object": "komut dosyası",
     "actions": {
@@ -716,6 +752,11 @@
       "saveChanges": "Değişiklikleri Kaydet"
     },
     "runUnsaved": "Komut dosyasını çalıştırmak için değişikliklerinizi kaydedin: çalıştırmada kayıtlı sürüm kullanılır.",
+    "duplicateUnsaved": {
+      "title": "Değişiklikleriniz olmadan çoğaltılsın mı?",
+      "message": "Kopya, bu komut dosyasının kaydedilmiş sürümünü alır. Sayfa kopyaya geçtiği için kaydedilmemiş değişiklikleriniz kaybolur.",
+      "confirm": "Vazgeç ve çoğalt"
+    },
     "breadcrumb": {
       "scripts": "Komut Dosyaları",
       "new": "Yeni Komut Dosyası",
@@ -804,6 +845,15 @@
       "partiallyAdmitted": "Bazı cihazlar kabul edildi ve kuyruğa alındı. Kalan hedefleri inceleyin.",
       "rejected": "Hiçbir cihaz kabul edilmedi. Aşağıdaki nedenleri inceleyin.",
       "queued": "Kuyruğa alındı",
+      "notQueued": {
+        "excluded": "Dışarıda bırakıldı",
+        "suppressed": "Atlandı",
+        "denied": "Reddedildi"
+      },
+      "judged": {
+        "excluded": "Sunucu bu cihazı çalıştırmanın dışında bıraktı",
+        "suppressed": "Sunucu bu cihazı atladı"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Cihaz bulunamadı veya erişilemiyor",
         "site_access_denied": "Bu cihazın sitesine erişiminiz yok",
@@ -846,6 +896,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "{{formatted}} cihaza betiğin ulaşıp ulaşmadığı bilinmiyor ve yeniden gönderilmez",
+      "deliveryUnknown_other": "{{formatted}} cihaza betiğin ulaşıp ulaşmadığı bilinmiyor ve yeniden gönderilmez",
       "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır",
       "someRunWhenOnline": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihazlar çevrimiçi olunca çalışır",
       "someRunWhenOnline_one": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihaz çevrimiçi olunca çalışır",
@@ -869,6 +921,7 @@
       "tooManyGroups": "Bir çalıştırma en fazla {{max}} grubu hedefleyebilir.",
       "countingMembers": "Üyeler sayılıyor...",
       "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı denetler.",
+      "detailsFailed": "Bu cihazlardan hangilerinin betiğin işletim sistemiyle uyumlu, hangilerinin çevrimdışı olduğu okunamadı.",
       "summaryUnique": "Seçilen gruplarda {{count}} benzersiz cihaz",
       "summaryCompatible": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
       "summaryOffline": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
@@ -878,6 +931,7 @@
       "warningsTitle": "Sunucudan notlar",
       "confirmDescription": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler sıraya alınır ve hemen çalışmaya başlar.",
       "confirmDescriptionOffline": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
+      "confirmDescriptionUnknown": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, çevrimdışı cihazlar tekrar çevrimiçi olduğunda çalışır.",
       "confirmMembers": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
       "confirmMembersUnknown": "Cihaz sayısı henüz bilinmiyor; üyelik onayladığınızda okunur.",
       "errors": {
@@ -898,11 +952,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Komut dosyası getirilemedi",
-      "fetchExecutions": "Yürütmeler getirilemedi",
       "openRun": "Bu bağlantıdaki yürütme açılamadı.",
       "execute": "Komut dosyası yürütülemedi"
     },
-    "loading": "Yürütmeler yükleniyor...",
     "actions": {
       "backToScripts": "Komut Dosyalarına Geri Dön",
       "runScript": "Komut Dosyasını Çalıştır"
@@ -972,6 +1024,18 @@
       "source": "Kaynak",
       "fallbackValue": "Yedek değer"
     },
+    "validation": {
+      "nameRequired": "Komut dosyası adı gerekli",
+      "categoryRequired": "Kategori gerekli",
+      "osRequired": "En az bir işletim sistemi seçin",
+      "contentRequired": "Komut dosyası içeriği gerekli",
+      "timeoutRequired": "Bir zaman aşımı değeri girin",
+      "timeoutWhole": "Zaman aşımı tam sayı olmalıdır",
+      "timeoutMin": "Zaman aşımı en az 1 saniye olmalıdır",
+      "timeoutMax": "Zaman aşımı 1 saati (3600 saniye) aşamaz",
+      "exitCodeWhole": "Çıkış kodu negatif olmayan bir tam sayı olmalıdır",
+      "exitCodeDuplicate": "Yinelenen çıkış kodu {{code}}"
+    },
     "categoriesUnread": "Diğer komut dosyalarının kategorileri yüklenemedi, bu nedenle yalnızca standart kategoriler sunuluyor.",
     "placeholders": {
       "name": "Geçici Dosyaları Temizle",
@@ -1039,6 +1103,7 @@
       "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
     },
     "keyboardSave": "{{shortcut}} kaydetmek için",
+    "savedWithMore": "Kaydedildi. Kaydetme sırasında yaptığınız değişiklikler henüz kaydedilmedi.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -1210,8 +1275,7 @@
     "bulkDescription": "Komut dosyalarını seçin, ardından uygulanacak etiketleri seçin.",
     "deleteDialog": {
       "title": "Etiketi Sil",
-      "confirmPrefix": "Sil",
-      "confirmSuffix": "etiketi? Bu onu tüm komut dosyalarından kaldıracaktır."
+      "message": "\"{{name}}\" etiketi silinsin mi? Tüm komut dosyalarından kaldırılır."
     }
   },
   "scriptTemplateGallery": {
@@ -1236,31 +1300,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Komut dosyası sürümleri getirilemedi",
-      "generic": "Bir hata oluştu",
-      "rollback": "Komut dosyası geri alınamadı",
-      "rollbackFailed": "Geri alma başarısız oldu"
+      "fetch": "Komut dosyası sürümleri getirilemedi"
     },
-    "currentVersion": "Güncel sürüm",
     "loading": "Sürüm geçmişi yükleniyor...",
-    "title": "Sürüm Geçmişi",
-    "description": "Komut dosyası revizyonlarını izleyin ve değişiklikleri karşılaştırın.",
-    "activeVersion": "Aktif sürüm:",
-    "empty": "Sürüm geçmişi yok.",
-    "actions": {
-      "rollback": "Geri alma",
-      "rollingBack": "Geri alınıyor...",
-      "confirmRollback": "Geri Alma İşlemini Onayla"
-    },
-    "compare": {
-      "title": "Sürümleri Karşılaştır",
-      "onlyOne": "Yalnızca tek bir sürüm mevcuttur. Farkları görmek için değişiklik yapın.",
-      "selectTwo": "Farkı görüntülemek için iki versiyon seçin."
-    },
-    "rollbackDialog": {
-      "title": "Geri Alma Komut Dosyası",
-      "confirmPrefix": "Sürüme geri dön",
-      "confirmSuffix": "Bu onu aktif revizyon haline getirecektir."
+    "version": "Sürüm {{number}}",
+    "showEarlier_one": "Önceki {{count}} sürümü göster",
+    "showEarlier_other": "Önceki {{count}} sürümü göster",
+    "hideEarlier": "Önceki sürümleri gizle",
+    "sameText": "Komut dosyası metni güncel sürümle aynı",
+    "differentText": "Komut dosyası metni güncel sürümden farklı",
+    "openProposal": "Öneriyi aç",
+    "nameUnavailable": "Ad kullanılamıyor",
+    "approvalMethod": {
+      "supervised_self": "isteyen kişi tarafından onaylandı",
+      "four_eyes": "ikinci bir kişi tarafından onaylandı",
+      "unattended_reviewer_gated": "yapay zekâ incelemesinden sonra gözetimsiz çalıştırıldı",
+      "direct_ui": "konsolda kaydedildi",
+      "automation": "bir otomasyon tarafından çalıştırıldı",
+      "unattended_mcp_principal": "MCP üzerinden gözetimsiz çalıştırıldı"
     }
   },
   "scriptsPage": {
@@ -1321,8 +1378,6 @@
     "importButton": "Paketi içe aktar",
     "exportTitle": "Komut dosyası paketini dışa aktar",
     "exportDescription": "Taşınabilir bir JSON paketi olarak indirilecek komut dosyalarını seçin.",
-    "selectAll": "Tümünü seç",
-    "clearSelection": "Seçimi temizle",
     "exportSelected": "Dışa aktarma {{count}} seçildi",
     "exportEmpty": "Dışa aktarılacak komut dosyası yok.",
     "incomplete": "Bu liste eksik: {{shown}} komut dosyası gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen komut dosyalarını alır.",
@@ -1420,11 +1475,10 @@
     "evidenceErased": "İnceleme kanıtı silindi"
   },
   "scriptProposalDetail": {
-    "loading": "Yükleniyor…",
     "loadError": "Bu öneri yüklenemedi.",
     "object": "komut dosyası önerisi",
+    "pageName": "Komut dosyası önerisi",
     "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak organizasyon birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
-    "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
     "savedScript": "Kitaplığa kaydedildi",
@@ -1432,15 +1486,19 @@
     "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
     "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
     "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",
+    "findingLine": "(satır {{line}})",
+    "claim": {
+      "exitCode": "Komut dosyası {{code}} çıkış koduyla biter",
+      "serviceRunning": "“{{name}}” hizmeti çalışıyor",
+      "processAbsent": "“{{name}}” işlemi çalışmıyor",
+      "fileExists": "“{{path}}” dosyası mevcut",
+      "outputMatches": "Çıktı “{{pattern}}” ile eşleşiyor"
+    },
     "runs": "Çalıştırmalar",
     "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
     "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz",
-    "riskLow": "Düşük",
-    "riskMedium": "Orta",
-    "riskHigh": "Yüksek",
-    "riskCritical": "Kritik",
     "reviewInApprovals": "Onaylar’da incele",
     "status": {
       "proposed": "İnceleme bekliyor",

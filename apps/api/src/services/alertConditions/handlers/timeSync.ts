@@ -27,6 +27,7 @@ const labels: Record<TimeSyncFindingCode, string> = {
   sync_disabled: 'Time synchronization is disabled',
   sync_stale: 'Time sync is stale',
   correction_refused: 'Time correction was refused',
+  clock_offset: 'Device clock is wrong',
   timezone_mismatch: 'Timezone mismatch',
   policy_not_applied: 'Time policy was not applied',
   policy_conflict_gpo: 'Group Policy manages time settings',

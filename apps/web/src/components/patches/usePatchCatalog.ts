@@ -27,6 +27,9 @@ export const PATCH_SORT_KEYS = ['title', 'severity', 'source', 'os', 'releaseDat
 export type PatchSortKey = (typeof PATCH_SORT_KEYS)[number];
 const isSortKey = (key: string): key is PatchSortKey => (PATCH_SORT_KEYS as readonly string[]).includes(key);
 
+/** `patches.class` of a list that also shows the patches no device needs. */
+const ALL_PATCHES = 'all';
+
 /** What the address says about the list (`patches.*`). */
 export interface PatchListView {
   filter: FilterConditionGroup | null;
@@ -36,6 +39,9 @@ export interface PatchListView {
   supports: FilterSupports;
   /** The filter cannot be applied: the list shows no rows, and never the rows of the rest of it. */
   held: boolean;
+  /** Only patches that a device still needs, unless the address asks for all of them (`patches.class=all`). */
+  neededOnly: boolean;
+  setNeededOnly(on: boolean): void;
   sortKey: PatchSortKey | null;
   sortDir: 'asc' | 'desc';
   page: number;
@@ -62,12 +68,15 @@ export function usePatchListView(): PatchListView {
       : { filter: state.filter, unreadableFilter: state.unreadableFilter, asked: json };
   }, [state.filter, state.unreadableFilter, supports]);
   const held = unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
+  const neededOnly = state.cls !== ALL_PATCHES;
   const matches = useMemo(() => {
     const params = new URLSearchParams();
+    if (neededOnly) params.set('needed', 'true');
     if (search.trim() !== '') params.set('search', search.trim().slice(0, PATCH_SEARCH_MAX_LENGTH));
     if (asked !== null) params.set('filter', asked);
     return params.toString();
-  }, [search, asked]);
+  }, [search, asked, neededOnly]);
+  const setNeededOnly = useCallback((on: boolean) => update({ cls: on ? null : ALL_PATCHES, page: 1 }), [update]);
   const resync = useCallback(() => update({}), [update]);
   return {
     filter,
@@ -75,6 +84,8 @@ export function usePatchListView(): PatchListView {
     unreadableFilter,
     supports,
     held,
+    neededOnly,
+    setNeededOnly,
     sortKey: sort && isSortKey(sort.key) ? sort.key : null,
     sortDir: sort?.dir ?? 'asc',
     page: state.page,

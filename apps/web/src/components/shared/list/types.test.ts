@@ -50,6 +50,11 @@ describe('list contract types', () => {
     expectTypeOf<ReturnType<Server['load']>>().toEqualTypeOf<Promise<Page<DeviceSummary>>>();
   });
 
+  it('lets a page say plainly whether its static source is whole', () => {
+    type Static = Extract<ListSource<DeviceSummary, never>, { kind: 'static' }>;
+    expectTypeOf<Static['whole']>().toEqualTypeOf<boolean | undefined>();
+  });
+
   it('gives the core a say in what a preset sends and gates on', () => {
     expectTypeOf<ListQueryState['includeTotal']>().toEqualTypeOf<boolean | undefined>();
     expectTypeOf<ListQueryState['groupIds']>().toEqualTypeOf<string[] | undefined>();

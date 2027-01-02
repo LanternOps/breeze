@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assetTypeIcon, assetTypeIcons } from './assetTypeIcon';
-import { typeConfig, type DiscoveredAssetType } from './DiscoveredAssetList';
+import { typeConfig, type DiscoveredAssetType } from '../networkAssets/assetTypes';
 
 describe('assetTypeIcons', () => {
   it('has an icon for every DiscoveredAssetType', () => {

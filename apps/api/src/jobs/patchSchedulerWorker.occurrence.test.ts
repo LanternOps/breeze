@@ -59,7 +59,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
-vi.mock('../services/featureConfigResolver', () => ({ checkDeviceMaintenanceWindow: vi.fn() }));
+vi.mock('../services/featureConfigResolver', () => ({ maintenanceWindowStatusOf: vi.fn() }));
+vi.mock('../services/maintenanceWindowBatch', () => ({ resolveMaintenanceSettingsForDevices: vi.fn() }));
 vi.mock('./patchJobExecutor', () => ({
   enqueuePatchJob: vi.fn(),
   selectStaleScheduledJobIds: vi.fn(),

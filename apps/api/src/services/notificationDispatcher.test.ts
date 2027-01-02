@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 /**
  * `processSendNotification`'s send-identity state machine (wave 3.5c,
@@ -145,6 +147,7 @@ import { alertNotifications } from '../db/schema';
 import {
   processSendNotification,
   buildAlertNotificationClaimCas,
+  buildAlertNotificationReclaimCas,
   type SendNotificationJobData
 } from './notificationDispatcher';
 
@@ -209,7 +212,7 @@ function makeNotificationRow(overrides: Record<string, unknown> = {}) {
     status: 'pending',
     sentAt: null,
     errorMessage: null,
-    createdAt: new Date('2026-09-11T00:00:00.000Z'),
+    createdAt: new Date(),
     ...overrides
   };
 }
@@ -306,7 +309,8 @@ describe('processSendNotification send-identity state machine', () => {
       alertId: 'alert-1',
       channelId: 'aaaaaaaa-0000-4000-8000-000000000013',
       escalationStep: 0,
-      status: 'pending'
+      status: 'pending',
+      dueAt: expect.anything()
     });
   });
 
@@ -353,8 +357,42 @@ describe('processSendNotification send-identity state machine', () => {
     // sibling; here we only prove the state machine calls the shared builder
     // with the right id, not some other predicate.
     expect(updateWhereMock).toHaveBeenCalledTimes(2);
-    expect(updateWhereMock.mock.calls[0]![0]).toEqual(buildAlertNotificationClaimCas('notif-existing'));
-    expect(updateSetMock.mock.calls[0]![0]).toEqual({ status: 'pending', errorMessage: null });
+    expect(updateWhereMock.mock.calls[0]![0]).toEqual(buildAlertNotificationReclaimCas('notif-existing'));
+    expect(updateSetMock.mock.calls[0]![0]).toEqual({ status: 'pending', errorMessage: null, dueAt: expect.anything() });
+  });
+
+  it('(b2) a later try of a slow channel is not a late first try: it still goes', async () => {
+    queuePrepareSelects();
+    insertReturningMock.mockResolvedValueOnce([]);
+    const existing = makeNotificationRow({ id: 'notif-existing', status: 'failed', createdAt: new Date(Date.now() - 3 * 3_600_000) });
+    selectResults.push([existing]);
+    updateReturningMock.mockResolvedValueOnce([{ ...existing, status: 'pending' }]);
+    queueDeviceOrgSelects();
+    sendWebhookNotificationMock.mockResolvedValue({ success: true });
+
+    await expect(processSendNotification(baseData, { attemptsMade: 6, attempts: 10 })).resolves.toMatchObject({ success: true });
+    expect(sendWebhookNotificationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['its time passed hours ago', { dueAt: new Date(Date.now() - 3 * 3_600_000), errorMessage: 'timeout' }],
+    ['the pass has closed the row', { dueAt: null, errorMessage: 'Not sent: the alert was already acknowledged' }],
+  ])('(b4) a later try is not sent when %s', async (_why, row) => {
+    queuePrepareSelects();
+    insertReturningMock.mockResolvedValueOnce([]);
+    selectResults.push([makeNotificationRow({ id: 'notif-existing', status: 'failed', ...row })]);
+    await expect(processSendNotification(baseData, { attemptsMade: 1, attempts: 3 })).resolves.toMatchObject({ success: true });
+    expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
+  });
+
+  it('(b3) a first try that comes hours late is not sent', async () => {
+    queuePrepareSelects();
+    insertReturningMock.mockResolvedValueOnce([]);
+    selectResults.push([makeNotificationRow({ id: 'notif-existing', status: 'pending', createdAt: new Date(Date.now() - 3 * 3_600_000) })]);
+
+    await expect(processSendNotification(baseData, { attemptsMade: 0, attempts: 3 })).resolves.toMatchObject({ success: true });
+    expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
+    expect(updateSetMock).toHaveBeenCalledExactlyOnceWith({ dueAt: null, status: 'failed', sentAt: null, errorMessage: 'Not sent within an hour' });
   });
 
   it('(c) an existing sent row is a dedupe skip: job completes, NO egress call', async () => {
@@ -478,7 +516,9 @@ describe('processSendNotification send-identity state machine', () => {
     expect(updateSetMock).toHaveBeenCalledWith({
       status: 'failed',
       sentAt: null,
-      errorMessage: 'endpoint unreachable'
+      errorMessage: 'endpoint unreachable',
+      // Called without a job, so this was the only try: the row is settled.
+      dueAt: null
     });
     expect(updateWhereMock).toHaveBeenCalledTimes(1);
     // Same predicate as the success CAS — NOT a bare `eq(id, ...)`. Two
@@ -488,6 +528,21 @@ describe('processSendNotification send-identity state machine', () => {
     // would then re-claim and RE-SEND. Compiled-SQL proof of what this
     // predicate actually means lives in notificationDispatcher.claimCasSql.test.ts.
     expect(updateWhereMock.mock.calls[0]![0]).toEqual(buildAlertNotificationClaimCas('notif-1'));
+  });
+
+  it('(d1) a transport failure with tries left keeps the row followed up', async () => {
+    queuePrepareSelects();
+    const record = makeNotificationRow();
+    insertReturningMock.mockResolvedValueOnce([record]);
+    queueDeviceOrgSelects();
+    sendWebhookNotificationMock.mockResolvedValue({ success: false, error: 'endpoint unreachable', retryable: true });
+    updateReturningMock.mockResolvedValueOnce([{ ...record, status: 'failed' }]);
+
+    await expect(processSendNotification(baseData, { attemptsMade: 0, attempts: 3 })).rejects.toThrow('endpoint unreachable');
+
+    expect(updateSetMock).toHaveBeenCalledExactlyOnceWith({
+      status: 'failed', sentAt: null, errorMessage: 'endpoint unreachable', dueAt: expect.anything(),
+    });
   });
 
   it('(d2) losing the failure-write CAS (another attempt already delivered) resolves success instead of throwing', async () => {
@@ -534,6 +589,7 @@ describe('processSendNotification send-identity state machine', () => {
       status: 'failed',
       sentAt: null,
       errorMessage: 'HTTP 404: not found',
+      dueAt: null,
     });
   });
 
@@ -548,7 +604,7 @@ describe('processSendNotification send-identity state machine', () => {
 
     expect(result.success).toBe(true);
     expect(updateSetMock).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'sent', errorMessage: null })
+      expect.objectContaining({ status: 'sent', errorMessage: null, dueAt: null })
     );
     expect(updateWhereMock).toHaveBeenCalledTimes(1);
     expect(updateWhereMock.mock.calls[0]![0]).toEqual(buildAlertNotificationClaimCas('notif-1'));
@@ -585,9 +641,10 @@ describe('processSendNotification send-identity state machine', () => {
   });
 
   describe('(b) escalation status guard — reloads the alert at fire time', () => {
-    it('skips egress and touches no alert_notifications row when the alert is no longer active (acknowledged)', async () => {
+    it('skips egress and only settles the alert_notifications row when the alert is no longer active (acknowledged)', async () => {
       // Only the alert re-load is consumed — the guard fires before the
-      // channel lookup, the send-identity insert/claim, or any DB write.
+      // channel lookup and the send-identity insert/claim. The one write ends
+      // the follow-up of an existing, unsent row for this send.
       selectResults.push([makeAlert({ status: 'acknowledged' })]);
 
       const result = await processSendNotification({ ...baseData, escalationStep: 1 });
@@ -595,7 +652,13 @@ describe('processSendNotification send-identity state machine', () => {
       expect(result.success).toBe(true);
       expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
       expect(insertValuesMock).not.toHaveBeenCalled();
-      expect(updateWhereMock).not.toHaveBeenCalled();
+      expect(updateSetMock).toHaveBeenCalledExactlyOnceWith({ dueAt: null });
+      expect(updateWhereMock).toHaveBeenCalledTimes(1);
+      const where = new PgDialect().sqlToQuery(updateWhereMock.mock.calls[0]![0] as SQL);
+      expect(where.sql).toBe('("alert_notifications"."alert_id" = $1 and "alert_notifications"."channel_id" = $2 '
+        + 'and "alert_notifications"."escalation_step" = $3 and "alert_notifications"."status" <> $4 '
+        + 'and "alert_notifications"."due_at" is not null)');
+      expect(where.params).toEqual(['alert-1', baseData.channelId, 1, 'sent']);
       expect(selectWheres).toHaveLength(1);
     });
 

@@ -20,6 +20,10 @@ vi.mock('../../stores/auth', () => ({
     { getState: () => ({ tokens: null }) },
   ),
 }));
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: null } }),
+  getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/components/wisp/WispTalkButton', () => ({ default: () => null }));
@@ -77,7 +81,8 @@ describe('ContractWorkspace names its organization (F1)', () => {
     show('active', null);
     render(<ContractWorkspace contractId="ct-1" />);
     await screen.findByTestId('contract-workspace-title');
-    expect(screen.queryByTestId('contract-workspace-org')).toBeNull();
+    expect(screen.getByTestId('contract-workspace').textContent).not.toContain('org-1');
+    expect(screen.getByTestId('contract-workspace-org')).toHaveTextContent(/^Organization$/);
   });
 });
 
@@ -207,11 +212,20 @@ describe('ContractWorkspace on a narrow screen', () => {
     state.permissions = [{ resource: '*', action: '*' }];
     show('active');
     render(<ContractWorkspace contractId="ct-1" />);
-    const actions = (await screen.findByTestId('contract-edit-toggle')).parentElement!;
+    const actions = await screen.findByTestId('contract-workspace-actions');
+    expect(within(actions).getByTestId('contract-send-agreement-open')).toBeVisible();
+    fireEvent.click(within(actions).getByRole('button', { name: 'More actions' }));
+    expect(await screen.findByTestId('contract-edit-toggle')).toBeInTheDocument();
     expect(actions).toHaveClass('flex-wrap');
     expect(actions).not.toHaveClass('shrink-0');
-    // The shared header puts the actions on a line of their own below md.
-    expect(actions.parentElement).toHaveClass('flex-col', 'md:flex-row');
-    expect(actions.parentElement).toContainElement(screen.getByRole('heading', { level: 1, name: /Acme MSA/ }));
+  });
+
+  it('keeps the way out of an open editor in front', async () => {
+    state.permissions = [{ resource: '*', action: '*' }];
+    window.location.hash = '#edit=1';
+    show('active');
+    render(<ContractWorkspace contractId="ct-1" />);
+    const actions = await screen.findByTestId('contract-workspace-actions');
+    await waitFor(() => expect(within(actions).getByTestId('contract-edit-toggle')).toHaveTextContent('Done editing'));
   });
 });

@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { getOrgCascadeDeleteOrder, __testOnly } from '../../services/tenantCascade';
+import { TICKET_MAIL_STEPS, TICKET_MAIL_TABLES } from '../../services/ticketMailErasure';
 import {
   ORG_CASCADE_FK_UNSAFE,
   ORG_CASCADE_FK_PRE_CLEARED,
+  ORG_ERASURE_DETACHED_TABLES,
   type OrgCascadeFkReason,
   type OrgCascadeFkRef,
 } from './orgCascadeFkOnDeleteAllowlist';
@@ -417,6 +419,30 @@ describe('org-erasure FK ON DELETE contract', () => {
       + 'ON DELETE SET NULL is even legal. Update the entry, and re-read whether the edge is now '
       + 'cheaply fixable.',
     ).toEqual([]);
+  });
+
+  it('every table whose rows outlive the erasure and only lose their link to it is accounted for', async () => {
+    const [rows, orgIdNotNull] = await Promise.all([readForeignKeys(), readOrgIdNotNull()]);
+    const reached = protectedTables(rows);
+    const detached = new Map<string, Set<string>>();
+    for (const row of rows) {
+      if (row.delete_action !== 'n' || row.parent_table === 'users' || !reached.has(row.parent_table)) continue;
+      if (reached.has(row.child_table) || orgIdNotNull.has(row.child_table)) continue;
+      detached.set(row.child_table, (detached.get(row.child_table) ?? new Set()).add(row.parent_table));
+    }
+
+    expect(
+      Object.fromEntries([...detached].map(([table, parents]) => [table, [...parents].sort()])),
+      'A table without an org_id refers to rows that org erasure deletes, and its own rows stay with '
+      + 'the link cleared. If they hold customer content, delete them in the transaction that deletes '
+      + 'the parent; then record the table in ORG_ERASURE_DETACHED_TABLES (orgCascadeFkOnDeleteAllowlist.ts).',
+    ).toEqual(Object.fromEntries(Object.entries(ORG_ERASURE_DETACHED_TABLES).map(([table, entry]) => [table, [...entry.parents]])));
+
+    for (const [table, entry] of Object.entries(ORG_ERASURE_DETACHED_TABLES)) {
+      if (entry.disposition !== 'deleted-with-parent') continue;
+      expect(TICKET_MAIL_TABLES as readonly string[], `no walk step deletes ${table}`).toContain(table);
+      expect(TICKET_MAIL_STEPS as readonly string[], table).toEqual(expect.arrayContaining([...entry.parents]));
+    }
   });
 
   it('the two ledger lists agree with the erasure path on which is which', () => {

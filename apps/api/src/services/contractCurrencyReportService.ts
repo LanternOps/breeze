@@ -1,8 +1,10 @@
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { contracts, organizations } from '../db/schema';
+import { contracts, invoices, organizations } from '../db/schema';
 import { ContractServiceError, type ContractActor, type ContractStatus } from './contractTypes';
+import type { RecordNameReader } from './contractRecordNames';
 import { inspectContractCurrencyEligibility } from './contractService';
+import { invoiceAccessConditions } from './invoiceListQuery';
 
 /**
  * Contract-vs-org currency mismatch report (multi-currency wave 6, #3778, Task 15).
@@ -28,6 +30,17 @@ export type ContractCurrencyIneligibleReason =
   | 'BROKEN_CONTRACT_LINEAGE'
   | 'UNBILLED_MONETARY_ROWS';
 
+/** One draft behind `draftMonetaryInvoiceCount`, by what a person can recognise. */
+export interface BlockingDraftInvoice {
+  id: string;
+  /** Null until the invoice is issued, as a rule; so is the issue date. */
+  invoiceNumber: string | null;
+  issueDate: string | null;
+  createdAt: string;
+  total: string;
+  currencyCode: string;
+}
+
 export interface ContractCurrencyMismatchItem {
   contractId: string;
   contractName: string;
@@ -40,6 +53,8 @@ export interface ContractCurrencyMismatchItem {
   /** Draft invoices holding money billed under this contract (count + ids). */
   draftMonetaryInvoiceCount: number;
   blockingDraftInvoiceIds: string[];
+  /** The newest of those drafts, at most MAX_NAMED_DRAFTS. Absent for a caller who may not read invoices. */
+  blockingDraftInvoices?: BlockingDraftInvoice[];
   orphanedBillingPeriodCount: number;
   /** True only when the Task 14 mutation would accept this row right now. */
   activeChangeEligible: boolean;
@@ -60,6 +75,7 @@ export interface ContractCurrencyMismatchQueryInput {
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
+const MAX_NAMED_DRAFTS = 10;
 
 /** Local copy of contractService's private guard (CLAUDE.md permits duplicating
  *  a small helper rather than widening another module's surface). */
@@ -96,9 +112,36 @@ const EMPTY_ELIGIBILITY: Awaited<ReturnType<typeof inspectContractCurrencyEligib
   brokenLineageInvoiceIds: [],
 };
 
+/**
+ * Names the drafts that the eligibility check counted: looked up by the very ids
+ * of the number, and only those the invoice list would show this actor. One read
+ * for the whole page.
+ */
+async function nameBlockingDrafts(items: ContractCurrencyMismatchItem[], actor: ContractActor): Promise<void> {
+  const ids = [...new Set(items.flatMap((item) => item.blockingDraftInvoiceIds))];
+  const drafts = ids.length === 0 ? [] : await db.select({
+    id: invoices.id,
+    invoiceNumber: invoices.invoiceNumber,
+    issueDate: invoices.issueDate,
+    createdAt: invoices.createdAt,
+    total: invoices.total,
+    currencyCode: invoices.currencyCode,
+  })
+    .from(invoices)
+    .where(and(inArray(invoices.id, ids), ...invoiceAccessConditions({}, actor)))
+    .orderBy(desc(invoices.createdAt), desc(invoices.id));
+  for (const item of items) {
+    const blocking = new Set(item.blockingDraftInvoiceIds);
+    item.blockingDraftInvoices = drafts.filter((d) => blocking.has(d.id)).slice(0, MAX_NAMED_DRAFTS)
+      .map((d) => ({ ...d, createdAt: d.createdAt.toISOString() }));
+  }
+}
+
+/** `reader`: whether the caller may read invoices. Without it the drafts are only counted. */
 export async function listContractCurrencyMismatches(
   query: ContractCurrencyMismatchQueryInput,
   actor: ContractActor,
+  reader?: Pick<RecordNameReader, 'canReadInvoices'>,
 ): Promise<ContractCurrencyMismatchReport> {
   const limit = Math.min(Math.max(query.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
@@ -177,6 +220,8 @@ export async function listContractCurrencyMismatches(
       ineligibleReason: reason,
     });
   }
+
+  if (reader?.canReadInvoices) await nameBlockingDrafts(items, actor);
 
   return { items, nextCursor };
 }

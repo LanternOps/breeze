@@ -29,7 +29,10 @@ vi.mock('../../db', () => {
   };
   return {
     db: {
+      execute: vi.fn(async () => []),
       select: vi.fn((shape: Record<string, unknown>) => {
+        // Whether a restart was asked for since the run ended: none here.
+        if (Object.keys(shape).length === 1 && 'id' in shape) return chain(() => []);
         if ('newerFlashRunId' in shape) return chain(() => (state.newerFlashRun ? [state.newerFlashRun] : []));
         if ('type' in shape) return chain(() => (state.command ? [state.command] : []));
         if ('hardwareModel' in shape) return chain(() => (state.device ? [state.device] : []));
@@ -606,7 +609,7 @@ describe('reboot when finished (#11065 W04)', () => {
       promptText: { title: 'Restart' },
       expectedOrgId: ORG_ID,
       source: 'oem_updates',
-      commitBeforeDelivery: true,
+      deferDelivery: true,
     });
   });
 

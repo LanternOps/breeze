@@ -1,7 +1,11 @@
-import { i18n } from '@/lib/i18n';
+import '@/lib/i18n';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
 import { FilterSelect } from '../shared/FilterSelect';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from './useSortedPages';
 
 export type SsoProvider = {
   id: string;
@@ -22,10 +26,18 @@ export type SsoProvider = {
 
 type SsoProviderListProps = {
   providers: SsoProvider[];
+  /** No customer was read, so an empty list speaks of partner-wide providers only. */
+  partnerWideOnly?: boolean;
   onEdit?: (provider: SsoProvider) => void;
   onTest?: (provider: SsoProvider) => void;
   onToggleStatus?: (provider: SsoProvider, newStatus: 'active' | 'inactive') => void;
   onDelete?: (provider: SsoProvider) => void;
+  /** One activation or deactivation is under way. */
+  statusBusy?: boolean;
+  /** Whether this person may change that provider; without it, every one. */
+  mayChange?: (provider: SsoProvider) => boolean;
+  /** Whether this person may test a provider; its route does not ask for the whole partner. */
+  mayTest?: boolean;
 };
 
 const typeLabels: Record<SsoProvider['type'], string> = {
@@ -50,19 +62,18 @@ const statusConfig: Record<SsoProvider['status'], { labelKey: string; className:
 
 export default function SsoProviderList({
   providers,
+  partnerWideOnly = false,
   onEdit,
   onTest,
   onToggleStatus,
-  onDelete
+  onDelete,
+  statusBusy = false,
+  mayChange = () => true,
+  mayTest = true
 }: SsoProviderListProps) {
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-
-  const formatDate = (value: string) => {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
-  };
 
   const statusOptions = useMemo(() => {
     const uniqueStatuses = Array.from(new Set(providers.map(p => p.status)));
@@ -82,6 +93,18 @@ export default function SsoProviderList({
     });
   }, [providers, query, statusFilter]);
 
+  const list = useSortedPages({
+    rows: filteredProviders,
+    testId: 'sso-providers',
+    valueOf: {
+      name: (provider) => provider.name,
+      type: (provider) => typeLabels[provider.type],
+      status: (provider) => t(/* i18n-dynamic */ statusConfig[provider.status].labelKey),
+      enforced: (provider) => (provider.enforceSSO ? t('ssoProviderList.enforced') : t('ssoProviderList.optional')),
+      created: (provider) => Date.parse(provider.createdAt),
+    },
+  });
+
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -95,13 +118,19 @@ export default function SsoProviderList({
             type="search"
             placeholder={t('ssoProviderList.searchProviders')}
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => {
+              setQuery(event.target.value);
+              list.resetPage();
+            }}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
           />
           <FilterSelect
             label={t('ssoProviderList.statusFilterLabel')}
             value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value)}
+            onChange={event => {
+              setStatusFilter(event.target.value);
+              list.resetPage();
+            }}
             className="w-full sm:w-40"
           >
             {statusOptions.map(status => (
@@ -117,12 +146,12 @@ export default function SsoProviderList({
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('ssoProviderList.name')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.type')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.status')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.enforceSSO')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.created')}</th>
-              <th className="px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
+              <SortableTh {...list.column('name', t('ssoProviderList.name'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('type', t('ssoProviderList.type'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('status', t('ssoProviderList.status'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('enforced', t('ssoProviderList.enforceSSO'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('created', t('ssoProviderList.created'))} className="px-4 py-3 font-semibold" />
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -146,9 +175,12 @@ export default function SsoProviderList({
                           />
                         </svg>
                       </div>
-                      <p className="text-sm font-medium text-muted-foreground">{t('ssoProviderList.noSSOProvidersConfigured')}</p>
+                      <p className="text-sm font-medium text-muted-foreground">
+                        {partnerWideOnly ? t('ssoProviderList.noPartnerWideProviders') : t('ssoProviderList.noSSOProvidersConfigured')}</p>
                       <p className="text-sm text-muted-foreground">
-                        {t('ssoProviderList.addAnSSOProviderToEnableSingleSignOnForYourOrganization')}</p>
+                        {partnerWideOnly
+                          ? t('ssoProviderList.addAPartnerWideProvider')
+                          : t('ssoProviderList.addAnSSOProviderToEnableSingleSignOnForYourOrganization')}</p>
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">
@@ -157,7 +189,7 @@ export default function SsoProviderList({
                 </td>
               </tr>
             ) : (
-              filteredProviders.map(provider => {
+              list.pageRows.map(provider => {
                 const statusStyle = statusConfig[provider.status];
                 return (
                   <tr
@@ -208,27 +240,29 @@ export default function SsoProviderList({
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {formatDate(provider.createdAt)}
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
-                        <button
+                    <td className="sticky right-0 bg-card px-4 py-3 text-right">
+                      <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end sm:gap-2">
+                        {mayChange(provider) && <button
                           type="button"
                           onClick={() => onEdit?.(provider)}
                           className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
                         >
-                          {t('ssoProviderList.edit')}</button>
-                        <button
+                          {t('ssoProviderList.edit')}</button>}
+                        {mayTest && <button
                           type="button"
                           onClick={() => onTest?.(provider)}
                           className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
                         >
-                          {t('ssoProviderList.test')}</button>
+                          {t('ssoProviderList.test')}</button>}
+                        {mayChange(provider) && <>
                         <button
                           type="button"
                           onClick={() => onToggleStatus?.(
                             provider,
                             provider.status === 'active' ? 'inactive' : 'active'
                           )}
-                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
+                          disabled={statusBusy}
+                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {provider.status === 'active' ? t('ssoProviderList.deactivate') : t('ssoProviderList.activate')}
                         </button>
@@ -238,6 +272,7 @@ export default function SsoProviderList({
                           className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
                         >
                           {t('ssoProviderList.delete')}</button>
+                        </>}
                       </div>
                     </td>
                   </tr>
@@ -247,6 +282,7 @@ export default function SsoProviderList({
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
     </div>
   );
 }

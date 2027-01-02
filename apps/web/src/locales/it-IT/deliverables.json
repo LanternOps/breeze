@@ -10,7 +10,11 @@
     "nextDue": "Prossima scadenza",
     "lastDelivered": "Ultima consegna",
     "status": "Stato",
-    "portal": "Portale"
+    "portal": "Portale",
+    "object": "deliverable del servizio",
+    "search": "Cerca per nome o descrizione",
+    "searchWithContract": "Cerca per nome, descrizione o contratto",
+    "oneStatus": "Questo elenco accetta un solo stato alla volta."
   },
   "cadence": {
     "monthly": "Mensile",
@@ -73,6 +77,11 @@
     "autoEvidenceNone": "Nessuno",
     "autoEvidenceHelp": "L'evidenza viene generata il giorno di scadenza e diventa visibile al cliente quando l'occorrenza viene consegnata.",
     "autoEvidenceEmpty": "Non sono ancora disponibili tipi di report di evidenza gestiti.",
+    "autoEvidenceTypes": "Tipi di report",
+    "autoEvidenceOwnReports": "Report di questa organizzazione",
+    "autoEvidenceTarget": "Esegue “{{name}}”, già presente in questa organizzazione.",
+    "autoEvidenceTargetNew": "Questa organizzazione non ha ancora un report di questo tipo. Viene creato al salvataggio.",
+    "autoEvidenceLoadFailed": "Impossibile caricare i report di questa organizzazione. Puoi comunque scegliere un tipo di report.",
     "owner": "Responsabile",
     "ticketCategory": "Categoria del ticket",
     "portalVisible": "Mostra nel portale clienti",
@@ -286,12 +295,10 @@
     "collision": "Non è stato spostato nulla. Questi nomi esistono già nel contratto di destinazione: {{names}}"
   },
   "bulk": {
-    "select": "Seleziona {{name}}",
-    "selectAll": "Seleziona tutti i deliverable",
-    "count_one": "{{count}} selezionato",
-    "count_other": "{{count}} selezionati",
     "reschedule": "Riprogramma selezione",
-    "clear": "Cancella",
+    "dialogTitle": "Riprogramma deliverable",
+    "explain_one": "L’occorrenza aperta più vecchia di questo deliverable riceve la nuova data di scadenza:",
+    "explain_other": "L’occorrenza aperta più vecchia di ciascuno di questi {{count}} deliverable riceve la nuova data di scadenza:",
     "newDate": "Nuova data di scadenza",
     "done_one": "{{count}} occorrenza riprogrammata",
     "done_other": "{{count}} occorrenze riprogrammate",

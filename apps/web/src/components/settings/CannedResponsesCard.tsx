@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useState } from 'react';
 import { variablesForContext } from '@breeze/shared';
@@ -10,6 +11,7 @@ import {
   type CannedResponse,
 } from '../../lib/ticketResponseTemplatesApi';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { SortedList } from './SortedList';
 
 interface FormState {
   id: string | null; // null = creating a new one
@@ -22,6 +24,7 @@ const EMPTY_FORM: FormState = { id: null, name: '', category: '', body: '' };
 
 export default function CannedResponsesCard() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('tickets', 'write', { partnerWide: true });
   const [items, setItems] = useState<CannedResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -98,14 +101,15 @@ export default function CannedResponsesCard() {
             <p className="text-xs text-muted-foreground">
               {t('cannedResponsesCard.reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO')}</p>
           </div>
-          <button
+          {mayChange && <button
             type="button"
             onClick={openNew}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
             data-testid="canned-response-new"
           >
-            {t('cannedResponsesCard.new')}</button>
+            {t('cannedResponsesCard.new')}</button>}
         </div>
+        <ReadOnlyNote allowed={mayChange} />
 
         {form && (
           <div className="mb-4 rounded-md border bg-muted/20 p-3" data-testid="canned-response-form">
@@ -198,8 +202,11 @@ export default function CannedResponsesCard() {
           <p className="text-sm text-muted-foreground" data-testid="canned-responses-empty">
             {t('cannedResponsesCard.noCannedResponsesYetCreateOneToSpeedUpReplies')}</p>
         ) : (
-          <ul className="divide-y">
-            {items.map((response) => (
+          <SortedList rows={items} testId="canned-responses" inAddress={false}
+            valueOf={{ name: (item) => item.name, category: (item) => item.category }}
+            labels={{ name: t('cannedResponsesCard.name'), category: t('cannedResponsesCard.category') }}>
+          {(rows) => <ul className="divide-y">
+            {rows.map((response) => (
               <li key={response.id} className="flex items-start justify-between gap-3 py-2" data-testid={`canned-response-row-${response.id}`}>
                 <div className="min-w-0">
                   <div className="text-sm font-medium">
@@ -208,7 +215,7 @@ export default function CannedResponsesCard() {
                   </div>
                   <div className="truncate text-xs text-muted-foreground">{response.body}</div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2 text-sm">
+                {mayChange && <div className="flex shrink-0 items-center gap-2 text-sm">
                   <button
                     type="button"
                     onClick={() => openEdit(response)}
@@ -223,10 +230,11 @@ export default function CannedResponsesCard() {
                     data-testid={`canned-response-delete-${response.id}`}
                   >
                     {t('cannedResponsesCard.delete')}</button>
-                </div>
+                </div>}
               </li>
             ))}
-          </ul>
+          </ul>}
+          </SortedList>
         )}
       </section>
       <ConfirmDialog

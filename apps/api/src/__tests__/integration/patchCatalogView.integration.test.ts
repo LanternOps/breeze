@@ -324,6 +324,25 @@ describe('GET /patches as a catalog view', () => {
     expect(names(ofSite)).toEqual(['beta', 'delta']);
   });
 
+  it('needed=true leaves the patches a device still needs, in the plain list, a selection and a ring (#15179)', async () => {
+    // Zeta is installed on its one device; another partner's pending row does not count here.
+    await report(a1, orgA, foreign, { status: 'installed' });
+    const byTitle = { needed: 'true', sortBy: 'title' };
+    const shown = await view(tokens.partner, byTitle);
+    expect(names(shown)).toEqual(['alpha', 'beta', 'delta', 'epsilon', 'gamma']);
+    expect(shown.pagination).toMatchObject({ total: 5, catalogTotal: 7 });
+    expect(shown.data.every((row) => (row as Row & { outstandingDeviceCount: number }).outstandingDeviceCount > 0)).toBe(true);
+    expect(shown.counts.custom).toBe(0);
+    expect(names(await selection(tokens.partner, byTitle))).toEqual(names(shown));
+    expect(names(await ringView(tokens.partner, byTitle))).toEqual(names(shown));
+    expect(names(await view(tokens.site, byTitle))).toEqual(['alpha', 'beta', 'delta']);
+    // A system user sees them all: the other partner's device needs the foreign one.
+    expect(names(await view(tokens.system, { needed: 'true' })).sort()).toEqual(['alpha', 'beta', 'delta', 'epsilon', 'foreign', 'gamma']);
+
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, a1));
+    expect(names(await view(tokens.partner, byTitle))).toEqual(['epsilon', 'gamma']);
+  });
+
   it('counts for each source the rows that choosing it shows, beside the rest of the filter', async () => {
     const pending = is('approvalStatus', 'pending');
     const linux = await view(tokens.partner, { filter: and(pending, is('source', 'linux')) });

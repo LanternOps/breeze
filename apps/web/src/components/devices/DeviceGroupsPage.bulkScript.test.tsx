@@ -1,17 +1,21 @@
 import '@/lib/i18n';
 
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { Children, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import type { GroupExecutionSummary, ScriptRunGroupPreview } from '@breeze/shared';
 
 import DeviceGroupsPage from './DeviceGroupsPage';
 import { useGroupScriptRun } from './GroupScriptRun';
+import ScriptPickerModal from './ScriptPickerModal';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
+import { FLOW_PREFILL_STORAGE_PREFIX, flowPrefillKeyOf, readFlowPrefill } from '@/lib/flowPrefill';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { reviewListHref } from './admissions/admissionHash';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -725,6 +729,399 @@ describe('what the server leaves out or refuses is said on the page', () => {
     await waitFor(() => expect(errorToasts()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(executeCalls()).toHaveLength(0);
+  });
+});
+
+describe('Schedule… in the script dialog of the Groups page (#15673)', () => {
+  const RIGHTS = ['devices', 'scripts', 'automations', 'organizations'].flatMap((resource) =>
+    ['read', 'write', 'execute'].map((action) => ({ resource, action })));
+  const person = (change: Record<string, unknown> = {}) =>
+    useAuthStore.setState({ user: { id: 'user-1', permissions: RIGHTS, canManagePartnerWide: true, ...change } as never });
+  const flows = (enabled: boolean, loaded = true) =>
+    useFeaturesStore.setState((s) => ({ features: { ...s.features, flows: enabled }, loaded, load: async () => {} }));
+  const withoutScheduling = () => person({ permissions: RIGHTS.filter((right) => right.resource !== 'automations') });
+
+  const withoutReadingScripts = () =>
+    person({ permissions: RIGHTS.filter((right) => !(right.resource === 'scripts' && right.action === 'read')) });
+  const OTHER_SITES = '2 devices in these groups are at sites you have no access to. They are left out.';
+  const LIMIT = 'The limit of 500 counts for each organization when it runs.';
+
+  type Owner = { orgId?: string | null; ownerScope?: 'partner' | 'organization' };
+  const ofOrg = (orgId: string): Owner => ({ orgId, ownerScope: 'organization' });
+  const partnerWide: Owner = { orgId: null, ownerScope: 'partner' };
+  /** Whose the groups Servers and Workstations are. */
+  const owners = (servers: Owner, workstations: Owner = servers) => {
+    override = (url) => (url.split('?')[0] === '/device-groups'
+      ? json({
+          data: [
+            { id: 'group-1', name: 'Servers', type: 'static', deviceCount: 2, deviceIds: [DEV_A, DEV_B], ...servers },
+            { id: 'group-2', name: 'Workstations', type: 'static', deviceCount: 2, deviceIds: [DEV_B, DEV_C], ...workstations },
+          ],
+          total: 2,
+        })
+      : url.split('?')[0] === '/scripts'
+        ? json({
+            data: [
+              { id: 'script-1', name: 'Restart service', language: 'powershell', osTypes: ['windows'], runAs: 'user', orgId: null },
+              { ...(LIST_RESPONSES['/scripts'] as { data: object[] }).data[1], orgId: null },
+              { id: 'script-one', name: 'Of customer one', language: 'powershell', osTypes: ['windows'], runAs: 'system', orgId: 'org-1' },
+              { id: 'script-up', name: 'Elevated', language: 'powershell', osTypes: ['windows'], runAs: 'elevated', orgId: null },
+            ],
+            pagination: { page: 1, limit: 100, total: 4 },
+          })
+        : undefined);
+  };
+
+  const scheduleButton = (scriptId = 'script-1') => screen.findByTestId(`script-picker-schedule-${scriptId}`);
+  const entries = () => Object.keys(sessionStorage).filter((slot) => slot.startsWith(FLOW_PREFILL_STORAGE_PREFIX));
+  const editorOpened = () => waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1));
+  const stored = () => readFlowPrefill(flowPrefillKeyOf(vi.mocked(navigateTo).mock.calls[0]![0].split('#')[1]!)!, 'user-1')!.prefill;
+  const nothingHappened = () => {
+    expect(entries()).toEqual([]);
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(executeCalls()).toHaveLength(0);
+  };
+  /** Above the limit the server names neither the organizations nor the operating systems. */
+  const tooMany = (count = 1200) => previewOf({ count, osTypes: count > 500 ? [] : ['windows'] });
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    window.history.replaceState(null, '', '/devices/groups#review=all');
+    vi.mocked(navigateTo).mockResolvedValue('soft');
+    person();
+    flows(true);
+    owners(ofOrg('org-1'));
+  });
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+    flows(false, false);
+  });
+
+  it('stores the group, not its devices, and opens the editor; no script is sent', async () => {
+    await pressRunScript('Servers');
+    const before = calls().length;
+    fireEvent.click(await scheduleButton());
+    await editorOpened();
+
+    expect(vi.mocked(navigateTo).mock.calls[0]![0]).toMatch(/^\/flows\/new#from=@[0-9a-f]{32}$/);
+    expect(stored()).toEqual({
+      owner: { scope: 'organization', orgId: 'org-1' },
+      script: { id: 'script-1', name: 'Restart service' },
+      target: { type: 'groups', items: [{ id: 'group-1', name: 'Servers' }] },
+      flowName: 'Restart service on Servers',
+      from: '/devices/groups#review=all',
+    });
+    expect(sessionStorage.getItem(entries()[0]!)).not.toMatch(new RegExp([DEV_A, DEV_B].join('|')));
+    // Scripts are read; nothing is sent.
+    expect(calls().slice(before).filter((c) => c.init?.method && c.init.method !== 'GET')).toEqual([]);
+    expect(executeCalls()).toHaveLength(0);
+    expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('stores two groups of one organization, the parameters and the identity', async () => {
+    await pressRunScript();
+    fireEvent.click(await scheduleButton('script-2'));
+    fireEvent.change(await screen.findByDisplayValue('lab'), { target: { value: 'prod' } });
+    fireEvent.change(screen.getByTestId('script-param-run-as'), { target: { value: 'user' } });
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    await editorOpened();
+    expect(stored()).toMatchObject({
+      owner: { scope: 'organization', orgId: 'org-1' },
+      parameters: { suffix: 'prod' },
+      runAs: 'user',
+      target: { type: 'groups', items: [{ id: 'group-1', name: 'Servers' }, { id: 'group-2', name: 'Workstations' }] },
+      flowName: 'Rename host on 2 device groups',
+    });
+  });
+
+  it('takes the organization of the group, not the one at the top', async () => {
+    owners(ofOrg('org-9'));
+    await pressRunScript('Servers');
+    fireEvent.click(await scheduleButton());
+    await editorOpened();
+    expect(stored().owner).toEqual({ scope: 'organization', orgId: 'org-9' });
+  });
+
+  it('opens nothing and says so when the organization of a group is not known', async () => {
+    owners({}, ofOrg('org-1'));
+    await pressRunScript();
+    fireEvent.click(await scheduleButton());
+    expect(await screen.findByText('The organization of the devices could not be read. Try again.')).toBeInTheDocument();
+    nothingHappened();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a partner-wide group makes a partner-wide flow', async () => {
+    owners(partnerWide);
+    await pressRunScript('Servers');
+    fireEvent.click(await scheduleButton());
+    await editorOpened();
+    expect(stored()).toMatchObject({ owner: { scope: 'partner' }, target: { type: 'groups', items: [{ id: 'group-1', name: 'Servers' }] } });
+  });
+
+  const blocked = async (reason: string, scriptId = 'script-1') => {
+    const button = await scheduleButton(scriptId);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(reason);
+    fireEvent.click(button);
+    nothingHappened();
+    // The run of today is not touched by it.
+    expect(screen.getByTestId(`script-picker-row-${scriptId}`)).toBeEnabled();
+  };
+
+  it('a partner-wide group without that right: disabled, with the reason', async () => {
+    person({ canManagePartnerWide: false });
+    owners(partnerWide);
+    await pressRunScript('Servers');
+    await blocked('Only people who manage partner-wide items can schedule on this group.');
+  });
+
+  it('a partner-wide group with a script of one organization: disabled in that row alone', async () => {
+    owners(partnerWide);
+    await pressRunScript('Servers');
+    await blocked('A partner-wide schedule takes only partner-wide and built-in scripts.', 'script-one');
+    expect(await scheduleButton()).toBeEnabled();
+  });
+
+  it.each([
+    ['a partner-wide group beside an organization\'s group', partnerWide, ofOrg('org-1')],
+    ['groups of two organizations', ofOrg('org-1'), ofOrg('org-2')],
+  ])('%s: disabled, with the reason', async (_what, servers, workstations) => {
+    owners(servers, workstations);
+    await pressRunScript();
+    await blocked('A schedule belongs to one organization. Choose devices of one organization, or a partner-wide device group.');
+  });
+
+  it('a script of another organization than the group: disabled, with the reason', async () => {
+    owners(ofOrg('org-2'));
+    await pressRunScript('Servers');
+    await blocked('This script belongs to another organization than the chosen devices or groups.', 'script-one');
+  });
+
+  it('an elevated script for a person who cannot choose an identity: disabled, with the reason', async () => {
+    person({ permissions: RIGHTS.filter((right) => !(right.resource === 'scripts' && right.action === 'write')) });
+    await pressRunScript('Servers');
+    await blocked('A schedule cannot run a script elevated. Choose another identity.', 'script-up');
+  });
+
+  it('without the right to change automations: disabled, with the reason, and the script still runs', async () => {
+    withoutScheduling();
+    await pressRunScript('Servers');
+    await blocked('Scheduling needs the permission to change automations.');
+    fireEvent.click(screen.getByTestId('script-picker-row-script-1'));
+    expect(await screen.findByTestId('group-script-confirm')).toHaveTextContent('Restart service');
+  });
+
+  it('without flows there is no button', async () => {
+    flows(false);
+    await pressRunScript('Servers');
+    await screen.findByTestId('script-picker-row-script-1');
+    expect(screen.queryByTestId('script-picker-schedule-script-1')).not.toBeInTheDocument();
+  });
+
+  const stayFirst = async () => {
+    vi.mocked(navigateTo).mockResolvedValueOnce('stayed');
+    fireEvent.click(await scheduleButton());
+    await waitFor(() => expect(entries()).toEqual([]));
+    await waitFor(() => expect(screen.getByTestId('script-picker-row-script-1')).toBeEnabled());
+    vi.mocked(navigateTo).mockClear();
+  };
+  it.each<[string, () => void, (() => Promise<void>)?]>([
+    ['beside Schedule…', () => {}],
+    ['without flows', () => flows(false)],
+    ['without the right to schedule', withoutScheduling],
+    ['after a press on Schedule… that did not leave the page', () => {}, stayFirst],
+  ])('a click on the script asks, and the confirmed run sends the same one request: %s', async (_when, arrange, first) => {
+    arrange();
+    const lists = override;
+    override = (url, init) => admitAll(url, init) ?? lists(url, init);
+    await pressRunScript();
+    await first?.();
+    fireEvent.click(await screen.findByTestId('script-picker-row-script-1'));
+    await screen.findByTestId('group-script-confirm');
+    expect(executeCalls()).toHaveLength(0);
+    confirm();
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(executeCalls()).toHaveLength(1);
+    expect(executeCalls()[0].url).toBe('/scripts/script-1/execute');
+    expect(executeCalls()[0].init?.method).toBe('POST');
+    expect(bodyOf(executeCalls()[0])).toEqual({
+      target: { type: 'groups', groupIds: ['group-1', 'group-2'] }, confirmedCount: 3, previewDigest: DIGEST, runAs: 'user',
+    });
+    expect(entries()).toEqual([]);
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('two quick presses open the editor once', async () => {
+    await pressRunScript('Servers');
+    const button = await scheduleButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await editorOpened();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+    expect(entries()).toHaveLength(1);
+  });
+
+  it.each<[string, () => void]>([
+    ['Cancel', () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^cancel$/i }))],
+    ['another organization at the top', () => act(() => useOrgStore.setState({ currentOrgId: 'org-2' }))],
+  ])('after %s the late end of a press does not close the next dialog, which takes its own press', async (_what, leave) => {
+    let arrive!: (mode: 'soft') => void;
+    vi.mocked(navigateTo).mockReturnValueOnce(new Promise((done) => { arrive = done; }));
+    await pressRunScript('Servers');
+    fireEvent.click(await scheduleButton());
+    await editorOpened();
+    leave();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    if (!screen.queryByTestId('groups-run-script')) fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    fireEvent.click(await screen.findByTestId('groups-run-script'));
+    await scheduleButton();
+    await act(async () => { arrive('soft'); });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(await scheduleButton());
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(2));
+  });
+
+  it('a page that is not left keeps the dialog and no choice', async () => {
+    vi.mocked(navigateTo).mockResolvedValue('stayed');
+    await pressRunScript('Servers');
+    fireEvent.click(await scheduleButton());
+    await editorOpened();
+    await waitFor(() => expect(entries()).toEqual([]));
+    expect(screen.getByTestId('script-picker-row-script-1')).toBeEnabled();
+    expect(screen.getByText('1 group selected')).toBeInTheDocument();
+  });
+
+  it('a browser that stores nothing keeps the dialog open and says so', async () => {
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    try {
+      await pressRunScript('Servers');
+      fireEvent.click(await scheduleButton());
+      expect(await screen.findByText('The browser did not store the choice, so the editor cannot open with it.')).toBeInTheDocument();
+      expect(navigateTo).not.toHaveBeenCalled();
+      expect(screen.getByTestId('script-picker-row-script-1')).toBeEnabled();
+    } finally {
+      refuse.mockRestore();
+    }
+  });
+
+  it('an identity the person may no longer choose is not stored: the dialog says so', async () => {
+    await pressRunScript('Servers');
+    fireEvent.click(await scheduleButton('script-2'));
+    await screen.findByDisplayValue('lab');
+    fireEvent.change(screen.getByTestId('script-param-run-as'), { target: { value: 'user' } });
+    act(() => person({ permissions: RIGHTS.filter((right) => !(right.resource === 'scripts' && right.action === 'write')) }));
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    expect(await screen.findByText("You can no longer choose the identity. Take the script's own.")).toBeInTheDocument();
+    nothingHappened();
+  });
+
+  it.each([
+    ['up to the limit', 3, OTHER_SITES],
+    ['above it, with the line about the limit', 1200, `${LIMIT} ${OTHER_SITES}`],
+  ])('says in both steps that devices at other sites are left out: %s', async (_what, count, text) => {
+    present = previewOf({ count, outsideSites: 2 });
+    await pressRunScript('Servers');
+    const button = await scheduleButton('script-2');
+    expect(within(screen.getByTestId('script-picker-notices')).getByText(text)).toBeVisible();
+    fireEvent.click(button);
+    await screen.findByDisplayValue('lab');
+    expect(within(screen.getByTestId('script-picker-notices')).getByText(text)).toBeVisible();
+  });
+
+  describe('more devices than one run takes', () => {
+    it('the right to read scripts counts as it is when the number arrives', async () => {
+      const release = hold(/group-target\/preview$/);
+      await pressRunScript();
+      act(() => withoutReadingScripts());
+      await release();
+      expect(errorToasts()).toHaveLength(1);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    beforeEach(() => { present = tooMany(); });
+
+    it('1,200 devices: the picker opens, running is disabled with the number, Schedule… says that the limit counts per organization', async () => {
+      await pressRunScript('Servers');
+      const row = await screen.findByTestId('script-picker-row-script-1');
+      expect(row).toBeDisabled();
+      expect(row).toHaveAccessibleDescription(/contain 1,?200 devices; a script can run on at most 500/);
+      expect(screen.getByTestId('script-picker-notices')).toHaveTextContent('The limit of 500 counts for each organization when it runs.');
+      expect(errorToasts()).toEqual([]);
+      fireEvent.click(row);
+      expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument();
+
+      fireEvent.click(await scheduleButton());
+      await editorOpened();
+      expect(stored().target).toEqual({ type: 'groups', items: [{ id: 'group-1', name: 'Servers' }] });
+      expect(executeCalls()).toHaveLength(0);
+    });
+
+    it('the parameter step cannot run either', async () => {
+      await pressRunScript('Servers');
+      fireEvent.click(await scheduleButton('script-2'));
+      await screen.findByDisplayValue('lab');
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: /run script/i })).toBeDisabled();
+      expect(screen.getByTestId('script-picker-schedule')).toBeEnabled();
+    });
+
+    it('up to the limit there is no word about it', async () => {
+      present = tooMany(500);
+      await pressRunScript('Servers');
+      expect(await screen.findByTestId('script-picker-row-script-1')).toBeEnabled();
+      expect(screen.getByTestId('script-picker-notices')).toHaveTextContent('');
+    });
+
+    it.each<[string, () => void]>([
+      ['without flows', () => flows(false)],
+      ['while it is not known whether flows are on', () => flows(true, false)],
+      ['without the right to schedule', withoutScheduling],
+      ['without the right to read scripts', withoutReadingScripts],
+      ['for a group whose organization is not known', () => owners({}, ofOrg('org-1'))],
+      ['for groups of two owners', () => owners(partnerWide, ofOrg('org-1'))],
+      ['for a partner-wide group without that right', () => { person({ canManagePartnerWide: false }); owners(partnerWide); }],
+    ])('%s: the message of today, no picker', async (_what, arrange) => {
+      arrange();
+      await pressRunScript();
+      await waitFor(() => expect(errorToasts()).toEqual([
+        expect.objectContaining({ message: expect.stringMatching(/contain 1,?200 devices; a script can run on at most 500/) }),
+      ]));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('a click that still arrives at the run path is stopped', async () => {
+      const { result } = renderHook(useGroupScriptRun, {
+        initialProps: { selectedGroupIds: new Set(['group-1']), organizationName: () => undefined, onRan: vi.fn(), onStale: vi.fn() },
+      });
+      await act(() => result.current.start([{ id: 'group-1', name: 'Servers', orgId: 'org-1' }]));
+      type PickerProps = ComponentProps<typeof ScriptPickerModal>;
+      const picker = () => Children.toArray((result.current.dialogs as ReactElement<{ children: ReactNode }>).props.children)
+        .find((child): child is ReactElement<PickerProps> => isValidElement(child) && child.type === ScriptPickerModal)!.props;
+      expect(picker().isOpen).toBe(true);
+      let taken: unknown;
+      act(() => { taken = picker().onSelect({ id: 'script-1', name: 'Restart service' } as never, 'system'); });
+      expect(taken).toBe(false);
+      expect(picker().isOpen).toBe(true);
+    });
+
+    it('the rights count that the person has when the number arrives', async () => {
+      const release = hold(/group-target\/preview$/);
+      await pressRunScript();
+      act(() => withoutScheduling());
+      await release();
+      expect(errorToasts()).toHaveLength(1);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('no device in the groups: as today, no picker', async () => {
+    present = previewOf({ count: 0, groups: [{ groupId: 'group-1', count: 0 }, { groupId: 'group-2', count: 0 }] });
+    await pressRunScript();
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

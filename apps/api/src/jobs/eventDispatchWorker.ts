@@ -6,7 +6,8 @@ import { extractRowCount } from '../db/rowCount';
 import { eventDispatchMode } from '../config/env';
 import { getBullMQConnection, getRedisConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
-import { getSubscriberById } from '../services/eventSubscriberRegistry';
+import { removeEventStreams } from '../services/eventStreamCleanup';
+import { getSubscriberById, isEventTooOldFor, logEventTooOld } from '../services/eventSubscriberRegistry';
 import { EVENT_SUBSCRIBER_IDS, type SubscriberId } from '../services/eventSubscriberIds';
 import type { BreezeEvent } from '../services/eventBus';
 import {
@@ -285,6 +286,18 @@ export async function processDeliverEvent(data: DeliverEventJobData): Promise<vo
       db
         .update(eventDeliveryReceipts)
         .set({ status: 'failed', lastError: 'unknown subscriber', updatedAt: sql`now()` })
+        .where(buildReceiptClaimCas(event.id, subscriberId))
+    );
+    return;
+  }
+
+  if (isEventTooOldFor(sub, event)) {
+    // Terminal, like the unknown subscriber above: the event only gets older.
+    logEventTooOld(sub, event);
+    await runWithSystemDbAccess(() =>
+      db
+        .update(eventDeliveryReceipts)
+        .set({ status: 'failed', lastError: 'the event is too old for this subscriber', updatedAt: sql`now()` })
         .where(buildReceiptClaimCas(event.id, subscriberId))
     );
     return;
@@ -724,6 +737,9 @@ export const EVENT_DISPATCH_MAINTENANCE_QUEUE = 'event-dispatch-maintenance';
 async function eventDispatchMaintenanceProcessor(job: Job): Promise<void> {
   if (job.name === 'receipt-retention') {
     await runReceiptRetentionSweep();
+    // The same daily step takes away the event streams of earlier versions.
+    const streams = await removeEventStreams(getRedisConnection());
+    if (streams.removed > 0) console.log(`[EventDispatchWorker] event-streams-removed ${JSON.stringify(streams)}`);
     return;
   }
   if (job.name === 'shadow-compare') {

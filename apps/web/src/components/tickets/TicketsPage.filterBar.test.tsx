@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { chooseBulk } from './ticketBulkTestHelpers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterCondition } from '@breeze/shared';
 import TicketsPage from './TicketsPage';
@@ -481,11 +482,11 @@ describe('a selection and a question belong to the list they were made over', ()
     open('/tickets');
     await board();
     fireEvent.click(screen.getByTestId('ticket-select-tk-1'));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+    chooseBulk('status', 'closed');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
-    await screen.findByTestId('tickets-bulk-close-dialog');
+    await screen.findByTestId('tickets-bulk-question');
     go('#sort=due');
-    await waitFor(() => expect(screen.queryByTestId('tickets-bulk-close-dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('tickets-bulk-question')).toBeNull());
   });
 
   it('a condition that waits for its value does not move to another tab', async () => {

@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ScansTab from './ScansTab';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('./CreateScanModal', () => ({ default: () => null }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -36,7 +39,7 @@ describe('ScansTab access state (#9697)', () => {
   it('drops previous rows when a refresh is denied, and recovers on the next good fetch', async () => {
     fetchMock.mockResolvedValueOnce(res({ data: [SCAN] }));
     render(<ScansTab />);
-    expect(await screen.findByText('stale-host-name')).toBeInTheDocument();
+    expect((await screen.findAllByText('stale-host-name')).length).toBeGreaterThan(0);
 
     fetchMock.mockResolvedValueOnce(res({ error: 'denied' }, 403));
     fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
@@ -47,11 +50,11 @@ describe('ScansTab access state (#9697)', () => {
   it('keeps previous rows under a notice when a refresh fails with a server error', async () => {
     fetchMock.mockResolvedValueOnce(res({ data: [SCAN] }));
     render(<ScansTab />);
-    expect(await screen.findByText('stale-host-name')).toBeInTheDocument();
+    expect((await screen.findAllByText('stale-host-name')).length).toBeGreaterThan(0);
 
     fetchMock.mockResolvedValueOnce(res({ error: 'boom' }, 500));
     fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
     expect(await screen.findByText(/could not be refreshed/)).toBeInTheDocument();
-    expect(screen.getByText('stale-host-name')).toBeInTheDocument();
+    expect(screen.getAllByText('stale-host-name').length).toBeGreaterThan(0);
   });
 });

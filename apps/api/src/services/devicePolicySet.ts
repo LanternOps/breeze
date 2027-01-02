@@ -67,10 +67,11 @@ export const POLICY_SET_FEATURE_TYPES = [
   'pam', 'patch', 'security_agents', 'software_policy', 'time_sync', 'wake_on_lan', 'warranty',
 ] as const;
 /**
- * `maintenance` is read only by the alert evaluation's set (`alertEvaluationPolicySet.ts`)
- * and `security` only by the scan schedule's (`devicePolicySetBatch.ts`), never by the heartbeat's.
+ * Never read by the heartbeat's set: `maintenance` is read by the alert evaluation's
+ * (`alertEvaluationPolicySet.ts`) and by `maintenanceWindowBatch.ts`, `automation`,
+ * `security` and `system_protection` by `devicePolicySetBatch.ts`.
  */
-export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'maintenance' | 'security';
+export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'automation' | 'maintenance' | 'security' | 'system_protection';
 export type PolicyAssignmentLevel = (typeof configPolicyAssignments.$inferSelect)['level'];
 
 export type EventLogSettingsRow = Pick<typeof configPolicyEventLogSettings.$inferSelect,
@@ -107,6 +108,10 @@ export interface PolicySetLink {
   readonly onedrive: OnedriveSettingsRow | null;
   /** Only in a set read for `maintenance`. */
   readonly maintenance?: MaintenanceSettingsRow | null;
+  /** The policy that carries the link (a parent's for an inherited link). Only in a batch-read set. */
+  readonly sourcePolicyId?: string | null;
+  /** Only in a batch-read set. */
+  readonly updatedAt?: Date | null;
 }
 
 export interface PolicyCandidate {
@@ -159,6 +164,8 @@ export interface PolicySetRow {
   timeSync: TimeSyncSettingsRow | null;
   onedrive: OnedriveSettingsRow | null;
   maintenance?: MaintenanceSettingsRow | null;
+  sourcePolicyId?: string | null;
+  linkUpdatedAt?: Date | null;
 }
 
 /** A left-joined nested object is present only when its primary key is. */
@@ -309,6 +316,8 @@ export function groupPolicySetRows(
       timeSync: row.timeSync,
       onedrive: row.onedrive,
       maintenance: row.maintenance ?? null,
+      sourcePolicyId: row.sourcePolicyId,
+      updatedAt: row.linkUpdatedAt,
     });
   }
   const candidates = [...byAssignment.values()].map(({ row, links }) => Object.freeze({
@@ -382,15 +391,21 @@ export interface ApplicabilityRule {
   partnerTarget: 'partner' | 'partnerUnlessUnassignedPool' | 'partnerUnlessQuickSupportOrUnassignedPool';
   /** 'sql' = the resolver's buildRoleOsFilterConditions predicate. */
   roleOs: 'none' | 'sql';
+  /** The roles of which the role filter must name one; absent = the device's stored role. */
+  deviceRoles?: (hierarchy: DeviceHierarchy) => readonly string[];
 }
 
-/** Exactly `(filter IS NULL OR $v = ANY(filter))` for role and OS. */
+/**
+ * Exactly `(filter IS NULL OR $v = ANY(filter))` for role and OS. Both columns
+ * are required in the type, so a reader has to select them; a value that is
+ * absent at run time is read as NULL.
+ */
 export function sqlRoleOsMatch(
   c: { roleFilter: readonly string[] | null; osFilter: readonly string[] | null },
   device: { deviceRole: string | null; osType: string | null },
 ): boolean {
-  const roleOk = c.roleFilter === null || (device.deviceRole !== null && c.roleFilter.includes(device.deviceRole));
-  const osOk = c.osFilter === null || (device.osType !== null && c.osFilter.includes(device.osType));
+  const roleOk = c.roleFilter == null || (device.deviceRole != null && c.roleFilter.includes(device.deviceRole));
+  const osOk = c.osFilter == null || (device.osType != null && c.osFilter.includes(device.osType));
   return roleOk && osOk;
 }
 
@@ -418,7 +433,8 @@ export function applicableCandidates(set: DevicePolicySet, rule: ApplicabilityRu
       || (c.level === 'device_group' && h.groupIds.includes(c.targetId))
       || (c.level === 'partner' && targetPartner !== null && c.targetId === targetPartner);
     if (!targeted) return false;
-    return rule.roleOs === 'none' || sqlRoleOsMatch(c, h);
+    return rule.roleOs === 'none'
+      || (rule.deviceRoles?.(h) ?? [h.deviceRole]).some((deviceRole) => sqlRoleOsMatch(c, { deviceRole, osType: h.osType }));
   });
 }
 

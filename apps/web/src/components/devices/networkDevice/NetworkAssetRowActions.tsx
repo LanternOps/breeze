@@ -9,7 +9,7 @@
 import { useRef, useState, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WebPage } from '@breeze/shared';
-import type { DiscoveredAssetApprovalStatus } from '../../discovery/DiscoveredAssetList';
+import type { DiscoveredAssetApprovalStatus } from '../../networkAssets/assetTypes';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { usePermissions } from '@/lib/permissions';

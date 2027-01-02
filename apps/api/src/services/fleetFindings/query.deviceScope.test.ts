@@ -63,7 +63,9 @@ vi.mock('drizzle-orm', () => ({
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   inArray: (column: unknown, values: unknown[]) => ({ op: 'inArray', column, values }),
   desc: (column: unknown) => ({ op: 'desc', column }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({
+    op: 'sql', strings, values, mapWith() { return this; },
+  }),
 }));
 
 import { getFleetFinding, getFleetFindingCounts, getRemediationRun, listFleetFindings } from './query';

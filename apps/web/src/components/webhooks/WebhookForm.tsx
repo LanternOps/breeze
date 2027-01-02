@@ -486,17 +486,20 @@ export default function WebhookForm({
             {fields.map((field, index) => (
               <div key={field.id} className="flex items-center gap-2">
                 <input
+                  aria-label={`${t('longTail.webhooks.WebhookForm.placeholders.headerKey')} ${index + 1}`}
                   placeholder={t('longTail.webhooks.WebhookForm.placeholders.headerKey')}
                   className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`headers.${index}.key`)}
                 />
                 <input
+                  aria-label={`${t('longTail.webhooks.WebhookForm.placeholders.headerValue')} ${index + 1}`}
                   placeholder={t('longTail.webhooks.WebhookForm.placeholders.headerValue')}
                   className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`headers.${index}.value`)}
                 />
                 <button
                   type="button"
+                  aria-label={`${t('common:actions.remove')}: ${t('longTail.webhooks.WebhookForm.placeholders.headerKey')} ${index + 1}`}
                   onClick={() => remove(index)}
                   className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
                 >

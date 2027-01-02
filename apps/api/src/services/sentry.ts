@@ -952,6 +952,10 @@ function parseSampleRate(raw: string | undefined): number {
   return Math.max(0, Math.min(parsed, 1));
 }
 
+// The span name when the sampler runs is the method and raw path without the
+// query, not the route template.
+const HEARTBEAT_SPAN_NAME = /^POST \/api\/v1\/agents\/[^/]+\/heartbeat$/;
+
 export function initSentry(): void {
   if (initialized) {
     return;
@@ -977,7 +981,9 @@ export function initSentry(): void {
     // hand-maintained and went stale on the droplets (pinned at 0.64.1 while the
     // fleet ran 0.69.0), mistagging every event — so we no longer read it.
     release: API_VERSION,
-    tracesSampleRate,
+    // One heartbeat per device per minute would use up the paid span quota.
+    tracesSampler: ({ name, inheritOrSampleWith }) =>
+      HEARTBEAT_SPAN_NAME.test(name) ? 0 : inheritOrSampleWith(tracesSampleRate),
     profilesSampleRate: parseSampleRate(process.env.SENTRY_PROFILES_SAMPLE_RATE),
     beforeSend: (event) => throttleEvent(scrubEvent(event)),
     beforeSendTransaction: (event) => scrubTransactionEvent(event)

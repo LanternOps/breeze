@@ -109,7 +109,6 @@
     "remoteTerminal": "Avvia sessione terminale",
     "remoteTools": "Strumenti remoti",
     "remoteVncTunnel": "Desktop remoto VNC",
-    "reportsBuilder": "Generatore di report",
     "reportsAdhoc": "Report ad hoc",
     "reportsDetailEdit": "Modifica report",
     "reports": "Report",
@@ -118,6 +117,7 @@
     "reportsTemplates": "Modelli di report",
     "resetPassword": "Reimposta password",
     "scriptsDetail": "Modifica script",
+    "aiScriptProposal": "Proposta di script",
     "scriptsDetailExecutions": "Cronologia esecuzioni",
     "scripts": "Script",
     "scriptsNew": "Nuovo script",
@@ -384,12 +384,6 @@
   },
   "alertsCorrelationsPage": {
     "description": "Rivedi gli incidenti di avvisi raggruppati, le prove condivise e la RCA su richiesta."
-  },
-  "reportsBuilderPage": {
-    "breadcrumbReports": "Report",
-    "breadcrumbBuilder": "Generatore",
-    "heading": "Generatore di report",
-    "description": "Progetta, pianifica e distribuisci report con anteprime in tempo reale."
   },
   "reportsAdhocPage": {
     "breadcrumbReports": "Report",

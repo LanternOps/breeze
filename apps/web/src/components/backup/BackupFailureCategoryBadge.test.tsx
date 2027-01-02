@@ -104,6 +104,14 @@ describe('BackupFailureCategoryBadge cause (#11768)', () => {
     expect(hint.length).toBeGreaterThan(20);
   });
 
+  it('names a lost shadow copy instead of unreadable files', () => {
+    render(<BackupFailureCategoryBadge category="source_access" cause="shadow_copy_lost" showHint />);
+
+    expect(screen.getByTestId('backup-failure-category').textContent).toBe('Shadow copy lost');
+    expect(screen.getByText(/Windows removed the shadow copy/)).toBeTruthy();
+    expect(screen.queryByText(EN_COPY.source_access.hint)).toBeNull();
+  });
+
   it('replaces the category hint with the cause hint', () => {
     render(<BackupFailureCategoryBadge category="storage" cause="storage_access_denied" showHint />);
 

@@ -161,6 +161,7 @@ const MEDIUM_TIMEOUT_TYPES = new Set<string>([
   CommandTypes.CHAT_OPEN,
   CommandTypes.CHAT_MESSAGE,
   CommandTypes.CHAT_CLOSE,
+  CommandTypes.CANCEL_REBOOT,
   CommandTypes.BACKUP_STOP,
   CommandTypes.VSS_STATUS,
   CommandTypes.VSS_WRITER_LIST,
@@ -403,6 +404,10 @@ export function getCommandTimeoutMs(
   if (commandType === CommandTypes.CALLER_VERIFY) return CALLER_VERIFY_TIMEOUT_MS;
   // #8928: showing a toast is quick; an unanswered notice is noise, not work.
   if (commandType === CommandTypes.PAM_REQUEST_NOTIFY) return 2 * 60 * 1000;
+  // The agent works on it for two minutes at most (pamLifecycleOperationTimeout).
+  // Unanswered, it is tried again (jobs/pamActuationSweep.ts); an answer that
+  // comes later is still taken.
+  if (commandType === 'pam_cleanup_v2') return FIVE_MINUTES;
   // Disk Cleanup v2: a native run's real budget is per-selection and lives on
   // the row; this is the ceiling that keeps the reaper from terminalising a
   // command whose run is still inside it.

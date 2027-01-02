@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createGitHub } from './github.mjs';
 import { assess, reviewed, scheduledReview } from './reviewed.mjs';
 import { readJsonl } from './state.mjs';
+import { tempDir } from './test-temp.mjs';
 
 const start = Date.parse('2026-12-12T00:00:00Z');
 const minute = 60_000;
@@ -36,9 +36,8 @@ function candidate(number = 7) {
   };
 }
 
-function setup(t) {
-  const stateDir = mkdtempSync(join(tmpdir(), 'reviewed-'));
-  t.after(() => rmSync(stateDir, { recursive: true, force: true }));
+function setup() {
+  const stateDir = tempDir('reviewed');
   const api = { viewer: { id: 'operator' }, role: 'MAINTAIN', prs: [candidate()], now: start, writes: [], details: 0 };
   api.rules = [
     { type: 'workflows', parameters: { workflows: [{ path: '.github/workflows/ci-gate.yml', ref: 'refs/heads/main', repository_id: 11 }] } },
@@ -81,8 +80,8 @@ function setup(t) {
   };
 }
 
-test('a pilot sends no mutations or local writes, alerts on green + ready after 15 minutes, and pages', async (t) => {
-  const { api, run, dir } = setup(t);
+test('a pilot sends no mutations or local writes, alerts on green + ready after 15 minutes, and pages', async () => {
+  const { api, run, dir } = setup();
   api.paged = true;
   api.prs.push({ ...candidate(8), ready: connection({ createdAt: iso(start - minute) }) });
   const result = await run();
@@ -93,8 +92,8 @@ test('a pilot sends no mutations or local writes, alerts on green + ready after 
   assert.equal(existsSync(dir), false);
 });
 
-test('one explicit local approval is single-use, even if the next listing is stale', async (t) => {
-  const { run, api, authorize, apply, dir } = setup(t);
+test('one explicit local approval is single-use, even if the next listing is stale', async () => {
+  const { run, api, authorize, apply, dir } = setup();
   assert.equal((await apply()).enqueued, undefined);
   await authorize();
   const before = readFileSync(join(dir, 'approvals.json'), 'utf8');
@@ -115,8 +114,8 @@ test('one explicit local approval is single-use, even if the next listing is sta
   assert.deepEqual(readJsonl(join(dir, 'events.jsonl')).map((e) => e.action), ['authorize', 'attempt', 'enqueued']);
 });
 
-test('approval before green waits for the exact completed workflow and both successful checks', async (t) => {
-  const { api, authorize, apply, pr } = setup(t);
+test('approval before green waits for the exact completed workflow and both successful checks', async () => {
+  const { api, authorize, apply, pr } = setup();
   const ci = pr.commits.nodes[0].commit.checkSuites.nodes[0];
   ci.status = 'IN_PROGRESS';
   await authorize();
@@ -126,8 +125,8 @@ test('approval before green waits for the exact completed workflow and both succ
   assert.equal((await apply()).enqueued.pr, 7);
 });
 
-test('permission, SHA, CLI values, holds and history fail closed at authorization', async (t) => {
-  const { api, pr, dir, authorize, run } = setup(t);
+test('permission, SHA, CLI values, holds and history fail closed at authorization', async () => {
+  const { api, pr, dir, authorize, run } = setup();
   for (const args of [['--apply'], ['tick', '--act'], ['tick', '--apply', '--force'], ['revoke', '0'],
     ['authorize', '7', 'abc'], ['authorize', '7', sha, 'foo'], ['authorize', '-7', sha]]) {
     await assert.rejects(run(...args), /Usage/);
@@ -173,7 +172,7 @@ test('all required evidence must be complete, current, successful and from both 
   }
 });
 
-test('re-read immediately before mutation blocks concurrent changes', async (t) => {
+test('re-read immediately before mutation blocks concurrent changes', async () => {
   for (const change of [
     (p) => { p.headRefOid = 'c'.repeat(40); },
     (p) => { p.id = 'different'; },
@@ -197,7 +196,7 @@ test('re-read immediately before mutation blocks concurrent changes', async (t) 
     (p) => { p.labels = connection({ name: 'ci-shepherd:backoff' }); },
     (p, a) => { a.viewer.id = 'different'; },
   ]) {
-    const { api, pr, authorize, apply } = setup(t);
+    const { api, pr, authorize, apply } = setup();
     await authorize();
     api.beforeDetail = () => { if (api.details === 3) change(pr, api); };
     await apply();
@@ -206,8 +205,8 @@ test('re-read immediately before mutation blocks concurrent changes', async (t) 
   }
 });
 
-test('revoked, expired and superseded approvals stay inert', async (t) => {
-  const { api, pr, run, authorize, apply } = setup(t);
+test('revoked, expired and superseded approvals stay inert', async () => {
+  const { api, pr, run, authorize, apply } = setup();
   await authorize();
   await run('revoke', '7');
   await apply();
@@ -222,8 +221,8 @@ test('revoked, expired and superseded approvals stay inert', async (t) => {
   assert.deepEqual(api.writes, []);
 });
 
-test('the repository kill switch and the local scheduler opt-in are checked again before writing', async (t) => {
-  const { api, authorize, apply, dir } = setup(t);
+test('the repository kill switch and the local scheduler opt-in are checked again before writing', async () => {
+  const { api, authorize, apply, dir } = setup();
   await authorize();
   api.mode = 'off';
   assert.equal((await apply()).skipped, 'off');
@@ -243,8 +242,8 @@ test('the repository kill switch and the local scheduler opt-in are checked agai
   assert.equal((await apply()).enqueued.pr, 7);
 });
 
-test('overlapping ticks are locked and bursts are spaced, even after a lost write response', async (t) => {
-  const { api, authorize, apply } = setup(t);
+test('overlapping ticks are locked and bursts are spaced, even after a lost write response', async () => {
+  const { api, authorize, apply } = setup();
   api.prs.push(candidate(8));
   await authorize();
   await authorize('8');
@@ -263,7 +262,7 @@ test('overlapping ticks are locked and bursts are spaced, even after a lost writ
   assert.equal(api.writes.length, 2);
 });
 
-test('enqueue requires active main rules for the pinned workflow and CI Success', async (t) => {
+test('enqueue requires active main rules for the pinned workflow and CI Success', async () => {
   for (const change of [
     rules => rules.pop(),
     rules => rules.shift(),
@@ -271,7 +270,7 @@ test('enqueue requires active main rules for the pinned workflow and CI Success'
     rules => { rules[0].parameters.workflows[0].repository_id = 42; },
     rules => { rules[0].parameters.workflows[0].path = '.github/workflows/unpinned.yml'; },
   ]) {
-    const { api, authorize, apply } = setup(t);
+    const { api, authorize, apply } = setup();
     await authorize();
     change(api.rules);
     await assert.rejects(apply(), /required checks/);
@@ -279,8 +278,8 @@ test('enqueue requires active main rules for the pinned workflow and CI Success'
   }
 });
 
-test('scan tracks queue depth and apply only checks authorized PRs', async (t) => {
-  const { api, run, apply, authorize } = setup(t);
+test('scan tracks queue depth and apply only checks authorized PRs', async () => {
+  const { api, run, apply, authorize } = setup();
   api.prs.push({ ...candidate(8), isInMergeQueue: true }, candidate(9));
   assert.equal((await run()).queueDepth, 1);
   await authorize();
@@ -289,8 +288,8 @@ test('scan tracks queue depth and apply only checks authorized PRs', async (t) =
   assert.deepEqual(result.candidates.map(c => c.pr), [7]);
 });
 
-test('scheduled scans use the shared tick budget, default off and stay read-only in shadow', async (t) => {
-  const { api, gh, authorize, dir } = setup(t);
+test('scheduled scans use the shared tick budget, default off and stay read-only in shadow', async () => {
+  const { api, gh, authorize, dir } = setup();
   const stateDir = join(dir, '..');
   const tick = { gh, stateDir, mode: 'act', repo: 'LanternOps/breeze', now: start, clock: () => api.now };
   const modeFile = join(stateDir, 'reviewed-mode');
@@ -323,8 +322,8 @@ test('scheduled scans use the shared tick budget, default off and stay read-only
   assert.equal(gh.budget, 500);
 });
 
-test('a slow scheduled scan restores the shared budget and cannot enqueue after timeout', async (t) => {
-  const { api, gh, authorize, dir } = setup(t);
+test('a slow scheduled scan restores the shared budget and cannot enqueue after timeout', async () => {
+  const { api, gh, authorize, dir } = setup();
   const stateDir = join(dir, '..');
   await authorize();
   writeFileSync(join(stateDir, 'reviewed-mode'), 'apply');

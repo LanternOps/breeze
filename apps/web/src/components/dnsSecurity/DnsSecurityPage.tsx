@@ -3,10 +3,13 @@ import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
 import { useHashState } from '@/lib/useHashState';
 import { Network, Plug, ListChecks, ScrollText } from 'lucide-react';
 import { OverflowTabs, type OverflowTab } from '@/components/shared/OverflowTabs';
 import { PageHeader } from '@/components/shared/PageHeader';
+import SiteLimitNotice from '@/components/shared/SiteLimitNotice';
 import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
 import DnsSecurityPoliciesTab from './DnsSecurityPoliciesTab';
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
@@ -27,6 +30,9 @@ export default function DnsSecurityPage() {
   usePageHistory();
   const { t } = useTranslation('security');
   const [activeTab, setActiveTab] = useHashState<DnsTab>('overview', (hash) => (parseHashGrammar(hash, DNS_TABS).tab ?? undefined) as DnsTab | undefined);
+
+  const mayWrite = usePermissions().can('organizations', 'write');
+  const siteLimited = useSiteLimit() === 'limited' && mayWrite;
 
   // Domains that were typed into a policy ask before another tab drops them.
   const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: tabOf });
@@ -57,6 +63,8 @@ export default function DnsSecurityPage() {
         testIdPrefix="dns-security-tab-"
       />
 
+      {/* The overview has nothing to change. */}
+      {siteLimited && activeTab !== 'overview' && <SiteLimitNotice about="dnsSecurity" />}
       <div role="tabpanel">
         {activeTab === 'overview' && <DnsSecurityOverviewTab />}
         {activeTab === 'integrations' && <DnsSecurityIntegrationsTab />}

@@ -13,6 +13,7 @@ import { recordPromotionBlockers } from './partnerTrustBlockers';
 import { getBreezeBillingClient, type CloseOpenCheckoutsResult } from './breezeBillingClient';
 import { opsText, sendOpsAlert } from './opsAlerts';
 import { readTrust } from './partnerTrust.repo';
+import { getRedis } from './redis';
 import { setTrustState } from './partnerTrust';
 import { sendEvidenceCard } from './partnerTrustEvidenceCard';
 import { captureException } from './sentry';
@@ -99,6 +100,10 @@ export interface PromotionFacts {
   /** The classifier in effect when the facts were gathered. */
   ipClassifier: IpClassifier;
   deviceIpClasses: IpClass[];
+  /** Devices whose enrolment address no classifier has answered for yet. */
+  devicesUnclassified: number;
+  /** When the longest-waiting of them enrolled; null when there is none. */
+  unclassifiedSince: Date | null;
   unresolvedAlerts: number;
   billingHold: boolean;
   /**
@@ -117,6 +122,7 @@ export type PromotionBlocker =
   | 'signup_ip_hosting'
   | 'signup_ip_unclassified'
   | 'device_on_tor'
+  | 'device_ip_unclassified'
   | 'unresolved_alert'
   | 'billing_hold'
   | 'billing_hold_unknown'
@@ -656,6 +662,7 @@ export function promotionDecision(
     }
   } else if (['hosting', 'vpn', 'tor'].includes(facts.signupIpClass)) blockers.push('signup_ip_hosting');
   if (facts.deviceIpClasses.includes('tor')) blockers.push('device_on_tor');
+  if (facts.devicesUnclassified > 0) blockers.push('device_ip_unclassified');
   if (facts.unresolvedAlerts > 0) blockers.push('unresolved_alert');
   if (facts.billingHold) blockers.push(facts.billingHoldUnknown ? 'billing_hold_unknown' : 'billing_hold');
   if (!facts.emailVerified) blockers.push('email_unverified');
@@ -675,7 +682,13 @@ export async function gatherPromotionFacts(partnerId: string): Promise<Promotion
         signupIpClassSource: partners.signupIpClassSource,
         signupIpClassifiedAt: partners.signupIpClassifiedAt,
       }).from(partners).where(eq(partners.id, partnerId)).limit(1),
-      db.select({ ipClass: devices.enrollmentIpClass }).from(devices)
+      db.select({
+        ipClass: devices.enrollmentIpClass,
+        enrollmentIp: devices.enrollmentIp,
+        classifiedAt: devices.enrollmentIpClassifiedAt,
+        enrolledAt: devices.enrolledAt,
+        installEnrolledAt: devices.installEnrolledAt,
+      }).from(devices)
         .innerJoin(organizations, eq(devices.orgId, organizations.id))
         .where(eq(organizations.partnerId, partnerId)),
       db.select({ count: sql<number>`count(*)::int` }).from(partnerAbuseSignals).where(and(
@@ -685,6 +698,10 @@ export async function gatherPromotionFacts(partnerId: string): Promise<Promotion
       )),
     ]);
     if (!partner) throw new Error(`Partner ${partnerId} not found`);
+    const unclassified = deviceRows.filter((row) => (
+      row.ipClass === 'unknown' && row.classifiedAt === null && row.enrollmentIp !== null
+    ));
+    const waitingSince = unclassified.map((row) => (row.installEnrolledAt ?? row.enrolledAt).getTime());
     return {
       createdAt: partner.createdAt,
       emailVerified: partner.emailVerifiedAt !== null,
@@ -693,6 +710,8 @@ export async function gatherPromotionFacts(partnerId: string): Promise<Promotion
       signupIpClassifiedAt: partner.signupIpClassifiedAt ?? null,
       ipClassifier: activeIpClassifier(),
       deviceIpClasses: deviceRows.map((row) => row.ipClass),
+      devicesUnclassified: unclassified.length,
+      unclassifiedSince: waitingSince.length > 0 ? new Date(Math.min(...waitingSince)) : null,
       unresolvedAlerts: alertRow?.count ?? 0,
     };
   }, 'partnerTrustPromotion.gather'));
@@ -851,6 +870,37 @@ export async function restrictOnHardDeny(partnerId: string, options: HardDenyOpt
   return restricted;
 }
 
+const ADDRESS_HOLD_ALERT_PREFIX = 'partner-trust:address-hold-alert:v1:';
+const ADDRESS_HOLD_ALERT_REPEAT_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * A partner that meets every other condition would be promoted without anybody
+ * looking. When a device address has had no answer from the classifier for a day
+ * and is the only thing left, staff are told to decide by hand: some addresses
+ * never get one. Once a week per partner; without Redis to remember that, not at
+ * all (the trust queue still lists the blocker). Never throws.
+ */
+async function reportHeldByOpenAddress(partnerId: string, facts: PromotionFacts): Promise<void> {
+  if (!facts.unclassifiedSince || Date.now() - facts.unclassifiedSince.getTime() < DAY_MS) return;
+  const key = `${ADDRESS_HOLD_ALERT_PREFIX}${partnerId}`;
+  try {
+    const redis = getRedis();
+    if (!redis || await redis.set(key, '1', 'EX', ADDRESS_HOLD_ALERT_REPEAT_SECONDS, 'NX') !== 'OK') return;
+    const delivered = await sendOpsAlert({
+      title: 'Partner held on probation by an unclassified device address',
+      body: [
+        `Partner id: ${partnerId}`,
+        `Device addresses without a classification: ${facts.devicesUnclassified}, the oldest since ${facts.unclassifiedSince.toISOString()}`,
+        'Every other condition for the automatic approval is met. These addresses have no answer from the IP classifier yet; '
+          + 'a run every 15 minutes asks it. Approve or restrict the partner in the trust queue if none comes.',
+      ].join('\n'),
+    });
+    if (!delivered) await redis.del(key);
+  } catch (error) {
+    console.warn(`[partnerTrustPromotion] could not report the open device address of partner ${partnerId}`, error);
+  }
+}
+
 export async function tryAutoPromote(partnerId: string, options: HardDenyOptions = {}): Promise<boolean> {
   const current = await readTrust(partnerId);
   if (current?.trustState !== 'probation') return false;
@@ -866,6 +916,9 @@ export async function tryAutoPromote(partnerId: string, options: HardDenyOptions
     } catch (error) {
       // Display-only (the admin trust queue); never affects the decision.
       console.warn(`[partnerTrustPromotion] could not record promotion blockers for partner ${partnerId}`, error);
+    }
+    if (decision.blockers.length === 1 && decision.blockers[0] === 'device_ip_unclassified') {
+      await reportHeldByOpenAddress(partnerId, facts);
     }
     return false;
   }

@@ -35,7 +35,7 @@ import { monitorDefinitions, scripts } from '../../db/schema';
 import { processScriptMonitorTick } from '../../jobs/monitorScriptWorker';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, type PolicyOwner } from './alertEvaluationFixtures';
-import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
+import { clearStatementFaults, failStatementsOn } from './caughtQueryFaults';
 import { policyWinnerFleet, setOnline } from './policyWinnerFleet';
 import { sys } from './policySetFixtures';
 import { getTestDb } from './setup';
@@ -286,7 +286,8 @@ describe('two ticks at the same time (#14572)', () => {
     await alertPolicy(orgOwned(t), {
       monitors: { attach: [{ monitorId: await scriptMonitor(orgOwned(t)) }] }, assignments: [{ level: 'organization', targetId: t.orgId }],
     });
-    await failWritesOn('script_executions');
+    // A read made once for all monitors: a failure of one monitor does not end a tick.
+    await failStatementsOn('config_policy_monitors');
     await expect(processScriptMonitorTick()).rejects.toThrow();
     await clearStatementFaults();
     expect(await processScriptMonitorTick()).toMatchObject({ overlapped: false, dispatched: 1 });

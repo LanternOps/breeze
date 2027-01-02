@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { SendingDomainDto, SendingDomainsCapabilityDto, SendingDomainsListResponse } from '@breeze/shared';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login' }));

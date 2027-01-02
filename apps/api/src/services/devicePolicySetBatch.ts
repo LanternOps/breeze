@@ -10,16 +10,18 @@
  * resolvers apply their own rules on top, as they do to a set read for one
  * device. `devicePolicySetBatch.integration.test.ts` compares the two reads.
  *
- * Only for features whose settings are the link itself or are read elsewhere
- * (`monitors`: the attachments; `pam`, `security`: the inline settings): no settings
- * table is joined here, so a feature that needs one is not in the type.
+ * For features whose settings are the link itself or are read elsewhere
+ * (`monitors`: the attachments; `automation`: its rows; `pam`, `security`,
+ * `system_protection`: the inline settings), and for `time_sync`, whose settings table is joined only
+ * when it is asked for. A feature that needs another settings table is not in
+ * the type.
  *
  * Runs in the caller's context (RLS applies). For ONE tick: nothing here is
  * kept, so a policy or membership change is seen by the next tick.
  */
 import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { configPolicyAssignments, configPolicyEffectiveFeatureLinks, configurationPolicies } from '../db/schema';
+import { configPolicyAssignments, configPolicyEffectiveFeatureLinks, configPolicyTimeSyncSettings, configurationPolicies } from '../db/schema';
 import { loadDeviceHierarchies, type DeviceHierarchy } from './deviceHierarchy';
 import {
   groupPolicySetRows,
@@ -29,7 +31,7 @@ import {
   type PolicySetRow,
 } from './devicePolicySet';
 
-export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'monitors' | 'pam' | 'security'>;
+export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'automation' | 'monitors' | 'pam' | 'security' | 'system_protection' | 'time_sync'>;
 
 export const POLICY_SET_BATCH_SIZE = 500;
 
@@ -104,7 +106,9 @@ async function candidateRows(
   featureTypes: readonly BatchPolicySetFeatureType[],
 ): Promise<PolicySetRow[]> {
   const link = configPolicyEffectiveFeatureLinks;
-  const rows = await db
+  const ts = configPolicyTimeSyncSettings;
+  const withTimeSync = featureTypes.includes('time_sync');
+  const query = db
     .select({
       assignmentId: configPolicyAssignments.id,
       level: configPolicyAssignments.level,
@@ -122,6 +126,9 @@ async function candidateRows(
       featureType: link.featureType,
       featurePolicyId: link.featurePolicyId,
       inlineSettings: link.inlineSettings,
+      sourcePolicyId: link.sourcePolicyId,
+      linkUpdatedAt: link.updatedAt,
+      ...(withTimeSync ? { timeSync: ts } : {}),
     })
     .from(configPolicyAssignments)
     .innerJoin(configurationPolicies, and(
@@ -135,10 +142,14 @@ async function candidateRows(
       inArray(link.featureType, [...featureTypes]),
     ))
     .where(chunkScope(hierarchies))
-    .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id), asc(link.featureType));
+    .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id), asc(link.featureType))
+    .$dynamic();
+  const rows = await (withTimeSync
+    ? query.leftJoin(ts, and(eq(ts.featureLinkId, link.id), eq(link.featureType, 'time_sync')))
+    : query);
   return rows.map((row) => ({
     ...row,
     featureType: row.featureType as BatchPolicySetFeatureType,
-    eventLog: null, hardwareMonitoring: null, patch: null, timeSync: null, onedrive: null,
+    eventLog: null, hardwareMonitoring: null, patch: null, timeSync: row.timeSync ?? null, onedrive: null,
   }));
 }

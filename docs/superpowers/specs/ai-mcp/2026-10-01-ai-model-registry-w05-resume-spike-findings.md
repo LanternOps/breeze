@@ -186,3 +186,23 @@ Run on 2026-11-12 for a manual bump, on `@anthropic-ai/claude-agent-sdk` **0.3.3
 **Effect on the constraints:** none. Constraint 1 (fit check before switching) and D4 (per-key usage deltas) stand as written. The Q4 change only removes a silent downgrade; `fastDowngraded` handling stays, since a 429 is still possible.
 
 **Verdict unchanged: SAFE.** The pin moves to 0.3.323.
+
+## 2026-12-31: re-run on Agent SDK 0.3.358
+
+Run on 2026-12-31 for dependabot PR #15573, on `@anthropic-ai/claude-agent-sdk` **0.3.358**, all scenarios (`--sonnet claude-sonnet-5-5 --opus claude-opus-5-5 --haiku claude-haiku-4-5`), same harness env as the 0.3.323 run. All 65 `/v1/messages` requests returned 200; none carried the `thinking-display-updates` beta. Estimated spend **≈ USD 1.29**.
+
+| # | 0.3.358 result | Same as 0.3.323 |
+|---|---|---|
+| Q1 | All five pairs: every B request carried 0 thinking / 2 tool_use / 2 tool_result, every check ✓ (`SECOND=bravo-7 CODE=CODE-4417 GAMMA=GAMMA-9031`, `gamma` called once, no re-lookups). | yes |
+| Q2 | Thinking blocks sent on B: cross-model **0**; same-model **2**; round trip **0** on Opus, then **2** back on Sonnet; `setModel` Sonnet→Haiku **0**. | yes |
+| Q3 | No 400s. The CLI compacts on the previous model (one Sonnet 5.5 request, 344,431 cache-read tokens, 904 output tokens); Haiku then answers `STILL-HERE` from 1,882 input tokens. The compaction lands on model A's `modelUsage` key in turn B's result. | yes |
+| Q4 | Effort changes fine. Fast on resume: **200** on both requests with `speed: "fast"` on the wire, no retry without it. The SDK priced that turn at exactly twice the standard rate (USD 0.0218696 against 0.0109348), and the next standard turn at the standard rate. The proxy still does not record the served speed, so that the turn was served fast is **inferred**. | yes |
+| Q5 | `modelUsage` equals the proxy's sums for every model in all nine chains that ran to completion; cumulative across `resume`; `result.usage` per turn. | yes |
+| Q6 | Interrupted turn A ends `error_during_execution`; B re-ran the interrupted `bravo-7` call in all three runs and completed. The usage gap, last measured on 0.3.296, is **smaller for an interrupt**: both billed calls are now counted (in one of the two runs with part of the second call's output missing: 128 of the turn's 157 output tokens). An aborted turn still under-counts (3 of 4 calls). | yes (the gap was not measured on 0.3.323) |
+| `setModel` | History intact, Sonnet's thinking dropped, Haiku sent `budget_tokens: 31999`, one extra 22-token Haiku request. | yes (last reported on 0.3.288) |
+
+**After `abort()` the CLI keeps going for up to 2 seconds.** The aborted turn made two model requests after the abort. Checked separately against a local fake API on 0.3.323 and 0.3.358, with identical results: the SDK lets the CLI run for about 2 seconds before it stops it, and in that time the CLI answers the open tool call with "interrupted" and calls the model again (1 to 3 more requests, depending on how fast the model answers). No tool handler ran after the abort. `query.close()` straight after the abort does not shorten it.
+
+**Effect on the constraints:** none. Constraint 3 (switch only between turns) and D4 (per-key usage deltas, with a gap on interrupted and aborted turns) stand as written.
+
+**Verdict unchanged: SAFE.** The pin moves to 0.3.358.

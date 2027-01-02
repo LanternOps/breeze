@@ -1,15 +1,13 @@
 /**
- * #14423 item 1 on two real API processes: the restart a patch install owes,
- * recorded by the per-device patch task, reaches an agent whose socket another
- * process holds. In this topology the task runs on the worker, which holds no
- * sockets, so every push it makes is relayed. Pushed inside the task's own
- * transaction, the relay refused it and the restart waited for a heartbeat;
- * the agent here never sends one.
+ * #14423 item 1 on two real API processes: the restart a patch install owes
+ * reaches an agent whose socket api-2 holds. The agent never sends a heartbeat,
+ * so a restart that was only written down for one never arrives.
  *
- * The install's result is written to its row directly, as the transport does
- * once its handler has run. Reported over the socket, the result would also
- * reach the result handler on api-2 (the deferred door): this file is about
- * the task's door, which records a device the handler leaves to it.
+ * Two doors record an install, and each pushes the restart after its commit:
+ *  - the agent's own result, on the process that holds its socket;
+ *  - the patch scheduler's one-minute pass on the worker, for an install that an
+ *    earlier version sent and whose task is gone. The worker holds no sockets,
+ *    so this push is relayed.
  */
 import { randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
@@ -19,30 +17,34 @@ import { Admin, API_1, API_2, eventually, openRedis, ownerOf, SimAgent, sleep, s
 
 const INSTALL_STDOUT = JSON.stringify({ success: true, installedCount: 1, failedCount: 0, rebootRequired: true, results: [] });
 
-describe('the restart the patch task owes reaches an agent on another process (#14423)', () => {
+describe('the restart a patch install owes reaches an agent on api-2 (#14423)', () => {
   let redis: Redis;
   let queue: Queue;
-  let agent: SimAgent;
+  let admin: Admin;
+  const agents: SimAgent[] = [];
 
   beforeAll(async () => {
     redis = openRedis();
     // One client for both: BullMQ treats a client it is handed as shared, so `queue.close()` never quits it.
     queue = new Queue('patch-job-devices', { connection: redis });
     await stackSettled();
-    const admin = await Admin.login(API_1);
-    agent = await SimAgent.enroll(API_2, await admin.enrollmentKey(API_1));
-    await agent.connect(API_2);
-    await eventually('the api-2 lease', 5_000, () => ownerOf(redis, agent.agentId));
-    sql(`UPDATE devices SET os_type = 'windows' WHERE id = '${agent.deviceId}'`);
+    admin = await Admin.login(API_1);
   });
 
   afterAll(async () => {
-    agent?.close();
+    for (const agent of agents) agent.close();
     await queue?.close();
     await redis?.quit();
   });
 
-  it('the task on the worker pushes the restart after recording the install, through the relay', async () => {
+  /** A new agent on api-2 that has received the install of a running patch job which restarts always. */
+  async function installSent(): Promise<{ agent: SimAgent; jobId: string; commandId: string }> {
+    const agent = await SimAgent.enroll(API_2, await admin.enrollmentKey(API_1));
+    agents.push(agent);
+    await agent.connect(API_2);
+    await eventually('the api-2 lease', 5_000, () => ownerOf(redis, agent.agentId));
+    sql(`UPDATE devices SET os_type = 'windows' WHERE id = '${agent.deviceId}'`);
+
     const tag = randomUUID().slice(0, 8);
     // An auto-approved critical patch for this device only, and a running job that restarts always.
     const jobId = sql(`
@@ -75,19 +77,40 @@ describe('the restart the patch task owes reaches an agent on another process (#
 
     const install = await eventually('the install at the agent', 20_000, async () =>
       agent.received.find((frame) => frame.type === 'install_patches'));
-    sql(`UPDATE device_commands SET status = 'completed', completed_at = now(),
-           result = '{"status":"completed","exitCode":0,"stdout":${JSON.stringify(INSTALL_STDOUT)}}'::jsonb
-         WHERE id = '${install.id}'`);
+    return { agent, jobId, commandId: install.id };
+  }
 
-    // The task polls every 5 s; then the restart is relayed from the worker to api-2.
-    const restart = await eventually('the restart at the agent', 30_000, async () =>
+  /** The restart arrives once, on the same socket, and is the only one written down. */
+  async function expectOneRestart(agent: SimAgent, jobId: string, withinMs: number): Promise<void> {
+    const restart = await eventually('the restart at the agent', withinMs, async () =>
       agent.received.find((frame) => frame.type === 'schedule_reboot'));
     expect(sql(`SELECT status || ' ' || (payload->>'patchJobId') FROM device_commands WHERE id = '${restart.id}'`))
       .toBe(`sent ${jobId}`);
     await sleep(1_500);
     expect(agent.received.filter((frame) => frame.type === 'schedule_reboot')).toHaveLength(1);
     expect(sql(`SELECT count(*) FROM device_commands WHERE device_id = '${agent.deviceId}' AND type = 'schedule_reboot'`)).toBe('1');
-    // Still the same socket on api-2.
     expect(agent.connected).toBe(true);
+  }
+
+  it('the result the agent reports on its socket is followed by the restart', async () => {
+    const { agent, jobId, commandId } = await installSent();
+    agent.complete(commandId, INSTALL_STDOUT);
+    await expectOneRestart(agent, jobId, 10_000);
   }, 90_000);
+
+  it('an install without rows, finished under an earlier version, is recorded by the worker and the restart relayed', async () => {
+    const { agent, jobId, commandId } = await installSent();
+    // As the earlier version left it: the result stands on the command, the job
+    // still counts the device as pending, and no row of the device exists.
+    sql(`BEGIN;
+         DELETE FROM patch_job_results WHERE job_id = '${jobId}' AND device_id = '${agent.deviceId}';
+         UPDATE patch_jobs SET devices_pending = 1, devices_queued = 0, started_at = now() - interval '3 minutes' WHERE id = '${jobId}';
+         UPDATE device_commands SET status = 'completed', completed_at = now(),
+           result = '{"status":"completed","exitCode":0,"stdout":${JSON.stringify(INSTALL_STDOUT)}}'::jsonb
+         WHERE id = '${commandId}';
+         COMMIT;`);
+    // The pass runs once a minute.
+    await expectOneRestart(agent, jobId, 100_000);
+    expect(sql(`SELECT count(*) FROM patch_job_results WHERE job_id = '${jobId}' AND device_id = '${agent.deviceId}'`)).toBe('1');
+  }, 180_000);
 });

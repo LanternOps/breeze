@@ -6,8 +6,8 @@ vi.mock('../../db', () => ({
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
 }));
 vi.mock('../alertService', () => ({ createSourcedAlert: vi.fn(), resolveAlert: vi.fn() }));
+vi.mock('../eventOutbox', () => ({ stageEvents: vi.fn() }));
 vi.mock('../eventBus', () => ({
-  publishEvent: vi.fn(),
   EVENT_TYPES: {
     EDR_DETECTION_DETECTED: 'edr.detection_detected',
     EDR_DETECTION_ESCALATED: 'edr.detection_escalated',
@@ -48,6 +48,8 @@ function candidate(over: Partial<DetectionCandidate> = {}): DetectionCandidate {
     status: 'open',
     detectedAt: ago(HOUR),
     createdAt: ago(HOUR),
+    lastVendorUpdateAt: ago(HOUR),
+    updatedAt: ago(HOUR),
     title: 'Trojan.Generic',
     threatName: null,
     deviceName: 'WS-01',
@@ -56,15 +58,14 @@ function candidate(over: Partial<DetectionCandidate> = {}): DetectionCandidate {
 }
 
 function fakeDeps(rows: DetectionCandidate[], over: Partial<EdrAlertDeps> = {}) {
-  const published: Array<{ type: string; orgId: string; payload: Record<string, unknown> }> = [];
+  const published: Array<{ type: string; orgId: string; payload: Record<string, unknown>; eventId: string }> = [];
   const alerts: Array<Record<string, unknown>> = [];
   const stamped: string[] = [];
   const deps: EdrAlertDeps = {
     loadCandidates: vi.fn(async () => rows.filter((r) => !stamped.includes(r.id))),
     hasOpenDetectionAlert: vi.fn(async () => false),
     createAlert: vi.fn(async (a) => { alerts.push(a as Record<string, unknown>); return `alert-${alerts.length}`; }),
-    publish: vi.fn(async (type, orgId, payload) => { published.push({ type, orgId, payload: payload as Record<string, unknown> }); }),
-    stamp: vi.fn(async (id) => { stamped.push(id); return true; }),
+    announce: vi.fn(async (event, id) => { published.push(event); stamped.push(id); return true; }),
     stampMany: vi.fn(async (rows: Array<{ id: string }>) => { stamped.push(...rows.map((r) => r.id)); return rows.length; }),
     resolveClosedDetectionAlerts: vi.fn(async () => 0),
     ...over,
@@ -200,6 +201,26 @@ describe('evaluateEdrAlerts', () => {
     expect(published[0]!.payload).toMatchObject({ severity: 'critical', previousSeverity: 'high' });
   });
 
+  it('(c2) the event id is stable for one escalation and differs for the next one to the same severity', async () => {
+    // Not every vendor sends a time of its own.
+    const first = candidate({ severity: 'high', notifiedSeverity: 'low', lastVendorUpdateAt: null, updatedAt: ago(2 * HOUR) });
+    // It fell back to low (stamped silently) and rose again.
+    const again = { ...first, updatedAt: ago(HOUR) };
+    const ids: string[] = [];
+    for (const row of [first, { ...first }, again]) {
+      const { deps, published } = fakeDeps([row]);
+      await evaluateEdrAlerts('conn-1', { now: NOW }, deps);
+      ids.push(published[0]!.eventId);
+    }
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('(c3) a row that moved on meanwhile is not counted; the next run evaluates it', async () => {
+    const { deps } = fakeDeps([candidate()], { announce: vi.fn(async () => false) });
+    expect(await evaluateEdrAlerts('conn-1', { now: NOW }, deps)).toEqual({ published: 0, suppressed: 0 });
+  });
+
   it('(d) first-sync flood: 50 old never-notified rows ⇒ published 0, suppressed 50', async () => {
     const rows = Array.from({ length: 50 }, () => candidate({ detectedAt: ago(10 * 24 * HOUR) }));
     const { deps, published, alerts, stamped } = fakeDeps(rows);
@@ -283,18 +304,18 @@ describe('evaluateEdrAlerts', () => {
 describe('evaluateEdrAlerts: detections with no vendor time (#12825)', () => {
   /** A fake whose stamps land on the row, like the real compare-and-set UPDATE. */
   function statefulDeps(rows: DetectionCandidate[]) {
-    const published: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const published: Array<{ type: string; payload: Record<string, unknown>; eventId: string }> = [];
     const alerts: Array<Record<string, unknown>> = [];
     const byId = new Map(rows.map((r) => [r.id, r]));
     const deps: EdrAlertDeps = {
       loadCandidates: vi.fn(async () => rows.filter((r) => r.notifiedSeverity !== r.severity).map((r) => ({ ...r }))),
       hasOpenDetectionAlert: vi.fn(async () => false),
       createAlert: vi.fn(async (a) => { alerts.push(a as Record<string, unknown>); return `alert-${alerts.length}`; }),
-      publish: vi.fn(async (type, _orgId, payload) => { published.push({ type, payload: payload as Record<string, unknown> }); }),
-      stamp: vi.fn(async (id, severity) => {
+      announce: vi.fn(async (event, id, severity) => {
         const r = byId.get(id)!;
         if (r.severity !== severity) return false;
         r.notifiedSeverity = severity;
+        published.push(event);
         return true;
       }),
       stampMany: vi.fn(async (list) => {
@@ -393,9 +414,10 @@ describe('evaluateEdrStaleTenants (D10)', () => {
     const published: string[] = [];
     const deps: StaleTenantDeps = {
       loadMappedTenants: vi.fn(async () => [tenant({ lastDetectionSyncAt: null, lastInventorySyncAt: null })]),
-      markStale: vi.fn(async (id) => { if (marks.has(id)) return false; marks.add(id); return true; }),
+      isMarkedStale: vi.fn(async (id) => marks.has(id)),
+      markStale: vi.fn(async (id) => { marks.add(id); }),
       clearStale: vi.fn(async (id) => { marks.delete(id); }),
-      publish: vi.fn(async (type) => { published.push(type); }),
+      announce: vi.fn(async (event) => { published.push(event.type); }),
     };
     expect(await evaluateEdrStaleTenants(NOW, deps)).toEqual({ published: 1 });
     expect(await evaluateEdrStaleTenants(NOW, deps)).toEqual({ published: 0 });
@@ -407,13 +429,27 @@ describe('evaluateEdrStaleTenants (D10)', () => {
     expect(marks.size).toBe(0);
   });
 
+  it('the reminder after 30 days is an event of its own; without the mark the same period keeps its id', async () => {
+    const ids: string[] = [];
+    const deps: StaleTenantDeps = {
+      loadMappedTenants: vi.fn(async () => [tenant({ lastDetectionSyncAt: ago(25 * HOUR) })]),
+      isMarkedStale: vi.fn(async () => false), markStale: vi.fn(async () => undefined), clearStale: vi.fn(async () => undefined),
+      announce: vi.fn(async (event) => { ids.push(event.eventId); }),
+    };
+    for (const hours of [0, 5, 29 * 24, 30 * 24, 60 * 24]) await evaluateEdrStaleTenants(new Date(NOW.getTime() + hours * HOUR), deps);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
+    expect(new Set(ids).size).toBe(3);
+  });
+
   it('a publish failure releases the mark so the next tick retries', async () => {
     const marks = new Set<string>();
     const deps: StaleTenantDeps = {
       loadMappedTenants: vi.fn(async () => [tenant({ lastDetectionSyncAt: ago(48 * HOUR) })]),
-      markStale: vi.fn(async (id) => { if (marks.has(id)) return false; marks.add(id); return true; }),
+      isMarkedStale: vi.fn(async (id) => marks.has(id)),
+      markStale: vi.fn(async (id) => { marks.add(id); }),
       clearStale: vi.fn(async (id) => { marks.delete(id); }),
-      publish: vi.fn(async () => { throw new Error('bus down'); }),
+      announce: vi.fn(async () => { throw new Error('no database'); }),
     };
     await expect(evaluateEdrStaleTenants(NOW, deps)).resolves.toEqual({ published: 0 });
     expect(marks.size).toBe(0);

@@ -54,6 +54,9 @@ export default defineConfig({
       'astro:middleware': fileURLToPath(
         new URL('./src/__mocks__/astro-middleware.ts', import.meta.url)
       ),
+      '@sentry/astro': fileURLToPath(
+        new URL('./src/__mocks__/sentry-astro.ts', import.meta.url)
+      ),
     }
   },
   test: {

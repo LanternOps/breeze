@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamPage from './PamPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useEventStream } from '../../hooks/useEventStream';
+import { giveTabsRoom } from '../../testUtils/tabWidths';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -57,6 +58,8 @@ function emptyListResponse(): Response {
 /** One refresh of the overview: active, pending, and one for each of the seven decided statuses. */
 const OVERVIEW_READS = 9;
 
+giveTabsRoom();
+
 describe('PamPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -105,6 +108,20 @@ describe('PamPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pam-filter-status')).toBeInTheDocument();
     });
+  });
+
+  it('moves between the tabs with the keyboard, and the panel carries the name of its tab', async () => {
+    render(<PamPage />);
+    expect(screen.getByRole('tablist', { name: 'Privileged Access' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Overview' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('pam-tab-overview'), { key: 'ArrowLeft' });
+    expect(screen.getByTestId('pam-tab-audit')).toHaveFocus();
+    expect(window.location.hash).toBe('#audit');
+    expect(screen.getByRole('tabpanel', { name: 'Audit' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('pam-tab-audit'), { key: 'Home' });
+    expect(screen.getByTestId('pam-tab-overview')).toHaveFocus();
+    expect(window.location.hash).toBe('#overview');
+    await waitFor(() => expect(screen.getByTestId('pam-stat-active')).toBeInTheDocument());
   });
 
   it('honors a deep-link hash on first render', async () => {

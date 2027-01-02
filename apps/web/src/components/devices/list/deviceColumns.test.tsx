@@ -21,7 +21,13 @@ import {
   type DeviceColumnOptions,
 } from './deviceColumns';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+const session = vi.hoisted(() => ({ scope: 'partner', permissions: [{ resource: '*', action: '*' }] }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) =>
+    select({ user: { permissions: session.permissions }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope }))}.x` } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -224,6 +230,19 @@ describe('hostname', () => {
 });
 
 describe('organization and site', () => {
+  afterEach(() => { Object.assign(session, { scope: 'partner', permissions: [{ resource: '*', action: '*' }] }); });
+
+  it('are text for a person who may open neither, and keep their names', () => {
+    session.permissions = [{ resource: 'devices', action: 'read' }];
+    cell('organization', row());
+    expect(cellText()).toBe('Acme');
+    expect(screen.queryByTestId('org-record-link')).toBeNull();
+    cleanup();
+    cell('site', row());
+    expect(cellText()).toBe('HQ');
+    expect(screen.queryByTestId('site-record-link')).toBeNull();
+  });
+
   it('links the organization and is available only in the all-organizations scope', () => {
     cell('organization', row());
     expect(screen.getByTestId('org-record-link')).toHaveAttribute('href', '/organizations/org-1');

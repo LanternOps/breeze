@@ -14,7 +14,7 @@ const BADGE = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs 
  * the scan's pinned `dispatched_rule_sets` (W05-9) and sends `ruleSetVersion`,
  * which is shown only when present (legacy and unmatched hits carry none).
  */
-export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) {
+export default function ThreatRulePanel({ rule, framed = true }: { rule: YaraThreatRuleView; /** False inside another panel, which has the frame. */ framed?: boolean }) {
   const { t } = useTranslation("security");
   const [copied, setCopied] = useState(false);
 
@@ -34,7 +34,7 @@ export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) 
   const label = (text: string) => <p className="text-xs uppercase text-muted-foreground">{text}</p>;
 
   return (
-    <div data-testid="threat-rule-panel" className="rounded-lg border bg-card p-6 shadow-xs">
+    <div data-testid="threat-rule-panel" className={framed ? "rounded-lg border bg-card p-6 shadow-xs" : undefined}>
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         <FileCode className="h-4 w-4" />
         {t("securityThreatDetail.rule.title")}

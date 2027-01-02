@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { scheduleMock } = vi.hoisted(() => ({ scheduleMock: vi.fn() }));
 
+// The order of the row locks is checked against Postgres (configPolicyChangeLockOrder.integration.test.ts).
+vi.mock('./configPolicyRowLock', () => ({ lockConfigPolicies: vi.fn(async () => undefined) }));
 vi.mock('./oemUpdates/policySideRefreshTrigger', () => ({
   scheduleOemPolicySideRefresh: scheduleMock,
 }));
@@ -124,6 +126,7 @@ describe('policy-level writes schedule a policy-side refresh', () => {
     expect(scheduleMock).toHaveBeenLastCalledWith({ configPolicyId: POLICY_ID, onlyIfOemLinked: true }, 'assignment-add');
 
     vi.mocked(db.delete).mockReturnValue(chain([{ id: 'a-1' }]) as never);
+    vi.mocked(db.update).mockReturnValue(chain([]) as never);
     await unassignPolicy('a-1', POLICY_ID);
     expect(scheduleMock).toHaveBeenLastCalledWith({ configPolicyId: POLICY_ID, onlyIfOemLinked: true }, 'assignment-remove');
   });

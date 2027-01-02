@@ -173,3 +173,61 @@ describe('executeS1ThreatActionForOrg catch block — body-free error/warning (#
     expect(logged).toContain('[REDACTED]');
   });
 });
+
+const PERSIST_ERROR = 'insert into s1_actions refused';
+/** The insert into s1_actions fails, as it does when the database refuses the write. */
+function failNextInsert(): void {
+  mockDb.insert.mockImplementationOnce(() => ({
+    values: vi.fn(() => ({ returning: vi.fn().mockRejectedValue(new Error(PERSIST_ERROR)) })),
+  }) as never);
+}
+
+describe('SentinelOne refuses and the record cannot be saved (#16023)', () => {
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+  it('isolation: 502 with both messages, not 500', async () => {
+    selectQueue.push([{ id: 'dev-1' }], [{ deviceId: 'dev-1', s1AgentId: 's1-agent-1' }]);
+    dispatchS1IsolationMock.mockRejectedValue(s1HttpError('POST', '/web/api/v2.1/agents/actions/disconnect', 503));
+    failNextInsert();
+
+    const result = await executeS1IsolationForOrg({
+      orgId: 'org-1', integrationId: 'int-1', requestedBy: 'user-1', deviceIds: ['dev-1'], isolate: true,
+    });
+
+    expect(result).toMatchObject({ ok: false, status: 502 });
+    const { error } = result as { error: string };
+    expect(error).toContain('SentinelOne action dispatch failed');
+    expect(error).toContain('failed (503)');
+    expect(error).toContain(`Failed to persist action records: ${PERSIST_ERROR}`);
+    expect(error).not.toContain(UPSTREAM_BODY_MARKER);
+  });
+
+  it('threat action: 502 with both messages, not 500', async () => {
+    selectQueue.push([{ id: 'threat-uuid-1', s1ThreatId: 's1-threat-1', deviceId: 'dev-9' }]);
+    dispatchS1ThreatActionMock.mockRejectedValue(s1HttpError('POST', '/web/api/v2.1/threats/mitigate/kill', 503));
+    failNextInsert();
+
+    const result = await executeS1ThreatActionForOrg({
+      orgId: 'org-2', integrationId: 'int-2', requestedBy: 'user-2', action: 'kill', threatIds: ['s1-threat-1'],
+    });
+
+    expect(result).toMatchObject({ ok: false, status: 502 });
+    const { error } = result as { error: string };
+    expect(error).toContain('SentinelOne action dispatch failed');
+    expect(error).toContain('failed (503)');
+    expect(error).toContain(`Failed to persist action records: ${PERSIST_ERROR}`);
+    expect(error).not.toContain(UPSTREAM_BODY_MARKER);
+  });
+
+  it('accepted, and only the record fails: still 200', async () => {
+    selectQueue.push([{ id: 'dev-1' }], [{ deviceId: 'dev-1', s1AgentId: 's1-agent-1' }]);
+    dispatchS1IsolationMock.mockResolvedValue({ providerActionId: 'activity-1', raw: {} });
+    failNextInsert();
+
+    const result = await executeS1IsolationForOrg({
+      orgId: 'org-1', integrationId: 'int-1', requestedBy: 'user-1', deviceIds: ['dev-1'], isolate: true,
+    });
+
+    expect(result).toMatchObject({ ok: true, status: 200, data: { actions: [], providerActionId: 'activity-1' } });
+  });
+});

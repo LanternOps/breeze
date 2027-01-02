@@ -34,6 +34,7 @@ export type WorkerInitializerClassification =
         | 'topologyMonitoringWorker'
         | 'topologyTelemetryMaintenance'
         | 'topologyPresenceWorker'
+        | 'patchComplianceWorker'
         | 'incidentCorrelationWorker'
         | 'incidentTimelineEnricher'
         | 'incidentSlaMonitor'
@@ -164,6 +165,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   { kind: 'non_consumer', initializer: 'topologyMonitoringWorker' },
   { kind: 'non_consumer', initializer: 'topologyTelemetryMaintenance' },
   { kind: 'non_consumer', initializer: 'topologyPresenceWorker' },
+  { kind: 'non_consumer', initializer: 'patchComplianceWorker' },
   consumers('networkBaselineWorker'),
   consumers('snmpWorker'),
   consumers('monitorWorker'),

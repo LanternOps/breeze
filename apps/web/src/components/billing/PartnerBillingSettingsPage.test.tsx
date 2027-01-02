@@ -12,6 +12,7 @@ import { asksBeforeLeaving } from '../settings/unsavedFormsFixture';
 // canManagePartnerWide mirrors /users/me (API's canManagePartnerWidePolicies); undefined = not yet known.
 let canManagePartnerWide: boolean | undefined = true;
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) => sel({ user: { canManagePartnerWide } }),
 }));

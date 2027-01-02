@@ -28,7 +28,7 @@ vi.mock('../db', () => ({
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
-vi.mock('../services/eventBus', () => ({ publishEvent: vi.fn() }));
+vi.mock('../services/eventOutbox', () => ({ stageEvents: vi.fn() }));
 vi.mock('../services/sentinelOne/metrics', () => ({ recordS1SyncRun: vi.fn() }));
 
 const { scheduleS1Sync, initializeS1SyncJob, shutdownS1SyncJob } = await import('./s1Sync');

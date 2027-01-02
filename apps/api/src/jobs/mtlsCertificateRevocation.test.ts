@@ -9,7 +9,7 @@ const { fromEnvMock, revokeCertificateMock, captureExceptionMock, queueAddMock, 
     fromEnvMock: vi.fn(),
     revokeCertificateMock: vi.fn(),
     captureExceptionMock: vi.fn(),
-    queueAddMock: vi.fn(async (_name: string, _data: unknown, _opts?: Record<string, unknown>) => undefined),
+    queueAddMock: vi.fn(async (_name: string, _data: unknown, _opts?: Record<string, unknown>) => ({ id: 'job' })),
     FakeBullMQWorker: FakeBullMQWorkerImpl,
   };
 });
@@ -34,7 +34,7 @@ vi.mock('../services/cloudflareMtls', async (importOriginal) => {
 });
 
 vi.mock('../services/bullmqQueue', () => ({
-  createInstrumentedQueue: () => ({ add: queueAddMock }),
+  createInstrumentedQueue: () => ({ add: queueAddMock, getJob: vi.fn(async () => undefined) }),
 }));
 
 vi.mock('../services/redis', () => ({
@@ -114,7 +114,7 @@ beforeEach(async () => {
     (async (fn: () => Promise<unknown>) => fn()) as never,
   );
   fromEnvMock.mockReturnValue({ revokeCertificate: revokeCertificateMock });
-  queueAddMock.mockResolvedValue(undefined);
+  queueAddMock.mockResolvedValue({ id: 'job' });
 });
 
 describe('processMtlsCertificateRevocationJob', () => {

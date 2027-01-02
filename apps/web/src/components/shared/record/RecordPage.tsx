@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, useRef, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { AiRecordKind } from '@breeze/shared';
@@ -9,7 +9,7 @@ import type { EntityKind } from '../EntityLink';
 import { StateRegion, useStateRegion } from '../states/StateRegion';
 import { RecordHeader } from './RecordHeader';
 import { RecordState } from './RecordState';
-import { RecordTabs } from './RecordTabs';
+import { RecordTabPanels, RecordTabStrip } from './RecordTabs';
 import { permittedTabs, recordTabInHash, useActiveRecordTab, useRecordHash } from './recordTabHash';
 import type { RecordContext, RecordPageBase, RecordPageContent, RecordPageProps, RecordSource } from './types';
 import { useRecordSource } from './useRecordSource';
@@ -55,6 +55,7 @@ function RecordView<T>({
   className,
   contentClassName = 'space-y-6',
   headerClassName,
+  pinned = false,
   testId,
   record,
   status,
@@ -120,6 +121,8 @@ function RecordView<T>({
   usePageItemName(anchor?.label ?? spec?.title);
   useRecordPageContext(anchor && aiKind ? { kind: aiKind, id, ...anchor } : null);
 
+  const strip = { tabs: visible, activeTab, onTabChange: openTab, testIdPrefix: tabIdPrefix ?? `${testId}-tab-` };
+
   return (
     // Keeps focus over Retry; its first heading is the record's title.
     <StateRegion label={spec?.title ?? object} className={className}>
@@ -128,36 +131,74 @@ function RecordView<T>({
       ) : (
         // Keyed: an open confirmation or a panel's draft never passes to the next record.
         <div key={id} className={contentClassName}>
-          <RecordHeader
-            kind={kind}
-            id={id}
-            record={loaded}
-            spec={spec}
-            breadcrumbs={breadcrumbs(loaded)}
-            can={can}
-            className={headerClassName}
-            testId={testId}
-          />
-          {/* Mounted before it has words, so that they are announced. */}
-          <div role="status" className={refreshFailed ? undefined : 'sr-only'}>
-            {refreshFailed && <RefreshNotice testId={testId} onRetry={reload && (() => void reload({ silent: true }))} />}
-          </div>
-          {body ? (
-            body(loaded, ctx)
-          ) : (
-            <RecordTabs
-              tabs={visible}
-              activeTab={activeTab}
-              onTabChange={openTab}
+          <Top pinned={pinned} activeTab={activeTab} testId={testId}>
+            <RecordHeader
+              kind={kind}
+              id={id}
               record={loaded}
-              ctx={ctx}
-              testIdPrefix={tabIdPrefix ?? `${testId}-tab-`}
-              stripTestId={tabStripTestId}
+              spec={spec}
+              breadcrumbs={breadcrumbs(loaded)}
+              can={can}
+              className={pinned ? `gap-2! [&>header]:gap-y-1.5 ${headerClassName ?? ''}` : headerClassName}
+              framed={!pinned}
+              testId={testId}
             />
-          )}
+            {/* Mounted before it has words, so that they are announced. */}
+            <div role="status" className={refreshFailed ? undefined : 'sr-only'}>
+              {refreshFailed && <RefreshNotice testId={testId} onRetry={reload && (() => void reload({ silent: true }))} />}
+            </div>
+            {!body && <RecordTabStrip {...strip} stripTestId={tabStripTestId} />}
+          </Top>
+          {body ? body(loaded, ctx) : <RecordTabPanels {...strip} record={loaded} ctx={ctx} />}
         </div>
       )}
     </StateRegion>
+  );
+}
+
+/** Under a pinned block: room for the focus ring, and for a line that grows while it has the focus. */
+const FOCUS_ROOM = 8;
+
+/**
+ * What stands above the content: nothing around it, or one block that stays in view.
+ * The negative margins bleed over the padding of `<main>` (p-4, md:p-6), so that the
+ * content passes behind the block and not beside it. The negative `top` does the same
+ * above: a sticky offset counts from inside that padding.
+ */
+function Top({ pinned, activeTab, testId, children }: { pinned: boolean; activeTab: string | undefined; testId: string; children: ReactNode }): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = useRef(activeTab);
+  useEffect(() => {
+    if (shown.current === activeTab) return;
+    shown.current = activeTab;
+    // Without this the place in a long tab carries over into the next one.
+    if (pinned) (ref.current?.closest('main') ?? window).scrollTo?.({ top: 0 });
+  }, [pinned, activeTab]);
+  // The browser brings a focused element into view, and under this block is not view:
+  // the scroller leaves out as much as the block covers. Measured, because the block
+  // wraps to two and three times its height on a narrow screen and with a hint.
+  useEffect(() => {
+    const block = ref.current;
+    const scroller = block?.closest('main');
+    if (!pinned || !block || !scroller) return;
+    const measure = () => { scroller.style.scrollPaddingTop = `${block.offsetHeight + FOCUS_ROOM}px`; };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(block, { box: 'border-box' });
+    return () => {
+      observer?.disconnect();
+      scroller.style.scrollPaddingTop = '';
+    };
+  }, [pinned]);
+  if (!pinned) return <>{children}</>;
+  return (
+    <div
+      ref={ref}
+      data-testid={`${testId}-pinned`}
+      className="sticky -top-4 z-20 -mx-4 -mt-4 space-y-2 bg-background px-4 pt-4 md:-top-6 md:-mx-6 md:-mt-6 md:px-6 md:pt-6"
+    >
+      {children}
+    </div>
   );
 }
 

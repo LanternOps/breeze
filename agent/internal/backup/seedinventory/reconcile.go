@@ -2,6 +2,8 @@ package seedinventory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,7 +26,22 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 	overflow := make(map[int]bool)
 	remaining := 4 << 20
 	checks = make(map[int]RootIdentity)
+	// A cut between two entries leaves a valid list without its last mounts.
+	// Only the cursor of the walk tells. An automatic part has no such files.
+	var c cursor
+	b, err := securefs.ReadRegularInRoot(dir, "cursor")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	_, e := dir.Lstat("segments")
+	walked := err == nil || e == nil
+	if walked && (len(b) <= sha256.Size || sha256.Sum256(b[sha256.Size:]) != [32]byte(b[:sha256.Size]) || json.Unmarshal(b[sha256.Size:], &c) != nil || !c.SeedInventoryComplete) {
+		return nil, errTorn
+	}
 	f, err := securefs.OpenRegularInRoot(dir, "directories", false)
+	if walked && errors.Is(err, os.ErrNotExist) {
+		return nil, errTorn
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return checks, nil
 	}
@@ -39,6 +56,9 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 	s := store{Options: Options{Roots: roots}}
 	s.queue.File = f
 	s.QueueEnd = fi.Size()
+	if s.QueueEnd == 0 || s.QueueEnd < c.QueueEnd {
+		return nil, errTorn
+	}
 	for pos := int64(0); pos < s.QueueEnd; {
 		q, next, err := s.directory(pos)
 		if err != nil {
@@ -50,6 +70,10 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 		}
 		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true}
 		if q.rel == "" {
+			// Each root is there once. Zero bytes read as the first one again.
+			if _, again := checks[q.root]; again {
+				return nil, errTorn
+			}
 			checks[q.root] = prior
 			continue
 		}
@@ -98,6 +122,9 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 }
 
 var ErrVolumeChanged = errors.New("seed directory changed volume")
+
+// ErrTorn reports a damaged list of directories: its volumes are unknown.
+var ErrTorn = errTorn
 var ErrNotDirectory = errors.New("seed directory was replaced")
 
 // Check compares only volume for directories. Recreating a directory on

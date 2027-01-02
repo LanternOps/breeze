@@ -4,14 +4,15 @@
  * Version column and the hash keys of the drawer's open state.
  * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W4b.
  */
-import type { DeviceListSoftwareProjection, FilterConditionGroup } from '@breeze/shared';
+import type { DeviceListSoftwareProjection, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../shared/list/useListHashState';
 import type { ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceAction } from '../devices/list/deviceActions';
-import { SOFTWARE_REMOVAL_COLUMN_ID } from './removal/removalColumn';
+import type { TFunction } from 'i18next';
+import { SOFTWARE_REMOVAL_COLUMN_ID, softwareRemovalFilterFields } from './removal/removalColumn';
 
 /** Preference key of the drawer's list. */
 export const SOFTWARE_APP_DEVICES_LIST_ID = 'software.app-devices';
@@ -79,6 +80,15 @@ export function softwareInstalledPreset(name: string, vendor: string | null | un
   };
 }
 
+/** The fields only the drawer's projections know; the Devices page cannot read a filter that has one. */
+const isProjectionField = (field: string) => field.startsWith('software.app.') || field.startsWith('softwareRemoval.');
+
+/** Whether the filter names a field that the Devices page does not have, at any depth. */
+export function hasProjectionField(filter: FilterConditionGroup | null): boolean {
+  return (filter?.conditions ?? []).some((node) =>
+    'conditions' in node ? hasProjectionField(node) : isProjectionField(node.field));
+}
+
 /** The versions of the application on the device, highest first. */
 export function softwareVersions(row: DeviceRow): string[] {
   const software = row.projections?.software as DeviceListSoftwareProjection | undefined;
@@ -102,6 +112,46 @@ export function softwareVersionColumn(): ListColumn<DeviceRow> {
     exportProjection: { projection: 'software', field: 'versions' },
     exportValue: (row) => softwareVersions(row).join(', ') || null,
   };
+}
+
+/** The version as a filter of the drawer's list, named so that one set by a link can be read and taken out. */
+function softwareVersionFilterField(): FilterFieldDefinition {
+  return {
+    key: SOFTWARE_VERSION_COLUMN_ID,
+    label: i18n.t('policies:software.deviceDrawer.version'),
+    category: 'software',
+    type: 'string',
+    operators: ['equals'],
+  };
+}
+
+/** What the filter bar of an application's devices offers. */
+export function applicationDeviceFilterFields(t: TFunction<'policies'>): FilterFieldDefinition[] {
+  return [softwareVersionFilterField(), ...softwareRemovalFilterFields(t)];
+}
+
+const MAX_VERSION_LENGTH = 100;
+
+/** What the server's version filter compares: the leading numbers without trailing zeros, else the text. */
+function versionKey(version: string): string {
+  const numbers = /^v?(\d+(?:\.\d+)*)/i.exec(version.trim())?.[1];
+  if (numbers === undefined) return version.trim().toLowerCase();
+  return numbers.split('.').map((part) => part.replace(/^0+(?=\d)/, '')).join('.').replace(/(\.0)+$/, '');
+}
+
+/**
+ * The versions of a title that open the devices counted for them. Two versions the
+ * filter takes for one would open the devices of both, and "Unknown" is the server's
+ * word for a version that was not reported.
+ */
+export function versionsWithDeviceList(versions: readonly { version: string }[]): Set<string> {
+  const seen = new Map<string, number>();
+  for (const { version } of versions) seen.set(versionKey(version), (seen.get(versionKey(version)) ?? 0) + 1);
+  return new Set(
+    versions
+      .map(({ version }) => version)
+      .filter((v) => v !== 'Unknown' && v.trim() !== '' && v.length <= MAX_VERSION_LENGTH && seen.get(versionKey(v)) === 1),
+  );
 }
 
 /** The drawer's open state in the page hash: `#inventory&app=<name>&vendor=<vendor>`. */
@@ -152,11 +202,24 @@ export function removalProgressFilter(): FilterConditionGroup {
   };
 }
 
-/** The hash with the drawer open on `state` and its list filtered to the removal in progress; every other key stays. */
-export function removalProgressHash(currentHash: string, state: DrawerHashState): string {
+/** The hash with the drawer open on `state` and its list on the first page of `filter`; every other key stays. */
+function filteredDrawerHash(currentHash: string, state: DrawerHashState, filter: FilterConditionGroup): string {
   const opened = writeDrawerHash(currentHash, state);
   const opts = { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX };
-  return writeListHash(opened, { ...parseListHash(opened, opts), filter: removalProgressFilter(), page: 1 }, opts);
+  return writeListHash(opened, { ...parseListHash(opened, opts), filter, page: 1 }, opts);
+}
+
+/** The hash with the drawer open on `state` and its list filtered to the removal in progress; every other key stays. */
+export function removalProgressHash(currentHash: string, state: DrawerHashState): string {
+  return filteredDrawerHash(currentHash, state, removalProgressFilter());
+}
+
+/** The hash with the drawer open on the devices that have this version of the application; every other key stays. */
+export function versionDevicesHash(currentHash: string, state: DrawerHashState, version: string): string {
+  return filteredDrawerHash(currentHash, state, {
+    operator: 'AND',
+    conditions: [{ field: SOFTWARE_VERSION_COLUMN_ID, operator: 'equals', value: version }],
+  });
 }
 
 /** The drawer's list keys (`devices.` prefix) go with it when it closes. */
@@ -180,10 +243,10 @@ export function readSiteHash(hash: string): string | null {
   return parseHashGrammar(hash, TABS).params.site?.join(',') || null;
 }
 
-/** The hash (no leading `#`) with the site removed; the tab, the drawer and every other key stay. */
+/** The hash (no leading `#`) with the site and the page, a place in the rows of that site, removed; the tab, the drawer and every other key stay. */
 export function withoutSiteHash(hash: string): string {
   const base = parseHashGrammar(hash, TABS).tab === null ? `#inventory&${hash.replace(/^#/, '')}` : hash;
-  return writeHashKeys(base, { site: null }, TABS).replace(/^#/, '');
+  return writeHashKeys(base, { site: null, page: null }, TABS).replace(/^#/, '');
 }
 
 /** The inventory to come back to from another tab: its site, filter, search, sort and page, with no application open. */

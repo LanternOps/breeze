@@ -59,7 +59,7 @@ function fixture() {
     ['c', needing('c', { missingCount: 2, approvedMissing: 1, failedMissing: 1, thirdPartyMissing: 1 })],
     ['e', needing('e', { missingCount: 0, approvedMissing: 0, osMissing: 0, staleImages: 1 })],
   ]);
-  return buildComplianceDeviceRows(details, need, new Set(['a', 'b', 'c', 'd']));
+  return buildComplianceDeviceRows(details, need, new Set(['a', 'b', 'c', 'd']), []);
 }
 
 describe('devicePercent', () => {
@@ -101,7 +101,7 @@ describe('buildComplianceDeviceRows', () => {
 
 describe('a device that was never scanned', () => {
   const rows = () => buildComplianceDeviceRows(
-    [detail('a'), detail('b'), detail('c')], new Map([['c', needing('c')]]), new Set(['a', 'c']),
+    [detail('a'), detail('b'), detail('c')], new Map([['c', needing('c')]]), new Set(['a', 'c']), [],
   );
 
   it('is on neither side, listed between them', () => {
@@ -111,9 +111,9 @@ describe('a device that was never scanned', () => {
   });
 
   it('is left out of the percentage and counted beside it', () => {
-    expect(complianceDeviceListFields(rows(), {})).toMatchObject({ devicePercent: 50, notScannedDevices: 1 });
-    const none = buildComplianceDeviceRows([detail('a')], new Map(), new Set());
-    expect(complianceDeviceListFields(none, {})).toMatchObject({ devicePercent: null, notScannedDevices: 1 });
+    expect(complianceDeviceListFields(rows(), {}, [])).toMatchObject({ devicePercent: 50, notScannedDevices: 1 });
+    const none = buildComplianceDeviceRows([detail('a')], new Map(), new Set(), []);
+    expect(complianceDeviceListFields(none, {}, [])).toMatchObject({ devicePercent: null, notScannedDevices: 1 });
   });
 });
 
@@ -203,7 +203,7 @@ describe('newestScanTime', () => {
   });
 
   it('gives a compliant device its last full scan, which left no row', () => {
-    const [row] = buildComplianceDeviceRows([detail('a', { lastPatchScanAt: full })], new Map(), new Set(['a']));
+    const [row] = buildComplianceDeviceRows([detail('a', { lastPatchScanAt: full })], new Map(), new Set(['a']), []);
     expect(row).toMatchObject({ compliant: true, lastScannedAt: '2026-12-02T10:00:00.000Z' });
   });
 });

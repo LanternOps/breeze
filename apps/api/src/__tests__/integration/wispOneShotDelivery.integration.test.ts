@@ -299,7 +299,8 @@ describe('B20: once relay-send-once is enqueued, every answer is could_not_confi
     await B.worker.processAgentCommandRelayJob(job as never);
 
     expect(frames).toHaveLength(1);
-    expect(await ackOf(job!.data.relayId)).toEqual({ status: 'indeterminate', reason: 'already_sent' });
+    // The first answer stands (#15350); the producer reads this one as could_not_confirm, see above.
+    expect(await ackOf(job!.data.relayId)).toEqual({ status: 'sent', via: 'relay' });
     expect(await claimState(id, command.id)).toBe('sent');
 
     // The same command dispatched again: the deterministic job id makes the

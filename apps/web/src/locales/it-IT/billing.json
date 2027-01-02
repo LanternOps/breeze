@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "ID contratto mancante",
         "notFound": "Contratto non trovato.",
-        "loadContract": "Impossibile caricare il contratto",
-        "unavailable": "Contratto non disponibile."
+        "loadContract": "Impossibile caricare il contratto"
       },
+      "object": "contratto",
       "backToContracts": "← Contratti",
       "backToContractsText": "Torna ai contratti",
       "newContract": "Nuovo contratto",
@@ -354,13 +354,10 @@
       "newContract": "Nuovo contratto",
       "accessDenied": "Non hai l'autorizzazione per visualizzare i contratti.",
       "errors": {
-        "loadOrganizations": "Impossibile caricare le organizzazioni.",
-        "loadContracts": "Impossibile caricare i contratti"
+        "loadOrganizations": "Impossibile caricare le organizzazioni."
       },
       "filters": {
-        "allStatuses": "Tutti gli stati",
-        "searchPlaceholder": "Cerca nome o org",
-        "searchAria": "Cerca contratti"
+        "searchPlaceholder": "Cerca nome o org"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Ricorrente mensile stimato",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} contratto attivo",
         "activeContractCount_other": "{{count}} contratti attivi"
       },
-      "actions": {
-        "tryAgain": "Riprova",
-        "clearFilters": "Cancella filtri"
-      },
       "empty": {
-        "noMatches": "Nessun contratto corrisponde a questi filtri.",
         "title": "Nessun contratto",
         "description": "I contratti fatturano un'organizzazione con una cadenza ricorrente e generano automaticamente le fatture per te.",
         "createFirst": "Crea il primo contratto"
       },
       "table": {
-        "selectAllAria": "Seleziona tutti i contratti",
         "startDate": "Data di inizio",
         "cadence": "Cadenza",
         "nextBill": "Prossima fattura",
-        "estimatedPerPeriod": "Stima / periodo",
-        "selectContractAria": "Seleziona contratto {{name}}"
+        "estimatedPerPeriod": "Stima / periodo"
       },
       "bulk": {
         "deleteDrafts": "Elimina bozze",
@@ -445,12 +435,15 @@
       "loading": "Caricamento…",
       "loadError": "Impossibile caricare il report delle discrepanze di valuta.",
       "loadMore": "Carica altro",
+      "shownSoFar": "Contratti mostrati finora: {{shown}}. Ce ne sono altri.",
       "emptyTitle": "Nessuna discrepanza di valuta",
       "emptyBody": "Ogni contratto è registrato nella valuta di fatturazione della sua organizzazione.",
       "eligible": "Pronto per la ri-registrazione",
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} fatture in bozza",
       "blockingDrafts_one": "{{count}} fattura in bozza",
+      "blockingDraftsMore_one": "e un'altra ({{count}})",
+      "blockingDraftsMore_other": "e altre {{count}}",
       "columns": {
         "contract": "Contratto",
         "organization": "Organizzazione",
@@ -506,12 +499,13 @@
       "description": "Il tuo contratto quadro e le tue condizioni standard. Aggiungine uno a un preventivo e il cliente lo firma insieme alla proposta; la copia firmata viene archiviata nel contratto che quel preventivo crea.",
       "newTemplate": "Nuovo modello di accordo",
       "includeArchived": "Mostra archiviati",
+      "object": "modelli di accordo",
+      "search": "Cerca modelli per nome, descrizione o proprietario",
       "allOrgs": "Tutte le org",
       "ownerOrg": "Organizzazione",
       "noVersions": "Nessuna versione",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivia",
-      "loadError": "Impossibile caricare i modelli di accordo",
       "createError": "Impossibile creare il modello",
       "created": "Modello creato",
       "archiveError": "Impossibile archiviare il modello",
@@ -555,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Accordi firmati",
-      "description": "Accordi firmati non ancora collegati a un contratto. Collega ciascuno perché compaia sul contratto che regola.",
-      "empty": {
-        "title": "Nessun accordo firmato non collegato",
-        "description": "Gli accordi firmati vengono mostrati qui finché non sono collegati a un contratto."
-      },
-      "loadError": "Impossibile caricare gli accordi firmati.",
       "columns": {
         "template": "Modello",
         "signer": "Firmatario",
@@ -740,6 +727,8 @@
       "title": "Accordi firmati",
       "description": "Tutti gli accordi firmati dai tuoi clienti. Collegane uno a un contratto perché compaia sul contratto che regola.",
       "unlinkedOnly": "Solo non collegati",
+      "object": "accordi firmati",
+      "search": "Cerca per modello, organizzazione, preventivo o contratto",
       "empty": {
         "title": "Nessun accordo firmato per ora",
         "description": "Un accordo è firmato quando un cliente accetta un preventivo che lo contiene."
@@ -863,6 +852,8 @@
         "expires": "Scade",
         "status": "Stato"
       },
+      "object": "richieste di accordo",
+      "search": "Cerca richieste per modello, etichetta o organizzazione",
       "status": {
         "draft": "Bozza",
         "sent": "In attesa di firma",
@@ -882,7 +873,6 @@
           "description": "Le richieste rifiutate, annullate o scadute compaiono qui."
         }
       },
-      "loadError": "Impossibile caricare le richieste di accordo.",
       "recipientsMore": "+{{count}} altri",
       "notSent": "Non inviato",
       "declinedReason": "Rifiutato: {{reason}}",
@@ -1434,6 +1424,7 @@
         "title": "Righe non assegnate"
       },
       "unsavedField": {
+        "line": "Riga {{line}}: {{field}}",
         "lines": "Righe"
       },
       "callout": {
@@ -1565,6 +1556,8 @@
       "currencyUnknown": "La valuta di regolamento del tuo account Stripe non è ancora in cache, quindi non è stato possibile confrontarla con questo preventivo in {{documentCurrency}}. Aggiorna i dettagli dell'account Stripe in Impostazioni → Integrazioni per abilitare il controllo.",
       "acceptOnBehalf": {
         "button": "Accetta per conto del cliente",
+        "savingHint": "Salvataggio delle modifiche… «Accetta per conto del cliente» si sblocca quando tutto è salvato.",
+        "unsavedHint": "«{{field}}» contiene una modifica non salvata — «Accetta per conto del cliente» si sblocca una volta salvata.",
         "emptyDraftTitle": "Aggiungi almeno un elemento prima dell'accettazione.",
         "emptySentTitle": "Questo preventivo non contiene elementi. Usa Rivedi preventivo per emettere una versione con elementi.",
         "errorQuoteEmpty": "Questo preventivo non contiene elementi. Chiudi questa finestra e aggiungi un elemento, oppure usa Rivedi preventivo se è già stato inviato.",
@@ -1913,21 +1906,15 @@
       "duplicateAria": "Duplica preventivo {{quote}}",
       "duplicateError": "Impossibile duplicare il preventivo.",
       "empty": {
-        "clearFilters": "Cancella filtri",
         "description": "Prepara una proposta con intestazioni, testo formattato e una tabella prezzi, poi inviala per l'accettazione.",
-        "filtered": "Nessun preventivo corrisponde a questi filtri.",
         "title": "Nessun preventivo"
       },
       "errors": {
         "loadOrganizations": "Impossibile caricare le organizzazioni.",
-        "loadQuotes": "Impossibile caricare i preventivi",
         "loadSites": "Impossibile caricare i siti."
       },
       "filters": {
-        "allStatuses": "Tutti gli stati",
-        "searchAria": "Cerca preventivi",
-        "searchPlaceholder": "Cerca numero o org",
-        "statusAria": "Filtra per stato"
+        "searchPlaceholder": "Cerca numero o org"
       },
       "newQuote": "Nuovo preventivo",
       "stats": {
@@ -1942,12 +1929,9 @@
         "draftQuote": "Preventivo in bozza",
         "firstPeriodSuffix": "primo periodo",
         "number": "Numero",
-        "selectAll": "Seleziona tutti i preventivi",
-        "selectQuote": "Seleziona preventivo {{quote}}",
         "total": "Totale"
       },
-      "title": "Preventivi",
-      "tryAgain": "Riprova"
+      "title": "Preventivi"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Valuta del prezzo del feed sconosciuta — inserisci un prezzo in {{currency}}",
@@ -1983,18 +1967,17 @@
       "backLabel": "Preventivi",
       "backToQuotes": "Torna ai preventivi",
       "draftTitle": "Preventivo in bozza",
+      "unsavedConfirm": "Questo preventivo contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
       "errors": {
         "loadFailed": "Impossibile caricare il preventivo",
-        "missingId": "ID preventivo mancante",
-        "notFound": "Preventivo non trovato.",
-        "unavailable": "Preventivo non disponibile."
+        "missingId": "ID preventivo mancante"
       },
+      "object": "preventivo",
       "tabs": {
         "editor": "Editor",
         "preview": "Anteprima",
         "detail": "Dettaglio"
       },
-      "loading": "Caricamento del preventivo…",
       "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già.",
       "stale": {
         "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati.",
@@ -2026,6 +2009,16 @@
       "noResults": "Nessuna organizzazione corrispondente.",
       "capNote": "Vengono mostrate le prime {{count}} corrispondenze — continua a digitare per restringere."
     },
+    "listFilter": {
+      "statusAndDates": "Questo elenco accetta un solo stato, e una prima e un'ultima data di emissione.",
+      "oneStatus": "Questo elenco può essere filtrato per un solo stato alla volta."
+    },
+    "listObject": {
+      "invoices": "fatture",
+      "quotes": "preventivi",
+      "contracts": "contratti"
+    },
+    "askedRecords": "Elementi selezionati",
     "listFooter": {
       "shown": "{{shown}} di {{total}} visualizzati",
       "shownOnly": "{{shown}} visualizzati",
@@ -2152,6 +2145,7 @@
     },
     "linesScrollAria": "Righe della fattura — scorri lateralmente per altre colonne",
     "unsavedField": {
+      "line": "Riga {{line}}: {{field}}",
       "lines": "Righe"
     },
     "lineDetail": {
@@ -2260,7 +2254,22 @@
     "unsavedHint": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
     "unsavedTitle": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
     "staleHint": "In sospeso finché non sarà possibile rileggere questa fattura: potrebbe essere già stata emessa o inviata, oppure essere cambiata.",
-    "sentMeanwhile": "Questa fattura è stata inviata nel frattempo: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
+    "sentMeanwhile": "Questa fattura è stata inviata nel frattempo: il messaggio è stato chiuso e non è stato inviato di nuovo nulla.",
+    "timeChanges": {
+      "title": "Alcune registrazioni di tempo sono cambiate dopo la creazione di questa bozza",
+      "intro": "Queste righe fatturano ore diverse da quelle ora presenti nel foglio ore. Il foglio ore è stato corretto, oppure la quantità è stata modificata qui. Seleziona le righe che prendono le ore del foglio ore.",
+      "line": "Riga",
+      "onInvoice": "Sulla fattura",
+      "onTimesheet": "Nel foglio ore",
+      "hours": "{{hours}} h ({{amount}})",
+      "takeOver": "Usa le ore del foglio ore",
+      "keep": "Mantieni le ore della fattura",
+      "takenOver_one": "{{count}} riga ora fattura le ore del foglio ore",
+      "takenOver": "{{count}} righe ora fatturano le ore del foglio ore",
+      "error": "Impossibile riprendere le ore",
+      "changedAgain": "Una registrazione di tempo è cambiata di nuovo. Queste sono le ore attuali.",
+      "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di questa bozza."
+    }
   },
   "invoiceDetail": {
     "currency": {
@@ -2486,12 +2495,12 @@
     "backLabel": "Fatture",
     "backToInvoices": "Torna alle fatture",
     "draftTitle": "Fattura in bozza",
+    "unsavedConfirm": "Questa fattura contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
     "errors": {
       "loadFailed": "Impossibile caricare la fattura",
-      "missingId": "ID fattura mancante",
-      "notFound": "Fattura non trovata.",
-      "unavailable": "Fattura non disponibile."
+      "missingId": "ID fattura mancante"
     },
+    "object": "fattura",
     "tabs": {
       "editor": "Editor",
       "preview": "Anteprima",
@@ -2573,21 +2582,14 @@
     },
     "empty": {
       "description": "Componi tempo e parti non fatturati in una bozza oppure parti da una fattura vuota.",
-      "filtered": "Nessuna fattura corrisponde a questi filtri.",
       "title": "Nessuna fattura"
     },
     "errors": {
-      "loadInvoices": "Impossibile caricare le fatture",
       "loadOrganizations": "Impossibile caricare le organizzazioni.",
       "loadSites": "Impossibile caricare i siti."
     },
     "filters": {
-      "allStatuses": "Tutti gli stati",
-      "issuedFrom": "Emesse da",
-      "issuedTo": "Emesse fino a",
-      "searchAria": "Cerca fatture",
-      "searchPlaceholder": "Cerca numero o org",
-      "statusAria": "Filtra per stato"
+      "searchPlaceholder": "Cerca numero o org"
     },
     "newInvoice": "Nuova fattura",
     "stats": {
@@ -2605,12 +2607,9 @@
       "due": "Scadenza",
       "issued": "Emessa",
       "number": "Numero",
-      "selectAll": "Seleziona tutte le fatture",
-      "selectInvoice": "Seleziona fattura {{invoice}}",
       "total": "Totale"
     },
     "title": "Fatture",
-    "tryAgain": "Riprova",
     "exportBillables": "Esporta fatturabili",
     "exportBillablesDialogTitle": "Esporta fatturabili"
   },
@@ -2782,9 +2781,6 @@
     "readOnlyNoPartnerWideNotice": "Le impostazioni di fatturazione si applicano a tutte le organizzazioni, quindi modificarle richiede l'accesso completo alle organizzazioni del partner. Hai accesso in sola lettura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Torna a {{label}}"
-    },
     "sortableTh": {
       "ascending": "Crescente",
       "descending": "Decrescente",

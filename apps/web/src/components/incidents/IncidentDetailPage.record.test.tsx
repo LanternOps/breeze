@@ -29,6 +29,7 @@ vi.mock('@/lib/downloadBlob', () => download);
 
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { openFindingHref } from '../security/threats/findingLinks';
 import IncidentDetailPage from './IncidentDetailPage';
 
 const ID = '9f1c0f4e-0000-4000-8000-000000000001';
@@ -527,5 +528,81 @@ describe('what was done', () => {
     await open('contained', '#evidence');
     await user.click(await screen.findByTestId('incident-evidence-hash-e-1'));
     expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+});
+
+describe('the finding that the incident came from', () => {
+  const KEY = 's1:c0000000-0000-4000-8000-000000000001';
+  const withFinding = (finding: Json | null | undefined, sourceType: string | null = 's1_threat', sourceRef: string | null = 'v-1') => {
+    server.incident = { ...server.incident, sourceType, sourceRef };
+    if (finding !== undefined) (server as Json).finding = finding;
+    return open();
+  };
+  const line = () => screen.queryByTestId('incident-found-by');
+  const link = () => screen.queryByTestId('incident-found-by-link');
+
+  it('is named and linked to its place in the threat list', async () => {
+    await withFinding({ key: KEY, title: 'example.exe' });
+    expect(line()).toHaveTextContent('Found by SentinelOne: example.exe');
+    expect(link()).toHaveAttribute('href', openFindingHref(KEY as never));
+    // The line takes the place of the older one, which looks the finding up by itself.
+    expect(screen.queryByTestId('incident-source-finding')).toBeNull();
+    expect(fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/s1/'))).toEqual([]);
+  });
+
+  it.each([
+    ['security_threat', 'Found by Breeze'],
+    ['s1_threat', 'Found by SentinelOne'],
+    ['huntress_incident', 'Found by Huntress'],
+    ['edr_detection', 'Found by an EDR product'],
+  ])('%s: without a finding to open, the source is named without a link', async (sourceType, text) => {
+    await withFinding(null, sourceType);
+    expect(line()).toHaveTextContent(text);
+    expect(link()).toBeNull();
+  });
+
+  it.each([
+    ['bitdefender', 'Found by Bitdefender GravityZone: script.ps1'],
+    ['emsisoft', 'Found by Emsisoft: script.ps1'],
+    // A server that does not say, or a source that this web does not know yet.
+    [undefined, 'Found by an EDR product: script.ps1'],
+    ['constructor', 'Found by an EDR product: script.ps1'],
+    ['newvendor', 'Found by an EDR product: script.ps1'],
+    [7, 'Found by an EDR product: script.ps1'],
+  ])('a detection of the EDR framework names its product: %s', async (source, text) => {
+    await withFinding({ key: 'edr:f0000000-0000-4000-8000-000000000001', title: 'script.ps1', source }, 'edr_detection');
+    expect(link()).toHaveTextContent(text);
+  });
+
+  it('a source that this web does not know leaves the name that it has by the type', async () => {
+    await withFinding({ key: KEY, title: 'example.exe', source: 'newvendor' });
+    expect(link()).toHaveTextContent('Found by SentinelOne: example.exe');
+  });
+
+  it.each([null, 'something_else'])('says nothing for the source %s', async (sourceType) => {
+    await withFinding(null, sourceType, null);
+    expect(line()).toBeNull();
+    expect(screen.queryByTestId('incident-source-finding')).toBeNull();
+  });
+
+  it('a server that does not send the field: the incident looks as before', async () => {
+    await withFinding(undefined);
+    expect(line()).toBeNull();
+    expect(screen.getByTestId('incident-source-finding')).toHaveTextContent('Started by');
+    expect(screen.getByTestId('incident-source-finding')).toHaveTextContent('SentinelOne threat');
+  });
+
+  it('a Breeze threat is named also by a server that does not send the field', async () => {
+    await withFinding(undefined, 'security_threat');
+    expect(line()).toHaveTextContent('Found by Breeze');
+    expect(link()).toBeNull();
+  });
+
+  it('while another organization is chosen it says which to choose, for the list would not find it', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    await withFinding({ key: KEY, title: 'example.exe' });
+    expect(line()).toHaveTextContent('Found by SentinelOne: example.exe');
+    expect(line()).toHaveTextContent('Choose that organization at the top of the page');
+    expect(link()).toBeNull();
   });
 });

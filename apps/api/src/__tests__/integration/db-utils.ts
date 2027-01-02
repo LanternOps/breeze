@@ -125,6 +125,8 @@ export interface CreateUserOptions {
    * the many RLS/isolation fixtures (which only need the `users` row) unchanged.
    */
   withMembership?: boolean;
+  /** Grants of the role that `withMembership` creates. Default: none. */
+  membershipPermissions?: Array<{ resource: string; action: string }>;
 }
 
 export async function createUser(options: CreateUserOptions) {
@@ -147,9 +149,11 @@ export async function createUser(options: CreateUserOptions) {
   if (options.withMembership) {
     if (options.orgId) {
       const role = await createRole({ scope: 'organization', orgId: options.orgId, partnerId: options.partnerId });
+      await grantRolePermissions(role.id, options.membershipPermissions ?? []);
       await assignUserToOrganization(user.id, options.orgId, role.id);
     } else {
       const role = await createRole({ scope: 'partner', partnerId: options.partnerId });
+      await grantRolePermissions(role.id, options.membershipPermissions ?? []);
       await assignUserToPartner(user.id, options.partnerId, role.id, 'all');
     }
   }

@@ -26,7 +26,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeviceListSoftwareProjectionArgs } from '@breeze/shared';
-import { devices, softwareInventory } from '../../../db/schema';
+import { devices, deviceSoftwareInventoryState, softwareInventory } from '../../../db/schema';
 import { FilterValueError, softwareVersionKeySql } from '../../filterEngine';
 import { normalizeSoftwareVersion } from '../../softwareVersionCompare';
 import type { DeviceListProjection } from './index';
@@ -125,8 +125,9 @@ function lateral(args: DeviceListSoftwareProjectionArgs): SQL {
            coalesce(jsonb_agg(v.version ORDER BY ${versionKey} DESC NULLS LAST, v.version DESC)
                       FILTER (WHERE v.version IS NOT NULL), '[]'::jsonb) AS versions
       FROM (
-        SELECT nullif(btrim(si.version), '') AS version, max(si.last_seen) AS last_seen
+        SELECT nullif(btrim(si.version), '') AS version, max(GREATEST(si.last_seen, state.confirmed_at AT TIME ZONE 'UTC')) AS last_seen
           FROM ${softwareInventory} si
+          LEFT JOIN ${deviceSoftwareInventoryState} state ON state.device_id = si.device_id
          WHERE ${installationMatch(args)}
          GROUP BY 1
       ) v

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } }),
   registerOrgIdProvider: vi.fn(),
 }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
@@ -34,7 +34,14 @@ const compliance = (i: number) => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const answer = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, statusText: '', json: async () => body }) as unknown as Response;
-const lastUrl = () => new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams;
+/** The baselines of the compliance tab's filter, read in pages of 200. */
+const forPicker = (url: unknown) => String(url).startsWith('/cis/baselines?limit=200');
+const NO_BASELINES = { data: [], pagination: { total: 0 } };
+const listCalls = () => fetchMock.mock.calls.filter(([url]) => !forPicker(url));
+const lastUrl = () => new URL(String(listCalls().at(-1)![0]), 'http://x').searchParams;
+/** Answers the list itself; the picker of baselines stays empty. */
+const listAnswers = (reply: (url: string) => Promise<Response>) =>
+  fetchMock.mockImplementation((url) => (forPicker(url) ? Promise.resolve(answer(NO_BASELINES)) : reply(String(url))));
 
 const LISTS = [
   { name: 'baselines', testId: 'cis-baselines', draw: (refresh = 0) => <CisBaselinesTab refreshKey={refresh} onMutate={vi.fn()} />, row: baseline, text: (i: number) => `Baseline ${i}`, empty: 'No baselines configured.' },
@@ -50,7 +57,7 @@ beforeEach(() => {
 
 describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, empty }) => {
   const serve = (total: number) =>
-    fetchMock.mockImplementation(async (url) => {
+    listAnswers(async (url) => {
       const params = new URL(String(url), 'http://x').searchParams;
       const offset = Number(params.get('offset'));
       const count = Math.max(0, Math.min(Number(params.get('limit')), total - offset));
@@ -98,7 +105,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
 
   it('keeps the rows until the next page is there, and drops an answer that comes too late', async () => {
     const waiting: Record<string, () => void> = {};
-    fetchMock.mockImplementation((url) => new Promise((resolve) => {
+    listAnswers((url) => new Promise((resolve) => {
       const offset = Number(new URL(String(url), 'http://x').searchParams.get('offset'));
       waiting[offset] = () => resolve(answer({ data: [row(offset + 1)], pagination: { total: 540 } }));
     }));
@@ -114,7 +121,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
   });
 
   it('goes to the page of a link that is followed inside the open list, and to the last page past the end', async () => {
-    const answerFor = (total: (search: string | null) => number) => fetchMock.mockImplementation(async (url) => {
+    const answerFor = (total: (search: string | null) => number) => listAnswers(async (url) => {
       const params = new URL(String(url), 'http://x').searchParams;
       const offset = Number(params.get('offset'));
       const all = total(params.get('search'));
@@ -133,7 +140,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
   });
 
   it('shows a failed read with Retry in place of the rows', async () => {
-    fetchMock.mockResolvedValue(answer({}, 500));
+    listAnswers(async () => answer({}, 500));
     render(draw());
     expect(await screen.findByTestId(`${testId}-error`)).toHaveTextContent('Failed to load CIS data');
     expect(screen.queryByText(empty)).toBeNull();
@@ -145,7 +152,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
   it.each([['an empty object', {}], ['data that is no list', { data: 'x', pagination: { total: 3 } }], ['no total', { data: [] }], ['null', null]])(
     'takes an answer in a wrong shape for a failed read: %s',
     async (_name, body) => {
-      fetchMock.mockResolvedValue(answer(body));
+      listAnswers(async () => answer(body));
       render(draw());
       expect(await screen.findByTestId(`${testId}-error`)).toBeInTheDocument();
       serve(1);
@@ -159,7 +166,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     window.history.replaceState(null, '', '#q=nothing');
     render(draw());
     const none = await screen.findByTestId(`${testId}-no-match`);
-    fetchMock.mockImplementation(() => new Promise(() => {}));
+    listAnswers(() => new Promise(() => {}));
     fireEvent.click(within(none).getByRole('button'));
     expect(screen.queryByTestId(`${testId}-empty`)).toBeNull();
     expect(screen.queryByTestId(`${testId}-no-match`)).toBeNull();
@@ -170,7 +177,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     serve(1);
     const { rerender } = render(draw());
     await screen.findByText(text(1));
-    fetchMock.mockResolvedValue(answer({ data: [row(7)], pagination: { total: 1 } }));
+    listAnswers(async () => answer({ data: [row(7)], pagination: { total: 1 } }));
     rerender(draw(1));
     expect(await screen.findByText(text(7))).toBeInTheDocument();
   });
@@ -180,7 +187,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     serve(1);
     render(draw());
     await screen.findByText(text(1));
-    fetchMock.mockImplementation(() => new Promise(() => {}));
+    listAnswers(() => new Promise(() => {}));
     act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
     expect(screen.queryByText(text(1))).toBeNull();
     expect(lastUrl().get('orgId')).toBe('org-2');
@@ -200,14 +207,14 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
   });
 
   it('shows that it loads', async () => {
-    fetchMock.mockImplementation(() => new Promise(() => {}));
+    listAnswers(() => new Promise(() => {}));
     render(draw());
     expect(await screen.findByTestId(`${testId}-loading`)).toBeInTheDocument();
   });
 });
 
 describe('what the CIS lists ask for', () => {
-  beforeEach(() => fetchMock.mockResolvedValue(answer({ data: [], pagination: { total: 0 } })));
+  beforeEach(() => { listAnswers(async () => answer({ data: [], pagination: { total: 0 } })); });
 
   it('compliance: the lowest score first, and the operating system', async () => {
     render(<CisComplianceTab refreshKey={0} />);
@@ -230,12 +237,113 @@ describe('what the CIS lists ask for', () => {
     window.history.replaceState(null, '', '#remediations&status=failed');
     render(<CisRemediationsTab refreshKey={0} />);
     await waitFor(() => expect(lastUrl().get('status')).toBe('failed'));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(listCalls()).toHaveLength(1);
     expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('failed');
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'queued' } });
     await waitFor(() => expect(lastUrl().get('status')).toBe('queued'));
     expect(window.location.hash).toBe('#remediations&status=queued');
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'all' } });
     await waitFor(() => expect(lastUrl().has('status')).toBe(false));
+  });
+
+  const L1 = '11111111-1111-4111-8111-111111111111';
+  it.each([
+    ['low', { minScore: null, maxScore: '59' }],
+    ['medium', { minScore: '60', maxScore: '79' }],
+    ['high', { minScore: '80', maxScore: null }],
+  ])('compliance: the scores of the %s band', async (band, wanted) => {
+    render(<CisComplianceTab refreshKey={0} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Score' }), { target: { value: band } });
+    await waitFor(() => expect({ minScore: lastUrl().get('minScore'), maxScore: lastUrl().get('maxScore') }).toEqual(wanted));
+    expect(lastUrl().has('score')).toBe(false);
+    expect(window.location.hash).toBe(`#score=${band}`);
+  });
+
+  it('compliance: one baseline, active or not, by its name', async () => {
+    useOrgStore.setState({ currentOrgId: 'o' });
+    fetchMock.mockImplementation(async (url) => answer(forPicker(url)
+      ? { data: [{ ...baseline(1), id: L1, name: 'Servers L2', isActive: false }], pagination: { total: 1 } }
+      : NO_BASELINES));
+    render(<CisComplianceTab refreshKey={0} />);
+    await screen.findByRole('option', { name: 'Servers L2' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Baseline' }), { target: { value: L1 } });
+    await waitFor(() => expect(lastUrl().get('baselineId')).toBe(L1));
+    expect(window.location.hash).toBe(`#baselineId=${L1}`);
+  });
+
+  it('compliance: tells apart baselines of the same name while all organizations are in view', async () => {
+    useOrgStore.setState({ allOrgs: true, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] } as never);
+    const same = (id: string, orgId: string | null) => ({ ...baseline(1), id, name: 'Servers', orgId });
+    fetchMock.mockImplementation(async (url) => answer(forPicker(url)
+      ? { data: [same('a', 'org-1'), same('b', 'org-2'), same('c', null)], pagination: { total: 3 } }
+      : NO_BASELINES));
+    render(<CisComplianceTab refreshKey={0} />);
+    for (const name of ['Servers (Acme)', 'Servers (Globex)', 'Servers (All orgs)']) expect(await screen.findByRole('option', { name })).toBeInTheDocument();
+  });
+
+  it('compliance: says that the filter is on also when its baseline is not in the list', async () => {
+    window.history.replaceState(null, '', `#compliance&baselineId=${L1}`);
+    render(<CisComplianceTab refreshKey={0} />);
+    await screen.findByRole('option', { name: 'Another baseline' });
+    expect(screen.getByRole('combobox', { name: 'Baseline' })).toHaveValue(L1);
+    expect(lastUrl().get('baselineId')).toBe(L1);
+  });
+
+  it('compliance: says when the baselines of the filter could not be read', async () => {
+    useOrgStore.setState({ currentOrgId: 'o' });
+    fetchMock.mockImplementation(async (url) => (forPicker(url) ? answer({}, 500) : answer(NO_BASELINES)));
+    render(<CisComplianceTab refreshKey={0} />);
+    expect(await screen.findByRole('option', { name: 'Baselines could not be loaded' })).toBeDisabled();
+  });
+
+  it('compliance: reads the baselines after the first 200 too', async () => {
+    useOrgStore.setState({ currentOrgId: 'o' });
+    fetchMock.mockImplementation(async (url) => {
+      const offset = Number(new URL(String(url), 'http://x').searchParams.get('offset'));
+      return answer(forPicker(url)
+        ? { data: Array.from({ length: offset ? 1 : 200 }, (_, i) => baseline(offset + i + 1)), pagination: { total: 201 } }
+        : NO_BASELINES);
+    });
+    render(<CisComplianceTab refreshKey={0} />);
+    expect(await screen.findByRole('option', { name: 'Baseline 201' })).toBeInTheDocument();
+  });
+});
+
+describe('whose device a remediation is for', () => {
+  const rows = [{ ...remediation(1), orgId: 'org-2', baselineId: 'b9', baselineName: 'Servers L2' }];
+  beforeEach(() => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] } as never);
+    listAnswers(async () => answer({ data: rows, pagination: { total: 1 } }));
+  });
+
+  it('names the organization while all are in view', async () => {
+    useOrgStore.setState({ allOrgs: true, organizationsLoaded: true } as never);
+    render(<CisRemediationsTab refreshKey={0} />);
+    expect(await screen.findByRole('link', { name: 'Globex' })).toBeInTheDocument();
+  });
+
+  it('does not repeat the one that is selected', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    render(<CisRemediationsTab refreshKey={0} />);
+    await screen.findByText('Host 1');
+    expect(screen.queryByText('Globex')).toBeNull();
+  });
+
+  it('opens the baseline from its name', async () => {
+    render(<CisRemediationsTab refreshKey={0} />);
+    expect(await screen.findByRole('link', { name: 'Servers L2' })).toHaveAttribute('href', '#baselines&baseline=b9');
+  });
+
+  it('shows the reason of the request to the person who decides, in the row and in the question', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    listAnswers(async () => answer({
+      data: [{ ...rows[0], status: 'pending_approval', approvalStatus: 'pending', requestedBy: 'u2', details: { reason: 'Agreed for the audit' } }],
+      pagination: { total: 1 },
+    }));
+    render(<CisRemediationsTab refreshKey={0} />);
+    fireEvent.click(await screen.findByTestId('cis-remediation-toggle-r1'));
+    expect(screen.getByTestId('cis-remediation-detail-r1')).toHaveTextContent('Reason for the requestAgreed for the audit');
+    fireEvent.click(screen.getByTestId('cis-remediation-approve-r1'));
+    expect(await screen.findByTestId('cis-remediation-decision-reason')).toHaveTextContent('Reason for the request: Agreed for the audit');
   });
 });

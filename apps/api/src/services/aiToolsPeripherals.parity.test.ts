@@ -7,6 +7,7 @@ vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_c: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),

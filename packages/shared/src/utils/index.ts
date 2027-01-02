@@ -44,6 +44,7 @@ export * from './aiToolLabels';
 export * from './scriptSecurityPatterns';
 export * from './scriptLaneGrant';
 export * from './commandOutput';
+export * from './scriptOutputExcerpt';
 // Deliberately NOT `export *`. `compileExcludeMatcher` is a code-point port of
 // the agent's matcher and knowingly diverges from Go on mid-rune byte offsets
 // and Unicode special-casing (see matcherPortLimitations in
@@ -104,3 +105,4 @@ export * from './patchOutcomes';
 
 // Web pages of a network device from its stored scan (#15481)
 export * from './networkPorts';
+export * from './snmpCollection';

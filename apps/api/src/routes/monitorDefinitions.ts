@@ -4,7 +4,7 @@ import { policyAwareMonitorEventLogWarnings } from '../services/monitorEventLogW
 import { monitorConversionRoutes } from './monitorDefinitions.conversion';
 import { registerMonitorDefinitionBulkRoutes } from './monitorDefinitionsBulk';
 import { z } from 'zod';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { zValidator } from '../lib/validation';
 import { db } from '../db';
 import {
@@ -13,7 +13,9 @@ import {
   configurationPolicies,
   devices,
   deviceGroupMemberships,
+  deviceGroups,
   configPolicyMonitors,
+  sites,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
@@ -33,7 +35,7 @@ import {
 } from '../services/monitors/monitorService';
 import { buildCompiledCondition } from '../services/monitors/monitorCompiler';
 import { MONITOR_KIND_SPECS } from '../services/monitors/kinds';
-import { resolveMonitorsForDevice } from '../services/monitors/monitorResolver';
+import { resolveMonitorsForDevices } from '../services/monitors/monitorBatchResolver';
 import {
   monitorsLinkSettings,
   readMonitorsLink,
@@ -373,6 +375,17 @@ const attachSchema = z.union([
   }),
 ]);
 
+/** The organization of an assignment target; null for a device group of the partner. */
+async function organizationOfTarget(
+  level: 'organization' | 'site' | 'device_group',
+  targetId: string,
+): Promise<string | null> {
+  if (level === 'organization') return targetId;
+  const table = level === 'site' ? sites : deviceGroups;
+  const [target] = await db.select({ orgId: table.orgId }).from(table).where(eq(table.id, targetId)).limit(1);
+  return target?.orgId ?? null;
+}
+
 // POST /monitors/:id/attachments
 monitorDefinitionRoutes.post(
   '/:id/attachments',
@@ -463,6 +476,32 @@ monitorDefinitionRoutes.post(
         return policy;
       });
       configPolicyId = created.id;
+
+      // The entries POST /configuration-policies and its assignments route
+      // write (#15859). The assignment's entry names the organization that the
+      // policy now reaches, also when the policy itself belongs to the partner.
+      const { level, targetId } = body.createPolicyFor;
+      const policyEntry = {
+        resourceType: 'configuration_policy',
+        resourceId: created.id,
+        resourceName: created.name,
+      };
+      writeRouteAudit(c, {
+        ...policyEntry,
+        orgId: created.orgId,
+        action: 'config_policy.create',
+        details: {
+          ...(created.orgId ? {} : { ownerScope: 'partner', partnerId: created.partnerId }),
+          parentPolicyId: created.parentPolicyId ?? null,
+          monitorId: monitor.id,
+        },
+      });
+      writeRouteAudit(c, {
+        ...policyEntry,
+        orgId: created.orgId ?? await organizationOfTarget(level, targetId),
+        action: 'config_policy.assign',
+        details: { level, targetId, priority: 0 },
+      });
     }
 
     const { linkId, items, inheritance } = await readMonitorsLink(configPolicyId);
@@ -592,7 +631,12 @@ monitorDefinitionRoutes.delete(
   },
 );
 
+/** How many devices one answer of `GET /:id/devices` looks at. */
+const MAX_DEVICE_CANDIDATES = 1000;
+
 // GET /monitors/:id/devices — which devices this monitor actually resolves to.
+// `hasMore`: there are more devices than were looked at. Not the same as a full
+// answer, because a device that was looked at and is not covered is left out.
 monitorDefinitionRoutes.get(
   '/:id/devices',
   requireScope('organization', 'partner', 'system'),
@@ -615,7 +659,7 @@ monitorDefinitionRoutes.get(
         eq(configPolicyFeatureLinks.id, configPolicyMonitors.featureLinkId),
       )
       .where(eq(configPolicyMonitors.monitorId, monitor.id));
-    if (attachingPolicies.length === 0) return c.json({ data: [] });
+    if (attachingPolicies.length === 0) return c.json({ data: [], hasMore: false });
 
     const policyIds = [...new Set(attachingPolicies.map((p) => p.configPolicyId))];
     const children = await db
@@ -628,7 +672,7 @@ monitorDefinitionRoutes.get(
       .select({ level: configPolicyAssignments.level, targetId: configPolicyAssignments.targetId })
       .from(configPolicyAssignments)
       .where(inArray(configPolicyAssignments.configPolicyId, allPolicyIds));
-    if (assignments.length === 0) return c.json({ data: [] });
+    if (assignments.length === 0) return c.json({ data: [], hasMore: false });
 
     const byLevel = (level: string) =>
       assignments.filter((a) => a.level === level).map((a) => a.targetId);
@@ -656,16 +700,19 @@ monitorDefinitionRoutes.get(
         )}))`,
       );
     }
-    if (deviceConditions.length === 0) return c.json({ data: [] });
+    if (deviceConditions.length === 0) return c.json({ data: [], hasMore: false });
 
     // Site axis: RLS does not defend it, so a site-restricted caller is narrowed
     // here, inside the query — filtering after the LIMIT would silently drop
     // in-scope devices. `undefined` = unrestricted; `[]` = no site at all.
     const allowedSiteIds = auth.allowedSiteIds;
-    if (allowedSiteIds?.length === 0) return c.json({ data: [] });
+    if (allowedSiteIds?.length === 0) return c.json({ data: [], hasMore: false });
 
-    const candidates = await db
-      .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName })
+    const found = await db
+      .select({
+        id: devices.id, hostname: devices.hostname, displayName: devices.displayName,
+        orgId: devices.orgId,
+      })
       .from(devices)
       .where(
         and(
@@ -674,7 +721,11 @@ monitorDefinitionRoutes.get(
           sql`(${sql.join(deviceConditions, sql` OR `)})`,
         ),
       )
-      .limit(1000);
+      // By the name that `deviceName` gives, so that two reads look at the same devices.
+      .orderBy(sql`lower(coalesce(nullif(${devices.displayName}, ''), ${devices.hostname}))`, asc(devices.id))
+      .limit(MAX_DEVICE_CANDIDATES + 1);
+    const hasMore = found.length > MAX_DEVICE_CANDIDATES;
+    const candidates = hasMore ? found.slice(0, MAX_DEVICE_CANDIDATES) : found;
 
     // #5290 — one indexed read of the operational state for the whole monitor,
     // merged onto the resolved devices below. A pair with no state row has
@@ -682,15 +733,16 @@ monitorDefinitionRoutes.get(
     const activity = await listMonitorDeviceActivity(monitor.id, auth);
     const activityByDevice = new Map(activity.map((row) => [row.deviceId, row]));
 
+    const resolutions = await resolveMonitorsForDevices(candidates.map((device) => device.id));
     const data: Array<Record<string, unknown>> = [];
     for (const device of candidates) {
       // A device that vanished between the candidate query above and here
       // (raced a delete) resolves as `device_missing`, not a fabricated
       // "zero monitors apply" — either way it drops out of this listing,
       // but the two must stay distinguishable at the resolver (#5677).
-      const resolution = await resolveMonitorsForDevice(device.id);
+      const resolution = resolutions.get(device.id);
       const match =
-        resolution.kind === 'resolved'
+        resolution?.kind === 'resolved'
           ? resolution.monitors.find((m) => m.monitorId === monitor.id)
           : undefined;
       if (!match) continue;
@@ -698,6 +750,7 @@ monitorDefinitionRoutes.get(
       data.push({
         deviceId: device.id,
         deviceName: device.displayName || device.hostname,
+        orgId: device.orgId,
         enabled: match.enabled,
         overrides: match.overrides,
         sourcePolicyId: match.sourcePolicyId,
@@ -716,7 +769,7 @@ monitorDefinitionRoutes.get(
       });
     }
 
-    return c.json({ data });
+    return c.json({ data, hasMore });
   },
 );
 

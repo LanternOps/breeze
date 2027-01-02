@@ -2,7 +2,8 @@
  * Platform review of instance advisories for third-party patch versions (#14129, plan W4a Task 4,
  * spec §9 and §11).
  *
- *   GET  /admin/patch-advisories[?state=]      every advisory, any state, with counts computed now
+ *   GET  /admin/patch-advisories[?state=]      every advisory, any state, with counts computed now;
+ *                                              with limit, offset, sort, order or search, one page and the total
  *   POST /admin/patch-advisories/:id/activate  candidate → active (MFA, audited)
  *   POST /admin/patch-advisories/:id/withdraw  candidate | active → withdrawn, reason required (MFA, audited)
  *   GET  /admin/patch-advisories/feed-status   the signed feed's configuration (never a key) and cursor
@@ -36,6 +37,8 @@ import { readPatchAdvisoryFeedConfig } from '../../services/patchAdvisories/feed
 import { readPatchAdvisoryFeedStatus } from '../../services/patchAdvisories/feedSync';
 import { enqueuePatchAdvisoryFeedSyncNow } from '../../jobs/patchAdvisoryFeedSync';
 import { loadFeedExport } from '../../services/patchAdvisories/feedEntry';
+import { chosenOrder, listSortParams } from '../../utils/listSort';
+import { escapeLike } from '../../utils/sql';
 
 export const patchAdvisoryAdminRoutes = new Hono();
 
@@ -44,7 +47,27 @@ export const PATCH_ADVISORY_ADMIN_LIST_LIMIT = 500;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const listQuerySchema = z.object({ state: z.enum(PATCH_ADVISORY_STATES).optional() }).strict();
+/**
+ * What the list can be sorted by. The counts are not among them: they are computed for the rows of
+ * the page alone. A version is ordered by its numbers (1.9 before 1.10), and severity and state by
+ * their rank.
+ */
+const STATE_RANK = sql`CASE a.state WHEN 'candidate' THEN 0 WHEN 'active' THEN 1 WHEN 'withdrawn' THEN 2 ELSE 3 END`;
+const SORT_COLUMNS = {
+  package: sql`lower(a.package_id)`,
+  version: sql`string_to_array(btrim(regexp_replace(a.version, '[^0-9]+', '.', 'g'), '.'), '.')::numeric[]`,
+  severity: sql`CASE a.severity WHEN 'removes_app' THEN 1 ELSE 0 END`,
+  state: STATE_RANK,
+  expires: sql`a.expires_at`,
+};
+
+const listQuerySchema = z.object({
+  state: z.enum(PATCH_ADVISORY_STATES).optional(),
+  search: z.string().trim().min(1).max(255).optional(),
+  limit: z.coerce.number().int().min(1).max(PATCH_ADVISORY_ADMIN_LIST_LIMIT).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  ...listSortParams(['package', 'version', 'severity', 'state', 'expires']),
+}).strict();
 const idParamSchema = z.object({ id: z.string().guid() });
 export const withdrawBodySchema = z.strictObject({ reason: z.string().trim().min(3).max(500) });
 export const publishApprovalBodySchema = z.strictObject({ approved: z.boolean() });
@@ -126,20 +149,34 @@ function toAdminAdvisory(row: AdminRow, windowDays: number) {
 
 // GET /admin/patch-advisories
 patchAdvisoryAdminRoutes.get('/', zValidator('query', listQuerySchema), async (c) => {
-  const { state } = c.req.valid('query');
+  const { state, search, limit = PATCH_ADVISORY_ADMIN_LIST_LIMIT, offset = 0, sort, order } = c.req.valid('query');
+  // Who asks for none of these gets the answer without a total, as it was before there were pages.
+  const paged = Object.keys(c.req.valid('query')).some((key) => key !== 'state');
+  const pattern = search ? `%${escapeLike(search)}%` : null;
+  const where = sql.join([
+    state ? sql`a.state = ${state}` : sql`true`,
+    ...(pattern ? [sql`(a.package_id ILIKE ${pattern} OR a.version ILIKE ${pattern})`] : []),
+  ], sql` AND `);
+  const orderBy = sql.join(
+    [...chosenOrder(SORT_COLUMNS, { sort, order }), STATE_RANK, sql`a.first_flagged_at DESC`, sql`a.id`],
+    sql`, `,
+  );
   const now = new Date();
   const t = advisoryThresholds();
   const since = new Date(now.getTime() - t.windowDays * DAY_MS).toISOString();
   const eligible = eligiblePartnerPredicate(now, { alias: 'p', minPartnerAgeDays: t.minPartnerAgeDays });
   const versionFault = sql.join(VERSION_FAULT_FAILURE_CLASSES.map((v) => sql`${v}`), sql`, `);
-  const rows = await withAdminSystemScope(() => db.execute<AdminRow>(sql`
+  const { rows, total } = await withAdminSystemScope(async () => {
+    const counted = paged
+      ? [...await db.execute<{ total: number | string }>(sql`SELECT count(*) AS total FROM patch_advisories a WHERE ${where}`)]
+      : [];
+    const page = await db.execute<AdminRow>(sql`
     WITH a AS (
       SELECT a.*
         FROM patch_advisories a
-       WHERE ${state ? sql`a.state = ${state}` : sql`true`}
-       ORDER BY CASE a.state WHEN 'candidate' THEN 0 WHEN 'active' THEN 1 WHEN 'withdrawn' THEN 2 ELSE 3 END,
-                a.first_flagged_at DESC, a.id
-       LIMIT ${PATCH_ADVISORY_ADMIN_LIST_LIMIT}
+       WHERE ${where}
+       ORDER BY ${orderBy}
+       LIMIT ${limit} OFFSET ${offset}
     ),
     ev AS (
       SELECT a.id AS advisory_id, o.device_id, org.partner_id, o.outcome,
@@ -184,10 +221,14 @@ patchAdvisoryAdminRoutes.get('/', zValidator('query', listQuerySchema), async (c
       FROM a
       LEFT JOIN c ON c.advisory_id = a.id
       LEFT JOIN users u ON u.id = a.reviewed_by
-     ORDER BY CASE a.state WHEN 'candidate' THEN 0 WHEN 'active' THEN 1 WHEN 'withdrawn' THEN 2 ELSE 3 END,
-              a.first_flagged_at DESC, a.id
-  `), 'patchAdvisoryAdminList');
-  return c.json({ data: [...rows].map((r) => toAdminAdvisory(r, t.windowDays)) });
+     ORDER BY ${orderBy}
+  `);
+    return { rows: [...page], total: Number(counted[0]?.total ?? 0) };
+  }, 'patchAdvisoryAdminList');
+  return c.json({
+    data: rows.map((r) => toAdminAdvisory(r, t.windowDays)),
+    ...(paged ? { pagination: { total, limit, offset } } : {}),
+  });
 });
 
 type Transitioned = {

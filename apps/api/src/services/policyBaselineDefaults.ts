@@ -44,6 +44,7 @@ export function getRemoteAccessBaseline(): RemoteAccessSettings {
     remoteTools: true,
     clipboardHostToViewer: !isHosted,
     clipboardViewerToHost: true,
+    blankWallpaper: true,
     enableProxy: true,
     defaultAllowedPorts: [],
     autoEnableProxy: false,

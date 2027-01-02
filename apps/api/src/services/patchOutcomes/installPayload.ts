@@ -1,4 +1,4 @@
-import { agentSupportsPatchOutcomes, providerVersionSchema, type HoldReasonCode } from '@breeze/shared';
+import { agentSupportsPatchOutcomes, providerVersionSchema, type HoldOrigin, type HoldReasonCode } from '@breeze/shared';
 import { patchProviderKey, type ProviderKey } from './providerKey';
 import {
   findHeld,
@@ -9,6 +9,7 @@ import {
   type HeldVersion,
   type HeldVersionIndex,
 } from '../patchHolds/resolver';
+import { holdOriginOf } from '../patchHolds/match';
 
 /**
  * One `install_patches` payload builder for every creator (#14129, plan W2a Task 8, contract C6):
@@ -77,6 +78,7 @@ export type InstallPayloadRefusal = {
   /** The held version for `held_version`; this device's offered version (or null) otherwise. */
   version: string | null;
   reasonCode: HoldReasonCode;
+  origin: HoldOrigin;
   /** ISO; null = held until released. */
   expiresAt: string | null;
 };
@@ -151,6 +153,7 @@ function judgeRef(
         packageId: hit.packageId,
         version: hit.version,
         reasonCode: hit.reasonCode,
+        origin: holdOriginOf(hit),
         expiresAt: iso(hit.expiresAt),
       },
     };
@@ -169,6 +172,7 @@ function judgeRef(
         packageId: representative.packageId,
         version: ref.expectedVersion,
         reasonCode: representative.reasonCode,
+        origin: holdOriginOf(representative),
         expiresAt: iso(representative.expiresAt),
       },
     };

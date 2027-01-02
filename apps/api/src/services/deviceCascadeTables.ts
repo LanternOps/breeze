@@ -200,6 +200,9 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Vendor update status (#11068) — FK (device_id, org_id) -> devices(id, org_id)
   // ON DELETE CASCADE; leaf table, no children.
   'device_oem_update_status',
+  // Patch compliance against the ring (#15191) — FK (device_id, org_id) -> devices(id, org_id)
+  // ON DELETE CASCADE; leaf table, no children.
+  'device_patch_compliance',
   // Per-volume disk history (#13090) — both FK (device_id, org_id) -> devices(id, org_id)
   // ON DELETE CASCADE. The history row also FKs its catalog row ((volume_id, device_id)
   // -> device_volumes(id, device_id) ON DELETE CASCADE), so it is listed first.

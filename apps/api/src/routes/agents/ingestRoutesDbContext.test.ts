@@ -103,6 +103,7 @@ vi.mock('../../db', async () => {
     insert: (table: unknown) => chain('insert', table),
     update: (table: unknown) => chain('update', table),
     delete: (table: unknown) => chain('delete', table),
+    execute: async () => [],
     transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(fakeDb),
   };
 

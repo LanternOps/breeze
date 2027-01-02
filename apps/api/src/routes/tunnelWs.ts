@@ -14,7 +14,13 @@ import { holdsTicketSocket } from './remoteTicketSocket';
 import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { captureException } from '../services/sentry';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
-import { isViewerSessionRevoked, revokeViewerSession } from '../services/viewerTokenRevocation';
+import { lookupViewerSessionRevocation, revokeViewerSession } from '../services/viewerTokenRevocation';
+import {
+  UNVERIFIED_CLOSE_REASON,
+  judgeLiveCheck,
+  warnUnanswered,
+  withLiveCheckTimeout,
+} from '../services/remoteLiveCheck';
 import { getTrustedClientIp } from '../services/clientIp';
 import { createAuditLogAsync } from '../services/auditService';
 import { getRedis } from '../services/redis';
@@ -23,6 +29,7 @@ import {
   bindRemoteConnection,
   installLocalRemoteConnection,
   ownsSafeRemoteConnection,
+  remoteCheckTick,
   removeExactLocalRemoteConnection,
   renewExactRemoteConnectionLease,
   type RemoteConnectionIdentity,
@@ -68,6 +75,8 @@ interface TunnelConnection extends RemoteConnectionLease {
   leaseRenewalInterval?: ReturnType<typeof setInterval>;
   cleanupRetryTimeout?: ReturnType<typeof setTimeout>;
   lastPongAt: number;
+  /** When a periodic check last got a positive answer; the start until then. */
+  authorityConfirmedAt?: number;
 }
 
 const activeTunnelConnections = new Map<string, TunnelConnection>();
@@ -87,6 +96,8 @@ const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=
 
 // Server-side ping/pong constants
 const PING_INTERVAL_MS = 30_000;
+/** How long one periodic check waits for an answer. */
+const TUNNEL_LIVE_CHECK_TIMEOUT_MS = 5_000;
 // Generous tolerance: noVNC-driven tunnels have no JSON-level pong reply, so
 // we rely on any inbound message (binary or text) as liveness. Backgrounded
 // tabs can throttle client timers, so give the client up to ~2 minutes of
@@ -509,11 +520,16 @@ export async function revalidateTunnelSession(
   tunnelId: string,
   conn: Pick<TunnelConnection, 'userId' | 'deviceId' | 'tunnelType'>,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const result = await authorizeRemoteSessionContinuation(
-    { sessionId: tunnelId, sessionType: 'tunnel', userId: conn.userId },
-    [PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE],
-    // While its agent may be back on this process, an offline device is left to the reconnect grace (#14399 item 1).
-    'live-recheck',
+  const result = await withLiveCheckTimeout<Awaited<ReturnType<typeof authorizeRemoteSessionContinuation>>>(
+    authorizeRemoteSessionContinuation(
+      { sessionId: tunnelId, sessionType: 'tunnel', userId: conn.userId },
+      [PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE],
+      // While its agent may be back on this process, an offline device is left to the reconnect grace (#14399 item 1).
+      'live-recheck',
+    ),
+    // A database that never answers must not hide the end of the grace.
+    { ok: false, status: 503, reason: 'authorization_unavailable' },
+    TUNNEL_LIVE_CHECK_TIMEOUT_MS,
   );
   return result.ok
     ? { ok: true as const }
@@ -548,11 +564,11 @@ async function closeRevokedTunnelSocket(
 
 /**
  * Mid-session revocation gate for a live tunnel socket. Combines the
- * cross-instance Redis revoke flag (`isViewerSessionRevoked`, set by
- * `revokeViewerSession` on teardown elsewhere) with the DB revalidation
- * above. Fails CLOSED: any thrown error or revoked/invalid state tears the
- * socket down so a revoked user/device cannot keep forwarding traffic.
- * Returns `true` when the socket was closed.
+ * cross-instance Redis revoke flag (set by `revokeViewerSession` on teardown
+ * elsewhere) with the DB revalidation above. A thrown error or a revoked or
+ * invalid state tears the socket down so a revoked user/device cannot keep
+ * forwarding traffic; a check that got no answer does so only after the grace
+ * (services/remoteLiveCheck.ts). Returns `true` when the socket was closed.
  */
 export async function enforceTunnelRevocation(tunnelId: string, ws: WSContext): Promise<boolean> {
   const conn = activeTunnelConnections.get(tunnelId);
@@ -563,8 +579,8 @@ export async function enforceTunnelRevocation(tunnelId: string, ws: WSContext): 
   ) return false;
 
   try {
-    const revoked = await isViewerSessionRevoked(tunnelId);
-    if (revoked) {
+    const teardownFlag = await lookupViewerSessionRevocation(tunnelId);
+    if (teardownFlag === 'revoked') {
       console.warn(`[TunnelWs] Tunnel ${tunnelId} revoked mid-session, closing socket`);
       return closeRevokedTunnelSocket(
         tunnelId,
@@ -576,6 +592,25 @@ export async function enforceTunnelRevocation(tunnelId: string, ws: WSContext): 
     }
 
     const check = await revalidateTunnelSession(tunnelId, conn);
+    const now = Date.now();
+    const verdict = judgeLiveCheck({
+      teardownFlag,
+      authority: check,
+      lastConfirmedAt: conn.authorityConfirmedAt ?? conn.startedAt.getTime(),
+      now,
+    });
+    if (verdict === 'confirmed') {
+      conn.authorityConfirmedAt = now;
+      return false;
+    }
+    if (verdict === 'unverified') {
+      warnUnanswered('tunnel', `tunnel ${tunnelId}: access could not be verified, kept for now`);
+      return false;
+    }
+    if (verdict === 'end_unverified') {
+      console.warn(`[TunnelWs] Tunnel ${tunnelId}: no access check got an answer for too long, closing socket`);
+      return closeRevokedTunnelSocket(tunnelId, conn, ws, UNVERIFIED_CLOSE_REASON, UNVERIFIED_CLOSE_REASON);
+    }
     if (!check.ok) {
       console.warn(`[TunnelWs] Tunnel ${tunnelId} access revoked mid-session (${check.reason}), closing socket`);
       return closeRevokedTunnelSocket(
@@ -905,16 +940,18 @@ function createTunnelWsHandlers(
         // Server-side ping to detect stale connections
         connection.pingInterval = setInterval(() => {
           const conn = activeTunnelConnections.get(tunnelId);
-          if (
-            !conn
-            || !connectionIdentity
-            || !ownsSafeRemoteConnection(
-              activeTunnelConnections,
-              tunnelId,
-              connectionIdentity,
-              ws,
-            )
-          ) return;
+          if (!conn || !connectionIdentity) return;
+          const tick = remoteCheckTick(activeTunnelConnections, tunnelId, connectionIdentity, ws);
+          if (tick === 'lost') {
+            // As after a renewal that failed.
+            void closeTunnelInBackground(tunnelId, {
+              expectedWs: ws,
+              connection: connectionIdentity,
+              notifyAgent: true,
+              reason: 'Lease renewal failed',
+            }, 'lease_renewal');
+          }
+          if (tick !== 'run') return;
 
           if (Date.now() - conn.lastPongAt > PING_INTERVAL_MS + PONG_TIMEOUT_MS) {
             console.warn(`[TunnelWs] Stale tunnel connection ${tunnelId}, closing`);

@@ -19,7 +19,8 @@ The number counts the findings in the page file. The shared faults below come on
 - `DiscoveryPage` holds the network map, assets and changes as tabs.
 - `/onedrive` uses the shared device list. The list is marked on `/devices`; here only what the page adds.
 - The network map explorer is its own body of work and was not marked; `/discovery` and the network asset record both open it.
-- A network asset is shown by four pages: Discovery, Network, Printers and the network class of Devices. SF4 asks which of them keeps the list.
+- A network asset is shown by four pages: Discovery, Network, Printers and the network class of Devices. The first three draw one shared list, `components/networkAssets/NetworkAssetListView.tsx` (SF4).
+- `DiscoveredAssetList.tsx` and `PrinterSuppliesTable.tsx` in the evidence are files of the commit above. They are gone since #15716 and #15713.
 
 ## Types
 
@@ -43,7 +44,7 @@ A fault that repeats on many pages, described once. Each page file names the one
 ### SF2. A network asset row does not offer the printer's, switch's or camera's own web page, and has no row menu: the user opens the record first.
 - Rule: 3. Pages: 3.
 - Cost: A. Size: M.
-- Fix: One network asset row menu with Open web UI, Settings, Pause and Approve, on `ActionMenu`, used by all three lists. Filed: . Fixed: .
+- Fix: One network asset row menu with Open web UI, Settings, Pause and Approve, on `ActionMenu`, used by all three lists. Filed: . Fixed: #15709, #15711, #15713 (the shared list draws `NetworkAssetRowActions` on each row).
 - Belongs to: this area.
 - A search for "proxy" and "webui" in the printers folder, `MonitoringAssetsDashboard.tsx`, `DiscoveredAssetList.tsx` and `AssetDetailModal.tsx` finds nothing. The record has the action in its header (`components/devices/networkDevice/NetworkDeviceHeader.tsx:140-151`). This is scenario S9.
 
@@ -56,7 +57,7 @@ A fault that repeats on many pages, described once. Each page file names the one
 ### SF3. Names of network assets, sites and organizations are plain text.
 - Rule: 2. Pages: 4.
 - Cost: B. Size: S.
-- Fix: `EntityLink` with its network asset, site and organization kinds. Filed: . Fixed: .
+- Fix: `EntityLink` with its network asset, site and organization kinds. Filed: . Fixed: #15476, #15570, #15592 (every name in the table below is an `EntityLink`; the shared list of #15709, #15711 and #15713 keeps them).
 - Belongs to: this area.
 
 | Page | Evidence |
@@ -69,7 +70,7 @@ A fault that repeats on many pages, described once. Each page file names the one
 ### SF4. Network assets are listed by three hand-written tables beside the network class of the Devices list. None has a column to sort by, pages, or column choice.
 - Rule: 1, 7. Pages: 3.
 - Cost: B. Size: L.
-- Fix: Decide whether the shared device list, in its network class, can carry the approval, monitoring and supply columns; then replace the three tables. Filed: . Fixed: .
+- Fix: Decide whether the shared device list, in its network class, can carry the approval, monitoring and supply columns; then replace the three tables. Filed: . Fixed: #15709, #15711, #15713 (one shared list of network assets with its own columns; `no-new-network-asset-tables.test.ts` keeps it the only one).
 - Belongs to: needs a spec.
 - A search for `SortableTh` in the three files finds nothing. The Devices list draws network assets already (`components/devices/list/deviceColumnCells.tsx:114`). The tables hold what the read returned, so sorting would be true in the browser today; only the printer list can be cut (see its page file).
 
@@ -82,7 +83,7 @@ A fault that repeats on many pages, described once. Each page file names the one
 ### SF5. The page works for one organization only; with all organizations selected it asks the user to pick one.
 - Rule: 10. Pages: 2.
 - Cost: B. Size: L.
-- Fix: A read across organizations with an Organization column, as the Printers page has. Filed: . Fixed: .
+- Fix: A read across organizations with an Organization column, as the Printers page has. Filed: . Fixed: #15715 for both Assets tabs. The other tabs of `/discovery` and the Results tab of `/monitoring` ask for an organization.
 - Belongs to: needs a spec.
 
 | Page | Evidence |
@@ -226,4 +227,4 @@ A fault that repeats on many pages, described once. Each page file names the one
 From `docs/agents/ui-coherence.md` §4.
 
 - S2, from a site, open its policies, networks, software, alerts and custom fields without using the sidebar: passes for this area, in code. The site record links to the network map, network assets, Network page, printers, baselines and network changes (`components/sites/record/SiteOverviewTab.tsx:160-203`), and each link opens on that site (`lib/siteLinks.ts:126-159`). Not run in the app here. The other areas' parts are not judged here.
-- S9, from a printer row, open the printer's own web page through the proxy: fails. A printer row has no such action; the user opens the record first, where the header has it: SF2.
+- S9, from a printer row, open the printer's own web page through the proxy: passes, in code. The row has **Open Web UI** beside its menu and in it (`components/devices/networkDevice/NetworkAssetRowActions.tsx`). Not run in the app here.

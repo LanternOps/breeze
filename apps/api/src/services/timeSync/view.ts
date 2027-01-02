@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   TIME_SYNC_FINDING_CODES,
   TIME_SYNC_FINDING_SEVERITY,
@@ -17,13 +17,14 @@ import {
 } from '@breeze/shared';
 import { db } from '../../db';
 import { deviceTimeStatus, devices, sites } from '../../db/schema';
+import { loadDevicePolicySets } from '../devicePolicySetBatch';
 import {
   resolveExpectedTimezone,
   type ExpectedTimezone,
 } from './expectedTimezone';
 import { healthForFindings, type TimeSyncFinding } from './findings';
 import { isTimeStatusStale } from './freshness';
-import { resolveDeviceTimeSyncSettings } from './settings';
+import { resolveDeviceTimeSyncSettings, type ResolvedTimeSyncSettings } from './settings';
 import { managementFindings, readEnforcement } from './enforcement';
 export interface DeviceTimeStatusView {
   deviceId: string;
@@ -95,16 +96,18 @@ export function storedFindings(
     detail: row.findingDetails[code] ?? {},
   }));
 }
+const deviceColumns = {
+  id: devices.id,
+  orgId: devices.orgId,
+  siteId: devices.siteId,
+  osType: devices.osType,
+};
+const siteColumns = { id: sites.id, name: sites.name, timezone: sites.timezone };
 export async function getDeviceTimeStatusView(
   deviceId: string,
 ): Promise<DeviceTimeStatusView | null> {
   const [device] = await db
-    .select({
-      id: devices.id,
-      orgId: devices.orgId,
-      siteId: devices.siteId,
-      osType: devices.osType,
-    })
+    .select(deviceColumns)
     .from(devices)
     .where(eq(devices.id, deviceId))
     .limit(1);
@@ -119,32 +122,88 @@ export async function getDeviceTimeStatusView(
       ),
     )
     .limit(1);
-  if (!row)
-    return {
-      deviceId,
-      state: device.osType === 'windows' ? 'not_reported' : 'unsupported_os',
-      stale: false,
-      receivedAt: null,
-      collectedAt: null,
-      health: 'unknown',
-      findings: [],
-      config: null,
-      status: null,
-      domain: null,
-      timezone: null,
-      recentEvents: [],
-      enforcement: null,
-    };
+  if (!row) return viewWithoutReport(device);
   const [site] = await db
-    .select({ id: sites.id, name: sites.name, timezone: sites.timezone })
+    .select(siteColumns)
     .from(sites)
     .where(and(eq(sites.id, device.siteId), eq(sites.orgId, device.orgId)))
     .limit(1);
-  // Policy-dependent findings are recomputed from live policy on every read,
-  // so a pin change or a disabled enforcement takes effect without a snapshot.
-  const resolvedTimeSettings = await resolveDeviceTimeSyncSettings(deviceId);
+  return reportedView(
+    row,
+    site ?? null,
+    await resolveDeviceTimeSyncSettings(deviceId),
+  );
+}
+/**
+ * {@link getDeviceTimeStatusView} for many devices: one read of the devices,
+ * and two per 500 of them for their policies. A device that is not visible, or
+ * is gone before its policies are read, has no entry.
+ */
+export async function getDeviceTimeStatusViews(
+  deviceIds: readonly string[],
+): Promise<Map<string, DeviceTimeStatusView>> {
+  const views = new Map<string, DeviceTimeStatusView>();
+  if (!deviceIds.length) return views;
+  const reads = await db
+    .select({ device: deviceColumns, row: deviceTimeStatus, site: siteColumns })
+    .from(devices)
+    .leftJoin(
+      deviceTimeStatus,
+      and(
+        eq(deviceTimeStatus.deviceId, devices.id),
+        eq(deviceTimeStatus.orgId, devices.orgId),
+      ),
+    )
+    .leftJoin(
+      sites,
+      and(eq(sites.id, devices.siteId), eq(sites.orgId, devices.orgId)),
+    )
+    .where(inArray(devices.id, [...deviceIds]));
+  const policySets = await loadDevicePolicySets(
+    reads.filter(({ row }) => row).map(({ device }) => device.id),
+    ['time_sync'],
+  );
+  for (const { device, row, site } of reads) {
+    if (!row) {
+      views.set(device.id, viewWithoutReport(device));
+      continue;
+    }
+    const policySet = policySets.get(device.id);
+    if (!policySet) continue;
+    const settings = await resolveDeviceTimeSyncSettings(device.id, { policySet });
+    views.set(device.id, reportedView(row, site, settings));
+  }
+  return views;
+}
+function viewWithoutReport(device: {
+  id: string;
+  osType: string;
+}): DeviceTimeStatusView {
+  return {
+    deviceId: device.id,
+    state: device.osType === 'windows' ? 'not_reported' : 'unsupported_os',
+    stale: false,
+    receivedAt: null,
+    collectedAt: null,
+    health: 'unknown',
+    findings: [],
+    config: null,
+    status: null,
+    domain: null,
+    timezone: null,
+    recentEvents: [],
+    enforcement: null,
+  };
+}
+// Policy-dependent findings are recomputed from live policy on every read,
+// so a pin change or a disabled enforcement takes effect without a snapshot.
+function reportedView(
+  row: typeof deviceTimeStatus.$inferSelect,
+  site: { id: string; name: string; timezone: string } | null,
+  resolvedTimeSettings: ResolvedTimeSyncSettings,
+): DeviceTimeStatusView {
   const expected = resolveExpectedTimezone({
-    site: site ?? null,
+    site,
     policy: resolvedTimeSettings.policy,
   });
   const enforcement = readEnforcement(row.enforcement);
@@ -177,7 +236,7 @@ export async function getDeviceTimeStatusView(
       TIME_SYNC_FINDING_CODES.indexOf(b.code),
   );
   return {
-    deviceId,
+    deviceId: row.deviceId,
     state: 'reported',
     stale: isTimeStatusStale(row.receivedAt, new Date()),
     receivedAt: row.receivedAt.toISOString(),

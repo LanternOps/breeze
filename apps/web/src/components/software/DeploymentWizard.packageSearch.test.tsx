@@ -12,6 +12,8 @@ vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: ORG, org: { id: ORG, name: 'Acme' }, error: null }),
 }));
 vi.mock('../shared/ScopeBadge', () => ({ ScopeBadge: () => null }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: { getState: () => ({ tokens: null }) } }));
 vi.mock('../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: () => null }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));

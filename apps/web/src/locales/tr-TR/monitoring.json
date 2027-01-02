@@ -238,6 +238,7 @@
       "site": "Konum",
       "noSite": "Site yok",
       "sitesFailed": "Siteler yüklenemedi.",
+      "noSiteToTest": "Bu kuruluşta siteniz yok, bu nedenle test edilecek bir uyarı da yok.",
       "manage": "Teslimatı yönet",
       "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
       "skipped": "Atlandı {{name}}: {{reason}}",
@@ -531,6 +532,8 @@
     "title": "Eski uyarı kuralları",
     "description": "Bir monitör tarafından yönetilmeyen bağımsız uyarı kuralları. Yanıtları, teslimatı ve yükseltmeyi bir arada almak için bunları dönüştürün.",
     "empty": "Dönüştürülmesi gereken bağımsız uyarı kuralı yok.",
+    "object": "eski uyarı kuralı",
+    "searchScope": "Uyarı kurallarını ada, şablona veya kuruluşa göre ara",
     "columns": {
       "name": "Ad",
       "template": "Şablon",
@@ -545,6 +548,8 @@
       "device": "Cihaz"
     },
     "convert": "Monitöre dönüştür",
+    "convertNamed": "Monitöre dönüştür: {{name}}",
+    "partnerWideLocked": "Bu kural her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu dönüştürebilir.",
     "converted": "Dönüştürüldü",
     "notConvertible": "Bu kuralın koşulları tek bir monitör olarak ifade edilemez.",
     "systemManaged": "Sistem tarafından yönetilen kural. Breeze bu uyarıyı kendisi oluşturur, bu nedenle dönüştürülecek bir şey yoktur.",
@@ -554,9 +559,17 @@
     },
     "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
   },
+  "ruleLists": {
+    "filterNotHere": "Bu liste aynı anda yalnızca bir öneme ve bir duruma göre filtrelenebilir.",
+    "cut": "Yerleşik uyarıların tümü listelenmiyor. Bir kuruluşun tüm uyarılarını görmek için onu seçin.",
+    "noneInPart": "Okunan kuralların hiçbiri eşleşmiyor. Kuralların tümü okunmadı.",
+    "sortCut": "Kuralların yalnızca bir kısmı okunduğu için sıralanamazlar."
+  },
   "builtInRules": {
     "title": "Yerleşik uyarılar",
     "description": "Breeze'in kendisinin oluşturduğu uyarılar. Bir uyarıyı kendi kuruluşu için durdurmak üzere kapatın; zaten açık olan uyarılar siz çözene kadar açık kalır.",
+    "object": "yerleşik uyarı",
+    "searchScope": "Yerleşik uyarıları ada veya kuruluşa göre ara",
     "columns": {
       "name": "Ad",
       "organization": "Kuruluş",
@@ -576,13 +589,20 @@
   },
   "devices": {
     "title": "Cihazlar",
+    "count": "Cihazlar ({{formatted}})",
+    "countAtLeast": "Cihazlar ({{formatted}} veya daha fazla)",
+    "limit": "Bu liste eksik olabilir: bir monitör için en fazla {{formatted}} cihaz denetlenir ve kapsayabileceği başka cihazlar da vardır. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
+    "unavailable": "Kaldırıldı veya kullanılamıyor",
+    "unavailableTitle": "Kaldırılan veya kullanılamayan ({{formatted}})",
+    "unavailableHint": "Monitörde bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
+    "orgUnknown": "kuruluş bilinmiyor",
     "columns": {
-      "device": "Cihaz",
       "enabled": "Etkin",
       "overrides": "Geçersiz Kılmalar",
       "source": "Kaynak politika"
     },
     "empty": "Bu monitör tarafından henüz kapsanan bir cihaz yok.",
+    "noneOfFirst": "İlk {{formatted}} cihazın hiçbiri bu monitör tarafından kapsanmıyor. Denetlenmeyen başka cihazlar da var.",
     "openPolicy": "Politikayı aç",
     "errors": {
       "fetch": "Cihazlar yüklenemedi"
@@ -591,7 +611,6 @@
   "activity": {
     "title": "Etkinlik",
     "columns": {
-      "device": "Cihaz",
       "state": "Durum",
       "openSince": "Şu zamandan beri açık",
       "episodesInWindow": "Pencere içindeki olaylar",
@@ -613,13 +632,18 @@
       "success": "Yükseltme sıfırlandı",
       "error": "Yükseltme sıfırlanamadı"
     },
-    "empty": {
-      "title": "Henüz etkinlik yok",
-      "body": "Bu izleyici henüz hiçbir cihazı değerlendirmedi."
+    "filters": {
+      "search": "Cihazları ada veya siteye göre arayın",
+      "responsesPaused": "Yanıtlar duraklatıldı",
+      "notHere": "Bir monitörün cihazları buna göre filtrelenemez"
     },
     "loadFailed": "Bu izleyicinin etkinliği yüklenemedi.",
+    "factsFailed": "Cihazların durumu, işletim sistemi ve sitesi yüklenemedi. O zamana kadar üzerlerinde hiçbir işlem çalıştırılamaz.",
+    "orgsFailed": "Cihazların kuruluşları yüklenemedi.",
     "episodes": {
       "title": "Olaylar",
+      "titleOf": "{{device}} üzerindeki olaylar",
+      "show": "Olayları göster",
       "empty": "Bu cihazda henüz olay yok.",
       "loadFailed": "Bu cihazın olayları yüklenemedi.",
       "openAlert": "Uyarıyı aç",
@@ -827,6 +851,7 @@
           "sync_disabled": "Saat eşitleme devre dışı",
           "sync_stale": "Yakın zamanda başarılı eşitleme yok",
           "correction_refused": "Saat düzeltmesi reddedildi",
+          "clock_offset": "Cihazın saati yanlış",
           "timezone_mismatch": "Saat dilimi beklenenden farklı",
           "policy_not_applied": "Saat ilkesi uygulanmadı",
           "policy_conflict_gpo": "Grup İlkesi saat ayarlarını denetliyor"
@@ -874,21 +899,12 @@
     },
     "filters": {
       "allSites": "Tüm konumlar",
-      "allStates": "Tüm yazıcılar",
-      "search": "Yazıcı ara",
       "clear": "Filtreleri temizle",
-      "site": "Konuma göre filtrele",
-      "state": "Duruma göre filtrele"
+      "site": "Konuma göre filtrele"
     },
     "columns": {
       "printer": "Yazıcı",
-      "organization": "Kuruluş",
-      "site": "Konum",
-      "supplies": "Sarf malzemeleri",
-      "lowest": "En düşük",
-      "runsOut": "Bitiş",
-      "pages30d": "Sayfa, 30 gün",
-      "lastReading": "Son okuma"
+      "site": "Konum"
     },
     "state": {
       "notMonitored": "İzlenmiyor",

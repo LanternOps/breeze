@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceListSecurityStatusProjection, DeviceSummary } from '@breeze/shared';
+import { type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+import { forgetDeviceFacts } from '../devices/facts/useDeviceFacts';
+import { decodeListFilter } from '../shared/list/listFilterCodec';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
@@ -19,10 +21,11 @@ vi.mock('@/lib/listPreferences', () => ({
 
 import AntivirusPage from './AntivirusPage';
 import { ANTIVIRUS_PROVIDERS } from './antivirusProviders';
-import { ANTIVIRUS_TILES } from './antivirusDeviceList';
-import { antivirusFilterFields } from './antivirusDeviceList';
-import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
-import { i18n } from '@/lib/i18n';
+import { ANTIVIRUS_DEFAULT_SORT, ANTIVIRUS_TILES } from './antivirusDeviceList';
+import {
+  SECURITY_FILTER_KEYS,
+  COUNTS_URL, FACTS_URL, countsAnswer, countsCalls, factsNamed, factsNotFound, filterHash, listRequest, notReportedFixture, securityStatusFixture,
+} from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'antivirus-list';
@@ -91,13 +94,13 @@ describe('AntivirusPage on the shared device list', () => {
     expect(within(t).getByTestId(`antivirus-provider-${uuid(1)}`)).toHaveTextContent('Microsoft Defender');
     expect(within(t).getByTestId(`antivirus-status-${uuid(1)}`)).toHaveTextContent('Protected');
     expect(within(t).getByTestId(`antivirus-status-${uuid(2)}`)).toHaveTextContent('Unprotected');
-    expect(within(t).getByTestId(`antivirus-realtime-${uuid(1)}`)).toHaveTextContent('Active');
-    expect(within(t).getByTestId(`antivirus-realtime-${uuid(2)}`)).toHaveTextContent('Inactive');
+    expect(within(t).getByTestId(`antivirus-realtime-${uuid(1)}`)).toHaveTextContent(/^On$/);
+    expect(within(t).getByTestId(`antivirus-realtime-${uuid(2)}`)).toHaveTextContent(/^Off$/);
 
     for (const [name, key] of [
-      ['Provider', 'securityStatus.provider'],
-      ['Real-time', 'securityStatus.realTimeProtection'],
-      ['Status', 'securityStatus.antivirusStatus'],
+      ['Antivirus(?! status)', 'securityStatus.provider'],
+      ['Real-time protection', 'securityStatus.realTimeProtection'],
+      ['Antivirus status', 'securityStatus.antivirusStatus'],
     ]) {
       const header = within(await table()).getByRole('columnheader', { name: new RegExp(`^${name}`) });
       fireEvent.click(within(header).getByRole('button'));
@@ -105,11 +108,11 @@ describe('AntivirusPage on the shared device list', () => {
     }
   });
 
-  it('leaves a real-time reading the device did not give blank (#8252: never Inactive)', async () => {
+  it('says Unknown for a real-time reading the device did not give (#8252: never Off)', async () => {
     serve();
     render(<AntivirusPage />);
     const t = await table();
-    expect(within(t).getByTestId(`antivirus-realtime-${uuid(3)}`)).toHaveTextContent(/^-$/);
+    expect(within(t).getByTestId(`antivirus-realtime-${uuid(3)}`)).toHaveTextContent(/^Unknown$/);
   });
 
   it('renders provider id "unknown" as the localized Unknown, in the table and the legend (#8538)', async () => {
@@ -137,13 +140,13 @@ describe('AntivirusPage on the shared device list', () => {
     await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
   });
 
-  it('a device with no security report is blank in every column, never Unprotected or a provider (#13852)', async () => {
+  it('a device with no security report says so in every column, never Unprotected or a provider (#13852)', async () => {
     serve({ rows: [summary(7, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } })] });
     render(<AntivirusPage />);
     const t = await table();
-    expect(within(t).getByTestId(`antivirus-provider-${uuid(7)}`)).toHaveTextContent(/^-$/);
-    expect(within(t).getByTestId(`antivirus-status-${uuid(7)}`)).toHaveTextContent(/^-$/);
-    expect(within(t).getByTestId(`antivirus-realtime-${uuid(7)}`)).toHaveTextContent(/^-$/);
+    expect(within(t).getByTestId(`antivirus-provider-${uuid(7)}`)).toHaveTextContent(/^Not reported$/);
+    expect(within(t).getByTestId(`antivirus-status-${uuid(7)}`)).toHaveTextContent(/^Not reported$/);
+    expect(within(t).getByTestId(`antivirus-realtime-${uuid(7)}`)).toHaveTextContent(/^Not reported$/);
   });
 
   it('a list the user may not read is the access-denied state, with no tiles', async () => {
@@ -195,26 +198,6 @@ describe('AntivirusPage offline and updating marker (#14548)', () => {
     const t = await table();
     expect(within(t).queryByTestId(`antivirus-device-state-${uuid(1)}`)).toBeNull();
     expect(within(t).queryByTestId(`antivirus-device-state-${uuid(7)}`)).toBeNull();
-  });
-});
-
-describe('AntivirusPage filter fields', () => {
-  const t = i18n.getFixedT('en', 'security');
-
-  it('offers a provider filter over every provider id the server takes, by name', () => {
-    const provider = antivirusFilterFields(t).find((f) => f.key === 'securityStatus.provider');
-    expect(provider).toMatchObject({ type: 'enum', operators: ['equals', 'notEquals', 'in', 'notIn'] });
-    expect(provider!.enumValues).toEqual(ANTIVIRUS_PROVIDERS.map((p) => p.id));
-    expect(provider!.enumLabels!.windows_defender).toBe('Microsoft Defender');
-    expect(provider!.enumLabels!.unknown).toBe('Unknown');
-  });
-
-  it('offers the status and real-time fields', () => {
-    const fields = antivirusFilterFields(t);
-    expect(fields.map((f) => f.key)).toEqual([
-      'securityStatus.provider', 'securityStatus.antivirusStatus', 'securityStatus.realTimeProtection', 'securityStatus.reported',
-    ]);
-    expect(fields[1]!.enumValues).toEqual(['protected', 'unknown', 'unprotected']);
   });
 });
 
@@ -341,5 +324,78 @@ describe('AntivirusPage summary tiles (#13852)', () => {
       expect(scoped.some((c) => c.counts.some((count) => count.key === 'protected'))).toBe(true);
       expect(scoped.some((c) => c.counts[0]!.key.startsWith('provider'))).toBe(true);
     });
+  });
+});
+
+describe('AntivirusPage: links, "Open in Devices" and older servers (#15690)', () => {
+  beforeEach(() => forgetDeviceFacts());
+  const open = async (hash: string, facts = factsNotFound) => {
+    window.history.replaceState(null, '', `/security/antivirus${hash}`);
+    const server = serve({ other: facts });
+    render(<AntivirusPage />);
+    await table();
+    return server;
+  };
+  const only = (...conditions: FilterCondition[]) => ({ filter: { operator: 'AND', conditions } });
+  const DEFAULT = ANTIVIRUS_DEFAULT_SORT;
+  const LINKS: Array<[string, Record<string, unknown>]> = [
+    ['', {}],
+    ['#class=agent', {}],
+    ...Object.values(ANTIVIRUS_TILES).flatMap((tile): Array<[string, Record<string, unknown>]> => (tile ? [[filterHash(tile), only(tile)]] : [])),
+    ...ANTIVIRUS_PROVIDERS.slice(0, 3).map(({ id }): [string, Record<string, unknown>] => {
+      const condition: FilterCondition = { field: 'securityStatus.provider', operator: 'equals', value: id };
+      return [filterHash(condition), only(condition)];
+    }),
+    ...([
+      { field: 'securityStatus.provider', operator: 'notIn', value: ['eset', 'unknown'] },
+      { field: 'securityStatus.realTimeProtection', operator: 'notEquals', value: true },
+      { field: 'securityStatus.riskLevel', operator: 'equals', value: 'high' },
+      { field: 'osType', operator: 'equals', value: 'windows' },
+    ] as FilterCondition[]).map((condition): [string, Record<string, unknown>] => [filterHash(condition), only(condition)]),
+    ['#q=host&sort=securityStatus.realTimeProtection.desc', { search: 'host', sort: { key: 'securityStatus.realTimeProtection', dir: 'desc' } }],
+    ['#sort=securityStatus.lastScanAt.asc', { sort: { key: 'securityStatus.lastScanAt', dir: 'asc' } }],
+  ];
+
+  it.each([['an older server', factsNotFound], ['a server that names the facts', factsNamed]])('an old link gives the same request: %s', async (_name, facts) => {
+    for (const [hash, request] of LINKS) {
+      const server = await open(hash, facts);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      // One request, and exactly this one: no other devices, order or data.
+      expect(server.queries, hash).toEqual([listRequest({ sort: DEFAULT, ...request })]);
+      cleanup();
+      forgetDeviceFacts();
+    }
+  }, 15_000);
+
+  it('saved columns, order and sort survive', async () => {
+    window.localStorage.setItem('breeze.list.u1.security.antivirus', JSON.stringify({
+      v: 1, pageSize: 100, sort: { key: 'securityStatus.provider', dir: 'desc' },
+      columns: ['antivirusRealTime', 'antivirusStatus', 'antivirusProvider', 'hostname'].map((id) => ({ id, visible: true })).concat({ id: 'os', visible: false }),
+    }));
+    const server = await open('');
+    expect(server.queries).toEqual([listRequest({ pageSize: 100, sort: { key: 'securityStatus.provider', dir: 'desc' } })]);
+    const headers = within(await table()).getAllByRole('columnheader').map((h) => h.textContent?.trim()).filter(Boolean);
+    expect(headers.slice(0, -1)).toEqual(['Real-time protection', 'Antivirus status', 'Antivirus', 'Device']);
+  });
+
+  it('Open in Devices carries filters and show=security', async () => {
+    const condition: FilterCondition = { field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'unprotected' };
+    await open(`${filterHash(condition)}&q=web`, factsNamed);
+    const link = await screen.findByTestId(`${LIST}-open-in-devices`);
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    const params = new URLSearchParams(hash);
+    expect(path).toBe('/devices');
+    expect([params.get('class'), params.get('show'), params.get('q')]).toEqual(['agent', 'security', 'web']);
+    expect(decodeListFilter(params.get('filters')!)).toEqual({ operator: 'AND', conditions: [condition] });
+  });
+
+  it('without the answer the page still works: its columns, filters and tiles, and no link to a list that does not know them', async () => {
+    const server = await open('');
+    await waitFor(() => expect(server.calls.some((c) => c.url === FACTS_URL)).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(within(await table()).getAllByTestId(/^antivirus-status-/)).toHaveLength(3);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    for (const key of SECURITY_FILTER_KEYS) expect(screen.getByTestId(`filter-add-field-${key}`), key).toBeInTheDocument();
   });
 });

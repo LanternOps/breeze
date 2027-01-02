@@ -14,6 +14,7 @@ const { SWITCHER_ORG, PAGE_ORG } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
 }));
 

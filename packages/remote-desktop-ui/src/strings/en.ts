@@ -16,6 +16,7 @@ export const en = {
   retry: 'Retry',
   setupGuide: 'Setup guide',
   unavailableInViewOnly: 'Unavailable in view-only mode',
+  automatic: 'Automatic',
   shortcut: 'Ctrl+Alt+Shift+{key}',
   shortcutOnMac: '⌃⌥⌘{key}',
 
@@ -137,6 +138,12 @@ export const en = {
   remoteCursor: 'Remote cursor',
   remoteCursorNeedsWebRTC: 'Remote cursor overlay requires WebRTC',
 
+  // ── Ending the session ──
+  endSession: 'End session',
+  endQuestionTitle: 'End the session now?',
+  endQuestionText: 'A paste or a clipboard transfer is still running. It stops when the session ends.',
+  endQuestionKeep: 'Keep the session',
+
   // ── Clipboard chip ──
   clipboard: 'Clipboard',
   clipboardOff: 'Clipboard off',
@@ -183,6 +190,7 @@ export const en = {
     'the browser does not allow this page to read the clipboard. Allow it with the icon next to the address, then try again.',
   clipboardEmpty:
     "Nothing sent — your clipboard is empty or holds something that can't be sent to the remote (such as a file).",
+  copyWaitsForUser: 'Nothing is copied until it is clear whose screen this is.',
   clipboardRemoteNotCopied: 'The remote clipboard could not be copied to this computer.',
   clipboardViewOnly: 'View only is on — nothing is sent to the remote.',
 
@@ -198,6 +206,7 @@ export const en = {
   // ── Notices: input ──
   inputWaitsForPicture: 'Nothing is sent to the remote until the picture appears.',
   clickWaitsForPicture: 'One moment: the picture is changing. Click again.',
+  inputWaitsForUser: 'Nothing is sent until it is clear whose screen this is.',
   monitorSwitchStalled: 'The picture did not change. Choose the monitor again.',
   keyHeldTooEarly: 'Not sent. Let go of all keys, then press them again.',
   textTypedTooEarly: 'Not sent. Type it again.',
@@ -208,6 +217,7 @@ export const en = {
   sasFailed: 'Ctrl+Alt+Del did not work on the remote.',
   lockFailed: 'The remote could not be locked.',
   inputNotDelivered: 'Input not delivered — the connection to the remote is down.',
+  clickTooLate: 'A click was too late and was not sent. Click again.',
   inputBackedUp: 'Input not delivered — the connection to the remote is backed up.',
   reliableInputClosed: 'Reliable input channel closed — using the standard input channel.',
   heldInputReleased: 'Held keys and mouse buttons were released on the remote.',
@@ -222,6 +232,13 @@ export const en = {
     'The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.',
   blockInputNotConnected: 'Block remote input is unavailable — the session is not connected.',
   blockInputNotSent: 'Block remote input could not be sent to the remote device.',
+
+  // ── Warnings: each stays until it is closed ──
+  warningDismiss: 'Dismiss this message',
+  monitorGone: 'The screen you chose is not there any more. You see the first screen now.',
+  monitorNotRestored: 'The screen you chose could not be shown again. Choose it in the bar above.',
+  blockEnded:
+    'The remote keyboard and mouse are not blocked any more, because this is a new connection. Block them again if you need it.',
 
   // ── Notices: fullscreen ──
   fullscreenExitShortcut: 'Press {shortcut} to exit fullscreen.',
@@ -271,6 +288,7 @@ export const en = {
   // ── Connecting, reconnecting, switching ──
   connecting: 'Connecting to remote desktop...',
   awaitingApproval: 'Waiting for the user on the remote device to allow the connection...',
+  waitingFor: 'Waiting for {time}',
   reconnecting: 'Reconnecting...',
   reconnectingRemaining: 'Retrying connection ({seconds}s remaining)',
   reconnectingAttempt: 'Attempting to reconnect...',
@@ -281,6 +299,24 @@ export const en = {
   switchFailed: 'Failed to switch to {name}: {reason}',
   switchRestored: 'Failed to switch to {name}. Restored previous session.',
   switchNotRestored: 'Failed to switch to {name} and could not restore previous session',
+  // After a lost line the viewer asks for the same user again.
+  userNotReconnected: 'Could not go back to {name}: {reason}',
+  userAwayTitle: 'This may be another user',
+  userMissing: 'The session of {name} is not there any more. Your keyboard and mouse are not sent.',
+  userSilent: 'The remote computer does not say if this is still {name}. Your keyboard and mouse are not sent.',
+  userUnknown: 'This is a new connection, and no user was chosen for it. Your keyboard and mouse are not sent.',
+  userAwayChoose: 'Choose a user in the bar above, or continue with the picture you see.',
+  userAwayOnly: 'Look at the picture first. Continue only if it is the right one.',
+  userAwayContinue: 'Continue with this picture',
+
+  // ── The state of the session, for a screen reader ──
+  stateConnecting: 'Connecting to the remote computer.',
+  stateAsking: 'The person at the remote computer is asked to allow the connection.',
+  stateConnected: 'Connected to the remote computer.',
+  stateReconnecting: 'The connection was lost. Trying to connect again.',
+  stateSwitching: 'The connection is changing. One moment.',
+  stateError: 'The connection failed. {message}',
+  stateEnded: 'The session has ended. {message}',
   switchNoAnswer: 'The server did not answer in time.',
   switchNeedsDevice: 'deviceId required for VNC switch',
   switchToVncStatus: 'Downgrade to VNC failed ({status})',

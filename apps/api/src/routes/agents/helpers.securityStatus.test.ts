@@ -5,6 +5,9 @@ type Row = Record<string, unknown>;
 
 const insertedValues: Row[] = [];
 const conflictSets: Row[] = [];
+/** The device's stored report as the fake fact read below sees it, and what each announcement named. */
+const stored = vi.hoisted(() => ({ row: undefined as Record<string, unknown> | undefined }));
+const announce = vi.hoisted(() => vi.fn());
 
 vi.mock('../../db', () => ({
   db: {
@@ -14,16 +17,45 @@ vi.mock('../../db', () => ({
         return {
           onConflictDoUpdate: async (arg: { set: Row }) => {
             conflictSets.push(arg.set);
+            stored.row = arg.set;
           }
         };
       }
-    })
+    }),
+    select: () => ({ from: () => ({ where: () => ({ for: async () => [] }) }) })
   },
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
 
+vi.mock('../../jobs/deviceGroupJobs', async (original) => ({
+  ...await original<typeof import('../../jobs/deviceGroupJobs')>(),
+  requestDeviceGroupReevaluationAfterCommit: announce
+}));
+
+// The real read is one SQL statement (deviceFactValues.integration.test.ts). This
+// one gives a few facts of the row the upsert stored last, so what is announced
+// depends on the write running between the two reads.
+vi.mock('../../services/deviceFacts/changes', async (original) => ({
+  ...await original<typeof import('../../services/deviceFacts/changes')>(),
+  readFactValues: async (_projection: unknown, names: readonly string[]) => {
+    const row = stored.row;
+    const volumes = (row?.encryptionDetails as { volumes?: Array<{ protected: boolean }> } | null | undefined)?.volumes;
+    const known: Record<string, unknown> = {
+      reported: Boolean(row),
+      recoveryKeyEscrowed: false,
+      provider: row?.provider ?? null,
+      realTimeProtection: row?.realTimeProtection ?? null,
+      firewallEnabled: row?.firewallEnabled ?? null,
+      threatsDetected: row?.threatCount ?? null,
+      encryptionStatus: volumes ? (volumes.every((v) => v.protected) ? 'encrypted' : 'partial') : null
+    };
+    return Object.fromEntries(names.map((name) => [`securityStatus.${name}`, known[name] ?? null]));
+  }
+}));
+
+import { DEVICE_FACTS } from '@breeze/shared';
 import { upsertSecurityStatusForDevice } from './helpers';
 import { securityStatusIngestSchema } from './schemas';
 
@@ -201,5 +233,54 @@ describe('upsertSecurityStatusForDevice — avProducts persistence (#3641)', () 
 
     const accepted = securityStatusIngestSchema.safeParse({ avProducts: AV_PRODUCTS });
     expect(accepted.success).toBe(true);
+  });
+});
+
+describe('upsertSecurityStatusForDevice — announced facts (#15690)', () => {
+  const REPORT = {
+    provider: 'Defender',
+    realTimeProtection: true,
+    firewallEnabled: true,
+    threatCount: 2,
+    encryptionStatus: 'encrypted',
+    encryptionDetails: { volumes: [{ mount: 'C:', protected: true }, { mount: 'D:', protected: true }] }
+  };
+
+  beforeEach(() => {
+    stored.row = undefined;
+    announce.mockClear();
+  });
+
+  it('a first report announces every fact', async () => {
+    await upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, REPORT);
+    // The recovery key is read from the escrowed keys, not from the report.
+    const brought = DEVICE_FACTS.security.fields.map((field) => field.key).filter((key) => key !== 'securityStatus.recoveryKeyEscrowed');
+    expect(announce).toHaveBeenCalledExactlyOnceWith({
+      deviceId: DEVICE_ID, orgId: ORG_ID, eventType: 'device.updated', changedFields: brought, reason: 'security_status_change'
+    });
+  });
+
+  it('an unchanged report announces nothing', async () => {
+    await upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, REPORT);
+    announce.mockClear();
+    await upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, structuredClone(REPORT));
+    // A value the list does not offer as a fact is no change either.
+    await upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, { ...REPORT, definitionsVersion: '1.2.3', lastScanType: 'quick' });
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('a changed volume announces encryption only', async () => {
+    await upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, REPORT);
+    announce.mockClear();
+    await upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, {
+      ...REPORT, encryptionDetails: { volumes: [{ mount: 'C:', protected: true }, { mount: 'D:', protected: false }] }
+    });
+    expect(announce).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ changedFields: ['securityStatus.encryptionStatus'] }));
+  });
+
+  it('returns the provider and threat count as before', async () => {
+    const written = { provider: 'windows_defender', threatCount: 2 };
+    await expect(upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, REPORT)).resolves.toEqual(written);
+    await expect(upsertSecurityStatusForDevice(DEVICE_ID, ORG_ID, REPORT)).resolves.toEqual(written);
   });
 });

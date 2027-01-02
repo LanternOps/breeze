@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 
 // Partner scope is detected from the JWT claims (same pattern as
@@ -31,6 +34,7 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 import ComplianceDashboard from './ComplianceDashboard';
+import { policyTable, pressPolicyAction } from "./policyListTestkit";
 import { fetchWithAuth } from '../../stores/auth';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -105,7 +109,7 @@ describe('ComplianceDashboard — owner scope (#2126)', () => {
     };
     mockRefreshEndpoints([existing]);
     render(<ComplianceDashboard />);
-    await waitFor(() => expect(screen.getByText('Existing Policy')).toBeInTheDocument());
+    await waitFor(() => expect(policyTable().getByText('Existing Policy')).toBeInTheDocument());
 
     // handleEdit GETs /software-policies/:id — resolve with the same row.
     fetchMock.mockImplementation((url: string) => {
@@ -116,7 +120,7 @@ describe('ComplianceDashboard — owner scope (#2126)', () => {
       return Promise.resolve(json({ data: [] }));
     });
 
-    fireEvent.click(screen.getByTitle('Edit'));
+    pressPolicyAction("edit", "pol-1");
 
     await waitFor(() => expect(screen.getByText('Edit Software Policy')).toBeInTheDocument());
     expect(screen.queryByTestId('software-policy-owner')).not.toBeInTheDocument();
@@ -134,12 +138,12 @@ describe('ComplianceDashboard — owner scope (#2126)', () => {
   });
 
   it('POSTs ownerScope:partner when submitting with the default partner-wide selection', async () => {
-    const { container } = render(<ComplianceDashboard />);
+    render(<ComplianceDashboard />);
     await waitFor(() => expect(screen.queryByText('Loading software policy compliance...')).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByText('Create Policy'));
     fillRequiredFields();
-    fireEvent.submit(container.querySelector('form')!);
+    fireEvent.submit(document.querySelector('form')!);
 
     await waitFor(() => {
       const body = postBody();
@@ -149,13 +153,13 @@ describe('ComplianceDashboard — owner scope (#2126)', () => {
   });
 
   it('POSTs ownerScope:organization when "This organization only" is selected', async () => {
-    const { container } = render(<ComplianceDashboard />);
+    render(<ComplianceDashboard />);
     await waitFor(() => expect(screen.queryByText('Loading software policy compliance...')).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByText('Create Policy'));
     fireEvent.click(screen.getByTestId('software-policy-owner-org'));
     fillRequiredFields();
-    fireEvent.submit(container.querySelector('form')!);
+    fireEvent.submit(document.querySelector('form')!);
 
     await waitFor(() => {
       const body = postBody();

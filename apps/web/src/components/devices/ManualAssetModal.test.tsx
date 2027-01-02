@@ -68,6 +68,7 @@ function renderModal(overrides?: Partial<Parameters<typeof ManualAssetModal>[0]>
       sites={overrides?.sites ?? ONE_SITE}
       existing={overrides?.existing ?? null}
       linkableDevices={overrides?.linkableDevices ?? []}
+      readOnly={overrides?.readOnly}
     />,
   );
   return { onClose, onSaved };
@@ -210,6 +211,28 @@ describe('ManualAssetModal — edit + link control', () => {
 // #13578: DevicesPage keeps this modal mounted while closed. The contacts read
 // must wait for the modal to open, or every Devices page load asks for the
 // org's contacts (a 403 for a caller without organizations:read).
+describe('ManualAssetModal — read-only (#14340)', () => {
+  it('shows the record with no field to change and nothing to save or link', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [{ id: 'c-1', name: 'Dana', email: null }] }));
+    renderModal({ existing: { ...EXISTING, assignedContactId: 'c-1' }, readOnly: true });
+    expect(screen.getByRole('heading', { name: 'Manual asset' })).toBeInTheDocument();
+    for (const field of ['name', 'site', 'type', 'serial', 'notes', 'contact-search']) {
+      expect(screen.getByTestId(`manual-asset-${field}`)).toBeDisabled();
+    }
+    expect(screen.getByTestId('manual-asset-notes')).toHaveValue('Some notes');
+    await waitFor(() => expect(screen.getByTestId('manual-asset-contact-search')).toHaveValue('Dana'));
+    expect(screen.queryByTestId('manual-asset-submit')).toBeNull();
+    expect(screen.queryByTestId('manual-asset-link-section')).toBeNull();
+  });
+
+  it('names the linked device without an Unlink button', () => {
+    const linkedTarget: Device = { ...EXISTING, id: 'agent-1', deviceClass: 'agent', hostname: 'win-box', displayName: undefined };
+    renderModal({ existing: { ...EXISTING, linkedDeviceId: 'agent-1' }, linkableDevices: [linkedTarget], readOnly: true });
+    expect(screen.getByTestId('manual-asset-link-section')).toHaveTextContent('win-box');
+    expect(screen.queryByTestId('manual-asset-unlink-button')).toBeNull();
+  });
+});
+
 describe('ManualAssetModal — contacts load only when open', () => {
   function element(isOpen: boolean) {
     return (

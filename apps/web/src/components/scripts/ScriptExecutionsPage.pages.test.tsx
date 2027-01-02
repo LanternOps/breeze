@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+// jsdom applies no CSS: with the phone cards each row would be there twice.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchMock,
@@ -42,7 +44,7 @@ const deferred = () => { let open!: () => void; const wait = new Promise<void>((
 
 beforeEach(() => {
   window.location.hash = '';
-  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'execute' }] } as never });
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'execute' }] } as never, preferencesUnread: false });
   runs = { s1: Array.from({ length: 120 }, (_, i) => run(i + 1, i % 40 === 5 ? 'failed' : 'completed')) };
   hold = null;
   failing = null;
@@ -74,8 +76,8 @@ describe('ScriptExecutionsPage pages', () => {
   it('shows a page of the runs with the total of the server, and reads the next one', async () => {
     render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByText('host-1');
-    expect(screen.getByTestId('script-runs-range')).toHaveTextContent('1–50 of 120');
-    fireEvent.click(screen.getByTestId('script-runs-next'));
+    expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–50 of 120');
+    fireEvent.click(screen.getByTestId('script-runs-pager-next'));
     expect(await screen.findByText('host-51')).toBeInTheDocument();
     expect(screen.queryByText('host-1')).toBeNull();
     expect(listReads()).toEqual(['/scripts/s1/executions?page=1&limit=50', '/scripts/s1/executions?page=2&limit=50']);
@@ -84,22 +86,25 @@ describe('ScriptExecutionsPage pages', () => {
   it('filters by status on the server, from page 1, with the count of that status', async () => {
     render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByText('host-1');
-    fireEvent.click(screen.getByTestId('script-runs-next'));
+    fireEvent.click(screen.getByTestId('script-runs-pager-next'));
     await screen.findByText('host-51');
     pickStatus('failed');
-    expect(await screen.findByText('host-86')).toBeInTheDocument();
-    expect(screen.getByTestId('script-runs-range')).toHaveTextContent('1–3 of 3');
-    expect(listReads().at(-1)).toBe('/scripts/s1/executions?page=1&limit=50&status=failed');
+    // The page before holds some of them too: wait for the filtered one.
+    await waitFor(() => expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–3 of 3'));
+    expect(screen.getByText('host-86')).toBeInTheDocument();
+    expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–3 of 3');
+    // One request, and not one of page 2 of the new status before it.
+    expect(listReads().slice(2)).toEqual(['/scripts/s1/executions?page=1&limit=50&status=failed']);
   });
 
   it('says that search, period, sorting and "Stopping" look only at this page', async () => {
     runs.s1![3] = run(4, 'cancelling');
     render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByText('host-1');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'host-51' } });
+    fireEvent.change(screen.getByTestId('script-runs-search'), { target: { value: 'host-51' } });
     expect(screen.getByTestId('script-runs-page-only')).toHaveTextContent('this page');
     expect(screen.getByTestId('script-runs-empty')).toHaveTextContent('this page');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+    fireEvent.change(screen.getByTestId('script-runs-search'), { target: { value: '' } });
     expect(screen.queryByTestId('script-runs-page-only')).toBeNull();
     fireEvent.click(screen.getByText('Exit Code'));
     expect(screen.getByTestId('script-runs-page-only')).toBeInTheDocument();
@@ -115,10 +120,10 @@ describe('ScriptExecutionsPage pages', () => {
     runs.s1![60] = run(61, 'running');
     render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByText('host-1');
-    fireEvent.click(screen.getByTestId('script-runs-next'));
+    fireEvent.click(screen.getByTestId('script-runs-pager-next'));
     await screen.findByText('host-61');
     const before = listReads().length;
-    await act(async () => { await vi.advanceTimersByTimeAsync(4_100); });
+    for (let i = 0; i < 5; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
     const polled = listReads().slice(before);
     expect(polled.length).toBeGreaterThanOrEqual(2);
     expect(new Set(polled)).toEqual(new Set(['/scripts/s1/executions?page=2&limit=50']));
@@ -222,6 +227,45 @@ describe('ScriptExecutionsPage pages', () => {
       expect(screen.getByText('host-61')).toBeInTheDocument();
     });
 
+    it('counts once at a time, also when the count takes longer than the wait', async () => {
+      await start('running');
+      const slow = deferred();
+      hold = (url) => (/&limit=1(&|$)/.test(url) ? slow.wait : undefined);
+      await wait(31_000);
+      const first = counts().length;
+      expect(first).toBeGreaterThan(0);
+      for (let i = 0; i < 95; i += 1) await wait(1_000);
+      expect(counts()).toHaveLength(first);
+      expect(failedReads()).toHaveLength(1);
+      hold = null;
+      await act(async () => slow.open());
+      await wait(100);
+      expect(failedReads()).toHaveLength(2);
+    });
+
+    it('reads nothing in a tab that was hidden while it counted, and reads at once when the person comes back', async () => {
+      const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      try {
+        await start('running');
+        const slow = deferred();
+        hold = (url) => (/&limit=1(&|$)/.test(url) ? slow.wait : undefined);
+        await wait(31_000);
+        visible.mockReturnValue('hidden');
+        hold = null;
+        await act(async () => slow.open());
+        for (let i = 0; i < 90; i += 1) await wait(1_000);
+        expect(failedReads()).toHaveLength(1);
+        runs.s1![60] = run(61, 'failed');
+        visible.mockReturnValue('visible');
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+        await wait(100);
+        expect(failedReads()).toHaveLength(2);
+        expect(screen.getByText('host-61')).toBeInTheDocument();
+      } finally {
+        visible.mockRestore();
+      }
+    });
+
     it('goes on when it cannot learn whether runs are open', async () => {
       await start('completed');
       failing = (url) => /&limit=1(&|$)/.test(url);
@@ -231,17 +275,38 @@ describe('ScriptExecutionsPage pages', () => {
     });
   });
 
-  it('does not show the count of the old filter beside the new one', async () => {
+  it('keeps rows and count together while another filter is read', async () => {
+    // Running, so that only the read on its way can take its tick box away.
+    runs.s1![0] = run(1, 'running');
     render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByText('host-1');
+    expect(screen.getByTestId('script-runs-table-select-run-1')).toBeEnabled();
     const slow = deferred();
     hold = (url) => (url.includes('status=failed') ? slow.wait : undefined);
     pickStatus('failed');
     await waitFor(() => expect(listReads()).toHaveLength(2));
-    expect(screen.queryByText(/of 120/)).toBeNull();
+    // Until it answers, the rows and the count are both of before, and no row can be ticked.
+    expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–50 of 120');
+    expect(screen.getByText('host-1')).toBeInTheDocument();
+    expect(screen.getByTestId('script-runs-table-select-run-1')).toBeDisabled();
     await act(async () => slow.open());
     expect(await screen.findByText('host-6')).toBeInTheDocument();
-    expect(screen.getByTestId('script-runs-range')).toHaveTextContent('1–3 of 3');
+    expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–3 of 3');
+  });
+
+  it('does not say "none" of a filter that is still being read', async () => {
+    runs.s1![70] = run(71, 'cancelling');
+    window.location.hash = '#status=failed';
+    render(<ScriptExecutionsPage scriptId="s1" />);
+    await screen.findByText('host-6');
+    const shown = textsShown();
+    const slow = deferred();
+    hold = (url) => (url.endsWith('page=1&limit=100') ? slow.wait : undefined);
+    window.location.hash = '#status=cancelling&size=100';
+    await waitFor(() => expect(listReads().at(-1)).toBe('/scripts/s1/executions?page=1&limit=100'));
+    await act(async () => slow.open());
+    expect(await screen.findByText('host-71')).toBeInTheDocument();
+    expect(shown()).not.toMatch(/No executions found/i);
   });
 
   it('steps back from a page past the end, and never calls it empty on the way', async () => {
@@ -257,16 +322,19 @@ describe('ScriptExecutionsPage pages', () => {
     await screen.findByText('host-1');
     const slow = deferred();
     hold = (url) => (url.includes('page=2') ? slow.wait : undefined);
-    fireEvent.click(screen.getByTestId('script-runs-next'));
+    fireEvent.click(screen.getByTestId('script-runs-pager-next'));
     await waitFor(() => expect(listReads()).toHaveLength(2));
-    // The rows of page 1 do not stand under the number of page 2.
-    expect(screen.queryByText('host-1')).toBeNull();
+    // The rows of page 1 are marked as those of before until page 2 is there.
+    await waitFor(() => expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true'));
+    expect(screen.getByText('host-1')).toBeInTheDocument();
+    expect(screen.queryByText('host-51')).toBeNull();
     pickStatus('failed');
-    await screen.findByText('host-6');
+    await waitFor(() => expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–3 of 3'));
+    expect(screen.queryByText('host-1')).toBeNull();
     await act(async () => slow.open());
     expect(screen.getByText('host-6')).toBeInTheDocument();
     expect(screen.queryByText('host-51')).toBeNull();
-    expect(screen.getByTestId('script-runs-range')).toHaveTextContent('1–3 of 3');
+    expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–3 of 3');
   });
 
   it('drops the answer for an earlier script', async () => {
@@ -286,11 +354,11 @@ describe('ScriptExecutionsPage pages', () => {
     render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByText('host-1');
     failing = (url) => url.includes('page=2');
-    fireEvent.click(screen.getByTestId('script-runs-next'));
-    expect(await screen.findByTestId('script-runs-failed')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('script-runs-pager-next'));
+    expect(await screen.findByTestId('script-runs-state-error')).toBeInTheDocument();
     expect(screen.queryByTestId('script-runs-empty')).toBeNull();
     failing = null;
-    fireEvent.click(screen.getByTestId('script-runs-failed-retry'));
+    fireEvent.click(screen.getByTestId('script-runs-state-retry'));
     expect(await screen.findByText('host-51')).toBeInTheDocument();
     expect(listReads().slice(-2)).toEqual(Array(2).fill('/scripts/s1/executions?page=2&limit=50'));
   });
@@ -302,7 +370,7 @@ describe('ScriptExecutionsPage pages', () => {
     expect(listReads().at(-1)).toBe('/scripts/s1/executions?page=2&limit=50&status=completed');
     pickStatus('failed');
     await screen.findByText('host-6');
-    expect(window.location.hash).toBe('#status=failed');
+    expect(window.location.hash).toBe('#size=50&status=failed');
   });
 
   describe('the script or its runs could not be read', () => {
@@ -357,7 +425,7 @@ describe('ScriptExecutionsPage pages', () => {
       render(<ScriptExecutionsPage scriptId="s1" />);
       await screen.findByText('host-1');
       pickStatus('running');
-      expect(await screen.findByTestId('script-runs-empty')).toBeInTheDocument();
+      expect(await screen.findByTestId('script-runs-state-no-match')).toBeInTheDocument();
       expect(screen.queryByTestId('script-error')).toBeNull();
       pickStatus('failed');
       expect(await screen.findByText('host-6')).toBeInTheDocument();
@@ -370,22 +438,22 @@ describe('ScriptExecutionsPage pages', () => {
       await screen.findByText('host-1');
       const mend = answer(isRuns, fault);
       await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
-      expect(await screen.findByTestId('script-runs-stale')).toHaveTextContent('Failed to fetch executions');
+      expect(await screen.findByTestId('script-runs-stale')).toHaveTextContent('could not be refreshed');
       expect(screen.getByText('host-1')).toBeInTheDocument();
       mend();
       fireEvent.click(screen.getByTestId('script-runs-stale').querySelector('button')!);
       await waitFor(() => expect(screen.queryByTestId('script-runs-stale')).toBeNull());
       answer(isRuns, refused);
       await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
-      expect(await screen.findByTestId('script-runs-failed')).toHaveTextContent(/access/i);
+      expect(await screen.findByTestId('script-runs-state-forbidden')).toHaveTextContent(/access/i);
       expect(screen.queryByText('host-1')).toBeNull();
     });
 
     it('refused runs say that access is missing, without Retry and without "none"', async () => {
       answer(isRuns, refused);
       render(<ScriptExecutionsPage scriptId="s1" />);
-      expect(await screen.findByTestId('script-runs-failed')).toHaveTextContent(/access/i);
-      expect(screen.queryByTestId('script-runs-failed-retry')).toBeNull();
+      expect(await screen.findByTestId('script-runs-state-forbidden')).toHaveTextContent(/access/i);
+      expect(screen.queryByTestId('script-runs-state-retry')).toBeNull();
       expect(screen.queryByTestId('script-runs-empty')).toBeNull();
     });
   });

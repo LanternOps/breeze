@@ -237,9 +237,36 @@ export function cronScheduleFault(cronExpression: string, timeZone: string): Cro
 export function isCronDue(cronExpression: string, timeZone: string, date: Date = new Date()): boolean {
   const fields = cronFields(cronExpression);
   if (!fields || !isKnownZone(timeZone)) return false;
-  const zoned = getZonedDateParts(date, timeZone);
+  return cronMatches(fields, getZonedDateParts(date, timeZone));
+}
+
+type ZonedParts = ReturnType<typeof getZonedDateParts>;
+
+function cronMatches(fields: readonly string[], zoned: ZonedParts): boolean {
   return fieldHas(fields, MINUTE, zoned.minute)
     && fieldHas(fields, HOUR, zoned.hour)
     && fieldHas(fields, MONTH, zoned.month)
     && dayMatches(fields, fieldHas(fields, DAY_OF_MONTH, zoned.dayOfMonth), weekdayMatches(fields, zoned.dayOfWeek));
+}
+
+/**
+ * Reads the latest minute in `[end - minutes, end]` at which a schedule is due
+ * (null when there is none, or the schedule cannot be evaluated). The zoned
+ * time of each minute is worked out once per zone, so asking for many
+ * schedules costs one string match per minute.
+ */
+export function createCronLookback(end: Date, minutes: number): (cronExpression: string, timeZone: string) => Date | null {
+  const newest = Math.floor(end.getTime() / 60_000);
+  const partsByZone = new Map<string, Array<ZonedParts | undefined>>();
+  return (cronExpression, timeZone) => {
+    const fields = cronFields(cronExpression);
+    if (!fields || !isKnownZone(timeZone)) return null;
+    const parts = partsByZone.get(timeZone) ?? [];
+    partsByZone.set(timeZone, parts);
+    for (let back = 0; back <= minutes; back += 1) {
+      const minute = new Date((newest - back) * 60_000);
+      if (cronMatches(fields, (parts[back] ??= getZonedDateParts(minute, timeZone)))) return minute;
+    }
+    return null;
+  };
 }

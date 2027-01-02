@@ -136,20 +136,21 @@ describe('SoftwareVersionManager', () => {
 });
 
 describe('DeploymentSummaryCards', () => {
-  const SUMMARY = '/software/deployments/summary';
-  const good = () => Promise.resolve(res({ data: { active: 2, scheduled: 1, completedLast7d: 3, failedLast7d: 4 } }));
+  const SUMMARY = /^\/software\/deployments\?/;
+  const good = () => Promise.resolve(res({ data: [], pagination: { total: 2 } }));
 
   it.each(FAULTS)('%s is said with Retry, and no number is drawn', async (_name, failure) => {
     let answer = failure;
     serve(SUMMARY, () => answer());
     render(<DeploymentSummaryCards />);
-    const notice = await screen.findByTestId('deployment-summary-failed');
+    const notice = await screen.findByTestId('deployment-summary-failed-read');
     expect(screen.queryByTestId('deployment-summary-cards')).toBeNull();
     answer = good;
     fireEvent.click(notice.querySelector('button')!);
-    expect(await screen.findByTestId('deployment-summary-active')).toHaveTextContent('2');
-    expect(screen.queryByTestId('deployment-summary-failed')).toBeNull();
-    expect(readsOf(SUMMARY)).toBe(2);
+    expect(await screen.findByTestId('deployment-summary-in_progress')).toHaveTextContent('2');
+    expect(screen.queryByTestId('deployment-summary-failed-read')).toBeNull();
+    // Five numbers, asked for twice.
+    expect(readsOf(SUMMARY)).toBe(10);
   });
 
   it('a refusal says that access is missing, without Retry', async () => {
@@ -163,12 +164,12 @@ describe('DeploymentSummaryCards', () => {
     let answer: Answer = good;
     serve(SUMMARY, () => answer());
     const { rerender } = render(<DeploymentSummaryCards />);
-    await screen.findByTestId('deployment-summary-active');
+    await screen.findByTestId('deployment-summary-in_progress');
     answer = () => Promise.resolve(res({ error: 'boom' }, 500));
     h.scope = oneOrg('org-2');
     rerender(<DeploymentSummaryCards />);
     expect(screen.queryByTestId('deployment-summary-cards')).toBeNull();
-    expect(await screen.findByTestId('deployment-summary-failed')).toBeInTheDocument();
+    expect(await screen.findByTestId('deployment-summary-failed-read')).toBeInTheDocument();
   });
 
   it('is not read for all organizations', async () => {
@@ -279,9 +280,9 @@ describe('RemediateConfirmDialog', () => {
 });
 
 describe.each([
-  ['the deployment list', () => <DeploymentList />],
-  ['the numbers above it', () => <DeploymentSummaryCards />],
-])('%s without a known organization', (_name, page) => {
+  ['the deployment list', () => <DeploymentList />, 1],
+  ['the numbers above it', () => <DeploymentSummaryCards />, 5],
+])('%s without a known organization', (_name, page, reads) => {
   const unknown = (status: string, error: string | null = null) => ({ ready: false, status, scope: null, orgId: null, org: null, error });
 
   it.each([['loading', null], ['error', 'Failed to fetch organizations'], ['empty', null]])('reads nothing while the scope is "%s"', async (status, error) => {
@@ -291,7 +292,7 @@ describe.each([
     await act(async () => {});
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId('deployment-list-error')).toBeNull();
-    expect(screen.queryByTestId('deployment-summary-failed')).toBeNull();
+    expect(screen.queryByTestId('deployment-summary-failed-read')).toBeNull();
   });
 
   it('reads once the scope is known', async () => {
@@ -299,7 +300,7 @@ describe.each([
     const { rerender } = render(page());
     h.scope = oneOrg('org-1');
     rerender(page());
-    await waitFor(() => expect(readsOf(/^\/software\/deployments[?/]/)).toBe(1));
+    await waitFor(() => expect(readsOf(/^\/software\/deployments[?/]/)).toBe(reads));
   });
 });
 

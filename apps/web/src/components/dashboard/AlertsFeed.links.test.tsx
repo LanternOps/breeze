@@ -10,6 +10,7 @@ vi.mock('@/lib/navigation', () => ({
 
 import AlertsFeed from './AlertsFeed';
 import { parseAlertsHash } from '../alerts/alertsHash';
+import { useAuthStore } from '../../stores/auth';
 import { OPEN_ALERT_STATUSES } from './dashboardLinks';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertRow, AlertsFeedData, AlertsSummary, DeviceStats } from './types';
@@ -61,6 +62,10 @@ function renderFeed(row: AlertRow, total: number | null = 1) {
 
 beforeEach(() => {
   navigateTo.mockReset();
+  useAuthStore.setState({
+    user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never,
+    tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } as never,
+  });
 });
 
 describe('AlertsFeed row links (ui-flow W03)', () => {

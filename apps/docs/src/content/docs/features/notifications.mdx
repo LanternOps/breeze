@@ -19,6 +19,8 @@ Notification delivery follows a two-stage pipeline:
 
 The dispatcher runs with a concurrency of 5 workers and tracks delivery status (`pending`, `sent`, `failed`) for each notification. Escalation policies can schedule delayed follow-up notifications that are automatically cancelled when an alert is acknowledged or resolved.
 
+Notices are followed up. If an alert is open and its notices have not gone out within a few minutes, for example because a restart or an outage interrupted them, Breeze sends what is missing, once for each channel and person. An escalation step that did not fire is repeated in the same way. This does not happen for an alert that somebody has acknowledged, resolved or dismissed, or when a notice is more than an hour late. While an alert is snoozed, or the device is in a maintenance window that suppresses alerts, the notices wait. After a snooze, escalation steps that came due within the last hour fire, and later ones keep their times. A channel that failed after all its retries stays `failed`.
+
 </details>
 
 <Aside type="tip">
@@ -221,7 +223,7 @@ By default, a technician without a personal key gets no Pushover push for assign
 In-app notifications are created directly in the `user_notifications` database table and appear in each user's notification center within the Breeze dashboard.
 
 **Delivery scope:** When an alert triggers, in-app notifications are sent to:
-- All **active users** directly assigned to the alert's organization
+- All **active users** directly assigned to the alert's organization whose role grants `alerts:read`. A user whose access is limited to certain sites gets only the alerts of those sites, and none that belong to no site
 - All **active partner users** with access to the organization (either `all` org access or `selected` access that includes the org)
 
 User IDs are deduplicated before notification records are created.
@@ -401,7 +403,9 @@ connections that fail without saying so:
   missing bucket opens it, or two failed runs in a row. When most failing
   devices agree the destination refused access or is missing, the incident is
   **Destination refused access** or **Destination not found** and opens at
-  once; otherwise it is **Destination failing** and opens when the next check
+  once. When every device got one of these two answers but no majority agrees,
+  it is **Destination refused access or not found** and also opens at once.
+  Otherwise it is **Destination failing** and opens when the next check
   still sees it. The notice says how many devices are failing, since when, and
   what to check, and its **Fix** link opens the backup profiles where you can
   run **Test connection**. It goes to the users who can manage backups (backup
@@ -525,7 +529,7 @@ Each section of **Alerts > Delivery** has a search of its own: **Channels**, **R
 
 A monitor's **Notify > Inherit** card shows the channel names, the matching row and its owner, and the escalation policy. Its link opens **Alerts > Delivery**. Changing severity or monitor kind refreshes the preview using the current editor values. Explicit channel and inbox-only choices remain editable on the monitor.
 
-On Delivery, **Test this rule set** previews a severity, optional monitor kind, and optional site. Select an organization first for partner-wide monitors. Without a site, site-specific rows are excluded. This preview does not send notifications.
+On Delivery, **Test this rule set** previews a severity, optional monitor kind, and optional site. Select an organization first for partner-wide monitors. Without a site, site-specific rows are excluded. A person whose access is limited to some sites always tests with one of these. This preview does not send notifications.
 
 The API is `GET /alerts/delivery/resolve?orgId=<uuid>&severity=critical&kind=cpu&siteId=<uuid>&monitorId=<uuid>`. Only `orgId` and `severity` are required. It returns eligible `channelIds`, `skippedChannelIds`, `escalationPolicyId`, `source`, optional `routingRuleId`/`routingRuleName`, a readable `display`, and structured names in `description`. A supplied monitor ID uses that saved monitor's Notify settings. The request is read-only and requires `alerts:read`; an inaccessible org/site/monitor is rejected.
 

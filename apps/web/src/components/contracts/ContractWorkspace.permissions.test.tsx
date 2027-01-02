@@ -78,10 +78,10 @@ describe('ContractWorkspace permission gating', () => {
     window.location.hash = '#edit=1';
     render(<ContractWorkspace contractId="c1" />);
     expect(await screen.findByTestId('mock-contract-editor')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('contract-edit-toggle'));
+    await act(async () => { fireEvent.click(screen.getByTestId('contract-edit-toggle')); });
     expect(screen.getByTestId('mock-contract-detail')).toBeInTheDocument();
     expect(window.location.hash).toBe('');
-    fireEvent.click(screen.getByTestId('contract-edit-toggle'));
+    await act(async () => { fireEvent.click(screen.getByTestId('contract-edit-toggle')); });
     expect(screen.getByTestId('mock-contract-editor')).toBeInTheDocument();
     expect(window.location.hash).toBe('#edit=1');
   });

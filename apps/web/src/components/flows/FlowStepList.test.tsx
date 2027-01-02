@@ -1,6 +1,6 @@
 /** Tool Catalog W5 (#5220) D4 — built-in step rendering in the flow step list. */
 import { render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FlowStepList } from './FlowStepList';
 import { resetFlowLookups } from './flowLookups';
 import { runLogoutHooks } from '../../stores/logoutHooks';
@@ -20,6 +20,9 @@ beforeEach(() => {
   fetchWithAuth.mockResolvedValue(json({}, false));
 });
 
+const orgStoreBefore = useOrgStore.getState();
+afterEach(() => useOrgStore.setState(orgStoreBefore, true));
+
 const step = (id: string, tool: string, input: Record<string, unknown>) =>
   ({ id, tool, input, approval: 'default', onFailure: 'stop', timeoutSec: 60 }) as never;
 const summary = (id: string, tool: string, tier: 1 | 2 | 3) =>
@@ -34,7 +37,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const el = screen.getByTestId('flow-step-builtin-tell');
-    expect(el.textContent).toContain('Send a notice');
+    expect(screen.getByTestId('flow-step-tell-tool').textContent).toBe('Send a notice');
     expect(el.textContent).toContain('Channel: 11111111-1111-4111-8111-111111111111');
   });
 
@@ -46,7 +49,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const el = screen.getByTestId('flow-step-builtin-call');
-    expect(el.textContent).toContain('Call an outside API');
+    expect(screen.getByTestId('flow-step-call-tool').textContent).toBe('Call an outside API');
     expect(el.textContent).toContain('GET https://api.example.com');
     expect(el.textContent).not.toContain('/v1/x');
     expect(el.textContent).toContain('Anonymous (no credentials)');
@@ -77,7 +80,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const el = screen.getByTestId('flow-step-builtin-ask');
-    expect(el.textContent).toContain('Ask the AI');
+    expect(screen.getByTestId('flow-step-ask-tool').textContent).toBe('Ask the AI');
     expect(el.textContent).toContain('Tools: query_devices, get_device_details');
     expect(el.textContent).toContain('Result fields: verdict, score');
   });
@@ -99,7 +102,7 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     const first = screen.getByTestId('flow-step-builtin-a0_run_script').textContent;
-    expect(first).toContain('Run a script on devices');
+    expect(screen.getByTestId('flow-step-a0_run_script-tool').textContent).toBe('Run a script on devices');
     expect(first).toContain('Script s-1');
     expect(first).toContain('Device groups');
     expect(first).toContain('Offline devices: queued');
@@ -120,8 +123,8 @@ describe('FlowStepList built-in steps', () => {
       />,
     );
     expect(screen.getByTestId('flow-step-builtin-targets').textContent).toContain('The device from the event');
-    expect(screen.getByTestId('flow-step-builtin-a0_alert').textContent).toContain('Raise an alert');
-    expect(screen.getByTestId('flow-step-builtin-a0_alert').textContent).toContain('Severity high');
+    expect(screen.getByTestId('flow-step-a0_alert-tool').textContent).toBe('Raise an alert');
+    expect(screen.getByTestId('flow-step-builtin-a0_alert').textContent).toContain('Severity High');
   });
 });
 
@@ -183,7 +186,7 @@ describe('FlowStepList names instead of ids', () => {
     expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
   });
 
-  it('links the script that the viewer can read and the page of the channels, and leaves the others as text', async () => {
+  it('links the script and the channel that the viewer can read, and leaves the others as text', async () => {
     lists();
     const other = '99999999-2222-4222-8222-222222222222';
     render(
@@ -200,12 +203,35 @@ describe('FlowStepList names instead of ids', () => {
     expect(script).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
     expect(script.textContent).toBe('Clear temp files');
     const channel = await screen.findByTestId('notificationChannel-record-link');
-    expect(channel).toHaveAttribute('href', '/alerts/delivery');
-    // The page lists channels; it has no address for this one, so the link does not carry its name.
-    expect(channel.textContent).toBe('Open delivery settings');
+    expect(channel).toHaveAttribute('href', `/alerts/delivery#channel=${CHANNEL_ID}`);
+    // The delivery page opens the form of the channel that this address names (`useRecordForm('channel')`).
+    expect(channel.textContent).toBe('Ops Slack');
     expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack');
+    expect(screen.queryByText('Open delivery settings')).toBeNull();
     expect(screen.getAllByTestId('script-record-link')).toHaveLength(1);
     expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain('A script that was deleted or that you cannot see');
+  });
+
+  // The delivery page opens a channel only under its own scope: its organization, or all organizations for one of the MSP.
+  it.each([
+    ['of one organization, with all chosen', 'org-a', null, 'Acme'],
+    ['of one organization, with another chosen', 'org-a', 'org-b', 'Acme'],
+    ['of the MSP, with one organization chosen', null, 'org-b', 'All organizations'],
+  ])('a channel %s is a name with what to choose, not a link that opens nothing', async (_name, owner, current, choose) => {
+    useOrgStore.setState({ currentOrgId: current, allOrgs: current === null, organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Beta' }] as never });
+    fetchWithAuth.mockResolvedValue(json({ data: [{ id: CHANNEL_ID, name: 'Ops Slack', type: 'slack', orgId: owner }] }));
+    render(<FlowStepList steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]} summaries={[summary('tell', 'notify', 3)]} />);
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack'));
+    expect(screen.queryByTestId('notificationChannel-record-link')).toBeNull();
+    expect(screen.getByTestId('flow-step-channel-scope').textContent).toContain(choose);
+  });
+
+  it.each([['its organization', 'org-a'], ['all organizations, for one of the MSP', null]])('a channel is a link with %s chosen', async (_name, owner) => {
+    useOrgStore.setState({ currentOrgId: owner, allOrgs: owner === null, organizations: [{ id: 'org-a', name: 'Acme' }] as never });
+    fetchWithAuth.mockResolvedValue(json({ data: [{ id: CHANNEL_ID, name: 'Ops Slack', type: 'slack', orgId: owner }] }));
+    render(<FlowStepList steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]} summaries={[summary('tell', 'notify', 3)]} />);
+    expect(await screen.findByTestId('notificationChannel-record-link')).toHaveAttribute('href', `/alerts/delivery#channel=${CHANNEL_ID}`);
+    expect(screen.queryByTestId('flow-step-channel-scope')).toBeNull();
   });
 
   it('links the script of a run_script step, and leaves a value from the run as text', async () => {

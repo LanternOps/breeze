@@ -7,19 +7,22 @@ import type { TFunction } from "i18next";
 import {
   AlertTriangle,
   CheckCircle2,
+  GraduationCap,
   Loader2,
   RefreshCw,
   ShieldAlert,
   UserCheck,
   XCircle,
 } from "lucide-react";
-import { runAction, handleActionError } from "../../lib/runAction";
+import { ActionError, runAction, handleActionError } from "../../lib/runAction";
 import {
   errorKindOf,
   HttpError,
   type LoadErrorKind,
 } from "../../lib/httpError";
+import { encodeAuditHash } from "../audit/auditFilterParams";
 import AccessDenied from "../shared/AccessDenied";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
@@ -222,7 +225,8 @@ export default function UserRiskPage() {
   const asked = useRef(0);
   const shownList = useRef<string | null>(null);
   const organizations = useOrgStore((s) => s.organizations);
-  const allOrgsInView = useOrgStore((s) => s.currentOrgId === null);
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const allOrgsInView = currentOrgId === null;
   const { can } = usePermissions();
   const session = useJwtClaims();
   const fullPartnerAccess = useFullPartnerAccess();
@@ -232,6 +236,14 @@ export default function UserRiskPage() {
     return fullPartnerAccess ? `/organizations/${encodeURIComponent(orgId)}#users` : null;
   };
   const orgName = (orgId: string) => organizations.find((o) => o.id === orgId)?.name ?? null;
+  /** A link can open a person of another organization than the chosen one: the remark that says so. */
+  const otherOrganization = (orgId: string): string | null =>
+    currentOrgId === null || orgId === currentOrgId
+      ? null
+      : t("securityUserRiskPage.otherOrganization", {
+          organization: orgName(orgId) ?? t("common:stateParts.missing.unknown"),
+          chosen: orgName(currentOrgId) ?? t("common:stateParts.missing.unknown"),
+        });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
@@ -367,6 +379,9 @@ export default function UserRiskPage() {
     setDetailReloadKey((key) => key + 1);
     return loadScores(true);
   };
+  // What an action reads after its answer: the filter can have changed since it was sent.
+  const refreshNow = useRef(refresh);
+  refreshNow.current = refresh;
   useEffect(() => {
     if (!mlFlags.loaded) return;
     if (userRiskDisabled) {
@@ -476,7 +491,7 @@ export default function UserRiskPage() {
                 name,
               }),
       });
-      await refresh();
+      await refreshNow.current();
     } catch (err) {
       handleActionError(
         err,
@@ -484,6 +499,44 @@ export default function UserRiskPage() {
       );
     } finally {
       setLabelingBy(({ [person]: _done, ...rest }) => rest);
+    }
+  }
+  // The question keeps the person it was opened for.
+  const [trainingFor, setTrainingFor] = useState<{ orgId: string; userId: string; name: string } | null>(null);
+  const [assigning, setAssigning] = useState(false);
+  /** Whom the server refused the training, with the reason it was given. */
+  const [refusedTraining, setRefusedTraining] = useState<Record<string, string>>({});
+  async function assignTraining() {
+    if (!trainingFor) return;
+    const { name, ...person } = trainingFor;
+    const refused = t("securityUserRiskPage.training.refused", { name });
+    setAssigning(true);
+    try {
+      await runAction<{ deduplicated?: boolean }>({
+        request: () =>
+          fetchWithAuth("/user-risk/assign-training", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(person),
+          }),
+        errorFallback: t("securityUserRiskPage.training.failed"),
+        suppressErrorToast: (status) => status === 404,
+        successMessage: ({ deduplicated }) =>
+          deduplicated ? t("securityUserRiskPage.training.already", { name }) : t("securityUserRiskPage.training.assigned", { name }),
+      });
+      setTrainingFor(null);
+      void refreshNow.current();
+    } catch (err) {
+      // The server gives the training to active members of the organization only; another try cannot help.
+      if (err instanceof ActionError && err.status === 404) {
+        setTrainingFor(null);
+        setRefusedTraining((before) => ({ ...before, [personKey(person)]: refused }));
+        showToast({ type: "error", message: refused });
+        return;
+      }
+      handleActionError(err, t("securityUserRiskPage.training.failed"));
+    } finally {
+      setAssigning(false);
     }
   }
   const selectedName = detail?.user.name ?? (selected?.userName || "—");
@@ -599,14 +652,14 @@ export default function UserRiskPage() {
               {t("securityUserRiskPage.atRiskUsers")}
             </h2>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <div className="flex h-10 min-w-0 flex-1 rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-                <SearchBox
-                  value={search}
-                  onChange={(q) => setAddress({ q, page: "" })}
-                  scope={t("securityUserRiskPage.searchUsers")}
-                  testId="user-risk-search"
-                />
-              </div>
+              <SearchBox
+                value={search}
+                onChange={(q) => setAddress({ q, page: "" })}
+                scope={t("securityUserRiskPage.searchUsers")}
+                testId="user-risk-search"
+                framed
+                className="flex-1"
+              />
               <FilterSelect
                 label={t("securityUserRiskPage.scoreFilterLabel")}
                 value={band?.id ?? ""}
@@ -718,6 +771,11 @@ export default function UserRiskPage() {
                     {detail?.user.email ?? selected.userEmail}
                     {allOrgsInView && orgName(selected.orgId) && ` · ${orgName(selected.orgId)}`}
                   </p>
+                  {otherOrganization(selected.orgId) && (
+                    <p className="mt-1 text-sm text-warning-ink" data-testid="user-risk-other-organization">
+                      {otherOrganization(selected.orgId)}
+                    </p>
+                  )}
                 </div>
                 <span
                   className={`rounded-full border px-2.5 py-1 text-xs font-medium ${severityClass(detail?.latestScore.severity ?? null)}`}
@@ -751,9 +809,10 @@ export default function UserRiskPage() {
                 </div>
               ) : null}
 
-              {/* What POST /user-risk/users/:id/feedback asks for. */}
-              {can("users", "write") && (
-              <div className="flex flex-wrap gap-2">
+              {/* users:write is what the feedback and the training routes ask for, audit:read what the audit log does. */}
+              {(can("users", "write") || can("audit", "read")) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {can("users", "write") && (<>
                 <button
                   type="button"
                   onClick={() => void submitLabel("true_positive")}
@@ -780,6 +839,31 @@ export default function UserRiskPage() {
                   )}
                   {t("securityUserRiskPage.falsePositive")}
                 </button>
+                {!refusedTraining[personKey(selected)] && <button
+                  type="button"
+                  onClick={() => detail && setTrainingFor({ orgId: selected.orgId, userId: selected.userId, name: detail.user.name })}
+                  disabled={!detail}
+                  data-testid="user-risk-assign-training"
+                  className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+                >
+                  <GraduationCap className="h-4 w-4" />
+                  {t("securityUserRiskPage.training.assign")}
+                </button>}
+                </>)}
+                {can("audit", "read") && (
+                  <a
+                    href={`/audit${encodeAuditHash("", { filters: { datePreset: "any", userId: selected.userId, actions: [], resources: [], search: "" }, page: 1 })}`}
+                    onClick={(event) => claimSamePageHashClick(event)}
+                    className="px-1 text-sm text-primary hover:underline"
+                  >
+                    {t("securityUserRiskPage.auditLink")}
+                  </a>
+                )}
+                {refusedTraining[personKey(selected)] && (
+                  <p className="basis-full text-sm text-muted-foreground" data-testid="user-risk-training-refused">
+                    {refusedTraining[personKey(selected)]}
+                  </p>
+                )}
               </div>
               )}
 
@@ -882,6 +966,27 @@ export default function UserRiskPage() {
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={trainingFor !== null}
+        // While it is sent the question stays: its answer belongs to it.
+        onClose={() => !assigning && setTrainingFor(null)}
+        onConfirm={() => void assignTraining()}
+        title={t("securityUserRiskPage.training.assign")}
+        message={t("securityUserRiskPage.training.question", { name: trainingFor?.name ?? "" })}
+        confirmLabel={t("securityUserRiskPage.training.assign")}
+        variant="warning"
+        isLoading={assigning}
+        confirmTestId="user-risk-training-confirm"
+        dialogTestId="user-risk-training-dialog"
+      >
+        {trainingFor && (
+          <div className="space-y-1 text-sm">
+            <p>{t("securityScope.org", { name: orgName(trainingFor.orgId) ?? t("common:stateParts.missing.unknown") })}</p>
+            {otherOrganization(trainingFor.orgId) && <p className="text-warning-ink">{otherOrganization(trainingFor.orgId)}</p>}
+          </div>
+        )}
+      </ConfirmDialog>
 
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">

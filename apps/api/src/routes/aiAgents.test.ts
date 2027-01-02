@@ -41,7 +41,7 @@ import { AgentModelNotAllowedError } from '../services/aiAgents/agentModelErrors
 // Resolves to the MOCKED class (vi.mock('../services/aiAgents/agentService')
 // below) — needed so a PATCH test can construct the exact instance
 // `updateAgentMock` rejects with.
-import { ModeNotAllowedForKindError, UnknownToolCapabilityError } from '../services/aiAgents/agentService';
+import { ModeNotAllowedForKindError, UnknownAllowlistEntryError, UnknownToolCapabilityError } from '../services/aiAgents/agentService';
 import { TroubleshootAgentEditError } from '../services/aiAgents/troubleshootAgentEdit';
 
 const {
@@ -49,6 +49,7 @@ const {
   hasPermMock,
   loadMeasuredImpactMock,
   loadHelpdeskImpactMock,
+  loadImpactSpendMock,
   authOkMock,
   mfaOkMock,
   getAgentMock,
@@ -119,6 +120,8 @@ const {
   loadMeasuredImpactMock: vi.fn(),
   // W01 (#12384): GET /impact/helpdesk; impactHelpdesk.test.ts covers the service.
   loadHelpdeskImpactMock: vi.fn(),
+  // #16113: GET /impact/spend; impactSpend.test.ts covers the service.
+  loadImpactSpendMock: vi.fn(),
   enqueueImpactRollupForOrgsMock: vi.fn(),
   saveImpactWeightsMock: vi.fn(),
   resolveImpactPartnerIdMock: vi.fn(),
@@ -254,7 +257,7 @@ const { ActPrerequisitesNotMetError, InvalidSupervisedActionKeysError, Supervise
 }));
 
 // W5 PR C (#5220): the save-time flow-tool warning reads flows; stubbed here.
-vi.mock('../services/flows/agentFlowTools', () => ({ unknownFlowToolNames: vi.fn(async () => []) }));
+vi.mock('../services/flows/agentFlowTools', () => ({ unknownFlowToolNames: vi.fn(async () => []), draftFlowCatalogTools: vi.fn(async () => []) }));
 
 vi.mock('../services/aiAgents/agentService', () => ({
   AgentInvariantError: class AgentInvariantError extends Error {},
@@ -283,6 +286,13 @@ vi.mock('../services/aiAgents/agentService', () => ({
   InvalidSupervisedActionKeysError,
   SupervisedKeysGrantOnlyError,
   // Agent tool grants W2 (#13236) — faithful: mapError reads `.code` and `.unknown`.
+  UnknownAllowlistEntryError: class UnknownAllowlistEntryError extends Error {
+    readonly code = 'unknown_tool_allowlist_entry';
+    constructor(public unknown: string[]) {
+      super(`These tools do not exist or need no permission: ${unknown.join(', ')}`);
+      this.name = 'UnknownAllowlistEntryError';
+    }
+  },
   UnknownToolCapabilityError: class UnknownToolCapabilityError extends Error {
     readonly code = 'unknown_tool_capability';
     constructor(public unknown: string[]) {
@@ -365,6 +375,10 @@ vi.mock('../services/aiAgents/impactMeasured', () => ({
 
 vi.mock('../services/aiAgents/impactHelpdesk', () => ({
   loadHelpdeskImpact: loadHelpdeskImpactMock,
+}));
+
+vi.mock('../services/aiAgents/impactSpend', () => ({
+  loadImpactSpend: loadImpactSpendMock,
 }));
 
 const { ImpactPartnerUnresolvedError, ImpactPartnerNotFoundError } = vi.hoisted(() => ({
@@ -661,6 +675,7 @@ beforeEach(() => {
   hasPermMock.mockReturnValue(true);
   loadMeasuredImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30 });
   loadHelpdeskImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30, omitted: null });
+  loadImpactSpendMock.mockResolvedValue({ schemaVersion: 1, window: 30, omitted: null, rows: [] });
   authOkMock.mockReturnValue(true);
   mfaOkMock.mockReturnValue(true);
   getAgentMock.mockResolvedValue(agent());
@@ -3141,6 +3156,82 @@ describe('GET /ai-agents/runs (org-wide keyset list, #3828)', () => {
     expect(selectMock).not.toHaveBeenCalled();
   });
 
+  describe('filters', () => {
+    it.each([
+      ['triggerKind=alert,carrier_pigeon', 'triggerKind'],
+      ['triggerKind=', 'triggerKind'],
+      ['verdict=great', 'verdict'],
+      ['deviceId=not-a-uuid', 'deviceId'],
+      ['queuedFrom=yesterday', 'queuedFrom'],
+      // Postgres takes neither the year 0 nor an offset of 16 hours or more.
+      ['queuedFrom=0000-01-01T00:00:00Z', 'queuedFrom'],
+      ['queuedTo=2026-08-01T00:00:00%2B23:00', 'queuedTo'],
+      ['queuedTo=2026-08-01', 'queuedTo'],
+      ['queuedFrom=2026-08-02T00:00:00Z&queuedTo=2026-08-01T00:00:00Z', 'queuedTo'],
+      ['counted=alertsJudged&fromDay=2026-08-01&toDay=2026-08-02', 'counted'],
+      ['counted=ticketsTriaged', 'fromDay'],
+      ['counted=ticketsTriaged&fromDay=2026-08-01', 'toDay'],
+      ['counted=ticketsTriaged&fromDay=2026-02-30&toDay=2026-03-01', 'fromDay'],
+      ['counted=ticketsTriaged&fromDay=2026-08-02&toDay=2026-08-01', 'toDay'],
+      // 93 days, both ends included.
+      ['counted=ticketsTriaged&fromDay=2026-01-01&toDay=2026-04-03', 'toDay'],
+      ['fromDay=2026-08-01&toDay=2026-08-02', 'counted'],
+    ])('refuses ?%s with a 400 that names %s', async (query, parameter) => {
+      const res = await buildApp().request(`/ai-agents/runs?${query}`);
+      expect(res.status).toBe(400);
+      expect((await res.json() as { error: string }).error).toContain(parameter);
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+
+    it('takes 92 days for a counter', async () => {
+      selectMock.mockReturnValueOnce(selectChain([]));
+      const res = await buildApp().request(
+        '/ai-agents/runs?counted=ticketsTriaged&fromDay=2026-01-01&toDay=2026-04-02',
+      );
+      expect(res.status).toBe(200);
+    });
+
+    it('adds every filter to the access conditions, never in their place', async () => {
+      let where: unknown;
+      selectMock.mockReturnValueOnce(selectChain([], (predicate) => { where = predicate; }));
+
+      const res = await buildApp(false, {
+        allowedSiteIds: [SITE_ID],
+        ...buildOrgAccessClosures([ORG_ID]),
+      }).request(
+        `/ai-agents/runs?triggerKind=alert,ticket&verdict=partial,none&deviceId=${DEVICE_ID}`
+        + '&queuedFrom=2026-08-01T00:00:00Z&queuedTo=2026-08-03T02:00:00%2B02:00'
+        + '&counted=narrativesDelivered&fromDay=2026-07-01&toDay=2026-07-31',
+      );
+
+      expect(res.status).toBe(200);
+      const query = dialect.sqlToQuery(where as SQL);
+      expect(query.params).toEqual(expect.arrayContaining([
+        ORG_ID, SITE_ID, 'alert', 'ticket', 'partial', DEVICE_ID,
+        '2026-08-01T00:00:00Z', '2026-08-03T02:00:00+02:00', '2026-07-01', '2026-07-31',
+      ]));
+      // The first conditions are the ones of access.
+      expect(query.params.indexOf(ORG_ID)).toBe(0);
+      expect(query.params.indexOf(SITE_ID)).toBe(1);
+      // Everything on the top level is joined by AND.
+      expect(query.sql.replace(/\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, '()')).not.toMatch(/\bor\b/i);
+    });
+
+    it('still refuses an organization the caller cannot open when a filter is given', async () => {
+      const res = await buildApp(false, buildOrgAccessClosures([ORG_ID]))
+        .request(`/ai-agents/runs?orgId=${OTHER_ORG_ID}&deviceId=${DEVICE_ID}&verdict=none`);
+      expect(res.status).toBe(403);
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+
+    it('asks the same question as before when no filter is given', async () => {
+      let where: unknown;
+      selectMock.mockReturnValueOnce(selectChain([], (predicate) => { where = predicate; }));
+      expect((await buildApp().request('/ai-agents/runs')).status).toBe(200);
+      expect(where).toBeUndefined();
+    });
+  });
+
   it('never carries an outcome/trace payload on the list item, even though runVerdict is derived from the outcome column', async () => {
     selectMock.mockReturnValueOnce(selectChain([
       {
@@ -3876,6 +3967,42 @@ describe('GET /ai-agents/impact/helpdesk (W01, #12384)', () => {
     const res = await buildApp().request('/ai-agents/impact/helpdesk?window=30');
     expect(res.status).toBe(403);
     expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /ai-agents/impact/spend (#16113)', () => {
+  it('returns the spend DTO and resolves this handler, not GET /:id', async () => {
+    const app = buildApp(false, { scope: 'partner', partnerId: PARTNER_ID });
+    const res = await app.request('/ai-agents/impact/spend?window=30');
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ schemaVersion: 1, window: 30 });
+    expect(loadImpactSpendMock).toHaveBeenCalledWith(expect.anything(), { window: 30, orgId: undefined });
+    expect(getAgentMock).not.toHaveBeenCalled();
+  });
+
+  it('400s a system caller with no orgId and 403s an inaccessible orgId', async () => {
+    const system = await buildApp(false, { scope: 'system', partnerId: null }).request('/ai-agents/impact/spend?window=30');
+    expect(system.status).toBe(400);
+    const denied = await buildApp(false, { canAccessOrg: () => false }).request(`/ai-agents/impact/spend?window=30&orgId=${OTHER_ORG_ID}`);
+    expect(denied.status).toBe(403);
+    expect(loadImpactSpendMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an extra query key and an unsupported window (strict schema)', async () => {
+    const extra = await buildApp().request('/ai-agents/impact/spend?window=30&through=2026-01-01');
+    expect(extra.status).toBe(400);
+    const badWindow = await buildApp().request('/ai-agents/impact/spend?window=180');
+    expect(badWindow.status).toBe(400);
+    expect(loadImpactSpendMock).not.toHaveBeenCalled();
+  });
+
+  it('403s a caller without ai_agents:read', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => (
+      !(resource === 'ai_agents' && action === 'read')
+    ));
+    const res = await buildApp().request('/ai-agents/impact/spend?window=30');
+    expect(res.status).toBe(403);
+    expect(loadImpactSpendMock).not.toHaveBeenCalled();
   });
 });
 
@@ -5863,6 +5990,24 @@ describe('POST /ai-agents/preview', () => {
     expect(body.data.readOnlyToolCount).toBe(0);
   });
 
+  it('lists a ticked flow as a proposal by its name, and leaves one that does not resolve unrecognised (#13749)', async () => {
+    const { draftFlowCatalogTools } = await import('../services/flows/agentFlowTools');
+    vi.mocked(draftFlowCatalogTools).mockClear().mockResolvedValueOnce([{
+      name: 'flow__report', label: 'Weekly report', capability: 'automations_reports', tier: 1, readOnly: false,
+      operations: [{ key: 'flow__report', action: null, tier: 1, readOnly: false, policyDecidable: false, actEligible: false, actRequiresAuthorizedScripts: false }],
+    }]);
+    const toolAllowlist = ['manage_services:restart', 'flow__report', 'flow__gone'];
+    const res = await previewRequest(buildApp(), { kind: 'triage', mode: 'shadow', toolAllowlist, ownerScope: 'organization' });
+
+    const { data } = (await res.json()) as { data: { operations: Array<Record<string, unknown>>; unrecognised: string[] } };
+    expect(data.operations.map((op) => [op.key, op.label, op.outcome])).toEqual([
+      ['manage_services:restart', undefined, 'approval_request'],
+      ['flow__report', 'Weekly report', 'logged_proposal'],
+    ]);
+    expect(data.unrecognised).toEqual(['flow__gone']);
+    expect(draftFlowCatalogTools).toHaveBeenCalledWith(expect.anything(), { partnerWide: false, orgId: ORG_ID, toolAllowlist });
+  });
+
   it('rejects a body missing the required kind field', async () => {
     const res = await previewRequest(buildApp(), { mode: 'shadow', toolAllowlist: [] });
     expect(res.status).toBe(400);
@@ -6373,6 +6518,17 @@ describe('toolCapabilitiesChosen and ungrantedOperationCount (agent tool grants 
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'unknown_tool_capability', unknown: ['no_such_capability'] });
+  });
+
+  it('a refused allowlist entry → 400 unknown_tool_allowlist_entry naming the entries (#13197)', async () => {
+    updateAgentMock.mockRejectedValueOnce(new UnknownAllowlistEntryError(['restart_spooler']));
+    const res = await buildApp().request(`/ai-agents/${AGENT_ID}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ toolAllowlist: ['restart_spooler'] }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'unknown_tool_allowlist_entry', unknown: ['restart_spooler'] });
   });
 
   it('PATCH with an unknown capability id → 400 unknown_tool_capability', async () => {

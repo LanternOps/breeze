@@ -2,7 +2,6 @@
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import ReportBuilder from '../../components/reports/ReportBuilder';
 import Breadcrumbs from '../../components/layout/Breadcrumbs';
-import { navigateTo } from '../../lib/navigation';
 import { tServer } from '../../lib/i18n/server';
 
 const locale = Astro.locals.locale;
@@ -21,15 +20,6 @@ const locale = Astro.locals.locale;
       </p>
     </div>
 
-    <ReportBuilder
-      client:only="react"
-      mode="create"
-      onSubmit={() => {
-        void navigateTo('/reports');
-      }}
-      onCancel={() => {
-        void navigateTo('/reports');
-      }}
-    />
+    <ReportBuilder client:only="react" mode="create" />
   </div>
 </DashboardLayout>

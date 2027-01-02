@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -13,6 +12,7 @@ import { createGitHub } from './github.mjs';
 import { LEDGER_BRANCH_PREFIX } from './ledger-pr.mjs';
 import { REPO_ROOT } from './shepherd.mjs';
 import { readJsonl } from './state.mjs';
+import { tempDir } from './test-temp.mjs';
 import { tick } from './tick.mjs';
 
 // The W06c hook in the tick (#10750): flaky-test issues, proposals and the
@@ -31,7 +31,7 @@ const sighting = (over = {}) => ({ runner: 'vitest-web', id: ID, file: FILE, kin
 const CORROBORATED = [sighting({ run: 1 }), sighting({ run: 2, pr: 11338, kind: 'fail_other' }), sighting({ run: 3, pr: 11338, event: 'merge_group', kind: 'fail_fail', queueBase: 'b'.repeat(40) })];
 
 function clone(files = [FILE]) {
-  const root = mkdtempSync(join(tmpdir(), 'ci-shepherd-upkeep-'));
+  const root = tempDir('upkeep');
   const origin = join(root, 'origin.git');
   const seed = join(root, 'seed');
   const checkout = join(root, 'checkout');
@@ -59,7 +59,7 @@ function clone(files = [FILE]) {
 function setup({ mode = 'act', sightings = CORROBORATED, files = [FILE] } = {}) {
   const world = createWorld({ mode, now: T0 });
   const gh = createGitHub({ token: 't', fetchImpl: world.fetchImpl, budget: 100_000 });
-  const stateDir = mkdtempSync(join(tmpdir(), 'ci-shepherd-upkeep-state-'));
+  const stateDir = tempDir('upkeep-state');
   writeFileSync(join(stateDir, 'sightings.jsonl'), sightings.map((s) => `${JSON.stringify(s)}\n`).join(''));
   const repos = clone(files);
   const run = (over = {}) => tick({ gh, repo: REPO, stateDir, checkoutDir: repos.checkout, now: world.clock, clock: () => world.clock, exec: world.exec, repoRoot: REPO_ROOT, log: () => {}, weekly: async () => ({ status: 'stubbed' }), ...over });

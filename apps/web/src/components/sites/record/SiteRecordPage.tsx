@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { FileText, LayoutDashboard, MapPin, Monitor } from 'lucide-react';
+import { usePageItem } from '@/components/layout/usePageItemName';
 import { RecordPage, useRecordSource, type RecordTab } from '@/components/shared/record';
 import { loadErrorFromStatus } from '@/components/shared/states';
 import SendMessageDialog from '@/components/endpointMessages/SendMessageDialog';
@@ -53,6 +54,7 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
 
   // The Details draft lives here, not in the tab, so it survives a tab switch (rule 14).
   const source = useRecordSource(siteId, loadSite);
+  usePageItem(source.record?.name, source.record?.orgId);
   const siteDraft = useSiteDraft(source.record);
   // A site that is gone has nothing left to save, so leaving its page does not ask.
   const [deleted, setDeleted] = useState(false);

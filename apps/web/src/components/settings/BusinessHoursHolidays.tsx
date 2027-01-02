@@ -11,9 +11,10 @@ import { runAction, ActionError } from '@/lib/runAction';
 type Props = {
   calendar: BusinessCalendarDto;
   onChanged: () => void;
+  mayChange: boolean;
 };
 
-export default function BusinessHoursHolidays({ calendar, onChanged }: Props) {
+export default function BusinessHoursHolidays({ calendar, onChanged, mayChange }: Props) {
   const { t } = useTranslation('settings');
   const [date, setDate] = useState('');
   const [name, setName] = useState('');
@@ -85,7 +86,7 @@ export default function BusinessHoursHolidays({ calendar, onChanged }: Props) {
           {calendar.holidays.map((h) => (
             <li key={h.id} className="flex items-center justify-between px-3 py-1.5" data-testid={`business-hours-holiday-${h.id}`}>
               <span><span className="font-mono text-xs">{h.date}</span> {h.name}</span>
-              <button
+              {mayChange && <button
                 type="button"
                 disabled={busy}
                 onClick={() => void remove(h.id)}
@@ -94,12 +95,12 @@ export default function BusinessHoursHolidays({ calendar, onChanged }: Props) {
                 data-testid={`business-hours-holiday-remove-${h.id}`}
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </button>}
             </li>
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-end gap-2">
+      {mayChange && <div className="flex flex-wrap items-end gap-2">
         <div className="space-y-1">
           <label htmlFor="business-hours-holiday-date" className="text-xs font-medium">{t('businessHoursCard.holidayDate')}</label>
           <input
@@ -132,7 +133,7 @@ export default function BusinessHoursHolidays({ calendar, onChanged }: Props) {
         >
           {t('businessHoursCard.holidayAdd')}
         </button>
-      </div>
+      </div>}
       {error && <p className="text-sm text-destructive" role="alert" data-testid="business-hours-holiday-error">{error}</p>}
     </div>
   );

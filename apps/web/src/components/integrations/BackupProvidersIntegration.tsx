@@ -17,11 +17,13 @@ import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import "@/lib/i18n";
+import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 
 const emptyForm = { provider: "cove", name: "", baseUrl: "", showInPortal: false, values: {} as Record<string, string> };
 
 export default function BackupProvidersIntegration() {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   // The connection/customer routes are requireScope('partner','system'). Gate on
   // the JWT scope — never on useOrgStore().partners.length, which is empty for
   // real partner users (the known anti-pattern called out in IntegrationsPage).
@@ -152,15 +154,16 @@ export default function BackupProvidersIntegration() {
           </h2>
           <p className="text-sm text-muted-foreground">{t("backupProviders.subtitle")}</p>
         </div>
-        <button
+        {mayChange && <button
           type="button"
           data-testid="backup-providers-add"
           onClick={() => setAdding((v) => !v)}
           className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
         >
           <Plus className="h-4 w-4" /> {t("backupProviders.addConnection")}
-        </button>
+        </button>}
       </div>
+      <ReadOnlyNote allowed={mayChange} className="" />
 
       {adding && (
         <div className="rounded-lg border bg-card p-5 shadow-xs">

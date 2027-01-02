@@ -54,8 +54,8 @@ vi.mock('../services/dnsProviders', async (importOriginal) => {
 vi.mock('../services/secretCrypto', () => ({
   decryptForColumn: (_t: string, _c: string, value: unknown) => value ?? 'decrypted',
 }));
+vi.mock('../services/eventOutbox', () => ({ stageEvents: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/eventBus', () => ({
-  publishEvent: vi.fn().mockResolvedValue(undefined),
   EVENT_TYPES: { DNS_THREAT_BLOCKED: 'dns.threat.blocked' },
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));

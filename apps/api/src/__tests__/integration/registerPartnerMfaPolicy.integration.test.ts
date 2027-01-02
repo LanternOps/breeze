@@ -37,6 +37,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
+import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { getTestDb, getTestRedis } from './setup';
 import { bootstrapAuthBinding } from './db-utils';
@@ -105,6 +106,15 @@ function emailFor(companyName: string): string {
   return `admin@${companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.test`;
 }
 
+/** A stored sign-up with a link, as the worker leaves it when the mail is out. */
+async function parkedLink(record: Parameters<typeof createPendingRegistration>[0]): Promise<string> {
+  const { attachToken, claimMail } = await import('../../services/mailLinks/store');
+  const claim = await claimMail(await createPendingRegistration(record));
+  const token = randomBytes(32).toString('base64url');
+  expect(await attachToken(claim!, token, {})).toBe(true);
+  return token;
+}
+
 /** Step 1 as a real HTTP request — parks a pending record, creates no tenant. */
 async function registerPartnerStep1(companyName: string) {
   return app.request('/auth/register-partner', {
@@ -125,7 +135,7 @@ async function registerPartnerStep1(companyName: string) {
  * drive step 2 (`/auth/verify-email`) — the ONLY registration mint site now.
  */
 async function parkAndVerify(companyName: string): Promise<MintedRegistration> {
-  const { rawToken } = await createPendingRegistration({
+  const rawToken = await parkedLink({
     email: emailFor(companyName),
     companyName,
     name: 'New Admin',
@@ -296,7 +306,7 @@ describe('SR2-21 email-first partner registration (real DB)', () => {
   });
 
   it('a second click on the same token is a no-op — one winner, generic 400 on the loser', async () => {
-    const { rawToken } = await createPendingRegistration({
+    const rawToken = await parkedLink({
       email: emailFor('SingleWinnerCo'),
       companyName: 'SingleWinnerCo',
       name: 'New Admin',

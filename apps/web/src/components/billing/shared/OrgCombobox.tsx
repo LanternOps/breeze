@@ -20,6 +20,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
+import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 
 export interface OrgComboboxOption {
@@ -53,6 +54,8 @@ interface Props {
   note?: ReactNode;
   /** Adds Retry to the note, for a search that failed. */
   onRetry?: () => void;
+  /** Server-search mode: reads the next matches. Given while there are more. */
+  onMore?: () => void;
 }
 
 const MAX_RESULTS = 50;
@@ -80,7 +83,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note, onRetry }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note, onRetry, onMore }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -143,6 +146,10 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
+
+  // Arrow keys walk past the visible part of a long list.
+  const activeRef = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (open && activeRef.current) scrollWithinNearest(activeRef.current); }, [active, open]);
 
   const choose = (id: string) => {
     setOpen(false);
@@ -241,7 +248,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
                 // value — that is what makes arrow navigation audible. The
                 // committed org is already carried by the trigger's accessible
                 // name, and is shown here visually by the bold weight.
-                <li key={o.id} id={optionId(o.id)} role="option" aria-selected={idx === active}>
+                <li key={o.id} ref={idx === active ? activeRef : undefined} id={optionId(o.id)} role="option" aria-selected={idx === active}>
                   <button
                     type="button"
                     tabIndex={-1}
@@ -260,6 +267,19 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
             <p className="px-3 py-2 text-xs text-muted-foreground" data-testid={`${testId}-noresults`}>
               {t('billingUi.orgCombobox.noResults')}
             </p>
+          )}
+          {onMore && (
+            <div className="border-t p-1.5">
+              <button
+                type="button"
+                // As with Retry: the button can go away, and typing goes on in the search box.
+                onClick={() => { searchRef.current?.focus(); onMore(); }}
+                className="w-full rounded-sm px-2 py-1 text-xs font-medium text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid={`${testId}-more`}
+              >
+                {t('billingUi.listFooter.loadMore')}
+              </button>
+            </div>
           )}
         </div>
       )}

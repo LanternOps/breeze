@@ -4,15 +4,14 @@
   "compilerOptions": {
     "rootDir": "../..",
     "noEmit": true,
-    "baseUrl": "../..",
     "typeRoots": ["../../apps/api/node_modules/@types", "../../node_modules/@types"],
     "paths": {
-      "@/*": ["apps/api/src/*"],
-      "@breeze/shared": ["packages/shared/src"],
-      "@breeze/shared/*": ["packages/shared/src/*"],
-      "drizzle-orm": ["apps/api/node_modules/drizzle-orm"],
-      "drizzle-orm/*": ["apps/api/node_modules/drizzle-orm/*"],
-      "zod": ["apps/api/node_modules/zod"]
+      "@/*": ["../../apps/api/src/*"],
+      "@breeze/shared": ["../../packages/shared/src"],
+      "@breeze/shared/*": ["../../packages/shared/src/*"],
+      "drizzle-orm": ["../../apps/api/node_modules/drizzle-orm"],
+      "drizzle-orm/*": ["../../apps/api/node_modules/drizzle-orm/*"],
+      "zod": ["../../apps/api/node_modules/zod"]
     }
   },
   "include": ["**/*.ts"],

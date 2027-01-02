@@ -140,7 +140,9 @@ export const backupCommandResultSchema = z.object({
   // backup/vss/types.go):
   //   { shadowCopyId, creationTime, writers: [{name,id,state,lastError}],
   //     exposedPaths: {volume: shadowPath}, unprotectedVolumes: [volume],
-  //     warnings: [string], durationMs }
+  //     warnings: [string], durationMs,
+  //     shadowStorage: text holding [{volume,storageVolume,limitBytes?,
+  //     usedBytes,highestUsedBytes}] }
   //
   // DELIBERATELY `z.unknown()` rather than a modeled object. This field is pure
   // diagnostics riding the SAME payload as the snapshot id, and this schema's

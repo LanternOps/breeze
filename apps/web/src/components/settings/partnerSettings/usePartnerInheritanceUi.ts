@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useMediaQuery } from '../../../lib/useMediaQuery';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { isFieldDraftDirty } from './fieldDraft';
 import { readPath, type PartnerInheritanceUi } from './inheritanceContext';
 import type { DrillSelection } from './InheritanceSidePanel';
@@ -34,6 +34,7 @@ export function usePartnerInheritanceUi(args: {
   // 1920 px and up (spec §5.5). Transient within a tab: component state, not the hash.
   const wide = useMediaQuery('(min-width: 1920px)');
   const [drill, setDrill] = useState<DrillSelection | null>(null);
+  const setDrillSearch = useCallback((search: string) => setDrill(open => open && { ...open, search }), []);
   // A tab change closes the drill-down and lets a failed read retry on its next view.
   useEffect(() => {
     setDrill(null);
@@ -47,9 +48,10 @@ export function usePartnerInheritanceUi(args: {
     tabState,
     savedSetting: path => readPath(savedSettings, path),
     isFieldDirty: fieldId => isFieldDraftDirty(fieldId, state, baseline),
-    openDrill: (fieldId, bucket) => setDrill({ fieldId, bucket }),
+    // The open list pressed again stays as it is, its search too.
+    openDrill: (fieldId, bucket) => setDrill(open => (open?.fieldId === fieldId && open.bucket === bucket ? open : { fieldId, bucket })),
     selectedFieldId,
   }), [tabState, savedSettings, state, baseline, selectedFieldId]);
 
-  return { inheritanceUi, tabState, drill, setDrill, sidePanel };
+  return { inheritanceUi, tabState, drill, setDrill, setDrillSearch, sidePanel };
 }

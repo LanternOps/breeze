@@ -45,6 +45,8 @@ vi.mock('../../services/eventBus', async (importOriginal) => ({
 
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
+  automationActionResults,
+  automationRunDeviceResults,
   automationRuns,
   configPolicyAssignments,
   configPolicyAutomations,
@@ -54,6 +56,7 @@ import {
   devices,
 } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
+import { itemRunsHolding } from '../../services/configPolicyAutomationTriggerReads';
 import { recordConfigPolicyAutomationRun } from '../../services/automationRuntime';
 import { configPolicyRunIdFor, readTriggerCounters } from '../../services/automationQuietPeriod';
 import { listConfigPolicyAutomationRuns, type ConfigPolicyRunReader } from '../../services/configPolicyAutomationRuns';
@@ -113,6 +116,11 @@ async function seed(opts: {
     deviceIds.push(device.id);
     orgOf[device.id] = place.orgId;
   }
+  await getTestDb().transaction(async (tx) => {
+    // The time that a trigger keeps for the last change of a device's place, set back here: before every slot of these tests.
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    for (const id of deviceIds) await tx.execute(sql`UPDATE devices SET partner_export_updated_at = now() - interval '6 hours' WHERE id = ${id}`);
+  });
   return sys(async () => {
     const db = getTestDb();
     const [policy] = await db.insert(configurationPolicies)
@@ -367,6 +375,75 @@ describe('config-policy automation with several triggers (#13838 Task 1)', () =>
     expect(runs).toHaveLength(1);
     expect(runs[0]!.occurrenceKey).toBe(`${s.automationId}:schedule:${SLOT_KEY}`);
     expect(runs[0]!.triggerKey).toBe(s.itemKey);
+  });
+});
+
+describe('an event that is delivered again', () => {
+  const eventSeed = () => seed({ triggers: [{ kind: 'schedule', cron: '0 0 1 1 *' }, { kind: 'event', eventType: 'device.online' }] });
+  const commandsOf = (deviceId: string) => sys(() => getTestDb().execute<{ id: string }>(sql`SELECT id FROM device_commands WHERE device_id = ${deviceId}`));
+  const work = async () => {
+    for (const job of executeJobs()) await processExecuteConfigPolicyRun(job.data as never, job.jobId!);
+  };
+
+  it('starts the run that it recorded', async () => {
+    const s = await eventSeed();
+    const eventId = await deliver(s.orgId, s.deviceIds[0]!);
+    queueAdds.length = 0;
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
+    await work();
+    expect(await commandsOf(s.deviceIds[0]!)).toHaveLength(1);
+  });
+
+  it('runs nothing when the policy was saved again meanwhile', async () => {
+    const s = await eventSeed();
+    const eventId = await deliver(s.orgId, s.deviceIds[0]!);
+    // A save writes the item and its triggers as new rows under their keys, here with other actions.
+    await sys(async () => {
+      const db = getTestDb();
+      const [item] = await db.select().from(configPolicyAutomations).where(eq(configPolicyAutomations.id, s.automationId));
+      const triggers = await db.select().from(configPolicyAutomationTriggers).where(eq(configPolicyAutomationTriggers.automationId, s.automationId));
+      await db.delete(configPolicyAutomations).where(eq(configPolicyAutomations.id, s.automationId));
+      const { id: _id, ...rest } = item!;
+      const [saved] = await db.insert(configPolicyAutomations).values({ ...rest, actions: [{ type: 'execute_command', command: 'synthetic-new' }] })
+        .returning({ id: configPolicyAutomations.id });
+      await db.insert(configPolicyAutomationTriggers).values(triggers.map(({ id: _trigger, ...trigger }) => ({ ...trigger, automationId: saved!.id })) as never);
+    });
+    queueAdds.length = 0;
+    await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
+    await work();
+    expect(await commandsOf(s.deviceIds[0]!)).toHaveLength(0);
+    expect(await runsOf(s.policyId)).toHaveLength(1);
+  });
+});
+
+describe('a slot that is made up for late', () => {
+  /** The minute five minutes ago. */
+  function lateSlot(s: Seeded): Record<string, unknown> {
+    const at = new Date(SCAN_DATE.getTime() - 5 * 60_000);
+    return { ...legacySlotJob(s), scanAt: at.toISOString(), slotKey: at.toISOString().slice(0, 16).replace(/[-T:]/g, '') };
+  }
+  const moveAway = async (s: Seeded, deviceId: string) => {
+    const site = await createSite({ orgId: s.orgId });
+    await getTestDb().execute(sql`UPDATE devices SET site_id = ${site!.id} WHERE id = ${deviceId}`);
+  };
+  const slotRun = async (job: Record<string, unknown>) => runOutsideDbContext(() => sys(() => processTriggerConfigPolicySchedule(job as never)));
+
+  it('leaves out a device that moved to another site since', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], devices: 2 });
+    const job = lateSlot(s);
+    await moveAway(s, s.deviceIds[0]!);
+    await slotRun(job);
+    const runs = await runsOf(s.policyId);
+    expect(runs.map((run) => run.targetDeviceIds)).toEqual([[s.deviceIds[1]]]);
+  });
+
+  it('is recorded as skipped when every device moved since', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }] });
+    const job = lateSlot(s);
+    await moveAway(s, s.deviceIds[0]!);
+    await slotRun(job);
+    expect((await runsOf(s.policyId)).map((run) => [run.status, run.skipReason])).toEqual([['skipped', 'no_target_devices']]);
+    expect(executeJobs()).toHaveLength(0);
   });
 });
 
@@ -748,12 +825,14 @@ describe('the quiet period counts from the trigger (#13824)', () => {
     expect(await statuses(s)).toEqual(['running', 'running']);
   });
 
-  it('an hourly slot processed after the next one still runs, and its replay is the same run', async () => {
-    const s = await seed({ triggers: [{ kind: 'schedule', cron: '0 * * * *' }], quietPeriodMinutes: 60 });
-    await slot(s, second, second);
-    await slot(s, first, second + MINUTE);
+  it('a slot processed after the next one still runs, and its replay is the same run; one more than an hour late does not', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '*/30 * * * *' }], quietPeriodMinutes: 30 });
+    const half = first + 30 * MINUTE;
+    await slot(s, half, half);
+    await slot(s, first, half + MINUTE);
     const late = (await runsOf(s.policyId)).find((run) => run.occurrenceKey?.endsWith(`:${new Date(first).toISOString().slice(0, 16).replace(/[-T:]/g, '')}`));
-    expect(await slot(s, first, second + 2 * MINUTE)).toEqual({ runId: late!.id });
+    expect(await slot(s, first, half + 2 * MINUTE)).toEqual({ runId: late!.id });
+    expect(await slot(s, first, second + MINUTE)).toEqual({ skipped: 'schedule_slot_out_of_window' });
     expect(await statuses(s)).toEqual(['running', 'running']);
   });
 
@@ -779,15 +858,90 @@ describe('the quiet period counts from the trigger (#13824)', () => {
 });
 
 describe('runs nobody executes (#13838 review round 2)', () => {
-  it('a running run that no execute job claimed holds no device once its quiet key is gone', async () => {
+  it('a run no job claimed yet covers its device while it can still start, and holds nothing after that', async () => {
     const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60 });
-    await recordRun(s, `${s.itemKey}:${randomUUID()}:event:${s.deviceIds[0]}:${randomUUID()}`);
-
+    // Its quiet key is gone. Its job may start it for an hour, so it will run.
+    const unclaimed = await recordRun(s, `${s.itemKey}:${randomUUID()}:event:${s.deviceIds[0]}:${randomUUID()}`);
     const [slotJob] = await scan(s.automationId);
-    const result = await runSlot(slotJob!.data);
-    expect(result).not.toHaveProperty('skipped');
-    const slotRun = (await runsOf(s.policyId)).find((run) => run.occurrenceKey === `${s.automationId}:schedule:${SLOT_KEY}`);
-    expect(slotRun!.targetDeviceIds).toEqual([s.deviceIds[0]]);
+    expect(await runSlot(slotJob!.data)).toEqual({ skipped: 'all_devices_covered' });
+
+    const late = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 120 });
+    const lost = await recordRun(late, `${late.itemKey}:${randomUUID()}:event:${late.deviceIds[0]}:${randomUUID()}`);
+    await sys(() => getTestDb().update(automationRuns)
+      .set({ createdAt: new Date(Date.now() - 61 * 60_000), startedAt: new Date(Date.now() - 61 * 60_000) })
+      .where(eq(automationRuns.id, lost)));
+    const [lateJob] = await scan(late.automationId);
+    expect(await runSlot(lateJob!.data)).not.toHaveProperty('skipped');
+    const slotRun = (await runsOf(late.policyId)).find((run) => run.occurrenceKey === `${late.automationId}:schedule:${SLOT_KEY}`);
+    expect(slotRun!.targetDeviceIds).toEqual([late.deviceIds[0]]);
+    expect(unclaimed).not.toBe(lost);
+  });
+
+  it('a finished run of the period still covers its device after its quiet key is gone, until the period ends', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60 });
+    const deviceId = s.deviceIds[0]!;
+    await deliver(s.orgId, deviceId);
+    const [run] = await runsOf(s.policyId);
+    const at = (minutesAgo: number) => sys(() => getTestDb().update(automationRuns).set({
+      status: 'completed', completedAt: new Date(), executionClaimedBy: 'done', startedAt: new Date(Date.now() - minutesAgo * 60_000),
+      executionClaimedAt: new Date(Date.now() - minutesAgo * 60_000),
+    }).where(eq(automationRuns.id, run!.id)));
+    const forget = () => getTestRedis().del(`automation-quiet:${s.policyId}:${s.itemKey}:${deviceId}`);
+    await sys(() => getTestDb().insert(automationActionResults).values({
+      runId: run!.id, deviceId, orgId: s.orgId, actionIndex: 0, actionType: 'execute_command', status: 'succeeded',
+    }));
+
+    await at(30);
+    await forget();
+    await deliver(s.orgId, deviceId);
+    expect(await runsOf(s.policyId)).toHaveLength(1);
+    // The claim it tried is given back, so nothing but the run covers the device.
+    expect(await getTestRedis().get(`automation-quiet:${s.policyId}:${s.itemKey}:${deviceId}`)).toBeNull();
+
+    await at(61);
+    await deliver(s.orgId, deviceId);
+    expect(await runsOf(s.policyId)).toHaveLength(2);
+  });
+
+  it('a run that ended without an action covers nothing, and no run covers a device it left out', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 60, devices: 2 });
+    const [first, second] = [s.deviceIds[0]!, s.deviceIds[1]!];
+    const claimedAt = new Date(Date.now() - 5 * 60_000);
+    const holding = () => sys(() => itemRunsHolding({
+      configPolicyId: s.policyId, itemKey: s.itemKey, excludeRunId: randomUUID(), excludeOccurrenceKey: 'another',
+      deviceIds: [first, second], at: new Date(), quietMs: 60 * 60_000, lateMs: 0,
+    }));
+    const runId = await recordRun(s, `${s.itemKey}:${randomUUID()}:event:${first}:${randomUUID()}`, { claimedSecondsAgo: 300 });
+    const set = (values: Partial<typeof automationRuns.$inferInsert>) => sys(() => getTestDb().update(automationRuns)
+      .set({ targetDeviceIds: [first, second], startedAt: claimedAt, ...values }).where(eq(automationRuns.id, runId)));
+
+    await set({ status: 'failed', completedAt: new Date() });
+    expect([...(await holding()).keys()]).toEqual([]);
+
+    await set({ status: 'running', completedAt: null });
+    expect([...(await holding()).keys()].sort()).toEqual([first, second].sort());
+    await sys(() => getTestDb().insert(automationRunDeviceResults).values({
+      runId, deviceId: second, orgId: s.orgId, status: 'skipped', completedAt: new Date(),
+    }));
+    expect([...(await holding()).keys()]).toEqual([first]);
+
+    await sys(() => getTestDb().insert(automationActionResults).values({
+      runId, deviceId: first, orgId: s.orgId, actionIndex: 0, actionType: 'execute_command', status: 'succeeded',
+    }));
+    await set({ status: 'completed', completedAt: new Date() });
+    expect([...(await holding()).keys()]).toEqual([first]);
+  });
+
+  it.each([[45, true], [61, false]])('a run that no job has claimed covers its devices as long as its job may start it (%d minutes: %s)', async (age, covers) => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 120 });
+    const at = new Date(Date.now() - age * 60_000);
+    const runId = await recordRun(s, `${s.itemKey}:${randomUUID()}:event:${s.deviceIds[0]}:${randomUUID()}`, {});
+    await sys(() => getTestDb().update(automationRuns).set({ createdAt: at, startedAt: at }).where(eq(automationRuns.id, runId)));
+    const holding = await sys(() => itemRunsHolding({
+      configPolicyId: s.policyId, itemKey: s.itemKey, excludeRunId: randomUUID(), excludeOccurrenceKey: 'another',
+      deviceIds: s.deviceIds, at: new Date(), quietMs: 120 * 60_000, lateMs: 0,
+    }));
+    expect([...holding.keys()]).toEqual(covers ? s.deviceIds : []);
   });
 
   it('a claimed, really running run still covers its devices after its quiet key is gone', async () => {

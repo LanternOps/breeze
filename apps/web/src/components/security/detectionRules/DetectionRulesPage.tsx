@@ -6,10 +6,12 @@ import "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
 import { usePageHistory } from "@/lib/usePageHistory";
 import { usePermissions } from "@/lib/permissions";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { useOrgScope } from "@/hooks/useOrgScope";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { friendlyFetchError } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
+import SiteLimitNotice from "../../shared/SiteLimitNotice";
 import { LoadingState } from "../../shared/states";
 import { UnsavedFormsContext, useUnsavedForms } from "../../settings/unsavedForms";
 import SecurityPageHeader from "../SecurityPageHeader";
@@ -44,7 +46,9 @@ export function detectionRulesHash(sel: Selection): string {
 export default function DetectionRulesPage() {
   usePageHistory();
   const { t } = useTranslation("security");
-  const mayWrite = usePermissions().can("devices", "write");
+  const permitted = usePermissions().can("devices", "write");
+  const siteLimited = useSiteLimit() === "limited" && permitted;
+  const mayWrite = permitted && !siteLimited;
   const { status: scopeStatus, orgId: selectedOrgId } = useOrgScope();
   const [selection, setSelection] = useHashState<Selection>(null, parseDetectionRulesHash);
   // The list writes its order and page size into the address, so it waits until the
@@ -56,6 +60,7 @@ export default function DetectionRulesPage() {
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [error, setError] = useState<string>();
   const [creating, setCreating] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
 
   // Only the newest read may fill the list.
   const readSeq = useRef(0);
@@ -125,7 +130,10 @@ export default function DetectionRulesPage() {
   });
 
   const header = (
-    <SecurityPageHeader title={t("detectionRules.title")} subtitle={t("detectionRules.subtitle")} />
+    <>
+      <SecurityPageHeader title={t("detectionRules.title")} subtitle={t("detectionRules.subtitle")} />
+      {siteLimited && errorKind !== "denied" && <SiteLimitNotice about="ruleSets" />}
+    </>
   );
 
   if (errorKind === "denied") {
@@ -192,7 +200,7 @@ export default function DetectionRulesPage() {
         {mayWrite && newRuleSet("rule-set-new")}
       </div>
 
-      {creating && (
+      {creating && mayWrite && (
         <CreateRuleSetForm
           onCancel={() => setCreating(false)}
           onLateCreated={() => void load()}

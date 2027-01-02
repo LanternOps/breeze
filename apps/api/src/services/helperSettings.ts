@@ -16,8 +16,9 @@ import {
 } from '@breeze/shared';
 import { z } from 'zod';
 import { revokePrincipalTokens } from './helperPrincipalTokens';
+import { assistRoleReadings } from './agentReportedDeviceRole';
 import { hierarchyFor } from './deviceHierarchy';
-import { policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
+import { policySetFor, sqlRoleOsMatch, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
 import { candidateGroupIdsForDevice, executionCandidatesWithLink, keepExecutionGroupAssignments } from './executionGatedAssignments';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
@@ -28,7 +29,7 @@ import {
   devices,
   organizations,
 } from '../db/schema';
-import { devicePolicyCacheOrg, readDevicePolicyCache, writeDevicePolicyCache } from './devicePolicyCache';
+import { devicePolicyCacheOrg, readDevicePolicyCache, writeDeferredDevicePolicyCache, writeDevicePolicyCache } from './devicePolicyCache';
 import { policyOwnershipCondition } from './configPolicyOwnership';
 import {
   brandingScopeId,
@@ -161,8 +162,8 @@ function allowUserReplyFrom(raw: unknown): boolean {
   return v === true;
 }
 
-/** #8142: helper's own rules, as the policy set must apply them (raw partner, no role/OS filter). */
-const HELPER_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' };
+/** #8142: helper's own rules, as the policy set must apply them (raw partner, the assignment's role and OS filters). */
+const HELPER_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'sql', deviceRoles: assistRoleReadings };
 
 interface HelperRankRow { level: string; assignmentPriority: number; inlineSettings: unknown }
 
@@ -204,20 +205,58 @@ export function helperSettingsFromRows(rows: readonly HelperRankRow[]): HelperSe
   };
 }
 
+/** An assignment row with its filters, as both read paths have it. */
+interface HelperCandidateRow extends HelperRankRow {
+  roleFilter: readonly string[] | null;
+  osFilter: readonly string[] | null;
+}
+
 /**
- * Attaches the partner/organization branding decision. Without an org id there
- * is no scope, so no decision is attached and the key stays absent.
+ * What the policies give the device for each reading of its role
+ * (`assistRoleReadings`), the stored role first; null where none decides.
+ * Branding is attached to a decision: without an org id there is no scope, so no
+ * decision is attached and the key stays absent.
  */
-function attachHelperBranding(
-  settings: HelperSettings | null,
-  candidates: BrandingCandidate[],
+function helperSettingsByReading(
+  rows: readonly HelperCandidateRow[],
+  device: { deviceRole: string; deviceRoleSource?: string | null; osType: string | null },
   partnerId: string | null,
   orgId: string | null,
-): HelperSettings | null {
-  if (!settings || !orgId) return settings;
+): Array<HelperSettings | null> {
+  return assistRoleReadings(device).map((deviceRole) => {
+    const applying = rows.filter((row) => sqlRoleOsMatch(row, { deviceRole, osType: device.osType }));
+    const settings = helperSettingsFromRows(applying);
+    if (!settings || !orgId) return settings;
+    const candidates: BrandingCandidate[] = applying.map((row) => ({
+      level: row.level, priority: row.assignmentPriority, inlineSettings: row.inlineSettings,
+    }));
+    return {
+      ...settings,
+      branding: buildBrandingDecision(resolvePartnerOrgBranding(candidates), brandingScopeId(partnerId ?? '', orgId)),
+    };
+  });
+}
+
+/**
+ * The first settings, with what lets the person at the device do or see
+ * something only where the other settings give it as well. The rest (addresses,
+ * branding, first tab, lifecycle) is that of the first.
+ */
+export function stricterHelperSettings(first: HelperSettings, other: HelperSettings): HelperSettings {
+  const otherLinks = new Set((other.customLinks ?? []).map((link) => JSON.stringify(link)));
   return {
-    ...settings,
-    branding: buildBrandingDecision(resolvePartnerOrgBranding(candidates), brandingScopeId(partnerId ?? '', orgId)),
+    ...first,
+    enabled: first.enabled && other.enabled,
+    showOpenPortal: first.showOpenPortal && other.showOpenPortal,
+    showDeviceInfo: first.showDeviceInfo && other.showDeviceInfo,
+    showRequestSupport: first.showRequestSupport && other.showRequestSupport,
+    endpointMessaging: {
+      enabled: first.endpointMessaging?.enabled === true && other.endpointMessaging?.enabled === true,
+      allowUserReply: first.endpointMessaging?.allowUserReply !== false && other.endpointMessaging?.allowUserReply !== false,
+    },
+    assistantEnabled: first.assistantEnabled !== false && other.assistantEnabled !== false,
+    firstRunNotice: first.firstRunNotice === true || other.firstRunNotice === true,
+    customLinks: (first.customLinks ?? []).filter((link) => otherLinks.has(JSON.stringify(link))),
   };
 }
 
@@ -226,6 +265,12 @@ function attachHelperBranding(
 // distinguish "no policy" (legacy org fallback applies) from an explicit
 // enabled:false (which must win; see buildHelperConfigUpdate).
 export async function resolveDeviceHelperSettings(deviceId: string, opts?: DevicePolicySetOpts): Promise<HelperSettings | null> {
+  const decided = (await readHelperSettings(deviceId, opts)).filter((settings) => settings !== null);
+  return decided.length > 0 ? decided.reduce(stricterHelperSettings) : null;
+}
+
+/** One entry for each reading of the device's role; none for a device that is gone. */
+async function readHelperSettings(deviceId: string, opts?: DevicePolicySetOpts): Promise<Array<HelperSettings | null>> {
   // #8053 W1a-1: the heartbeat passes the hierarchy it already loaded; every
   // other caller gets the three reads below, unchanged.
   const passed = hierarchyFor(deviceId, opts);
@@ -234,13 +279,15 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   const set = policySetFor(deviceId, opts);
   if (set) {
     const linked = await executionCandidatesWithLink(set, 'helper', HELPER_APPLICABILITY);
-    return attachHelperBranding(
-      helperSettingsFromRows(linked.map(({ candidate, link }) => ({
+    return helperSettingsByReading(
+      linked.map(({ candidate, link }) => ({
         level: candidate.level,
         assignmentPriority: candidate.priority,
+        roleFilter: candidate.roleFilter,
+        osFilter: candidate.osFilter,
         inlineSettings: link.inlineSettings,
-      }))),
-      linked.map(({ candidate, link }) => ({ level: candidate.level, priority: candidate.priority, inlineSettings: link.inlineSettings })),
+      })),
+      set.hierarchy,
       passed?.org?.partnerId ?? null,
       passed?.orgId ?? null,
     );
@@ -248,14 +295,14 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
 
   // 1. Load device
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, deviceRoleSource: passed.deviceRoleSource, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, deviceRoleSource: devices.deviceRoleSource, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
 
-  if (!device) return null;
+  if (!device) return [];
 
   // 2. Load org (for partnerId)
   const [org] = passed
@@ -293,6 +340,8 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       level: configPolicyAssignments.level,
       targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
+      roleFilter: configPolicyAssignments.roleFilter,
+      osFilter: configPolicyAssignments.osFilter,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
     .from(configPolicyAssignments)
@@ -307,14 +356,12 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       or(...targetConditions),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
-  const rows = await keepExecutionGroupAssignments(deviceId, candidateRows);
+  // The assignment's role and OS filters, the rule HELPER_APPLICABILITY applies on the set path.
+  const readings = assistRoleReadings(device);
+  const rows = await keepExecutionGroupAssignments(deviceId, candidateRows.filter((row) =>
+    readings.some((deviceRole) => sqlRoleOsMatch(row, { deviceRole, osType: device.osType }))));
 
-  return attachHelperBranding(
-    helperSettingsFromRows(rows),
-    rows.map((r) => ({ level: r.level, priority: r.assignmentPriority, inlineSettings: r.inlineSettings })),
-    org?.partnerId ?? null,
-    device.orgId,
-  );
+  return helperSettingsByReading(rows, device, org?.partnerId ?? null, device.orgId);
 }
 
 /**
@@ -425,22 +472,28 @@ export async function buildHelperConfigUpdate(
   }
 
   // Try config policy resolution first
-  let settings = await resolveDeviceHelperSettings(deviceId, opts);
+  const readings = await readHelperSettings(deviceId, opts);
 
   // Legacy org-level fallback applies ONLY when no policy matched at all. An
   // explicit enabled:false policy must win over organizations.settings.helper
   // (previously `!settings.enabled` fell through, and the fallback also
-  // discarded the four resolved UI fields).
+  // discarded the four resolved UI fields). With two readings of the device's
+  // role, the fallback stands for the one that no policy decides; the flag is
+  // not read when the other one has Assist off already.
   //
   // A failed read (policy resolution above, or the org flag here) throws and
   // is never cached: it must not turn into a cached enabled:false, which
   // helperAuth would serve as helper_disabled and the heartbeat would deliver
   // as an uninstall. Only Redis errors are soft.
-  if (settings === null) {
+  let fallback: HelperSettings | null = null;
+  if (readings.length === 0 || readings.includes(null)) {
+    const off = readings.some((reading) => reading?.enabled === false);
     const loadOrg = opts?.loadOrgHelperSettings ?? getOrgHelperSettings;
-    const orgEnabled = (await loadOrg(orgId)).enabled;
-    settings = { ...HELPER_DEFAULTS, enabled: orgEnabled };
+    fallback = { ...HELPER_DEFAULTS, enabled: !off && (await loadOrg(orgId)).enabled };
   }
+  const settings = readings.length === 0
+    ? fallback!
+    : readings.map((reading) => reading ?? fallback!).reduce((first, other) => (first === other ? first : stricterHelperSettings(first, other)));
 
   if (!settings.enabled && (opts?.revokeOnDisable ?? !opts?.skipCacheWrite)) {
     // Publishing a disabled config or authorizing a credential applies the policy.
@@ -453,7 +506,7 @@ export async function buildHelperConfigUpdate(
     if (!opts?.skipCacheWrite) {
       const disabled = settings;
       runAfterDbContextCommit('cache-disabled-helper-settings', () =>
-        writeDevicePolicyCache('helper', deviceId, cacheOrgId, disabled, HELPER_CACHE_TTL_SECONDS));
+        writeDeferredDevicePolicyCache('helper', deviceId, cacheOrgId, disabled, HELPER_CACHE_TTL_SECONDS));
     }
   } else if (!opts?.skipCacheWrite) {
     await writeDevicePolicyCache('helper', deviceId, cacheOrgId, settings, HELPER_CACHE_TTL_SECONDS);

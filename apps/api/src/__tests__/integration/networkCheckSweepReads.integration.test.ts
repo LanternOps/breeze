@@ -163,19 +163,20 @@ describe('policy and group statements of one network-check sweep (#14572)', () =
 
   // Reads: the device's hierarchy, its policy set and the monitor attachments.
   // Savepoints (#14949): the choice and the evaluation of each check and the
-  // device, on top of what one alert opens itself.
+  // device, and the link of each alert to its episode (#14965), on top of what
+  // one alert opens itself.
   runDb('2 checks, 10 devices: the alert device is resolved once', async () => {
-    expect(await sweep(2, 10, 'organization')).toEqual({ policy: 3, savepoints: 9 });
+    expect(await sweep(2, 10, 'organization')).toEqual({ policy: 3, savepoints: 11 });
   });
 
   runDb('1 check, 10 devices: the same', async () => {
-    expect(await sweep(1, 10, 'organization')).toEqual({ policy: 3, savepoints: 6 });
+    expect(await sweep(1, 10, 'organization')).toEqual({ policy: 3, savepoints: 7 });
   });
 
   // The scan for a device the checks reach: hierarchy and policy set of each of
   // the ten, attachments of the one that has any. The second check adds none.
   runDb.each([[1], [2]])('%i check(s) that reach only the tenth device: each device is resolved once', async (checks) => {
-    expect(await sweep(checks, 10, 'last device')).toEqual({ policy: 21, savepoints: 3 + 3 * checks });
+    expect(await sweep(checks, 10, 'last device')).toEqual({ policy: 21, savepoints: 3 + 4 * checks });
   });
 });
 
@@ -316,11 +317,17 @@ describe('one failing check costs only its own alert (#14949)', () => {
 
   runDb('an alert undone after it was staged is never announced; the stored ones are, once', async () => {
     const { t, monitors } = await threeChecks();
-    // Writing the alert succeeds and its announcement is registered; linking it to its episode then fails.
-    await failWritesOn('monitor_episodes', { ops: 'UPDATE', when: `NEW.monitor_id = '${monitors[1]}' AND NEW.alert_id IS NOT NULL` });
-    const { result } = await sweepOf(t.orgId);
-    const { ids, checks } = await stored(monitors);
-    expect(checks).toEqual([1, 3]);
+    // Writing the alert succeeds and its announcement is registered; its evaluation then fails.
+    // `createAlert` logs right after it registered the announcement: the failure starts there.
+    let staged = 0;
+    const log = vi.spyOn(console, 'log').mockImplementation((line) => {
+      if (/^\[AlertService\] Created alert /.test(String(line)) && ++staged === 2) throw new Error('forced failure after staging');
+    });
+    const { result } = await sweepOf(t.orgId).finally(() => log.mockRestore());
+    const { ids } = await stored(monitors);
+    expect(staged).toBe(3);
+    expect(result).toMatchObject({ checks: 3, checksFailed: 1 });
+    expect(ids).toHaveLength(2);
     expect([...result!.alertIds].sort()).toEqual([...ids].sort());
     await vi.waitFor(() => expect([...spies.published].sort()).toEqual([...ids].sort()), { timeout: 5_000 });
     await vi.waitFor(async () => {
@@ -328,6 +335,17 @@ describe('one failing check costs only its own alert (#14949)', () => {
       expect(row!.n).toBe(0);
     }, { timeout: 5_000 });
     expect(spies.published).toHaveLength(2);
+  });
+
+  runDb('an alert that cannot be linked to its episode is stored and announced like the others (#14965)', async () => {
+    const { t, monitors } = await threeChecks();
+    await failWritesOn('monitor_episodes', { ops: 'UPDATE', when: `NEW.monitor_id = '${monitors[1]}' AND NEW.alert_id IS NOT NULL` });
+    const { result, logged, reported } = await sweepOf(t.orgId);
+    const { ids, checks } = await stored(monitors);
+    expect(checks).toEqual([1, 2, 3]);
+    expect(result).toMatchObject({ checks: 3, checksFailed: 0, devicesFailed: 0 });
+    expect({ logged, reported }).toEqual({ logged: 1, reported: 1 });
+    await vi.waitFor(() => expect([...spies.published].sort()).toEqual([...ids].sort()), { timeout: 5_000 });
   });
 
   runDb('a check that failed keeps the open episode on its previous device', async () => {

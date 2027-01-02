@@ -320,7 +320,7 @@ export async function applyOemUpdateResult(input: {
         if (command.submittedOrgId === device.orgId) {
           runAfterDbContextCommit('oemUpdates.rebootWhenFinished', () => (restart.restarted === 'unknown'
             ? decideRebootAfterHeartbeat({ commandId, deviceId, orgId: device.orgId })
-            : scheduleRebootWhenFinished(deviceId, device.orgId)));
+            : scheduleRebootWhenFinished(deviceId, device.orgId, now)));
         } else {
           console.warn('[oemUpdates/results] no reboot: the device moved org during the run, or the run has no org stamp', {
             commandId,

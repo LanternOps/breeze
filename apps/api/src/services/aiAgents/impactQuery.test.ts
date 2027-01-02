@@ -292,10 +292,24 @@ describe('loadImpactSummary — rebuiltAt', () => {
     expect(result.rebuiltAt).toBe('2026-01-01T00:00:00.000Z');
   });
 
+  it('reports the newest day with figures, and when that day was rebuilt (#16113)', async () => {
+    const through = lastCompleteUtcDay();
+    const newest = shiftUtcDay(through, -1); // yesterday is not built yet
+    stubOrgScopeQueries([
+      seriesRow(shiftUtcDay(through, -6), 10, '2026-01-01T00:00:00.000Z'),
+      seriesRow(newest, 20, '2026-03-05T12:00:00.000Z'),
+    ], [{ up: 0, down: 0 }]);
+
+    const result = await loadImpactSummary(orgAuth(), { window: 7 });
+
+    expect(result).toMatchObject({ through, dataThrough: newest, dataRebuiltAt: '2026-03-05T12:00:00.000Z' });
+  });
+
   it('is null for an empty window (no rows at all)', async () => {
     stubOrgScopeQueries([], [{ up: 0, down: 0 }]);
     const result = await loadImpactSummary(orgAuth(), { window: 7 });
     expect(result.rebuiltAt).toBeNull();
+    expect(result).toMatchObject({ dataThrough: null, dataRebuiltAt: null });
   });
 });
 

@@ -18,6 +18,9 @@ import { closeRedis, getRedis } from '../../services/redis';
 import { resolveAlert } from '../../services/alertService';
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { compileMonitorInTx } from '../../services/monitors/monitorCompiler';
+import { recordPublishedEvents } from './helpers/publishedEvents';
+
+const published = recordPublishedEvents();
 
 // Correlation has its own worker tests. All alert/lease/RLS SQL and event Redis
 // publication here are real; no external subscriber registry is booted.
@@ -157,22 +160,21 @@ describe('durable offline effects', () => {
     expect(await store.findDueOfflineEffects()).toContain(effect!.id);
     await processOfflineEffect(effect!.id);
     expect((await pending(f.device.id))[0]!.completedAt).not.toBeNull();
-    expect(await getTestRedis().xlen(`breeze:events:${f.org.id}`)).toBe(1);
+    expect(published.of(f.org.id)).toHaveLength(1);
   });
 
   it('keeps publication failure pending and recovers with the same event identity', async () => {
     const f = await fixture(true);
     await processMarkOffline(f.data);
     const [effect] = await pending(f.device.id);
-    vi.spyOn(eventBus, 'publishEvent').mockRejectedValueOnce(new Error('injected XADD failure'));
-    await expect(processOfflineEffect(effect!.id)).rejects.toThrow('injected XADD failure');
+    vi.spyOn(eventBus, 'publishEvent').mockRejectedValueOnce(new Error('injected publish failure'));
+    await expect(processOfflineEffect(effect!.id)).rejects.toThrow('injected publish failure');
     const [failed] = await pending(f.device.id);
     expect(failed).toMatchObject({ completedAt: null, attempts: 1, leaseToken: null, lastError: 'effect_delivery_failed' });
     expect(failed!.availableAt.getTime()).toBeGreaterThan(Date.now() - 50);
     await retryNow(effect!.id);
     await processOfflineEffect(effect!.id);
-    const stream = await getTestRedis().xrange(`breeze:events:${f.org.id}`, '-', '+');
-    expect(JSON.parse(stream[0]![1][1]!)).toMatchObject({ id: effect!.id, orgId: f.org.id });
+    expect(published.of(f.org.id)).toEqual([expect.objectContaining({ id: effect!.id })]);
   });
 
   it('reclaims a crashed publisher and redelivers one logical identity after send-before-ack', async () => {
@@ -188,13 +190,13 @@ describe('durable offline effects', () => {
       displayName: f.device.displayName, lastSeenAt: f.data.observedLastSeenAt }, 'offline-detector', {
       eventId: first!.id, occurredAt: first!.createdAt.toISOString(), siteId: f.site.id,
     });
-    // Persisted lease + stream entry is the exact process-death boundary.
+    // Persisted lease + published event is the exact process-death boundary.
     await getTestDb().update(effects).set({ leaseUntil: new Date(0) }).where(eq(effects.id, first!.id));
     await processOfflineEffect(first!.id);
-    const events = (await getTestRedis().xrange(`breeze:events:${f.org.id}`, '-', '+')).map(([, fields]) => JSON.parse(fields[1]!));
+    const events = published.of(f.org.id);
     expect(events).toHaveLength(2); // truthful at-least-once physical delivery
     expect(events[1]).toEqual(events[0]);
-    expect(events[0].id).toBe(first!.id);
+    expect(events[0]!.id).toBe(first!.id);
     expect((await pending(f.device.id))[0]!.completedAt).not.toBeNull();
   });
 
@@ -253,7 +255,7 @@ describe('durable offline effects', () => {
     await executeKind(f.device.id, 'alert-rule');
     await executeKind(f.device.id, 'offline-event');
     expect(await getTestDb().select().from(alerts).where(eq(alerts.deviceId, f.device.id))).toHaveLength(0);
-    expect(await getTestRedis().xlen(`breeze:events:${f.org.id}`)).toBe(1);
+    expect(published.of(f.org.id)).toHaveLength(1);
   });
 
   it('enforces durable cooldown across two generations while Redis postprocess is stalled', async () => {
@@ -326,11 +328,10 @@ describe('durable offline effects', () => {
     await executeKind(f.device.id, 'alert-rule');
     await executeKind(f.device.id, 'offline-event');
     expect(await getTestDb().select().from(alerts).where(eq(alerts.deviceId, f.device.id))).toHaveLength(0);
-    expect(await getTestRedis().xlen(`breeze:events:${destination.id}`)).toBe(0);
-    const entries = await getTestRedis().xrange(`breeze:events:${f.org.id}`, '-', '+');
-    expect(entries).toHaveLength(1);
-    const [, fields] = entries[0]!;
-    expect(JSON.parse(fields![1]!)).toMatchObject({ orgId: f.org.id, siteId: f.site.id, payload: { hostname: 'durable-offline' } });
+    expect(published.of(destination.id)).toHaveLength(0);
+    expect(published.of(f.org.id)).toEqual([
+      expect.objectContaining({ siteId: f.site.id, payload: expect.objectContaining({ hostname: 'durable-offline' }) }),
+    ]);
   });
 
   it('cancels pending work on device deletion and tenant erasure', async () => {

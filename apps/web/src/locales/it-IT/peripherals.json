@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "Impossibile recuperare l'attività"
     },
-    "allEvents": "Tutti gli eventi",
     "events": {
       "connected": "Connessa",
       "disconnected": "Disconnessa",
@@ -19,15 +18,12 @@
       "policy_override": "Override criterio"
     },
     "peripheralType": "Tipo di periferica",
-    "allTypes": "Tutti i tipi",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Fornitore",
     "vendorExact": "Fornitore (nome completo)",
-    "from": "Dal",
-    "to": "Al",
     "period": {
       "lastDay": "Sono mostrate le ultime 24 ore. Scegli le date per vedere altri giorni.",
       "oneDay": "È mostrato solo quel giorno. Scegli un primo giorno per vedere di più.",
@@ -35,30 +31,39 @@
       "tooLong": "È possibile mostrare al massimo {{days}} giorni alla volta. Scegli un periodo più breve."
     },
     "empty": "Nessuna attività delle periferiche trovata.",
+    "sortNotHere": "Gli eventi più recenti vengono per primi. Questo elenco non può ancora essere ordinato in altro modo.",
+    "filterNotHere": "Questo elenco può essere filtrato solo per un tipo di evento, un tipo di periferica e un periodo alla volta.",
     "columns": {
       "occurredAt": "Data/ora evento",
-      "eventType": "Tipo di evento",
       "product": "Prodotto",
       "serialNumber": "Numero di serie",
       "device": "Dispositivo",
       "policy": "Criterio"
     },
-    "pagination": "Visualizzazione di {{from}}-{{to}} su {{total}}",
-    "prev": "Prec.",
+    "allow": "Consenti…",
+    "allowNamed": "Consenti {{name}}",
+    "mayNotAllow": "Non si dispone dell’autorizzazione per modificare i criteri delle periferiche, quindi qui non è possibile consentire una periferica bloccata.",
+    "inForce": {
+      "unknown": "Impossibile verificare quali criteri si applicano oggi a {{device}}. Un altro criterio potrebbe bloccare ancora la periferica.",
+      "others": "Altri criteri possono ancora bloccarla su {{device}}: {{policies}}. Un’eccezione qui non li modifica.",
+      "several": "Oggi più criteri possono bloccarla su {{device}}: uno per i dispositivi di archiviazione, uno per gli altri dispositivi USB. Scegli dove consentirla.",
+      "notThisOne": "“{{policy}}” oggi non la blocca su {{device}}.",
+      "these": "Questi criteri possono farlo:",
+      "none": "Oggi nessun criterio la blocca lì, quindi non c’è nulla da consentire. Se è ancora bloccata, il dispositivo potrebbe non avere ancora i criteri attuali.",
+      "allowIn": "Consenti in “{{policy}}”"
+    },
     "eventFilterLabel": "Tipo di evento"
   },
   "peripheralPoliciesList": {
     "errors": {
       "fetch": "Impossibile recuperare i criteri"
     },
-    "allClasses": "Tutte le classi",
     "classes": {
       "storage": "Archiviazione",
       "all_usb": "Tutti USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Tutte le azioni",
     "actions": {
       "allow": "Consenti",
       "block": "Blocca",
@@ -78,16 +83,17 @@
       "offDone": "“{{name}}” è disattivato",
       "onDone": "“{{name}}” è attivato"
     },
-    "allStatus": "Tutti gli stati",
     "createPolicy": "Crea criterio",
-    "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. Usa i filtri per trovare gli altri.",
-    "notListed": "Il criterio aperto non è in questo elenco. Forse un filtro lo nasconde oppure è stato rimosso.",
+    "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. I filtri li considerano tutti, la ricerca solo questi.",
+    "sortCut": "L’elenco non contiene tutti i criteri e quindi non può essere ordinato.",
+    "search": "Cerca criteri per nome",
+    "searchCut": "Cerca tra i criteri mostrati qui",
+    "filterNotHere": "Questo elenco può essere filtrato solo per una classe di dispositivo, un’azione e uno stato alla volta.",
+    "viewOnly": "Sola visualizzazione. Il tuo ruolo può visualizzare questo criterio ma non modificarlo.",
     "partnerWideOnly": "“{{policy}}” vale per tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può modificarlo.",
     "openFailed": "Impossibile aprire il criterio",
     "empty": "Nessun criterio per periferiche trovato. Creane uno per iniziare.",
     "columns": {
-      "deviceClass": "Classe dispositivo",
-      "action": "Azione",
       "exceptions": "Eccezioni",
       "created": "Creato"
     },
@@ -113,9 +119,20 @@
       "organization": "Tutti i dispositivi",
       "site": "Siti specifici ({{total}})",
       "group": "Gruppi di dispositivi specifici ({{total}})",
-      "device": "Dispositivi specifici ({{total}})"
+      "device": "Dispositivi specifici ({{total}})",
+      "everyOrganization": "Tutti i dispositivi di tutte le organizzazioni"
     },
-    "targetReadOnlyHint": "Le destinazioni non possono essere modificate in questo modulo. Il salvataggio mantiene le destinazioni attuali.",
+    "targetTypes": {
+      "organization": "Tutti i dispositivi dell’organizzazione",
+      "site": "Siti specifici",
+      "group": "Gruppi di dispositivi specifici",
+      "device": "Dispositivi specifici"
+    },
+    "removeTarget": "Rimuovi {{name}}",
+    "moreTargets": "Sono elencate le prime {{shown}} destinazioni su {{total}}. Rimuovine una per vedere la successiva.",
+    "targetMissing": "Scegli almeno una destinazione. Senza destinazioni il criterio non si applica ad alcun dispositivo.",
+    "targetLinkHint": "Se un criterio di configurazione usa questo criterio, è quello a decidere quali dispositivi lo ricevono, non le destinazioni scelte qui. Il tipo di destinazione decide comunque quale criterio prevale quando più criteri raggiungono un dispositivo: dispositivi, poi gruppi di dispositivi, siti e tutti i dispositivi. Questo modulo non può sapere se un criterio di configurazione lo usa.",
+    "targetReadOnlyHint": "Le destinazioni di un criterio per tutte le organizzazioni non possono essere modificate qui. Il salvataggio le mantiene.",
     "deviceClass": "Classe dispositivo",
     "classes": {
       "storage": "Archiviazione",
@@ -136,6 +153,18 @@
     "exceptionNumber": "Eccezione {{number}}",
     "removeException": "Rimuovi l’eccezione {{number}}",
     "exceptionBlank": "L’eccezione {{number}} richiede un fornitore, un prodotto o un numero di serie. Senza, non corrisponde a nulla.",
+    "fromEvent": {
+      "filled": "L’eccezione {{number}} è stata compilata dall’evento. Nulla cambia finché non salvi.",
+      "allows": {
+        "one": "Consente questa periferica su ogni dispositivo che riceve questo criterio.",
+        "vendorProduct": "Senza numero di serie consente ogni “{{product}}” di “{{vendor}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
+        "product": "Senza fornitore e numero di serie consente ogni “{{product}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
+        "vendor": "Senza prodotto e numero di serie consente tutto ciò che è di “{{vendor}}” su ogni dispositivo che riceve questo criterio."
+      },
+      "matches": "L’eccezione {{number}} consente la periferica dell’evento.",
+      "noMatch": "Con i campi attuali, nessuna eccezione consente la periferica dell’evento.",
+      "already": "L’eccezione {{number}} la consente già, quindi non ne è stata aggiunta alcuna. Se è ancora bloccata, il dispositivo potrebbe non avere ancora il criterio attuale."
+    },
     "vendor": "Fornitore",
     "product": "Prodotto",
     "serialNumber": "Numero di serie",

@@ -382,6 +382,8 @@ Navigate to **Settings → AI → AI Usage** (`/settings/ai-usage`) to view:
 
 Cost data is stored alongside the conversation history.
 
+**Recent Sessions** lists the sessions of the selected organization, newest first, with numbered pages. Sort it by any column except the user, choose its **Columns**, or select **Show flagged only**. The address keeps the page, the order and the filter, so you can share a link to them.
+
 ### Model quality
 
 The **AI usage by model** card has two views. **Spend** shows cost, tokens and refusals by the model that served each call. **Quality** shows how conversations went, grouped by model, feature, or model family:
@@ -396,6 +398,8 @@ The **AI usage by model** card has two views. **Spend** shows cost, tokens and r
 | Left for another model | Conversations that switched model, or continued in a new session on another model |
 | Turns to resolve | Median messages a technician sent in sessions that finished without a person's flag or a move to a new session |
 | Agent runs completed | Agent runs that completed, out of runs that finished |
+
+In **Spend**, search the rows by name. The totals below the table always cover the whole period, whatever you search for or whichever page you are on. If there are 200 rows or more, only the 200 most expensive are listed, and the table says so.
 
 A call served by a refusal fallback or a backup model counts toward the model that was **chosen**, so a model that often needs its fallback shows it. A conversation counts toward the model it last used, and a switch counts toward the model it left. A session counts as finished when it is closed, expired, or idle for 24 hours.
 
@@ -638,7 +642,7 @@ These tools change security settings or act on devices. They are available in AI
 | `manage_processes` (kill) | 3 | Terminate a process |
 | `manage_scheduled_tasks` (list) | 2 | List scheduled tasks |
 | `manage_scheduled_tasks` (run/disable/enable) | 3 | Run, disable or enable a scheduled task |
-| `registry_operations` (read_key/get_value) | 2 | Read Windows registry keys and values |
+| `registry_operations` (read_key/get_value) | 2 | Read Windows registry keys and values. `read_key` also returns when the key was last written (`lastModified`) |
 | `registry_operations` (set_value/create_key/delete_key) | 3 | Change the Windows registry |
 | `trigger_agent_restart` | 3 | Restart a silent agent through the watchdog (needs `devices.recover_agent`) |
 | `trigger_agent_upgrade` | 3 | Bring an agent to the version it is meant to run. It never overrides an agent version pin, never re-pushes a version the agent already has, and never downgrades |
@@ -668,7 +672,7 @@ These tools read security status and compliance, and manage security recommendat
 | `manage_access_reviews` (decide_item) | 2 | Record keep (`approved`) or remove (`revoked`) on one member. Nothing changes until a person completes the review in the web app; you cannot decide on your own access |
 | `manage_access_reviews` (create) | 3 | Start an access review of every member of the partner or organization. A review cannot be deleted |
 | `manage_audit_baselines` (list/compliance/device_results) | 1 | View audit-policy baselines, compliance across the devices you can see, and one device's deviations |
-| `manage_audit_baselines` (request_apply) | 2 | Ask for a Windows audit baseline to be applied to devices. A different person approves the request in the web app, and applying it is also done there |
+| `manage_audit_baselines` (request_apply) | 2 | Ask for a Windows audit baseline to be applied to devices. A person approves the request in the web app, and applying it is also done there |
 | `manage_audit_baselines` (create) | 3 | Create a baseline. An active baseline replaces the current one for that OS and starts daily audit-policy collection on those devices |
 | `manage_compliance_policies` (deactivate) | 3 | Turn off a compliance policy and close its alerts. Permanent: nothing re-enables it. A partner-wide policy needs a second approver (four-eyes) |
 | `manage_security_policies` (list) | 1 | List antivirus/EDR security policy templates |

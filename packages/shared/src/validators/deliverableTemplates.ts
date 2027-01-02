@@ -37,7 +37,7 @@ export type ManagedEvidenceReportType = (typeof MANAGED_EVIDENCE_REPORT_TYPES)[n
 // The tuple is non-empty as of W02, so this is a real `z.enum` rather than
 // W01's placeholder `z.custom` — the rejection message now names the allowed
 // values instead of a generic refusal.
-const managedEvidenceReportTypeSchema = z.enum(MANAGED_EVIDENCE_REPORT_TYPES);
+export const managedEvidenceReportTypeSchema = z.enum(MANAGED_EVIDENCE_REPORT_TYPES);
 
 // Defaults live only on the CREATE shape. `.partial()` does not strip a
 // `.default()` — an absent key still resolves to the default — so deriving the

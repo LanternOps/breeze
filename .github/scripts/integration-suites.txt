@@ -106,6 +106,8 @@ suite ai sources apps/api/src/services/wisp/coordinator.ts
 suite ai sources apps/api/src/services/wisp/memoryService.ts
 suite ai sources apps/api/src/services/wisp/specialistLaunchers.ts
 suite ai sources apps/api/src/services/wisp/specialistResult.ts
+suite ai sources apps/api/src/routes/devices/tabCounts.ts
+suite ai sources apps/api/src/services/automationReadProjection.ts
 
 # ── alert ──
 suite alert tests apps/api/src/__tests__/integration/alert[!a-z0-9]*
@@ -125,6 +127,7 @@ suite alert sources apps/api/src/services/patchAlerts.ts
 # alertOrgMergeOnly.integration holds every writer of device alerts at its insert.
 suite alert sources apps/api/src/services/aiAgents/actVerify.ts
 suite alert sources apps/api/src/services/networkBaseline.ts
+suite alert sources apps/api/src/services/topology/monitoringAlerts.ts
 
 # ── automation ──
 suite automation tests apps/api/src/__tests__/integration/automation[!a-z0-9]*
@@ -160,6 +163,7 @@ suite automation sources apps/api/src/services/scriptDispatch.ts
 suite automation sources apps/api/src/services/scriptRunTargets.ts
 suite automation sources apps/api/src/services/softwareDeploymentResult.ts
 suite automation sources apps/api/src/services/deviceInstallBoundary/index.ts
+suite automation sources apps/api/src/services/devicePolicySetBatch.ts
 
 # ── backup ──
 suite backup tests apps/api/src/__tests__/integration/backup[!a-z0-9]*
@@ -223,6 +227,7 @@ suite device sources apps/api/src/routes/partnerApi/schemas.ts
 suite device sources apps/api/src/routes/patches/index.ts
 suite device sources apps/api/src/services/agentCredentialUse.ts
 suite device sources apps/api/src/services/agentOwnDeviceRow.ts
+suite device sources apps/api/src/services/agentReportedDeviceRole.ts
 suite device sources apps/api/src/services/agentPresence.ts
 suite device sources apps/api/src/services/agentRouting.ts
 suite device sources apps/api/src/services/aiAgents/alertVerdictSubscriber.ts
@@ -239,6 +244,11 @@ suite device sources apps/api/src/services/orgMerge.ts
 suite device sources apps/api/src/services/orgMergeRegistry.ts
 suite device sources apps/api/src/services/partnerServicePrincipalKeys.ts
 suite device sources apps/api/src/services/patchInstallAttemptSql.ts
+# #15191: devicePatchCompliance runs the worker and reports through the agent route.
+suite device sources apps/api/src/jobs/patchComplianceWorker.ts
+suite device sources apps/api/src/routes/agents/patches.ts
+suite device sources apps/api/src/services/patchCompliance/*
+suite device sources apps/api/src/services/patchEligibility.ts
 
 # ── flow ──
 suite flow tests apps/api/src/__tests__/integration/flow[!a-z0-9]*
@@ -329,6 +339,7 @@ suite org sources apps/api/src/services/quoteAcceptToken.ts
 suite org sources apps/api/src/services/quoteService.ts
 suite org sources apps/api/src/services/quoteTypes.ts
 suite org sources apps/api/src/services/ticketConfigService.ts
+suite org sources apps/api/src/services/ticketMailErasure.ts
 suite org sources apps/api/src/services/ticketService.ts
 # W03a (#12956): orgMergeWispPromotions.integration reads the survivor's promotion after a merge, takes the operation lock and the graduation lock.
 suite org sources apps/api/src/services/wisp/promotions.ts
@@ -360,6 +371,7 @@ suite pam sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction
 suite pam sources apps/api/src/services/deviceOwnershipEpoch.ts
 suite pam sources apps/api/src/services/orgEvidenceHold.ts
 suite pam sources apps/api/src/services/orgMerge.ts
+suite pam sources apps/api/src/routes/devices/pamReconciliation.ts
 
 # ── partner ──
 suite partner tests apps/api/src/__tests__/integration/partner[!a-z0-9]*
@@ -521,6 +533,7 @@ suite software sources apps/api/src/services/deviceOwnershipEpoch.ts
 suite software sources apps/api/src/services/orgMerge.ts
 suite software sources apps/api/src/routes/reports.ts
 suite software sources apps/api/src/services/aiToolsExportDatasets.ts
+suite software sources apps/api/src/services/portal/softwareInventoryReadModel.ts
 
 # ── ticket ──
 suite ticket tests apps/api/src/__tests__/integration/ticket[!a-z0-9]*

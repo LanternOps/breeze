@@ -78,6 +78,7 @@ vi.mock('../db/schema', () => ({
   softwareDeployments: { id: 'id', orgId: 'org_id' },
   deploymentResults: { id: 'dr_id', deploymentId: 'deployment_id' },
   softwareInventory: { deviceId: 'device_id', name: 'name' },
+  deviceSoftwareInventoryState: { deviceId: 'device_id', confirmedAt: 'confirmed_at' },
   devices: { id: 'id', orgId: 'org_id', siteId: 'site_id' },
   softwareInstallMethods: { id: 'sim_id', catalogId: 'sim_catalog_id' },
   deviceCommands: { id: 'dc_id' },

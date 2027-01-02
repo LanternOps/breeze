@@ -19,7 +19,7 @@ it('names a device as the device list does, with its site and its organization, 
   const row = within(item!);
   expect(row.getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/d1#patches');
   expect(item).toHaveTextContent('HOST-1');
-  expect(row.getByRole('link', { name: 'Berlin' })).toHaveAttribute('href', '/settings/sites/s1');
+  expect(row.getByRole('link', { name: 'Berlin' })).toHaveAttribute('href', '/sites/s1');
   expect(row.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/o1');
 });
 

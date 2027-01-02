@@ -339,7 +339,8 @@ export type AiStreamEvent =
    * W05: what actually ran this turn — the served model and the applied
    * options — published once per turn, just before `done`.
    */
-  | { type: 'turn_model'; turnModel: AiTurnModel }
+  /** What answered the turn; null when it failed before any model did. */
+  | { type: 'turn_model'; turnModel: AiTurnModel | null }
   /**
    * Topology M4 (#6000): a topology investigation turn never publishes
    * `content_delta`, tool events or raw assistant text. Clients see only these

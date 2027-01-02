@@ -129,11 +129,12 @@ export function isConnectedHere(agentId: string): boolean {
  * Send a command to an agent that is connected (#13656 W2b). With one API
  * process this is the check and the write its callers made on main, with
  * nothing between them but the command's delivery record when it needs one
- * (#14621): no other `await` or Redis, and never `uncertain`.
+ * (#14621): no other `await` or Redis. A write that throws there is
+ * `uncertain` too: the frame may have left (#14831).
  * Otherwise {@link isOnline}, then {@link dispatch}. `not_connected`: no API process holds the agent, so
  * nothing was sent, which is how a caller that checked `isAgentConnected`
  * before its send answered. Otherwise the send's disposition: `uncertain`
- * means the relay could not confirm the write, and must never be reported as
+ * means that the write could not be confirmed, and must never be reported as
  * sent. Inside a held DB context only this process's sockets are considered
  * and nothing is relayed (#1105).
  */
@@ -145,7 +146,9 @@ export async function sendIfConnected(
   const only = onlySocketOwner();
   if (only) {
     if (!only.isAgentConnected(agentId)) return 'not_connected';
-    return (await only.writeCommandToLocalSocket(agentId, command, opts)) === 'written' ? 'delivered' : 'not_delivered';
+    const written = await only.writeCommandToLocalSocket(agentId, command, opts);
+    if (written === 'write_failed') return 'uncertain';
+    return written === 'written' ? 'delivered' : 'not_delivered';
   }
   if (!(await isOnline(agentId))) return 'not_connected';
   return dispatchDisposition(await dispatch(agentId, command, opts));

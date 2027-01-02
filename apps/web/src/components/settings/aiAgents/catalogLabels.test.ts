@@ -27,6 +27,9 @@ describe('catalogLabels (#10194)', () => {
     const spy = vi.fn((key: string) => key);
     expect(catalogToolLabel(spy, 'flow__restart_print_spooler')).toBe('Flow restart print spooler');
     expect(catalogActionLabel(spy, 'flow__restart_print_spooler', null)).toBe('Flow restart print spooler');
+    // The flow's own name wins over the slug (#13749).
+    expect(catalogToolLabel(spy, 'flow__restart_print_spooler', 'Restart: print spooler')).toBe('Restart: print spooler');
+    expect(catalogActionLabel(spy, 'flow__restart_print_spooler', null, 'Restart: print spooler')).toBe('Restart: print spooler');
     expect(spy).not.toHaveBeenCalled();
   });
 

@@ -483,3 +483,86 @@ describe('InvoiceActions issue refusal for held time (#8196)', () => {
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'raw server text' }));
   });
 });
+
+describe('InvoiceActions: time entries corrected after the draft was created (#15335)', () => {
+  const timeLine = { ...visibleLine, id: 'line-2', sourceType: 'time_entry' as const, description: 'Replaced toner', quantity: '1.50', unitPrice: '100.00', lineTotal: '150.00' };
+  const change = { lineId: 'line-2', timeEntryId: 'te-1', description: 'Replaced toner', workDate: '2026-09-16', lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00' };
+  const answer = (read: () => Response, write: () => Response = () => json({ data: {} })) => fetchMock.mockImplementation(async (input: string, opts?: RequestInit) => {
+    if (input === '/invoices/inv-1/time-changes') return opts?.method === 'POST' ? write() : read();
+    if (input === '/orgs/partners/me') return json({ invoiceDeviceAppendix: false });
+    return json({ data: {} });
+  });
+  const posted = (path: string) => fetchMock.mock.calls.filter((c) => c[0] === path && (c[1] as RequestInit)?.method === 'POST');
+
+  it('shows both hours; the hours of the invoice lead on to the question of the issue', async () => {
+    answer(() => json({ data: { lines: [change] } }));
+    render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    const row = await screen.findByTestId('invoice-time-change-line-2');
+    expect(row).toHaveTextContent('1.5 h ($150.00)');
+    expect(row).toHaveTextContent('2 h ($200.00)');
+    expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
+    fireEvent.click(screen.getByTestId('invoice-time-changes-keep'));
+    expect(await screen.findByTestId('invoice-issue-question')).toBeInTheDocument();
+    expect(posted('/invoices/inv-1/time-changes')).toEqual([]);
+    expect(posted('/invoices/inv-1/issue')).toEqual([]);
+  });
+
+  it('takes the hours of the ticked lines over, reads the invoice again, then asks', async () => {
+    const other = { ...change, lineId: 'line-3', description: 'By hand' };
+    const onChanged = vi.fn();
+    answer(() => json({ data: { lines: [change, other] } }));
+    render(<InvoiceActions detail={detail([timeLine])} onChanged={onChanged} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue-send'));
+    fireEvent.click(within(await screen.findByTestId('invoice-time-change-line-3')).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('invoice-time-changes-take'));
+    expect(await screen.findByTestId('invoice-send-to')).toBeInTheDocument();
+    expect(JSON.parse(String((posted('/invoices/inv-1/time-changes')[0]![1] as RequestInit).body))).toEqual({ lines: [{ lineId: 'line-2', entryQuantity: '2.00' }] });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the hours again when an entry changed in the meantime', async () => {
+    let reads = 0;
+    answer(
+      () => json({ data: { lines: [{ ...change, entryQuantity: ++reads === 1 ? '2.00' : '3.00' }] } }),
+      () => json({ error: 'changed', code: 'TIME_ENTRY_CHANGED' }, false, 409),
+    );
+    render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-time-changes-take'));
+    await waitFor(() => expect(screen.getByTestId('invoice-time-change-line-2')).toHaveTextContent('3 h'));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'A time entry changed again. These are the hours now.' }));
+    expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
+  });
+
+  it('asks nothing extra when nothing differs, and does not look without time lines', async () => {
+    answer(() => json({ data: { lines: [] } }));
+    const { rerender } = render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    expect(await screen.findByTestId('invoice-issue-question')).toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-time-changes')).toBeNull();
+    fetchMock.mockClear();
+    rerender(<InvoiceActions detail={detail([visibleLine], { id: 'inv-2' })} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    expect(await screen.findByTestId('invoice-issue-question')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('says when it could not look, and still lets the invoice be issued', async () => {
+    answer(() => json({ error: 'x' }, false, 500));
+    render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    expect(await screen.findByTestId('invoice-issue-question')).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^Could not check/) }));
+  });
+
+  it('offers only the hours of the invoice without the right to edit', async () => {
+    state.permissions = [{ resource: 'invoices', action: 'send' }, { resource: 'invoices', action: 'read' }];
+    answer(() => json({ data: { lines: [change] } }));
+    render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    expect(await screen.findByTestId('invoice-time-changes-keep')).toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-time-changes-take')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});

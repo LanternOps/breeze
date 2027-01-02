@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   mfaDenied: false,
   select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn(), transaction: vi.fn(),
   context: vi.fn(), encrypt: vi.fn(), decrypt: vi.fn(), audit: vi.fn(),
-  provider: vi.fn(), testConnection: vi.fn(), scheduleSync: vi.fn(), schedulePolicy: vi.fn(),
+  provider: vi.fn(), testConnection: vi.fn(), scheduleSync: vi.fn(), schedulePolicy: vi.fn(async () => 'job'),
 }));
 
 vi.mock('../services', () => ({}));

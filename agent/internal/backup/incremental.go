@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
@@ -446,12 +447,12 @@ func (a *autoSelection) sameRoot(root, old string) bool {
 	}
 	stat := a.stat
 	if stat == nil {
-		stat = os.Stat
+		stat = literalpath.Stat
 	}
 	current, err := stat(root)
 	if errors.Is(err, os.ErrNotExist) {
 		// A link whose target is gone can still be compared itself.
-		stat = os.Lstat
+		stat = literalpath.Lstat
 		current, err = stat(root)
 	}
 	result := unverifiedRoot
@@ -517,7 +518,7 @@ func (a *autoSelection) buildPreviousIndex(prev *Snapshot) map[string]SnapshotFi
 //     design table — a size change is never a reference even if some other
 //     signal matched).
 //   - entry found, Size equal, ModTime equal → decideReference (the common
-//     fast path — no hashing needed).
+//     fast path — no hashing needed), unless mayHoldOtherContent: then as below.
 //   - entry found, Size equal, ModTime differs → sha256 the file: equal to
 //     entry.Checksum → decideReference (with the refreshed ModTime); a hash
 //     error OR a mismatch → decideUpload (fail closed — never reference a
@@ -567,7 +568,7 @@ func decideMatchedFile(f backupFile, entry SnapshotFile) (referenceDecision, Sna
 	if entry.Size != f.size {
 		return decideUpload, SnapshotFile{}, false
 	}
-	if entry.ModTime.Equal(f.modTime) {
+	if entry.ModTime.Equal(f.modTime) && !mayHoldOtherContent(f) {
 		return decideReference, referenceEntry(f, entry), false
 	}
 	sum, err := sha256File(f.sourcePath)
@@ -578,6 +579,14 @@ func decideMatchedFile(f backupFile, entry SnapshotFile) (referenceDecision, Sna
 		return decideUpload, SnapshotFile{}, true
 	}
 	return decideReference, referenceEntry(f, entry), true
+}
+
+// mayHoldOtherContent reports whether an older agent may have read another file
+// in place of f and recorded it with the time of f: its path was not taken
+// literally (see literalpath).
+func mayHoldOtherContent(f backupFile) bool {
+	p := journalLookupKey(f)
+	return literalpath.For(p) != p
 }
 
 // comparisonFailed reports whether decideMatchedFile had to read f to compare it

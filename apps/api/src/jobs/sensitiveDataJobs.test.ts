@@ -26,6 +26,7 @@ vi.mock('bullmq', () => ({
 const { dbCtx } = vi.hoisted(() => ({ dbCtx: { depth: 0, opened: 0 } }));
 
 vi.mock('../db', () => ({
+  withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(),
     update: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../services/redis', () => ({
+  getRedis: vi.fn(() => null),
   getRedisConnection: vi.fn(() => ({})),
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
   isBullMQAvailable: vi.fn(() => true),
@@ -148,6 +150,35 @@ describe('shouldSchedulePolicy', () => {
       lastRunAt: '2026-02-26T12:00:25.000Z'
     }, now)).toBe(false);
     expect(isCronDue).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not run for its own minute when a later run has already been', () => {
+    vi.mocked(isCronDue).mockReturnValue(true);
+    const schedule = { enabled: true, type: 'cron', cron: '0 12 * * *', timezone: 'UTC' };
+    const now = new Date('2026-02-26T12:00:05.000Z');
+    expect(shouldSchedulePolicy({ ...schedule, lastRunAt: '2026-02-26T12:01:03.000Z' }, now)).toBe(false);
+    expect(shouldSchedulePolicy({ ...schedule, lastRunAt: '2026-02-26T11:59:59.000Z' }, now)).toBe(true);
+  });
+
+  describe('for minutes that no run answered', () => {
+    const now = new Date('2026-02-26T12:07:20.000Z');
+    const minutes = Array.from({ length: 16 }, (_, n) => new Date(Date.parse('2026-02-26T12:07:00.000Z') - n * 60_000));
+    const changedAt = new Date('2026-02-01T00:00:00.000Z');
+    const schedule = { enabled: true, type: 'cron', cron: '0 12 * * *', timezone: 'UTC' };
+    beforeEach(() => {
+      vi.mocked(isCronDue).mockImplementation((_cron, _zone, at) => at?.toISOString().slice(11, 16) === '12:00');
+    });
+
+    it('catches up an occurrence once', () => {
+      expect(shouldSchedulePolicy(schedule, now, { minutes, changedAt })).toBe(true);
+      expect(shouldSchedulePolicy({ ...schedule, lastRunAt: '2026-02-26T12:06:00.000Z' }, now, { minutes, changedAt })).toBe(false);
+    });
+
+    it('does not for a policy that changed after it, or outside the minutes', () => {
+      expect(shouldSchedulePolicy(schedule, now, { minutes, changedAt: new Date('2026-02-26T12:05:00.000Z') })).toBe(false);
+      expect(shouldSchedulePolicy(schedule, now, { minutes: minutes.slice(0, 3), changedAt })).toBe(false);
+      expect(shouldSchedulePolicy(schedule, now)).toBe(false);
+    });
   });
 });
 

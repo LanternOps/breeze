@@ -85,7 +85,7 @@ vi.mock('../middleware/auth', () => ({
 vi.mock('../middleware/integrationConnectionScope', () => ({
   requireOrgWideIntegrationAccess: vi.fn(async (_c: any, next: any) => next())
 }));
-vi.mock('../jobs/dnsSyncJob', () => ({ scheduleDnsEventSync: vi.fn(), schedulePolicySync: vi.fn() }));
+vi.mock('../jobs/dnsSyncJob', () => ({ scheduleDnsEventSync: vi.fn(), schedulePolicySync: vi.fn(async () => 'job') }));
 vi.mock('../jobs/dnsSecurityRetention', () => ({
   DNS_INTEGRATION_DELETING_STATUS: 'deleting',
   enqueueDnsIntegrationDelete: vi.fn()

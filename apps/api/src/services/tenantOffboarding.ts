@@ -32,7 +32,8 @@ import { isReusableState } from './bullmqUtils';
 import { envInt } from '../utils/envInt';
 import { enqueueTenantErasure } from '../jobs/tenantErasure';
 import { followRecentFoldedAlertRules } from './foldedAlertRules';
-import { clearLapsedOrgJobRequestConfirmations, ensureSystemErasureRequest } from './orgJobRequests';
+import { sweepAdminErasures } from './adminErasureSweep';
+import { clearLapsedOrgJobRequestConfirmations, ensureSystemErasureRequest, erasureHasBegun } from './orgJobRequests';
 import { getOrgMergeQueue } from '../jobs/orgMerge';
 import { MERGE_PRIOR_STATUS_KEY } from './orgMerge';
 import {
@@ -1549,6 +1550,15 @@ export async function sweepOffboardingTenants(
   let purgingRecoveryReenqueued = 0;
   let purgingRecoveryExhausted = 0;
 
+  // Before the confirmations are cleared: a lapsed erasure is closed and reported first.
+  try {
+    await sweepAdminErasures();
+  } catch (err) {
+    failures++;
+    console.error('[tenantOffboarding] Failed to sweep the confirmed erasure requests:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+
   // Erasure and merge request rows that lapsed without closing keep no typed
   // confirmation. Own transaction; a failure is counted and the pass goes on.
   try {
@@ -2052,6 +2062,10 @@ export async function sweepOffboardingTenants(
   // cannot distinguish a reused live job from a newly-created replacement.
   for (const org of archivePurgingCandidateRows) {
     try {
+      // An erasure that runs, or whose worker died and that is not closed yet,
+      // lets no other one begin: that wait is not a failed attempt.
+      if (await runOutsideDbContext(() => withSystemDbAccessContext(() => erasureHasBegun([org.id])))) continue;
+
       // Claim + count this attempt BEFORE the handoff, so a crash inside
       // enqueueTenantErasure still burns an attempt rather than looping free.
       const claimed = (await runOutsideDbContext(() =>

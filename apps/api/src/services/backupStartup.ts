@@ -1,5 +1,5 @@
 import { releaseVerificationProgress } from './backupVerificationThrottle';
-import { and, eq, inArray, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { type db, runAfterDbContextCommit } from '../db';
 import {
   backupJobs, backupVerifications, deviceCommands, devices, restoreJobs, STALE_BACKUP_REAP_MARKER,
@@ -87,6 +87,8 @@ export async function reconcileBackupStartup(
       then ' Run the backup again or wait for the next scheduled run.'
       else ' The next eligible run resumes from the last available checkpoint.' end)`,
   }).where(and(current, eq(backupJobs.deviceId, deviceId), inArray(backupJobs.status, ['pending', 'running']),
+    // It finished: its result is stored and waits to be recorded (services/backupReceivedResult.ts).
+    isNull(backupJobs.receivedResult),
     ids.length ? notInArray(backupJobs.id, ids) : undefined,
     // A queued workload uses a separate command id. Preserve its owner
     // while that command remains pending or was included in the inventory.

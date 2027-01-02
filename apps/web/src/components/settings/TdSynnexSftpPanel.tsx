@@ -1,11 +1,13 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
@@ -112,6 +114,7 @@ function toNumber(value: string | number | null | undefined): number | null {
 
 function TdSynnexSftpPanel() {
   const { t } = useTranslation('settings');
+  const mayConnect = useMayChange('catalog', 'write', { partnerWide: true });
   const [status, setStatus] = useState<SftpStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   // The values the form was filled with. `status` may be refreshed since.
@@ -206,6 +209,10 @@ function TdSynnexSftpPanel() {
       setSearchedTerm(term);
     } catch (err) {
       if (seq !== searchSeq.current) return;
+      // The rows of the search before must not stand under the new words.
+      setProducts([]);
+      setHasMore(false);
+      setSearchedTerm(null);
       showToast({
         message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed'),
         type: 'error',
@@ -373,6 +380,7 @@ function TdSynnexSftpPanel() {
         </div>
       </div>
 
+      <PermissionFieldset allowed={mayConnect} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="text-xs font-medium">
           {t('tdSynnexSftpPanel.region')}
@@ -514,6 +522,7 @@ function TdSynnexSftpPanel() {
           {syncing ? t('tdSynnexSftpPanel.queueing') : t('tdSynnexSftpPanel.syncNow')}
         </button>
       </div>
+      </PermissionFieldset>
 
       {status?.lastTestStatus === 'error' && status.lastTestError && (
         <p className="text-sm text-red-600" data-testid="td-synnex-sftp-test-error">{status.lastTestError}</p>
@@ -569,18 +578,14 @@ function TdSynnexSftpPanel() {
       {/* Ingested price & availability rows */}
       <div className="space-y-3 border-t pt-4">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void loadProducts(query);
-              }}
-              className="w-full rounded-md border bg-background py-1.5 pl-8 pr-2.5 text-sm"
-              placeholder={t('tdSynnexSftpPanel.searchBySKUMfgPartOrName')}
-              data-testid="td-synnex-sftp-search"
-            />
+          {/* Typing sends nothing; Enter and the button do. */}
+          <div
+            className="flex min-h-10 min-w-0 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:min-h-9"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void loadProducts(query);
+            }}
+          >
+            <SearchBox value={query} onChange={setQuery} scope={t('tdSynnexSftpPanel.searchBySKUMfgPartOrName')} wait={false} testId="td-synnex-sftp-search" />
           </div>
           <button
             type="button"

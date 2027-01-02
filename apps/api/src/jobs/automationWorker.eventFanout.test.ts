@@ -8,6 +8,8 @@
  * wiring — the event-org partner lookup and the trigger-event enqueue.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -38,6 +40,12 @@ vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
   getRedis: vi.fn(() => null),
+}));
+
+// The age of a run is checked against Postgres (automationRunRecovery.integration.test.ts).
+vi.mock('./automationRunSweep', () => ({
+  closeAutomationRunComingTooLate: vi.fn(async () => false),
+  sweepUnfinishedAutomationRuns: vi.fn(async () => ({ requeued: 0, closed: 0 })),
 }));
 
 vi.mock('../db', () => ({
@@ -73,6 +81,8 @@ vi.mock('../services/featureConfigResolver', () => ({
   scanScheduledAutomations: vi.fn(async () => []),
   resolveAutomationsForDevice: vi.fn(async () => []),
   // The config-policy run re-checks each device still resolves to the policy.
+  resolveAutomationsForDevicesWithPolicy: async (ids: string[]) =>
+    (await import('../__tests__/helpers/automationWinnersMock')).resolveAutomationsForDevicesWithPolicy(ids),
   resolveAutomationsForDeviceWithPolicy: vi.fn(async () => ({
     configPolicyId: '44444444-4444-4444-8444-444444444444',
     automations: [{ id: '33333333-3333-4333-8333-333333333333' }],
@@ -87,9 +97,12 @@ vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../services/automationQuietPeriod', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
-vi.mock('../services/automationRunExecutionClaim', () => ({
+vi.mock('../services/maintenanceWindowBatch', () => ({ checkDeviceMaintenanceWindows: vi.fn(async () => new Map()) }));
+vi.mock('../services/automationRunExecutionClaim', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/automationRunExecutionClaim')>()),
   claimConfigPolicyRunExecution: vi.fn(async () => true),
   closeUnexecutedConfigPolicyRun: vi.fn(async () => true),
+  leaveOutRunDevicesInMaintenance: vi.fn(async () => new Set()),
 }));
 
 vi.mock('./workerObservability', () => ({
@@ -345,7 +358,8 @@ describe('automation execution DB context ownership', () => {
         configPolicyId: '44444444-4444-4444-8444-444444444444',
         runId: '55555555-5555-4555-8555-555555555555',
       },
-    }, 3],
+      // The automation, the run row, the devices that still resolve to it, their maintenance windows.
+    }, 4],
   ])('runs %s outside the worker-wide system transaction', async (job, expectedShortSystemContexts) => {
     if ('configPolicyAutomationId' in job.data) {
       const limited = (rows: unknown[]) => ({
@@ -360,6 +374,7 @@ describe('automation execution DB context ownership', () => {
           occurrenceKey: `${job.data.configPolicyAutomationId}:schedule:202609260200`,
           triggeredBy: 'schedule:202609260200',
           targetDeviceIds: ['22222222-2222-4222-8222-222222222222'],
+          itemRowId: job.data.configPolicyAutomationId,
         }]));
     }
     createAutomationWorker();
@@ -386,6 +401,7 @@ describe('automation execution DB context ownership', () => {
       occurrenceKey: '33333333-3333-4333-8333-333333333333:schedule:202609260200',
       triggeredBy: 'schedule:202609260200',
       targetDeviceIds: ['22222222-2222-4222-8222-222222222222'],
+      itemRowId: data.configPolicyAutomationId,
       triggerKind: 'schedule',
       triggerKey: '77777777-7777-4777-8777-777777777777',
     };

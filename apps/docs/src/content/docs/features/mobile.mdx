@@ -344,7 +344,7 @@ If the user does not recognise a request, they can **Report** it instead of deny
 
 ### Trusted Devices
 
-Approvals are only delivered to **trusted devices** — mobile devices the user has signed in to and registered (see [Mobile Device Registration](#mobile-device-registration)). Users manage their trusted devices from **Account → Trusted devices** in the web dashboard, where a device can be revoked. Revoking a device clears its push tokens immediately so it can no longer receive approvals; signing in again from the app re-registers it.
+Approvals are only delivered to **trusted devices** — mobile devices the user has signed in to and registered (see [Mobile Device Registration](#mobile-device-registration)). Users manage their trusted devices from **Account → Trusted devices** in the web dashboard, where a device can be revoked. With the current version of the app, signing out stops push notifications to that phone until you sign in there again. Revoking a device clears its push tokens immediately so it can no longer receive approvals; signing in again from the app re-registers it.
 
 <Aside type="caution">
 If a user has no active trusted device — or push delivery is disabled on the device — approval requests cannot be delivered and will simply expire. Keep at least one trusted device registered with notifications enabled if you rely on approval mode.
@@ -441,7 +441,7 @@ All sensitive data is stored using Expo SecureStore:
 | `breeze_user` | Serialized user object (id, email, name, role) |
 | `breeze_biometric_enabled` | Biometric preference flag (`"true"` / `"false"`) |
 
-On logout, `clearAuthData()` removes the token, user data and other account-scoped records from SecureStore. The phone's approver device registration is kept and recorded against the user who registered it: the same user signing back in keeps using it without registering a new key, and when anyone else signs in on the phone it is cleared before use and that user registers their own. A registration made by an app version that did not record the user is checked against the signed-in user's own approver devices on first use: it is kept when that list includes it, and otherwise cleared, after which signing out and back in registers the phone again. The logout flow also calls `POST /api/v1/auth/logout` to invalidate the server-side session, but local data is cleared regardless of whether that request succeeds.
+On logout, `clearAuthData()` removes the token, user data and other account-scoped records from SecureStore. The phone's approver device registration is kept and recorded against the user who registered it: the same user signing back in keeps using it without registering a new key, and when anyone else signs in on the phone it is cleared before use and that user registers their own. A registration made by an app version that did not record the user is checked against the signed-in user's own approver devices on first use: it is kept when that list includes it, and otherwise cleared, after which signing out and back in registers the phone again. The logout flow of the current app version also calls `POST /api/v1/auth/native/logout`, which ends this phone's sessions on the server; sessions in a browser or on another phone stay signed in. Local data is cleared regardless of whether that request succeeds.
 
 ### Password Management
 

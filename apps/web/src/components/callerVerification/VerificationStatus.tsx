@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { VerificationDetails } from '@/lib/api/callerVerification';
+import { formatTime } from '@/lib/dateTimeFormat';
 
 const spaced = (code: string) => code.split('').join(' ');
 
@@ -54,7 +55,7 @@ export function VerificationStatus({ row, now = Date.now(), userId }: { row: Ver
       {/* Callback attestations carry no challenge window (the server stores expiresAt = createdAt). */}
       {pending && row.method !== 'callback_attestation' && (
         <p className="text-xs text-muted-foreground">
-          {t('challenge.expiresIn', { time: new Date(row.expiresAt).toLocaleTimeString() })}
+          {t('challenge.expiresIn', { time: formatTime(row.expiresAt, { fallback: t('common:stateParts.missing.unknown') }) })}
         </p>
       )}
 

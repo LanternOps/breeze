@@ -68,6 +68,7 @@ describe('revokeClientFamilies', () => {
   it('invalidates every still-live authorization code for a revoked grant before it can restart authority', async () => {
     mockSelectRows([{ id: 'grant-with-live-code', accountId: USER }]);
     mockSelectRows([]);
+    mockSelectRows([{ people: 1 }]);
 
     await revokeClientFamilies(CLIENT, { kind: 'partner', partnerId: PARTNER });
 
@@ -80,6 +81,7 @@ describe('revokeClientFamilies', () => {
   it('revokes a code-only grant (no refresh row) under partner scope and deletes only the join row', async () => {
     mockSelectRows([{ id: 'grant-code-only', accountId: USER }]); // grants
     mockSelectRows([]); // refresh rows (none — code-only)
+    mockSelectRows([{ people: 1 }]); // people who lose a living connection
     const joinDelete = installDbDelete();
 
     const result = await revokeClientFamilies(CLIENT, { kind: 'partner', partnerId: PARTNER });
@@ -93,7 +95,19 @@ describe('revokeClientFamilies', () => {
     expect(joinDelete.where).toHaveBeenCalledTimes(1);
     // partner scope never disables the shared client
     expect(updateSetCalls).not.toContainEqual(expect.objectContaining({ disabledAt: expect.any(Date) }));
-    expect(result).toEqual({ grants: 1, refreshTokens: 0 });
+    expect(result).toEqual({ grants: 1, refreshTokens: 0, affectedPeople: 1 });
+    // Counted before the grants are stamped, while they still read as living.
+    expect(selectMock.mock.invocationCallOrder[2]!).toBeLessThan(updateMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('a partner disconnect with no unrevoked grant affects nobody and asks nothing more', async () => {
+    mockSelectRows([]); // grants
+    mockSelectRows([]); // refresh
+
+    const result = await revokeClientFamilies(CLIENT, { kind: 'partner', partnerId: PARTNER });
+
+    expect(result).toEqual({ grants: 0, refreshTokens: 0, affectedPeople: 0 });
+    expect(selectMock).toHaveBeenCalledTimes(2);
   });
 
   it('commits DB revocation plus a durable retry before a grant marker failure is surfaced', async () => {
@@ -118,6 +132,20 @@ describe('revokeClientFamilies', () => {
     }));
     expect(updateSetCalls).toContainEqual(expect.objectContaining({ revokedAt: expect.any(Date) }));
     expect(updateSetCalls).toContainEqual(expect.objectContaining({ disabledAt: expect.any(Date) }));
+  });
+
+  it('a queued partner disconnect still tells the caller what was saved', async () => {
+    mockSelectRows([{ id: 'grant-A', accountId: USER }]); // grants
+    mockSelectRows([]); // refresh
+    mockSelectRows([{ people: 1 }]);
+    const returning = vi.fn(async () => [{ userId: USER }]);
+    insertMock.mockReturnValue({
+      values: vi.fn(() => ({ onConflictDoUpdate: vi.fn(() => ({ returning })) })),
+    } as unknown as ReturnType<typeof db.insert>);
+    revokeGrantMock.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(revokeClientFamilies(CLIENT, { kind: 'partner', partnerId: PARTNER }))
+      .rejects.toMatchObject({ result: { grants: 1, refreshTokens: 0, affectedPeople: 1 } });
   });
 
   it('global scope revokes every family then disables the client LAST', async () => {

@@ -103,3 +103,13 @@ describe('ThreatRulePanel (W04-5)', () => {
     }
   });
 });
+
+describe('ThreatRulePanel inside another panel', () => {
+  it('leaves its own frame out, and has it otherwise', () => {
+    const { rerender } = render(<ThreatRulePanel rule={view()} />);
+    expect(screen.getByTestId('threat-rule-panel')).toHaveClass('border', 'bg-card', 'p-6');
+    rerender(<ThreatRulePanel rule={view()} framed={false} />);
+    expect(screen.getByTestId('threat-rule-panel')).not.toHaveClass('bg-card');
+    expect(screen.getByTestId('threat-rule-name')).toBeInTheDocument();
+  });
+});

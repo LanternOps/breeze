@@ -177,7 +177,8 @@ export const aiMessages = pgTable('ai_messages', {
   outputTokens: integer('output_tokens'),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
-  sessionIdIdx: index('ai_messages_session_id_idx').on(table.sessionId),
+  // #13042: by session, and by session and time (the Tool discovery report).
+  sessionCreatedIdx: index('ai_messages_session_created_idx').on(table.sessionId, table.createdAt),
   roleIdx: index('ai_messages_role_idx').on(table.role)
 }));
 

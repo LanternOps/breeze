@@ -16,6 +16,7 @@ vi.mock('@/lib/wispLinksApi', () => ({ addWispLink: h.addWispLink }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: h.showToast }));
 
 import WispEntityPicker from './WispEntityPicker';
+import { giveTabsRoom } from '../../testUtils/tabWidths';
 
 const res = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
 const deferred = () => {
@@ -57,6 +58,8 @@ beforeEach(() => {
   h.user = ALL_ORG_ADMIN;
   h.fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/quotes') ? res(200, quotes) : res(200, tickets)));
 });
+
+giveTabsRoom();
 
 describe('WispEntityPicker (W08 T9)', () => {
   it('renders nothing when closed', () => {
@@ -297,5 +300,29 @@ describe('WispEntityPicker (W08 T9)', () => {
       await new Promise((r) => setTimeout(r, 20));
       expect(h.fetchWithAuth.mock.calls.some(([u]) => String(u).startsWith('/users'))).toBe(false);
     });
+  });
+});
+
+describe('WispEntityPicker kinds', () => {
+  it('moves between the kinds with the keyboard, and the list carries the name of its kind', async () => {
+    renderPicker();
+    await screen.findByTestId('wisp-picker-row-ticket-t1');
+    expect(screen.getByRole('tabpanel', { name: 'Tickets' })).toBeTruthy();
+    fireEvent.keyDown(screen.getByTestId('wisp-picker-kind-ticket'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(screen.getByTestId('wisp-picker-kind-quote'));
+    expect(await screen.findByTestId('wisp-picker-row-quote-q1')).toBeTruthy();
+    expect(screen.getByRole('tabpanel', { name: 'Quotes' })).toBeTruthy();
+  });
+
+  it('Escape in the open "More" menu closes the menu and leaves the dialog open', () => {
+    // No room: every kind but the first is under "More".
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 0 });
+    const { onClose } = renderPicker();
+    fireEvent.click(screen.getByTestId('wisp-picker-kind-more'));
+    fireEvent.keyDown(screen.getByTestId('wisp-picker-kind-quote'), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId('wisp-picker-kind-more'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

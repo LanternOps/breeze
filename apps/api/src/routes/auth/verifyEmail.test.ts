@@ -396,7 +396,7 @@ describe('POST /verify-email', () => {
     const passwordHash = await actualPassword.hashPassword('signup-password');
     vi.mocked(checkSignupPassword).mockImplementationOnce(actualCheck.checkSignupPassword);
     vi.mocked(getRedis).mockReturnValue({ eval: vi.fn(async () => 1), del: vi.fn(async () => 0) } as any);
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, passwordHash, rawToken: 'credential-test' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, passwordHash });
     // Everything account creation would read, so only the password decides.
     primeFinalizeSelects([]);
 
@@ -414,7 +414,7 @@ describe('POST /verify-email', () => {
   });
 
   it('creates no account authority, family, cookie, or success audit when logout wins after binding admission', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'x' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     transitionState.finishError = new transitionState.AuthIssuanceCapabilityError();
 
     const res = await postJson('/verify-email', { token: 'x' }, { 'x-breeze-auth-transition': 'v1' });
@@ -431,7 +431,7 @@ describe('POST /verify-email', () => {
   });
 
   it('commits account and guarded family before consuming the pending Redis authority', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'x' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
 
     const res = await postJson('/verify-email', { token: 'x' }, { 'x-breeze-auth-transition': 'v1' });
@@ -446,8 +446,8 @@ describe('POST /verify-email', () => {
   it('grants no duplicate authority when post-commit Redis deletion fails and the token is replayed', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(peekPendingRegistration)
-      .mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'x' })
-      .mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'x' });
+      .mockResolvedValueOnce({ ...PENDING_RECORD })
+      .mockResolvedValueOnce({ ...PENDING_RECORD });
     vi.mocked(consumePendingRegistration)
       .mockRejectedValueOnce(new Error('redis delete unavailable'))
       .mockResolvedValueOnce({ ...PENDING_RECORD });
@@ -472,7 +472,7 @@ describe('POST /verify-email', () => {
 
   it('uses guarded issuance for a headerless registration client regardless of the retired setting', async () => {
     transitionState.enforcement = true;
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'x' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
 
     const res = await postJson('/verify-email', { token: 'x' });
@@ -664,7 +664,7 @@ describe('POST /verify-email — signup password attempts', () => {
     [undefined, 'password_required'],
     ['wrong-password', 'password_mismatch'],
   ])('records a refused signup confirmation (%s) in the audit log as %s', async (password, reason) => {
-    vi.mocked(peekPendingRegistration).mockResolvedValue({ ...PENDING_RECORD, passwordHash: signupHash, rawToken: 'p' });
+    vi.mocked(peekPendingRegistration).mockResolvedValue({ ...PENDING_RECORD, passwordHash: signupHash });
 
     const res = await postJson('/verify-email', { token: 'p', password });
 
@@ -677,7 +677,7 @@ describe('POST /verify-email — signup password attempts', () => {
   });
 
   it(`retires a pending signup after ${SIGNUP_PASSWORD_MAX_ATTEMPTS} wrong passwords`, async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValue({ ...PENDING_RECORD, passwordHash: signupHash, rawToken: 'p' });
+    vi.mocked(peekPendingRegistration).mockResolvedValue({ ...PENDING_RECORD, passwordHash: signupHash });
 
     const bodies: unknown[] = [];
     for (let i = 0; i < SIGNUP_PASSWORD_MAX_ATTEMPTS; i += 1) {
@@ -817,7 +817,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('resolves a record with neither intent nor selection to the cloud intent only when creating a new account, including its billing hook', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'old-pending' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects();
     vi.mocked(dispatchHook).mockResolvedValueOnce(null);
     const res = await postJson('/verify-email', { token: 'old-pending' });
@@ -829,7 +829,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('maps an old record carrying the launch tuple to the cloud intent', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'old-tuple', purchaseSelection: { catalogVersion: 'launch-2026-10', capacity: 500, billingPeriod: 'annual' } });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, purchaseSelection: { catalogVersion: 'launch-2026-10', capacity: 500, billingPeriod: 'annual' } });
     primeFinalizeSelects();
     vi.mocked(dispatchHook).mockResolvedValueOnce(null);
     const res = await postJson('/verify-email', { token: 'old-tuple' });
@@ -839,7 +839,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('does not infer launch intent for an old pending snapshot belonging to an existing user', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'existing-old-pending' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([{ id: 'existing-user' }]);
     const res = await postJson('/verify-email', { token: 'existing-old-pending' });
     expect(await res.json()).toEqual({ verified: false, status: 'sign_in' });
@@ -850,7 +850,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
 
   it('commits selected intent with account authority and recovers the billing redirect when the hook is unavailable', async () => {
     const purchaseSelection = { intent: 'wisp' as const, offer: 'founding' };
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'other-device', signupIntent: purchaseSelection });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, signupIntent: purchaseSelection });
     primeFinalizeSelects();
     vi.mocked(dispatchHook).mockResolvedValueOnce(null);
     const res = await postJson('/verify-email', { token: 'other-device' });
@@ -861,7 +861,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('preserves an explicit pending review hold with no checkout action or redirect', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'review', signupIntent: { intent: 'cloud', offer: 'founding' } });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, signupIntent: { intent: 'cloud', offer: 'founding' } });
     primeFinalizeSelects();
     vi.mocked(dispatchHook).mockResolvedValueOnce({ status: 'pending', message: 'Your account is under review.' });
     const res = await postJson('/verify-email', { token: 'review' });
@@ -870,7 +870,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it.each(['suspended', 'churned'])('does not bypass an explicit %s hook hold with a selected billing fallback', async (status) => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'hold', signupIntent: { intent: 'cloud' } });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, signupIntent: { intent: 'cloud' } });
     primeFinalizeSelects();
     vi.mocked(dispatchHook).mockResolvedValueOnce({ status });
     const res = await postJson('/verify-email', { token: 'hold' });
@@ -879,7 +879,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('returns the normalized signupIntent, never a purchaseSelection, for a legacy launch-tuple record on the sign_in path', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'existing-legacy', purchaseSelection: { catalogVersion: 'launch-2026-10', capacity: 1000, billingPeriod: 'annual' } });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, purchaseSelection: { catalogVersion: 'launch-2026-10', capacity: 1000, billingPeriod: 'annual' } });
     primeFinalizeSelects([{ id: 'existing-user' }]);
     const res = await postJson('/verify-email', { token: 'existing-legacy' });
     const body = await res.json();
@@ -888,7 +888,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('does not overwrite existing accounts with intent from a replay or concurrent signup', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'existing', signupIntent: { intent: 'wisp', offer: 'founding' } });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, signupIntent: { intent: 'wisp', offer: 'founding' } });
     primeFinalizeSelects([{ id: 'existing-user' }]);
     const res = await postJson('/verify-email', { token: 'existing' });
     expect(await res.json()).toEqual({ verified: false, status: 'sign_in', signupIntent: { intent: 'wisp', offer: 'founding' } });
@@ -901,7 +901,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     const previousMode = process.env.PARTNER_TRUST_MODE;
     try {
       process.env.PARTNER_TRUST_MODE = 'enforce';
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'enforce' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       primeFinalizeSelects([], 'probation');
 
       const enforceResponse = await postJson('/verify-email', { token: 'enforce' });
@@ -921,7 +921,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
 
       vi.mocked(createAuditLog).mockClear();
       process.env.PARTNER_TRUST_MODE = 'shadow';
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'shadow' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       primeFinalizeSelects([]);
 
       const shadowResponse = await postJson('/verify-email', { token: 'shadow' });
@@ -939,7 +939,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     const previousMode = process.env.PARTNER_TRUST_MODE;
     try {
       process.env.PARTNER_TRUST_MODE = 'enforce';
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       primeFinalizeSelects([], 'probation');
       vi.mocked(createAuditLog).mockRejectedValueOnce(new Error('audit service down'));
 
@@ -963,7 +963,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('a pending-registration token creates the partner with the STEP-1 attribution, not the click IP', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
 
     const res = await postJson('/verify-email', { token: 'raw' });
@@ -982,7 +982,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
 
   it('fire-and-forgets signup IP classification after the partner commit', async () => {
     vi.mocked(partnerTrustMode).mockReturnValue('shadow');
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
 
     const res = await postJson('/verify-email', { token: 'raw' });
@@ -1003,7 +1003,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('the address was registered while the link sat in the mailbox: directs the owner to sign in, creates nothing', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     // Uniqueness re-check finds a now-existing user.
     vi.mocked(db.select).mockReturnValueOnce(selectChain([{ id: 'existing-u' }]) as never);
 
@@ -1015,8 +1015,8 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
 
   it('maps a cross-binding loser with a postgres.js slug constraint_name to sign_in without second authority', async () => {
     vi.mocked(peekPendingRegistration)
-      .mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' })
-      .mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      .mockResolvedValueOnce({ ...PENDING_RECORD })
+      .mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
     const winnerResponse = await postJson('/verify-email', { token: 'raw' }, {
       'x-breeze-auth-transition': 'v1',
@@ -1048,8 +1048,8 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
 
   it('echoes the recorded signupIntent when a cross-binding loser maps to sign_in', async () => {
     vi.mocked(peekPendingRegistration)
-      .mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' })
-      .mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw', signupIntent: { intent: 'wisp', offer: 'founding' } });
+      .mockResolvedValueOnce({ ...PENDING_RECORD })
+      .mockResolvedValueOnce({ ...PENDING_RECORD, signupIntent: { intent: 'wisp', offer: 'founding' } });
     primeFinalizeSelects([]);
     const winnerResponse = await postJson('/verify-email', { token: 'raw' }, {
       'x-breeze-auth-transition': 'v1',
@@ -1076,7 +1076,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('maps a 23505 with no durable email winner to a retryable conflict and leaves Redis untouched', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     vi.mocked(db.select)
       .mockReturnValueOnce(selectChain([]) as never)
       .mockReturnValueOnce(selectChain([]) as never);
@@ -1096,7 +1096,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('revokes and replaces the initial guarded family after headerless hook activation', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
     vi.mocked(dispatchHook).mockResolvedValueOnce({ status: 'active' } as never);
 
@@ -1112,7 +1112,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('revokes the initial guarded family and installs only its replacement after hook activation', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
     vi.mocked(dispatchHook).mockResolvedValueOnce({ status: 'active' } as never);
 
@@ -1130,7 +1130,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
   });
 
   it('locks active families in sorted order before non-activation guarded revocation', async () => {
-    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects([]);
     vi.mocked(dispatchHook).mockResolvedValueOnce({ status: 'suspended' } as never);
 
@@ -1161,7 +1161,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     };
 
     it('persists the banner when the hook AGREES with the status already created', async () => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       const set = primeFinalizeSelectsWithSetSpy([]);
       vi.mocked(dispatchHook).mockResolvedValueOnce(HOSTED_HOOK as never);
 
@@ -1176,7 +1176,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     });
 
     it('activates transactionally and persists the banner separately when the hook overrides status', async () => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       const set = primeFinalizeSelectsWithSetSpy([]);
       vi.mocked(dispatchHook).mockResolvedValueOnce({ ...HOSTED_HOOK, status: 'active' } as never);
 
@@ -1192,7 +1192,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     });
 
     it('keeps the banner but ignores an invalid status', async () => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       const set = primeFinalizeSelectsWithSetSpy([]);
       vi.mocked(dispatchHook).mockResolvedValueOnce({ ...HOSTED_HOOK, status: 'bogus' } as never);
 
@@ -1206,7 +1206,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     });
 
     it('drops a javascript: actionUrl but keeps the rest of the banner', async () => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       const set = primeFinalizeSelectsWithSetSpy([]);
       vi.mocked(dispatchHook).mockResolvedValueOnce({
         ...HOSTED_HOOK,
@@ -1229,7 +1229,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
       ['https://evil.com/x', 'absolute'],
       ['/billing /plans', 'embedded control character'],
     ])('drops an unsafe redirectUrl (%s — %s)', async (redirectUrl) => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       primeFinalizeSelectsWithSetSpy([]);
       vi.mocked(dispatchHook).mockResolvedValueOnce({ ...HOSTED_HOOK, redirectUrl } as never);
 
@@ -1239,7 +1239,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     });
 
     it('passes through a safe single-slash redirectUrl', async () => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       primeFinalizeSelectsWithSetSpy([]);
       vi.mocked(dispatchHook).mockResolvedValueOnce(HOSTED_HOOK as never);
 
@@ -1248,7 +1248,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     });
 
     it('issues no settings write when the hook returns nothing', async () => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       const set = primeFinalizeSelectsWithSetSpy([]);
       vi.mocked(dispatchHook).mockResolvedValueOnce(null as never);
 
@@ -1261,7 +1261,7 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     });
 
     it('still returns 200 with the committed activation when the later banner UPDATE throws', async () => {
-      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, rawToken: 'raw' });
+      vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
       vi.mocked(db.select)
         .mockReturnValueOnce(selectChain([]) as never)
         .mockReturnValueOnce(selectChain([{ id: 'p-1', name: 'Acme', slug: 'acme', plan: 'free', status: 'pending', settings: {} }]) as never)

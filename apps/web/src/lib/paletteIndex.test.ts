@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { navSections, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
-import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
+import { isNavEntryVisible, searchNavPages, searchPalette, searchPartnerSettingsTabs } from './paletteIndex';
 import { navItemHref, type NavGateContext } from './navGates';
 import { isHiddenFeatureKey } from '@breeze/shared';
 
@@ -52,6 +52,17 @@ describe('searchNavPages: views of a page that have an address of their own', ()
     const without = [{ resource: 'devices', action: 'read' }] as unknown as NavGateContext['permissions'];
     expect(hrefs(query, ctx({ permissions: without })), resource).not.toContain(href);
     expect(hrefs(query, ctx({ serviceManagementMode: 'external' }))).not.toContain(href);
+  });
+});
+
+describe('searchNavPages: sites', () => {
+  it.each(['sites', 'locations', 'branches'])('finds the list of sites for "%s" at its own address', (query) => {
+    expect(hrefs(query)).toContain('/sites');
+  });
+
+  it('offers the list once', () => {
+    const { pages, settings } = searchPalette('sites', ctx(), translate);
+    expect([...pages, ...settings].filter((hit) => hit.title === 'Sites').map((hit) => hit.href)).toEqual(['/sites']);
   });
 });
 

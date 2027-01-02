@@ -34,7 +34,7 @@ import {
 } from './ui';
 import ReadFailed from '../shared/ReadFailed';
 import { NoMatchState, ReadRegion } from '../shared/states';
-import { useElevationRequests } from './useLiveRead';
+import { useElevationRequests, type OnRead } from './useLiveRead';
 import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
@@ -128,7 +128,7 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
   return lines.join('\n');
 }
 
-export default function PamAuditTab({ liveTick }: { liveTick: number }) {
+export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const [status, setStatus] = useState<ElevationStatus | ''>('');
   const [flowType, setFlowType] = useState<ElevationFlowType | ''>('');
@@ -149,7 +149,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
   const toEnd = to ? endOfLocalDayIso(to) : null;
   if (toEnd) filters.set('to', toEnd);
   const query = filters.toString();
-  const { read, totalPages } = useElevationRequests(query, page, setPage, liveTick);
+  const { read, totalPages } = useElevationRequests(query, page, setPage, liveTick, onRead);
   const matching = read.data?.pagination.total ?? 0;
   const clearFilters = () => {
     setPage(1);

@@ -1,12 +1,18 @@
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShieldCheck, PencilLine } from 'lucide-react';
+import { History, ShieldCheck, PencilLine } from 'lucide-react';
 import type { ScriptOrigin, ScriptVersionDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
-import { LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
+import { usePermissions } from '@/lib/permissions';
+import { loadErrorFromStatus, LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
+import { ScriptApprover, useApproverNames } from './ScriptApprover';
 
 type ScriptProvenancePanelProps = {
   scriptId: string;
+  /** How often the script was saved on this page: a save can make a new version. */
+  saves?: number;
 };
 
 // Mirrors scripts.json's provenance.origin* keys — see CLAUDE.md's i18n note:
@@ -26,16 +32,28 @@ async function loadVersions(url: string): Promise<ScriptVersionDto[]> {
   return versions;
 }
 
-export default function ScriptProvenancePanel({ scriptId }: ScriptProvenancePanelProps) {
+/** The page of a proposal opens for who asked for it and for who decides on it, in its organization. */
+async function loadOpens(url: string): Promise<{ opens: boolean }> {
+  const response = await fetchWithAuth(url);
+  if (response.ok) return { opens: true };
+  if (response.status === 403 || response.status === 404) return { opens: false };
+  throw loadErrorFromStatus(response.status, null);
+}
+
+export default function ScriptProvenancePanel({ scriptId, saves = 0 }: ScriptProvenancePanelProps) {
   const { t } = useTranslation(['scripts', 'common']);
   const read = useRead(`/scripts/${scriptId}/versions`, loadVersions);
+  const readFor = useRef(saves);
+  useEffect(() => {
+    if (readFor.current === saves) return;
+    readFor.current = saves;
+    read.reload();
+  }, [saves, read.reload]);
   return (
     <StateRegion label={t('provenance.provenanceTitle')}>
       {read.data ? (
         <Provenance versions={read.data} />
       ) : read.error ? (
-        // Reuses ScriptVersionHistory's existing error copy — this panel reads
-        // the same underlying version history, just shaped for provenance.
         <LoadErrorState
           error={read.error}
           onRetry={read.reload}
@@ -53,6 +71,9 @@ export default function ScriptProvenancePanel({ scriptId }: ScriptProvenancePane
 
 function Provenance({ versions }: { versions: ScriptVersionDto[] }) {
   const { t } = useTranslation(['scripts', 'common']);
+  const [showsEarlier, setShowsEarlier] = useState(false);
+  const earlierId = useId();
+  const nameOf = useApproverNames(showsEarlier ? versions : versions.slice(0, 1));
   if (versions.length === 0) {
     return (
       <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="script-provenance-empty">
@@ -62,8 +83,8 @@ function Provenance({ versions }: { versions: ScriptVersionDto[] }) {
     );
   }
 
-  const head = versions[0];
-  const earlierVersionWasReviewed = versions.slice(1).some((v) => !!v.reviewId);
+  const [head, ...earlier] = versions;
+  const earlierVersionWasReviewed = earlier.some((v) => !!v.reviewId);
   const headIsReviewed = !!head.reviewId && !head.reviewEvidenceErased;
   const editedSinceReview = !headIsReviewed && head.origin === 'human' && earlierVersionWasReviewed;
   const hasReviewCitation = !!head.reviewId;
@@ -77,15 +98,20 @@ function Provenance({ versions }: { versions: ScriptVersionDto[] }) {
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{t('provenance.provenanceTitle')}</h2>
-        <div className="flex items-center gap-2 text-sm">
+        <div>
+          <h2 className="text-lg font-semibold">{t('provenance.provenanceTitle')}</h2>
+          <p data-testid="script-version-current" className="text-sm text-muted-foreground">
+            {t('scriptVersionHistory.version', { number: head.version })} · {formatDateTime(head.createdAt)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <span data-testid="script-provenance-origin" className="font-medium">
-            {t(/* i18n-dynamic */ `provenance.origin${ORIGIN_KEY_SUFFIX[head.origin]}`)}
+            <Origin version={head} />
           </span>
           {headIsReviewed && (
             <span
               data-testid="script-provenance-badge-reviewed"
-              className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success"
+              className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success-ink"
             >
               <ShieldCheck className="h-3 w-3" />
               {t('provenance.reviewed')}
@@ -94,7 +120,7 @@ function Provenance({ versions }: { versions: ScriptVersionDto[] }) {
           {editedSinceReview && (
             <span
               data-testid="script-provenance-edited-since-review"
-              className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning"
+              className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning-ink"
             >
               <PencilLine className="h-3 w-3" />
               {t('provenance.editedSinceReview')}
@@ -116,21 +142,8 @@ function Provenance({ versions }: { versions: ScriptVersionDto[] }) {
                 {head.reviewSummary}
               </p>
             )}
-            <p data-testid="script-provenance-approver" className="text-muted-foreground">
-              <span className="font-medium">{t('provenance.approvedBy')}: </span>
-              {head.approverName ?? head.approvedBy ?? t('common:states.unknown')}
-              {head.approvalMethod ? ` (${head.approvalMethod})` : ''}
-            </p>
-            {head.proposalId && (
-              // bare-hash-anchor-exempt: rendered on /scripts pages only, a real cross-page link
-              <a
-                data-testid="script-provenance-proposal-link"
-                href={`/approvals#proposal-${head.proposalId}`}
-                className="inline-block text-primary underline underline-offset-2 hover:no-underline"
-              >
-                {t('provenance.provenanceTitle')}
-              </a>
-            )}
+            <ScriptApprover version={head} name={nameOf(head)} testId="script-provenance-approver" />
+            <ProposalLink proposalId={head.proposalId} testId="script-provenance-proposal-link" />
           </div>
         )
       )}
@@ -140,15 +153,77 @@ function Provenance({ versions }: { versions: ScriptVersionDto[] }) {
           <p data-testid="script-provenance-not-reviewed" className="text-muted-foreground">
             {t('provenance.notReviewedDetail')}
           </p>
-          {head.approvedBy && (
-            <p data-testid="script-provenance-approver" className="text-muted-foreground">
-              <span className="font-medium">{t('provenance.approvedBy')}: </span>
-              {head.approverName ?? head.approvedBy}
-              {head.approvalMethod ? ` (${head.approvalMethod})` : ''}
-            </p>
+          {head.approvedBy && <ScriptApprover version={head} name={nameOf(head)} testId="script-provenance-approver" />}
+        </div>
+      )}
+
+      {earlier.length > 0 && (
+        <div className="mt-4 border-t pt-4">
+          <button
+            type="button"
+            onClick={() => setShowsEarlier((shown) => !shown)}
+            aria-expanded={showsEarlier}
+            aria-controls={showsEarlier ? earlierId : undefined}
+            data-testid="script-versions-toggle"
+            className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
+          >
+            <History className="h-4 w-4" aria-hidden="true" />
+            {showsEarlier ? t('scriptVersionHistory.hideEarlier') : t('scriptVersionHistory.showEarlier', { count: earlier.length })}
+          </button>
+          {showsEarlier && (
+            <ol id={earlierId} className="mt-3 max-h-96 divide-y overflow-y-auto">
+              {earlier.map((version) => (
+                <EarlierVersion key={version.id} version={version} head={head} approver={nameOf(version)} />
+              ))}
+            </ol>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+function Origin({ version }: { version: ScriptVersionDto }) {
+  const { t } = useTranslation('scripts');
+  return <>{t(/* i18n-dynamic */ `provenance.origin${ORIGIN_KEY_SUFFIX[version.origin]}`)}</>;
+}
+
+function ProposalLink({ proposalId, testId }: { proposalId: string | null; testId?: string }) {
+  const { t } = useTranslation('scripts');
+  const { can } = usePermissions();
+  // Who asked for the proposal is not in the versions, so the proposal itself says whether it opens for this person.
+  const read = useRead(proposalId && `/ai/script-proposals/${proposalId}`, loadOpens);
+  // Without an answer it goes by the right that opens most of them.
+  const opens = read.data?.opens ?? (read.error !== null && can('approvals', 'decide'));
+  if (!proposalId || !opens) return null;
+  return (
+    <a
+      data-testid={testId}
+      href={`/ai-script-proposals/${proposalId}`}
+      className="inline-block text-primary underline underline-offset-2 hover:no-underline"
+    >
+      {t('scriptVersionHistory.openProposal')}
+    </a>
+  );
+}
+
+function EarlierVersion({ version, head, approver }: { version: ScriptVersionDto; head: ScriptVersionDto; approver: string | null | undefined }) {
+  const { t } = useTranslation('scripts');
+  return (
+    <li className="space-y-1 py-3 text-sm [overflow-wrap:anywhere]" data-testid={`script-version-row-${version.version}`}>
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-medium">{t('scriptVersionHistory.version', { number: version.version })}</span>
+        <span className="text-muted-foreground">{formatDateTime(version.createdAt)} · <Origin version={version} /></span>
+      </p>
+      {/* The note of a version from a proposal is written by the server, in English and with ids. */}
+      {version.changelog && !version.proposalId && <p>{version.changelog}</p>}
+      {version.proposalId && !version.reviewId && <p>{t('provenance.notReviewed')}</p>}
+      {/* The digest is over the whole text. The text itself is not in the answer. */}
+      <p className="text-muted-foreground">
+        {version.contentDigest === head.contentDigest ? t('scriptVersionHistory.sameText') : t('scriptVersionHistory.differentText')}
+      </p>
+      {(version.approvedBy || version.approvalMethod) && <ScriptApprover version={version} name={approver} />}
+      {!version.reviewEvidenceErased && <ProposalLink proposalId={version.proposalId} />}
+    </li>
   );
 }

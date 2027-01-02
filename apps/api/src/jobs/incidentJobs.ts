@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { incidents, type IncidentTimelineEntry } from '../db/schema';
 import { publishEvent } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
 import { captureException } from '../services/sentry';
 import { envInt } from '../utils/envInt';
 
@@ -220,7 +221,9 @@ async function runIncidentSlaMonitorPass(): Promise<void> {
             detectedAt: row.detectedAt.toISOString(),
             title: row.title,
           },
-          'incident-sla-monitor'
+          'incident-sla-monitor',
+          // An incident escalates once (escalated_at).
+          { eventId: stableEventId('incident.escalated', row.id) }
         );
       } catch (error) {
         // Un-claim, or this breach is NEVER paged. `escalated_at` is now the

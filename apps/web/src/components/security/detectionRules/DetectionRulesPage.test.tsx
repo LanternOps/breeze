@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { encodeListFilter } from '../../shared/list/useListHashState';
 import DetectionRulesPage from './DetectionRulesPage';
+import { giveTabsRoom } from '../../../testUtils/tabWidths';
 
 const json = (status: number, payload: unknown) =>
   ({
@@ -94,6 +95,8 @@ const names = () =>
 const filterHash = (field: string, operator: string, value: unknown) =>
   `#filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [{ field, operator, value }] } as never))}`;
 
+giveTabsRoom();
+
 describe('DetectionRulesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -135,6 +138,41 @@ describe('DetectionRulesPage', () => {
     await kept('ioc-label', 'Case 7');
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await waitFor(() => expect(window.location.hash).toBe('#set-partner/test'));
+  });
+
+  it.each(['arrow', 'click'])('after a cancelled question the focus is on the open tab, after a confirmed one on the new tab (%s)', async (by) => {
+    routeFetch();
+    window.location.hash = '#set-partner/import';
+    render(<DetectionRulesPage />);
+    await settle();
+    fireEvent.change(await screen.findByTestId('ioc-label'), { target: { value: 'Case 7' } });
+    const tab = (id: string) => screen.getByTestId(`rule-set-tab-${id}`);
+    const leave = () => {
+      if (by === 'arrow') {
+        tab('import').focus();
+        fireEvent.keyDown(tab('import'), { key: 'ArrowRight' });
+      } else {
+        tab('test').focus();
+        fireEvent.click(tab('test'));
+      }
+    };
+    leave();
+    await screen.findByTestId('settings-discard-confirm');
+    await settle();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    await settle();
+    expect(tab('import')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('import')).toHaveFocus();
+    expect(screen.getByTestId('ioc-label')).toHaveValue('Case 7');
+
+    leave();
+    await screen.findByTestId('settings-discard-confirm');
+    await settle();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(tab('test')).toHaveAttribute('aria-selected', 'true'));
+    await settle();
+    expect(tab('test')).toHaveFocus();
   });
 
   it('renders one row per rule set with owner and status badges', async () => {

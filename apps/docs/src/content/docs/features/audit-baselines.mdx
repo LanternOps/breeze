@@ -27,7 +27,7 @@ Clicking a baseline opens its detail page with **Overview**, **Compliance**, and
 1. From a baseline's **Apply** tab, select the target devices.
 2. Run the preview (dry run) to see which devices are eligible and what would change.
 3. Submit the request. It appears in the **Approvals** tab, and under **3. Approval** in the baseline's **Apply** tab, as pending, with the baseline settings it covers.
-4. A different user than the requester approves or rejects it -- Breeze rejects a self-approval attempt.
+4. Someone with the `devices:write` permission approves or rejects it; approving also needs MFA when your MFA policy requires it. That can be the person who made the request.
 5. Once approved, choose **Execute** and confirm the devices. The apply then runs against them; the approval record tracks when it was consumed.
 </Steps>
 
@@ -203,7 +203,7 @@ Baseline settings support rich comparison operators for flexible compliance rule
 
 4. **Compliance events are published**
 
-   - If the device is non-compliant, a `compliance.audit_deviation` event is published with the baseline ID, device ID, score, and deviation details.
+   - If the device becomes non-compliant, or its deviations change, a `compliance.audit_deviation` event is published with the baseline ID, device ID, score, and deviation details. A device that keeps failing in the same way is recorded on every pass but not announced again.
    - If the device was previously non-compliant but is now fully compliant, a `compliance.audit_remediated` event is published and the `remediatedAt` timestamp is set on the result.
    - If some rule could not be evaluated and no evaluated rule drifted, the pass is inconclusive: the device keeps its previous `compliant` value (or is compliant on its first pass) and no event is published.
 
@@ -229,7 +229,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 
 2. **Approve or reject the request**
 
-   A different user (the requester cannot approve their own request) calls `POST /audit-baselines/apply-requests/:approvalId/decision` with `decision: "approved"` or `decision: "rejected"`.
+   A signed-in user, who may be the requester, calls `POST /audit-baselines/apply-requests/:approvalId/decision` with `decision: "approved"` or `decision: "rejected"`.
 
    Approving needs MFA when your MFA policy requires it: if the approver's session has not completed MFA, the API returns `403` with `code: "MFA_REQUIRED"`. API keys and other non-interactive principals have no MFA session, so they cannot approve apply requests while MFA is enabled. Rejecting a request does not need MFA.
 
@@ -262,7 +262,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 | Status | Description |
 |---|---|
 | `pending` | Waiting for an approver to review |
-| `approved` | Approved by a different user than the requester |
+| `approved` | Approved, by the requester or by someone else |
 | `rejected` | Rejected by a reviewer |
 | `expired` | The approval window elapsed before a decision was made |
 | `consumed` | The approved request was used to execute the apply |
@@ -530,7 +530,7 @@ Both jobs can also be triggered on demand (e.g., drift evaluation runs immediate
 
 ### "Requester cannot approve their own apply request"
 
-- This is a deliberate security control. The user who created the apply request must have a different user approve it. This ensures a four-eyes principle for audit policy changes.
+- Your server runs an older version, where a different user had to approve. Update it, or ask another user with `devices:write` to approve the request.
 
 ### Approval was consumed but commands failed
 

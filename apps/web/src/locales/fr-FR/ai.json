@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Impossible de supprimer l’association du tenant",
-      "loadStatus": "Impossible de charger le statut d’organisation.",
       "saveMapping": "Impossible d’enregistrer l’association du tenant",
       "copyConsent": "Impossible de copier — sélectionner manuellement le URL",
       "enableAi": "Impossible d’activer l’IA pour Office",
@@ -284,6 +283,8 @@
     },
     "title": "Organisations clientes",
     "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le tenant Entra, accordez le consentement administrateur, activez la stratégie et déployez le complément.",
+    "object": "organisations",
+    "search": "Rechercher par organisation ou ID du tenant Entra",
     "columns": {
       "aiEnabled": "IA activée",
       "entraTenant": "Tenant Entra",
@@ -435,7 +436,6 @@
     "errors": {
       "flag": "Impossible de signaler la session",
       "unflag": "Impossible de retirer le signalement de la session",
-      "load": "Impossible de charger les sessions.",
       "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
       "users": "Impossible de charger les utilisateurs : aucun ne peut donc être choisi ici.",
       "loadTranscript": "Impossible de charger la transcription de la session."
@@ -449,6 +449,8 @@
     "from": "De",
     "to": "À",
     "flaggedOnly": "Uniquement les sessions signalées",
+    "label": "Sessions des utilisateurs finaux",
+    "object": "sessions",
     "columns": {
       "started": "Démarré",
       "title": "Titre",
@@ -459,8 +461,6 @@
     "untitled": "Sans titre",
     "flagged": "Signalée",
     "empty": "Aucune session d’IA client ne correspond aux filtres",
-    "pagination": "{{from}}–{{to}} de {{total}}",
-    "prev": "Précédent",
     "transcriptTitle": "Transcription de la session",
     "untitledSession": "Session sans titre",
     "flagReason": "Motif du signalement : {{reason}}",
@@ -492,7 +492,6 @@
     "org": "Organisation",
     "errors": {
       "delete": "Impossible de supprimer le modèle",
-      "load": "Impossible de charger les modèles.",
       "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
       "update": "Impossible de mettre à jour le modèle",
       "create": "Impossible de créer un modèle"
@@ -505,6 +504,9 @@
     "title": "Modèles de prompts",
     "description": "Affiché dans le sélecteur de chat vide de l’add-in. Les modèles « Toutes les organisations » atteignent toutes les organisations clientes ; Les modèles d’organisation ne sont qu’à eux.",
     "newTemplate": "Nouveau modèle",
+    "object": "modèles",
+    "search": "Rechercher par nom, description, catégorie ou organisation",
+    "none": "Aucun modèle pour le moment",
     "columns": {
       "scope": "Portée",
       "apps": "Applications",
@@ -517,6 +519,8 @@
       "message": "Supprimer « {{name}} » ? Il disparaît immédiatement du sélecteur de modèles de l’add-in."
     },
     "editTemplate": "Modifier le modèle",
+    "viewTemplate": "Voir le modèle",
+    "linkFailed": "Impossible d’ouvrir le modèle de ce lien. Il n’existe peut-être plus ou vous n’y avez pas accès.",
     "categoryPlaceholder": "Par exemple, la finance",
     "promptBody": "Corps du prompt",
     "partnerWide": "Toutes les organisations (à l’échelle des partenaires)",
@@ -610,6 +614,8 @@
     "unavailable": "Cette proposition n’est plus disponible. Elle a peut-être été tranchée, a expiré ou appartient à une autre organisation.",
     "loadFailed": "Impossible de charger cette proposition. Réessayez dans un instant.",
     "title": "Script rédigé par l'IA",
+    "openPage": "Ouvrir la proposition",
+    "opensInNewTab": "(s’ouvre dans un nouvel onglet)",
     "goal": "Objectif",
     "expectedEffect": "Effet attendu",
     "verificationClaim": "Comment cela sera vérifié",
@@ -643,6 +649,7 @@
     "reviewVerdictApprove": "Le relecteur recommande d’approuver",
     "reviewVerdictChanges": "Le relecteur recommande des modifications",
     "reviewVerdictReject": "Le relecteur recommande de rejeter",
+    "reviewVerdictOther": "Le relecteur recommande : {{verdict}}",
     "promoteDescription": "Description (facultative)",
     "ownerScopeOrganization": "Cette organisation uniquement",
     "ownerScopePartner": "Toutes les organisations de ce partenaire",

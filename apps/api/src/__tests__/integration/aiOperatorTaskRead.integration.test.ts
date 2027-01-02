@@ -3,12 +3,14 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { aiAgents, aiOperatorOperations, aiOperatorTasks, devices, organizationUsers } from '../../db/schema';
 import { aiOperatorTasksRoutes } from '../../routes/aiOperatorTasks';
+import { tabCountsRoutes } from '../../routes/devices/tabCounts';
+import { deleteDeviceCascade } from '../../services/deviceDeletion';
 import { clearPermissionCache } from '../../services/permissions';
-import { createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
+import { createOrganization, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 /**
@@ -20,8 +22,8 @@ import { getTestDb } from './setup';
  *     defence-in-depth.
  *  2. Site restriction is genuinely NEW app-layer behaviour (baseline §9.5 —
  *     `GET /ai/agents/runs` has no site gate at all): a task whose device
- *     sits outside the caller's `allowedSiteIds` must 404 on detail and be
- *     omitted from the list, same posture as
+ *     sits outside the caller's `allowedSiteIds`, or that has no device, must
+ *     404 on detail and be omitted from the list, same posture as
  *     `policyComplianceSiteScope.integration.test.ts`'s "site axis is
  *     app-layer only" proof for automation-policy compliance.
  */
@@ -245,20 +247,118 @@ describe('AI Operator task read routes (W07, #5205/#5212) — real Postgres', ()
       expect(res.body.data).toHaveLength(1);
     });
 
-    runDb('a site-restricted user still sees a task with NO device target (nothing to site-gate)', async () => {
+    /**
+     * One organization with every kind of task a site limit has to decide on.
+     * The caller's own task is the OLDEST, so a page of one proves that the
+     * limit is applied before the page is cut. The device of the "deleted" and
+     * the "moved" task stood in the caller's own site: the loss of the device is
+     * what hides the task.
+     */
+    async function seedEveryKindOfTask() {
       const env = await setupTestEnvironment({ scope: 'organization' });
-      await restrictUserToSites(env, [env.site.id]);
+      const orgId = env.organization.id;
+      const otherSite = await createSite({ orgId, name: 'Another site' });
+      const agentId = await insertAgent(orgId, env.user.id);
+      const ownDevice = await insertDevice(orgId, env.site.id);
+      const otherDevice = await insertDevice(orgId, otherSite.id);
+      const deletedDevice = await insertDevice(orgId, env.site.id);
+      const movedDevice = await insertDevice(orgId, env.site.id);
 
-      const agentId = await insertAgent(env.organization.id, env.user.id);
-      const deviceless = await insertTask(env.organization.id, agentId, env.user.id);
+      const task = (n: number, overrides: Partial<typeof aiOperatorTasks.$inferInsert>) =>
+        insertTask(orgId, agentId, env.user.id, { createdAt: new Date(Date.UTC(2026, 8, 1, 0, 0, n)), ...overrides });
+      const own = await task(1, { deviceId: ownDevice, targetLabel: 'OWN-SITE-HOST' });
+      const other = await task(2, { deviceId: otherDevice, targetLabel: 'OTHER-SITE-HOST' });
+      const onboarding = await task(3, {
+        workflowKey: 'identity_onboarding', objective: 'Onboard Dana Example', targetLabel: 'Dana Example',
+      });
+      const deleted = await task(4, { deviceId: deletedDevice, targetLabel: 'DELETED-HOST' });
+      const moved = await task(5, { deviceId: movedDevice, targetLabel: 'MOVED-HOST' });
 
-      const detail = await get(env, `/tasks/${deviceless}`);
-      expect(detail.status).toBe(200);
+      // The real paths that take a task's device away, not a hand-made row.
+      const elsewhere = await createOrganization({ partnerId: env.partner.id });
+      const elsewhereSite = await createSite({ orgId: elsewhere.id });
+      await withSystemDbAccessContext(async () => {
+        await db.transaction((tx) => deleteDeviceCascade(tx, deletedDevice));
+        await db.update(devices).set({ orgId: elsewhere.id, siteId: elsewhereSite.id }).where(eq(devices.id, movedDevice));
+      });
+      const detached = await withSystemDbAccessContext(() => db
+        .select({ id: aiOperatorTasks.id, deviceId: aiOperatorTasks.deviceId, reason: aiOperatorTasks.targetDetachedReason })
+        .from(aiOperatorTasks).where(inArray(aiOperatorTasks.id, [deleted, moved])));
+      expect(detached).toEqual(expect.arrayContaining([
+        { id: deleted, deviceId: null, reason: 'device_deleted' },
+        { id: moved, deviceId: null, reason: 'device_moved' },
+      ]));
 
+      return { env, ownDevice, otherDevice, tasks: { own, other, onboarding, deleted, moved } };
+    }
+
+    /** What the list and the detail each show the caller, by the name of the task. */
+    async function visibleTasks(env: TestEnvironment, tasks: Record<string, string>) {
+      const nameOf = new Map(Object.entries(tasks).map(([name, id]) => [id, name]));
       const list = await get(env, '/tasks');
       expect(list.status).toBe(200);
-      const ids = (list.body.data as Array<{ id: string }>).map((r) => r.id);
-      expect(ids).toContain(deviceless);
+      const inDetail: string[] = [];
+      let text = JSON.stringify(list.body);
+      for (const [name, id] of Object.entries(tasks)) {
+        const detail = await get(env, `/tasks/${id}`);
+        expect([200, 404]).toContain(detail.status);
+        if (detail.status === 200) inDetail.push(name);
+        else expect(detail.body).toEqual({ error: 'Task not found' });
+        text += JSON.stringify(detail.body);
+      }
+      const inList = (list.body.data as Array<{ id: string }>).map((row) => nameOf.get(row.id) ?? row.id);
+      return { inList: inList.sort(), inDetail: inDetail.sort(), text };
+    }
+
+    runDb('a user limited to one site sees only the tasks of that site\'s devices, in the list and in the detail', async () => {
+      const { env, tasks } = await seedEveryKindOfTask();
+      await restrictUserToSites(env, [env.site.id]);
+
+      const seen = await visibleTasks(env, tasks);
+      expect(seen.inList).toEqual(['own']);
+      expect(seen.inDetail).toEqual(seen.inList);
+      for (const hidden of ['Dana Example', 'OTHER-SITE-HOST', 'DELETED-HOST', 'MOVED-HOST']) {
+        expect(seen.text).not.toContain(hidden);
+      }
+
+      // Four newer tasks are hidden: they take no place on the page.
+      const firstPage = await get(env, '/tasks?limit=1');
+      expect((firstPage.body.data as Array<{ id: string }>).map((row) => row.id)).toEqual([tasks.own]);
+      expect(firstPage.body.nextCursor).toBeNull();
+    });
+
+    runDb('a user limited to no site sees no task at all', async () => {
+      const { env, tasks } = await seedEveryKindOfTask();
+      await restrictUserToSites(env, []);
+
+      const seen = await visibleTasks(env, tasks);
+      expect(seen.inList).toEqual([]);
+      expect(seen.inDetail).toEqual([]);
+    });
+
+    runDb('a user without a site limit sees every task, with and without a device', async () => {
+      const { env, tasks } = await seedEveryKindOfTask();
+
+      const seen = await visibleTasks(env, tasks);
+      expect(seen.inList).toEqual(['deleted', 'moved', 'onboarding', 'other', 'own']);
+      expect(seen.inDetail).toEqual(seen.inList);
+    });
+
+    runDb('the count on the device page agrees with the list for that device', async () => {
+      const { env, ownDevice, otherDevice } = await seedEveryKindOfTask();
+      const app = new Hono();
+      app.route('/devices', tabCountsRoutes);
+      const read = async (deviceId: string) => {
+        const list = await get(env, `/tasks?deviceId=${deviceId}`);
+        const counts = await app.request(`/devices/${deviceId}/tab-counts`, { headers: { Authorization: `Bearer ${env.token}` } });
+        const body = await counts.json() as { data?: { operatorTasks: number } };
+        return { listed: (list.body.data as unknown[]).length, status: counts.status, counted: body.data?.operatorTasks };
+      };
+
+      expect(await read(otherDevice)).toEqual({ listed: 1, status: 200, counted: 1 });
+      await restrictUserToSites(env, [env.site.id]);
+      expect(await read(ownDevice)).toEqual({ listed: 1, status: 200, counted: 1 });
+      expect(await read(otherDevice)).toEqual({ listed: 0, status: 403, counted: undefined });
     });
 
     runDb('an org-scoped caller with no site restriction (siteIds unset) sees a task regardless of device site', async () => {
@@ -300,7 +400,7 @@ describe('AI Operator task read routes (W07, #5205/#5212) — real Postgres', ()
       const outDevice = await insertDevice(env.organization.id, outSite.id);
       let minute = 0;
       const add = (overrides: Partial<typeof aiOperatorTasks.$inferInsert>) => insertTask(env.organization.id, agent, env.user.id, {
-        createdAt: new Date(Date.UTC(2026, 8, 1, 0, minute++)), state: 'waiting', waitReason: 'approval', ...overrides,
+        createdAt: new Date(Date.UTC(2026, 8, 1, 0, minute++)), state: 'waiting', waitReason: 'approval', deviceId: inDevice, ...overrides,
       });
 
       const byObjective = await add({ objective: 'Restart the Print SPOOLER' });

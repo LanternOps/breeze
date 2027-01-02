@@ -29,6 +29,7 @@ import { ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
 import { UnverifiedOperationError } from './fileOperations';
 import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
+import { STICKY_TABLE_HEAD_ON_PAGE } from '@/components/shared/stickyTableHead';
 
 // ============================================================================
 // Types
@@ -1243,7 +1244,7 @@ export default function RegistryEditor({
           {/* Values Table */}
           <div className="flex-1 overflow-auto">
             <table className="min-w-full divide-y">
-              <thead className="bg-muted/40 sticky top-0">
+              <thead className={STICKY_TABLE_HEAD_ON_PAGE}>
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3 w-8" />
                   <th

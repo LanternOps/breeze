@@ -332,8 +332,8 @@ describe('getDocsForPath', () => {
       expect(result.url).toContain('/features/alerts/');
     });
 
-    it('/settings/sites maps to organizations docs', () => {
-      const result = getDocsForPath('/settings/sites');
+    it('/sites maps to organizations docs', () => {
+      const result = getDocsForPath('/sites');
       expect(result.label).toBe('Sites');
       expect(result.url).toContain('/reference/organizations-and-sites/');
     });

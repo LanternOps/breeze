@@ -5,7 +5,7 @@ import BackupProviderConnectionCard, { type BackupProviderConnection } from "./B
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

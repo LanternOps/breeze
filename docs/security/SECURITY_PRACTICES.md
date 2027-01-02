@@ -203,7 +203,7 @@ Mutating commands sent to agents are logged to the audit trail:
 
 Each audit entry captures: command type, target device, exit code, stderr output, and the actor who initiated the command.
 
-Audit baseline remediation additionally uses explicit approval requests with separation of duties: the requester cannot self-approve, and approvals are single-use with expiration.
+Audit baseline remediation additionally uses explicit approval requests. The requester may approve their own request, with the `devices:write` permission and MFA when the MFA policy requires it; the audit log marks such an approval. Approvals are single-use with expiration.
 
 ---
 

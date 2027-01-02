@@ -16,8 +16,9 @@
  *
  * No cron / no kill switch: jobs come from `/admin/tenant-erasure`, the
  * merge job's hand-off of a merged-away organization, and the offboarding
- * sweeper (archive purge, merge-shell recovery, evidence-hold release); each
- * writes its request row first. Jobs are uniquely identified by
+ * sweeper (archive purge, merge-shell recovery, evidence-hold release, and a
+ * confirmed admin request whose job was lost); each writes its request row
+ * first. Jobs are uniquely identified by
  * `tenant-erasure-<orgId>` so a double-POST collapses to a single job.
  *
  * On failure: BullMQ's default retry is disabled here (`attempts: 1`)
@@ -38,7 +39,11 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { organizations, users } from '../db/schema';
 import { eq } from 'drizzle-orm';
 import { ANONYMOUS_ACTOR_ID } from '../services/auditEvents';
-import { claimOrgJobRequest, closeOrgJobRequest } from '../services/orgJobRequests';
+import { startErasurePulse, type ErasurePulse } from '../services/erasurePulse';
+import {
+  adminErasureRefusal, claimOrgJobRequest, closedRequestReason, closeOrgJobRequest, ErasureClaimLostError,
+  nothingDeletedNote,
+} from '../services/orgJobRequests';
 import {
   clearOrgErasureRequest, markFixMemoryStaleForOrgErasure, markPartnerFixMemoryStale, rebuildFixMemory,
 } from '../services/fixMemory/store';
@@ -96,7 +101,7 @@ export function getTenantErasureQueue(): Queue {
 export async function enqueueTenantErasure(
   payload: TenantErasureJobPayload,
 ): Promise<{ id: string }> {
-  const jobId = `tenant-erasure-${payload.orgId}`;
+  const jobId = `tenant-erasure-${payload.orgId.toLowerCase()}`;
   // A job queued before request records existed names none and would only be
   // refused when it runs. If one is still waiting when a producer hands off
   // with a record, replace it rather than reuse it, so the hand-off is not
@@ -172,8 +177,9 @@ export function erasureFailureStep(err: unknown): ErasureFailureStep | null {
  * pre-check: a hold released between such a check and the cascade's own would
  * erase the org with no mark and no rebuild (#7278). stale_since is left set; the next sweep rebuilds the
  * partner and lifts it. A failed undo is reported, never swallowed silently,
- * and never changes the refusal. Any other cascade failure keeps the request:
- * the org may be half-erased, and a retried erasure removes the org row.
+ * and never changes the refusal. Any other cascade failure keeps the request
+ * until the erasure is closed; the next rebuild then counts what is left of the
+ * org and lifts it (store.ts, erasedPendingOrgIds). A retried erasure marks again.
  *
  * Durable-retry guarantee: if step 4's rebuild succeeds, it recomputes every
  * one of the partner's identities fresh (rebuildFixMemory scans the whole
@@ -193,7 +199,7 @@ export async function eraseOrgWithFixMemory(
   orgId: string,
   performedBy: string,
   performedByEmail?: string,
-  hooks: { rebuild?: typeof rebuildFixMemory; erasureJobId?: string | null } = {},
+  hooks: { rebuild?: typeof rebuildFixMemory; erasureJobId?: string | null; beforeStep?: () => Promise<void>; holdClaim?: ErasurePulse['holdClaim'] } = {},
 ) {
   const rebuild = hooks.rebuild ?? rebuildFixMemory;
   // Always mark, even when the org looks held right now. A legal-hold
@@ -212,7 +218,9 @@ export async function eraseOrgWithFixMemory(
   }
   let stats: Awaited<ReturnType<typeof cascadeDeleteOrg>>;
   try {
-    stats = await cascadeDeleteOrg(orgId, performedBy, performedByEmail, { erasureJobId: hooks.erasureJobId ?? null });
+    stats = await cascadeDeleteOrg(orgId, performedBy, performedByEmail, {
+      erasureJobId: hooks.erasureJobId ?? null, beforeStep: hooks.beforeStep, holdClaim: hooks.holdClaim,
+    });
   } catch (err) {
     if (!(err instanceof TenantCascadeRefusalError)) tagErasureFailure(err, 'cascade');
     if (err instanceof TenantCascadeRefusalError && fixMemoryPartnerId) {
@@ -257,8 +265,8 @@ export function createTenantErasureWorker(): Worker {
       const jobId = job.id ?? `tenant-erasure-${orgId}`;
 
       // The payload is not authority. The request row is: written by the
-      // producer after its own checks, claimed here exactly once (a retry of
-      // this same job re-uses its claim), for exactly this organization.
+      // producer after its own checks, claimed here exactly once (a second
+      // delivery of this same job gets nothing), for exactly this organization.
       // A job without a claimable row — including any job queued before
       // request rows existed — is refused and audited with nothing touched.
       // The sweeper re-hands-off system-initiated erasures with a fresh row
@@ -267,6 +275,16 @@ export function createTenantErasureWorker(): Worker {
         ? await claimOrgJobRequest({ requestId, kind: 'tenant_erasure', subjectOrgId: orgId, jobId })
         : ({ ok: false, reason: 'not_claimable' } as const);
       if (!claim.ok) {
+        if (claim.reason === 'already_begun') {
+          // The run that began it ends it; if its worker is gone, the sweep closes it once it is silent.
+          console.warn(`[TenantErasure] an erasure of org ${orgId} has begun already; job ${jobId} (request ${requestId}) does nothing`);
+          return { skipped: true, reason: 'already_begun' };
+        }
+        if (requestId && ['withdrawn', 'superseded'].includes(await closedRequestReason(requestId) ?? '')) {
+          // Recorded where it was withdrawn; nothing went wrong.
+          console.log(`[TenantErasure] request ${requestId} for org ${orgId} was withdrawn before job ${jobId} began it`);
+          return { skipped: true, reason: 'request_withdrawn' };
+        }
         const reason = requestId ? 'request_not_claimable' : 'request_missing';
         console.warn(`[TenantErasure] refused for org ${orgId}: ${reason} (job ${jobId})`);
         try {
@@ -286,14 +304,14 @@ export function createTenantErasureWorker(): Worker {
         }
         return { skipped: true, reason };
       }
-      const request = claim.request;
+      const { request } = claim;
 
       // Every way this job ends after the claim closes the request with an
       // outcome (completed, refused, failed), so the row can never be claimed
       // again, not even by this job id: asking again needs a new request. A
-      // worker that dies mid-run leaves the row claimed; BullMQ's stalled-job
-      // re-run re-uses the claim within the claim window, and after it the row
-      // is dead (services/orgJobRequests.ts).
+      // worker that dies mid-run, or that cannot write the outcome, leaves the
+      // row claimed: it does not run again, and the sweep closes and reports it
+      // once it is silent (services/orgJobRequests.ts).
       let closed = false;
       const close = async (outcome: 'completed' | 'refused' | 'failed', reason: string | null = null) => {
         closed = true;
@@ -305,10 +323,12 @@ export function createTenantErasureWorker(): Worker {
         try {
           await closeOrgJobRequest(request.id, jobId, outcome, reason);
         } catch (closeErr) {
-          console.error(`[TenantErasure] closing request ${request.id} as ${outcome} failed; the claim window still bounds it`, closeErr);
+          console.error(`[TenantErasure] closing request ${request.id} as ${outcome} failed; it does not run again, and the sweep closes it once it is silent`, closeErr);
           captureException(closeErr);
         }
       };
+
+      const pulse = startErasurePulse(request.id, jobId);
 
       try {
         return await runClaimedErasure();
@@ -317,6 +337,8 @@ export function createTenantErasureWorker(): Worker {
         // organization or requester read, the status-guard audit).
         if (!closed) await close('failed', 'erasure_error:before_delete');
         throw err;
+      } finally {
+        pulse.stop();
       }
 
       async function runClaimedErasure() {
@@ -347,7 +369,7 @@ export function createTenantErasureWorker(): Worker {
         const [actor] = await runOutsideDbContext(() =>
           withSystemDbAccessContext(() =>
             db
-              .select({ isPlatformAdmin: users.isPlatformAdmin, email: users.email })
+              .select({ isPlatformAdmin: users.isPlatformAdmin, status: users.status, email: users.email })
               .from(users)
               .where(eq(users.id, request.requestedBy!))
               .limit(1)
@@ -355,7 +377,7 @@ export function createTenantErasureWorker(): Worker {
         );
         performedBy = request.requestedBy;
         performedByEmail = actor?.email ?? undefined;
-        requesterIsPlatformAdmin = actor?.isPlatformAdmin === true;
+        requesterIsPlatformAdmin = actor?.isPlatformAdmin === true && actor.status === 'active';
       }
 
       // A live organization is erased only on a platform-admin request (the
@@ -396,11 +418,51 @@ export function createTenantErasureWorker(): Worker {
         return { skipped: true, reason: 'status_guard' };
       }
 
+      // A person's request can reach this point long after the confirmation
+      // (services/adminErasureSweep.ts offers it again when its job was lost).
+      const refusal = request.basis === 'platform_admin' ? await adminErasureRefusal(request.id, jobId) : null;
+      if (refusal) {
+        if (refusal === 'organization_gone') {
+          // Another request has erased it. Nobody has to act.
+          console.log(`[TenantErasure] org ${orgId} is erased already; request ${request.id} has nothing to do`);
+        } else {
+          const message = `[TenantErasure] refused for org ${orgId}: ${refusal} since request ${request.id} was confirmed; ${await nothingDeletedNote(orgId)}`;
+          console.error(message);
+          captureException(new Error(message));
+          try {
+            await createAuditLog({
+              orgId: null,
+              actorType: 'user',
+              actorId: performedBy,
+              actorEmail: performedByEmail,
+              action: 'tenant.erasure.refused_changed',
+              resourceType: 'organization',
+              resourceId: orgId,
+              details: { jobId: job.id, requestId: request.id, reason: refusal },
+              result: 'failure',
+              errorMessage: 'The organization is not as it was when the erasure was confirmed',
+            });
+          } catch (auditErr) {
+            console.error('[TenantErasure] audit write for a refused request failed', auditErr);
+          }
+        }
+        await close('refused', refusal);
+        return { skipped: true, reason: refusal };
+      }
+
       try {
-        const stats = await eraseOrgWithFixMemory(orgId, performedBy, performedByEmail, { erasureJobId: job.id ?? null });
+        const stats = await eraseOrgWithFixMemory(orgId, performedBy, performedByEmail, {
+          erasureJobId: job.id ?? null, beforeStep: pulse.beforeStep, holdClaim: pulse.holdClaim,
+        });
         await close('completed');
         return { ...stats, jobId: job.id };
       } catch (err) {
+        // The request was closed while this run was silent, and reported then.
+        // Nothing more is deleted; what is gone stays gone.
+        if (err instanceof ErasureClaimLostError) {
+          console.error(`[TenantErasure] the erasure of org ${orgId} (request ${request.id}) stopped: its request was closed meanwhile`);
+          return { skipped: true, reason: 'claim_lost', jobId: job.id };
+        }
         // A refusal raised after the walk had committed table steps (a hold
         // that appeared mid-walk): the org is partly erased. That is not a
         // skip. Close the request as failed and raise an error-level signal so
@@ -459,7 +521,8 @@ export function createTenantErasureWorker(): Worker {
         } catch (auditErr) {
           console.error('[TenantErasure] audit write for failure also failed', auditErr);
         }
-        await close('failed', `erasure_error:${erasureFailureStep(err) ?? 'unknown'}`);
+        const step = erasureFailureStep(err) ?? 'unknown';
+        await close('failed', `erasure_error:${step}`);
         throw err;
       }
       }

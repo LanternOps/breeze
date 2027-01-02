@@ -27,6 +27,7 @@ vi.mock('../services/agentPresence', () => ({ readAgentPresence: vi.fn() }));
 vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(), writeCommandToLocalSocket: vi.fn() }));
 vi.mock('../services/agentCommandRelay', () => ({
   agentCommandRelayQueueName: (id: string) => `agent-command-relay-${id}`,
+  earlierRelaySend: vi.fn(async () => 'no'),
   claimRelaySend: vi.fn(),
   markRelaySendComplete: vi.fn(),
   openRelayCommand: vi.fn(),

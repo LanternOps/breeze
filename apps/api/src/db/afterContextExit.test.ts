@@ -345,3 +345,63 @@ describe('transaction scope (#14783)', () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('joinHeldTransaction', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    depth.value = 0;
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = 'postgresql://breeze_app:pw@database.example.test:5432/breeze';
+    process.env.DATABASE_URL_APP = 'postgresql://breeze_app:pw@database.example.test:5432/breeze';
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.env = { ...originalEnv };
+  });
+
+  it('is not called without a held transaction', async () => {
+    const { joinHeldTransaction, runOutsideDbContext, withSystemDbAccessContext } = await loadDb();
+    const work = vi.fn(async () => 1);
+    expect(joinHeldTransaction(work)).toBeUndefined();
+    await withSystemDbAccessContext(async () => {
+      expect(runOutsideDbContext(() => joinHeldTransaction(work))).toBeUndefined();
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('keeps the transaction open until work that nobody awaited has ended', async () => {
+    const { joinHeldTransaction, withSystemDbAccessContext } = await loadDb();
+    const depths: number[] = [];
+    await withSystemDbAccessContext(async () => {
+      void joinHeldTransaction(async () => {
+        await settle();
+        depths.push(depth.value);
+        // Work that joins while the first one is still running counts too.
+        void joinHeldTransaction(async () => { await settle(); depths.push(depth.value); });
+      });
+    });
+    expect(depths).toEqual([1, 1]);
+  });
+
+  it('is not called any more once the transaction has ended', async () => {
+    const { hasDbAccessContext, joinHeldTransaction, withSystemDbAccessContext } = await loadDb();
+    const work = vi.fn(async () => 1);
+    let late: Promise<unknown> | undefined;
+    await withSystemDbAccessContext(async () => {
+      late = (async () => {
+        await settle();
+        return [hasDbAccessContext(), joinHeldTransaction(work)];
+      })();
+    });
+    expect(await late).toEqual([true, undefined]);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('a failure stays with the work, and the caller decides', async () => {
+    const { joinHeldTransaction, withSystemDbAccessContext } = await loadDb();
+    await expect(withSystemDbAccessContext(async () => {
+      await expect(joinHeldTransaction(async () => { throw new Error('no'); })).rejects.toThrow('no');
+      return 'kept';
+    })).resolves.toBe('kept');
+  });
+});

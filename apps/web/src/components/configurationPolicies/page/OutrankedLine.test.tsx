@@ -37,7 +37,7 @@ describe('OutrankedLine (#12472)', () => {
     const line = screen.getByTestId('config-policy-outranked');
     expect(line).toHaveAttribute('data-state', 'capped');
     expect(line).toHaveTextContent('Too many devices to count');
-    expect(line).toHaveTextContent("Open a device's Configuration tab");
+    expect(line).toHaveTextContent("Open a device's Applied policies tab");
     // Never a number: capped is not zero.
     expect(line.textContent).not.toMatch(/\d/);
   });

@@ -3,6 +3,7 @@
 // owns every write (D7).
 
 import { useTranslation } from 'react-i18next';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { Section } from './primitives';
 import { formatLastPoll, type TFn } from './reachabilityCopy';
 import { buildDetailHash } from './settings/settingsHash';
@@ -38,7 +39,12 @@ export function PollConfigSummary({
   const { t } = useTranslation('devices');
   const tf = t as unknown as TFn;
   const poll = formatLastPoll(collection, tf, timezone);
-  const unknown = <span aria-label={t('common:states.unknown')}>—</span>;
+  const interval = collection?.pollingInterval ?? snmpDevice?.pollingInterval;
+  // Nothing polls the asset: it has no template, interval or transport.
+  const notPolled = <MissingValue reason="notApplicable" />;
+  const noTemplateName = !snmpDevice && !collection?.templateId
+    ? notPolled
+    : <MissingValue reason={collection?.templateId ?? snmpDevice?.templateId ? 'unknown' : 'none'} />;
 
   const handleEdit = () => {
     if (onEdit) {
@@ -75,19 +81,19 @@ export function PollConfigSummary({
                   {t('networkDeviceDetailPage.tryAgain')}
                 </button>
               </>
-            ) : templateName ?? unknown}
+            ) : templateName ?? noTemplateName}
           </dd>
         </div>
         <div data-testid="network-detail-poll-interval">
           <dt className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.fields.pollingInterval')}</dt>
           <dd className="font-medium">
-            {formatInterval(collection?.pollingInterval ?? snmpDevice?.pollingInterval, tf)}
+            {interval == null ? notPolled : formatInterval(interval, tf)}
           </dd>
         </div>
         <div data-testid="network-detail-poll-transport">
           <dt className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.fields.snmpTransport')}</dt>
           <dd className="font-medium">
-            {snmpDevice ? `${snmpDevice.snmpVersion} · ${snmpDevice.port}` : unknown}
+            {snmpDevice ? `${snmpDevice.snmpVersion} · ${snmpDevice.port}` : notPolled}
           </dd>
         </div>
       </dl>

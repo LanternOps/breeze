@@ -28,6 +28,7 @@ export const MOST_RESTRICTIVE_REMOTE_ACCESS_SETTINGS: Readonly<RemoteAccessSetti
   remoteTools: false,
   clipboardHostToViewer: false,
   clipboardViewerToHost: false,
+  blankWallpaper: true,
   enableProxy: false,
   defaultAllowedPorts: [],
   autoEnableProxy: false,
@@ -58,6 +59,8 @@ export function stricterRemoteAccessSettings(
     remoteTools: base.remoteTools && restriction.remoteTools,
     clipboardHostToViewer: base.clipboardHostToViewer && restriction.clipboardHostToViewer,
     clipboardViewerToHost: base.clipboardViewerToHost && restriction.clipboardViewerToHost,
+    // A display preference, not an access grant: a restriction leaves it alone.
+    blankWallpaper: base.blankWallpaper,
     enableProxy: base.enableProxy && restriction.enableProxy,
     defaultAllowedPorts: base.defaultAllowedPorts.filter((port) => restrictionPorts.has(port)),
     autoEnableProxy: base.autoEnableProxy && restriction.autoEnableProxy,

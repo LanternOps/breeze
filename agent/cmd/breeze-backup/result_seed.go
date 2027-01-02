@@ -62,7 +62,7 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		err = errors.New("empty selection after reconcile filters; no snapshot published")
 	}
 	s := sliceSummary{
-		BackupJob: withoutSecurityDescriptorTable(job),
+		BackupJob: withoutManifestTables(job),
 		SeriesID:  r.Block.SeriesID, Ordinal: r.Block.Ordinal,
 		BaseEpoch: r.Block.BaseEpoch, StopReason: r.StopReason,
 	}

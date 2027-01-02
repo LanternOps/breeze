@@ -80,15 +80,15 @@ describe('FlowRunDialog', () => {
     let answer: (v: unknown) => void = () => {};
     api.startFlowRun.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     const onClose = vi.fn();
-    const onBusyChange = vi.fn();
-    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} onBusyChange={onBusyChange} />);
+    const onSendingChange = vi.fn();
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} onSendingChange={onSendingChange} />);
     await user.click(screen.getByTestId('flow-run-submit'));
-    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    expect(onSendingChange).toHaveBeenLastCalledWith(true);
     await user.keyboard('{Escape}');
     expect(onClose).not.toHaveBeenCalled();
     answer({ runId: 'r1', duplicate: false });
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+    expect(onSendingChange).toHaveBeenLastCalledWith(false);
   });
 
   it('requires an organization for a partner-wide flow', async () => {
@@ -175,8 +175,8 @@ describe('FlowRunDialog', () => {
   });
 
   it.each([
-    ['permissions shape', { error: 'permission_missing', permissions: ['scripts.execute', 'devices.write'] }, ['scripts.execute', 'devices.write']],
-    ['missing shape', { error: 'permission_missing', missing: [{ permission: 'alerts.write' }, 'tickets.write'] }, ['alerts.write', 'tickets.write']],
+    ['permissions shape', { error: 'permission_missing', permissions: ['scripts.execute', 'devices.write'] }, ['Scripts: Execute', 'Devices: Write']],
+    ['missing shape', { error: 'permission_missing', missing: [{ permission: 'alerts.write' }, 'tickets.write'] }, ['Alerts: Write', 'Tickets: Write']],
   ])('renders permission_missing (%s) inline', async (_n, body, expected) => {
     const user = userEvent.setup();
     api.startFlowRun.mockRejectedValueOnce(new ActionError('x', 403, undefined, body));
@@ -231,6 +231,42 @@ describe('FlowRunDialog', () => {
     expect(btn.disabled).toBe(true);
     resolve({ runId: 'r5', duplicate: false });
     await vi.waitFor(() => expect(nav.navigateTo).toHaveBeenCalledWith('/flows/runs/r5'));
+  });
+
+  it('stays open while it sends: Escape, the backdrop and Cancel do nothing, and a refusal lets it close again', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onSendingChange = vi.fn();
+    let refuse: (err: unknown) => void = () => {};
+    api.startFlowRun.mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} onSendingChange={onSendingChange} />);
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(onSendingChange).toHaveBeenLastCalledWith(true);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('flow-run-cancel'));
+    await user.click(screen.getByRole('dialog').parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+    refuse(new ActionError('x', 409, undefined, { error: 'not_enabled' }));
+    await screen.findByTestId('flow-run-not-enabled');
+    expect(onSendingChange).toHaveBeenLastCalledWith(false);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays locked until the page of the new run is there', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    let arrive: (outcome: string) => void = () => {};
+    nav.navigateTo.mockImplementationOnce(() => new Promise((resolve) => { arrive = resolve; }));
+    api.startFlowRun.mockResolvedValue({ runId: 'r1', duplicate: false });
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} />);
+    await user.click(screen.getByTestId('flow-run-submit'));
+    await vi.waitFor(() => expect(nav.navigateTo).toHaveBeenCalled());
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(api.startFlowRun).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    arrive('stayed');
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it('names the organization of a flow that belongs to one, so that two flows with one name differ', () => {

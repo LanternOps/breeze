@@ -29,7 +29,10 @@ type SessionPolicy struct {
 	RelayOnly             bool
 	ClipboardHostToViewer bool
 	ClipboardViewerToHost bool
-	IdleTimeout           time.Duration // 0 = disabled
+	// KeepWallpaper leaves the desktop wallpaper alone instead of blacking it
+	// out. False, the zero value, keeps the long-standing behavior.
+	KeepWallpaper bool
+	IdleTimeout   time.Duration // 0 = disabled
 	// MaxDuration is clamped to MaxSessionDurationCap (12h) by both decoders
 	// and again by shouldStopForLifetime. 0 means the cap, NOT "unlimited".
 	MaxDuration time.Duration
@@ -135,17 +138,18 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// Create session early so external StopSession calls and peer callbacks can
 	// clean up even if we fail before returning an answer.
 	session := &Session{
-		id:           sessionID,
-		peerConn:     peerConn,
-		backend:      backendSession,
-		inputHandler: NewSafeInput(sessionInputHandler(backendSession, m.config.DesktopContext), sessionID),
-		done:         make(chan struct{}),
-		isActive:     true,
-		fps:          defaultFrameRate,
-		differ:       newFrameDiffer(),
-		cursor:       newCursorOverlay(),
-		metrics:      newStreamMetrics(),
-		sasHandler:   m.OnSASRequest,
+		id:            sessionID,
+		keepWallpaper: policy.KeepWallpaper,
+		peerConn:      peerConn,
+		backend:       backendSession,
+		inputHandler:  NewSafeInput(sessionInputHandler(backendSession, m.config.DesktopContext), sessionID),
+		done:          make(chan struct{}),
+		isActive:      true,
+		fps:           defaultFrameRate,
+		differ:        newFrameDiffer(),
+		cursor:        newCursorOverlay(),
+		metrics:       newStreamMetrics(),
+		sasHandler:    m.OnSASRequest,
 
 		onClipboardSummary: m.OnClipboardSummary,
 		trickle:            newICETrickle(),

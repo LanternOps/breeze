@@ -2,7 +2,13 @@ import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { getBullMQConnection } from './redis';
 import { createInstrumentedQueue } from './bullmqQueue';
+import { enqueueOrReplaceStale } from './bullmqUtils';
 import { syncWarrantyForDevice, syncWarrantyBatch, getDevicesNeedingWarrantySync } from './warrantySync';
+import {
+  allowWarrantyCredentialProbe,
+  announceWarrantyCredentialChanges,
+  getVendorsBlockedByCredentials,
+} from './warrantyProviders';
 import { jobSchedule } from '../jobs/scheduleRegistry';
 import { attachWorkerObservability } from '../jobs/workerObservability';
 
@@ -36,7 +42,31 @@ export function getWarrantyQueue(): Queue {
   return warrantyQueue;
 }
 
+/**
+ * A vendor that rejects its credentials gets one subject as a try (#12931).
+ * While it still refuses, its subjects stay due and off the page: they could
+ * only fail, and would take the places of the other vendors' subjects.
+ */
+async function vendorsToLeaveOut(): Promise<string[]> {
+  const blocked = await getVendorsBlockedByCredentials();
+  if (blocked.length === 0) return blocked;
+  for (const vendor of blocked) {
+    const probe = await runWithSystemDbAccess(() => getDevicesNeedingWarrantySync(1, { only: vendor }));
+    if (probe.length > 0) await syncWarrantyBatch(probe);
+  }
+  return getVendorsBlockedByCredentials();
+}
+
 export async function processWarrantyJob(data: WarrantyJobData): Promise<Record<string, unknown>> {
+  try {
+    return await runWarrantyJob(data);
+  } finally {
+    // Outside the job's DB contexts: this sends mail or calls a webhook.
+    await announceWarrantyCredentialChanges();
+  }
+}
+
+async function runWarrantyJob(data: WarrantyJobData): Promise<Record<string, unknown>> {
   switch (data.type) {
     case 'sync-single':
       return runWithSystemDbAccess(async () => {
@@ -47,7 +77,8 @@ export async function processWarrantyJob(data: WarrantyJobData): Promise<Record<
     case 'sync-batch': {
       // #4622 — subjects, not device ids: the sweep now covers manual
       // assets with a manufacturer + serial alongside agent devices.
-      const subjects = await runWithSystemDbAccess(() => getDevicesNeedingWarrantySync(50));
+      const except = await vendorsToLeaveOut();
+      const subjects = await runWithSystemDbAccess(() => getDevicesNeedingWarrantySync(50, { except }));
       if (subjects.length === 0) {
         return { synced: 0, failed: 0 };
       }
@@ -112,18 +143,17 @@ export async function queueWarrantySyncForDevice(
 ): Promise<void> {
   const queue = getWarrantyQueue();
   const force = options.force === true;
-  await queue.add(
+  await enqueueOrReplaceStale(
+    queue,
     'sync-single',
+    // Forced refreshes get their OWN jobId. The id is stable so duplicate
+    // enqueues collapse, but a forced job must not collapse into a pending
+    // background one: BullMQ would drop the newer job and the user's refresh
+    // would silently never run with `force`.
+    force ? `warranty-single-${deviceId}-force` : `warranty-single-${deviceId}`,
     { type: 'sync-single', deviceId, ...(force ? { force: true } : {}) },
-    {
-      // Forced refreshes get their OWN jobId. The id is stable so duplicate
-      // enqueues collapse, but a forced job must not collapse into a pending
-      // background one: BullMQ would drop the newer job and the user's refresh
-      // would silently never run with `force`.
-      jobId: force ? `warranty-single-${deviceId}-force` : `warranty-single-${deviceId}`,
-      removeOnComplete: true,
-      removeOnFail: { count: 20 },
-    }
+    { removeOnComplete: true, removeOnFail: { count: 20 } },
+    '[WarrantyWorker]',
   );
 }
 
@@ -141,6 +171,7 @@ export async function initializeWarrantyWorker(): Promise<void> {
     });
 
     await scheduleWarrantyJobs();
+    await allowWarrantyCredentialProbe();
 
     console.log('[WarrantyWorker] Warranty worker initialized');
   } catch (error) {

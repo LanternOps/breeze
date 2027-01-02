@@ -18,12 +18,9 @@ import {
   PORTAL_CSRF_COOKIE_NAME,
   PORTAL_CSRF_COOKIE_PATH,
   PORTAL_SESSION_CAP,
-  PORTAL_RESET_TOKEN_CAP,
   STATE_SWEEP_INTERVAL_MS,
   PORTAL_USE_REDIS,
   PORTAL_REDIS_KEYS,
-  PORTAL_INVITE_TOKEN_CAP,
-  PORTAL_SELF_REGISTER_TOKEN_CAP,
 } from './schemas';
 import {
   capMapByOldest,
@@ -40,21 +37,11 @@ export { capMapByOldest, checkRateLimit, portalRateLimitBuckets };
 // ============================================
 
 export const portalSessions = new Map<string, PortalSession>();
-/**
- * In-memory capability-token store (used only when Redis is off), keyed by the
- * sha256 of the raw token. `payload` is the serialized purpose-bound payload
- * written and consumed by ./capabilityTokens.ts.
- */
 export type PortalTokenEntry = { payload: string; expiresAt: Date; createdAt: Date };
-export const portalResetTokens = new Map<string, PortalTokenEntry>();
-export const portalInviteTokens = new Map<string, PortalTokenEntry>();
-/** Self-registration links (W6, plan D8); same entry shape, 30-minute expiry. */
-export const portalSelfRegisterTokens = new Map<string, PortalTokenEntry>();
 /**
  * In-memory twins (Redis off) of the portal OIDC flow state and the Entra
- * tenant proof-run links (W4), keyed by the sha256 of the raw value, the same
- * entry shape as the capability tokens. Written and consumed by
- * services/portalOidc/stateStore.ts and the proof-run link routes.
+ * tenant proof-run links (W4), keyed by the sha256 of the raw value. Written and
+ * consumed by services/portalOidc/stateStore.ts and the proof-run link routes.
  */
 export const portalOidcStates = new Map<string, PortalTokenEntry>();
 export const portalEntraProofRuns = new Map<string, PortalTokenEntry>();
@@ -354,19 +341,7 @@ export function sweepPortalState(nowMs: number = Date.now()) {
     }
   }
 
-  for (const [tokenHash, reset] of portalResetTokens.entries()) {
-    if (reset.expiresAt.getTime() <= nowMs) {
-      portalResetTokens.delete(tokenHash);
-    }
-  }
-
-  for (const [tokenHash, invite] of portalInviteTokens.entries()) {
-    if (invite.expiresAt.getTime() <= nowMs) {
-      portalInviteTokens.delete(tokenHash);
-    }
-  }
-
-  for (const map of [portalOidcStates, portalEntraProofRuns, portalSelfRegisterTokens]) {
+  for (const map of [portalOidcStates, portalEntraProofRuns]) {
     for (const [hash, entry] of map.entries()) {
       if (entry.expiresAt.getTime() <= nowMs) {
         map.delete(hash);
@@ -375,11 +350,8 @@ export function sweepPortalState(nowMs: number = Date.now()) {
   }
 
   capMapByOldest(portalSessions, PORTAL_SESSION_CAP, (session) => session.createdAt.getTime());
-  capMapByOldest(portalResetTokens, PORTAL_RESET_TOKEN_CAP, (token) => token.createdAt.getTime());
-  capMapByOldest(portalInviteTokens, PORTAL_INVITE_TOKEN_CAP, (token) => token.createdAt.getTime());
   capMapByOldest(portalOidcStates, PORTAL_OIDC_STATE_CAP, (entry) => entry.createdAt.getTime());
   capMapByOldest(portalEntraProofRuns, PORTAL_ENTRA_PROOF_RUN_CAP, (entry) => entry.createdAt.getTime());
-  capMapByOldest(portalSelfRegisterTokens, PORTAL_SELF_REGISTER_TOKEN_CAP, (entry) => entry.createdAt.getTime());
 }
 
 // ============================================

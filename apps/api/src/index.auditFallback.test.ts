@@ -25,6 +25,7 @@ import * as auditService from './services/auditService';
 import { writeAuditEvent, writeRouteAudit } from './services/auditEvents';
 import { writeContactAudit } from './services/contacts/audit';
 import { resolveFallbackOrgId } from './services/auditFallbackOrg';
+import { READ_ONLY_POST_PATHS } from './services/auditFallbackReadPosts';
 
 const orgId = '123e4567-e89b-42d3-a456-426614174000';
 const actorId = '123e4567-e89b-42d3-a456-426614174001';
@@ -238,5 +239,30 @@ describe('generic audit fallback — org targeted by a partner-scope request', (
     await partnerApp([ORG_A]).request('/api/v1/scripts', { method: 'POST' });
     expect(values).toHaveBeenCalledTimes(1);
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_A }));
+  });
+});
+
+describe('generic audit fallback: reads that use POST (#15364)', () => {
+  // The lists and the function as index.ts holds them.
+  const from = source.indexOf('const FALLBACK_AUDIT_EXCLUDE_PREFIXES');
+  const listsEnd = source.indexOf('const MUTATING_METHODS', from);
+  const fnAt = source.indexOf('function fallbackAuditEligible');
+  const eligible = new Function('READ_ONLY_POST_PATHS', transpile(
+    `${source.slice(from, listsEnd)}\n${source.slice(fnAt, source.indexOf('\n}', fnAt) + 2)}\nreturn fallbackAuditEligible;`,
+  ))(READ_ONLY_POST_PATHS) as (path: string) => boolean;
+
+  it.each([
+    '/devices/query', '/devices/query/counts', '/devices/query/targets', `/device-groups/${orgId}/preview`,
+    '/groups/execution-verdicts', '/software-inventory/removals/summary',
+  ])('%s leaves no row', (path) => {
+    expect(eligible(`/api/v1${path}`)).toBe(false);
+  });
+
+  it.each([
+    '/devices', '/devices/query/export', '/devices/bulk/commands', '/groups', `/groups/${orgId}/evaluate`, '/patches/install',
+    '/software-inventory/remove', '/security/sweeps', '/flows', '/ai/agents', '/orgs/import/preview',
+    `/configuration-policies/effective/${actorId}/diff`,
+  ])('%s is still recorded', (path) => {
+    expect(eligible(`/api/v1${path}`)).toBe(true);
   });
 });

@@ -94,8 +94,7 @@
         "builtin": "padrão integrado",
         "legacy": "regra de alerta"
       }
-    },
-    "refreshFailed": "Não foi possível atualizar este alerta. O que você vê pode estar desatualizado."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Abrir a página do alerta",
@@ -110,7 +109,6 @@
     "deviceInformation": "Informações do dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regra de alerta",
-    "managedInConfigurationPolicies": "Gerenciado em Políticas de Configuração",
     "triggered": "Disparado",
     "acknowledged": "Reconhecido",
     "by": "por",
@@ -201,6 +199,8 @@
     "dismissPermanently": "Dispensar permanentemente",
     "clearSelection": "Limpar seleção",
     "selectAllAlerts": "Selecionar todos os alertas",
+    "selectNewestMatching": "Selecionar os {{max}} mais recentes de {{total}} correspondentes",
+    "selectMatchingFailed": "Não foi possível selecionar os outros alertas. Somente esta página está selecionada.",
     "device": "Dispositivo",
     "title": "Título",
     "severity": "Gravidade",
@@ -229,6 +229,7 @@
     "acknowledgeAlert": "Reconhecer: {{title}}",
     "resolveAlert": "Resolver: {{title}}",
     "suppressAlert": "Suprimir: {{title}}",
+    "createTicketFor": "Criar chamado: {{title}}",
     "dismissAlert": "Dispensar: {{title}}",
     "severityLabel": {
       "critical": "Crítico",
@@ -497,6 +498,9 @@
     "failedBulkAction": "Falha ao {{action}} alertas",
     "skippedCount": "{{count}} ignorados",
     "failedCount": "{{count}} falharam",
+    "changedCount": "{{count}} de fora: alterados por outra pessoa",
+    "bulkNothingSent": "Nada foi enviado: outra pessoa alterou estes alertas nesse meio-tempo.",
+    "bulkCheckFailed": "Nada foi enviado: o Breeze não conseguiu verificar se os alertas mudaram. Tente novamente.",
     "noAlertsBulkActioned": "Nenhum alerta {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} alerta {{action}}{{extras}}",
     "bulkAction": {
@@ -520,6 +524,9 @@
     "bulkLeftOut_one": "{{count}} alerta fica de fora: mudou ou saiu da lista desde a pergunta.",
     "bulkLeftOut_other": "{{count}} alertas ficam de fora: mudaram ou saíram da lista desde a pergunta.",
     "bulkNoneLeft": "Nenhum destes alertas continua como estava no momento da pergunta. Não há nada a confirmar.",
+    "bulkOtherPages": "{{count}} deles não está nesta página.",
+    "bulkOtherPages_one": "{{count}} deles não está nesta página.",
+    "bulkOtherPages_other": "{{count}} deles não estão nesta página.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerta?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
     "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>.",
@@ -583,6 +590,7 @@
     "routing": {
       "everythingElse": "Todo o resto",
       "everythingElseHint": "Captura todo alerta que nenhuma linha acima cobre. Esvazie os canais para “somente caixa de entrada”.",
+      "defaultNotShown": "Somente pessoas cujo acesso não é limitado a alguns locais veem para onde vão estes alertas.",
       "inboxOnly": "Somente caixa de entrada",
       "deletedChannel": "Canal excluído",
       "noLiveChannels": "Nenhum canal existente",
@@ -603,6 +611,7 @@
       "editDefault": "Editar “Todo o resto”",
       "priority": "Prioridade (menor executa primeiro)",
       "leaveEmptyForAll": "Deixe vazio para corresponder a todos",
+      "siteMissing": "Escolha pelo menos um dos seus locais.",
       "defaultSaved": "Linha “Todo o resto” salva",
       "failedToSaveDefault": "Falha ao salvar a linha “Todo o resto”",
       "deleteConfirm": "Excluir a regra de roteamento “{{name}}”?",
@@ -621,6 +630,7 @@
       "occurrenceLimit": "Uma política pode enviar no máximo 50 notificações.",
       "new": "Nova política de escalonamento",
       "edit": "Editar política de escalonamento",
+      "view": "Ver política de escalonamento",
       "emptyTitle": "Ainda não há políticas de escalonamento",
       "emptyDescription": "Uma política envia notificações de acompanhamento enquanto um alerta continua sem confirmação.",
       "steps": "Etapas",
@@ -817,26 +827,13 @@
     "close": "Fechar",
     "couldnTCheckForExistingTicketsOn": "Não foi possível verificar se há chamados neste alerta — talvez já exista um chamado duplicado aberto.",
     "openTicketNoNumberWarning": "Este alerta já tem um chamado aberto. É possível criar outro, mas o trabalho pode ser duplicado.",
-    "subject": "Assunto",
-    "description": "Descrição",
-    "priority": "Prioridade",
-    "category": "Categoria",
-    "none": "Nenhuma",
-    "categoriesCouldnTBeLoaded": "Não foi possível carregar as categorias.",
-    "retry": "Tentar novamente",
     "cancel": "Cancelar",
     "failedToCreateTicket": "Falha ao criar chamado",
     "ticketCreatedWithNumber": "Chamado {{ticket}} criado",
     "ticketCreated": "Chamado criado",
     "openTicketWarning": "Este alerta já tem o chamado aberto {{ticket}}. Criar outro é permitido, mas pode duplicar trabalho.",
     "creating": "Criando…",
-    "createTicket": "Criar chamado",
-    "priorityOption": {
-      "low": "Baixa",
-      "normal": "Normal",
-      "high": "Alta",
-      "urgent": "Urgente"
-    }
+    "createTicket": "Criar chamado"
   },
   "notificationChannelForm": {
     "channelName": "Nome do canal",
@@ -847,6 +844,8 @@
     "channelTypeLocked": "O tipo de um canal não pode ser alterado. Crie um novo canal.",
     "emailConfiguration": "Configuração de e-mail",
     "addRecipient": "Adicionar destinatário",
+    "recipientNumber": "Destinatário {{number}}",
+    "phoneNumber": "Número de telefone {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Configuração do Slack",
     "webhookUrl": "URL do webhook",
@@ -1123,6 +1122,8 @@
     "endSuppression": "Encerrar supressão",
     "endSuppressionFor": "Encerrar supressão: {{title}}",
     "endSuppressionHint": "Encerrar a supressão; o alerta fica aberto novamente",
+    "changeSuppression": "Alterar supressão",
+    "changeSuppressionHint": "Escolher outro fim para a supressão",
     "suppressionEnded": "“{{title}}” não está mais suprimido",
     "suppressionEndedStatus": "“{{title}}” não está mais suprimido. Status: {{status}}",
     "suppressedUntil": "Suprimido até {{date}}",

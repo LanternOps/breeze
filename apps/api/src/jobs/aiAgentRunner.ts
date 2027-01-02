@@ -105,7 +105,9 @@ function createAiAgentWorker(): Worker<AiAgentQueueJobData> {
       concurrency: 2,
       lockDuration: AI_AGENT_LOCK_DURATION_MS,
       stalledInterval: 60_000,
-      // A stalled agent run is failed, not re-delivered: see "no retries".
+      // BullMQ delivers a stalled job once more, but the run is not repeated:
+      // it already left `queued`, so the second delivery starts nothing and
+      // the recovery tick closes the row (jobs/aiAgentRunRecovery.ts).
       maxStalledCount: 1,
     },
   );

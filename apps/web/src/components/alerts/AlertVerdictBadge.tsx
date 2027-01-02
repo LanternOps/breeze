@@ -65,13 +65,15 @@ const CLASSIFICATION_STYLES: Record<AlertAiVerdictSummaryDto['classification'], 
 
 type AlertVerdictBadgeProps = {
   verdict: AlertAiVerdictSummaryDto;
-  onFeedback: (feedback: 'up' | 'down') => Promise<void>;
+  /** Left out for a person who may not vote: the verdict then has no buttons. */
+  onFeedback?: (feedback: 'up' | 'down') => Promise<void>;
   compact?: boolean;
 };
 
 export default function AlertVerdictBadge({ verdict, onFeedback, compact = false }: AlertVerdictBadgeProps) {
   const { t } = useTranslation('alerts');
-  const [submitting, setSubmitting] = useState(false);
+  // The verdict a vote is on its way for.
+  const [submittingFor, setSubmittingFor] = useState<string | null>(null);
   // Seeded from the verdict's own persisted feedback — a page landing on an
   // already-decided verdict must render the SELECTED state immediately, not
   // just after a fresh click in this session.
@@ -82,8 +84,13 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
   // change their own vote, so both buttons stay enabled after a decision —
   // only an in-flight submission disables them. `decided` still drives the
   // selected (`aria-pressed`) visual.
-  const [decided, setDecided] = useState<'up' | 'down' | null>(verdict.feedback);
-  const locked = submitting;
+  const [vote, setVote] = useState({ id: verdict.id, stored: verdict.feedback, decided: verdict.feedback });
+  // Another verdict took the place of this one, or its stored vote changed.
+  if (vote.id !== verdict.id || vote.stored !== verdict.feedback) {
+    setVote({ id: verdict.id, stored: verdict.feedback, decided: verdict.feedback });
+  }
+  const { decided } = vote;
+  const locked = submittingFor === verdict.id;
 
   // #4445 — a decided verdict used to look identical whether the CURRENT
   // tech voted or a colleague did, so a same-alert-different-tech click
@@ -97,11 +104,12 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
     : null;
 
   const handleFeedback = async (value: 'up' | 'down') => {
-    if (locked) return;
-    setSubmitting(true);
+    if (locked || !onFeedback) return;
+    const { id } = verdict;
+    setSubmittingFor(id);
     try {
       await onFeedback(value);
-      setDecided(value);
+      setVote((now) => (now.id === id ? { ...now, decided: value } : now));
     } catch (err) {
       // CLAUDE.md "Web Mutation Handlers" catch pattern: a 401 was already
       // redirected (submitVerdictFeedback's onUnauthorized) with no toast on
@@ -111,7 +119,7 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
       // never silent. Buttons just re-enable either way so the user can retry.
       handleActionError(err, t('alertVerdict.feedbackFailed'));
     } finally {
-      setSubmitting(false);
+      setSubmittingFor((now) => (now === id ? null : now));
     }
   };
 
@@ -140,36 +148,38 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
           {feedbackByLabel}
         </span>
       )}
-      <span className="flex items-center gap-0.5">
-        <button
-          type="button"
-          data-testid="alert-verdict-feedback-up"
-          aria-label={t('alertVerdict.feedbackUp')}
-          aria-pressed={decided === 'up'}
-          disabled={locked}
-          onClick={(e) => {
-            e.stopPropagation();
-            void handleFeedback('up');
-          }}
-          className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('up'))}
-        >
-          <ThumbsUp className="h-3 w-3" />
-        </button>
-        <button
-          type="button"
-          data-testid="alert-verdict-feedback-down"
-          aria-label={t('alertVerdict.feedbackDown')}
-          aria-pressed={decided === 'down'}
-          disabled={locked}
-          onClick={(e) => {
-            e.stopPropagation();
-            void handleFeedback('down');
-          }}
-          className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('down'))}
-        >
-          <ThumbsDown className="h-3 w-3" />
-        </button>
-      </span>
+      {onFeedback && (
+        <span className="flex items-center gap-0.5">
+          <button
+            type="button"
+            data-testid="alert-verdict-feedback-up"
+            aria-label={t('alertVerdict.feedbackUp')}
+            aria-pressed={decided === 'up'}
+            disabled={locked}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleFeedback('up');
+            }}
+            className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('up'))}
+          >
+            <ThumbsUp className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            data-testid="alert-verdict-feedback-down"
+            aria-label={t('alertVerdict.feedbackDown')}
+            aria-pressed={decided === 'down'}
+            disabled={locked}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleFeedback('down');
+            }}
+            className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('down'))}
+          >
+            <ThumbsDown className="h-3 w-3" />
+          </button>
+        </span>
+      )}
     </span>
   );
 }

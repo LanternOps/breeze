@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SNMPTemplateList from './SNMPTemplateList';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import ToastContainer from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn()
 }));
+vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn((_id: string, prefs: unknown) => Promise.resolve(prefs)) }));
 
 const grants = vi.hoisted(() => ({ write: true }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => grants.write }) }));
@@ -21,6 +24,19 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload)
   }) as unknown as Response;
+
+// The usage is counted for the chosen organization; with none, see MonitoringPage.allOrgs.test.tsx.
+beforeEach(() => {
+  window.history.replaceState(null, '', '/monitoring#templates');
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'write' }] } as never, preferencesUnread: false });
+  useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
+});
+/** The row in the table; the card of a phone repeats it. */
+const rowOf = (id: string) => within(screen.getByTestId(`snmp-templates-table-row-${id}`));
+const askDelete = async (id: string) => {
+  fireEvent.click(rowOf(id).getByTestId(`snmp-templates-menu-${id}`));
+  fireEvent.click(await screen.findByTestId(`snmp-templates-action-delete-${id}`));
+};
 
 describe('SNMPTemplateList', () => {
   beforeEach(() => {
@@ -45,7 +61,7 @@ describe('SNMPTemplateList', () => {
         });
       }
 
-      if (url === '/snmp/dashboard' && method === 'GET') {
+      if (url === '/snmp/dashboard?orgId=org-1' && method === 'GET') {
         return makeJsonResponse({
           data: {
             templateUsage: [
@@ -79,9 +95,9 @@ describe('SNMPTemplateList', () => {
     const editButtons = screen.getAllByRole('button', { name: 'Edit' });
     expect(editButtons).toHaveLength(2);
     fireEvent.click(editButtons[0]!);
-    expect(onSelectTemplate).toHaveBeenCalledWith('tpl-2');
-    fireEvent.click(screen.getAllByRole('button', { name: 'View' })[0]!);
-    expect(onSelectTemplate).toHaveBeenCalledWith('tpl-1');
+    await waitFor(() => expect(onSelectTemplate).toHaveBeenCalledWith('tpl-2'));
+    fireEvent.click(screen.getAllByRole('button', { name: /^View/ })[0]!);
+    await waitFor(() => expect(onSelectTemplate).toHaveBeenCalledWith('tpl-1'));
   });
 
   it('offers a user who may only read nothing but a look', async () => {
@@ -91,7 +107,7 @@ describe('SNMPTemplateList', () => {
         ? { data: { templateUsage: [] } }
         : { data: [{ id: 'tpl-2', name: 'Edge Custom', source: 'custom' }] }));
       render(<SNMPTemplateList />);
-      expect((await screen.findAllByRole('button', { name: 'View' })).length).toBeGreaterThan(0);
+      expect((await screen.findAllByRole('button', { name: /^View/ })).length).toBeGreaterThan(0);
       for (const name of ['Edit', 'Delete', 'Add template']) expect(screen.queryByRole('button', { name })).toBeNull();
     } finally {
       grants.write = true;
@@ -112,7 +128,7 @@ describe('SNMPTemplateList', () => {
         return makeJsonResponse({ data: templates });
       }
 
-      if (url === '/snmp/dashboard' && method === 'GET') {
+      if (url === '/snmp/dashboard?orgId=org-1' && method === 'GET') {
         return makeJsonResponse({ data: { templateUsage: [] } });
       }
 
@@ -128,9 +144,7 @@ describe('SNMPTemplateList', () => {
     render(<SNMPTemplateList onTemplateDeleted={onTemplateDeleted} />);
     await screen.findAllByText('Edge Custom');
 
-    // Open the confirm dialog via the row's Delete button (rendered in both the
-    // desktop table and the mobile card list; either opens the same dialog).
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]!);
+    await askDelete('tpl-2');
 
     // …then confirm it from the ConfirmDialog.
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Template' }));
@@ -162,8 +176,11 @@ describe('SNMPTemplateList — reads that failed', () => {
     if (init?.method) return makeJsonResponse({});
     return String(input).startsWith('/snmp/dashboard') ? usage() : templates();
   });
-  const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
-  const customRow = () => within(desktop().getByText('Edge Custom').closest('tr')!);
+  const customRow = () => rowOf('tpl-2');
+  const deleteItem = async () => {
+    fireEvent.click(customRow().getByTestId('snmp-templates-menu-tpl-2'));
+    return screen.findByTestId('snmp-templates-action-delete-tpl-2');
+  };
 
   beforeEach(() => vi.clearAllMocks());
 
@@ -177,10 +194,12 @@ describe('SNMPTemplateList — reads that failed', () => {
     await screen.findAllByText('Edge Custom');
     expect(customRow().getByText('Unknown')).toBeInTheDocument();
     expect(customRow().queryByText('0')).toBeNull();
-    const del = customRow().getByRole('button', { name: 'Delete' });
-    expect(del).toBeDisabled();
-    expect(del).toHaveAccessibleDescription(/not known how many devices use/);
-    expect(customRow().getByRole('button', { name: 'Edit' })).toBeEnabled();
+    expect(customRow().getByTestId('snmp-templates-inline-open-tpl-2')).toBeEnabled();
+    const del = await deleteItem();
+    expect(del).toHaveAttribute('aria-disabled', 'true');
+    expect(del).toHaveTextContent(/not known how many devices use/);
+    fireEvent.click(del);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('a delete refused because the template is in use says so, and reads the usage again', async () => {
@@ -193,10 +212,10 @@ describe('SNMPTemplateList — reads that failed', () => {
       }
       return makeJsonResponse(String(input).startsWith('/snmp/dashboard') ? usage(refused ? 3 : 0) : TEMPLATES);
     });
-    render(<SNMPTemplateList />);
+    render(<><SNMPTemplateList /><ToastContainer /></>);
     await screen.findAllByText('Edge Custom');
     expect(customRow().getByText('0')).toBeInTheDocument();
-    fireEvent.click(customRow().getByRole('button', { name: 'Delete' }));
+    await askDelete('tpl-2');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Template' }));
     expect(await screen.findByText(/"Edge Custom" was not deleted: SNMP devices still use it/)).toBeInTheDocument();
     expect(screen.queryByText('raw text')).toBeNull();
@@ -210,7 +229,7 @@ describe('SNMPTemplateList — reads that failed', () => {
     wire(ok(TEMPLATES), ok(USAGE));
     fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(customRow().getByText('4')).toBeInTheDocument());
-    expect(customRow().getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(await deleteItem()).not.toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByTestId('snmp-templates-usage-error')).toBeNull();
   });
 
@@ -219,7 +238,7 @@ describe('SNMPTemplateList — reads that failed', () => {
     render(<SNMPTemplateList />);
     await screen.findAllByText('Edge Custom');
     expect(customRow().getByText('0')).toBeInTheDocument();
-    expect(customRow().getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(await deleteItem()).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a failed read of the templates stands in place of the list and its count', async () => {
@@ -227,11 +246,18 @@ describe('SNMPTemplateList — reads that failed', () => {
     render(<SNMPTemplateList />);
     const state = await screen.findByTestId('snmp-templates-load-error');
     expect(screen.queryByText(/templates available/)).toBeNull();
-    expect(screen.queryByTestId('responsive-table')).toBeNull();
+    expect(screen.queryByTestId('snmp-templates-table')).toBeNull();
     expect(screen.getByRole('button', { name: 'Add template' })).toBeInTheDocument();
     wire(ok(TEMPLATES), ok(USAGE));
     fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
     expect(await screen.findAllByText('Edge Custom')).not.toHaveLength(0);
+  });
+
+  it('a read of the templates that took too long says so in the words of the page', async () => {
+    wire(async () => new Response('{}', { status: 504 }), ok(USAGE));
+    render(<SNMPTemplateList />);
+    expect(await screen.findByTestId('snmp-templates-load-error')).toHaveTextContent('Failed to load SNMP templates');
+    expect(screen.getByTestId('snmp-templates-load-error')).toHaveTextContent('Try again in a moment.');
   });
 
   it('a refresh that read only the usage does not leave the old usage on the kept rows', async () => {
@@ -241,7 +267,8 @@ describe('SNMPTemplateList — reads that failed', () => {
     expect(customRow().getByText('0')).toBeInTheDocument();
     wire(fails(), ok(USAGE));
     rerender(<SNMPTemplateList refreshToken={1} />);
-    await screen.findByTestId('snmp-templates-load-error');
+    await screen.findByTestId('snmp-templates-stale');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(customRow().getByText('4')).toBeInTheDocument();
   });
 
@@ -251,7 +278,8 @@ describe('SNMPTemplateList — reads that failed', () => {
     await screen.findAllByText('Edge Custom');
     wire(fails(), fails());
     rerender(<SNMPTemplateList refreshToken={1} />);
-    await screen.findByTestId('snmp-templates-load-error');
-    expect(customRow().getByRole('button', { name: 'Delete' })).toBeDisabled();
+    await screen.findByTestId('snmp-templates-stale');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(await deleteItem()).toHaveAttribute('aria-disabled', 'true');
   });
 });

@@ -81,7 +81,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/aiKillState.ts#cachedAt': { kind: 'cluster', name: 'ai-kill-state' },
 
   // ── redis-coherent ─────────────────────────────────────────────────────────
-  'apps/api/src/services/permissions.ts#permissionCache': { kind: 'redis-coherent', via: 'Redis permission-cache version keys compared on every read (clearPermissionCache bumps them); TTL-only while Redis is down, like the bus' },
+  'apps/api/src/services/permissions.ts#permissionCache': { kind: 'redis-coherent', via: 'Redis permission-cache version keys compared on every read (clearPermissionCache bumps them), and users.permissions_epoch in Postgres: on every request of the user, else at most 30 s after the last look, so a lost bump or Redis being down does not leave old rights' },
 
   // ── process-local: TTL-bounded, and no writer invalidates it on any replica ─
   'apps/api/src/middleware/agentAuthNegativeCache.ts#agentAuthNegativeCache': { kind: 'process-local', reason: 'negative auth cache keyed by agentId + token hash, 60 s, no writer invalidates it; a replica without the entry just does the DB lookup, a stale entry only delays reinstatement (fail-closed)' },

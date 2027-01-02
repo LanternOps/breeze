@@ -114,8 +114,8 @@ afterEach(() => { vi.restoreAllMocks(); });
 afterAll(async () => { await shutdownSoftwareComplianceWorker(); });
 
 describe('the check a write queues is one the worker accepts', () => {
-  const removeAndKeepRemoving = () => request('POST', '/software-inventory/remove', {
-    orgId: env.organization.id, name: TITLE, vendor: 'Example', deviceIds: [deviceId], keepRemoving: true,
+  const removeAndKeepRemoving = (confirm?: { takeover: string }) => request('POST', '/software-inventory/remove', {
+    orgId: env.organization.id, name: TITLE, vendor: 'Example', deviceIds: [deviceId], keepRemoving: true, ...(confirm ? { confirm } : {}),
   });
 
   it('Remove with keep removing, on a Default Blocklist that exists', async () => {
@@ -124,7 +124,12 @@ describe('the check a write queues is one the worker accepts', () => {
       rules: { software: [{ name: 'Another App' }] }, enforceMode: false,
     }).returning({ id: softwarePolicies.id });
 
-    const res = await removeAndKeepRemoving();
+    // The list applies to no device yet, so its stored rule would reach the device: that is asked first.
+    const asked = await removeAndKeepRemoving();
+    expect(asked.status, await asked.clone().text()).toBe(409);
+    const question = await asked.json() as { code: string; confirmCode: string };
+    expect(question.code).toBe('SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED');
+    const res = await removeAndKeepRemoving({ takeover: question.confirmCode });
     expect(res.status, await res.clone().text()).toBe(200);
 
     const [check] = await takenJobs(1);

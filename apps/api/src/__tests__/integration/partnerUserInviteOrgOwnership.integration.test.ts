@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { organizationUsers, partnerUsers, users } from '../../db/schema';
+import { mailLinks, organizationUsers, partnerUsers, users } from '../../db/schema';
 import { userRoutes } from '../../routes/users';
 import { createAccessToken } from '../../services/jwt';
 import {
@@ -29,12 +29,13 @@ import {
   grantRolePermissions,
   setupTestEnvironment,
 } from './db-utils';
-import { getTestDb, getTestRedis } from './setup';
+import { getTestDb } from './setup';
 
 const mail = vi.hoisted(() => ({ sendInvite: vi.fn(async () => undefined) }));
 vi.mock('../../services/email', () => ({ getEmailService: () => mail }));
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
+const invitationsOf = (userId: string) => getTestDb().select().from(mailLinks).where(eq(mailLinks.userId, userId));
 
 async function fixture() {
   const env = await setupTestEnvironment({
@@ -145,7 +146,7 @@ describe('POST /users/resend-invite — applies the same role check as creating 
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toMatch(/not held by caller: users:delete/);
     expect(mail.sendInvite).not.toHaveBeenCalled();
-    expect(await getTestRedis().get(`invite-user:${invitee.id}`)).toBeNull();
+    expect(await invitationsOf(invitee.id)).toEqual([]);
   });
 
   runDb('resends a pending invite whose role the caller may assign', async () => {
@@ -157,7 +158,7 @@ describe('POST /users/resend-invite — applies the same role check as creating 
     expect(res.status).toBe(200);
     expect(((await res.json()) as { success: boolean }).success).toBe(true);
     expect(mail.sendInvite).toHaveBeenCalledOnce();
-    expect(await getTestRedis().get(`invite-user:${invitee.id}`)).toBeTruthy();
+    expect(await invitationsOf(invitee.id)).toEqual([expect.objectContaining({ mailState: 'sent' })]);
   });
 });
 
@@ -208,7 +209,7 @@ describe('POST /users/resend-invite — a site-restricted caller is held to its 
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toMatch(/site access/);
     expect(mail.sendInvite).not.toHaveBeenCalled();
-    expect(await getTestRedis().get(`invite-user:${invitee.id}`)).toBeNull();
+    expect(await invitationsOf(invitee.id)).toEqual([]);
   });
 
   runDb('resends an invite for a user within the caller sites', async () => {
@@ -219,6 +220,6 @@ describe('POST /users/resend-invite — a site-restricted caller is held to its 
 
     expect(res.status).toBe(200);
     expect(mail.sendInvite).toHaveBeenCalledOnce();
-    expect(await getTestRedis().get(`invite-user:${invitee.id}`)).toBeTruthy();
+    expect(await invitationsOf(invitee.id)).toEqual([expect.objectContaining({ mailState: 'sent' })]);
   });
 });

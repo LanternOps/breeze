@@ -72,9 +72,14 @@ def output(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True)
 
 
+def merge_base():
+    # A fork's own main lags. Its upstream's main, when fetched, is the closer base.
+    upstream = output("git", "for-each-ref", "--format=%(refname)", "refs/remotes/upstream/main").split()
+    return output("git", "merge-base", "HEAD", "origin/main", *upstream).strip()
+
+
 def changed_paths():
-    base = output("git", "merge-base", "origin/main", "HEAD").strip()
-    tracked = output("git", "diff", "--no-renames", "--name-only", "-z", base)
+    tracked = output("git", "diff", "--no-renames", "--name-only", "-z", merge_base())
     new = output("git", "ls-files", "--others", "--exclude-standard", "-z")
     return set((tracked + new).split("\0")) - {""}
 
@@ -110,8 +115,6 @@ def lint_files(directory, paths):
 def typecheck(package):
     directory = Path(package["path"])
     manifest = json.loads((directory / "package.json").read_text())
-    if directory == ROOT / "apps/api":
-        return ["pnpm", "exec", "tsc", "--build", "tsconfig.tests.json"]
     if "typecheck" in manifest.get("scripts", {}):
         return ["pnpm", "run", "typecheck"]
     if "astro" in manifest.get("dependencies", {}):
@@ -212,7 +215,7 @@ def main():
     if any(path.startswith("agent/") for path in paths):
         if shutil.which("golangci-lint"):
             results.append(check("golangci-lint", ROOT / "agent",
-                                 ["golangci-lint", "run", "--new-from-merge-base=origin/main", "./..."]))
+                                 ["golangci-lint", "run", f"--new-from-rev={merge_base()}", "./..."]))
         else:
             skipped += 1
             warnings.append("WARN: Go lint NOT RUN (golangci-lint not installed); CI will run it")

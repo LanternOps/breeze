@@ -6,6 +6,7 @@
  * refuses an unresolved pin and release refuses a missing one, so a release
  * whose device set differs from the approved one never runs.
  */
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../db';
 import {
@@ -46,10 +47,33 @@ describe('manage_software_inventory:remove pin (#8959 W7)', () => {
     expect(requiresPinnedEffectDigest(TOOL, { action: 'remove' })).toBe(true);
     expect(effectDigestResolverKey(TOOL, 'remove')).toBe(`${TOOL}:remove`);
     // Control: the other writes and the reads stay unpinned.
-    for (const action of ['approve', 'deny', 'clear', 'keep_removing_off', 'stop_removal', 'remove_preview', 'list']) {
+    for (const action of ['approve', 'clear', 'keep_removing_off', 'stop_removal', 'remove_preview', 'list']) {
       expect(requiresPinnedEffectDigest(TOOL, { action }), action).toBe(false);
       expect(effectDigestResolverKey(TOOL, action), action).toBeNull();
     }
+  });
+
+  it('the code is part of what the person approved, and another code needs another approval', async () => {
+    const deny = (confirm?: unknown, over: Record<string, unknown> = {}) => ({ action: 'deny', orgId: ORG, softwareName: 'Zoom', ...(confirm ? { confirm } : {}), ...over });
+    for (const input of [deny, (confirm?: unknown) => args({ keepRemoving: true, ...(confirm ? { confirm } : {}) })]) {
+      const approved = await pinned(input({ takeover: 'a', otherVendors: 'b' }));
+      const release = async (confirm?: unknown) => (await computeEffectDigestForRelease(TOOL, input(confirm), database, { intentOrgId: ORG })).digest;
+      expect(await release({ otherVendors: 'b', takeover: 'a' })).toBe(approved);
+      for (const other of [undefined, { takeover: 'a' }, { otherVendors: 'b' }, { takeover: 'x', otherVendors: 'b' }, { takeover: 'b', otherVendors: 'a' }]) {
+        expect(await release(other), JSON.stringify(other)).not.toBe(approved);
+      }
+      expect(await pinned(input({}))).toBe(await pinned(input()));
+    }
+    // The title and the organization too; an organization other than the intent's pins nothing.
+    expect(await pinned(deny(undefined, { softwareName: 'Other' }))).not.toBe(await pinned(deny()));
+    expect(await pinned(deny(undefined, { vendor: 'V' }))).not.toBe(await pinned(deny()));
+    expect(await pinned(deny(undefined, { orgId: undefined }))).toBe(await pinned(deny()));
+    expect(await computeEffectDigestOutcome(TOOL, deny(undefined, { orgId: ORG_B }), database, { intentOrgId: ORG })).toEqual({ kind: 'unresolved', reason: 'target_absent' });
+    expect(await computeEffectDigestOutcome(TOOL, deny(undefined, { softwareName: '' }), database, { intentOrgId: ORG })).toEqual({ kind: 'unresolved', reason: 'missing_arg' });
+    // An approval filed before the field existed keeps its pin.
+    expect(await pinned(args())).toBe(createHash('sha256').update(JSON.stringify({
+      deviceIds: [D1, D2], keepRemoving: false, orgId: ORG, softwareName: 'Zoom', v: 1, vendor: 'Zoom Video',
+    })).digest('hex'));
   });
 
   it('the device order and duplicates do not change the pin', async () => {

@@ -21,8 +21,8 @@ vi.mock('@/lib/authScope', () => ({
 let grantedPermissions = new Set<string>();
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
-    permissions: undefined,
-    can: (resource: string, action: string) => grantedPermissions.has(`${resource}:${action}`),
+    permissions: [],
+    can: (resource: string, action: string) => resource === 'reports' || grantedPermissions.has(`${resource}:${action}`),
   }),
 }));
 
@@ -53,6 +53,7 @@ function postBody() {
 
 describe('ReportTemplates — AI usage by client card (#7608 W10)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     claimsState = { status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } };
     grantedPermissions = new Set(ALL);

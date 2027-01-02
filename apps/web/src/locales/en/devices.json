@@ -180,6 +180,10 @@
         "label": "Time correction was refused",
         "hint": "The clock is too far off for Windows to correct itself; resync or fix manually."
       },
+      "clock_offset": {
+        "label": "Device clock is wrong",
+        "hint": "The clock differs from the Breeze server by {offset} (+ is ahead, - is behind). Check the date and time on {device}, then resync."
+      },
       "timezone_mismatch": {
         "label": "Timezone differs from expected",
         "hint": "Timezone is {actual}, expected {expected} (from {site or policy})."
@@ -232,6 +236,7 @@
       "offline": "Queued offline — expires after 1 hour",
       "delivered": "Delivered — awaiting execution",
       "noExpected": "Skipped — no expected timezone",
+      "otherOrganization": "Not sent: the device is no longer in the organization of this report.",
       "outcomes": "Command outcomes",
       "checking": "Checking current expected timezone"
     },
@@ -758,7 +763,6 @@
     "impact": "Impact",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "text": "—",
     "bootHistory": "Boot History",
     "timestamp": "Timestamp",
     "totalTime": "Total Time",
@@ -896,6 +900,8 @@
     "refresh": "Refresh",
     "howThisDeviceFaresAcrossEvery": "How this device fares across every Configuration Policy compliance rule assigned to it.",
     "check": "Check",
+    "policy": "Policy",
+    "policyNotNamed": "The policy of this check could not be named here.",
     "status": "Status",
     "remediation": "Remediation",
     "lastChecked": "Last Checked",
@@ -961,7 +967,7 @@
     "scriptExecutionHistory": "Script execution history",
     "management": "Management",
     "agentSettingsAndDeviceManagement": "Agent settings and device management",
-    "config": "Configuration",
+    "config": "Applied policies",
     "resolvedConfigurationFromAllAssignedPolicies": "Resolved configuration from all assigned policies",
     "security": "Security",
     "playbooks": "Playbooks",
@@ -1019,6 +1025,15 @@
     "scopeCue": {
       "viewing": "Viewing a {{org}} device",
       "switch": "Switch to {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Cancel restart",
+      "keep": "Keep it",
+      "title": "Cancel the scheduled restart?",
+      "message": "The restart of {{device}} at {{time}} will not happen. Updates that need a restart keep waiting for one, and Breeze can schedule another later, for example after the next patch run.",
+      "sent": "{{device}} was told to cancel its restart. The badge goes with its next report.",
+      "offline": "The device is not online, so its restart cannot be cancelled now.",
+      "error": "Could not cancel the restart"
     }
   },
   "deviceEdrPanel": {
@@ -1059,7 +1074,7 @@
     "effectiveConfiguration": "Effective Configuration",
     "refresh": "Refresh",
     "from": "From:",
-    "inheritedFrom": "Based on {{name}}",
+    "inheritedFrom": "Based on <policy/>",
     "notEnforced": "Not enforced",
     "usingBreezeDefaults": "— using Breeze Defaults",
     "inheritanceChain": "Precedence",
@@ -1080,7 +1095,7 @@
     "viaLevel": "via {{level}}",
     "managedByYourMsp": "Managed by your MSP",
     "precedenceLegend": "Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.",
-    "lostClause": "Replaced for {{features}} by {{winner}}: {{reason}}.",
+    "lostClause": "Replaced for {{features}} by <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "it is set at a more specific level",
       "lower_priority_number": "same level, lower priority number",
@@ -1088,7 +1103,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} is restricted by",
-      "throughGroup": "through the group \"{{group}}\".",
+      "throughGroup": "through the group \"<group/>\".",
       "explain": "The group matches on details the device reports about itself, so this policy can only make settings stricter. The device gets the stricter value of each setting:",
       "promptUnreadable": "The session prompt settings could not be read, so remote sessions will not start until the policy is saved again.",
       "restrictionUnreadable": "The restricting policy's settings could not be read, so the device gets no extra destinations while isolated.",
@@ -1108,6 +1123,7 @@
         "enableProxy": "Network proxy",
         "clipboardHostToViewer": "Clipboard from the device",
         "clipboardViewerToHost": "Clipboard to the device",
+        "blankWallpaper": "Black out wallpaper",
         "sessionPromptMode": "Session prompt",
         "consentUnavailableBehavior": "When nobody answers",
         "requireSignedReleaseToken": "Signed release token required",
@@ -1139,7 +1155,7 @@
       "peripheralExplainAdmission": "The device has not been admitted to this group yet, so until it is, the group's policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "peripheralExplain": "This group is not used to run anything on its devices, so its policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "afterAdmission": "Once the device is admitted to the group, this policy applies in full.",
-      "peripheralRule": "{{action}}, from {{policy}}",
+      "peripheralRule": "{{action}}, from <policy/>",
       "peripheralFromRestriction": "stricter, so the group's policy applies",
       "peripheralNoRule": "No device class has a rule, so peripherals are allowed.",
       "peripheralClassesUnreadable": "The device's rule per device class could not be read. Its Peripherals tab shows the rules it gets."
@@ -1532,6 +1548,12 @@
     "reportUsageMore": "and {{count}} more",
     "reportUsageNextRun": "You can still delete it. Each of these fails its next run until another group is chosen.",
     "reportUsageUnavailable": "Could not check which reports use this group.",
+    "policiesUsingGroup": "Policies assigned to this group ({{count}}):",
+    "automationsUsingGroup": "Automations that use this group ({{count}}):",
+    "groupRulesUsingGroup": "Other groups with a rule that uses this group ({{count}}):",
+    "usagePolicyRemoved": "Deleting the group removes it from these policies.",
+    "usageKeepsGroup": "The automations and group rules keep pointing at the deleted group until you change them.",
+    "usageUnavailable": "Could not check which policies, automations and groups use this group.",
     "failedToRunScriptOnGroups": "Failed to run script on groups",
     "bulkScriptNoDevices": "The selected groups have no devices you can run a script on.",
     "bulkScriptTooManyDevices": "The selected groups contain {{count}} devices; a script can run on at most {{max}} at once. Select fewer groups.",
@@ -2016,14 +2038,7 @@
     "role": "Role",
     "roleHost": "Host",
     "roleGuest": "Guest",
-    "os": "OS",
-    "status": "Status",
-    "agent": "Agent",
-    "lastSeen": "Last seen",
     "thisDevice": "(this device)",
-    "fillSuccess": "fill-success",
-    "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online",
     "addMember": {
       "addGuest": "Add guest VM",
       "addProfile": "Add boot profile",
@@ -2274,11 +2289,10 @@
     "assignPolicy": "Assign a configuration policy"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "All Protocols",
-    "allStates": "All States",
     "empty": "No active network connections reported.",
-    "emptyFiltered": "No connections match your filters.",
-    "loading": "Loading network connections...",
+    "object": "connections",
+    "oneValue": "This list can only be filtered by one protocol and one state at a time.",
+    "reported": "Reported {{time}}",
     "searchPlaceholder": "Search by process, address, port...",
     "table": {
       "local": "Local",
@@ -2293,6 +2307,10 @@
   "devicePatchStatusTab": {
     "released": "Released {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluded",
+      "excluded_other": "{{count}} excluded",
+      "excludedHidden_one": "{{count}} excluded (hidden)",
+      "excludedHidden_other": "{{count}} excluded (hidden)",
       "compliant": "{{percent}}% compliant",
       "description": "Pending vs installed updates",
       "installed": "{{count}} installed",
@@ -2313,6 +2331,7 @@
       "message_other": "Queue installation of {{count}} patches on this device? This may require a reboot."
     },
     "controls": {
+      "hideExcluded": "Hide excluded",
       "description": "Queue scans and installs for this device",
       "installOsPatches": "Install pending OS patches ({{count}})",
       "installThirdPartyPatches": "Install 3rd-party patches ({{count}})",
@@ -2433,6 +2452,7 @@
       "pending": "Pending Approval",
       "needsApprovalRingTitle": "Update ring {{ring}} does not auto-approve this patch. Approve it manually to install it.",
       "needsApprovalNoRingTitle": "No update ring is linked to this device's patch policy, so this patch installs only after a manual approval.",
+      "approveNamed": "Approve {{patch}}",
       "needsApprovalDeviceReportTitle": "Waiting for this device to report this update again: its category is not known yet, so category rules and automatic approval do not apply to it. After a manual approval, Install on this device installs it now. Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update whose title this device has not reported or that names a Windows release. The first scheduled run after the device's next scan includes it if the reported category is allowed.",
       "unnamedRing": "the linked update ring",
       "ringLine": "Approvals follow update ring: {{ring}}",
@@ -2445,7 +2465,17 @@
       "decisionDeferredUntil": "Deferred until {{date}}",
       "decisionDeferredUntilTitle": "Somebody deferred this patch. No scheduled run installs it before {{date}}; after that the update ring's own rules count again.",
       "decisionDeferredNoDate": "Deferred until somebody decides",
-      "decisionDeferredNoDateTitle": "Somebody deferred this patch without a date, so scheduled runs skip it until it is approved or declined."
+      "decisionDeferredNoDateTitle": "Somebody deferred this patch without a date, so scheduled runs skip it until it is approved or declined.",
+      "advisory": "Breeze advisory",
+      "advisoryUntil": "Breeze advisory until {{date}}",
+      "excludedAdvisoryTitle": "Breeze advises against this version, so scheduled installs skip it until the advisory expires or the version is released.",
+      "heldWhy": {
+        "removesApp": "Removed the app on devices",
+        "failsToInstall": "Failed to install on devices",
+        "manual": "Held manually",
+        "advisoryRemovesApp": "Reported to remove the app",
+        "advisoryFailsToInstall": "Reported to fail to install"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval.",
     "heldInstall": {
@@ -2458,8 +2488,11 @@
       "why": {
         "removesApp": "it removed the app on devices",
         "failsToInstall": "it failed to install on devices",
-        "manual": "it was held manually"
-      }
+        "manual": "it was held manually",
+        "advisoryRemovesApp": "a Breeze advisory reports that it removes the app",
+        "advisoryFailsToInstall": "a Breeze advisory reports that it fails to install"
+      },
+      "leftOut": "These are left out, because this device's agent is too old to check held versions for them. Update the agent to install them:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2728,39 +2761,14 @@
     "youngDeviceTooltip_other": "This device enrolled {{count}} days ago, so the {{days}}-day windows only span its lifetime so far."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copy to clipboard",
-    "detailsTitle": "Execution Details",
     "empty": "No script executions reported.",
-    "emptyOutputBadge": "(empty)",
-    "loading": "Loading script history...",
-    "metadata": {
-      "completedAt": "Completed At",
-      "duration": "Duration",
-      "exitCode": "Exit Code",
-      "runAs": "Run context",
-      "startedAt": "Started At"
-    },
     "newestShown": "The newest {{count}} script runs are shown; older runs are not listed here.",
     "runsOf": "Runs of {{name}}",
-    "noOutput": "No output",
-    "output": "Output",
-    "queuedExpires": "Expires {{when}}",
     "refreshing": "Refreshing...",
-    "runAgain": "Run again",
     "runCount_one": "{{count}} run",
     "runCount_other": "{{count}} runs",
-    "running": "Running...",
-    "scriptFallback": "Script",
-    "stderr": "Standard Error (stderr)",
-    "stdout": "Standard Output (stdout)",
     "table": {
-      "completed": "Completed",
-      "duration": "Duration",
-      "lastOutput": "Last output",
-      "lastRun": "Last run",
-      "script": "Script",
-      "started": "Started",
-      "status": "Status"
+      "lastRun": "Last run"
     },
     "title": "Script Execution History",
     "unnamedScript": "Unnamed script",
@@ -2881,6 +2889,11 @@
       "noReason": "The device did not report a reason.",
       "running": "Uninstalling…",
       "succeeded": "Uninstalled"
+    },
+    "heldUpdate": {
+      "title": "Update a package with a held version?",
+      "confirm": "Update anyway",
+      "question": "The update installs the version the package manager offers, which can be a held one. Update on this device anyway?"
     }
   },
   "deviceUserIdleStat": {
@@ -3192,6 +3205,7 @@
       "bulkWakeAllBlockedByPolicy": "No wake sent: {{count}} blocked by Wake-on-LAN policy",
       "bulkWakeLookupFailedSkipped": "{{count}} could not be checked, try again",
       "bulkWakeAllLookupFailed": "No wake sent: {{count}} could not be checked, try again",
+      "scriptDeliveryUnknownOne": "The connection broke while the script was sent to {{hostname}}. It is not known whether it runs there, and it is not sent again",
       "scriptQueuedOneOffline": "Script \"{{script}}\" queued for {{hostname}} — runs if the device reconnects before the run expires",
       "matchingOrgUnknown": "The organization of the matching devices could not be determined. Tick the devices on the page instead.",
       "matchingBusy": "Another action is still running. Try again when it finishes."
@@ -3748,6 +3762,7 @@
       "openMonitoringSettings": "Edit monitoring settings",
       "openLinkSettings": "Manage this link"
     },
+    "backToAssets": "Back to Devices & Assets",
     "backToDevices": "Back to devices",
     "confirmUnlink": "Unlink this device?",
     "confirmUnlinkMessage": "The discovery asset and the managed device will be shown as separate items. Auto-linking stays off for this asset until you link it again.",
@@ -3796,14 +3811,13 @@
       "pollingInterval": "Polling interval",
       "snmpTransport": "SNMP"
     },
-    "goBack": "Go back",
     "live": {
       "webUiOpened": "Web UI opened in a new tab",
       "refreshed": "Asset details refreshed"
     },
-    "loading": "Loading network asset...",
     "manuallySet": "Manually set",
     "manuallySetWithDetected": "Manually set · scan detected {{type}}",
+    "object": "network asset",
     "networkDevice": "Network Asset",
     "notConfigured": "Not configured",
     "notLinked": "Not linked to a managed device yet.",
@@ -4019,6 +4033,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "A network check can raise an alert when the asset stops answering.",
       "emptyTitle": "No SNMP threshold alerts are armed",
       "emptyDescription": "Nothing on this asset will raise an alert from a polled value yet."
     },
@@ -4182,7 +4197,7 @@
     "csvMetric": "Metric",
     "csvFresh": "Fresh scans (within {{days}} days)",
     "loading": "Loading fleet posture…",
-    "retry": "Retry",
+    "loadFailed": "The posture report could not be loaded",
     "totalDevices": "Enrolled devices",
     "detected": "Competing product detected",
     "cleanFresh": "Scanned, none detected",
@@ -4257,6 +4272,7 @@
       "definitions": "Field definitions",
       "values": "Device values"
     },
+    "definitionsLocked": "Only people whose access is not limited to some sites can create fields here. You can import values for devices of your sites. Values for a field that does not exist are left out.",
     "backToDefinitions": "Back to field definitions"
   },
   "customFieldDefinitionImport": {
@@ -4351,11 +4367,12 @@
     "notAttempted": "{{count}} row was not attempted because an earlier chunk failed — fix the error below and re-run the import for the remaining rows",
     "notAttempted_other": "{{count}} rows were not attempted because an earlier chunk failed — fix the error below and re-run the import for the remaining rows",
     "errorRow": "Row {{index}}",
-    "previewStale": "The mapping changed since this preview — re-run preview before importing"
+    "previewStale": "The mapping or an option changed since this preview — re-run preview before importing"
   },
   "customFieldImportPreview": {
     "selectAll": "Select all",
     "unresolved": "Unresolved",
+    "alreadySent": "Already sent. Run the preview again to import this row once more.",
     "columns": {
       "device": "Device",
       "status": "Status",
@@ -4401,6 +4418,8 @@
     "addTitle": "Add manual asset",
     "editTitle": "Edit manual asset",
     "cancel": "Cancel",
+    "viewTitle": "Manual asset",
+    "close": "Close",
     "create": "Create",
     "save": "Save",
     "unlink": "Unlink",
@@ -4546,7 +4565,6 @@
     "batchGone_other": "{{count}} of the chosen devices are no longer waiting for assignment.",
     "onlyOfKey": "Shows only the devices enrolled with the key “{{name}}”.",
     "showAll": "Show all devices",
-    "bulkAssign": "Assign selected ({{count}})",
     "reportedCaption": "Hostname, operating system, serial number, MAC address and model are reported by each device and are not verified.",
     "loading": "Loading devices…",
     "loadFailed": "Could not load unassigned devices.",
@@ -4555,8 +4573,6 @@
     "emptyNext": "A device appears here when it enrolls with a deploy key. Create a key, put it in a machine image, then assign the devices that arrive.",
     "emptyNextTechnician": "A device appears here when it enrolls with one of your partner's deploy keys. A full partner administrator manages the keys.",
     "openDeployKeys": "Open deploy keys",
-    "selectAll": "Select all devices",
-    "selectRow": "Select {{hostname}}",
     "never": "Never",
     "assign": "Assign",
     "columns": {
@@ -4588,6 +4604,9 @@
     "loadFailed": "Could not load deploy keys.",
     "onlyNamed": "Shows only the keys named “{{name}}”.",
     "showAll": "Show all keys",
+    "cut": "There are more keys than the {{shown}} listed here. Every key that still works is listed; only the oldest revoked or expired ones are left out. Order and search look only through the listed keys.",
+    "object": "deploy keys",
+    "search": "Search by name or image label",
     "showParked_one": "Show the {{count}} waiting device enrolled with “{{name}}”",
     "showParked_other": "Show the {{count}} waiting devices enrolled with “{{name}}”",
     "rotatedSuccessor": "Rotation successor",
@@ -4606,8 +4625,7 @@
       "uses": "Enrollments",
       "parked": "Waiting",
       "lastUsed": "Last used",
-      "sources": "Source networks",
-      "actions": "Actions"
+      "sources": "Source networks"
     },
     "actions": {
       "mint": "New deploy key",
@@ -5345,12 +5363,6 @@
     "showMembers": "Show members",
     "hideMembers": "Hide members",
     "membersLabel": "Group members",
-    "device": "Device",
-    "organizationColumn": "Organization",
-    "status": "Status",
-    "loading": "Loading members…",
-    "membersError": "Failed to load group members.",
-    "retry": "Retry",
     "emptyMembers": "No devices in this group."
   },
   "bulkGroupMembership": {
@@ -5919,9 +5931,9 @@
     "listShowsGroup": "The list shows a group. To start a new group from it, edit the group's rule first.",
     "waitForList": "Wait until the list shows this filter, then save it to a group.",
     "notSaved": {
-      "search": "Search text",
+      "maintenance": "Maintenance: the group can also hold devices that this list shows as in maintenance",
+      "acknowledgedAlerts": "Acknowledged critical alerts: the group counts only active ones",
       "vpn": "VPN filter",
-      "deviceClass": "Device class",
       "sort": "Sort order",
       "columns": "Column choice",
       "pageSize": "Page size"
@@ -5945,7 +5957,11 @@
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
     "updateFailed": "Could not update the group",
-    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group"
+    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group",
+    "saveAsGroupPageFilter": "This page's own filter \"{{name}}\" cannot be saved in a group.",
+    "saveAsGroupSearch": "Remove the search text to save this filter as a group.",
+    "saveAsGroupClass": "A group holds agent devices only. Switch the device class from \"{{name}}\" to Agent or All to save this filter as a group.",
+    "updateGroupPageFilter": "This page also filters by \"{{name}}\". Save as a new group, or update the group's rule on the Devices page."
   },
   "deviceListV2": {
     "label": "Devices",
@@ -5991,7 +6007,8 @@
       "network": "The device list could not be loaded. Check your connection and retry."
     },
     "columns": {
-      "organizationHidden": "Hidden because one organization is selected"
+      "organizationHidden": "Hidden because one organization is selected",
+      "factsLimit": "This list already loads the most extra data it can."
     },
     "classes": {
       "sortNotForClass": "This column can't be sorted while this device class is shown."

@@ -44,6 +44,9 @@ vi.mock('../db', () => {
 const refMocks = vi.hoisted(() => ({ assertChecklistTemplateUsableByOrg: vi.fn() }));
 vi.mock('./checklistTemplateReference', () => refMocks);
 
+const { resolveDefinitionMock } = vi.hoisted(() => ({ resolveDefinitionMock: vi.fn() }));
+vi.mock('./managedEvidenceDefinitions', () => ({ resolveManagedEvidenceDefinition: resolveDefinitionMock }));
+
 const { createTicketMock } = vi.hoisted(() => ({ createTicketMock: vi.fn() }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./ticketService', () => ({ createTicket: createTicketMock }));
@@ -122,6 +125,7 @@ describe('serviceDeliverableService', () => {
     vi.clearAllMocks();
     refMocks.assertChecklistTemplateUsableByOrg.mockReset().mockResolvedValue(undefined);
     countsMock.mockReset().mockResolvedValue(new Map());
+    resolveDefinitionMock.mockReset().mockResolvedValue({ id: 'def-1' });
   });
 
   describe('org access', () => {
@@ -193,6 +197,32 @@ describe('serviceDeliverableService', () => {
       queueResult([{ id: '55555555-5555-4555-8555-555555555555', type: 'ar_aging' }]); // report lookup
       await expect(createDeliverable('org1', { ...base, autoEvidenceReportId: '55555555-5555-4555-8555-555555555555' }, actor))
         .rejects.toMatchObject({ status: 400, code: 'INTERNAL_REPORT_TYPE' });
+      expect(chain.insert.mock.calls).toHaveLength(0);
+    });
+
+    // #11566: a picked TYPE is linked as the org's managed definition.
+    it('links the managed definition of a picked evidence report type, in the write transaction', async () => {
+      queueResult([]); // name pre-check
+      queueResult([{ id: 'd1', orgId: 'org1', ...base }]);
+      queueResult([summaryRow()]);
+      queueResult([]);
+      await createDeliverable('org1', { ...base, autoEvidenceReportType: 'ticket_sla_performance' }, actor);
+      expect(resolveDefinitionMock).toHaveBeenCalledWith('org1', 'ticket_sla_performance', 'u1', expect.anything());
+      expect(resolveDefinitionMock.mock.invocationCallOrder[0]).toBeGreaterThan(chain.transaction.mock.invocationCallOrder[0]!);
+      expect(lastValues()).toMatchObject({ autoEvidenceReportId: 'def-1' });
+    });
+
+    it('creates no definition when the name is taken', async () => {
+      queueResult([{ one: 1 }]);
+      await expect(createDeliverable('org1', { ...base, autoEvidenceReportType: 'ticket_sla_performance' }, actor))
+        .rejects.toMatchObject({ status: 409 });
+      expect(resolveDefinitionMock).not.toHaveBeenCalled();
+    });
+
+    it('400s EVIDENCE_OWNER_REQUIRED for a type when the caller has no user and names no owner', async () => {
+      queueResult([]);
+      await expect(createDeliverable('org1', { ...base, autoEvidenceReportType: 'ticket_sla_performance' }, { ...actor, userId: null }))
+        .rejects.toMatchObject({ status: 400, code: 'EVIDENCE_OWNER_REQUIRED' });
       expect(chain.insert.mock.calls).toHaveLength(0);
     });
 
@@ -338,6 +368,17 @@ describe('serviceDeliverableService', () => {
       queueResult([]);
       const out = await updateDeliverable('org1', 'd1', { active: false }, actor);
       expect(out).toMatchObject({ active: false, status: 'inactive', contractName: null });
+    });
+
+    it('replaces the evidence link by a picked report type and never writes the type itself', async () => {
+      queueResult([{ id: 'd1', orgId: 'org1', name: base.name, contractId: null }]);
+      queueResult([{ id: 'd1' }]);
+      queueResult([summaryRow()]);
+      queueResult([]);
+      await updateDeliverable('org1', 'd1', { autoEvidenceReportType: 'vulnerability_management' }, actor);
+      expect(resolveDefinitionMock).toHaveBeenCalledWith('org1', 'vulnerability_management', 'u1', expect.anything());
+      expect(lastSet()).toMatchObject({ autoEvidenceReportId: 'def-1' });
+      expect(lastSet()).not.toHaveProperty('autoEvidenceReportType');
     });
 
     it('404s when the update matches no row', async () => {

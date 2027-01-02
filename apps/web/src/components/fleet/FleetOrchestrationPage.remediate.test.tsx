@@ -87,7 +87,7 @@ beforeEach(() => {
   remediateFindingMock.mockResolvedValue({ runId: 'run-1', targetCount: 1, skipped: [] });
 });
 
-const runPanel = () => document.querySelector('[role="dialog"][aria-label="Remediation run"]');
+const runPanel = () => screen.queryByRole('dialog', { name: 'Remediation run' });
 
 describe('Remediate through the real remediation dialog', () => {
   it('hands focus back to Remediate after the dialog closes, through the run panel and back', async () => {
@@ -108,7 +108,7 @@ describe('Remediate through the real remediation dialog', () => {
     // The dialog has closed and the run panel is up, holding focus.
     await waitFor(() => expect(runPanel()).not.toBeNull());
     expect(screen.queryByTestId('fix-picker')).toBeNull();
-    expect(document.activeElement).toBe(runPanel());
+    await waitFor(() => expect(document.activeElement).toBe(runPanel()));
 
     // Escape closes the panel; focus is back on Remediate, inside the drawer.
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });

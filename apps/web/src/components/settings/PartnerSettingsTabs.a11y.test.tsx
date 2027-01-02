@@ -12,7 +12,7 @@ import { useOrgStore } from '../../stores/orgStore';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel?: (s: unknown) => unknown) => {
-    const state = { user: { id: 'u-1', canManagePartnerWide: true }, tokens: null };
+    const state = { user: { id: 'u-1', canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }] }, tokens: null };
     return sel ? sel(state) : state;
   },
 }));

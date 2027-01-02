@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
 import { navigateTo } from '@/lib/navigation';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 // The list of integrations feeds a filter; these tests are about the events.
 const { eventsRequest } = vi.hoisted(() => ({ eventsRequest: vi.fn() }));
@@ -90,10 +91,10 @@ describe('DnsSecurityEventsTab', () => {
     );
 
     render(<DnsSecurityEventsTab />);
-    await waitFor(() => expect(screen.getByText('malware.example.com')).toBeInTheDocument());
-    expect(screen.getByText('TST-LAPTOP-01')).toBeInTheDocument();
-    expect(screen.getByText('10.0.0.99')).toBeInTheDocument(); // sourceIp fallback for the unknown row
-    expect(screen.getAllByText('blocked').length).toBeGreaterThan(0);
+    await waitFor(() => expect(tableScreen.getByText('malware.example.com')).toBeInTheDocument());
+    expect(tableScreen.getByText('TST-LAPTOP-01')).toBeInTheDocument();
+    expect(tableScreen.getByText('10.0.0.99')).toBeInTheDocument(); // sourceIp fallback for the unknown row
+    expect(tableScreen.getAllByText('blocked').length).toBeGreaterThan(0);
   });
 
   it('links an event matched to a device to its record; an unmatched source stays text', async () => {
@@ -110,11 +111,11 @@ describe('DnsSecurityEventsTab', () => {
 
     render(<DnsSecurityEventsTab />);
 
-    expect(await screen.findByRole('link', { name: 'host-a' })).toHaveAttribute('href', '/devices/dev-1');
-    expect(screen.getByText('source-b')).toBeInTheDocument();
+    expect(await tableScreen.findByRole('link', { name: 'host-a' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(tableScreen.getByText('source-b')).toBeInTheDocument();
     // Neither the unmatched source nor the row with no name at all is a link.
-    expect(screen.getAllByRole('link')).toHaveLength(1);
-    expect(screen.getByText('unknown')).toBeInTheDocument();
+    expect(tableScreen.getAllByRole('link')).toHaveLength(1);
+    expect(tableScreen.getByText('unknown')).toBeInTheDocument();
   });
 
   // #10054 — bounded window, keyset "Load more", capped count.
@@ -166,7 +167,7 @@ describe('DnsSecurityEventsTab', () => {
       window: { start: '2026-10-20T10:00:00.000Z', end: null },
     }));
     render(<DnsSecurityEventsTab />);
-    await waitFor(() => expect(screen.getByText('a.example.com')).toBeInTheDocument());
+    await waitFor(() => expect(tableScreen.getByText('a.example.com')).toBeInTheDocument());
 
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({
       data: [eventRow('b')],
@@ -174,8 +175,8 @@ describe('DnsSecurityEventsTab', () => {
     }));
     fireEvent.click(screen.getByTestId('dns-events-load-more'));
 
-    await waitFor(() => expect(screen.getByText('b.example.com')).toBeInTheDocument());
-    expect(screen.getByText('a.example.com')).toBeInTheDocument();
+    await waitFor(() => expect(tableScreen.getByText('b.example.com')).toBeInTheDocument());
+    expect(tableScreen.getByText('a.example.com')).toBeInTheDocument();
     const params = new URL(String(fetchWithAuthMock.mock.calls[1]![0]), 'http://x').searchParams;
     expect(params.get('cursor')).toBe('cur-1');
     expect(params.get('start')).toBe('2026-10-20T10:00:00.000Z');
@@ -192,7 +193,7 @@ describe('DnsSecurityEventsTab', () => {
       window: { start: '2026-10-20T10:00:00.000Z', end: null },
     }));
     render(<DnsSecurityEventsTab />);
-    await waitFor(() => expect(screen.getByText('a.example.com')).toBeInTheDocument());
+    await waitFor(() => expect(tableScreen.getByText('a.example.com')).toBeInTheDocument());
 
     let resolveStale!: (r: Response) => void;
     fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveStale = resolve; }));
@@ -204,7 +205,7 @@ describe('DnsSecurityEventsTab', () => {
       pagination: { total: 1, totalCapped: false, nextCursor: null },
     }));
     fireEvent.change(screen.getByTestId('dns-events-window'), { target: { value: 'last24h' } });
-    await waitFor(() => expect(screen.getByText('fresh.example.com')).toBeInTheDocument());
+    await waitFor(() => expect(tableScreen.getByText('fresh.example.com')).toBeInTheDocument());
 
     resolveStale(makeJsonResponse({
       data: [eventRow('stale')],
@@ -221,13 +222,13 @@ describe('DnsSecurityEventsTab', () => {
       pagination: { total: 2, totalCapped: false, nextCursor: 'cur-1' },
     }));
     render(<DnsSecurityEventsTab />);
-    await waitFor(() => expect(screen.getByText('a.example.com')).toBeInTheDocument());
+    await waitFor(() => expect(tableScreen.getByText('a.example.com')).toBeInTheDocument());
 
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
     fireEvent.click(screen.getByTestId('dns-events-load-more'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('More events could not be loaded');
-    expect(screen.getByText('a.example.com')).toBeInTheDocument();
+    expect(tableScreen.getByText('a.example.com')).toBeInTheDocument();
     expect(screen.getByTestId('dns-events-more-retry')).not.toHaveAttribute('aria-disabled');
   });
 
@@ -237,7 +238,7 @@ describe('DnsSecurityEventsTab', () => {
       pagination: { total: 2, totalCapped: false, nextCursor: 'cur-1' },
     }));
     render(<DnsSecurityEventsTab />);
-    await waitFor(() => expect(screen.getByText('a.example.com')).toBeInTheDocument());
+    await waitFor(() => expect(tableScreen.getByText('a.example.com')).toBeInTheDocument());
 
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 401));
     fireEvent.click(screen.getByTestId('dns-events-load-more'));
@@ -294,10 +295,10 @@ describe('DnsSecurityEventsTab device display name (#14589)', () => {
 
     render(<DnsSecurityEventsTab />);
 
-    expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
-    expect(screen.getByRole('link', { name: 'host-b' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(await tableScreen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(tableScreen.getByRole('link', { name: 'host-b' })).toHaveAttribute('href', '/devices/dev-2');
     expect(screen.queryByRole('link', { name: 'host-a' })).toBeNull();
-    expect(screen.getByText('host-a')).toHaveAttribute('title', 'host-a');
-    expect(screen.getByText('source-c')).toBeInTheDocument();
+    expect(tableScreen.getByText('host-a')).toHaveAttribute('title', 'host-a');
+    expect(tableScreen.getByText('source-c')).toBeInTheDocument();
   });
 });

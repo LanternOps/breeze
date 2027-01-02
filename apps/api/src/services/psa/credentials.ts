@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { PSA_PROVIDERS, psaProviderIdSchema, type PsaProviderId } from '@breeze/shared';
 import { decryptForColumn, encryptSecret } from '../secretCrypto';
-import { validatePsaBaseUrl } from './http';
+import { psaBaseUrlPartsError, validatePsaBaseUrl } from './http';
 
 /**
  * A PSA connection is misconfigured for its provider (missing/empty required
@@ -28,6 +28,7 @@ export function encryptCredentials(credentials: Record<string, unknown>): string
   return encryptSecret(JSON.stringify(credentials));
 }
 
+/** For create, update and connection test only; see `psaBaseUrlPartsError`. */
 export function validatePsaCredentialBaseUrl(credentials: Record<string, unknown>): string | null {
   const baseUrl = credentials.baseUrl;
   if (baseUrl === undefined) return null;
@@ -35,7 +36,7 @@ export function validatePsaCredentialBaseUrl(credentials: Record<string, unknown
     return 'credentials.baseUrl must be a non-empty URL';
   }
 
-  const rejectionReason = validatePsaBaseUrl(baseUrl.trim());
+  const rejectionReason = validatePsaBaseUrl(baseUrl.trim()) ?? psaBaseUrlPartsError(baseUrl.trim());
   return rejectionReason ? `credentials.baseUrl rejected: ${rejectionReason}` : null;
 }
 

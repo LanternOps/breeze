@@ -1,14 +1,13 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Bot, Coins, DollarSign, MessageSquare, Zap } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
-import { LoadingState, OrgRequiredState, ReadRegion, readBody, useRead } from '../shared/states';
+import { LoadingState, ReadRegion, readBody, useRead } from '../shared/states';
 import AiUsageBreakdown from './aiModels/AiUsageBreakdown';
-import AiUsageSessions, { sessionsUrl, type SessionsAnswer } from './AiUsageSessions';
+import AiUsageSessions from './AiUsageSessions';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatCurrency, formatNumber } from '@/lib/i18n/format';
@@ -19,6 +18,7 @@ import {
   type AiBudgetField,
   type EffectiveAiBudget,
 } from '@/lib/aiBudget';
+import { OrgName } from './OrgName';
 
 /**
  * Literal keys per alert period, so the i18n key scanner can see them (a
@@ -97,7 +97,6 @@ const SOURCE_LABEL_KEYS = {
 
 export default function AiUsagePage() {
   const { t } = useTranslation('settings');
-  const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
   const { currentOrgId } = useOrgStore();
   const orgName = useOrgStore((s) => s.organizations?.find((org) => org.id === currentOrgId)?.name);
 
@@ -106,11 +105,6 @@ export default function AiUsagePage() {
   const scope = currentOrgId ?? 'all';
   const usageRead = useRead<UsageData>(`usage:${scope}`, async (_key, signal) =>
     readBody(await fetchWithAuth('/ai/usage', { signal })));
-  const sessionsRead = useRead<SessionsAnswer>(
-    `sessions:${scope}:${showFlaggedOnly}`,
-    async (_key, signal) =>
-      readBody(await fetchWithAuth(sessionsUrl(showFlaggedOnly), { signal })),
-  );
   // Absent on All organizations: there is no org to merge the budget for.
   const settingsRead = useRead<EffectiveSettings>(
     currentOrgId ? `/orgs/organizations/${currentOrgId}/effective-settings` : null,
@@ -175,7 +169,7 @@ export default function AiUsagePage() {
         <PageHeader title={t('aiUsagePage.aIUsageBudget')} description={t('aiUsagePage.monitorAIAssistantUsage')} />
         {currentOrgId && orgName && (
           <p className="mt-1 text-sm" data-testid="ai-usage-organization">
-            {t('common:labels.organization')}: <EntityLink kind="org" id={currentOrgId} name={orgName} />
+            {t('common:labels.organization')}: <OrgName id={currentOrgId} name={orgName} />
           </p>
         )}
         {usage?.billedTo === 'partner_key' && (
@@ -316,37 +310,9 @@ export default function AiUsagePage() {
       <AiUsageBreakdown orgId={currentOrgId ?? null} />
 
       {/* Session history */}
-      <div className="rounded-lg border bg-card">
-        <div className="border-b px-6 py-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{t('aiUsagePage.recentSessions')}</h2>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showFlaggedOnly}
-              onChange={(e) => setShowFlaggedOnly(e.target.checked)}
-              className="rounded border-border"
-            />
-            {t('aiUsagePage.showFlaggedOnly')}</label>
-        </div>
-        <ReadRegion
-          read={sessionsRead}
-          label={t('aiUsagePage.recentSessions')}
-          errorTitle={t('aiUsagePage.sessionsLoadFailed')}
-          layout="rows"
-          testId="ai-usage-sessions"
-        >
-          {({ data: rows = [], organizationRequired }) =>
-            organizationRequired ? (
-              <OrgRequiredState description={t('aiUsagePage.selectOrgForSessions')} testId="ai-usage-sessions-org-required" />
-            ) : rows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-                {showFlaggedOnly ? t('aiUsagePage.noFlaggedSessions') : t('aiUsagePage.noAISessionsYet')}
-              </p>
-            ) : (
-              <AiUsageSessions key={sessionsRead.loadedAt?.getTime()} first={rows} flaggedOnly={showFlaggedOnly} />
-            )
-          }
-        </ReadRegion>
+      <div className="space-y-3">
+        <h2 className="text-lg font-semibold">{t('aiUsagePage.recentSessions')}</h2>
+        <AiUsageSessions scope={scope} />
       </div>
     </div>
   );

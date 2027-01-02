@@ -1,10 +1,11 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const state = vi.hoisted(() => ({ rows: [] as unknown[][], values: vi.fn(), execute: vi.fn() }));
+const state = vi.hoisted(() => ({ rows: [] as unknown[][], values: vi.fn(), execute: vi.fn(), update: vi.fn() }));
 vi.mock('../../db', () => ({
   db: {
     select: () => { const q: any = { from: () => q, where: () => q, limit: () => q, for: () => q,
       then: (ok: any, bad: any) => Promise.resolve(state.rows.shift() ?? []).then(ok, bad) }; return q; },
+    update: (table: unknown) => ({ set: (v: unknown) => { state.update(table, v); return { where: async () => undefined }; } }),
     execute: async (query: unknown) => { return state.execute(query) ?? state.rows.shift() ?? []; },
     insert: () => ({ values: (v: unknown) => { state.values(v); return { onConflictDoNothing: async () => [] }; } }),
   },
@@ -13,6 +14,7 @@ vi.mock('../../db', () => ({
 const publishEvent = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => 'evt'));
 vi.mock('../eventBus', () => ({ publishEvent: (...args: unknown[]) => publishEvent(...args) }));
 import { assertInTransaction } from '../../db';
+import { alerts } from '../../db/schema';
 import {
   escalationEventId, escalationOccurrences, listEscalationUsers, processEscalationEvent, processUserEscalation, validateEscalationUsers,
 } from './escalationExecution';
@@ -168,6 +170,8 @@ describe('processEscalationEvent', () => {
       'notification-dispatcher',
       { eventId: escalationEventId('alert-1', 12) },
     ]);
+    // A job of an earlier version carries no nextDueAt: the mark is left alone.
+    expect(state.update).not.toHaveBeenCalled();
   });
   it('publishes alert.escalated with deviceId null for an org-subject alert', async () => {
     state.rows.push([{
@@ -190,6 +194,9 @@ describe('processEscalationEvent', () => {
     state.rows.push([{ id: 'alert-1', orgId: 'org-1', ruleId: null, deviceId: 'device-1', status }]);
     await expect(processEscalationEvent(job)).resolves.toBe(false);
     expect(publishEvent).not.toHaveBeenCalled();
+    // An ended alert has nothing left to follow up; a snoozed one keeps its mark.
+    if (status === 'suppressed') expect(state.update).not.toHaveBeenCalled();
+    else expect(state.update).toHaveBeenCalledExactlyOnceWith(alerts, { noticesDueAt: null });
   });
   it('publishes nothing for a deleted alert', async () => {
     state.rows.push([]);

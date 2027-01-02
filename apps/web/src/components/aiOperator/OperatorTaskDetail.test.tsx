@@ -2,12 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let viewerPermissions: Array<{ resource: string; action: string }> = [];
+/** A token of a partner user: the header links an organization only for one who may open it. */
+const PARTNER_TOKEN = `h.${btoa(JSON.stringify({ scope: 'partner' }))}.s`;
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   // W07 R2b: the accounts panel reads the viewer's id to decide who may reveal.
-  useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } | null }) => unknown) =>
-    sel({ user: { id: 'u-viewer', permissions: viewerPermissions } }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } | null; tokens: { accessToken: string } }) => unknown) =>
+    sel({ user: { id: 'u-viewer', permissions: viewerPermissions }, tokens: { accessToken: PARTNER_TOKEN } }),
 }));
 
 import OperatorTaskDetail from './OperatorTaskDetail';
@@ -97,7 +99,7 @@ describe('OperatorTaskDetail', () => {
 
     await waitFor(() => expect(screen.getByTestId('operator-task-state')).toBeInTheDocument());
     expect(fetchMock).toHaveBeenCalledWith('/ai/operator/tasks/task-1');
-    expect(screen.getByText('Free up disk space on WKS-01.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Free up disk space on WKS-01.' })).toBeInTheDocument();
     expect(screen.getByTestId('operator-task-target')).toHaveTextContent('WKS-01');
     expect(screen.getByTestId('operator-task-next-action')).toBeInTheDocument();
   });
@@ -147,12 +149,34 @@ describe('OperatorTaskDetail', () => {
     fetchMock.mockResolvedValueOnce(json({}, false, 404));
     render(<OperatorTaskDetail taskId="missing" />);
     await waitFor(() => expect(screen.getByTestId('operator-task-not-found')).toBeInTheDocument());
+    expect(screen.getByTestId('operator-task-not-found-home')).toHaveAttribute('href', '/operator');
+  });
+
+  it('a refusal is neither gone nor a failed load, and has a way back', async () => {
+    fetchMock.mockResolvedValueOnce(json({}, false, 403));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    expect(await screen.findByTestId('operator-task-forbidden')).toBeInTheDocument();
+    expect(screen.queryByTestId('operator-task-error')).toBeNull();
+    expect(screen.getByTestId('operator-task-forbidden-action')).toHaveAttribute('href', '/operator');
+  });
+
+  it('is headed by the objective with its state, under the list of tasks', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    const header = await screen.findByTestId('operator-task-header');
+    expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent('Free up disk space on WKS-01.');
+    expect(within(header).getByTestId('operator-task-state')).toHaveTextContent('Running');
+    for (const text of ['Handled by Ops Agent', 'WKS-01', 'Alert', 'Execute', 'In progress']) expect(header).toHaveTextContent(text);
+    expect(screen.getByRole('link', { name: 'AI Tasks' })).toHaveAttribute('href', '/operator');
   });
 
   it('shows an error state with a retry button on a non-ok, non-404 response', async () => {
     fetchMock.mockResolvedValueOnce(json({}, false, 500));
     render(<OperatorTaskDetail taskId="task-1" />);
     await waitFor(() => expect(screen.getByTestId('operator-task-error')).toBeInTheDocument());
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
+    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByTestId('operator-task-state')).toBeInTheDocument();
   });
 
   it('shows an error state when the fetch throws', async () => {
@@ -463,6 +487,16 @@ describe('OperatorTaskDetail live updates', () => {
   const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
   const tick = async () => { await act(async () => { vi.advanceTimersByTime(10_000); }); await settle(); };
 
+  it('reads a change of the state out, and says nothing when the task is first shown', async () => {
+    fetchMock.mockResolvedValue(json({ data: buildTask({ state: 'running' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    expect(document.querySelector('[data-status-change]')).toBeEmptyDOMElement();
+    fetchMock.mockResolvedValue(json({ data: buildTask({ state: 'completed' }) }));
+    await tick();
+    expect(document.querySelector('[data-status-change]')).toHaveTextContent(/^Completed$/);
+  });
+
   it('reads the task again until it is finished, without blanking the page', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
@@ -491,6 +525,31 @@ describe('OperatorTaskDetail live updates', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('a task that is refused when it is read again goes from the screen, and is not read again', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    fetchMock.mockResolvedValueOnce(json({}, false, 403));
+    await tick();
+    expect(screen.getByTestId('operator-task-forbidden')).toBeInTheDocument();
+    expect(screen.queryByTestId('operator-task-state')).toBeNull();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the open panel when the task is read again', async () => {
+    window.location.hash = 'panel=events';
+    fetchMock.mockResolvedValue(json({ data: buildTask({ state: 'running' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    expect(screen.getByTestId('task-panel-tab-events')).toHaveAttribute('aria-selected', 'true');
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('task-panel-tab-events')).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#panel=events');
+    window.location.hash = '';
+  });
+
   it('does not read while the browser tab is hidden', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'waiting' }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
@@ -517,7 +576,7 @@ describe('OperatorTaskDetail live updates', () => {
 });
 
 describe('OperatorTaskDetail organization', () => {
-  it('names and links the organization of the task, and says so when the name is not known', async () => {
+  it('names and links the organization of the task, and never shows its id', async () => {
     useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never, organizationsLoaded: true });
     fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
     const { unmount } = render(<OperatorTaskDetail taskId="task-1" />);
@@ -525,10 +584,7 @@ describe('OperatorTaskDetail organization', () => {
     unmount();
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ orgId: 'org-9' }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
-    expect(await screen.findByTestId('operator-task-org')).toHaveTextContent('Unknown organization');
+    expect(await screen.findByTestId('operator-task-org')).toHaveTextContent('Organization');
     expect(screen.getByTestId('operator-task-org')).not.toHaveTextContent('org-9');
-    // The list of organizations is not read yet: nothing is known about the name.
-    act(() => useOrgStore.setState({ organizationsLoaded: false }));
-    expect(screen.getByTestId('operator-task-org')).toHaveTextContent('—');
   });
 });

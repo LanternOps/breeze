@@ -167,6 +167,13 @@ const COMMAND_TYPE_DISPATCH_MAP: Record<RemediationCommandType, string> = {
 
 export const REMEDIATION_CHUNK_SIZE = 500;
 export const REMEDIATION_TIMEOUT_MS = 30 * 60 * 1000;
+/** A restart is sent within this time of the click, or not at all. */
+const REBOOT_DISPATCH_LIMIT_MS = 10 * 60 * 1000;
+
+/** How long after its start a run may still send its commands. */
+export function remediationDispatchLimitMs(run: { actionKind: string; commandType: string | null }): number {
+  return run.actionKind === 'command' && run.commandType === 'reboot' ? REBOOT_DISPATCH_LIMIT_MS : REMEDIATION_TIMEOUT_MS;
+}
 export const REMEDIATION_RESULT_SUMMARY_MAX = 2000;
 
 /**
@@ -245,6 +252,10 @@ export function isTerminalRunStatus(status: FleetRunStatus): boolean {
  * `status <> 'cancelled'` because cancellation is an operator decision about
  * the run, not a fact about its targets — a recompute must never resurrect a
  * cancelled run.
+ *
+ * `deriveRunStatus` (runProjection.ts) states the same status rule for the reads
+ * of a caller who sees only some targets. Change both together; an integration
+ * test compares them.
  */
 export async function recalculateRunRollup(runId: string, now: Date = new Date()): Promise<void> {
   await db.transaction(async (tx) => {
@@ -621,6 +632,11 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
     console.warn(`[fleetFindings] dispatchRunChunk: run ${runId} not found (chunk ${chunkIndex} dropped)`);
     return;
   }
+  // The job may have waited (workers away, or queued again by the sweep).
+  if (Date.now() - new Date(run.createdAt).getTime() > remediationDispatchLimitMs(run)) {
+    await markRunDispatchFailed(runId, NOT_SENT_IN_TIME_REASON);
+    return;
+  }
 
   if (run.status === 'queued') {
     // CAS on `status = 'queued'`, not a bare id match. Several chunks for the
@@ -956,12 +972,17 @@ export async function pollRunProgress(runId: string): Promise<void> {
     return;
   }
 
+  const now = new Date();
+  // What has no command by now gets none (dispatchRunChunk refuses it too).
+  if (now.getTime() - new Date(run.createdAt).getTime() > remediationDispatchLimitMs(run)) {
+    await closeUnsentTargets(runId, NOT_SENT_IN_TIME_REASON, now);
+  }
+
   const allTargets = await db
     .select()
     .from(fleetRemediationRunTargets)
     .where(eq(fleetRemediationRunTargets.runId, runId));
 
-  const now = new Date();
   const inFlight = allTargets.filter((t) => t.status === 'pending' || t.status === 'queued');
 
   const commandIds = inFlight.map((t) => t.deviceCommandId).filter((id): id is string => !!id);
@@ -1094,6 +1115,16 @@ export async function pollRunProgress(runId: string): Promise<void> {
 
 /** `skip_reason` (varchar(80)) stamped on a run's still-`pending` targets when `enqueueRemediationDispatch` itself fails. */
 export const DISPATCH_ENQUEUE_FAILED_REASON = 'dispatch_enqueue_failed';
+/** The same, when the time in which the run may send its commands is over. */
+export const NOT_SENT_IN_TIME_REASON = 'not_sent_in_time';
+
+/** Targets that were never claimed for a command. The caller recomputes the run. */
+async function closeUnsentTargets(runId: string, reason: string, now: Date): Promise<void> {
+  await db
+    .update(fleetRemediationRunTargets)
+    .set({ status: 'skipped', skipReason: reason, completedAt: now })
+    .where(and(eq(fleetRemediationRunTargets.runId, runId), eq(fleetRemediationRunTargets.status, 'pending')));
+}
 
 /**
  * Called by the route when `enqueueRemediationDispatch` throws (e.g. a Redis
@@ -1112,11 +1143,7 @@ export async function markRunDispatchFailed(
   reason: string = DISPATCH_ENQUEUE_FAILED_REASON
 ): Promise<void> {
   const now = new Date();
-
-  await db
-    .update(fleetRemediationRunTargets)
-    .set({ status: 'skipped', skipReason: reason, completedAt: now })
-    .where(and(eq(fleetRemediationRunTargets.runId, runId), eq(fleetRemediationRunTargets.status, 'pending')));
+  await closeUnsentTargets(runId, reason, now);
 
   // The two branches this replaced hand-rolled the same derivation the shared
   // helper performs, and reached the same answers:

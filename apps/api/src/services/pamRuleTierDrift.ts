@@ -39,6 +39,7 @@ import {
   TOOL_ACTION_INPUT_KEYS,
 } from './aiGuardrails';
 import { getAllRegisteredToolNames, getAllRegisteredToolNamesIncludingHidden, getToolTier } from './aiTools';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { isToolMaturityHidden, toolMaturityGateKey } from './aiToolEnvGates';
 
 export interface PamRuleTierSelector {
@@ -85,7 +86,7 @@ function canonicalToolName(toolName: string): string | null {
   return lowercaseToolIndex.get(toolName.toLowerCase()) ?? null;
 }
 
-/** Every sub-operation the tier tables enumerate for a tool. */
+/** Every sub-operation the tier tables enumerate for a tool, without those that are refused before a rule is asked. */
 function enumeratedActions(toolName: string): string[] {
   return [
     ...new Set([
@@ -93,7 +94,7 @@ function enumeratedActions(toolName: string): string[] {
       ...(TIER2_ACTIONS[toolName] ?? []),
       ...(TIER3_ACTIONS[toolName] ?? []),
     ]),
-  ];
+  ].filter((action) => !refusedToolAction(toolName, action));
 }
 
 /**

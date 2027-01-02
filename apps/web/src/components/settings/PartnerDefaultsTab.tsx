@@ -16,6 +16,7 @@ import OrgChoiceSelect from './partnerSettings/OrgChoiceSelect';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import MaturityBadge from '../shared/MaturityBadge';
+import { useFormLocked } from './partnerSettings/formLock';
 
 type Props = {
   data: InheritableDefaultSettings;
@@ -25,6 +26,7 @@ type Props = {
 
 export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const set = (patch: Partial<InheritableDefaultSettings>) =>
     onChange({ ...data, ...patch });
 
@@ -71,6 +73,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
             <MaturityBadge feature="agent_update_policy" />
           </div>
           <select
+            disabled={locked}
             id="partner-defaults-update-policy"
             // Fold the legacy 'staged' value into 'auto' for display — they are
             // behaviourally identical (both maintenance-window gated; no real
@@ -90,6 +93,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-defaults-maintenance-window" fieldId="defaults.maintenanceWindow">{t('partnerDefaults.maintenanceWindow')}</FieldLabel>
           <input
+            disabled={locked}
             id="partner-defaults-maintenance-window"
             aria-describedby="partner-defaults-maintenance-window-hint"
             type="text"
@@ -116,6 +120,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
         <div className="space-y-2 sm:col-span-2">
           <AgentVersionPinSelectors
             context="partner"
+            disabled={locked}
             value={data.agentVersionPins ?? {}}
             onChange={(agentVersionPins) => set({ agentVersionPins })}
             pinnable={pinnableVersions ?? null}
@@ -133,6 +138,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
           <div className="space-y-2">
             <label htmlFor="partner-defaults-auto-enrollment" className="block text-sm font-medium">{t('partnerDefaults.autoEnrollment.enable')}</label>
             <OrgChoiceSelect
+              disabled={locked}
               id="partner-defaults-auto-enrollment"
               value={autoEnrollment?.enabled}
               onChange={enabled => set({
@@ -144,6 +150,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
           {autoEnrollment && (
             <label className="flex items-center gap-3">
               <input
+                disabled={locked}
                 type="checkbox"
                 checked={autoEnrollment.requireApproval}
                 onChange={e =>
@@ -166,6 +173,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
               {t('partnerDefaults.enrollment.ttl')}
             </FieldLabel>
             <select
+              disabled={locked}
               id="partner-enrollment-ttl"
               data-testid="partner-enrollment-ttl"
               value={data.defaultEnrollmentTtlMinutes ?? ''}
@@ -190,6 +198,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
               {t('partnerDefaults.enrollment.deviceCount')}
             </FieldLabel>
             <input
+              disabled={locked}
               id="partner-enrollment-device-count"
               data-testid="partner-enrollment-device-count"
               type="number"
@@ -217,6 +226,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
               {t('partnerDefaults.enrollment.maxTtl')}
             </FieldLabel>
             <select
+              disabled={locked}
               id="partner-max-enrollment-ttl"
               data-testid="partner-max-enrollment-ttl"
               value={data.maxEnrollmentLinkTtlMinutes ?? ''}

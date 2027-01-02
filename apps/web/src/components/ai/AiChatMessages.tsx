@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { shouldAutoScroll } from "./aiChatScroll";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -14,6 +14,7 @@ import AiPlanProgressBar from "./AiPlanProgressBar";
 import type { ActionPlanStep } from "@breeze/shared";
 import { isDocsUrl } from "@/lib/safeHref";
 import { SafeMarkdownImage } from "@/lib/safeMarkdownImage";
+import { useFrameCoalescedMessages } from "@/lib/useFrameCoalescedMessages";
 import { useHelpStore } from "@/stores/helpStore";
 import { MentionLink, useChatMentions } from "./ChatMentions";
 import { rehypeMentions } from "./mentionIndex";
@@ -157,7 +158,7 @@ function isCardCall(call: ToolCall): boolean {
 }
 
 export default function AiChatMessages({
-  messages,
+  messages: liveMessages,
   pendingApproval,
   pendingPlan,
   activePlan,
@@ -183,6 +184,7 @@ export default function AiChatMessages({
   transcriptPurgedAt = null,
 }: AiChatMessagesProps) {
   const { t, i18n } = useTranslation("ai");
+  const messages = useFrameCoalescedMessages(liveMessages);
   const quickActions = [
     {
       label: t("aiChatMessages.quickActions.serverHealth.label"),
@@ -681,8 +683,12 @@ export default function AiChatMessages({
   );
 }
 
-/** An assistant reply: prose, no avatar, no bubble (spec D2). */
-function AssistantMarkdown({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
+/**
+ * An assistant reply: prose, no avatar, no bubble (spec D2). Memoized because
+ * the list renders on every streamed delta, and parsing markdown is its main
+ * cost: keep the props primitive, so a finished reply is parsed once.
+ */
+const AssistantMarkdown = memo(function AssistantMarkdown({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
   const mentions = useChatMentions();
   return (
     <div className="prose prose-sm max-w-none break-words text-sm text-foreground prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-pre:my-2 prose-pre:overflow-x-auto prose-code:text-xs prose-code:before:content-none prose-code:after:content-none [&_blockquote_p:first-of-type]:before:content-none [&_blockquote_p:last-of-type]:after:content-none dark:prose-invert">
@@ -739,4 +745,4 @@ function AssistantMarkdown({ content, isStreaming }: { content: string; isStream
       )}
     </div>
   );
-}
+});

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { suppliesCsv, usageCsv, type SuppliesCsvLabels, type UsageCsvLabels } from './printersCsv';
-import { row, supply, usageRow } from './printerTestFixtures';
+import { toPrinterRows } from '../../networkAssets/printerRows';
+import { row as fleetRow, supply, usageRow } from './printerTestFixtures';
+
+/** A printer as a row of the shared list, which is what the export takes. */
+const row = (...args: Parameters<typeof fleetRow>) => toPrinterRows([fleetRow(...args)])[0]!;
 
 const LABELS: SuppliesCsvLabels = {
   organization: 'Organization',

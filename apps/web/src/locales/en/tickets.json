@@ -82,19 +82,16 @@
     "loadFailed": "Tickets failed to load.",
     "empty": "No tickets for this device.",
     "newestShown": "The newest {{shown}} of {{count}} tickets are shown.",
-    "status": {
-      "new": "New",
-      "open": "Open",
-      "pending": "Pending",
-      "on_hold": "On hold",
-      "resolved": "Resolved",
-      "closed": "Closed"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "High",
-      "normal": "Normal",
-      "low": "Low"
+    "newestMatching": "The newest {{shown}} of {{count}} matching tickets are shown.",
+    "olderFailed": "The older tickets could not be loaded.",
+    "refreshFailed": "The list could not be refreshed.",
+    "incomplete": "Tickets changed while the list was read. It may be incomplete.",
+    "showMore": "Show more",
+    "searchLabel": "Search this device's tickets",
+    "statusFilter": {
+      "any": "Every status",
+      "allOpen": "All open",
+      "allClosed": "All closed"
     }
   },
   "ticketQueueList": {
@@ -531,12 +528,12 @@
       "viewClosed": "View closed tickets"
     },
     "bulk": {
-      "assignToAria": "Bulk assign to",
-      "assignTo": "Assign to…",
+      "fieldAria": "Field to change",
+      "field": "Change…",
+      "valueAria": "New value: {{field}}",
+      "value": "Choose…",
       "unassign": "Unassign",
-      "setStatusAria": "Bulk set status",
-      "setStatus": "Set status…",
-      "chooseFirst": "Choose a person or a status first.",
+      "chooseFirst": "Choose a field and its new value first.",
       "tooMany": "At most {{max}} tickets can be changed at once.",
       "running": "The last change is still running.",
       "loading": "The list is still loading.",
@@ -550,6 +547,11 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} skipped{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "fieldOutcome": "{{field}}: {{outcome}}",
+      "allUnchanged_one": "The ticket has this value already. Nothing was changed.",
+      "allUnchanged_other": "The {{count}} tickets have this value already. Nothing was changed.",
+      "allMerged": "Nothing was deleted: a merged ticket cannot be restored, so it is left out.",
+      "categoryRefused": "This category can no longer be used. No ticket was changed. Reload the page and choose another category.",
       "failedSuffix": ", {{failed}} failed",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -557,23 +559,48 @@
         "invalidTransition": "invalid status change",
         "assigneeNotFound": "assignee not found",
         "assigneeWrongPartner": "assignee belongs to another partner",
+        "categoryNotFound": "category not found",
+        "categoryWrongPartner": "category belongs to another partner",
         "concurrentModification": "modified by someone else",
         "ticketPartnerUnresolvable": "ticket partner unresolvable",
+        "ticketMerged": "merged into another ticket",
+        "unchanged": "had this value already",
+        "assigneeNotEligible": "assignee may not work on the ticket",
         "other": "other errors"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "Close {{count}} ticket?",
-      "title_other": "Close {{count}} tickets?",
-      "message_one": "{{count}} of them has open checklist steps.",
-      "message_other": "{{count}} of them have open checklist steps.",
-      "confirm": "Close anyway"
+    "bulkQuestion": {
+      "close_one": "Close {{count}} ticket?",
+      "close_other": "Close {{count}} tickets?",
+      "status_one": "Set the status of {{count}} ticket to {{status}}?",
+      "status_other": "Set the status of {{count}} tickets to {{status}}?",
+      "assign_one": "Assign {{count}} ticket to {{name}}?",
+      "assign_other": "Assign {{count}} tickets to {{name}}?",
+      "unassign_one": "Unassign {{count}} ticket?",
+      "unassign_other": "Unassign {{count}} tickets?",
+      "priority_one": "Set the priority of {{count}} ticket to {{priority}}?",
+      "priority_other": "Set the priority of {{count}} tickets to {{priority}}?",
+      "category_one": "Set the category of {{count}} ticket to {{category}}?",
+      "category_other": "Set the category of {{count}} tickets to {{category}}?",
+      "noCategory_one": "Remove the category from {{count}} ticket?",
+      "noCategory_other": "Remove the category from {{count}} tickets?",
+      "type_one": "Set the type of {{count}} ticket to {{type}}?",
+      "type_other": "Set the type of {{count}} tickets to {{type}}?",
+      "targetsAgain": "On tickets that are still open and have no first response, the response and resolution targets are worked out again, unless they were set by hand.",
+      "targetsStay": "The response and resolution targets do not change.",
+      "openSteps_one": "{{count}} of them has open checklist steps.",
+      "openSteps_other": "{{count}} of them have open checklist steps.",
+      "unchanged_one": "{{count}} more ticket has this value already and stays as it is.",
+      "unchanged_other": "{{count}} more tickets have this value already and stay as they are.",
+      "closeAnyway": "Close anyway"
     },
     "bulkDeleteDialog": {
       "title": "Delete {{count}} ticket?",
       "title_one": "Delete {{count}} ticket?",
       "title_other": "Delete {{count}} tickets?",
       "message": "This hides them from all queues; an admin can restore them from Archived.",
+      "merged_one": "{{count}} merged ticket is left out, because a merged ticket cannot be restored.",
+      "merged_other": "{{count}} merged tickets are left out, because a merged ticket cannot be restored.",
       "confirm": "Delete tickets"
     },
     "rowDeleteDialog": {

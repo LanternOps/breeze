@@ -6,6 +6,7 @@ const showToast = vi.fn();
 const navigateTo = vi.fn();
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),
@@ -736,6 +737,37 @@ describe("SecurityIntegration", () => {
           }),
         ),
       );
+    });
+  });
+
+  describe("sorting and pages of the site mapping", () => {
+    const shown = () => screen.getAllByTestId(/^s1-site-s/).map((row) => row.getAttribute("data-testid")!.replace("s1-site-", ""));
+    const site = (id: string, over: Record<string, unknown> = {}) => ({ ...discoveredSite, s1SiteId: id, s1SiteName: id, ...over });
+
+    it("sorts by every column that has an order; sites without an organization stand last", async () => {
+      asPartnerAdmin();
+      mockPartnerLoad({ integration: existingIntegration, sites: [
+        site("s-b", { s1SiteName: "Bravo", agentsCount: 10, mappedOrgId: "o-1", mappedOrgName: "Zulu" }),
+        site("s-a", { s1SiteName: "Alpha", agentsCount: 9 }),
+        site("s-c", { s1SiteName: "Charlie", agentsCount: 1, mappedOrgId: "o-2", mappedOrgName: "Acme" }),
+      ] });
+      render(<SecurityIntegration />);
+      fireEvent.click(await screen.findByRole("button", { name: "Sort by S1 site" }));
+      expect(shown()).toEqual(["s-a", "s-b", "s-c"]);
+      fireEvent.click(screen.getByTestId("s1-sites-sort-agents"));
+      expect(shown()).toEqual(["s-c", "s-a", "s-b"]);
+      fireEvent.click(screen.getByTestId("s1-sites-sort-org"));
+      expect(shown()).toEqual(["s-c", "s-b", "s-a"]);
+    });
+
+    it("has pages", async () => {
+      asPartnerAdmin();
+      mockPartnerLoad({ integration: existingIntegration, sites: Array.from({ length: 60 }, (_, i) => site(`s-${i}`)) });
+      render(<SecurityIntegration />);
+      await screen.findByTestId("s1-site-s-0");
+      expect(shown()).toHaveLength(50);
+      fireEvent.click(screen.getByTestId("s1-sites-pager-next"));
+      expect(shown()).toHaveLength(10);
     });
   });
 });

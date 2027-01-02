@@ -1,11 +1,12 @@
 // Packaging checks for the launchd runner and runbook (W06b B4, #10750).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { tempDir } from './test-temp.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(here, f), 'utf8');
@@ -42,7 +43,7 @@ test('install.sh creates the clone before loading the job, and only touches that
 
 // Fake git/gh/node on PATH; `failOn` names the step that fails.
 function runSh(failOn) {
-  const root = mkdtempSync(join(tmpdir(), 'shepherd-run-'));
+  const root = tempDir('shepherd-run');
   const bin = join(root, 'bin');
   const home = join(root, 'home');
   const state = join(root, 'state');
@@ -86,7 +87,7 @@ test('README carries the runbook', () => {
 });
 
 test('install.sh --dry-run renders the plist and writes nothing', () => {
-  const home = mkdtempSync(join(tmpdir(), 'shepherd-home-'));
+  const home = tempDir('shepherd-home');
   const out = execFileSync('bash', [join(here, 'install.sh'), '--dry-run'], { env: { ...process.env, HOME: home, USER: 'tester', PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   assert.match(out, /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
   assert.match(out, /<key>RunAtLoad<\/key>\s*<true\/>/);

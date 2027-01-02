@@ -206,7 +206,7 @@ describe('ScriptProposalApprovalCard — review failure and the human override',
     render(<ScriptProposalApprovalCard proposalId="p1" />);
     fireEvent.click(screen.getByTestId('script-proposal-override-run'));
     fireEvent.click(screen.getByTestId('script-proposal-override-confirm-submit'));
-    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('boom');
+    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('The request failed');
   });
 
   it('opens the save dialog in override mode, saying what the person is signing', async () => {
@@ -417,7 +417,7 @@ describe('ScriptProposalApprovalCard', () => {
 
   // A site-restricted viewer can see an executed proposal with its runs
   // narrowed away; the status alone must keep it out of "not run".
-  it.each(['executed', 'verified', 'verification_failed', 'promoted'])(
+  it.each(['executed', 'verified', 'verification_failed'])(
     'keeps "Verification pending" for a %s proposal even with no visible runs (#10399)',
     (status) => {
       useScriptProposal.mockReturnValue({
@@ -464,5 +464,25 @@ describe('ScriptProposalApprovalCard', () => {
     });
     render(<ScriptProposalApprovalCard proposalId="p1" readOnly />);
     expect(screen.queryByTestId('script-proposal-review-verdict')).not.toBeInTheDocument();
+  });
+});
+
+describe('ScriptProposalApprovalCard — link to the page of the proposal', () => {
+  it('opens the page, for a decider and on the read-only card', () => {
+    const { rerender } = render(<ScriptProposalApprovalCard proposalId="p1" />);
+    const link = screen.getByRole('link', { name: 'Open the proposal (opens in a new tab)' });
+    expect(link).toHaveAttribute('href', '/ai-script-proposals/p1');
+    // Beside the card: a note typed here is not lost.
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener');
+    rerender(<ScriptProposalApprovalCard proposalId="p1" readOnly />);
+    expect(screen.getByTestId('script-proposal-open-page')).toHaveAttribute('href', '/ai-script-proposals/p1');
+  });
+
+  it('offers no page to a person whom the server refuses the proposal', () => {
+    useScriptProposal.mockReturnValue({ data: null, loading: false, error: 'forbidden', errorStatus: 403, reload: vi.fn() });
+    render(<ScriptProposalApprovalCard proposalId="p1" />);
+    expect(screen.getByTestId('script-proposal-error')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

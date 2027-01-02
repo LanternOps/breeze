@@ -38,7 +38,7 @@ describe('ticket_outbox schema', () => {
   it('exposes exactly the outbox columns', () => {
     const cols = getTableColumns(ticketOutbox);
     expect(Object.keys(cols).sort()).toEqual(
-      ['id', 'orgId', 'ticketId', 'eventType', 'payload', 'createdAt', 'publishedAt', 'publishAttempts'].sort(),
+      ['id', 'orgId', 'ticketId', 'eventType', 'payload', 'createdAt', 'publishedAt', 'publishAttempts', 'nextAttemptAt'].sort(),
     );
   });
 

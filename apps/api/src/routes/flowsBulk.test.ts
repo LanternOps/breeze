@@ -291,6 +291,7 @@ describe('POST /flows/bulk', () => {
       ['flow_not_found', 'skipped', 'NOT_FOUND'],
       ['not_enabled', 'unchanged', 'NOT_ENABLED'],
       ['partner_wide_forbidden', 'skipped', 'PARTNER_WIDE_FORBIDDEN'],
+      ['delegation_scope_restricted', 'skipped', 'DELEGATION_SCOPE_RESTRICTED'],
     ] as const)('disable: %s → %s %s', async (error, outcome, code) => {
       vi.mocked(disableFlow).mockResolvedValueOnce({ ok: false, error });
       const body = await (await bulk({ action: 'disable', items: items(1) })).json();

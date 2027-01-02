@@ -65,7 +65,7 @@ import { ticketAttachments } from '../../db/schema/ticketAttachments';
 import { handleInboundEmail } from '../../jobs/inboundEmailWorker';
 import { emailWebhookRoutes } from '../../routes/tickets/emailWebhook';
 import {
-  acceptInboundEmail, claimIntake, completeIntake, InboundEmailNotStoredError, listSpentIntake, releaseIntake,
+  acceptInboundEmail, claimIntake, completeIntake, InboundEmailNotStoredError, listSpentIntake, MAX_STORED_TEXT_CHARS, releaseIntake,
 } from '../../services/inboundEmail/intake';
 import { runInboundIntakePass } from '../../services/inboundEmail/intakeRun';
 import { processInboundEmail } from '../../services/inboundEmail/inboundEmailService';
@@ -283,6 +283,21 @@ describe('incoming ticket mail is stored first (#15358)', () => {
       expect(JSON.stringify(row!.email).length).toBeLessThan(6_000);
       await runQueue();
       expect(await ticketsOf(t)).toHaveLength(1);
+    });
+
+    it('stores no HTML and only the start of a very long text (#15400)', async () => {
+      const html = `<p>${'h'.repeat(6 * 1024 * 1024)}</p>`;
+      const long = 'x'.repeat(3 * 1024 * 1024);
+      expect(await post(mailgunForm(t, { 'body-html': html, 'stripped-html': html, 'body-plain': long, 'stripped-text': `Hello ${long}` }))).toBe(202);
+      const [row] = await stored();
+      expect(row!.email.raw).not.toHaveProperty('body-html');
+      expect(row!.email.raw).not.toHaveProperty('stripped-html');
+      expect(row!.email.text).toHaveLength(MAX_STORED_TEXT_CHARS);
+      expect(JSON.stringify(row!.email).length).toBeLessThan(1024 * 1024);
+      await runQueue();
+      expect(await ticketsOf(t)).toHaveLength(1);
+      const [inbound] = await inboundOf(t);
+      expect(JSON.stringify(inbound).length).toBeLessThan(1024 * 1024);
     });
   });
 

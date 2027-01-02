@@ -86,6 +86,9 @@ type AttentionItem = {
   title: string;
   description: string;
   severity: 'warning' | 'critical';
+  /** An entry about one device: the device, and its name as the title says it. */
+  deviceId?: string;
+  deviceName?: string;
 };
 
 // #11768: one item for a destination that is failing for several devices. The
@@ -97,6 +100,8 @@ type DestinationAttentionItem = AttentionItem & {
   destinationName: string;
   failureCategory: BackupFailureCategory;
   failureCause: BackupFailureCause | null;
+  /** No single cause, but every device was refused or told the bucket is missing (#11781). */
+  destinationRefusing?: true;
   failingDevices: number;
   totalDevices: number;
 };
@@ -105,6 +110,7 @@ type DestinationAttentionItem = AttentionItem & {
 // web localizes it; title/description are the fallback the item shape requires.
 type LargeBackupAttentionItem = AttentionItem & {
   kind: 'large_backup_in_parts';
+  deviceId: string;
   deviceName: string;
   stalled: boolean;
 };
@@ -133,6 +139,7 @@ export function withLargeBackupAttention(
         ? 'This backup stopped making progress in parts. Review the backup and resume it when ready.'
         : 'This backup has more changes than fit in one run. Its last complete backup is more than 48 hours old.',
       severity,
+      deviceId,
       deviceName: name,
       stalled,
     };
@@ -174,6 +181,7 @@ export function resolveDestinationAttentionItems(
       destinationName: d.name,
       failureCategory: 'storage',
       failureCause: e.cause,
+      ...(e.refusing ? { destinationRefusing: true as const } : {}),
       failingDevices: e.failingDevices,
       totalDevices: e.totalDevices,
       lastFailureAt,
@@ -275,6 +283,7 @@ async function loadDestinationEvidence(
 type FailingBackupAttentionItem = AttentionItem & {
   kind: 'backup_failing';
   problem: 'failed' | 'partial' | 'file_errors' | 'failures' | 'unsuccessful';
+  deviceId: string;
   deviceName: string;
   failures: number;
   reason: string | null;
@@ -377,6 +386,7 @@ async function resolveAttentionItems(
           id: `backup-failing-${deviceId}`,
           kind: 'backup_failing',
           problem: 'file_errors',
+          deviceId,
           deviceName,
           failures: 1,
           reason: fileErrors || null,
@@ -424,6 +434,7 @@ async function resolveAttentionItems(
         problem: consecutiveFailures > 1
           ? sawPartial ? 'unsuccessful' : 'failures'
           : latest.status === 'partial' ? 'partial' : 'failed',
+        deviceId,
         deviceName,
         failures: consecutiveFailures,
         reason: reason || null,
@@ -708,7 +719,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
 
   // Run the required aggregation queries in parallel. A failure in any of them
   // is a 500. The optional reads that degrade instead run after this block.
-  const [configCount, jobCount, { count: snapshotCount, deviceIds: devicesWithRestorePoint }, last24hStats, storageStats, recentJobsRaw, storageProviders] =
+  const [configCount, jobCount, { count: snapshotCount, deviceIds: devicesWithRestorePoint, firstBackupUnfinished }, last24hStats, storageStats, recentJobsRaw, storageProviders] =
     await Promise.all([
       db
         .select({ count: sql<number>`count(*)::int` })
@@ -720,7 +731,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         .from(backupJobs)
         .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope))
         .then((r) => r[0]?.count ?? 0),
-      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[] }) : readRestorePoints(orgId, snapshotDeviceScope),
+      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[], firstBackupUnfinished: false }) : readRestorePoints(orgId, snapshotDeviceScope),
       noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }) : db
         .select({
           completed: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed')::int`,
@@ -823,6 +834,10 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // the device (spec D4). A policy alone has stored nothing yet.
   const protectedDevices = new Set([...devicesWithRestorePoint, ...providerBackups.deviceIds]);
 
+  // No device with a restore point, and nothing at a vendor either, which
+  // may keep backups of machines and mailboxes that are no device here.
+  const nothingBackedUp = !providerError && protectedDevices.size === 0 && !providerBackups.hasBackup;
+
   const attentionItems = [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention];
 
   const latestJobs = recentJobs.map((r) => ({
@@ -875,9 +890,9 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       },
       coverage: {
         protectedDevices: protectedDevices.size,
-        // No device with a restore point, and nothing at a vendor either, which
-        // may keep backups of machines and mailboxes that are no device here.
-        nothingBackedUp: !providerError && protectedDevices.size === 0 && !providerBackups.hasBackup,
+        nothingBackedUp,
+        // Sent only then: the snapshots counted above hold a part of a first backup that is not finished yet.
+        ...(nothingBackedUp && firstBackupUnfinished && { firstBackupUnfinished }),
       },
       latestJobs,
       // #2562: the Overview "Storage by Provider" panel read this key from the
@@ -908,7 +923,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   });
 });
 
-type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null; startedOver?: boolean };
+type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult' | 'receivedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null; startedOver?: boolean };
 
 function isInFlight(status: string): status is ActiveBackupJob['status'] {
   return (IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(status);

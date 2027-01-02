@@ -10,7 +10,9 @@ import { clearUnansweredActions } from '../../lib/unansweredActions';
 const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
-const authState = vi.hoisted(() => ({ user: { mfaEnabled: true } as { mfaEnabled?: boolean } | null }));
+const authState = vi.hoisted(() => ({ user: null as { mfaEnabled?: boolean; permissions?: object[] } | null }));
+/** Every permission, unless a test says otherwise. */
+const permissions: object[] = [{ resource: '*', action: '*' }];
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
@@ -33,7 +35,7 @@ describe('RestoreWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearUnansweredActions();
-    authState.user = { mfaEnabled: true };
+    authState.user = { mfaEnabled: true, permissions };
   });
 
   describe('partial restore', () => {
@@ -56,6 +58,49 @@ describe('RestoreWizard', () => {
       });
     });
 
+    it('restores the snapshot that a job made when it was opened from that job, not the id of the job', async () => {
+      const made = { id: 'snap-of-job', deviceId: 'a', label: 'Of the job', jobId: 'job-7' };
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (input === '/backup/snapshots'
+        ? makeJsonResponse({ data: [complete, made] }) : served(input, init)));
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="job-7" />);
+      await screen.findByTestId('restore-device-select');
+      click(/Review/i);
+      click(/Start restore/i);
+      await screen.findByTestId('restore-success-banner');
+      expect(posts()).toEqual([expect.objectContaining({ snapshotId: 'snap-of-job' })]);
+      expect(JSON.stringify(posts())).not.toContain('job-7');
+    });
+
+    it.each([
+      ['may not run anything on devices', [{ resource: 'backup', action: 'read' }], true],
+      ['may not read backups', [{ resource: 'devices', action: 'execute' }], true],
+      ['is not known yet', undefined, false],
+    ])('shows no Start when the role %s, and says so only when it is known', async (_name, held, said) => {
+      authState.user = { mfaEnabled: true, permissions: held };
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="full" />);
+      await screen.findByTestId('restore-device-select');
+      click(/Review/i);
+      expect(screen.queryByRole('button', { name: /Start restore/i })).toBeNull();
+      if (said) expect(screen.getByTestId('restore-missing')).toHaveTextContent('Your role does not allow you to start a restore.');
+      else expect(screen.queryByTestId('restore-missing')).toBeNull();
+    });
+
+    it('starts with exactly the permissions that the server asks for', async () => {
+      authState.user = { mfaEnabled: true, permissions: [{ resource: 'backup', action: 'read' }, { resource: 'devices', action: 'execute' }] };
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="full" />);
+      await screen.findByTestId('restore-device-select');
+      click(/Review/i);
+      expect(screen.getByRole('button', { name: /Start restore/i })).toBeEnabled();
+    });
+
+    it('keeps the label "Device" apart from its choice', async () => {
+      render(<RestoreWizard orgId="org-1" />);
+      await screen.findByTestId('restore-device-select');
+      // The gap of the block around it is a margin, which an inline label does not take.
+      expect(screen.getByText('Device', { selector: 'label' })).toHaveClass('block');
+    });
+
     async function pickFile() {
       click(/Select files/i);
       fireEvent.click(await screen.findByRole('checkbox', { name: /report.txt/ }));
@@ -76,8 +121,7 @@ describe('RestoreWizard', () => {
         } else {
           click(/Complete copy/);
         }
-        click(/Review/i);
-        expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /5\. Review/i })).toBeDisabled();
         expect(posts()).toEqual([]);
         if (action === 'device') {
           await pickFile();
@@ -115,6 +159,55 @@ describe('RestoreWizard', () => {
       await act(async () => resolveList(makeJsonResponse({ data: [complete] })));
       expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent('Complete copy');
       expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Choose at least one file or folder to continue.');
+    });
+  });
+
+  describe('the steps (F27)', () => {
+    const step = (name: RegExp) => screen.getByRole('button', { name });
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/snapshots') {
+          return makeJsonResponse({ data: ['a', 'b'].map((id) => ({ id: `row-${id}`, jobId: `job-${id}`, label: `Copy ${id}`, deviceId: `dev-${id}`, deviceName: `SRV-${id}` })) });
+        }
+        if (url === '/backup/restore?limit=6') {
+          return makeJsonResponse({ data: [{ id: 'job', snapshotId: 'row-a', deviceId: 'dev-a', deviceName: 'SRV-a', restoreType: 'full', status: 'failed', createdAt: '2026-03-28T10:00:00.000Z', updatedAt: '2026-03-28T10:00:00.000Z' }] });
+        }
+        return makeJsonResponse({ data: [] });
+      });
+    });
+
+    it('open one after the other, and the reason stands beside Continue', async () => {
+      render(<RestoreWizard orgId="org-1" />);
+      const device = await screen.findByTestId('restore-device-select');
+      expect(step(/1\. /)).toHaveAttribute('aria-current', 'step');
+      for (const later of [/2\. /, /3\. /, /4\. /, /5\. /]) expect(step(later)).toBeDisabled();
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Choose a snapshot to continue.');
+
+      fireEvent.change(device, { target: { value: 'dev-b' } });
+      expect(screen.queryByTestId('restore-missing')).toBeNull();
+      expect(step(/5\. /)).toBeEnabled();
+      fireEvent.click(step(/2\. /));
+      fireEvent.click(step(/Selective restore/i));
+      expect(step(/3\. /)).toBeEnabled();
+      expect(step(/4\. /)).toBeDisabled();
+      expect(step(/4\. /)).toHaveAttribute('title', 'Choose at least one file or folder to continue.');
+    });
+
+    it('takes a snapshot named by the backup job that made it (F41)', async () => {
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="job-b" />);
+      expect(await screen.findByTestId('restore-device-select')).toHaveValue('dev-b');
+      expect(screen.queryByTestId('restore-carried-snapshot-missing')).toBeNull();
+      fireEvent.click(step(/5\. /));
+      expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent('Copy b');
+    });
+
+    it('names the device of an earlier restore as a link to it, and its state in words (SF9)', async () => {
+      render(<RestoreWizard orgId="org-1" />);
+      const links = await screen.findAllByRole('link', { name: 'SRV-a' });
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(['/devices/dev-a', '/devices/dev-a']);
+      expect(screen.getByTestId('restore-history-status-job')).toHaveTextContent('Failed');
     });
   });
 
@@ -277,7 +370,7 @@ describe('RestoreWizard', () => {
 
     await screen.findByText('Restore Wizard');
     expect(await screen.findByText('Recent restore history')).toBeTruthy();
-    expect(screen.getByText('FRONT-DESK-01')).toBeTruthy();
+    expect(screen.getByTestId('restore-job-summary')).toHaveTextContent('FRONT-DESK-01');
     expect(screen.queryByText('restore-1')).toBeNull();
 
     for (let index = 0; index < 4; index += 1) {
@@ -291,7 +384,7 @@ describe('RestoreWizard', () => {
     expect(banner.textContent).toContain('Restore queued on RECEPTION-PC.');
     expect(banner.textContent).not.toContain('restore-2');
     expect(screen.getByText('Latest restore job')).toBeTruthy();
-    expect(screen.getByText(/pending/i)).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
 
     // "View progress" takes the operator to the Latest restore job panel.
     fireEvent.click(screen.getByRole('button', { name: /View progress/i }));
@@ -487,7 +580,7 @@ describe('RestoreWizard', () => {
   });
 
   it('warns a user without a second factor, with a set-up link, before Start (#9629)', async () => {
-    authState.user = { mfaEnabled: false };
+    authState.user = { mfaEnabled: false, permissions };
     await goToReview('unattested_legacy');
     const note = screen.getByTestId('restore-review-second-factor-note');
     expect(note.getAttribute('data-tone')).toBe('warning');
@@ -496,13 +589,13 @@ describe('RestoreWizard', () => {
   });
 
   it.each(['attested', 'producer_only', 'pending', 'attestation_failed', 'something_new', undefined])('shows no second-factor note for a %s snapshot (#9629)', async (status) => {
-    authState.user = { mfaEnabled: false };
+    authState.user = { mfaEnabled: false, permissions };
     await goToReview(status);
     expect(screen.queryByTestId('restore-review-second-factor-note')).toBeNull();
   });
 
   it('puts a short "needs second factor" hint on an unverified snapshot card only when none is enrolled (#9629)', async () => {
-    authState.user = { mfaEnabled: false };
+    authState.user = { mfaEnabled: false, permissions };
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/snapshots') {
@@ -622,7 +715,7 @@ describe('RestoreWizard', () => {
   });
 
   it.each([null, {}])('treats an unknown second-factor state (%j) as informational, not a set-up warning (#9629)', async (user) => {
-    authState.user = user as { mfaEnabled?: boolean } | null;
+    authState.user = user && { permissions, ...user as object };
     await goToReview('unattested');
     expect(screen.getByTestId('restore-review-second-factor-note').getAttribute('data-tone')).toBe('info');
     expect(screen.queryByTestId('snapshot-second-factor-hint')).toBeNull();
@@ -992,7 +1085,7 @@ describe('RestoreWizard', () => {
     render(<RestoreWizard orgId="org-1" />);
 
     await screen.findByText('Latest restore job');
-    expect(screen.getAllByText('running').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Running').length).toBeGreaterThan(0);
     expect(screen.getByText('cmd-history-1')).toBeTruthy();
     expect(screen.getByText(/Target path: \/restore-target/i)).toBeTruthy();
   });
@@ -1085,11 +1178,10 @@ describe('RestoreWizard', () => {
     const input = screen.getByLabelText('Alternate path') as HTMLInputElement;
     expect(input.value).toBe('');
 
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
-    const start = screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /5\. Review/i })).toBeDisabled();
+    expect(screen.getByTestId('restore-missing')).toHaveTextContent('Enter a destination path to continue.');
 
-    fireEvent.click(screen.getByRole('button', { name: /Back/i }));
     fireEvent.change(screen.getByLabelText('Alternate path'), { target: { value: '/var/restore' } });
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
 
@@ -1314,12 +1406,14 @@ describe('RestoreWizard', () => {
 
   describe('#12638 a volume-root destination overwrites the originals', () => {
     const restoreRequests: Array<Record<string, unknown>> = [];
+    let deviceOsType: string | undefined;
     beforeEach(() => {
       restoreRequests.length = 0;
+      deviceOsType = undefined;
       fetchMock.mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === '/backup/snapshots') {
-          return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot', sizeBytes: 1024 }] });
+          return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot', sizeBytes: 1024, deviceOsType }] });
         }
         if (url === '/backup/snapshots/snap-1/browse') return makeJsonResponse({ data: [] });
         if (url.startsWith('/backup/restore?')) return makeJsonResponse({ data: [] });
@@ -1344,10 +1438,9 @@ describe('RestoreWizard', () => {
     it('warns, and blocks Start until the operator confirms overwriting the originals', async () => {
       await chooseDestination('C:\\');
       expect(screen.getByTestId('restore-root-target-warning').textContent).toMatch(/original/i);
-      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
-      expect((screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Confirm that the originals may be overwritten');
 
-      fireEvent.click(screen.getByRole('button', { name: /Back/i }));
       fireEvent.click(screen.getByTestId('restore-overwrite-originals'));
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
       expect(screen.getByTestId('restore-review-overwrites-originals')).toBeTruthy();
@@ -1365,8 +1458,18 @@ describe('RestoreWizard', () => {
       async (path) => {
         await chooseDestination(path);
         expect(screen.getByTestId('restore-root-target-warning')).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
-        expect((screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+      },
+    );
+
+    // #12747: a folder on Linux, where a disk is mounted on macOS.
+    it.each([['linux', false], ['macos', true], ['windows', true], [undefined, true]])(
+      '/Volumes/restore on %s: asks %s', async (os, asks) => {
+        deviceOsType = os;
+        await chooseDestination('/Volumes/restore');
+        expect(screen.queryByTestId('restore-root-target-warning') !== null).toBe(asks);
+        fireEvent.change(screen.getByLabelText('Alternate path'), { target: { value: '/' } });
+        expect(screen.getByTestId('restore-root-target-warning')).toBeTruthy();
       },
     );
 
@@ -1877,11 +1980,11 @@ describe('RestoreWizard', () => {
       const select = await screen.findByTestId('restore-device-select');
       fireEvent.change(select, { target: { value: 'dev-a' } });
 
-      for (let index = 0; index < 4; index += 1) {
+      for (let index = 0; index < 2; index += 1) {
         fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
       }
-      expect(screen.getByText('0 files selected')).toBeTruthy();
-      expect((screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Choose at least one file or folder to continue.');
+      expect(screen.getByRole('button', { name: /5\. Review/i })).toBeDisabled();
     });
 
     it('scopes to the device of a snapshot carried in from SnapshotBrowser', async () => {
