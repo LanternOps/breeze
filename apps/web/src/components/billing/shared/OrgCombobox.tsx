@@ -96,8 +96,9 @@ const LIST_ROOM_PX = 220;
 /**
  * Puts the list under its field, or above it where there is more room, inside what one sees of the
  * window: the keyboard of a phone makes that smaller (`visualViewport`), not the window itself.
+ * Returns the height that the list asked for.
  */
-function placeList(list: HTMLElement, field: HTMLElement): void {
+function placeList(list: HTMLElement, field: HTMLElement): number {
   const at = field.getBoundingClientRect();
   const seen = window.visualViewport;
   const top = (seen?.offsetTop ?? 0) + GAP_PX;
@@ -114,6 +115,16 @@ function placeList(list: HTMLElement, field: HTMLElement): void {
   list.style.maxHeight = `${height}px`;
   list.style.top = `${Math.max(top, Math.min(wish, bottom - height))}px`;
   list.style.left = `${Math.max(GAP_PX, Math.min(at.left, window.innerWidth - width - GAP_PX))}px`;
+  return wanted;
+}
+
+/** The height of a list without the limit that `placeList` gave it. */
+function fullHeight(list: HTMLElement): number {
+  const limit = list.style.maxHeight;
+  list.style.maxHeight = '';
+  const height = list.offsetHeight;
+  list.style.maxHeight = limit;
+  return height;
 }
 
 /**
@@ -153,6 +164,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   const capNoteId = useId();
   const optionId = (id: string) => `${listId}-opt-${id}`;
   const serverMode = onQueryChange !== undefined;
+  /** The letter that was typed on the closed field and opened the list. */
+  const typedRef = useRef<string | null>(null);
   const searchText = searchPlaceholder ?? t('billingUi.orgCombobox.searchPlaceholder');
 
   // Query reporting (server mode). Nothing is reported on mount: the query
@@ -187,16 +200,21 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     // exact failure this component exists to prevent. Focus sits in the search
     // field, so the cap note is wired to its aria-describedby below; a bare <p>
     // beside it would never reach a screen-reader user.
-    return { results: matches.slice(0, MAX_RESULTS), truncated: matches.length > MAX_RESULTS };
-  }, [options, query, serverMode]);
+    const shown = matches.slice(0, MAX_RESULTS);
+    // The one that is chosen is always in view while nothing is searched: past the cap it comes first.
+    const chosen = words.length === 0 ? matches.findIndex((o) => o.id === value) : -1;
+    if (chosen >= MAX_RESULTS) shown.splice(0, MAX_RESULTS, matches[chosen]!, ...matches.slice(0, MAX_RESULTS - 1));
+    return { results: shown, truncated: matches.length > MAX_RESULTS };
+  }, [options, query, serverMode, value]);
 
   // Where the cursor starts: at the first match, or in the whole list at the entry that is chosen. When
-  // none is chosen, or that one stands past the cap, it starts nowhere (-1): Enter on a list just opened
-  // must not choose the first organization of the alphabet.
+  // none is chosen it starts nowhere (-1): Enter on a list just opened must not choose the first
+  // organization of the alphabet.
   const firstActive = (typed: string) => {
     if (serverMode || typed.trim() !== '') return 0;
     const at = options.findIndex((o) => o.id === value);
-    return at < MAX_RESULTS ? at : -1;
+    // Past the cap it stands first, see `results`.
+    return at < MAX_RESULTS ? at : 0;
   };
   useEffect(() => { setActive(firstActive(query)); }, [query]);
   // Server results arrive after the query changes, so the list can shrink under
@@ -216,12 +234,14 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     list.popover = 'manual';
     if (!list.matches(':popover-open')) list.showPopover();
   }, [open]);
+  /** The height that the list asked for when it got its place. */
+  const placedFor = useRef(0);
   useLayoutEffect(() => {
     const list = popupRef.current, field = triggerRef.current;
     if (!open || !list || !field) return;
     const place = (e?: Event) => {
       // Its own list scrolls without the field moving.
-      if (!(e?.target instanceof Node && list.contains(e.target))) placeList(list, field);
+      if (!(e?.target instanceof Node && list.contains(e.target))) placedFor.current = placeList(list, field);
     };
     place();
     const seen = window.visualViewport;
@@ -235,11 +255,19 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
       seen?.removeEventListener('resize', place);
       seen?.removeEventListener('scroll', place);
     };
+  }, [open]);
+  // The search box stays where it is while the person types and the list gets shorter. Only a list that is
+  // longer than the one that got the place gets a new one: the first answer of a server, for instance.
+  useLayoutEffect(() => {
+    const list = popupRef.current, field = triggerRef.current;
+    if (open && list && field && fullHeight(list) > placedFor.current) placedFor.current = placeList(list, field);
   }, [open, results, note]);
   useEffect(() => {
     if (!open) return;
-    changeQuery(initialQuery);
-    setActive(firstActive(initialQuery));
+    const start = typedRef.current ?? initialQuery;
+    typedRef.current = null;
+    changeQuery(start);
+    setActive(firstActive(start));
     searchRef.current?.focus();
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
@@ -306,11 +334,20 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
         aria-describedby={describedBy}
         title={selected && inOneLine(selected)}
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        // Safari puts no focus on a pressed button: the search box would lose it to the window around, which
+        // closes the list before the click, and the click would open it again.
+        onMouseDown={(e) => { if (open) e.preventDefault(); }}
+        onClick={() => { if (open) close(); else setOpen(true); }}
         onKeyDown={(e) => {
           if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); return; }
           // A key that is held, such as the Enter that just chose, opens nothing again.
-          if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (!e.repeat) setOpen(true); }
+          if (!open && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) setOpen(true); return; }
+          // As a <select> goes to the name that one types.
+          if (!open && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
+            e.preventDefault();
+            typedRef.current = e.key;
+            setOpen(true);
+          }
         }}
         data-testid={`${testId}-trigger`}
         className={cn(
