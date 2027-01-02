@@ -35,9 +35,10 @@ type ListedPolicy = NamedPolicy & {
  * once. Not those of the MSP that only the MSP assigns; a person for some sites
  * may not edit a policy, but may assign it to a group of their site.
  */
-async function readActivePolicies(url: string): Promise<ListedPolicy[]> {
+async function readActivePolicies(url: string, signal: AbortSignal): Promise<ListedPolicy[]> {
   const policies = await fetchAllPages<ListedPolicy>(async (page, limit) => {
-    const response = await fetchWithAuth(`${url}&limit=${limit}&page=${page}`);
+    signal.throwIfAborted();
+    const response = await fetchWithAuth(`${url}&limit=${limit}&page=${page}`, { signal });
     if (!response.ok) throw new ListFetchError(response.status, `Policies read failed (status ${response.status})`);
     return response.json();
   }, { strictShape: true });

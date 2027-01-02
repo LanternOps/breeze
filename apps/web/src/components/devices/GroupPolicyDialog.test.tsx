@@ -125,3 +125,21 @@ describe('the policies on offer', () => {
     expect(JSON.parse(String(init!.body)).add).toEqual([{ level: 'device_group', targetId: 'g-alpha', priority: 0 }]);
   });
 });
+
+it('a window that is closed while it reads the policies asks for no further page', async () => {
+  const reads = () => mockFetch.mock.calls.filter(([url]) => String(url).startsWith('/configuration-policies?'));
+  let answer!: (response: Response) => void;
+  mockFetch.mockImplementation((url: string) => (url.startsWith('/configuration-policies?')
+    ? new Promise((resolve) => { answer = resolve; })
+    : Promise.resolve(json({ data: [] }))));
+  const view = render(<GroupPolicyDialog open groups={[ofAll]} onClose={vi.fn()} onApplied={vi.fn()} />);
+  await waitFor(() => expect(reads()).toHaveLength(1));
+  const signal = reads()[0]![1]?.signal;
+  expect(signal?.aborted).toBe(false);
+  view.rerender(<GroupPolicyDialog open={false} groups={[ofAll]} onClose={vi.fn()} onApplied={vi.fn()} />);
+  expect(signal?.aborted).toBe(true);
+  // An answer that was already on its way: a full page, with more behind it.
+  answer(json({ data: Array.from({ length: 100 }, (_, i) => ({ id: `p-${i}`, name: `Policy ${i}`, orgId: null })), pagination: { page: 1, limit: 100, total: 150 } }));
+  await new Promise((done) => setTimeout(done, 20));
+  expect(reads()).toHaveLength(1);
+});
