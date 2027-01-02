@@ -2800,6 +2800,18 @@
       "uninstallCommand": "Commande de désinstallation",
       "managedByBreezeHint": "Géré par Breeze. Ce package ne peut être ni modifié ni supprimé, et aucune nouvelle version ne peut lui être ajoutée ici."
     },
+    "addToPolicy": {
+      "action": "Ajouter à une politique existante",
+      "title": "Ajouter à une politique logicielle",
+      "meaning": "Choisissez une politique. Elle s’ouvre avec les titres sélectionnés ajoutés, et rien ne change avant son enregistrement.",
+      "search": "Rechercher des politiques",
+      "none": "Aucune politique logicielle ne peut recevoir ces titres. Créez-en plutôt une nouvelle.",
+      "noMatch": "Aucune politique ne correspond à la recherche.",
+      "open": "Ouvrir la politique",
+      "readFailed": "Impossible de charger les politiques logicielles",
+      "added": "Titres ajoutés aux règles ci-dessous : {{formatted}}. Vérifiez-les, puis enregistrez la politique.",
+      "already": "Déjà dans cette politique, non ajoutés à nouveau : {{names}}"
+    },
     "softwareInventory": {
       "allowed": "Autorisé",
       "allowedRequired": "Autorisé, obligatoire",
