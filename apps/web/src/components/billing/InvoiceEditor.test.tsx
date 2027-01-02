@@ -265,6 +265,17 @@ describe('InvoiceEditor', () => {
     expect(screen.queryByTestId('invoice-line-remove-child')).not.toBeInTheDocument();
   });
 
+  it('removes a line with a sign that has a name, and keeps the name of the line in view beside the columns', async () => {
+    render(<InvoiceEditor detail={draft([{ ...manualLine, id: 'l1', name: 'Managed workstation' }])} onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('invoice-editor')).toBeInTheDocument());
+    const remove = screen.getByTestId('invoice-line-remove-l1');
+    expect(remove).toHaveAccessibleName('Remove: Managed workstation');
+    // The word made the table wider than its card at 1280 px.
+    expect(remove.textContent).toBe('');
+    expect(remove.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('invoice-line-name-l1').closest('td')).toHaveClass('sticky', 'left-0', 'bg-card');
+  });
+
   it('warns when a line is taxable but no tax rate is configured', async () => {
     const taxable = { ...manualLine, taxable: true };
     const { rerender } = render(<InvoiceEditor detail={draft([taxable])} onChanged={vi.fn()} />);

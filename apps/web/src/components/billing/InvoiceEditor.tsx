@@ -2,6 +2,7 @@ import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
+import { Trash2 } from 'lucide-react';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -763,18 +764,20 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
             {/* Labeled, keyboard-reachable scroll region: the row's fixed-width
                 inputs set a min-content width beyond phone viewports, so the
                 table scrolls inside the card instead of bleeding past its
-                rounded edge (same pattern as QuoteDetail's LineTable). */}
-            <div className="overflow-x-auto" role="region" aria-label={t('invoiceEditor.linesScrollAria')} tabIndex={0}>
+                rounded edge (same pattern as QuoteDetail's LineTable). The name of
+                a line stays in view beside them; the scroll padding keeps a field
+                that gets the focus from under it. */}
+            <div className="overflow-x-auto scroll-pl-44" role="region" aria-label={t('invoiceEditor.linesScrollAria')} tabIndex={0}>
             <table className="w-full min-w-[40rem] text-sm" data-testid="invoice-editor-lines">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="min-w-[11rem] px-3 py-2 font-medium">{t('invoiceEditor.table.item')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('invoiceEditor.table.qty')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('invoiceEditor.table.price')}</th>
-                  <th className="px-3 py-2 text-center font-medium">{t('invoiceEditor.table.tax')}</th>
-                  <th className="px-3 py-2 text-center font-medium" title={t('invoiceEditor.table.customerVisibleTitle')}>{t('invoiceEditor.table.customerVisible')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('invoiceEditor.table.total')}</th>
-                  <th className="px-3 py-2" />
+                  <th className="sticky left-0 z-[1] min-w-[11rem] bg-card px-3 py-2 font-medium">{t('invoiceEditor.table.item')}</th>
+                  <th className="px-1 py-2 text-right font-medium">{t('invoiceEditor.table.qty')}</th>
+                  <th className="px-1 py-2 text-right font-medium">{t('invoiceEditor.table.price')}</th>
+                  <th className="px-1 py-2 text-center font-medium">{t('invoiceEditor.table.tax')}</th>
+                  <th className="px-1 py-2 text-center font-medium" title={t('invoiceEditor.table.customerVisibleTitle')}>{t('invoiceEditor.table.customerVisible')}</th>
+                  <th className="px-2 py-2 text-right font-medium">{t('invoiceEditor.table.total')}</th>
+                  <th className="px-1 py-2" />
                 </tr>
               </thead>
               <tbody>
@@ -1149,6 +1152,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   );
 }
 
+/** The arrows of a number field take the room of two digits. */
+const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
 function LineRow({
   line, children, currency, isPending, onPatch, onRemove, onDirtyChange,
 }: {
@@ -1330,7 +1336,7 @@ function LineRow({
   return (
     <>
       <tr id={`invoice-line-row-${line.id}`} className="border-t" data-testid={`invoice-line-${line.id}`}>
-        <td className="px-3 py-2">
+        <td className="sticky left-0 z-[1] bg-card px-3 py-2">
           {(line.ticketNumber || line.ticketCategory) && (
             <div className="mb-1 flex items-center gap-1.5 text-xs">
               {line.ticketNumber && (
@@ -1362,7 +1368,7 @@ function LineRow({
           />
           <UnsavedFieldHint id={unsavedHintId('invoice-line', line.id, 'name')} show={nameDirty} />
         </td>
-        <td className="px-3 py-2 text-right">
+        <td className="px-1 py-2 text-right">
           <input
             id={`invoice-line-${qtyKey}`}
             type="number" min="0" step="0.01" value={qty} disabled={!canWrite || isPending(qtyKey)}
@@ -1371,11 +1377,11 @@ function LineRow({
             onChange={(e) => { setQty(e.target.value); qtyEdited.current = true; hold(qtyKey); }}
             onBlur={commitQty}
             data-testid={`invoice-line-qty-${line.id}`}
-            className={`h-8 w-20 rounded-md border bg-background px-2 text-right text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(qtyDirty, saved)}`}
+            className={`h-8 w-16 rounded-md border bg-background px-2 text-right text-sm ${NO_SPINNER} transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(qtyDirty, saved)}`}
           />
           <UnsavedFieldHint id={unsavedHintId('invoice-line', line.id, 'qty')} show={qtyDirty} />
         </td>
-        <td className="px-3 py-2 text-right">
+        <td className="px-1 py-2 text-right">
           <input
             id={`invoice-line-${priceKey}`}
             type="number" min="0" step="0.01" value={price} disabled={!canWrite || isPending(priceKey)}
@@ -1384,11 +1390,11 @@ function LineRow({
             onChange={(e) => { setPrice(e.target.value); priceEdited.current = true; hold(priceKey); }}
             onBlur={commitPrice}
             data-testid={`invoice-line-price-${line.id}`}
-            className={`h-8 w-24 rounded-md border bg-background px-2 text-right text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(priceDirty, saved)}`}
+            className={`h-8 w-24 rounded-md border bg-background px-1.5 text-right text-sm ${NO_SPINNER} transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(priceDirty, saved)}`}
           />
           <UnsavedFieldHint id={unsavedHintId('invoice-line', line.id, 'price')} show={priceDirty} />
         </td>
-        <td className="px-3 py-2 text-center">
+        <td className="px-1 py-2 text-center">
           <input
             type="checkbox" checked={line.taxable} disabled={!canWrite || isPending(taxableKey)}
             // Explicit name: header-cell inference doesn't survive the
@@ -1398,7 +1404,7 @@ function LineRow({
             data-testid={`invoice-line-taxable-${line.id}`}
           />
         </td>
-        <td className="px-3 py-2 text-center">
+        <td className="px-1 py-2 text-center">
           <input
             type="checkbox" checked={line.customerVisible} disabled={!canWrite || isPending(visibleKey)}
             // The abbreviated "Cust" column header only explains itself via a
@@ -1408,19 +1414,20 @@ function LineRow({
             data-testid={`invoice-line-visible-${line.id}`}
           />
         </td>
-        <td className="px-3 py-2 text-right">
+        <td className="px-2 py-2 text-right">
           {formatMoney(line.lineTotal, currency)}
           <SrSaved show={saved} label={t('invoiceEditor.saved')} testId={`invoice-line-saved-${line.id}`} />
         </td>
-        <td className="px-3 py-2 text-right">
+        <td className="px-1 py-2 text-right">
           {canWrite && (
             <button
               type="button" onClick={() => onRemove(line.id)} disabled={isPending(removeKey)}
               aria-label={t('invoiceEditor.removeNamed', { item: rowLabelItem })}
               data-testid={`invoice-line-remove-${line.id}`}
-              className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+              title={t('invoiceEditor.remove')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:w-11"
             >
-              {t('invoiceEditor.remove')}
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
         </td>
@@ -1454,8 +1461,8 @@ function LineRow({
       {children.map((ch) => (
         <tr key={ch.id} className="border-t bg-muted/20 text-xs text-muted-foreground" data-testid={`invoice-line-child-${ch.id}`}>
           <td className="px-3 py-1.5 pl-8"><span aria-hidden="true">↳ </span>{lineTitle(ch)}{!ch.customerVisible ? t('invoiceEditor.hiddenSuffix') : ''}</td>
-          <td className="px-3 py-1.5 text-right">{quantityText(ch.quantity)}</td>
-          <td className="px-3 py-1.5 text-right">{formatMoney(ch.unitPrice, currency)}</td>
+          <td className="px-1 py-1.5 text-right">{quantityText(ch.quantity)}</td>
+          <td className="px-1 py-1.5 text-right">{formatMoney(ch.unitPrice, currency)}</td>
           <td colSpan={4} />
         </tr>
       ))}
