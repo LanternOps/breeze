@@ -142,3 +142,12 @@ export function sqlTextArray(values: readonly unknown[]): SQL<unknown> {
 export function uuidIsOneOf(column: SQLWrapper, ids: readonly string[]): SQL<unknown> {
   return sql`${column} = ANY(${sql.param(ids)}::uuid[])`;
 }
+
+/**
+ * `column NOT IN (...)` with the whole list as ONE bind parameter, for the same
+ * reason as {@link uuidIsOneOf}. A subquery instead of `<> ALL($1)`, because
+ * Postgres can hash it: `<> ALL` under a generic plan scans the list per row.
+ */
+export function uuidIsNoneOf(column: SQLWrapper, ids: readonly string[]): SQL<unknown> {
+  return sql`${column} NOT IN (SELECT unnest(${sql.param(ids)}::uuid[]))`;
+}
