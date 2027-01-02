@@ -6,6 +6,7 @@ import { OrgChoice, type OrgChoiceOption } from '../shared/OrgChoice';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError, mayHaveHappened } from '../../lib/runAction';
 import { asList } from '@/lib/asList';
 import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleIcon, type DeviceRole } from '@/lib/deviceRoles';
@@ -125,6 +126,9 @@ export default function ManualAssetModal({
   const isEdit = existing != null;
 
   const [form, setForm] = useState<FormState>(() => emptyForm(organizationId ?? ''));
+  // The page reads its own list, which can arrive after the one of the header.
+  const headerOrgName = useOrgStore((s) => s.organizations?.find((o) => o.id === form.orgId)?.name);
+  const headerOrgsReading = useOrgStore((s) => s.organizationsLoaded === false && !s.organizationsFailure);
   /** What the window filled in by itself. */
   const [seed, setSeed] = useState(form);
   const [submitting, setSubmitting] = useState(false);
@@ -475,7 +479,7 @@ export default function ManualAssetModal({
                   type="text"
                   disabled
                   data-testid="manual-asset-org"
-                  value={orgs.find((o) => o.id === form.orgId)?.name ?? t('common:layout.org.unknown')}
+                  value={orgs.find((o) => o.id === form.orgId)?.name ?? headerOrgName ?? t(headerOrgsReading ? 'common:states.loading' : 'common:layout.org.unknown')}
                   className="w-full rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground"
                 />
               </>

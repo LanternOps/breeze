@@ -79,6 +79,7 @@ export default function CreateTicketPage() {
   const orgScope = useOrgScope();
   const orgDefaultApplied = useRef(false);
   const [orgs, setOrgs] = useState<OrgChoiceOption[]>([]);
+  const [orgsRead, setOrgsRead] = useState(false);
   const categoryRead = useTicketCategories();
   const { categories } = categoryRead;
   // The category of the picked form, while no categories are there to adopt it from.
@@ -172,6 +173,7 @@ export default function CreateTicketPage() {
         setOrgLocked(true);
       } else if (orgResult && !(orgResult instanceof ListFetchError)) {
         setOrgs(orgResult);
+        setOrgsRead(true);
       } else {
         // 403 here usually means an org-scoped session whose token landed after
         // mount — re-read the claims before declaring failure.
@@ -285,7 +287,8 @@ export default function CreateTicketPage() {
   // An optional device holds the ticket only once one is chosen or linked.
   const deviceHolds = !!(deviceId || linkedDeviceId) && !deviceOptions.canSubmit;
   const missing = [
-    ...(orgId || orgLocked ? [] : [t('common:labels.organization')]),
+    // A link or the header can name one that is not in the list, or not yet: nobody has seen its name.
+    ...(orgLocked || orgs.some((o) => o.id === orgId) ? [] : [t('common:labels.organization')]),
     ...(subject.trim() || selectedForm ? [] : [t('createTicketPage.subject')]),
   ];
   const canSubmit = !!orgId && missing.length === 0 && !deviceHolds;
@@ -426,8 +429,8 @@ export default function CreateTicketPage() {
             first={{ id: '', name: t('createTicketPage.selectOrganization') }}
             value={orgId}
             // The header or the address chooses before the list is read.
-            chosenName={orgs.length === 0 ? t('common:states.loading') : undefined}
-            busy={orgs.length === 0 && orgId !== ''}
+            chosenName={orgsRead ? undefined : t('common:states.loading')}
+            busy={!orgsRead}
             onChange={(next) => (clearedByOrgChange().length > 0 ? setAskedOrg(next) : changeOrg(next))}
             className={TICKET_FIELD_CLASS}
           />

@@ -144,8 +144,8 @@ describe('OrgChoice', () => {
     });
 
     it('in one city are told apart by the address', () => {
-      render(choice({ options: [TWINS[0]!, { ...TWINS[1]!, billingAddressCity: 'Harbour' }], unchosen: undefined }));
-      expect(names().slice(1)).toEqual(['Main (1 Quay · Harbour)', 'main  (2 Gate · Harbour)']);
+      render(choice({ options: [TWINS[0]!, { ...TWINS[1]!, billingAddressCity: 'harbour' }], unchosen: undefined }));
+      expect(names().slice(1)).toEqual(['Main (1 Quay · Harbour)', 'main  (2 Gate · harbour)']);
     });
 
     it('get no line that says the same, or nothing', () => {

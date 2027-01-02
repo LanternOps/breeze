@@ -251,7 +251,6 @@ describe('CreateTicketPage', () => {
     }
 
     async function submittedBody() {
-      await waitFor(() => expect(screen.queryByTestId('create-ticket-org-input')?.textContent).not.toBe('Loading…'));
       fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
       await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
       fireEvent.click(screen.getByTestId('create-ticket-submit'));
@@ -522,6 +521,28 @@ describe('CreateTicketPage', () => {
       await act(async () => arrive(makeJsonResponse({ data: MANY })));
       await waitFor(() => expect(field()).toHaveTextContent('Customer 3'));
       expect(field().tagName).toBe('BUTTON');
+    });
+
+    it('sends no ticket for an organization that the list has not named', async () => {
+      let arrive!: (r: Response) => void;
+      serveMany(new Promise<Response>((resolve) => { arrive = resolve; }));
+      window.history.replaceState(null, '', '#orgId=org-3');
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(field()).toHaveTextContent('Loading…'));
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+      expect(screen.getByTestId('create-ticket-submit')).toBeDisabled();
+      await act(async () => arrive(makeJsonResponse({ data: MANY })));
+      await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).toBeEnabled());
+    });
+
+    it.each([['an empty list', []], ['a list without it', MANY]])('says that %s does not know the one of the link', async (_, data) => {
+      serveMany(makeJsonResponse({ data }));
+      window.history.replaceState(null, '', '#orgId=org-gone');
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(field()).toHaveTextContent('Unknown organization'));
+      expect(field()).not.toHaveAttribute('aria-busy');
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+      expect(screen.getByTestId('create-ticket-submit')).toBeDisabled();
     });
 
     it('finds one by its name, and the same one again asks and clears nothing', async () => {

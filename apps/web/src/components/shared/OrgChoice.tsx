@@ -35,7 +35,7 @@ function tellApart(options: readonly OrgChoiceOption[]): readonly OrgComboboxOpt
   return options.map((option) => {
     const others = byName.get(option.name.trim().toLowerCase())!.filter(({ id }) => id !== option.id);
     if (option.detail || others.length === 0) return option;
-    const own = [cityOf, addressOf].find((say) => say(option) !== '' && others.every((other) => say(other) !== say(option)));
+    const own = [cityOf, addressOf].find((say) => say(option) !== '' && others.every((other) => say(other).toLowerCase() !== say(option).toLowerCase()));
     return own ? { ...option, detail: own(option) } : option;
   });
 }

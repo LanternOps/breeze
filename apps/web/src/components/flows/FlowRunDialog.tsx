@@ -50,6 +50,7 @@ export function FlowRunDialog({
   const { t } = useTranslation('flows');
   const organizations = useOrgStore((s) => s.organizations) ?? [];
   const organizationsLoaded = useOrgStore((s) => s.organizationsLoaded);
+  const organizationsReading = useOrgStore((s) => s.organizationsLoaded === false && !s.organizationsFailure);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const partnerWide = flow.ownerScope === 'partner' || flow.orgId === null;
   const inputs = flow.definition.inputs;
@@ -184,7 +185,10 @@ export function FlowRunDialog({
               labelClassName="text-sm font-medium"
               options={orgOptions}
               first={{ id: '', name: t('run.selectOrg') }}
-              value={orgId}
+              // The header or the earlier run chooses before the list is read.
+              value={orgId || (organizationsReading ? chosenOrgId : '')}
+              chosenName={organizationsReading ? t('common:states.loading') : undefined}
+              busy={organizationsReading}
               onChange={setOrgId}
               invalid={orgMissing}
               describedBy={orgMissing ? 'flow-run-org-error' : undefined}

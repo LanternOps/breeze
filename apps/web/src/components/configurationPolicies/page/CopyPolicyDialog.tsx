@@ -74,7 +74,7 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
   const { open, onClose, source, organizations, creator } = props;
   useTranslation(['policies', 'common']);
   const { available: hpCollectionAvailable } = useFeatureAvailable('hp_warranty_collection');
-  const organizationsReading = useOrgStore((s) => !s.organizationsLoaded && !s.error);
+  const organizationsReading = useOrgStore((s) => !s.organizationsLoaded && !s.organizationsFailure);
   const titleId = useId();
   const [name, setName] = useState(() => i18n.t('policies:configurationPolicies.copyPolicy.defaultName', { name: source.name }));
   const [owner, setOwner] = useState<OwnerChoice>(() => initialOwnerFor(props));

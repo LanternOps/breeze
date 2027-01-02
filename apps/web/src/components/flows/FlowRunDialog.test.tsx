@@ -124,6 +124,24 @@ describe('FlowRunDialog', () => {
     }
   });
 
+  it('says that the list is read while the header already chose, and then the name', () => {
+    const { organizations } = orgState.value;
+    Object.assign(orgState.value, { currentOrgId: organizations[0]!.id, organizations: [], organizationsLoaded: false });
+    const dialog = () => <FlowRunDialog open flow={flow({ ownerScope: 'partner', orgId: null, definition: NO_INPUTS })} onClose={vi.fn()} />;
+    try {
+      const { rerender } = render(dialog());
+      const field = screen.getByLabelText('Organization');
+      expect(field).toHaveTextContent('Loading…');
+      expect(field).toHaveAttribute('aria-busy', 'true');
+      Object.assign(orgState.value, { organizations, organizationsLoaded: true });
+      rerender(dialog());
+      expect(field).toHaveValue(organizations[0]!.id);
+      expect(field).not.toHaveAttribute('aria-busy');
+    } finally {
+      Object.assign(orgState.value, { organizations, organizationsLoaded: true });
+    }
+  });
+
   it('renders queue-full and inputs_invalid inline', async () => {
     const user = userEvent.setup();
     api.startFlowRun.mockRejectedValueOnce(new ActionError('x', 429, 'flow_queue_full', { error: 'flow_queue_full' }));

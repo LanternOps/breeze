@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -293,6 +293,16 @@ describe('the owner of the copy among more than ten organizations', () => {
     await screen.findByTestId('config-policy-copy-carried');
     expect(field()).toHaveTextContent(i18n.t('common:states.loading'));
     expect(field()).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('looks at the read of this list only, not at the error that the sites share', async () => {
+    useOrgStore.setState({ organizationsLoaded: false, organizationsFailure: null, error: 'sites' });
+    open({ organizations: [], source: elsewhere });
+    await screen.findByTestId('config-policy-copy-carried');
+    expect(field()).toHaveTextContent(i18n.t('common:states.loading'));
+    act(() => useOrgStore.setState({ organizationsFailure: 'failed', error: null }));
+    expect(field()).toHaveTextContent('Unknown organization');
+    expect(field()).not.toHaveAttribute('aria-busy');
   });
 
   it('is asked for when a person who may not choose the MSP has none', async () => {

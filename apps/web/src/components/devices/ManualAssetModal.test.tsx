@@ -5,11 +5,13 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import ManualAssetModal from './ManualAssetModal';
 import type { Device } from './deviceTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -147,8 +149,20 @@ describe('ManualAssetModal — the organization', () => {
     expect(screen.getAllByText('Organization')).toHaveLength(1);
     expect(screen.getByLabelText('Organization')).toHaveValue('Customer 3');
     unmount();
+    act(() => useOrgStore.setState({ organizationsLoaded: true }));
     fleet({ organizationId: 'gone' });
     expect(screen.getByLabelText('Organization')).toHaveValue('Unknown organization');
+  });
+
+  it('is named by the list of the header, or is still read, while the page has no list yet', () => {
+    act(() => useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: null }));
+    fleet({ organizationId: 'org-3', orgs: [] });
+    const field = screen.getByLabelText('Organization');
+    expect(field).toHaveValue('Loading…');
+    act(() => useOrgStore.setState({ organizations: MANY as never, organizationsLoaded: true }));
+    expect(field).toHaveValue('Customer 3');
+    act(() => useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed' }));
+    expect(field).toHaveValue('Unknown organization');
   });
 });
 

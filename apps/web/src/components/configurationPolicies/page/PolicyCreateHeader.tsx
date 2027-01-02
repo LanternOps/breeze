@@ -86,7 +86,7 @@ function DraftLockedLine({ draft, focusFields }: { draft: PolicyDraftApi; focusF
 export default function PolicyCreateHeader({ draft, organizations, onActivate }: PolicyCreateHeaderProps) {
   useTranslation(['policies', 'common']);
   const { kind, draft: d, nameError, ownerError } = draft;
-  const organizationsReading = useOrgStore((s) => !s.organizationsLoaded && !s.error);
+  const organizationsReading = useOrgStore((s) => !s.organizationsLoaded && !s.organizationsFailure);
   const mspOffered = offersMspOwner(kind);
   const orgChoice = offersOrgChoice(kind);
   const ownerOrgId = d.owner.kind === 'org' ? d.owner.orgId : null;
