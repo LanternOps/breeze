@@ -163,11 +163,13 @@ export const getPax8Order = (orderId: string) =>
   fetchWithAuth(`/pax8/orders/${encodeURIComponent(orderId)}`);
 export const listPax8Subscriptions = (
   orgId: string,
-  { page, limit, search }: { page: number; limit: number; search?: string },
+  { page, limit, search, sort, order }: { page: number; limit: number; search?: string; sort?: 'product'; order?: 'asc' | 'desc' },
   signal?: AbortSignal,
 ) => {
   const params = new URLSearchParams({ orgId, page: String(page), limit: String(limit) });
   if (search) params.set('search', search);
+  if (sort) params.set('sort', sort);
+  if (order) params.set('order', order);
   return fetchWithAuth(`/pax8/subscriptions?${params}`, { signal });
 };
 export const getProvisionDetails = (productId: string) =>

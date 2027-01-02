@@ -5,6 +5,7 @@ import {
   type AddPax8OrderLineRequest,
   listPax8Orders,
   listPax8Products,
+  listPax8Subscriptions,
   readData,
   readListPage,
   updatePax8OrderLine,
@@ -38,6 +39,15 @@ describe('Pax8 ordering API client', () => {
     expect(fetchWithAuth).toHaveBeenLastCalledWith('/pax8/products?search=50%25+%26+more&page=2&limit=50');
     void listPax8Products({ productIds: ['a', 'b'], limit: 100 });
     expect(fetchWithAuth).toHaveBeenLastCalledWith('/pax8/products?productIds=a%2Cb&limit=100');
+  });
+
+  it('asks for the subscriptions in the order that is named, and in none when none is', () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response());
+    const { signal } = new AbortController();
+    void listPax8Subscriptions('org-1', { page: 2, limit: 50, search: 'a&b', sort: 'product', order: 'desc' }, signal);
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/pax8/subscriptions?orgId=org-1&page=2&limit=50&search=a%26b&sort=product&order=desc', { signal });
+    void listPax8Subscriptions('org-1', { page: 1, limit: 100 });
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/pax8/subscriptions?orgId=org-1&page=1&limit=100', { signal: undefined });
   });
 
   it('does not take a page without its total for a whole list', async () => {

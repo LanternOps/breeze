@@ -59,7 +59,7 @@ describe('the requests of the Pax8 subscriptions of one organization', () => {
     await rowOf('Product a');
     const reads = fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/pax8/subscriptions'));
     expect(reads.length).toBeGreaterThan(0);
-    for (const url of reads) expect(Object.fromEntries(new URL(url, 'http://x').searchParams)).toMatchObject({ orgId: 'org-1', page: '1' });
+    for (const url of reads) expect(Object.fromEntries(new URL(url, 'http://x').searchParams)).toMatchObject({ orgId: 'org-1', page: '1', sort: 'product', order: 'asc' });
     await typeQuantity('Product a', '7');
     expect(sent()).toEqual([]);
   });

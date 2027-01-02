@@ -2,8 +2,7 @@ import '@/lib/i18n';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
-import type { Pax8Subscription } from '../../lib/api/pax8Orders';
+import { listPax8Subscriptions, type Pax8Subscription } from '../../lib/api/pax8Orders';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListSource, type ObjectAction, type Page } from '../shared/list';
 import { loadErrorFromStatus } from '../shared/states';
@@ -24,9 +23,7 @@ const isUnavailable = (subscription: Pax8Subscription) =>
 interface Query { page: number; limit: number; search: string }
 
 async function readPage(orgId: string, query: Query, signal: AbortSignal): Promise<Page<Pax8Subscription>> {
-  const asked = new URLSearchParams({ orgId, page: String(query.page), limit: String(query.limit), sort: 'product', order: 'asc' });
-  if (query.search) asked.set('search', query.search);
-  const response = await fetchWithAuth(`/pax8/subscriptions?${asked}`, { signal });
+  const response = await listPax8Subscriptions(orgId, { ...query, sort: 'product', order: 'asc' }, signal);
   const payload = await response.json().catch(() => null) as { data?: Pax8Subscription[]; pagination?: { total?: number } } | null;
   if (!response.ok || !Array.isArray(payload?.data)) throw loadErrorFromStatus(response.ok ? 500 : response.status, payload);
   return { rows: payload.data, total: payload.pagination?.total ?? payload.data.length };
