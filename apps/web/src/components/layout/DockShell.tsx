@@ -20,8 +20,8 @@ const NAME_KEYS = {
   ticketReply: 'common:layout.header.ticketReply',
 } as const satisfies Record<DockTool, string>;
 
-/** The buttons in the header that show and hide a tool. They stay from page to page. */
-const TOGGLE = 'header [aria-pressed]';
+/** The buttons in the header that show and hide a tool, marked in `Header.tsx`. They stay from page to page. */
+const TOGGLE = 'header [data-dock-toggle]';
 /** On a phone Breeze AI and Help are entries of the account menu: without a carried reply the header has none of those buttons. */
 const ACCOUNT_MENU = 'header [data-testid="account-menu-button"]';
 /** A tool marks what it is there to type into. One without a mark takes the focus as a whole. */

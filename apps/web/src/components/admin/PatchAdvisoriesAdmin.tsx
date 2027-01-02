@@ -15,6 +15,7 @@ import {
   type AdvisorySort,
   type AdvisoryState,
 } from '@/lib/api/patchAdvisories';
+import { wasReplaced } from '../../hooks/requestLimit';
 import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
 import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { ADVISORY_STATES, patchAdvisoryFilterFields } from './patchAdvisoryFilter';
@@ -88,7 +89,7 @@ export default function PatchAdvisoriesAdmin() {
       const failure = loadErrorFromThrown(err);
       throw failure && { ...failure, message: t('patchAdvisories.loadFailed') };
     } finally {
-      if (afterChange && !signal.aborted) {
+      if (afterChange && !wasReplaced(signal)) {
         rowsAreOld.current = false;
         setBusy(false);
       }

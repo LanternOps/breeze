@@ -460,6 +460,7 @@ export default function Header() {
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
             title={t('layout.header.aiTitle', { keys: keys('Shift+A') })}
             aria-label={t('layout.header.ai')}
+            data-dock-toggle
             aria-pressed={isAiOpen}
           >
             <Sparkles className="h-5 w-5" />
@@ -477,6 +478,7 @@ export default function Header() {
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
             title={t('layout.header.helpTitle', { keys: keys('Shift+H') })}
             aria-label={t('layout.header.help')}
+            data-dock-toggle
             aria-pressed={isHelpOpen}
           >
             <BookOpen className="h-5 w-5" />
@@ -499,6 +501,7 @@ export default function Header() {
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
             title={t('layout.header.ticketReply')}
             aria-label={t('layout.header.ticketReply')}
+            data-dock-toggle
             aria-pressed={replyOpen}
           >
             <MessageSquareReply className="h-5 w-5" />

@@ -3,7 +3,9 @@ import '@/lib/i18n';
 import type { DeploymentTargetConfig, FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { asList } from '@/lib/asList';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
-import { fetchAllSites } from '@/lib/fetchAllSites';
+import { fetchAllPages } from '@/lib/fetchAllPages';
+import { sortByDisplayName } from '@/lib/sortByDisplayName';
+import { withRequestLimit } from '../../../hooks/requestLimit';
 import { useDeviceOptions } from '../../../hooks/useDeviceOptions';
 import { useOrgStore } from '../../../stores/orgStore';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -106,7 +108,12 @@ function ChosenFilter({ filter, ...owner }: { filter: FilterConditionGroup } & O
   const groups = useRead(uses(filter, 'groupId') ? groupsUrl(owner) : null, readGroups);
   const sites = useRead(
     uses(filter, 'siteId') ? (owner.orgId ? `/orgs/sites?organizationId=${encodeURIComponent(owner.orgId)}` : '/orgs/sites') : null,
-    (url, signal) => fetchAllSites<Named>(url, { signal }),
+    async (url, signal) => sortByDisplayName(await fetchAllPages<Named>(
+      (page, limit) => withRequestLimit(signal, async (limited) =>
+        readBody(await fetchWithAuth(`${url}${url.includes('?') ? '&' : '?'}page=${page}&limit=${limit}`, { signal: limited }))),
+      { aliasKeys: ['sites'] },
+    ) ?? []),
+    { eachRequest: true },
   );
   const organizations = useOrgStore((s) => s.organizations);
   const names = {

@@ -141,6 +141,8 @@ export function scheduleStoredLocaleAfterHydration(
   // English is what the server drew. A change from now on comes through `subscribeLocale`.
   if (readResolvedLocalePreference() === i18next.language) return;
   schedule(() => {
+    // A new frame came first. It takes the stored locale itself, once its own islands are alive.
+    if (newFrame) return;
     const resolved = readResolvedLocalePreference();
     if (resolved !== i18next.language) void applyLocale(resolved);
   });

@@ -152,14 +152,17 @@ describe('the dashboard of a person whose role opens none of its cards (#14905)'
     expect(state.getByRole('link', { name: 'Field notes' })).toHaveAttribute('href', '/extensions/field-notes/list');
   });
 
-  it('stays away while the recently viewed card is there', async () => {
+  it('keeps its links under the recently viewed card, and says that there is nothing else', async () => {
     useRecentsStore.getState().hydrate('u1');
     useRecentsStore.getState().recordDevice({ id: 'd1', name: 'host-1' });
     signIn(BILLING);
     render(<DashboardPage />);
-    await screen.findByTestId('dashboard-recently-viewed');
-    await settle();
-    expect(noCards()).toBeNull();
+    const state = within(await screen.findByTestId('dashboard-no-cards'));
+    const recent = screen.getByTestId('dashboard-recently-viewed');
+    expect(recent).toHaveTextContent('host-1');
+    expect(recent.compareDocumentPosition(noCards()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(state.getByRole('heading', { level: 2 })).toHaveTextContent('Nothing else on the dashboard for your role');
+    expect(state.getByRole('link', { name: 'Quotes' })).toHaveAttribute('href', '/billing/quotes');
   });
 
   describe('the service desk, whose role reads tickets and time alone', () => {

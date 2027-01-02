@@ -28,8 +28,8 @@ function HeaderButtons() {
   const help = useHelpStore();
   return (
     <header>
-      <button type="button" aria-pressed={ai.isOpen} onClick={ai.toggle}>AI</button>
-      <button type="button" aria-pressed={help.isOpen} onClick={help.toggle}>Help</button>
+      <button type="button" data-dock-toggle aria-pressed={ai.isOpen} onClick={ai.toggle}>AI</button>
+      <button type="button" data-dock-toggle aria-pressed={help.isOpen} onClick={help.toggle}>Help</button>
     </header>
   );
 }
@@ -180,6 +180,28 @@ describe('the dock and the keyboard', () => {
     expect(screen.getByRole('button', { name: /^Close/ })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(button('Help')).toHaveFocus();
+  });
+
+  describe('beside another button in the header that is pressed or not, such as the sound of the notifications', () => {
+    const Sound = () => <header><button type="button" aria-pressed={false}>Sound</button></header>;
+
+    it('the chat that opens by itself leaves the focus on it', () => {
+      render(<Sound />);
+      open();
+      button('Sound').focus();
+      act(() => useAiStore.getState().open());
+      expect(dock()).not.toHaveAttribute('inert');
+      expect(button('Sound')).toHaveFocus();
+    });
+
+    it('Close does not give the focus to it', async () => {
+      render(<Sound />);
+      const user = open();
+      act(() => useAiStore.getState().open());
+      screen.getByTestId('ai-chat-close').focus();
+      await user.keyboard('{Enter}');
+      expect(button('AI')).toHaveFocus();
+    });
   });
 
   it('the chat that opens by itself leaves the focus where it is', () => {

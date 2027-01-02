@@ -41,6 +41,14 @@ export type Stage = {
 };
 
 /**
+ * The web server draws with today's date and the browser with the day of the answers, so the timesheet, which
+ * names the week, differs in a text when it comes alive. React says so (#418) and draws it again. On any other
+ * page, and for anything but a text, #418 is a fault of the page.
+ */
+const isWeekOfTheTimesheet = (address: string, message: string): boolean =>
+  new URL(address).pathname === '/timesheet' && message.includes('React error #418;') && message.includes('args[]=text&');
+
+/**
  * Puts the made-up API, the clock and the signed-in person in front of the page. Call before the first `goto`.
  * `refused`: the person of the last visit comes back, and the server no longer knows them.
  */
@@ -63,9 +71,7 @@ export async function setStage(page: Page, options: { signedIn: boolean; refused
   }, { signedIn: options.signedIn, person: user, ids: ID });
 
   page.on('pageerror', (error) => {
-    // The web server draws with today's date and the browser with the day of the answers, so a page that
-    // names the week differs when it comes alive. React says so (#418) and draws it again.
-    if (!error.message.includes('React error #418')) errors.push(error.message);
+    if (!isWeekOfTheTimesheet(page.url(), error.message)) errors.push(error.message);
   });
   // The live event socket opens and stays silent.
   await page.routeWebSocket(/.*/, () => {});

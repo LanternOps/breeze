@@ -47,7 +47,7 @@ test('classifier: docs-only path sets report code=false docs=true agent=false ap
     const run = classify(paths);
     assert.equal(run.status, 0, run.stderr);
     const readers = paths.includes('apps/docs/src/content/docs/agent.mdx')
-      ? 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts'
+      ? 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/services/aiToolsDocs.test.ts apps/api/src/system/connections/registry.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts packages/shared/src/utils/docsMapping.test.ts'
       : paths.includes('README.md')
         ? 'apps/api/src/db/bootstrapDocs.test.ts'
         : paths.includes('apps/docs/astro.config.mjs')
@@ -267,7 +267,7 @@ test('merge_group: a docs-only entry is classified docs-only', () => {
     { seed: { 'docs/guide.md': 'a\n', 'apps/docs/src/content/docs/agent.mdx': 'b\n', 'README.md': 'c\n' } },
   );
   assert.equal(execution.status, 0, execution.stdout + execution.stderr);
-  assert.equal(output, 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=true\nreader_tests=apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/db/bootstrapDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
+  assert.equal(output, 'code=false\ndocs=true\nagent=false\napp=false\napi=false\nweb=false\nportal=false\naddins=false\nm365=false\nrust=false\ntopology_browser=false\nagent_code=false\nintegration=false\npath_readers=true\nreader_tests=apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/db/bootstrapDocs.test.ts apps/api/src/services/aiToolsDocs.test.ts apps/api/src/system/connections/registry.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts packages/shared/src/utils/docsMapping.test.ts');
 });
 
 test('merge_group: a mixed entry is classified as code', () => {

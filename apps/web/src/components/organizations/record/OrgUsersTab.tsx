@@ -11,11 +11,13 @@ import { toUserRow } from '@/components/settings/userRow';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EmptyState, ReadRegion, readBody, useRead } from '@/components/shared/states';
 import { showToast } from '@/components/shared/Toast';
+import { withRequestLimit } from '@/hooks/requestLimit';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { fetchAllSites } from '@/lib/fetchAllSites';
+import { fetchAllPages } from '@/lib/fetchAllPages';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
-import { handleSessionExpired, useAuthStore } from '@/stores/auth';
+import { sortByDisplayName } from '@/lib/sortByDisplayName';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import { orgMemberFriendly } from './orgMemberRefusals';
 import OrgMemberRoleDialog from './OrgMemberRoleDialog';
 import type { OrgFetch } from './orgRecordFetch';
@@ -76,9 +78,13 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
     const body = await readBody<{ data?: RoleOption[] }>(await orgFetch(url, { signal }));
     return (body.data ?? []).filter((role) => role.scope === 'organization');
   });
-  const sites = useRead(inviting && canReadSites ? `/orgs/sites?organizationId=${orgId}` : null, (url) =>
-    fetchAllSites<{ id: string; name: string }>(url, { orgIdOverride: orgId }, { strictShape: true }),
-  );
+  const sites = useRead(inviting && canReadSites ? `/orgs/sites?organizationId=${orgId}` : null, async (url, signal) =>
+    sortByDisplayName(await fetchAllPages<{ id: string; name: string }>(
+      (page, limit) => withRequestLimit(signal, async (limited) =>
+        readBody(await fetchWithAuth(`${url}&page=${page}&limit=${limit}`, { signal: limited, orgIdOverride: orgId }))),
+      { aliasKeys: ['sites'], strictShape: true },
+    ) ?? []),
+  { eachRequest: true });
   const ownEmail = sameEmail(teamEmail, currentUserEmail);
   // The refusal names nobody, so the person is looked up in the team's list.
   const team = useRead(teamEmail && canMove && !ownEmail ? '/users' : null, async (url, signal) => {

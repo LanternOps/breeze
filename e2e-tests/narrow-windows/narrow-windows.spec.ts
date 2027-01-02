@@ -161,6 +161,25 @@ test('a tab that is measured while another one is open is found', async ({ page 
   expect(await asking(page, stage, { path: `${device}#scripts`, shows, within: panelOf('scripts') })).toBe('does not show "12.4.1"');
 });
 
+// React says #418 for every page that the server and the browser draw differently. One difference is made by this stage itself.
+test('only the week of the timesheet may differ from what the server drew', async ({ page }) => {
+  const thrownIn = async (path: string, shows: string[], what: 'text' | 'HTML') => {
+    const stage = await open(page, { path, shows });
+    stage.errors.length = 0;
+    const heard = page.waitForEvent('pageerror');
+    // As React does it.
+    await page.evaluate((args) => {
+      reportError(new Error(`Minified React error #418; visit https://react.dev/errors/418?args[]=${args}&args[]= for the full message`));
+    }, what);
+    await heard;
+    page.removeAllListeners('pageerror');
+    return stage.errors.length;
+  };
+  expect(await thrownIn('/timesheet', ['T-2026-1234567'], 'text')).toBe(0);
+  expect(await thrownIn('/timesheet', ['T-2026-1234567'], 'HTML')).toBe(1);
+  expect(await thrownIn('/settings', ['Custom Fields'], 'text')).toBe(1);
+});
+
 // The sign-in page shows the name of the partner too, so the words alone would take it for the page.
 test('an address that leads to the sign-in page is found', async ({ page }) => {
   const target = { path: '/organizations', shows: [COMPOUND] };

@@ -97,9 +97,9 @@ const NOT_READ: DashboardQueryState<never> = { data: null, error: null, isLoadin
  * In place of the cards when the role may read none of them (Partner Billing, a
  * service desk): the pages of the left menu that this person can open.
  */
-function NoCardsState({ besideTickets }: {
-  /** The ticket tile stands above, so it is not "nothing". */
-  besideTickets: boolean;
+function NoCardsState({ besideOthers }: {
+  /** The ticket tile or the recently viewed card stands above, so it is not "nothing". */
+  besideOthers: boolean;
 }) {
   const { t } = useTranslation('common');
   const viewer = useNavViewer();
@@ -141,8 +141,8 @@ function NoCardsState({ besideTickets }: {
       testId="dashboard-no-cards"
       headingLevel={2}
       icon={<LayoutDashboard className="h-7 w-7" />}
-      title={besideTickets ? t('dashboard.noCards.titleBesideTickets') : t('dashboard.noCards.title')}
-      description={besideTickets ? t('dashboard.noCards.descriptionBesideTickets') : t('dashboard.noCards.description')}
+      title={besideOthers ? t('dashboard.noCards.titleBesideTickets') : t('dashboard.noCards.title')}
+      description={besideOthers ? t('dashboard.noCards.descriptionBesideTickets') : t('dashboard.noCards.description')}
       action={
         <ul className="flex max-w-2xl flex-wrap justify-center gap-2">
           {links.map((link) => (
@@ -314,8 +314,7 @@ export default function DashboardPage() {
     user?.permissions !== undefined &&
     !CARD_PERMISSIONS.some(([resource, action]) => hasPermission(user.permissions, resource, action)) &&
     [devices, alertsSummary, alerts, patch, security, vulns, dashboardGroups].every((q) => !q.isLoading && !q.data) &&
-    !tickets.isLoading &&
-    !showRecentlyViewed;
+    !tickets.isLoading;
   const ticketTile = tickets.data !== null || (tickets.error != null && hasPermission(user?.permissions, 'tickets', 'read'));
 
   return (
@@ -350,7 +349,8 @@ export default function DashboardPage() {
       {noCards ? (
         <>
           {ticketTile && <KpiStrip devices={NOT_READ} alerts={NOT_READ} tickets={tickets} patch={NOT_READ} onRetry={refresh} />}
-          <NoCardsState besideTickets={ticketTile} />
+          {showRecentlyViewed && <RecentlyViewedCard entries={recentEntries} />}
+          <NoCardsState besideOthers={ticketTile || showRecentlyViewed} />
         </>
       ) : (
         <>
