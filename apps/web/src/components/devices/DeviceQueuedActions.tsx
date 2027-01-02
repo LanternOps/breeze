@@ -288,9 +288,9 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                 <li
                   key={running.id}
                   data-testid="power-hold-running-row"
-                  className="flex items-center justify-between gap-3"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
                 >
-                  <p className="min-w-0 text-xs text-foreground/80">
+                  <p className="min-w-0 flex-1 basis-48 text-xs text-foreground/80">
                     {t("queuedActions.powerHold.body", {
                       action: actionName(heldPowerRow.type),
                       command: actionName(running.type),
