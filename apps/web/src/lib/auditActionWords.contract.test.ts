@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -18,7 +18,10 @@ import { auditActionByRule, type AuditActionWords } from './auditActionRule';
  * named `…AUDIT…` or `…_ACTION(S)`. It does not see one that is put together
  * while the API runs (`ticket.bulk_${action}`, the catch-all `api.<method>.…`).
  */
-const API = resolve(__dirname, '../../../api/src');
+const REPO = resolve(__dirname, '../../../..');
+const API = join(REPO, 'apps/api/src');
+/** The extensions are compiled into the API and write into the same log. */
+const SOURCES = [API, ...readdirSync(join(REPO, 'ee')).map((name) => join(REPO, 'ee', name, 'src')).filter((dir) => existsSync(dir))];
 const { actions, actionWords, resourceTypes } = enAdmin.audit;
 
 const MARK = '\u0001';
@@ -49,13 +52,14 @@ function sourceFiles(dir: string): string[] {
 
 const CODE = /^[a-z][\w-]*(?:\.[\w-]+)+$/;
 
-/** The actions in one file: `action: '…'` of an audit entry, and the constants that hold one. */
+/** The actions in one file: of an audit entry, of a call that writes one, and in the constants that hold one. */
 function actionsIn(file: ts.SourceFile): string[] {
   const found: string[] = [];
-  const texts = (node: ts.Expression): void => {
-    if (ts.isStringLiteralLike(node)) found.push(node.text);
-    else if (ts.isConditionalExpression(node)) { texts(node.whenTrue); texts(node.whenFalse); }
-    else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) texts(node.expression);
+  const textsOf = (node: ts.Expression): string[] => {
+    if (ts.isStringLiteralLike(node)) return [node.text];
+    if (ts.isConditionalExpression(node)) return [...textsOf(node.whenTrue), ...textsOf(node.whenFalse)];
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return textsOf(node.expression);
+    return [];
   };
   const codes = (node: ts.Node): void => {
     if (ts.isStringLiteralLike(node)) { if (CODE.test(node.text)) found.push(node.text); }
@@ -70,10 +74,17 @@ function actionsIn(file: ts.SourceFile): string[] {
   };
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && node.initializer && /AUDIT|_ACTIONS?$/.test(node.name.getText(file))) codes(node.initializer);
+    if (ts.isCallExpression(node) && /audit/i.test(node.expression.getText(file))) {
+      for (const argument of node.arguments) textsOf(argument).filter((text) => CODE.test(text)).forEach((text) => found.push(text));
+    }
     if (ts.isObjectLiteralExpression(node)) {
-      const named = (name: string) => node.properties.find((property) => property.name?.getText(file) === name);
-      const action = named('action');
-      if (action && ts.isPropertyAssignment(action) && (named('resourceType') || inAuditCall(node))) texts(action.initializer);
+      const hasType = node.properties.some((property) => property.name?.getText(file) === 'resourceType');
+      for (const property of node.properties) {
+        if (!ts.isPropertyAssignment(property) || !/^action$|auditAction$/i.test(property.name.getText(file))) continue;
+        // Without a sign that this is an entry, one word can be anything.
+        const entry = hasType || inAuditCall(node);
+        found.push(...textsOf(property.initializer).filter((text) => entry || CODE.test(text)));
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -85,16 +96,16 @@ describe('the words of the audit log', () => {
   const written = new Map<string, string>();
 
   beforeAll(() => {
-    for (const path of sourceFiles(API)) {
+    for (const path of SOURCES.flatMap(sourceFiles)) {
       const text = readFileSync(path, 'utf8');
       if (!text.includes('udit') && !text.includes('UDIT')) continue;
       for (const action of actionsIn(ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true))) {
-        if (!written.has(action)) written.set(action, relative(API, path));
+        if (!written.has(action)) written.set(action, relative(REPO, path));
       }
     }
     // `mcp.<method>`, with a dot for each slash.
     for (const [, method] of readFileSync(join(API, 'routes/mcpServer.ts'), 'utf8').matchAll(/case '([a-z]+(?:\/[a-z]+)+)':/g)) {
-      written.set(`mcp.${method!.replaceAll('/', '.')}`, 'routes/mcpServer.ts');
+      written.set(`mcp.${method!.replaceAll('/', '.')}`, 'apps/api/src/routes/mcpServer.ts');
     }
   }, 120_000);
 
