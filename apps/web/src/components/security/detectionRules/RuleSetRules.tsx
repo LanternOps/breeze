@@ -138,6 +138,10 @@ export default function RuleSetRules({
                     <td colSpan={5} className="px-4 py-3">
                       <pre
                         data-testid={`rule-source-${rule.id}`}
+                        role="group"
+                        aria-label={rule.name}
+                        // Else the keyboard could not scroll it in every browser.
+                        tabIndex={0}
                         // No width of its own: a long line scrolls in here and does not widen the table.
                         className="max-h-96 w-0 min-w-full overflow-auto whitespace-pre rounded-md border bg-background p-3 font-mono text-xs"
                       >

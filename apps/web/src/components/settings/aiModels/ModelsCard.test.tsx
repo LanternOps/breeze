@@ -305,7 +305,7 @@ describe('a saved model, before the list was read again', () => {
     const turnOff = async (answer: Response, onChanged: () => Promise<void>) => {
       fetchWithAuth.mockResolvedValue(answer);
       const view = render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, defaultFor: chat })])} onChanged={onChanged} />);
-      toggle().focus();
+      // Not every browser focuses a pressed checkbox, so nothing here does it either.
       fireEvent.click(toggle());
       fireEvent.click(await screen.findByTestId('ai-offering-disable-confirm-submit'));
       await waitFor(() => expect(showToast).toHaveBeenCalled());

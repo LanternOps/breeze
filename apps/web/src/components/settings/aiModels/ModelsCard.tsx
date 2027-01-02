@@ -199,7 +199,7 @@ export default function ModelsCard({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="min-w-0 break-words text-sm font-medium">{o.displayName}</span>
                       {o.verification && (
-                        <span data-testid={`ai-model-verification-${key}`} className={`min-w-0 break-words rounded-full px-2 py-0.5 text-xs ${VERIFICATION_CLASS[o.verification.state]}`}>
+                        <span data-testid={`ai-model-verification-${key}`} className={`min-w-0 break-words rounded-xl px-2 py-0.5 text-xs ${VERIFICATION_CLASS[o.verification.state]}`}>
                           {verificationLabel(o.verification, t)}
                         </span>
                       )}
@@ -252,7 +252,11 @@ export default function ModelsCard({
                         // `disabled` would drop the focus that the question gives back.
                         aria-disabled={switchDisabled || undefined}
                         aria-describedby={blocked && !o.enabled ? `ai-offering-blocker-${key}` : undefined}
-                        onChange={(e) => { if (!switchDisabled) onToggle(o, e.target.checked); }}
+                        onChange={(e) => {
+                          // Not every browser focuses a pressed checkbox, and the question gives back only a focus that was here.
+                          e.target.focus();
+                          if (!switchDisabled) onToggle(o, e.target.checked);
+                        }}
                         className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                       />
                     </label>

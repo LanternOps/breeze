@@ -30,9 +30,12 @@ export default function RuleSetDetailsForm({
   };
   const changed = Object.keys(patch).length > 0;
   useUnsavedForm(changed);
-  // The pencil that opened the form is gone.
+  // The pencil that opened the form is gone, and the focus with it. The form can open late,
+  // after a read: then not from who went on to something else.
   const nameRef = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => nameRef.current?.focus(), []);
+  useLayoutEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) nameRef.current?.focus();
+  }, []);
 
   return (
     <form
