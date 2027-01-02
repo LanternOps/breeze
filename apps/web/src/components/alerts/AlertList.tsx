@@ -369,8 +369,9 @@ export default function AlertList({
               {showOrgColumn && <th className="px-3 py-3">{t('common:labels.organization')}</th>}
               <th className="px-3 py-3">{t('alertList.title')}</th>
               <th className="px-3 py-3">{t('alertList.severity')}</th>
-              <th className="px-3 py-3">{t('alertList.status')}</th>
+              {/* Before the status, so that its two votes are not under the fixed actions of a small window. */}
               {showVerdicts && <th className="px-3 py-3">{t('alertList.aiVerdict')}</th>}
+              <th className="px-3 py-3">{t('alertList.status')}</th>
               <th className="px-3 py-3">{t('alertList.triggered')}</th>
               <th className={cn('px-3 py-3 text-right', STICKY_END, 'sm:bg-muted')}>{t('alertList.actions')}</th>
             </tr>
@@ -432,7 +433,7 @@ export default function AlertList({
                         </span>
                       </td>
                     )}
-                    <td data-name-cell="" className={cn('max-w-[280px] px-3 py-3', CARD_CELL, 'max-sm:order-1 max-sm:w-[calc(100%-1.75rem)]')}>
+                    <td data-name-cell="" className={cn('max-w-[280px] px-3 py-3', showVerdicts && (showOrgColumn ? 'max-w-[200px] 2xl:max-w-[280px]' : 'max-w-[240px] 2xl:max-w-[280px]'), CARD_CELL, 'max-sm:order-1 max-sm:w-[calc(100%-1.75rem)]')}>
                       <div className="min-w-0">
                         <p className="flex min-w-0 text-sm font-medium" title={alert.title}>
                           <EntityLink kind="alert" id={alert.id} name={alert.title} />
@@ -498,17 +499,6 @@ export default function AlertList({
                         {t(/* i18n-dynamic */ `alertList.severityLabel.${alert.severity}`)}
                       </span>
                     </td>
-                    <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-3')}>
-                      <span
-                        className={cn(
-                          'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
-                          statusConfig[alert.status].color
-                        )}
-                      >
-                        {t(/* i18n-dynamic */ `alertList.statusLabel.${alert.status}`)}
-                      </span>
-                      <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1 max-w-[160px]" />
-                    </td>
                     {showVerdicts && <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-7', !alert.aiVerdict && 'max-sm:hidden')} onClick={e => e.stopPropagation()}>
                       {alert.aiVerdict ? (
                         <AlertVerdictBadge
@@ -520,6 +510,17 @@ export default function AlertList({
                         <span title={t('alertVerdict.none')}>—</span>
                       )}
                     </td>}
+                    <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-3')}>
+                      <span
+                        className={cn(
+                          'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
+                          statusConfig[alert.status].color
+                        )}
+                      >
+                        {t(/* i18n-dynamic */ `alertList.statusLabel.${alert.status}`)}
+                      </span>
+                      <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1 max-w-[160px]" />
+                    </td>
                     <td className={cn('whitespace-nowrap px-3 py-3 text-sm text-muted-foreground', CARD_CELL, 'max-sm:order-6')}>
                       <div className="flex items-center gap-1">
                         <Calendar className="h-3 w-3" />

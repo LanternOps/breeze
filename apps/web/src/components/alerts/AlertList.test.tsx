@@ -213,3 +213,13 @@ describe('AlertList device cell (#14760)', () => {
     expect(screen.getAllByText('web-02')).toHaveLength(1);
   });
 });
+
+it('puts the AI verdict before the status, so that its votes are not under the fixed actions', () => {
+  render(<AlertList alerts={[{ ...baseAlert, aiVerdict: baseVerdict }]} />);
+  const names = screen.getAllByRole('columnheader').map((header) => header.textContent);
+  expect(names.indexOf('AI Verdict')).toBe(names.indexOf('Severity') + 1);
+  expect(names.indexOf('Status')).toBe(names.indexOf('AI Verdict') + 1);
+  const cells = within(screen.getAllByRole('row')[1]).getAllByRole('cell');
+  expect(cells[names.indexOf('AI Verdict')]).toContainElement(screen.getByTestId('alert-verdict-badge'));
+  expect(cells[names.indexOf('Status')]).toHaveTextContent('Active');
+});
