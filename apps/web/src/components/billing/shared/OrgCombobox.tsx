@@ -21,6 +21,7 @@ import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { cn } from '../../../lib/utils';
+import { armGestureTailGuard, armTouchTailGuard } from '../../shared/Dialog';
 import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 
@@ -190,9 +191,11 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   }, [options, query, serverMode]);
 
   // Where the cursor starts: at the first match, or in the whole list at the entry that is chosen. When
-  // that one stands past the cap it starts nowhere (-1), so Enter on a list just opened changes nothing.
+  // none is chosen, or that one stands past the cap, it starts nowhere (-1): Enter on a list just opened
+  // must not choose the first organization of the alphabet.
   const firstActive = (typed: string) => {
-    const at = typed === '' && selected && !serverMode ? options.indexOf(selected) : 0;
+    if (serverMode || typed.trim() !== '') return 0;
+    const at = options.findIndex((o) => o.id === value);
     return at < MAX_RESULTS ? at : -1;
   };
   useEffect(() => { setActive(firstActive(query)); }, [query]);
@@ -247,9 +250,19 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
 
   // Arrow keys walk past the visible part of a long list.
   const activeRef = useRef<HTMLLIElement>(null);
-  useEffect(() => { if (open && activeRef.current) scrollWithinNearest(activeRef.current); }, [active, open]);
+  /** The pointer stands on the entry already: a list that scrolls then brings another one under it. */
+  const byPointer = useRef(false);
+  useEffect(() => {
+    if (open && activeRef.current && !byPointer.current) scrollWithinNearest(activeRef.current);
+    byPointer.current = false;
+  }, [active, open]);
 
-  const choose = (id: string) => {
+  const choose = (id: string, press?: MouseEvent) => {
+    // The rest of a double click or double tap must not reach what the list lay over.
+    if (press && press.detail > 0) {
+      armGestureTailGuard();
+      if ((press as Partial<PointerEvent>).pointerType === 'touch') armTouchTailGuard(press);
+    }
     setOpen(false);
     triggerRef.current?.focus();
     onSelect(id);
@@ -261,7 +274,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
     // Without a match, too: Enter must not send the form around it.
-    if (e.key === 'Enter') { e.preventDefault(); if (results[active]) choose(results[active].id); }
+    if (e.key === 'Enter') { e.preventDefault(); if (results[active] && !e.repeat) choose(results[active].id); }
   };
 
   const triggerLook =
@@ -297,7 +310,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
           if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); return; }
-          if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpen(true); }
+          // A key that is held, such as the Enter that just chose, opens nothing again.
+          if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (!e.repeat) setOpen(true); }
         }}
         data-testid={`${testId}-trigger`}
         className={cn(
@@ -379,8 +393,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
                   <button
                     type="button"
                     tabIndex={-1}
-                    onMouseEnter={() => setActive(idx)}
-                    onClick={() => choose(o.id)}
+                    onMouseEnter={() => { if (idx !== active) { byPointer.current = true; setActive(idx); } }}
+                    onClick={(e) => choose(o.id, e.nativeEvent)}
                     title={inOneLine(o)}
                     data-testid={`${testId}-option-${o.id}`}
                     className={`block w-full wrap-anywhere px-3 py-1.5 text-left text-sm ${idx === active ? 'bg-muted' : ''} ${o.id === value ? 'font-medium' : ''}`}

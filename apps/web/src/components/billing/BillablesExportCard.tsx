@@ -99,7 +99,7 @@ export default function BillablesExportCard() {
             first={{ id: '', name: t('billablesExport.allOrganizations') }}
             value={orgId}
             onChange={setOrgId}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+            className="mt-0.5 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
           />
         </div>
         <button type="button" onClick={() => void download()} disabled={downloading} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50" data-testid="billables-export-download">

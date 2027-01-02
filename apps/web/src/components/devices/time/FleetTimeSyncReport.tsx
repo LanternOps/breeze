@@ -449,7 +449,7 @@ export default function FleetTimeSyncReport() {
             }))}
             first={{ id: '', name: t('timeFleet.all') }}
             value={state.siteId}
-            chosenName={sites === null ? t('common:states.loading') : undefined}
+            chosenName={sites === null ? t('common:states.loading') : t('common:filters.value.unknownSite')}
             onChange={(siteId) => change({ siteId, page: 1 })}
             className="h-auto w-64 min-w-0 rounded border border-border bg-background p-2 text-base"
             oneLine

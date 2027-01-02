@@ -77,7 +77,15 @@ export function OrgChoice({
 
   return (
     <>
-      <label id={labelId} htmlFor={fieldId} className={labelClassName}>{label}</label>
+      <label
+        id={labelId}
+        htmlFor={fieldId}
+        className={labelClassName}
+        // As with a <select>: a press on the label puts the focus on the field and opens nothing.
+        onClick={short ? undefined : (event) => { event.preventDefault(); if (!disabled) field.current?.focus(); }}
+      >
+        {label}
+      </label>
       {short ? (
         <select
           ref={setField}

@@ -224,3 +224,41 @@ describe('OrgChoice', () => {
     expect(screen.getByText(SOUTH)).toHaveClass('wrap-anywhere');
   });
 });
+
+describe('OrgChoice under the hand', () => {
+  it('chooses nobody by Enter twice, or by Enter that is held', () => {
+    const onChange = vi.fn();
+    render(choice({ onChange }));
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter', repeat: true });
+    fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
+    expect(onChange).not.toHaveBeenCalled();
+    // The first arrow goes to the first one.
+    fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('org-0');
+  });
+
+  it('opens nothing by a press on the label, which puts the focus on the field', () => {
+    render(choice());
+    fireEvent.click(screen.getByText('Organization', { selector: 'label' }));
+    expect(field()).toHaveFocus();
+    expect(screen.queryByTestId('org-popover')).toBeNull();
+  });
+
+  it('swallows the second half of a double click on an entry', () => {
+    const under = vi.fn();
+    render(<>{choice()}<button type="button" onClick={under}>Save</button></>);
+    fireEvent.click(field());
+    fireEvent.click(screen.getByTestId('org-option-org-3'), { detail: 1 });
+    fireEvent.click(screen.getByText('Save'), { detail: 2 });
+    expect(under).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Save'), { detail: 1 });
+    expect(under).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the closed field one row with its arrow in every place', () => {
+    render(choice({ value: 'south', className: 'mt-1 w-full rounded-md border px-2 py-1.5' }));
+    expect(field()).toHaveClass('inline-flex');
+  });
+});

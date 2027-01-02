@@ -211,6 +211,17 @@ describe('OrgCombobox', () => {
     expect(scrollWithinNearest).toHaveBeenLastCalledWith(screen.getByTestId('srv-list').children[1]);
   });
 
+  it('does not scroll under the pointer, which would bring another entry to where the click goes', () => {
+    render(<OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="srv" />);
+    fireEvent.click(screen.getByTestId('srv-trigger'));
+    vi.mocked(scrollWithinNearest).mockClear();
+    fireEvent.mouseEnter(screen.getByTestId('srv-option-org-3'));
+    expect(screen.getByTestId('srv-search')).toHaveAttribute('aria-activedescendant', screen.getByTestId('srv-list').children[2]!.id);
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId('srv-search'), { key: 'ArrowDown' });
+    expect(scrollWithinNearest).toHaveBeenLastCalledWith(screen.getByTestId('srv-list').children[3]);
+  });
+
   it('offers the next matches below the list while there are more, and the search keeps the focus', () => {
     const onMore = vi.fn();
     const props = { options: orgs, value: 'org-1', onSelect: vi.fn(), onQueryChange: vi.fn(), label: 'Customer', testId: 'srv' };

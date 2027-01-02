@@ -26,7 +26,10 @@ const PLACES = [
 describe('an organization is chosen with OrgChoice', () => {
   it.each(PLACES)('%s', (file) => {
     const source = readFileSync(resolve(__dirname, '..', file), 'utf8');
-    expect(source).toContain('<OrgChoice');
+    const part = source.match(/<OrgChoice[\s\S]*?\n\s*\/>/)?.[0];
+    expect(part).toBeDefined();
+    // It would take the place of the row that holds the name and the arrow.
+    expect(part, 'a display class on the field').not.toMatch(/\bclassName="(?:[^"]* )?(?:block|flex|inline|grid)[ "]/);
     expect(source, 'organizations drawn as <option>').not.toMatch(/(?:orgs|organizations|orgOptions)\.map\(\s*\(?\w+\)?\s*=>\s*\(?\s*<option/i);
   });
 });
