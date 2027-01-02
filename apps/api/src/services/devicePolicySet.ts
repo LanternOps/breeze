@@ -68,10 +68,10 @@ export const POLICY_SET_FEATURE_TYPES = [
 ] as const;
 /**
  * Never read by the heartbeat's set: `maintenance` is read by the alert evaluation's
- * (`alertEvaluationPolicySet.ts`) and by `maintenanceWindowBatch.ts`, `security` and
- * `system_protection` by `devicePolicySetBatch.ts`.
+ * (`alertEvaluationPolicySet.ts`) and by `maintenanceWindowBatch.ts`, `automation`,
+ * `security` and `system_protection` by `devicePolicySetBatch.ts`.
  */
-export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'maintenance' | 'security' | 'system_protection';
+export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'automation' | 'maintenance' | 'security' | 'system_protection';
 export type PolicyAssignmentLevel = (typeof configPolicyAssignments.$inferSelect)['level'];
 
 export type EventLogSettingsRow = Pick<typeof configPolicyEventLogSettings.$inferSelect,

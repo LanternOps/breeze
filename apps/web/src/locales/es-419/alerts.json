@@ -854,6 +854,8 @@
     "channelTypeLocked": "El tipo de un canal no se puede cambiar. Cree un canal nuevo en su lugar.",
     "emailConfiguration": "Configuración de correo electrónico",
     "addRecipient": "Agregar destinatario",
+    "recipientNumber": "Destinatario {{number}}",
+    "phoneNumber": "Número de teléfono {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Configuración Slack",
     "webhookUrl": "URL de webhook",
@@ -977,8 +979,6 @@
       "allPhoneFormat": "Todos los números de teléfono SMS deben usar el formato E.164 (por ejemplo, +1234567890).",
       "fromPhoneFormat": "El número de remitente debe estar en formato E.164 (por ejemplo, +1234567890)."
     },
-    "recipientNumber": "Destinatario {{number}}",
-    "phoneNumber": "Número de teléfono {{number}}",
     "headerNumber": "Encabezado {{number}}",
     "headerKeyNumber": "Encabezado {{number}}: clave",
     "headerValueNumber": "Encabezado {{number}}: valor",

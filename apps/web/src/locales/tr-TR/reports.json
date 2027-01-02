@@ -816,6 +816,7 @@
         "businessEmailOnly": "İş raporları yalnızca aşağıdaki e-posta adreslerine gönderilir. Kuruluş kişileri eklenemez.",
         "partnerOwnedEmailOnly": "Bu rapor tüm kuruluşları kapsadığından yalnızca aşağıdaki e-posta adreslerine gönderilir. Kuruluş kişileri eklenemez.",
         "oneTimeNotEmailed": "Tek seferlik raporlar e-postayla gönderilmez. Bu raporu kişilere göndermek için yinelenen bir zamanlama seçin.",
+        "emailAddress": "E-posta adresi",
         "emailAddresses": "E-posta adresleri"
       },
       "reportTypes": {

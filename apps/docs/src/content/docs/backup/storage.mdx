@@ -220,7 +220,7 @@ Breeze does not create buckets or manage these settings: it does not turn on Obj
 
 ### Tested S3-compatible stores
 
-Breeze CI runs an S3-compatibility suite against **RustFS 1.1.0** (single node, path-style addressing, HTTP/1.1) on every change to the API. It is the same RustFS the development stack (`docker-compose.dev.yml`) runs. The suite exercises the calls Breeze itself makes:
+Breeze CI runs an S3-compatibility suite against the RustFS release that the development stack pins in `docker-compose.dev.yml` (**1.1.0** as of December 2026; single node, path-style addressing, HTTP/1.1) on every change to the API. The suite exercises the calls Breeze itself makes:
 
 - Object upload and download with content type and metadata, and ranged reads
 - Presigned download URLs, and presigned uploads that refuse to overwrite (`If-None-Match: *`), including several uploads racing for the same key and an expired URL
@@ -234,8 +234,10 @@ Not verified against RustFS, so test them yourself before relying on them:
 - **Server-side encryption.** RustFS accepts SSE-S3 only when it is started with `RUSTFS_SSE_S3_MASTER_KEY` (or a KMS). See [Encryption](/backup/encryption/).
 - **Object Lock** and provider-enforced snapshot immutability.
 - **Multi-node (distributed) RustFS.**
-- **HTTP/2 clients.** RustFS 1.0.6 does not answer `Expect: 100-continue` over HTTP/2 ([rustfs/rustfs#9460](https://github.com/rustfs/rustfs/issues/9460)), which can delay each multipart part. Breeze's own clients use HTTP/1.1.
+- **HTTP/2 clients.** The [RustFS 1.1.0 release notes](https://github.com/rustfs/rustfs/releases/tag/1.1.0) list HTTP/2 compatibility as an open limitation. Breeze's own clients use HTTP/1.1.
 - **The agent's own S3 client.** It uses a subset of the calls above, plus SSE and Object Lock.
+
+Before you upgrade your own RustFS to 1.1.0, check the number of drives per erasure set in each storage pool. RustFS 1.1.0 does not start if the pools use different widths; stay on your current version in that case.
 
 Other S3-compatible services (AWS S3, Wasabi, Backblaze B2, Cloudflare R2, MinIO) are supported but not covered by this suite.
 

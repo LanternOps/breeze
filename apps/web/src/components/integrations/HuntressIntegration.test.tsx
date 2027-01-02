@@ -307,6 +307,16 @@ describe("HuntressIntegration", () => {
     });
   });
 
+  it("ties the four secret fields to their labels (#12858)", async () => {
+    mockPartnerLoad();
+
+    render(<HuntressIntegration />);
+
+    for (const name of [/^Deployment Account Key/, /^API Key/, /^API Secret/, /^Webhook Secret/]) {
+      expect((await screen.findByLabelText(name)).tagName).toBe("INPUT");
+    }
+  });
+
   it("blocks a half-credential (key without secret): shows an error, disables Save, and never POSTs", async () => {
     const user = userEvent.setup();
     useOrgStore.setState({ currentOrgId: null });
