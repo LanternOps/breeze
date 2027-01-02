@@ -115,7 +115,7 @@ describe('StateRegion', () => {
   // The window takes back a focus that is lost, and is then outside the region.
   describe.each([['a dialog', Dialog], ['a drawer', Drawer]] as const)('in %s', (_what, Window) => {
     async function retryInWindow() {
-      const at = (view: View) => <Window open onClose={() => {}} title="Setup"><Page view={view} /></Window>;
+      const at = (view: View) => <Window open onClose={() => {}} title="Setup"><div tabIndex={0} data-testid="scroller"><Page view={view} /></div></Window>;
       const { rerender } = render(at('error'));
       const retry = screen.getByTestId('e-retry');
       // After the first focus of the window, which comes with the next frame.
@@ -136,6 +136,14 @@ describe('StateRegion', () => {
       await show('loading');
       await show('content');
       expect(screen.getByRole('heading', { name: 'Three alerts' })).toHaveFocus();
+    });
+
+    it('leaves the focus on a part around the region that the person went to', async () => {
+      const show = await retryInWindow();
+      act(() => screen.getByTestId('scroller').focus());
+      expect(screen.getByTestId('scroller')).toHaveFocus();
+      await show('content');
+      expect(screen.getByTestId('scroller')).toHaveFocus();
     });
 
     it('does not take focus from a person who has moved on', async () => {

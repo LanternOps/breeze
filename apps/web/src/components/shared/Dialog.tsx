@@ -68,12 +68,12 @@ function placeFirstFocus(panel: HTMLElement): () => void {
   const stop = () => {
     window.clearTimeout(timer);
     observer.disconnect();
-    for (const type of ['keydown', 'pointerdown']) document.removeEventListener(type, stop, true);
+    for (const type of ['keydown', 'pointerdown', 'click']) document.removeEventListener(type, stop, true);
   };
   const timer = window.setTimeout(stop, BODY_COMES_MS);
   observer.observe(panel, { childList: true, subtree: true });
   // From the first key or press on, the focus is the person's.
-  for (const type of ['keydown', 'pointerdown']) document.addEventListener(type, stop, true);
+  for (const type of ['keydown', 'pointerdown', 'click']) document.addEventListener(type, stop, true);
   return stop;
 }
 
@@ -451,12 +451,13 @@ export function Dialog({
     >
       <div
         ref={panelRef}
+        // `relative` in the class: hidden text in a panel that scrolls would else lengthen the layer.
         role="dialog"
         aria-modal="true"
         {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': title })}
         aria-describedby={describedBy}
         tabIndex={-1}
-        className={`dialog-panel ${alignTop ? '' : 'my-auto'} w-full ${maxWidthClass[maxWidth]} rounded-lg border bg-card shadow-lg focus:outline-hidden ${className}`}
+        className={`dialog-panel relative ${alignTop ? '' : 'my-auto'} w-full ${maxWidthClass[maxWidth]} rounded-lg border bg-card shadow-lg focus:outline-hidden ${className}`}
         style={{ animation: 'dialog-panel-in 200ms cubic-bezier(0.25, 1, 0.5, 1)' }}
       >
         {children}

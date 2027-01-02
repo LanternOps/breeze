@@ -28,6 +28,10 @@ export function borrow(el: HTMLElement, attributes: Record<string, string>): voi
   el.addEventListener('blur', () => added.forEach((name) => el.removeAttribute(name)), { once: true });
 }
 
+/** The dialog or drawer that `region` is in: it takes back a lost focus before the region can. */
+const isWindowAround = (node: Node, region: HTMLElement): boolean =>
+  node instanceof Element && node.matches('[role="dialog"][aria-modal="true"]') && node.contains(region);
+
 export interface StateRegionProps {
   /** What the region holds ("Alerts"), for screen readers: it takes focus while a retry has no heading to show. */
   label: string;
@@ -54,9 +58,8 @@ export function StateRegion({ label, children, className }: StateRegionProps): J
 
     const follow = () => {
       const active = document.activeElement;
-      // Focus is ours to place only while nothing else has it. What is around the
-      // region has it when a dialog has taken a lost focus back.
-      if (!active || active.contains(region)) {
+      // Focus is ours to place only while nothing else has it.
+      if (!active || active === document.body || active === region || isWindowAround(active, region)) {
         const target = region.querySelector<HTMLElement>(RETRY) ?? region.querySelector<HTMLElement>(HEADING) ?? region;
         if (target === region) borrow(region, { tabindex: '-1', role: 'group', 'aria-label': labelRef.current });
         else if (!target.matches(RETRY)) borrow(target, { tabindex: '-1' });
@@ -68,7 +71,7 @@ export function StateRegion({ label, children, className }: StateRegionProps): J
     const observer = new MutationObserver(follow);
     const movedOn = (event: Event) => {
       const to = event.target as Node;
-      if (event.type === 'focusin' && to.contains(region)) follow();
+      if (event.type === 'focusin' && isWindowAround(to, region)) follow();
       else if (!region.contains(to)) stop();
     };
     const stop = () => {
