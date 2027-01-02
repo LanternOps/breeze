@@ -142,3 +142,26 @@ describe('another account', () => {
     expect(JSON.parse(fetchImpl.mock.calls[0]![1].body as string)).toEqual({ accessToken: 'chosen' });
   });
 });
+
+describe('a connection that died without a word', () => {
+  it('the exchange ends after 30 seconds, so that the sign-in screen can be used again', async () => {
+    vi.useFakeTimers();
+    try {
+      const hangs = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          }),
+      );
+      const outcome = vi.fn();
+      signIn({ interactive: true }, { entra: entra(), fetchImpl: hangs as unknown as typeof fetch }).catch(outcome);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(outcome).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(outcome).toHaveBeenCalledTimes(1);
+      expect(getSessionToken()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -456,24 +456,37 @@ function retryAfterMs(res: Response): number {
   return ms > 0 ? Math.min(ms, MAX_RETRY_AFTER_MS) : 0;
 }
 
+const EXCHANGE_TIMEOUT_MS = 30_000;
+
 async function exchangeOnce(
   entraToken: string,
   fetchImpl: typeof fetch,
   exchangePath: string,
   ticket: number,
 ): Promise<PersonaSession> {
-  const res = await fetchImpl(`${getApiBaseUrl()}${exchangePath}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accessToken: entraToken }),
-  }).catch(() => {
-    throw new NoConnectionError();
-  });
+  // A connection that died does not always say so. Without a limit the sign-in screen would wait
+  // for good, with its buttons off.
+  const request = new AbortController();
+  const limit = setTimeout(() => request.abort(), EXCHANGE_TIMEOUT_MS);
+  let res: Response;
   let body: unknown = null;
   try {
-    body = await res.json();
-  } catch {
-    /* non-JSON error body */
+    res = await fetchImpl(`${getApiBaseUrl()}${exchangePath}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessToken: entraToken }),
+      signal: request.signal,
+    }).catch(() => {
+      throw new NoConnectionError();
+    });
+    try {
+      body = await res.json();
+    } catch {
+      /* non-JSON error body */
+    }
+    if (request.signal.aborted) throw new NoConnectionError();
+  } finally {
+    clearTimeout(limit);
   }
   if (res.ok) return storeSession(parseExchangeResponse(body), ticket);
   const code =
