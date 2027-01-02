@@ -24,6 +24,7 @@ import { addToLinkGroupInit, MAX_LINK_GROUP_ADD_PER_REQUEST, planLinkSelection, 
 import { useOrgIdFromHash } from './orgHash';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
+import { withRequestLimit } from '../../hooks/requestLimit';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
@@ -585,10 +586,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const fetchListV2Support = useCallback(async (signal: AbortSignal, parts: readonly SupportPart[] = SUPPORT_PARTS) => {
     const failures = new Map<SupportPart, LoadError>();
     // Null for a part that is not asked for; a part that fails has no choices and is named at the filter bar.
-    const read = async <T,>(part: SupportPart, load: () => Promise<T[]>): Promise<T[] | null> => {
+    const read = async <T,>(part: SupportPart, load: (limited: AbortSignal) => Promise<T[]>): Promise<T[] | null> => {
       if (!parts.includes(part)) return null;
       try {
-        return await load();
+        return await withRequestLimit(signal, load);
       } catch (err) {
         const failure = signal.aborted ? null : loadErrorFromThrown(err);
         if (failure) failures.set(part, failure);
@@ -598,25 +599,29 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     try {
       const [orgsList, sitesList, groupsList] = await Promise.all([
         // A pinned list names its one organization itself.
-        read<Org>('orgs', async () => pinnedOrgId
+        read<Org>('orgs', async (limited) => pinnedOrgId
           ? [{ id: pinnedOrgId, name: pinnedOrgName }]
-          : asList(await readBody(await fetchWithAuth('/orgs', { signal })), 'orgs')),
-        read<Site>('sites', () => fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit })),
+          : asList(await readBody(await fetchWithAuth('/orgs', { signal: limited })), 'orgs')),
+        read<Site>('sites', (limited) => fetchAllSites<Site>('/orgs/sites', { signal: limited, ...pinnedReadInit })),
         // The filter chip and the Admit dialog name groups from this list, so it
         // must hold every group the Groups menu can apply — partner-wide groups
         // included, which the API's default `organization` scope leaves out (#14022).
-        read<DeviceGroup>('groups', async () =>
-          asList(await readBody(await fetchWithAuth('/device-groups?ownerScope=all', { signal, ...pinnedReadInit })), 'groups')),
+        read<DeviceGroup>('groups', async (limited) =>
+          asList(await readBody(await fetchWithAuth('/device-groups?ownerScope=all', { signal: limited, ...pinnedReadInit })), 'groups')),
       ]);
       if (signal.aborted) return;
       if (orgsList) setOrgs(orgsList);
       if (sitesList) setSites(sitesList);
       if (groupsList) setDeviceGroups(groupsList);
       setSupportFailures((prev) => new Map([...[...prev].filter(([part]) => !parts.includes(part)), ...failures]));
+      // The versions only colour a column: the page does not wait for them.
+      setLoading(false);
       const orgIdsForVersions = [...new Set((orgsList ?? []).map((o) => o.id))];
       if (orgIdsForVersions.length > 0) {
-        const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal, ...pinnedReadInit });
-        const data = res.ok ? (await res.json())?.data : null;
+        const data = await withRequestLimit(signal, async (limited) => {
+          const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal: limited, ...pinnedReadInit });
+          return res.ok ? (await res.json())?.data : null;
+        });
         if (!signal.aborted && data && typeof data === 'object' && !Array.isArray(data)) setEffectiveAgentVersionByOrgId(data);
       }
     } catch (err) {
