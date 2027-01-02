@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 // What the frame of every page imports with a plain `import` is loaded on every
@@ -22,22 +23,24 @@ type Heavy = keyof typeof HEAVY;
 const ALL = Object.keys(HEAVY) as Heavy[];
 
 const ASSET = /\.(css|scss|svg|png|jpe?g|gif|webp|ico|woff2?|json)(\?.*)?$/;
-const PLAIN_IMPORT = /\b(?:import|export)\s([^'"`;()]*?)\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g;
+const isType = (names: readonly { isTypeOnly: boolean }[]) => names.length > 0 && names.every((name) => name.isTypeOnly);
 
-const stripComments = (source: string): string =>
-  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\w])\/\/.*$/gm, '$1');
-
-/** `import type { A }` and `import { type A, type B }` load nothing. */
-function onlyTypes(names: string): boolean {
-  if (/^type\s/.test(names.trim())) return true;
-  const list = /^\{([\s\S]*)\}$/.exec(names.trim())?.[1]?.split(',').map((name) => name.trim()).filter(Boolean);
-  return list !== undefined && list.length > 0 && list.every((name) => name.startsWith('type '));
-}
-
+/** What a file imports with a plain `import` or `export … from`; an import of types alone loads nothing. */
 function plainImports(source: string): string[] {
-  return [...stripComments(source).matchAll(PLAIN_IMPORT)]
-    .filter(([, names]) => names === undefined || !onlyTypes(names))
-    .map(([, , from, bare]) => (from ?? bare)!);
+  return ts.createSourceFile('file.tsx', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX).statements.flatMap((node) => {
+    if (ts.isImportDeclaration(node)) {
+      const { importClause: clause, moduleSpecifier } = node;
+      const names = clause?.namedBindings;
+      if (clause?.isTypeOnly || (clause && !clause.name && names && ts.isNamedImports(names) && isType(names.elements))) return [];
+      return [(moduleSpecifier as ts.StringLiteral).text];
+    }
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      const names = node.exportClause;
+      if (node.isTypeOnly || (names && ts.isNamedExports(names) && isType(names.elements))) return [];
+      return [(node.moduleSpecifier as ts.StringLiteral).text];
+    }
+    return [];
+  });
 }
 
 function fileOf(fromFile: string, spec: string): string | null {
@@ -83,6 +86,20 @@ describe('what every page loads', () => {
     expect(heavyChains(file('components/software/SoftwareInventory.tsx'))).toHaveProperty('the devices of an application');
     expect(heavyChains(file('components/devices/networkDevice/OpenPortsSection.tsx'))).toHaveProperty('the panel of a web page of a network device');
     expect(heavyChains(file('components/trustCenter/TrustCenterTab.tsx'))).toHaveProperty('the text editor');
+    // Nothing imports it any more; this is how it was written.
+    expect('monaco-editor/min/vs/editor/editor.main.css').toMatch(HEAVY['the style of the code editor']);
+  });
+
+  it('the walk reads each way to write an import, and not what is only a type or a comment', () => {
+    expect(plainImports(`// from Africa/* on
+      import a from 'a'; import{b}from'b'; import 'c';
+      import {
+        d, // four
+        type D,
+      } from 'd';
+      export * from 'e'; export { f } from 'f';
+      import type { G } from 'g'; import { type H } from 'h'; export type { I } from 'i';
+      /* import j from 'j' */ const k = () => import('k');`)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
   });
 
   it('the parts of the frame are read from the layout', () => {

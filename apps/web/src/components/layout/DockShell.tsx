@@ -10,6 +10,7 @@ import { useHelpStore } from '@/stores/helpStore';
 import { focusLost } from '@/components/shared/overlayFocus';
 import { ErrorState, LoadingState } from '@/components/shared/states';
 import { useLoadedCode } from '@/lib/useLoadedCode';
+import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
 import { DOCK_FOCUS_EVENT, requestDockFocus } from './dockFocus';
 import { RIGHT_DOCK_BACKDROP_CLASS, RIGHT_DOCK_PANEL_CLASS } from './rightDockPanel';
 // Islands hydrate independently: without it the name of the dock is a raw key.
@@ -91,6 +92,19 @@ export default function DockShell() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canUseAi, chatHears]);
+  // The chat also looks again at a waiting approval, which can be decided in another window (#9431).
+  // The Wisp pages draw the same card without the chat.
+  useOnWindowReturn(() => {
+    if (canUseAi && !chatHears) useAiStore.getState().recheckPendingApproval();
+  });
+  // A reply tool that did not arrive with its ticket is loaded again when it is opened.
+  const { failed: noReplyTool, retry: loadReplyToolAgain } = code.ticketReply;
+  const replyShown = shown?.id === 'ticketReply';
+  const replyWasShown = useRef(false);
+  useEffect(() => {
+    if (replyShown && !replyWasShown.current && noReplyTool) loadReplyToolAgain();
+    replyWasShown.current = replyShown;
+  }, [replyShown, noReplyTool, loadReplyToolAgain]);
 
   // 'waiting': the focus is on the dock until the code of the tool is there and the chat's field can take it.
   const wantsFocus = useRef<'now' | 'waiting' | null>(null);
@@ -112,6 +126,15 @@ export default function DockShell() {
       document.removeEventListener('click', onClick, true);
     };
   }, []);
+
+  // A page that opens the chat with a question asks for its field. Until the chat is there the dock waits for it:
+  // the chat would take the focus with its first drawing, also from a person who went on, and also at a later look.
+  const composerRequests = useAiStore((state) => state.composerFocusRequest);
+  useEffect(() => {
+    if (chatHears || !composerRequests) return;
+    useAiStore.setState({ composerFocusRequest: 0 });
+    requestDockFocus();
+  }, [chatHears, composerRequests]);
 
   useLayoutEffect(() => {
     const nowhere = !document.activeElement || document.activeElement === document.body;

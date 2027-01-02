@@ -8,7 +8,7 @@ import { resetTicketSessionStoreForTests, useTicketSessionStore } from '@/stores
 import DockShell from './DockShell';
 
 // A plain list: the configuration clears the counts of a mock before each test, and with them a load at import.
-const code = vi.hoisted(() => ({ loaded: [] as string[], refuse: 0 }));
+const code = vi.hoisted(() => ({ loaded: [] as string[], refuse: 0, refuseReply: 0 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: { subscribe: vi.fn(), getState: () => ({}) } }));
 vi.mock('@/stores/orgStore', () => ({ useOrgStore: { subscribe: vi.fn(), getState: () => ({ currentOrgId: null, organizations: [] }) } }));
@@ -19,6 +19,7 @@ vi.mock('@/components/ai/AiChatSidebar', () => {
 });
 vi.mock('@/components/tickets/TicketReplyTool', () => {
   code.loaded.push('reply');
+  if (code.refuseReply-- > 0) throw new Error('the file is gone');
   return { default: () => <textarea data-testid="reply" /> };
 });
 
@@ -42,13 +43,45 @@ describe('the code of the tools in the dock', () => {
     expect(code.loaded).toEqual([]);
   });
 
-  it('the reply tool comes with the ticket that is carried', async () => {
+  it('a waiting approval is checked when the person comes back to the window, also before the chat is there', () => {
+    const recheckPendingApproval = vi.fn();
+    useAiStore.setState({ recheckPendingApproval });
+    render(<DockShell />);
+    fireEvent.focus(window);
+    expect(recheckPendingApproval).toHaveBeenCalledTimes(1);
+    expect(code.loaded).toEqual([]);
+  });
+
+  it('the reply tool comes with the ticket that is carried, or with its first look when it did not arrive', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    code.refuseReply = 1;
+    render(<DockShell />);
+    act(() => useTicketSessionStore.setState({ carried }));
+    await waitFor(() => expect(console.error).toHaveBeenCalled());
+    expect(screen.queryByTestId('reply')).toBeNull();
+    act(() => claimDock('ticketReply'));
+    expect(await screen.findByTestId('reply')).toBeVisible();
+    expect(code.loaded).toEqual(['reply', 'reply']);
+  });
+
+  it('the reply tool is there before its first look', async () => {
     render(<DockShell />);
     act(() => useTicketSessionStore.setState({ carried }));
     expect(await screen.findByTestId('reply')).not.toBeVisible();
     act(() => claimDock('ticketReply'));
     expect(screen.getByTestId('reply')).toBeVisible();
-    expect(code.loaded).toEqual(['reply']);
+    expect(code.loaded).toEqual(['reply', 'reply']);
+  });
+
+  it('a question from the page waits at the dock for the field, and is not kept for a later look', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    code.refuse = 1;
+    render(<DockShell />);
+    act(() => useAiStore.setState((state) => ({ isOpen: true, composerFocusRequest: state.composerFocusRequest + 1 })));
+    expect(dock()).toHaveFocus();
+    // The chat would take the focus with its first drawing for a number that is still there.
+    expect(useAiStore.getState().composerFocusRequest).toBe(0);
+    await screen.findByRole('alert');
   });
 
   it('says that the chat could not be loaded, can be closed, and loads it on Retry with the focus in its field', async () => {

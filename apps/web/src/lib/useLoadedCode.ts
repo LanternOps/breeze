@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
  *
  * Not `React.lazy`, which keeps a failed load for good: when a new version was
  * installed after the page was opened, the file is gone, and the place where the
- * code belongs has to say so. `retry` loads again, and so does the next need.
+ * code belongs has to say so. `retry` asks for it again, and so does the next need
+ * after `needed` was false.
  */
 export function useLoadedCode<T>(load: () => Promise<T>, needed: boolean): { code: T | null; failed: boolean; retry(): void } {
   const [code, setCode] = useState<T | null>(null);
