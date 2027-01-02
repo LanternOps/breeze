@@ -139,14 +139,10 @@ describe('ScriptForm Monaco lifecycle (issue #1186)', () => {
     errSpy.mockRestore();
   });
 
-  // Build-mechanism guard: the white-box cure (#1186) is the static editor.main.css
-  // import landing in the route <head> so it survives View-Transition swaps. That's
-  // invisible to jsdom (CSS imports are no-ops in vitest), so nothing else here would
-  // catch someone "cleaning up an unused import" and silently regressing the fix.
-  // The import now lives in lib/monacoLoader.ts (shared with the approvals
-  // script-proposal card, which regressed the same way); this pins ScriptForm to
-  // that module, and lib/monacoEditorCss.test.ts pins the CSS import to it.
-  it('reaches the static Monaco editor.main.css import via lib/monacoLoader (headline #1186 cure)', () => {
+  // The style of the editor has to survive a page change (#1186). lib/monacoLoader.ts
+  // adds it as a link and keeps it; this pins ScriptForm to that module, and
+  // lib/monacoEditorCss.test.ts pins the link.
+  it('gets the style of the editor through lib/monacoLoader (#1186)', () => {
     expect(scriptFormSource).toMatch(/from\s+['"]@\/lib\/monacoLoader['"]/);
   });
 });
