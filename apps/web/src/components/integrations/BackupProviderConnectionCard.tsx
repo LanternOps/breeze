@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, PowerOff, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -13,6 +13,7 @@ import { formatRelativeTime } from "@/lib/dateTimeFormat";
 import { getBackupProviderForm, rotationCredentials, valuesAfterRotation, type BackupCredentialField } from "./backupProviderForms";
 import "@/lib/i18n";
 import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 export type BackupProviderConnection = {
   id: string;
@@ -170,20 +171,26 @@ export default function BackupProviderConnectionCard({
   const [showInPortal, setShowInPortal] = useState(connection.showProviderNameInPortal);
   // The card stays open while the list is read again. A field nobody touched
   // follows the stored value, or a save would write an old one back.
-  const stored = useRef(connection);
+  const [stored, setStored] = useState<Pick<BackupProviderConnection, "name" | "isActive" | "showProviderNameInPortal">>(connection);
   useEffect(() => {
-    const prev = stored.current;
-    stored.current = connection;
-    setName((v) => (v === prev.name ? connection.name : v));
-    setIsActive((v) => (v === prev.isActive ? connection.isActive : v));
-    setShowInPortal((v) => (v === prev.showProviderNameInPortal ? connection.showProviderNameInPortal : v));
+    setStored(connection);
+    setName((v) => (v === stored.name ? connection.name : v));
+    setIsActive((v) => (v === stored.isActive ? connection.isActive : v));
+    setShowInPortal((v) => (v === stored.showProviderNameInPortal ? connection.showProviderNameInPortal : v));
   }, [connection]);
   const [editingCredentials, setEditingCredentials] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
+  // What the credential fields open with.
+  const [keptValues, setKeptValues] = useState<Record<string, string>>({});
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState<null | "test" | "sync" | "save" | "delete">(null);
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  useUnsavedForm(
+    name !== stored.name || isActive !== stored.isActive || showInPortal !== stored.showProviderNameInPortal
+      || (editingCredentials && form.fields.some(({ key }) => (values[key] ?? "") !== (keptValues[key] ?? ""))),
+  );
 
   const rotation = editingCredentials ? rotationCredentials(form, values) : null;
   const incompleteCredentials = rotation !== null && "incomplete" in rotation;
@@ -248,8 +255,11 @@ export default function BackupProviderConnectionCard({
         errorFallback: t("backupProviders.errorSave"),
         successMessage: t("backupProviders.savedToast"),
       });
+      setStored({ name, isActive, showProviderNameInPortal: showInPortal });
       setEditingCredentials(false);
       setValues((current) => valuesAfterRotation(form, current));
+      setKeptValues(valuesAfterRotation(form, values));
+      setShowPassword(false);
       onChanged();
     } catch (err) {
       handleActionError(err, t("backupProviders.errorSave"));
@@ -375,7 +385,7 @@ export default function BackupProviderConnectionCard({
           </button>
         )}
         {editingCredentials && connection.status !== "reauth_required" && (
-          <button type="button" data-testid="backup-connection-rotate-cancel" disabled={busy !== null} onClick={() => { setEditingCredentials(false); setValues({}); }} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
+          <button type="button" data-testid="backup-connection-rotate-cancel" disabled={busy !== null} onClick={() => { setEditingCredentials(false); setValues({}); setKeptValues({}); setShowPassword(false); }} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
             {t("common:actions.cancel")}
           </button>
         )}

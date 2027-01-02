@@ -5,6 +5,7 @@ import "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError, handleActionError } from "../../lib/runAction";
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, isMfaError, type AccountingProviderId } from "../../lib/accountingProviders";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 export type SettingsValues = {
   defaultIncomeAccountRef: string | null;
@@ -36,6 +37,7 @@ export default function AccountingSettingsStep({ provider, values, paymentPushOn
   const [options, setOptions] = useState<Options | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<SettingsValues>(values);
+  useUnsavedForm(FIELDS.some(({ field }) => draft[field] !== values[field]));
   const [saving, setSaving] = useState(false);
   const [loadNonce, setLoadNonce] = useState(0);
   const [mfaRequired, setMfaRequired] = useState(false);

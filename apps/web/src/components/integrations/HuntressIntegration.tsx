@@ -39,6 +39,7 @@ import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from
 import { useMappingMove, type MappedThing } from "./useMappingMove";
 import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 type Integration = {
   id: string;
@@ -245,6 +246,11 @@ export default function HuntressIntegration() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [showApiSecret, setShowApiSecret] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ name: "", accountId: "" });
+  useUnsavedForm(
+    name !== kept.name || accountId !== kept.accountId || [apiKey, apiSecret, accountKey, webhookSecret].some((secret) => secret !== ""),
+  );
   // Set when Breeze generates a webhook secret for the user: copy-once banner
   // stays until the user saves (which clears webhookSecret) or dismisses it.
   const [generatedSecretNotice, setGeneratedSecretNotice] = useState(false);
@@ -323,6 +329,19 @@ export default function HuntressIntegration() {
     return `${origin}/api/v1/huntress/webhook?integrationId=${encodeURIComponent(integration.id)}`;
   }, [integration]);
 
+  /** After a save and a disconnect: what is typed next is hidden again. */
+  const emptySecrets = () => {
+    setApiKey("");
+    setApiSecret("");
+    setAccountKey("");
+    setWebhookSecret("");
+    setShowApiKey(false);
+    setShowApiSecret(false);
+    setShowAccountKey(false);
+    setShowWebhookSecret(false);
+    setGeneratedSecretNotice(false);
+  };
+
   const handleGenerateWebhookSecret = () => {
     // 32 random bytes → 64 hex chars. Surfaced once for copy; saved encrypted.
     const bytes = new Uint8Array(32);
@@ -386,6 +405,7 @@ export default function HuntressIntegration() {
     setMappedForOrg(mapped);
     setIntegration(data);
     if (data && fill) {
+      setKept({ name: data.name, accountId: data.accountId ?? "" });
       setName(data.name);
       setAccountId(data.accountId ?? "");
     }
@@ -533,11 +553,8 @@ export default function HuntressIntegration() {
           (json as { syncWarning?: string }).syncWarning ??
           t("huntressIntegration.integrationSaved"),
       });
-      setApiKey("");
-      setApiSecret("");
-      setAccountKey("");
-      setWebhookSecret("");
-      setGeneratedSecretNotice(false);
+      setKept({ name, accountId });
+      emptySecrets();
       // Connected just now, and not read since: the form to connect would be untrue.
       if (!(await load(true)) && !integration) setRead(false);
     } catch (err) {
@@ -564,13 +581,10 @@ export default function HuntressIntegration() {
         successMessage: t("huntressIntegration.integrationDisconnected"),
       });
       setDisconnectOpen(false);
+      setKept({ name: "", accountId: "" });
       setName("");
-      setApiKey("");
-      setApiSecret("");
       setAccountId("");
-      setAccountKey("");
-      setWebhookSecret("");
-      setGeneratedSecretNotice(false);
+      emptySecrets();
       setSaveState({ status: "idle" });
       syncPollRef.current += 1; // nothing left to wait for
       setSyncState({ status: "idle" });

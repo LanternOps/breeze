@@ -20,6 +20,7 @@ import { useRead } from "../shared/states/useRead";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { CHIP_TONE } from "../shared/chipTones";
 
 const emptyForm = { provider: "cove", name: "", baseUrl: "", showInPortal: false, values: {} as Record<string, string> };
@@ -43,6 +44,10 @@ export default function BackupProvidersIntegration() {
   const providerForm = getBackupProviderForm(form.provider);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  useUnsavedForm(
+    adding && (form.provider !== emptyForm.provider || form.name !== "" || (providerForm.baseUrl !== null && form.baseUrl !== "") || form.showInPortal
+      || Object.values(form.values).some((value) => value !== "")),
+  );
 
   const customerSeq = useRef<Record<string, number>>({});
 
@@ -112,6 +117,7 @@ export default function BackupProvidersIntegration() {
       });
       setAdding(false);
       setForm(emptyForm);
+      setShowPassword(false);
       reload();
     } catch (err) {
       handleActionError(err, t("backupProviders.errorSave"));
@@ -157,7 +163,7 @@ export default function BackupProvidersIntegration() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
               <span className="text-xs text-muted-foreground">{t("backupProviders.providerLabel")}</span>
-              <select data-testid="backup-add-provider" value={form.provider} onChange={(e) => setForm((f) => ({ ...f, provider: e.target.value, values: {} }))} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm">
+              <select data-testid="backup-add-provider" value={form.provider} onChange={(e) => { setForm((f) => ({ ...f, provider: e.target.value, values: {} })); setShowPassword(false); }} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm">
                 {BACKUP_PROVIDER_FORMS.map((option) => (
                   <option key={option.provider} value={option.provider}>{t(/* i18n-dynamic */ option.labelKey)}</option>
                 ))}

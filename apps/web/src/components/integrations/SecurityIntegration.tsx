@@ -35,6 +35,7 @@ import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import { useMappingMove, type MappedThing } from "./useMappingMove";
 import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { pollUntil, type SyncSnapshot } from "./pax8SyncPoll";
 
 type Integration = {
@@ -174,6 +175,9 @@ export default function SecurityIntegration() {
   const [managementUrl, setManagementUrl] = useState("");
   const [apiToken, setApiToken] = useState("");
   const [showToken, setShowToken] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ name: "", managementUrl: "" });
+  useUnsavedForm(name !== kept.name || managementUrl !== kept.managementUrl || apiToken !== "");
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
   /** Until the connection was read again: before that, the emptied credentials would switch the button off. */
@@ -246,9 +250,11 @@ export default function SecurityIntegration() {
     setPartnerConnected(connected);
     setIntegration(data);
     if (data && fill) {
+      setKept({ name: data.name, managementUrl: data.managementUrl });
       setName(data.name);
       setManagementUrl(data.managementUrl);
       setApiToken("");
+      setShowToken(false);
     }
   }, []);
 
@@ -370,7 +376,9 @@ export default function SecurityIntegration() {
         status: "saved",
         message: result?.warning ?? t("securityIntegration.integrationSaved"),
       });
+      setKept({ name, managementUrl });
       setApiToken("");
+      setShowToken(false);
       // Connected just now, and not read since: the form to connect would be untrue.
       if (!(await load(true)) && !integration) setRead(false);
     } catch (err) {
@@ -516,9 +524,11 @@ export default function SecurityIntegration() {
         onUnauthorized: UNAUTHORIZED,
       });
       setDisconnectOpen(false);
+      setKept({ name: "", managementUrl: "" });
       setName("");
       setManagementUrl("");
       setApiToken("");
+      setShowToken(false);
       setSaveState({ status: "idle" });
       syncAbortRef.current?.abort(); // nothing left to wait for
       setSyncState({ status: "idle" });

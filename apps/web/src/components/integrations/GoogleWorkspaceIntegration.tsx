@@ -26,6 +26,7 @@ import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import MaturityBadge from "../shared/MaturityBadge";
 import { OrgRequiredGate } from "../shared/OrgRequiredGate";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 type Connection = {
   connected: boolean;
@@ -73,6 +74,17 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const [adminEmail, setAdminEmail] = useState("");
   const [serviceAccountKey, setServiceAccountKey] = useState("");
   const [showKey, setShowKey] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ customerDomain: "", adminEmail: "" });
+  const fillForm = (from: Pick<Connection, "customerDomain" | "adminEmail"> | null) => {
+    const filled = { customerDomain: from?.customerDomain ?? "", adminEmail: from?.adminEmail ?? "" };
+    setKept(filled);
+    setCustomerDomain(filled.customerDomain);
+    setAdminEmail(filled.adminEmail);
+    setServiceAccountKey("");
+    setShowKey(false);
+  };
+  useUnsavedForm(customerDomain !== kept.customerDomain || adminEmail !== kept.adminEmail || serviceAccountKey !== "");
 
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
@@ -80,10 +92,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const isConnected = !!connection?.connected;
   // What was typed before the limit was known is gone, the key first of all.
   useCloseWhenSiteLimited(siteLimited, !loading, () => {
-    setCustomerDomain(connection?.customerDomain ?? "");
-    setAdminEmail(connection?.adminEmail ?? "");
-    setServiceAccountKey("");
-    setShowKey(false);
+    fillForm(connection);
     setConfirmingDisconnect(false);
     setSaveState({ status: "idle" });
   });
@@ -123,11 +132,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
       const data = (await res.json()) as Connection;
       setConnection(data);
       setLoadError(null);
-      if (data.connected) {
-        setCustomerDomain(data.customerDomain ?? "");
-        setAdminEmail(data.adminEmail ?? "");
-        setServiceAccountKey("");
-      }
+      if (data.connected) fillForm(data);
     } catch (err) {
       setLoadError(
         t("googleWorkspaceIntegration.loadConnectionFailed", {
@@ -173,7 +178,9 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         status: "saved",
         message: t("googleWorkspaceIntegration.connectionVerifiedAndSaved"),
       });
+      setKept({ customerDomain, adminEmail });
       setServiceAccountKey("");
+      setShowKey(false);
       await fetchConnection();
     } catch (err) {
       setSaveState({
@@ -207,9 +214,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
       }
       setSaveState({ status: "idle" });
       setConnection({ connected: false });
-      setCustomerDomain("");
-      setAdminEmail("");
-      setServiceAccountKey("");
+      fillForm(null);
     } catch (err) {
       setSaveState({
         status: "error",

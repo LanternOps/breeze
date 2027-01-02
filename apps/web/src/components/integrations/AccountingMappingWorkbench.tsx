@@ -11,6 +11,7 @@ import { OverflowTabs, overflowPanelId, overflowTabId } from "../shared/Overflow
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import ReadFailed from "../shared/ReadFailed";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { AccountingMappingList } from "./AccountingMappingList";
 import type { MappingConfidence, MappingEntityType, MappingLinkStatus, MappingProposal, MappingSyncStatus } from "./accountingMappingTypes";
@@ -163,6 +164,14 @@ export default function AccountingMappingWorkbench({
     defaultIncomeAccountRef,
   );
   const [savingIncomeAccount, setSavingIncomeAccount] = useState(false);
+  useUnsavedForm(
+    incomeAccountRef !== (savedIncomeAccountRef ?? "")
+      // A record chosen and not confirmed. The choices of the other tab wait there, without their rows.
+      || Object.entries(remoteSelection).some(([id, chosen]) => {
+        const row = proposals?.find((proposal) => proposal.breezeEntityId === id);
+        return !row || chosen !== (row.proposedRemoteId ?? "");
+      }),
+  );
   /** Keyed by breezeEntityId: the remote name from a rejected duplicate_name
    *  sync, put into that row's search box; the hint goes once the row moves. */
   const [searchSeed, setSearchSeed] = useState<Record<string, string>>({});

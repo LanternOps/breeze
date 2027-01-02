@@ -27,6 +27,7 @@ import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
 import { OrgInText } from "../settings/OrgName";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 type Connection = {
   connected: boolean;
@@ -105,6 +106,17 @@ function M365ConnectionCard({
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ tenantId: "", clientId: "" });
+  const fillForm = (from: Pick<Connection, "tenantId" | "clientId"> | null) => {
+    const filled = { tenantId: from?.tenantId ?? "", clientId: from?.clientId ?? "" };
+    setKept(filled);
+    setTenantId(filled.tenantId);
+    setClientId(filled.clientId);
+    setClientSecret("");
+    setShowSecret(false);
+  };
+  useUnsavedForm(tenantId !== kept.tenantId || clientId !== kept.clientId || clientSecret !== "");
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
@@ -113,10 +125,7 @@ function M365ConnectionCard({
   const isConnected = !!connection?.connected;
   // What was typed before the limit was known is gone, the secret first of all.
   useCloseWhenSiteLimited(siteLimited, !loading, () => {
-    setTenantId(connection?.tenantId ?? "");
-    setClientId(connection?.clientId ?? "");
-    setClientSecret("");
-    setShowSecret(false);
+    fillForm(connection);
     setConfirmingDisconnect(false);
     setSaveState({ status: "idle" });
   });
@@ -173,11 +182,7 @@ function M365ConnectionCard({
       const data = (await res.json()) as Connection;
       setConnection(data);
       setLoadError(null);
-      if (data.connected) {
-        setTenantId(data.tenantId ?? "");
-        setClientId(data.clientId ?? "");
-        setClientSecret("");
-      }
+      if (data.connected) fillForm(data);
     } catch (err) {
       setLoadError(
         t("m365Integration.loadConnectionFailed", {
@@ -222,7 +227,9 @@ function M365ConnectionCard({
         status: "saved",
         message: t("m365Integration.connectionVerifiedAndSaved"),
       });
+      setKept({ tenantId, clientId });
       setClientSecret("");
+      setShowSecret(false);
       await fetchConnection();
     } catch (err) {
       setSaveState({
@@ -246,9 +253,7 @@ function M365ConnectionCard({
       });
       setSaveState({ status: "idle" });
       setConnection({ connected: false });
-      setTenantId("");
-      setClientId("");
-      setClientSecret("");
+      fillForm(null);
     } catch (err) {
       setSaveState({
         status: "error",

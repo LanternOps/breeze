@@ -4,6 +4,7 @@ import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { accountingPath, type AccountingProviderId } from '../../lib/accountingProviders';
+import { useUnsavedForm } from '../settings/unsavedForms';
 
 type Saved = { feeIncomeItemRef: string | null; feeIncomeAccountRef: string | null };
 
@@ -21,6 +22,7 @@ export default function AccountingFeeSettings({ provider, itemRef, accountRef, d
   const [draft, setDraft] = useState(current ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  useUnsavedForm(draft.trim() !== (current ?? ''));
 
   useEffect(() => {
     setDraft(current ?? '');

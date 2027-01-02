@@ -35,6 +35,7 @@ import {
   type Pax8MappingSummary,
 } from "./matching/pax8Suggestions";
 import { waitForSyncCompletion } from "./pax8SyncPoll";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import {
   Pax8DisconnectButton,
   Pax8DisconnectedNotice,
@@ -97,10 +98,13 @@ export default function Pax8Integration() {
 
   // Config form
   const [name, setName] = useState("Pax8");
+  // The name that the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [keptName, setKeptName] = useState("Pax8");
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  useUnsavedForm(name !== keptName || [clientId, clientSecret, webhookSecret].some((typed) => typed !== ""));
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -163,10 +167,17 @@ export default function Pax8Integration() {
     setIntegration(data);
     setKept(data ? null : (disconnected ?? null));
     if (data) {
-      if (fill) setName(data.name);
+      if (fill) {
+        setName(data.name);
+        setKeptName(data.name);
+      }
     }
     // The form goes on with the name from before, unless another was typed.
-    else if (disconnected) setName((typed) => (typed === "Pax8" ? disconnected.name : typed));
+    else if (disconnected) {
+      const nameFromBefore = (current: string) => (current === "Pax8" ? disconnected.name : current);
+      setName(nameFromBefore);
+      setKeptName(nameFromBefore);
+    }
     return data;
   }, []);
 
@@ -293,8 +304,10 @@ export default function Pax8Integration() {
       setIntegration(result);
       setKept(null);
       setName(result.name);
+      setKeptName(result.name);
       setClientId("");
       setClientSecret("");
+      setShowSecret(false);
       setWebhookSecret("");
       await fetchCompaniesAndSubs();
     } catch (err) {

@@ -22,6 +22,7 @@ import {
 } from "@/lib/edrProviders";
 import { formatRelativeTime } from "@/lib/dateTimeFormat";
 import { ActionError, handleActionError } from "@/lib/runAction";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import "@/lib/i18n";
 
 export type { EdrConnection, EdrConnectionTestResult };
@@ -140,14 +141,17 @@ export default function EdrProviderConnectionCard({
   onTestResult: (result: EdrConnectionTestResult) => void;
 }) {
   const { t } = useTranslation("integrations");
-  const [name, setName] = useState(connection.name);
-  const [isActive, setIsActive] = useState(connection.isActive);
-  const [detectionInterval, setDetectionInterval] = useState(
-    connection.detectionIntervalMinutes != null ? String(connection.detectionIntervalMinutes) : "",
-  );
-  const [inventoryInterval, setInventoryInterval] = useState(
-    connection.inventoryIntervalMinutes != null ? String(connection.inventoryIntervalMinutes) : "",
-  );
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({
+    name: connection.name,
+    isActive: connection.isActive,
+    detectionInterval: connection.detectionIntervalMinutes != null ? String(connection.detectionIntervalMinutes) : "",
+    inventoryInterval: connection.inventoryIntervalMinutes != null ? String(connection.inventoryIntervalMinutes) : "",
+  });
+  const [name, setName] = useState(kept.name);
+  const [isActive, setIsActive] = useState(kept.isActive);
+  const [detectionInterval, setDetectionInterval] = useState(kept.detectionInterval);
+  const [inventoryInterval, setInventoryInterval] = useState(kept.inventoryInterval);
   const [editingCredentials, setEditingCredentials] = useState(false);
   const [creds, setCreds] = useState<Record<string, string>>({});
   const [baseUrl, setBaseUrl] = useState("");
@@ -155,6 +159,11 @@ export default function EdrProviderConnectionCard({
   const [confirmActions, setConfirmActions] = useState(false);
   const [confirmReplacePush, setConfirmReplacePush] = useState(false);
   const [testSent, setTestSent] = useState(false);
+  useUnsavedForm(
+    canManage && (name !== kept.name || isActive !== kept.isActive
+      || detectionInterval !== kept.detectionInterval || inventoryInterval !== kept.inventoryInterval
+      || (editingCredentials && [baseUrl, ...Object.values(creds)].some((typed) => typed !== ""))),
+  );
 
   const providerLabel = edrProviderLabel(connection.provider) ?? provider?.label ?? connection.provider;
   const fields = provider?.credentialFields ?? [];
@@ -233,6 +242,7 @@ export default function EdrProviderConnectionCard({
         errorFallback: t("edrProviders.errorSave"),
         successMessage: t("edrProviders.savedToast"),
       });
+      setKept({ name, isActive, detectionInterval, inventoryInterval });
       setEditingCredentials(false);
       setCreds({});
       setBaseUrl("");
