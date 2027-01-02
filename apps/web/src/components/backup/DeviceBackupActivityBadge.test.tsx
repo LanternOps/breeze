@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceBackupActivityBadge from './DeviceBackupActivityBadge';
@@ -120,6 +120,54 @@ describe('DeviceBackupActivityBadge', () => {
       await flush();
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('a job that the list still calls running', () => {
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const job = (signs: { lastKeepaliveAt?: string | null; lastProgressAt?: string | null }) => ({ id: 'job-1', status: 'running', lastKeepaliveAt: null, lastProgressAt: null, ...signs });
+    const badge = () => screen.queryByTestId('device-backup-running-badge');
+    const show = async (data: () => unknown[]) => {
+      fetchMock.mockImplementation(async () => makeJsonResponse({ data: data() }));
+      render(<DeviceBackupActivityBadge deviceId="device-1" />);
+      await act(async () => { await flush(); });
+    };
+    const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(30_000); await flush(); });
+
+    it('is not shown as running when its device has gone silent, and comes back with the next sign', async () => {
+      let signs = { lastKeepaliveAt: ago(20_000) };
+      await show(() => [job(signs)]);
+      expect(badge()).not.toBeNull();
+      // The agent is gone: nothing ends the job, and its last sign grows old.
+      for (let i = 0; i < 4; i += 1) await poll();
+      expect(badge()).toBeNull();
+      const asked = fetchMock.mock.calls.length;
+      signs = { lastKeepaliveAt: ago(0) };
+      await poll();
+      expect(fetchMock.mock.calls.length).toBe(asked + 1);
+      expect(badge()).not.toBeNull();
+    });
+
+    it('is looked at again also when it was silent from the first read', async () => {
+      let signs = { lastKeepaliveAt: ago(10 * 60_000) };
+      await show(() => [job(signs)]);
+      expect(badge()).toBeNull();
+      signs = { lastKeepaliveAt: ago(-30_000) };
+      await poll();
+      expect(badge()).not.toBeNull();
+    });
+
+    it('is shown while its bytes stand still but its device is heard, and before the device answered at all', async () => {
+      await show(() => [job({ lastKeepaliveAt: ago(5_000), lastProgressAt: ago(60 * 60_000) })]);
+      expect(badge()).not.toBeNull();
+      cleanup();
+      await show(() => [job({})]);
+      expect(badge()).not.toBeNull();
+    });
+
+    it('is shown when one of two jobs is still heard', async () => {
+      await show(() => [job({ lastKeepaliveAt: ago(10 * 60_000) }), { ...job({ lastKeepaliveAt: ago(5_000) }), id: 'job-2' }]);
+      expect(badge()).not.toBeNull();
+    });
   });
 
   it('navigates to the Backup tab through a real hashchange, not a bare anchor (#4229)', async () => {
