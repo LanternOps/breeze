@@ -8,6 +8,8 @@
  * fleet report names a category in the user's language (`fleetPosture.categories`).
  */
 
+import { CHIP_TONE } from "../components/shared/chipTones";
+
 export type DetectionStatus = "active" | "installed" | "unknown";
 
 export type CategoryKey =
@@ -56,9 +58,9 @@ export function noneDetectedIsRisk(category: CategoryKey): boolean {
 }
 
 export const STATUS_BADGE: Record<DetectionStatus, string> = {
-  active: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
-  installed: "bg-blue-500/20 text-blue-700 border-blue-500/40",
-  unknown: "bg-gray-500/20 text-gray-600 border-gray-500/30",
+  active: CHIP_TONE.success,
+  installed: CHIP_TONE.info,
+  unknown: CHIP_TONE.neutral,
 };
 
 export function isCategoryKey(value: string): value is CategoryKey {

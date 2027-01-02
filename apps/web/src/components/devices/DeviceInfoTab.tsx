@@ -44,7 +44,6 @@ import {
   getDeviceRoleLabel,
   getDeviceRoleIcon,
   getDeviceRoleSourceLabel,
-  getDeviceRoleSourceColor,
 } from "@/lib/deviceRoles";
 import DeviceFunctionField from "./DeviceFunctionField";
 import { asList } from '@/lib/asList';
@@ -61,6 +60,7 @@ import { dropdownChoiceLabel } from "../../lib/customFieldChoice";
 import DeviceTagsCard from "./DeviceTagsCard";
 import PurchaseDateRow from "./PurchaseDateRow";
 import DeviceWarrantyCard from "./DeviceWarrantyCard";
+import { CHIP_TONE } from "../shared/chipTones";
 import MaturityBadge from "../shared/MaturityBadge";
 import { maturityForOs } from "@/lib/maturityForOs";
 
@@ -1220,7 +1220,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             </dt>
             <dd>
               <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${getDeviceRoleSourceColor(info?.deviceRoleSource ?? "auto")}`}
+                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${CHIP_TONE.neutral}`}
               >
                 {getDeviceRoleSourceLabel(info?.deviceRoleSource ?? "auto")}
               </span>

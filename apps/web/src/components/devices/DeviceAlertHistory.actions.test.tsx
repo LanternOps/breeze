@@ -72,7 +72,7 @@ describe('DeviceAlertHistory — severity and the tab', () => {
     rows = [{ ...row('a1', 'active'), severity: 'high' }];
     const onChanged = vi.fn();
     render(<DeviceAlertHistory deviceId="dev-1" timezone="UTC" onChanged={onChanged} />);
-    expect(within(await screen.findByTestId('device-alert-row-a1')).getByText('High')).toHaveClass('text-orange-700');
+    expect(within(await screen.findByTestId('device-alert-row-a1')).getByText('High')).toHaveClass('text-orange-800');
     expect(onChanged).not.toHaveBeenCalled();
     fireEvent.click(btn('ack', 'a1')!);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -351,9 +351,9 @@ describe('DeviceAlertHistory — suppressed until, and Dismiss', () => {
 describe('DeviceAlertHistory — what the Alerts list shows of an alert too', () => {
   it('colours the status as the Alerts list does', async () => {
     await renderIt();
-    expect(screen.getByTestId('device-alert-status-a1')).toHaveClass('text-destructive');
-    expect(screen.getByTestId('device-alert-status-a2')).toHaveClass('text-warning');
-    expect(screen.getByTestId('device-alert-status-a3')).toHaveClass('text-success');
+    expect(screen.getByTestId('device-alert-status-a1')).toHaveClass('text-destructive-ink');
+    expect(screen.getByTestId('device-alert-status-a2')).toHaveClass('text-warning-ink');
+    expect(screen.getByTestId('device-alert-status-a3')).toHaveClass('text-success-ink');
   });
 
   it('shows the message under the title, but not when it only repeats the title', async () => {

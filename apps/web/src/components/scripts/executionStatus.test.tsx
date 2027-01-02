@@ -7,6 +7,15 @@ import {
   resolveEffectiveExecutionStatus,
   resolveExecutionStatusDescription,
 } from './executionStatus';
+import { expectReadable, PANE_BASES, QUEUE_BASES } from '../../testUtils/themeContrast';
+
+describe('every execution status can be read in both themes', () => {
+  it.each(EXECUTION_STATUSES)('%s', (status) => {
+    expectReadable('row', executionRowStatusConfig[status].color, [], QUEUE_BASES);
+    const { color, bgColor } = executionDetailStatusConfig[status];
+    expectReadable('details', color, [bgColor], PANE_BASES);
+  });
+});
 
 describe('every execution status resolves in both status maps', () => {
   it.each(EXECUTION_STATUSES)('row config has label, color and icon for %s', (status) => {

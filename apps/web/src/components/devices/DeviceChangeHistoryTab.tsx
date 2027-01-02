@@ -8,6 +8,7 @@ import "../../lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
 import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
+import { CHIP_TONE } from '@/components/shared/chipTones';
 import { useTabFilters } from './useTabFilters';
 
 type ChangeItem = {
@@ -102,40 +103,17 @@ function actionLabel(t: (key: string) => string, value: string): string {
   }
 }
 
-function badgeClassForType(value: string): string {
-  switch (value) {
-    case "software":
-      return "bg-blue-500/10 text-blue-600";
-    case "service":
-      return "bg-violet-500/10 text-violet-600";
-    case "startup":
-      return "bg-amber-500/10 text-amber-700";
-    case "network":
-      return "bg-cyan-500/10 text-cyan-600";
-    case "scheduled_task":
-      return "bg-indigo-500/10 text-indigo-600";
-    case "user_account":
-      return "bg-emerald-500/10 text-emerald-600";
-    case "hardware":
-      return "bg-orange-500/10 text-orange-600";
-    case "os_version":
-      return "bg-sky-500/10 text-sky-600";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
-}
-
 function badgeClassForAction(value: string): string {
   switch (value) {
     case "added":
-      return "bg-emerald-500/10 text-emerald-600";
+      return CHIP_TONE.success;
     case "removed":
-      return "bg-red-500/10 text-red-600";
+      return CHIP_TONE.danger;
     case "modified":
     case "updated":
-      return "bg-amber-500/10 text-amber-700";
+      return CHIP_TONE.warning;
     default:
-      return "bg-muted text-muted-foreground";
+      return CHIP_TONE.neutral;
   }
 }
 
@@ -239,7 +217,7 @@ function ChangeCell({ item }: { item: ChangeItem }) {
   if (!hasBefore && !hasAfter) {
     if (item.changeAction === "removed" && item.subject) {
       return (
-        <span className="text-red-600 line-through">
+        <span className="text-destructive line-through">
           {t("deviceChangeHistoryTab.fieldPair", {
             field: typeLabel(t, item.changeType),
             value: item.subject,
@@ -251,12 +229,12 @@ function ChangeCell({ item }: { item: ChangeItem }) {
   }
   if (!hasBefore) {
     return (
-      <span className="text-emerald-600">+ {formatValue(t, after)}</span>
+      <span className="text-success-ink">+ {formatValue(t, after)}</span>
     );
   }
   if (!hasAfter) {
     return (
-      <span className="text-red-600 line-through">{formatValue(t, before)}</span>
+      <span className="text-destructive line-through">{formatValue(t, before)}</span>
     );
   }
   return (
@@ -402,7 +380,7 @@ export default function DeviceChangeHistoryTab({
       label: t("deviceChangeHistoryTab.colType"),
       cell: (item) => (
         <span
-          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForType(item.changeType)}`}
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
         >
           {typeLabel(t, item.changeType)}
         </span>

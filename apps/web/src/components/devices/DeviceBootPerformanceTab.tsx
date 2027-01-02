@@ -26,6 +26,7 @@ import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatBytes } from "../../lib/utils";
+import { CHIP_TONE } from "../shared/chipTones";
 import { useListFocus } from "../shared/list/useListFocus";
 import { ReadRegion, readBody, useRead } from "../shared/states";
 import type { TFunction } from "i18next";
@@ -93,11 +94,10 @@ function formatTimestampFull(value: string, timezone?: string): string {
 }
 
 function getImpactBadgeClass(score: number | null): string {
-  if (score === null) return "bg-muted text-muted-foreground";
-  if (score > 60) return "bg-red-500/20 text-red-700 border-red-500/30";
-  if (score >= 20)
-    return "bg-yellow-500/20 text-yellow-800 border-yellow-500/40";
-  return "bg-emerald-500/20 text-emerald-700 border-emerald-500/40";
+  if (score === null) return CHIP_TONE.neutral;
+  if (score > 60) return CHIP_TONE.danger;
+  if (score >= 20) return CHIP_TONE.warning;
+  return CHIP_TONE.success;
 }
 
 function formatStartupType(type: string, t: TFunction): string {
@@ -188,8 +188,8 @@ export default function DeviceBootPerformanceTab({
         <span
           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${
             item.enabled
-              ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/40"
-              : "bg-muted text-muted-foreground border-muted"
+              ? CHIP_TONE.success
+              : CHIP_TONE.neutral
           }`}
         >
           {item.enabled
