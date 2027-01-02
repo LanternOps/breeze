@@ -5,7 +5,8 @@ vi.mock('../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn()
 vi.mock('../components/shared/Toast', () => ({ showToast }));
 
 import { i18n, loadLocale } from '@/lib/i18n';
-import { createCannedResponse, deleteCannedResponse, updateCannedResponse } from './ticketResponseTemplatesApi';
+import { HttpError } from './httpError';
+import { createCannedResponse, deleteCannedResponse, listCannedResponses, updateCannedResponse } from './ticketResponseTemplatesApi';
 
 const res = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => body }) as unknown as Response;
 
@@ -28,5 +29,19 @@ describe('canned response messages', () => {
     fetchWithAuth.mockResolvedValue(res({}, 500));
     await expect(call()).rejects.toThrow();
     expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'error', message: failed }));
+  });
+});
+
+describe('the list of canned responses', () => {
+  it.each([403, 500])('an answer of %i is thrown with its status', async (status) => {
+    fetchWithAuth.mockResolvedValue(res({}, status));
+    const error = await listCannedResponses().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toHaveProperty('status', status);
+  });
+
+  it('an answer without a list is an empty one', async () => {
+    fetchWithAuth.mockResolvedValue(res({}));
+    expect(await listCannedResponses()).toEqual([]);
   });
 });

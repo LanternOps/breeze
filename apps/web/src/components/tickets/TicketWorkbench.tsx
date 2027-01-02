@@ -8,6 +8,7 @@ import { customerTicketNumber, type TicketTemplateVars } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
+import { errorKindOf } from '../../lib/httpError';
 import { ActionError } from '../../lib/runAction';
 import { TicketActionProvider, useTicketMessages } from './ticketActionContext';
 import { showToast } from '../shared/Toast';
@@ -326,7 +327,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     } catch (e) {
       console.debug('[TicketWorkbench] canned responses unavailable', e);
       setCannedTemplates([]);
-      setCannedFailed(true);
+      // Refused is not failed: another try would be refused, too.
+      setCannedFailed(errorKindOf(e) === 'other');
       return false;
     } finally {
       readingCannedRef.current = false;

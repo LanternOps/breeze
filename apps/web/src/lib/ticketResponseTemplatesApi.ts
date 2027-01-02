@@ -1,5 +1,6 @@
 import { fetchWithAuth } from '../stores/auth';
 import { i18n } from '@/lib/i18n';
+import { throwIfNotOk } from './httpError';
 import { runAction } from './runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from './authScope';
@@ -16,13 +17,11 @@ export interface CannedResponse {
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 /** List the partner's active canned responses (ordered server-side). Read path —
- *  no runAction (no mutation), caller handles the thrown error. */
+ *  no runAction (no mutation), caller handles the thrown `HttpError`. */
 export async function listCannedResponses(): Promise<CannedResponse[]> {
-  const res = await fetchWithAuth('/ticket-response-templates');
-  if (!res.ok) throw new Error('Failed to load canned responses');
+  const res = throwIfNotOk(await fetchWithAuth('/ticket-response-templates'));
   const body = (await res.json()) as { data?: CannedResponse[] };
   return body.data ?? []; // tolerate a malformed payload — never hand back undefined
-
 }
 
 export function createCannedResponse(input: {
