@@ -41,7 +41,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     '/login': { px: 119, headCut: true },
     '/organizations': 85,
     [`/organizations/${ID.org}#billing`]: 95,
-    [`/organizations/${ID.org}#tickets`]: 26,
     [`/organizations/${ID.org}#trust`]: 135,
     '/profile': 219,
     [`/scripts/${ID.script}`]: { px: 105, headCut: true },
@@ -51,13 +50,12 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     '/settings/partner': 110,
     '/settings/ticketing': 186,
     '/software-inventory': 146,
-    '/tickets': 67,
-    [`/tickets/${ID.ticket}`]: 391,
+    [`/tickets/${ID.ticket}`]: 96,
   }),
   ...at(1280, {
     '/backup': 108,
     [`/billing/invoices/${ID.invoice}`]: 142,
     '/security': 32,
-    [`/tickets/${ID.ticket}`]: 103,
+    [`/tickets/${ID.ticket}`]: 64,
   }),
 ];
