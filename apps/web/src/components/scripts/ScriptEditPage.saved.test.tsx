@@ -118,8 +118,8 @@ describe('a confirmed departure that does not happen', () => {
     vi.mocked(navigateTo).mockResolvedValue('stayed');
     await leave();
     await waitFor(() => expect(guarded()).toBe(true));
-    follow('Scripts');
-    expect(question()).toBeInTheDocument();
+    // The links are guarded by an effect of their own, which can come a moment later.
+    await waitFor(() => { follow('Scripts'); expect(question()).toBeInTheDocument(); });
     expect(document.querySelector('input[name="name"]')).toHaveValue('Cleanup 2');
   });
 
