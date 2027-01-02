@@ -1,6 +1,3 @@
-## State
-Working: S13, S18, S23 and S25 are done, reviewed and pushed; the tests and the type check are finished; `pnpm pre-pr` is at its type checks.
-
 # Keyboard and screen reader: scans, recommendations and detection rules
 
 Branch `fix/keys-security-pages`, based on `origin/fix/shared-parts-joined-38` (merged in once, as told). No pull request is open.
@@ -24,12 +21,15 @@ Branch `fix/keys-security-pages`, based on `origin/fix/shared-parts-joined-38` (
 
 ## Checks
 
-(`pnpm pre-pr` runs; counts follow)
+- Web tests: **325 of 326 files passed** (7,433 tests passed, 1 failed, 1 todo): the whole folder `components/security`, `src/locales`, `src/lib/i18n`, and every web test that reads the source from disk (226 files by search). The one red test is `src/lib/i18n/keyUsage.test.ts`; it names only `Pax8OrderBuilder.tsx`, which is as in the base (see "Lines for files of others").
+- `npx astro check` in `apps/web`: 7,174 files, 0 errors, 0 warnings.
+- `pnpm pre-pr`: **80 passed, 1 failed.** The failure is `golangci-lint`: the header `pcap.h` (package `libpcap-dev`) is not on this machine. No Go file is changed here, so the Go lint says nothing about this branch; CI runs it.
+- API tests, contract tests and integration tests: not run, because nothing under `apps/api` is changed.
 
 Seen red before the change, for the right reason:
 - pager: no range in a status, and a second press while a page was being read asked for the page after it;
 - the buttons of the scan manager: no named group;
-- rule test: no status region, and the run button could not hold the focus;
+- rule test: no status region in the page (the new tests stopped there, so the lost focus of Run was not seen red by itself);
 - promotion: no `aria-label` on button or link; with the hand-over of the focus switched off, its two tests fail;
 - Refresh: its test was red on the old base and is green with the fix of the new base.
 - Not seen red by itself: "another file ends the running test" was written together with its fix.
