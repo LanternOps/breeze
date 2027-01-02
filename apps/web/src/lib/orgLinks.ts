@@ -11,7 +11,7 @@
 // Below them: the addresses of the rows that a number of the Overview counts,
 // in the record's own tabs and on the alerts page.
 import type { FilterCondition } from '@breeze/shared';
-import { encodeAlertsHash } from '@/components/alerts/alertsHash';
+import { encodeAlertsHash } from '@/components/alerts/alertsLink';
 import type { AlertSeverity } from '@/components/alerts/alertConfig';
 import { ORG_RECORD_TABS, type OrgRecordTab } from '@/components/organizations/record/orgRecordTabs';
 import { EMPTY_LIST_HASH_STATE, writeListHash, type ListHashState } from '@/components/shared/list/useListHashState';
