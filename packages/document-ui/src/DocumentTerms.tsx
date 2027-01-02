@@ -69,7 +69,7 @@ export function termsMeta(text: string): string {
 export function TermsBody({ text, label = 'Terms & Conditions' }: { text: string; label?: string }): ReactElement {
   const { blocks, sectionCount } = useMemo(() => parseTermsSections(text), [text]);
   if (sectionCount === 0) {
-    return <p className="max-w-prose whitespace-pre-wrap text-pretty text-xs leading-relaxed text-muted-foreground">{text}</p>;
+    return <p className="max-w-prose whitespace-pre-wrap text-pretty [overflow-wrap:anywhere] text-xs leading-relaxed text-muted-foreground">{text}</p>;
   }
   return (
     <div className="max-w-prose space-y-2 text-xs leading-relaxed text-muted-foreground">

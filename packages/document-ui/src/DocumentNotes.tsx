@@ -5,7 +5,7 @@ export function DocumentNotes({ label, text, testId }: { label: string; text: st
   return (
     <section className="space-y-2 border-t pt-6" data-testid={testId}>
       <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</h3>
-      <p className="max-w-prose whitespace-pre-wrap text-pretty text-xs leading-relaxed text-muted-foreground">{text}</p>
+      <p className="max-w-prose whitespace-pre-wrap text-pretty [overflow-wrap:anywhere] text-xs leading-relaxed text-muted-foreground">{text}</p>
     </section>
   );
 }

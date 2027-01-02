@@ -36,7 +36,7 @@ export function QuoteDocumentView({
         {model.cover && <DocumentCover cover={model.cover} branding={model.branding} components={components} />}
         <DocumentHeader header={model.header} branding={model.branding} components={components} titleAs={model.cover ? 'h2' : 'h1'} />
         {model.introNotes && (
-          <p className="max-w-prose whitespace-pre-wrap text-pretty text-sm leading-relaxed text-foreground/90">{model.introNotes}</p>
+          <p className="max-w-prose whitespace-pre-wrap text-pretty [overflow-wrap:anywhere] text-sm leading-relaxed text-foreground/90">{model.introNotes}</p>
         )}
         <QuoteBlocks blocks={model.blocks} components={components} />
         <DocumentTotals totals={model.totals} />

@@ -548,7 +548,7 @@ function BlockView({ block, lines, currency, taxRate, showTax }: { block: QuoteB
   const caption = (block.content?.caption as string | undefined) ?? '';
 
   if (block.blockType === 'heading') {
-    return <h2 className="text-lg font-semibold" data-testid={`quote-detail-block-${block.id}`}>{heading}</h2>;
+    return <h2 className="text-lg font-semibold [overflow-wrap:anywhere]" data-testid={`quote-detail-block-${block.id}`}>{heading}</h2>;
   }
   if (block.blockType === 'rich_text') {
     // Flatten author HTML the same way the customer document does, so the Detail
