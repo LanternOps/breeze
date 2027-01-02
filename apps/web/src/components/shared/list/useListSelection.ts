@@ -24,6 +24,17 @@ export interface UseListSelectionArgs<Row> {
   presentIds?: ReadonlySet<string>;
 }
 
+/** Rows an action was carried out on, to be unticked. */
+export interface SettledRows<Q> {
+  rowIds: readonly string[];
+  /**
+   * The "all matching" selection the action ran on, by the query object its
+   * targets carried. `whole`: nothing of it was refused, so it is cleared;
+   * otherwise only `rowIds` leave it. Any other selection made since stays.
+   */
+  matching?: { query: Q; whole: boolean };
+}
+
 export type PageSelectionState = 'none' | 'some' | 'all';
 
 export interface ListSelectionApi<Row, Q> {
@@ -40,19 +51,44 @@ export interface ListSelectionApi<Row, Q> {
    * "all matching" selection is left as it is.
    */
   untickRows(rows: readonly Row[]): void;
+  /** Unticks what an action was carried out on, on whatever page it is; every other tick stays. */
+  settle(done: SettledRows<Q>): void;
   /** `query` is the effective server query at the moment the user chose it. */
   selectAllMatching(query: Q, total: number): void;
   clear(): void;
   /** Ticked rows in tick order (`ids` mode); empty in `matching` mode. */
   tickedRows(): ReadonlyMap<string, TickedRow<Row>>;
   targets(): ActionTargets<Q>;
+  /** The selection now, to be stored and given to `restore` when the list is opened again. */
+  snapshot(): SelectionSnapshot<Row, Q>;
+  /**
+   * Takes the place of the selection with a stored snapshot. False, and nothing
+   * changes, for a value of another shape or version, or one made under another
+   * `resetKey`. A row of `now` (the page just read) comes back as it is there,
+   * and "all matching" counts what matches now. One without some rows is refused
+   * when another number matches than then: whether those rows are among the ones
+   * that came or went cannot be told, so neither can its count.
+   */
+  restore(stored: unknown, now?: { rows: readonly Row[]; total: number | null }): boolean;
   /** Text for the list's polite live region. */
   announcement: string;
 }
 
+/** A selection as text can hold it, with the filter, search, scope and class it was made under. */
+export type SelectionSnapshot<Row, Q> = { v: 1; resetKey: string } & (
+  | { mode: 'ids'; rows: Array<TickedRow<Row>> }
+  | { mode: 'matching'; query: Q; excluded: string[]; total: number });
+
 type State<Row, Q> =
   | { mode: 'ids'; rows: Map<string, TickedRow<Row>> }
   | { mode: 'matching'; query: Q; excluded: Set<string>; total: number };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isFacts = (value: unknown): value is RowFacts | null =>
+  value === null
+  || (isRecord(value) && typeof value.class === 'string' && typeof value.status === 'string' && typeof value.orgId === 'string');
 
 const emptyIds = <Row, Q>(): State<Row, Q> => ({ mode: 'ids', rows: new Map() });
 
@@ -212,6 +248,23 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     [commit, getRowId],
   );
 
+  const settle = useCallback(
+    ({ rowIds, matching }: SettledRows<Q>) => {
+      const current = stateRef.current;
+      if (current.mode === 'matching') {
+        if (current.query !== matching?.query) return;
+        commit(matching.whole ? emptyIds() : { ...current, excluded: new Set([...current.excluded, ...rowIds]) });
+        return;
+      }
+      if (!rowIds.some((id) => current.rows.has(id))) return;
+      const next = new Map(current.rows);
+      for (const id of rowIds) next.delete(id);
+      if (anchorRef.current !== null && !next.has(anchorRef.current)) anchorRef.current = null;
+      commit({ mode: 'ids', rows: next });
+    },
+    [commit],
+  );
+
   const selectAllMatching = useCallback(
     (query: Q, total: number) => {
       anchorRef.current = null;
@@ -224,6 +277,58 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     anchorRef.current = null;
     commit(emptyIds<Row, Q>());
   }, [commit]);
+
+  const resetKeyRef = useRef(resetKey);
+  resetKeyRef.current = resetKey;
+  const snapshot = useCallback((): SelectionSnapshot<Row, Q> => {
+    const now = stateRef.current;
+    const head = { v: 1 as const, resetKey: resetKeyRef.current };
+    return now.mode === 'ids'
+      ? { ...head, mode: 'ids', rows: [...now.rows.values()] }
+      : { ...head, mode: 'matching', query: now.query, excluded: [...now.excluded], total: now.total };
+  }, []);
+
+  /** The stored ticks by row id, or null when one of them is not a row of this list. */
+  const storedRows = (value: unknown): Map<string, TickedRow<Row>> | null => {
+    if (!Array.isArray(value)) return null;
+    const rows = new Map<string, TickedRow<Row>>();
+    for (const ticked of value) {
+      if (!isRecord(ticked) || !isRecord(ticked.row) || !isFacts(ticked.facts)) return null;
+      const row = ticked.row as Row;
+      const id: unknown = getRowId(row);
+      if (typeof id !== 'string' || id === '') return null;
+      rows.set(id, { row, facts: ticked.facts });
+    }
+    return rows;
+  };
+
+  const restore = (stored: unknown, now?: { rows: readonly Row[]; total: number | null }): boolean => {
+    if (!isRecord(stored) || stored.v !== 1 || stored.resetKey !== resetKey) return false;
+    let next: State<Row, Q>;
+    if (stored.mode === 'ids') {
+      const rows = storedRows(stored.rows);
+      if (!rows) return false;
+      for (const row of now?.rows ?? []) {
+        const id = getRowId(row);
+        if (!rows.has(id)) continue;
+        if (selectableReason(row) === null) rows.set(id, { row, facts: getRowFacts ? getRowFacts(row) : null });
+        else rows.delete(id);
+      }
+      next = { mode: 'ids', rows };
+    } else if (stored.mode === 'matching') {
+      const { query, excluded, total } = stored;
+      if (!isRecord(query) || typeof total !== 'number') return false;
+      if (!Array.isArray(excluded) || !excluded.every((id): id is string => typeof id === 'string')) return false;
+      const matches = now?.total ?? total;
+      if (excluded.length > 0 && matches !== total) return false;
+      next = { mode: 'matching', query: query as Q, excluded: new Set(excluded), total: matches };
+    } else {
+      return false;
+    }
+    anchorRef.current = null;
+    commit(next);
+    return true;
+  };
 
   const selection = useMemo<Selection<Q>>(() => {
     if (state.mode === 'matching') return state;
@@ -253,10 +358,13 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     pageState,
     togglePage,
     untickRows,
+    settle,
     selectAllMatching,
     clear,
     tickedRows,
     targets,
+    snapshot,
+    restore,
     announcement,
   };
 }

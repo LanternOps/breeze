@@ -4,7 +4,15 @@ import type { AiQualityBreakdownDto, AiQualityGroupBy, AiQualityMetricsDto, AiQu
 import { fetchWithAuth } from '../../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { SURFACE_LABEL_KEYS } from './surfaceLabels';
+import { useSortedPages } from '../useSortedPages';
+import { ListPager } from '../../shared/list/ListPager';
+import { ListSortSelect } from '../../shared/list/ListSortSelect';
+
+/** The server answers with at most this many rows, those with the highest cost. */
+const SERVER_MAX = 200;
+const NO_ROWS: AiQualityRowDto[] = [];
 
 /** Below this many conversations a row is marked as too small to read much into. */
 export const QUALITY_FEW_CONVERSATIONS = 20;
@@ -117,8 +125,33 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
     return `${row.label ?? t('aiModels.quality.removedModel')} · ${row.connectionName ?? t('aiModels.quality.platformConnection')}`;
   };
 
+  const rows = data?.rows ?? NO_ROWS;
+  const complete = rows.length < SERVER_MAX;
+  const list = useSortedPages({
+    rows,
+    complete,
+    testId: 'ai-quality',
+    // The address names the view and the grouping, and nothing beside them.
+    inAddress: false,
+    valueOf: {
+      name: labelOf,
+      conversations: (row) => row.conversations,
+      costPerConversation: (row) => row.costPerConversationCents,
+      refusal: (row) => row.refusalRate,
+      refusedToolBatch: (row) => row.refusedToolBatchRate,
+      failover: (row) => row.failoverRate,
+      flag: (row) => row.flagRate,
+      left: (row) => row.leftRate,
+      turns: (row) => row.medianTurnsToResolution,
+      agents: (row) => row.agentCompletionRate,
+    },
+  });
+  const { resetPage } = list;
+  useEffect(() => resetPage(), [groupBy, orgId, from, to]);
+
   const notRecorded = t('aiModels.quality.notRecorded');
-  const dash = (hint?: string) => <span title={hint}>—</span>;
+  // A rate, cost or median of nothing (no conversation, no run) is null: it does not apply.
+  const notApplicable = <MissingValue reason="notApplicable" />;
   const sub = (text: string) => <span className="block text-xs text-muted-foreground">{text}</span>;
 
   const cells = (m: AiQualityMetricsDto, key: string) => (
@@ -129,17 +162,17 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
           <span className="block text-xs text-muted-foreground" data-testid={`ai-quality-few-${key}`}>{t('aiModels.quality.few')}</span>
         )}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums">{m.costPerConversationCents === null ? dash() : formatCurrency(m.costPerConversationCents / 100)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{m.costPerConversationCents === null ? notApplicable : formatCurrency(m.costPerConversationCents / 100)}</td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-refusal-${key}`}>{pct(m.refusalRate)}</td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-refused-batch-${key}`}>
         {pct(m.refusedToolBatchRate)}
         {m.refusedToolBatches > 0 && sub(t('aiModels.quality.refusedToolBatchCount', { count: m.refusedToolBatches }))}
       </td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-failover-${key}`}>
-        {m.failoverRate === null ? dash(m.failovers === null ? notRecorded : undefined) : pct(m.failoverRate)}
+        {m.failoverRate === null ? (m.failovers === null ? <MissingValue reason="notReported" hint={notRecorded} /> : notApplicable) : pct(m.failoverRate)}
       </td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-flag-${key}`}>
-        {m.flagRate === null ? dash() : pct(m.flagRate)}
+        {m.flagRate === null ? notApplicable : pct(m.flagRate)}
         {m.autoFlagged > 0 && sub(t('aiModels.quality.autoFlagged', { count: m.autoFlagged }))}
       </td>
       <td
@@ -147,15 +180,15 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
         data-testid={`ai-quality-left-${key}`}
         title={t('aiModels.quality.leftBreakdown', { switched: m.switchedAway, continued: m.continued ?? 0 })}
       >
-        {m.leftRate === null ? dash() : pct(m.leftRate)}
+        {m.leftRate === null ? notApplicable : pct(m.leftRate)}
         {m.continued === null && sub(t('aiModels.quality.switchesOnly'))}
       </td>
       <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-quality-turns-${key}`}>
-        {m.medianTurnsToResolution === null ? dash() : formatNumber(m.medianTurnsToResolution)}
+        {m.medianTurnsToResolution === null ? notApplicable : formatNumber(m.medianTurnsToResolution)}
         {m.resolvedSessions > 0 && sub(t('aiModels.quality.resolvedCount', { count: m.resolvedSessions }))}
       </td>
       <td className="px-6 py-2 text-right tabular-nums" data-testid={`ai-quality-agents-${key}`}>
-        {m.agentCompletionRate === null ? dash() : pct(m.agentCompletionRate)}
+        {m.agentCompletionRate === null ? notApplicable : pct(m.agentCompletionRate)}
       </td>
     </>
   );
@@ -171,6 +204,19 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
       ) : data && data.rows.length === 0 ? (
         <p className="px-6 py-6 text-sm text-muted-foreground" data-testid="ai-quality-empty">{t('aiModels.quality.empty')}</p>
       ) : data ? (
+        <>
+        {!complete && <p className="px-6 py-3 text-sm text-muted-foreground" data-testid="ai-quality-truncated">{t('aiModels.usage.truncated', { count: SERVER_MAX })}</p>}
+        {/* Not in the headers: each of them says on hover what its number means. */}
+        {complete && rows.length > 1 && (
+          <ListSortSelect
+            {...list.sortSelect}
+            options={[
+              { key: 'name', label: t(/* i18n-dynamic */ GROUP_HEADER_KEYS[groupBy]) },
+              ...COLUMNS.map(([key, label]) => ({ key, label: t(/* i18n-dynamic */ label) })),
+            ]}
+            className="mt-3 max-w-sm px-6"
+          />
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="ai-quality-table">
             <thead>
@@ -182,7 +228,7 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((r) => (
+              {list.pageRows.map((r) => (
                 <tr key={r.key} className="border-b last:border-0" data-testid={`ai-quality-row-${r.key}`}>
                   <td className="px-6 py-2">{labelOf(r)}</td>
                   {cells(r, r.key)}
@@ -197,6 +243,8 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
             </tfoot>
           </table>
         </div>
+        {list.pager && <ListPager {...list.pager} />}
+        </>
       ) : null}
     </div>
   );

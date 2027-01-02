@@ -45,7 +45,7 @@ Every AI Insights capability is controlled by an independent feature flag. Flags
 | Ticket Triage | **Off** |
 
 <Aside>
-  Anomaly Detection depends on metric rollups, which are on by default — so once you enable Anomaly Detection there is already recent data for it to analyze. Root Cause Analysis and Remediation Suggestions add the most value once Alert Correlation is also on.
+  Anomaly Detection depends on metric rollups, which are on by default — so once you enable Anomaly Detection there is already recent device data for it to analyze. Process rollups are the exception: only Anomaly Detection reads them, so they are written only while it is on, and process anomalies start once enough process history has been collected. The charts and the process history view do not use them. Root Cause Analysis and Remediation Suggestions add the most value once Alert Correlation is also on.
 </Aside>
 
 ### Enabling a feature for an organization
@@ -66,7 +66,7 @@ The available flags are:
 
 | Flag | Controls |
 |------|----------|
-| `ml.anomalies.enabled` | Anomaly Detection panels |
+| `ml.anomalies.enabled` | Anomaly Detection panels, and the process rollups that only they need |
 | `ml.anomalies.create_alerts` | Whether anomalies can be promoted into alerts automatically |
 | `ml.alert_correlation.enabled` | Alert Correlation / alert grouping |
 | `ml.rca.enabled` | Root Cause Analysis ("Explain group") |

@@ -70,9 +70,13 @@ Navigate to **Backup > Device Backup** in the sidebar to reach the backup dashbo
 | **Hyper-V** | Virtual machines, checkpoint trees, VM backup/restore |
 | **Vault** | Local and network vault mirrors for fast offline recovery |
 | **SLA** | RPO/RTO targets, compliance tracking, breach alerts |
-| **Recovery Bootstrap** | Create, inspect, and revoke bare metal recovery tokens for manual recovery environments |
+| **Recovery Bootstrap** | Rebuild a machine: create a recovery code for the Breeze recovery media, or create, inspect and revoke recovery tokens for a machine with a fresh operating system — the top of the tab says [which way fits](/backup/bare-metal-recovery/) |
 
 If some customers are protected by N-able Cove Data Protection, you can connect it so those devices show as covered in the Overview's backup health view and on each device's Backup tab — see [Third-Party Backup Providers](/backup/backup-providers/).
+
+The backup health list has one row for each backup, so a device that both Breeze and a provider back up appears twice. Click a column header to sort all rows, also those that are not loaded yet; choose columns with **Columns**, and open a device or its **Backup** tab from the row or its menu. With more than 200 rows, **Load more** adds the next ones. The filters above the list, its order and its page stay in the address, so a reload or a copied link brings them back; a page beyond the first 2,000 rows does not come back. With 50,000 or more rows from Breeze, or as many from providers, the list can be sorted only once everything is loaded, or after a search makes it shorter.
+
+With the `devices:execute` permission, each row of a Breeze backup has **Back up now**. If your organization requires MFA, you also need to have signed in with it. To start several at once, tick the rows and choose **Back up now** above the list: Breeze asks once, says which ticked rows it leaves out (devices that another product backs up, and cloud accounts), and reports at the end how many backups started, were already running, were refused and why, or gave no answer. A backup without an answer may have started; the row shows its state after the list is read again.
 
 ### The Device Backup Tab
 

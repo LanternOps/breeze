@@ -402,9 +402,11 @@ export async function cancelBareMetalRecovery(input: {
   orgId: string;
   userId: string | null;
   reason?: string;
+  /** Only a recovery that has not begun; one that has is left alone (`invalid_state`). */
+  onlyIfNotBegun?: boolean;
 }): Promise<BareMetalRecoveryRow> {
   const rec = await loadRecovery(db, input.recoveryId, input.orgId);
-  if (BARE_METAL_RECOVERY_TERMINAL.has(rec.status)) {
+  if (BARE_METAL_RECOVERY_TERMINAL.has(rec.status) || (input.onlyIfNotBegun && rec.status !== 'created')) {
     throw new BareMetalRecoveryError('invalid_state', 409, { status: rec.status });
   }
 
@@ -417,6 +419,7 @@ export async function cancelBareMetalRecovery(input: {
         eq(bareMetalRecoveries.id, rec.id),
         eq(bareMetalRecoveries.orgId, input.orgId),
         notInArray(bareMetalRecoveries.status, [...BARE_METAL_RECOVERY_TERMINAL]),
+        input.onlyIfNotBegun ? eq(bareMetalRecoveries.status, 'created') : undefined,
       ),
     )
     .returning();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PAX8_BILLING_TERMS, type Pax8BillingTerm, type Pax8OrderAction } from '@breeze/shared';
-import { and, asc, desc, eq, inArray, max, notInArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, max, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import {
   db,
   runOutsideDbContext,
@@ -17,7 +17,9 @@ import {
   pax8SubscriptionSnapshots,
   catalogItems,
   contractLines,
+  quotes,
 } from '../db/schema';
+import { escapeLike } from '../utils/sql';
 import { createPax8ClientForIntegration } from './pax8SyncService';
 import { pax8CompanyOrderReadiness } from './pax8CompanyReadiness';
 import type { Pax8Commitment } from './pax8Client';
@@ -859,11 +861,27 @@ export async function updateOrderLine(input: UpdateOrderLineInput): Promise<Pax8
   });
 }
 
+/** An order as it is read: with the number of the quote it came from, null without one. */
+export type Pax8OrderWithQuote = Pax8OrderRow & { sourceQuoteNumber: string | null };
+
+const readOrdersWithQuote = () => db
+  .select({ ...getTableColumns(pax8Orders), sourceQuoteNumber: quotes.quoteNumber })
+  .from(pax8Orders)
+  // Only a quote of the order's own partner and organization.
+  .leftJoin(quotes, and(
+    eq(pax8Orders.sourceQuoteId, quotes.id),
+    eq(pax8Orders.partnerId, quotes.partnerId),
+    eq(pax8Orders.orgId, quotes.orgId),
+  ));
+
 export async function getOrderWithLines(input: {
   partnerId: string;
   orderId: string;
-}): Promise<{ order: Pax8OrderRow; lines: Pax8OrderLineRow[] }> {
-  const order = await loadOrder(input.partnerId, input.orderId);
+}): Promise<{ order: Pax8OrderWithQuote; lines: Pax8OrderLineRow[] }> {
+  const [order] = await readOrdersWithQuote()
+    .where(and(eq(pax8Orders.partnerId, input.partnerId), eq(pax8Orders.id, input.orderId)))
+    .limit(1);
+  if (!order) throw new Pax8OrderError('Pax8 order not found.', 404);
   const lines = await db
     .select()
     .from(pax8OrderLines)
@@ -875,17 +893,13 @@ export async function getOrderWithLines(input: {
   return { order, lines };
 }
 
-/**
- * Partner-scoped order history for the ordering UI. An org filter returns that
- * org's complete history; the partner-wide queue intentionally excludes only
- * terminal completed/cancelled rows so failed and partially-failed work stays
- * visible for technician action. Both views are bounded and deterministic.
- */
-export async function listPax8Orders(input: {
+interface Pax8OrderListInput {
   partnerId: string;
   orgId?: string;
   accessibleOrgIds?: string[] | null;
-}): Promise<Pax8OrderRow[]> {
+}
+
+function pax8OrderListConditions(input: Pax8OrderListInput): SQL[] {
   const conditions: SQL[] = [eq(pax8Orders.partnerId, input.partnerId)];
   if (input.orgId) {
     conditions.push(eq(pax8Orders.orgId, input.orgId));
@@ -897,12 +911,40 @@ export async function listPax8Orders(input: {
         : sql`false`);
     }
   }
-  return db
-    .select()
-    .from(pax8Orders)
-    .where(and(...conditions))
+  return conditions;
+}
+
+/**
+ * Partner-scoped order history for the ordering UI. An org filter returns that
+ * org's complete history; the partner-wide queue intentionally excludes only
+ * terminal completed/cancelled rows so failed and partially-failed work stays
+ * visible for technician action. Both views are bounded and deterministic.
+ */
+export async function listPax8Orders(input: Pax8OrderListInput): Promise<Pax8OrderWithQuote[]> {
+  return readOrdersWithQuote()
+    .where(and(...pax8OrderListConditions(input)))
     .orderBy(desc(pax8Orders.updatedAt), desc(pax8Orders.id))
     .limit(100);
+}
+
+export interface Pax8ListPage<Row> {
+  rows: Row[];
+  /** How many there are over all pages. */
+  total: number;
+}
+
+/** One page of the orders `listPax8Orders` starts with, and how many there are. */
+export async function listPax8OrdersPage(
+  input: Pax8OrderListInput & { page: number; limit: number },
+): Promise<Pax8ListPage<Pax8OrderWithQuote>> {
+  const where = and(...pax8OrderListConditions(input));
+  const rows = await readOrdersWithQuote()
+    .where(where)
+    .orderBy(desc(pax8Orders.updatedAt), desc(pax8Orders.id))
+    .limit(input.limit)
+    .offset((input.page - 1) * input.limit);
+  const [counted] = await db.select({ total: count() }).from(pax8Orders).where(where);
+  return { rows, total: counted?.total ?? 0 };
 }
 
 export interface Pax8ProductOption {
@@ -917,8 +959,16 @@ export interface Pax8ProductOption {
   commitmentTermMonths: number | null;
 }
 
-/** Product choices are entirely local metadata: no Pax8 HTTP and no secrets. */
-export async function listPax8Products(input: { partnerId: string }): Promise<Pax8ProductOption[]> {
+const activeIntegrationOfMapping = () => and(
+  eq(pax8ProductMappings.integrationId, pax8Integrations.id),
+  eq(pax8ProductMappings.partnerId, pax8Integrations.partnerId),
+);
+const catalogItemOfMapping = () => and(
+  eq(pax8ProductMappings.catalogItemId, catalogItems.id),
+  eq(pax8ProductMappings.partnerId, catalogItems.partnerId),
+);
+
+function readPax8Products(where: SQL | undefined) {
   return db
     .select({
       pax8ProductId: pax8ProductMappings.pax8ProductId,
@@ -932,23 +982,55 @@ export async function listPax8Products(input: { partnerId: string }): Promise<Pa
       commitmentTermMonths: catalogItems.commitmentTermMonths,
     })
     .from(pax8ProductMappings)
-    .innerJoin(pax8Integrations, and(
-      eq(pax8ProductMappings.integrationId, pax8Integrations.id),
-      eq(pax8ProductMappings.partnerId, pax8Integrations.partnerId),
-    ))
-    .innerJoin(catalogItems, and(
-      eq(pax8ProductMappings.catalogItemId, catalogItems.id),
-      eq(pax8ProductMappings.partnerId, catalogItems.partnerId),
-    ))
-    .where(and(
-      eq(pax8ProductMappings.partnerId, input.partnerId),
-      eq(pax8Integrations.isActive, true),
-      eq(catalogItems.isActive, true),
-    ))
+    .innerJoin(pax8Integrations, activeIntegrationOfMapping())
+    .innerJoin(catalogItems, catalogItemOfMapping())
+    .where(where)
     .orderBy(
       asc(catalogItems.name),
       asc(pax8ProductMappings.pax8ProductId),
       asc(catalogItems.id),
-    )
-    .limit(200);
+    );
+}
+
+const orderableProducts = (partnerId: string): SQL[] => [
+  eq(pax8ProductMappings.partnerId, partnerId),
+  eq(pax8Integrations.isActive, true),
+  eq(catalogItems.isActive, true),
+];
+
+/** Product choices are entirely local metadata: no Pax8 HTTP and no secrets. */
+export async function listPax8Products(input: { partnerId: string }): Promise<Pax8ProductOption[]> {
+  return readPax8Products(and(...orderableProducts(input.partnerId))).limit(200);
+}
+
+/** One page of the product choices, and how many there are. */
+export async function listPax8ProductsPage(input: {
+  partnerId: string;
+  /** Part of the catalog name, the Pax8 product name or either SKU. */
+  search?: string;
+  /** Only these Pax8 products: the names of what an order holds already. */
+  productIds?: string[];
+  page: number;
+  limit: number;
+}): Promise<Pax8ListPage<Pax8ProductOption>> {
+  const conditions = orderableProducts(input.partnerId);
+  if (input.search) {
+    const pattern = `%${escapeLike(input.search)}%`;
+    conditions.push(or(
+      ilike(catalogItems.name, pattern),
+      ilike(pax8ProductMappings.productName, pattern),
+      ilike(catalogItems.sku, pattern),
+      ilike(pax8ProductMappings.vendorSkuId, pattern),
+    )!);
+  }
+  if (input.productIds) conditions.push(inArray(pax8ProductMappings.pax8ProductId, input.productIds));
+  const where = and(...conditions);
+  const rows = await readPax8Products(where).limit(input.limit).offset((input.page - 1) * input.limit);
+  const [counted] = await db
+    .select({ total: count() })
+    .from(pax8ProductMappings)
+    .innerJoin(pax8Integrations, activeIntegrationOfMapping())
+    .innerJoin(catalogItems, catalogItemOfMapping())
+    .where(where);
+  return { rows, total: counted?.total ?? 0 };
 }

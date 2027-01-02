@@ -21,6 +21,7 @@ vi.mock('../services/agentCommandRelay', () => ({
   agentCommandRelayQueueName: (id: string) => `agent-command-relay-${id}`,
   beforeTransportDeadline: vi.fn((work: Promise<unknown>) => work),
   RELAY_SEND_JOB_NAME: 'relay-send',
+  earlierRelaySend: vi.fn(async () => 'no'),
   claimRelaySend: vi.fn(),
   markRelaySendComplete: vi.fn(),
   openRelayCommand: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('../routes/agentWs', () => ({
 import { readAgentPresence } from '../services/agentPresence';
 import {
   claimRelaySend,
+  earlierRelaySend,
   markRelaySendComplete,
   openRelayCommand,
   releaseRelaySendClaim,
@@ -78,8 +80,35 @@ describe('processAgentCommandRelayJob', () => {
     vi.mocked(isAgentConnected).mockReturnValue(true);
     vi.mocked(readAgentPresence).mockResolvedValue(LEASE);
     vi.mocked(claimRelaySend).mockResolvedValue('claimed');
+    vi.mocked(earlierRelaySend).mockResolvedValue('no');
     vi.mocked(openRelayCommand).mockReturnValue(COMMAND as any);
     vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
+  });
+
+  // #15350: the job runs again after its first run wrote the command, or may have.
+  describe.each([
+    ['past the deadline', { expiresAt: 0 }, () => {}],
+    ['with the agent gone', {}, () => vi.mocked(isAgentConnected).mockReturnValue(false)],
+    ['with the agent at another process', {}, () => vi.mocked(readAgentPresence).mockResolvedValue(null)],
+  ] as const)('a repeated run %s', (_label, overrides, arrange) => {
+    it.each([
+      ['sent', { status: 'sent', via: 'relay' }],
+      ['unknown', { status: 'indeterminate' }],
+    ] as const)('after an earlier run (%s) does not say that nothing was sent', async (earlier, answer) => {
+      arrange();
+      vi.mocked(earlierRelaySend).mockResolvedValue(earlier);
+      await processAgentCommandRelayJob(fakeJob(overrides));
+      expect(earlierRelaySend).toHaveBeenCalledWith('agent-1', 'cmd-1', 'relay-1');
+      expect(writeRelayAckPayload).toHaveBeenCalledExactlyOnceWith('relay-1', answer);
+      expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
+    });
+
+    it('does not say so either when that cannot be read', async () => {
+      arrange();
+      vi.mocked(earlierRelaySend).mockRejectedValue(new Error('redis down'));
+      await processAgentCommandRelayJob(fakeJob(overrides));
+      expect(writeRelayAckPayload).toHaveBeenCalledExactlyOnceWith('relay-1', { status: 'indeterminate' });
+    });
   });
 
   it('acks expired without taking a claim or sending', async () => {

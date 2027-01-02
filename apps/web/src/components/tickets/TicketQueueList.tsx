@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import SlaChip from './SlaChip';
 import TicketRowSummary from './TicketRowSummary';
+import { TicketOwner } from './ticketRowCells';
 import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
-import { NEUTRAL_CHIP_TEXT, nameInitials, ticketDisplayNumber, type TicketSummary } from './ticketConfig';
+import { ticketDisplayNumber, type TicketSummary } from './ticketConfig';
 import { type TicketConfig } from '../../lib/ticketConfigApi';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatLastSeen } from '@/lib/formatTime';
@@ -38,8 +39,6 @@ interface Props {
   rowActions?: (t: TicketSummary) => ActionMenuItem[];
 }
 
-type TFunction = ReturnType<typeof useTranslation>['t'];
-
 /** DOM id of a queue row, so the page can move focus to it on j/k. */
 export function queueOptionId(ticketId: string): string {
   return `ticket-option-${ticketId}`;
@@ -50,31 +49,6 @@ const queueMenuId = (ticketId: string): string => `ticket-row-actions-${ticketId
 /** Whether the keyboard focus is on the row of a ticket or on its menu button. */
 export const queueRowHasFocus = (ticketId: string): boolean =>
   [queueOptionId(ticketId), queueMenuId(ticketId)].some((id) => document.getElementById(id)?.contains(document.activeElement) ?? false);
-
-/** Owner: initials plus name, or a dashed empty avatar for "Unassigned". The
- *  name folds to screen-reader text in a narrow list. */
-function OwnerBadge({ ticket, t }: { ticket: TicketSummary; t: TFunction }) {
-  const name = ticket.assignedTo ? (ticket.assigneeName ?? t('ticketWorkbench.mspStaff')) : null;
-  return (
-    <span
-      className="flex w-6 items-center gap-1.5 @xl:w-36"
-      title={name ?? t('ticketWorkbench.unassigned')}
-      data-testid={`ticket-owner-${ticket.id}`}
-      data-unassigned={name ? undefined : 'true'}
-    >
-      {name ? (
-        <span aria-hidden="true" className={cn('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold', NEUTRAL_CHIP_TEXT)}>
-          {nameInitials(name)}
-        </span>
-      ) : (
-        <span aria-hidden="true" className="inline-flex h-6 w-6 shrink-0 rounded-full border border-dashed border-muted-foreground/60" />
-      )}
-      <span className={cn('sr-only truncate @xl:not-sr-only', name ? 'text-foreground' : 'italic text-muted-foreground')}>
-        {name ?? t('ticketWorkbench.unassigned')}
-      </span>
-    </span>
-  );
-}
 
 function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hostHandlesArrowKeys = false, rowActions }: Props) {
   const { t } = useTranslation('tickets');
@@ -211,7 +185,7 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
                 <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} />
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs">
-                <OwnerBadge ticket={ticket} t={t} />
+                <TicketOwner ticket={ticket} />
                 <span className="flex min-w-[4.5rem] justify-end"><SlaChip ticket={ticket} /></span>
                 <span
                   className="w-24 whitespace-nowrap text-right tabular-nums text-muted-foreground"

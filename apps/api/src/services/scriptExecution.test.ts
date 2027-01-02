@@ -19,8 +19,8 @@ vi.mock('../db', () => ({
 }));
 
 // Maintenance window check — keep devices executable by default.
-vi.mock('./featureConfigResolver', () => ({
-  checkDeviceMaintenanceWindow: vi.fn().mockResolvedValue({ active: false, suppressScripts: false }),
+vi.mock('./maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 
 // Per-device dispatch core (#3409 PR 0) — the service is now a thin caller
@@ -59,7 +59,7 @@ vi.mock('./tenantVariableResolution', () => ({
 // allowedSiteIds is set, which these tests don't exercise.
 
 import { db } from '../db';
-import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { executeScriptOnDevices } from './scriptExecution';
@@ -320,6 +320,23 @@ describe('executeScriptOnDevices — per-device dispatch failures (#3409 PR2 Tas
       expect.objectContaining({ requestedDeviceId: 'device-b', admission: 'excluded', reasonCode: 'unresolved_variables' }),
       expect.objectContaining({ requestedDeviceId: 'device-c', admission: 'admitted' }),
     ]);
+  });
+
+  it('says of an unconfirmed send that it is unknown, not that it waits for the device (#14831)', async () => {
+    const sent = { ok: true as const, delivered: false, executedAt: new Date(), deliverBy: new Date('2026-09-13T00:00:00Z'), runAs: 'system' as const, targetSessionId: null, ignoredParameters: [] };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelectChain([baseScript({ orgId: 'org-b' })]) as any)
+      .mockReturnValueOnce(devicesSelectChain([
+        baseDevice({ id: 'device-a', orgId: 'org-b' }),
+        baseDevice({ id: 'device-b', orgId: 'org-b' }),
+      ]) as any);
+    vi.mocked(dispatchScriptToDevice)
+      .mockResolvedValueOnce({ ...sent, commandId: 'cmd-a', executionId: 'exec-a', deliveryOutcome: 'indeterminate' })
+      .mockResolvedValueOnce({ ...sent, commandId: 'cmd-b', executionId: 'exec-b', deliveryOutcome: 'send_failed' });
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['device-a', 'device-b'], auth: multiOrgAuth });
+
+    expect(result.ok && result.admission.targets.map((target) => target.delivery)).toEqual(['indeterminate', 'queued_offline']);
   });
 
   it('refuses the run with 403 and the trust reason when the partner trust gate denies it (#13482)', async () => {
@@ -801,14 +818,14 @@ describe('executeScriptOnDevices — maintenance window suppression', () => {
     vi.clearAllMocks();
     vi.mocked(db.insert).mockReturnValue(insertReturning([{ id: 'inserted-1' }]) as any);
     vi.mocked(db.update).mockReturnValue(updateChain() as any);
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenanceStatus({ active: false, suppressScripts: false }));
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map());
   });
 
   it('returns a typed rejection when every target device is in a script-suppressing maintenance window', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(scriptSelectChain([baseScript({ orgId: 'org-b' })]) as any)
       .mockReturnValueOnce(devicesSelectChain([baseDevice({ id: 'device-1', orgId: 'org-b' })]) as any);
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenanceStatus({ active: true, suppressScripts: true }));
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map([['device-1', maintenanceStatus({ active: true, suppressScripts: true })]]));
 
     const result = await executeScriptOnDevices({
       scriptId: 'script-1',
@@ -831,11 +848,10 @@ describe('executeScriptOnDevices — maintenance window suppression', () => {
         baseDevice({ id: 'device-1', orgId: 'org-b' }),
         baseDevice({ id: 'device-2', orgId: 'org-b' }),
       ]) as any);
-    vi.mocked(checkDeviceMaintenanceWindow).mockImplementation(async (deviceId: string) =>
-      deviceId === 'device-1'
-        ? maintenanceStatus({ active: true, suppressScripts: true })
-        : maintenanceStatus({ active: false, suppressScripts: false }),
-    );
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map([
+      ['device-1', maintenanceStatus({ active: true, suppressScripts: true })],
+      ['device-2', maintenanceStatus({ active: false, suppressScripts: false })],
+    ]));
 
     const result = await executeScriptOnDevices({
       scriptId: 'script-1',

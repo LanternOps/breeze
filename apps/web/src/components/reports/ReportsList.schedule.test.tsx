@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 // ReportsList reads the focused org and the JWT scope for the all-organizations hint.
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
@@ -60,7 +60,7 @@ describe('ReportsList schedule cell', () => {
 
   it('shows next-run time and recipient count for a recurring report', async () => {
     mountWith([monthlyReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     await waitFor(() => expect(screen.getByText('Monthly Inventory')).toBeInTheDocument());
     expect(screen.getByText(/^Next: .+/)).toBeInTheDocument();
@@ -100,13 +100,13 @@ describe('ReportsList schedule cell', () => {
 
   it('renders no next-run line for a one-time report', async () => {
     mountWith([oneTimeReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     await waitFor(() => expect(screen.getByText('One-off Alert Summary')).toBeInTheDocument());
     expect(screen.queryByText(/^Next: .+/)).not.toBeInTheDocument();
   });
 
-  it('shows the portal badge, offers open-latest, and hides mutation actions', async () => {
+  it('shows the portal badge, offers open-latest, and says why it cannot be changed', async () => {
     mountWith([{
       ...monthlyReport,
       portalSelfService: true,
@@ -119,18 +119,11 @@ describe('ReportsList schedule cell', () => {
       await screen.findByTestId(`report-portal-badge-${monthlyReport.id}`),
     ).toHaveTextContent('Visible in customer portal');
     // Read-only, not invisible: the MSP can still open what the customer sees.
-    expect(
-      screen.getByTestId(`report-open-latest-${monthlyReport.id}`),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByTestId(`report-generate-${monthlyReport.id}`),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId(`report-delete-${monthlyReport.id}`),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId(`report-edit-${monthlyReport.id}`),
-    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`report-actions-${monthlyReport.id}`));
+    expect(screen.getByTestId(`report-open-latest-${monthlyReport.id}`)).not.toHaveAttribute('aria-disabled');
+    for (const action of ['generate', 'edit', 'delete']) {
+      expect(screen.getByTestId(`report-${action}-${monthlyReport.id}`)).toHaveAttribute('aria-disabled', 'true');
+    }
   });
 
   // Pre-release sweep: "Open latest" on a report that never ran answered
@@ -141,10 +134,9 @@ describe('ReportsList schedule cell', () => {
 
     render(<ReportsList />);
 
-    expect(
-      await screen.findByTestId(`report-open-latest-empty-${monthlyReport.id}`),
-    ).toHaveTextContent('Not generated yet');
-    expect(screen.queryByTestId(`report-open-latest-${monthlyReport.id}`)).not.toBeInTheDocument();
-    expect(screen.queryByTestId(`report-generate-${monthlyReport.id}`)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId(`report-actions-${monthlyReport.id}`));
+    const item = screen.getByTestId(`report-open-latest-${monthlyReport.id}`);
+    expect(item).toHaveTextContent('Not generated yet');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
   });
 });

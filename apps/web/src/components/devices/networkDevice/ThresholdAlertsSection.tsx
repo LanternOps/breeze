@@ -3,6 +3,7 @@
 // unreadable to the technician who has to decide whether the rule is right.
 
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '../../../lib/permissions';
 import EmptyState from '../../shared/EmptyState';
 import { Section } from './primitives';
 import type { Collection } from './types';
@@ -26,17 +27,21 @@ export function oidDisplayName(oid: string, collection: Collection | null): stri
 }
 
 export function ThresholdAlertsSection({
+  assetId,
   thresholds,
   collection,
   thresholdsError = false,
   onRetry,
 }: {
+  assetId: string;
   thresholds: ThresholdSummary[];
   collection: Collection | null;
   thresholdsError?: boolean;
   onRetry?: () => void;
 }) {
   const { t } = useTranslation('devices');
+  // No page or route makes a threshold. A network check is the alert that can be set up for an asset.
+  const mayAddCheck = usePermissions().can('alerts', 'write');
 
   return (
     <Section title={t('networkDeviceDetailPage.sections.thresholds')} testId="network-detail-thresholds">
@@ -60,7 +65,16 @@ export function ThresholdAlertsSection({
           size="sm"
           testId="network-detail-thresholds-empty"
           title={t('networkDeviceDetailPage.thresholds.emptyTitle')}
-          description={t('networkDeviceDetailPage.thresholds.emptyDescription')}
+          description={`${t('networkDeviceDetailPage.thresholds.emptyDescription')}${mayAddCheck ? ` ${t('networkDeviceDetailPage.thresholds.useCheck')}` : ''}`}
+          action={mayAddCheck ? (
+            <a
+              href={`/alerts/monitors/new#kind=network_check&assetId=${encodeURIComponent(assetId)}`}
+              data-testid="network-detail-thresholds-add-check"
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t('networkDeviceDetailPage.checks.add')}
+            </a>
+          ) : undefined}
         />
       ) : (
         <ul className="divide-y text-sm">

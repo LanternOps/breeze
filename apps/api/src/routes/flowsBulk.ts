@@ -106,6 +106,7 @@ const DISABLE_REFUSALS: Record<Extract<DisableFlowResult, { ok: false }>['error'
   flow_not_found: { outcome: 'skipped', code: 'NOT_FOUND' },
   not_enabled: { outcome: 'unchanged', code: 'NOT_ENABLED' },
   partner_wide_forbidden: { outcome: 'skipped', code: 'PARTNER_WIDE_FORBIDDEN' },
+  delegation_scope_restricted: { outcome: 'skipped', code: 'DELEGATION_SCOPE_RESTRICTED' },
 };
 
 const DELETE_REFUSALS: Record<Extract<DeleteDraftFlowResult, { ok: false }>['error'], Refusal> = {

@@ -83,6 +83,15 @@ vi.mock('../services/backupResultPersistence', () => ({
   markBackupJobFailedIfInFlight: markBackupJobFailedIfInFlightMock,
 }));
 
+const receivedResultMock = vi.hoisted(() => ({
+  receivedResultWasRecorded: vi.fn(async () => false),
+  clearReceivedResult: vi.fn(async () => undefined),
+}));
+vi.mock('../services/backupReceivedResult', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backupReceivedResult')>()),
+  ...receivedResultMock,
+}));
+
 const recordDispatchedExpectationMock = vi.fn(async () => undefined);
 vi.mock('../services/agentWorkExpectation', () => ({
   recordDispatchedExpectation: recordDispatchedExpectationMock,
@@ -1043,6 +1052,16 @@ describe('processResults — agent terminal status hop (#3000)', () => {
     );
   });
 
+  it('clears the stored copy with the record, and leaves a result that was recorded before alone', async () => {
+    const data = { jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', result: { status: 'completed', snapshotId: 'snap-1' } } as any;
+    expect(await __testOnly.processResults(data)).toEqual({ processed: true });
+    expect(receivedResultMock.clearReceivedResult).toHaveBeenCalledExactlyOnceWith('job-1');
+
+    receivedResultMock.receivedResultWasRecorded.mockResolvedValueOnce(true);
+    expect(await __testOnly.processResults(data)).toEqual({ processed: false });
+    expect(applyBackupCommandResultToJobMock).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves agentStatus undefined for a legacy agent that sends none', async () => {
     await __testOnly.processResults({
       jobId: 'job-1',
@@ -1132,6 +1151,8 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
   let jobStatusRows: Array<{ status: string }> = [];
   let catchUpJobRows: Array<Record<string, unknown>> = [];
   let catchUpClaimRows: Array<{ id: string }> = [{ id: 'job-1' }];
+  /** The row of a dispatch that no worker has taken yet. */
+  let dispatchClaimRows: Array<{ id: string }> = [{ id: 'job-1' }];
   // The suites below pin exact payload bytes, so the default job runs with
   // application caches NOT skipped (#14580); the #14580 case overrides it.
   const DEFAULT_MODE_TARGETS = { paths: ['/data'], skipAppCaches: false };
@@ -1217,7 +1238,8 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
           updateLog.push({ table, payload, where });
           // Awaitable as-is, and `.returning()`-able for the conditional writes.
           const settled = Promise.resolve([]) as Promise<unknown[]> & { returning?: () => Promise<unknown[]> };
-          settled.returning = async () => catchUpClaimRows;
+          const waited = payload.catchUpUntil === null || !('dispatchClaimedAt' in payload);
+          settled.returning = async () => (waited ? catchUpClaimRows : dispatchClaimRows);
           return settled;
         },
       }),
@@ -1240,6 +1262,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     jobStatusRows = [];
     catchUpJobRows = [];
     catchUpClaimRows = [{ id: 'job-1' }];
+    dispatchClaimRows = [{ id: 'job-1' }];
     jobModeTargets = DEFAULT_MODE_TARGETS;
     wireSelects();
     wireUpdates();
@@ -2165,8 +2188,10 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
   function wireUpdates() {
     mockDb.update.mockImplementation(((table: unknown) => ({
       set: (payload: Record<string, unknown>) => ({
-        where: async () => {
+        where: () => {
           updateLog.push({ table, payload });
+          // Awaitable as-is; `.returning()` is the claim of the dispatch.
+          return Object.assign(Promise.resolve([]), { returning: async () => [{ id: 'job-1' }] });
         },
       }),
     })) as never);
@@ -2480,8 +2505,10 @@ describe('processDispatchBackup — approval_generation mismatch (site-ceiling g
   function wireUpdates() {
     mockDb.update.mockImplementation(((table: unknown) => ({
       set: (payload: Record<string, unknown>) => ({
-        where: async () => {
+        where: () => {
           updateLog.push({ table, payload });
+          // Awaitable as-is; `.returning()` is the claim of the dispatch.
+          return Object.assign(Promise.resolve([]), { returning: async () => [{ id: 'job-1' }] });
         },
       }),
     })) as never);

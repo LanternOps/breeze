@@ -59,6 +59,7 @@ describe('isolation transition alerts', () => {
       title: 'Network isolation failed', message: 'Network isolation failed. Review the incident before retrying.',
       context: { source: 'network_isolation', isolationId: row.id, generation: 2, state: 'failed', failureCode },
       triggeredAt: at,
+      noticesDueAt: expect.anything(),
     });
   });
 
@@ -176,7 +177,7 @@ describe('isolation alert notifications', () => {
       monitorId: null, kind: null,
       isolationId: row.id, generation: 2, incidentId: row.incidentId, state,
       ...(failureCode ? { failureCode } : {}), ...(releaseKind ? { releaseKind } : {}),
-    }, 'network-isolation-result', { siteId });
+    }, 'network-isolation-result', { siteId, eventId: alertId });
   });
 
   it.each(['failed', 'self_released', 'released_locally'] as const)('does not publish an alert when %s rolls back', async state => {
@@ -192,7 +193,7 @@ describe('isolation alert notifications', () => {
     await change('failed', 'apply_error');
     await commit();
     expect(mocks.publish).toHaveBeenCalledWith('alert.triggered', row.orgId, expect.anything(),
-      'network-isolation-result', { siteId: undefined });
+      'network-isolation-result', { siteId: undefined, eventId: alertId });
   });
 
   it('logs ids and captures alert publication failure without throwing or suppressing the device event', async () => {

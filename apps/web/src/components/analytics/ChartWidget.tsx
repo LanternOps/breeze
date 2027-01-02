@@ -18,6 +18,7 @@ import {
 } from 'recharts';
 import { cn, formatNumber, minHeightPxClass } from '@/lib/utils';
 import { formatPercent } from '@/lib/i18n/format';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { navigateTo } from '@/lib/navigation';
 import { METRIC_LINK_CLASS } from '../dashboard/metricLinkClass';
@@ -75,7 +76,7 @@ export const formatAxisLabel = (value: unknown): string => {
   if (!/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw;
   const parsed = parseDateOnly(raw);
   if (Number.isNaN(parsed.getTime())) return raw;
-  return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatDate(parsed, { month: 'short', day: 'numeric' });
 };
 
 /**

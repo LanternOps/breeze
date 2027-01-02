@@ -50,7 +50,7 @@ describe('DeviceDetails header links (ui-flow W03)', () => {
     const site = screen.getByTestId('site-record-link');
     expect(org).toHaveAttribute('href', '/organizations/org-1');
     expect(org).toHaveTextContent('Org One');
-    expect(site).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(site).toHaveAttribute('href', '/sites/site-1');
     expect(site).toHaveTextContent('HQ');
     expect(org.compareDocumentPosition(site) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

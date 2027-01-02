@@ -145,16 +145,16 @@ describe('InlineRichTextEditor', () => {
     expect(editable.querySelector('style')).toBeNull();
   });
 
-  it('rejects a non-http(s) link scheme (mailto:) with a validation alert and sets no link', async () => {
-    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('mailto:evil@example.com');
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  it('rejects a non-http(s) link scheme (mailto:) with a message in the window and sets no link', async () => {
+    const address = 'mailto:evil@example.com';
     const onChange = vi.fn();
     render(<InlineRichTextEditor value="<p>Hello</p>" onChange={onChange} ariaLabel="Cell text" testId={TESTID} />);
 
     fireEvent.click(screen.getByTestId(`${TESTID}-link`));
+    fireEvent.change(screen.getByTestId('link-dialog-address'), { target: { value: address } });
+    fireEvent.click(screen.getByTestId('link-dialog-save'));
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
-    expect(promptSpy).toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Only http:// and https:// links are allowed');
     const emitted = onChange.mock.calls.map((c) => c[0] as string).join('');
     expect(emitted).not.toContain('mailto:');
   });
@@ -245,17 +245,16 @@ describe('InlineRichTextEditor link button', () => {
     ['an inner no-break space', 'java\u00a0script:alert(1)'],
     ['an inner ideographic space', 'java\u3000script:alert(1)'],
     ['a leading byte-order mark', '\ufeffjavascript:alert(1)'],
-  ])('refuses a link whose scheme is split by %s', async (_label, url) => {
-    vi.spyOn(window, 'prompt').mockReturnValue(url);
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  ])('refuses a link whose scheme is split by %s', async (_label, address) => {
     const onChange = vi.fn();
     render(<InlineRichTextEditor value="<p>Hello</p>" onChange={onChange} ariaLabel="Cell text" testId={TESTID} />);
 
     fireEvent.click(screen.getByTestId(`${TESTID}-link`));
+    fireEvent.change(screen.getByTestId('link-dialog-address'), { target: { value: address } });
+    fireEvent.click(screen.getByTestId('link-dialog-save'));
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+    expect(screen.getByRole('alert')).toHaveTextContent('Only http:// and https:// links are allowed');
     const emitted = onChange.mock.calls.map((c) => c[0] as string).join('');
     expect(emitted).not.toContain('script:');
-    vi.restoreAllMocks();
   });
 });

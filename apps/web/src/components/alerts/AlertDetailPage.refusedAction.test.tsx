@@ -11,7 +11,8 @@ vi.mock('../../lib/permissions', () => ({
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock('../shared/Toast', async (importOriginal) => ({
 }));
 
 import AlertDetailPage from './AlertDetailPage';
+import { recordAction } from './alertRecordActions.testHost';
 
 const ALERT = {
   id: 'a-1', title: 'CPU high', message: 'CPU over 90%', severity: 'critical', status: 'active',
@@ -37,7 +39,10 @@ function install(reads: Array<() => unknown>, action: () => unknown) {
     return reads[Math.min(read++, reads.length - 1)]();
   });
 }
-const click = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+const click = async (name: string) => {
+  await screen.findByRole('heading', { name: 'CPU high' });
+  await userEvent.click(recordAction(name)!);
+};
 const record = () => screen.queryByRole('heading', { name: 'CPU high' });
 
 beforeEach(() => {
@@ -57,7 +62,8 @@ describe('AlertDetailPage: a refused action keeps the alert (#14905)', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error', message: 'Refused by the server' }),
     ));
-    await waitFor(() => expect(within(screen.getByTestId('alert-detail-page')).getByRole('button', { name })).toBeEnabled());
+    await waitFor(() => expect(recordAction(name)).toBeInTheDocument());
+    expect(recordAction(name)).not.toHaveAttribute('aria-disabled', 'true');
     expect(record()).toBeInTheDocument();
     expect(screen.queryByText('Refused by the server')).toBeNull();
   });
@@ -92,11 +98,12 @@ describe('AlertDetailPage: a refused action keeps the alert (#14905)', () => {
     );
     render(<AlertDetailPage alertId="a-1" />);
     await click('Acknowledge');
-    expect(await screen.findByTestId('alert-refresh-failed')).toHaveAttribute('role', 'alert');
+    const notice = await screen.findByTestId('alert-detail-refresh-failed');
+    expect(notice.parentElement).toHaveAttribute('role', 'status');
     expect(record()).toBeInTheDocument();
 
-    await userEvent.click(screen.getByTestId('alert-refresh-retry'));
-    await waitFor(() => expect(screen.queryByTestId('alert-refresh-failed')).toBeNull());
+    await userEvent.click(screen.getByTestId('alert-detail-refresh-retry'));
+    await waitFor(() => expect(screen.queryByTestId('alert-detail-refresh-failed')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
     expect(record()).toBeInTheDocument();
   });

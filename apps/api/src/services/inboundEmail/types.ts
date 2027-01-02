@@ -7,8 +7,9 @@ import type { HonoRequest } from 'hono';
 export type InboundParseStatus = 'matched' | 'created' | 'quarantined' | 'failed' | 'ignored' | 'skipped';
 
 // Inbound provider identity. The mailgun impl reports 'mailgun'; 'resend' is
-// reserved for the planned second provider.
-export type InboundProviderName = 'mailgun' | 'resend' | 'm365' | 'gmail';
+// reserved for the planned second provider. 'imap' is the operator's own
+// self-hosted mailbox, polled by the ticket-mailbox poll worker (#10952).
+export type InboundProviderName = 'mailgun' | 'resend' | 'm365' | 'gmail' | 'imap';
 
 // A single sender-authentication verdict, normalized to lowercase. 'pass'/'fail'
 // are the meaningful states; 'none'/'neutral'/'unknown' are all treated as NOT a
@@ -52,9 +53,13 @@ export interface SenderAuth {
    * 'trusted-arc-sealer': the sender-auth verdict (a DMARC pass, or an aligned DKIM or
    * SPF pass) came from a gateway the connection lists as a trusted ARC sealer, whose
    * seal verified and whose verdict is for the From domain (#10862).
+   * 'operator-mta-stamp': on a self-hosted IMAP mailbox, the operator's own MTA stamped
+   * Authentication-Results at receipt and the topmost line's authserv-id is one the
+   * operator configured in TICKET_MAILBOX_IMAP_AUTHSERV_IDS, with no other line carrying
+   * a configured id (normalizeImapMessage, #10952); its DMARC pass is for the From domain.
    * Absent: not verified, or (verified) unknown provenance.
    */
-  source?: 'provider-stamp' | 'mailbox-domain-stamp' | 'exchange-internal' | 'exchange-online' | 'trusted-arc-sealer';
+  source?: 'provider-stamp' | 'mailbox-domain-stamp' | 'exchange-internal' | 'exchange-online' | 'trusted-arc-sealer' | 'operator-mta-stamp';
   /**
    * The RFC 5322 From domain (lower-case) that the verdict behind `verified` is
    * for, set by the normalizer that read the verdict. The pipeline accepts
@@ -150,7 +155,8 @@ export interface NormalizedInboundEmail {
   senderAuthConsulted?: string;
   /**
    * Provider-reported attachments. Across the queue this is METADATA ONLY
-   * (Mailgun emits [] today; M365 emits [] and sets `hasAttachments`). The
+   * (Mailgun and Gmail emit the files that are left out, with a `skipReason`;
+   * M365 emits [] and sets `hasAttachments`). The
    * `stored` / `skipReason` / `persisted` fields are set IN-PROCESS by the
    * inbound worker's pre-transaction attachment step (#6688) and never cross
    * the BullMQ boundary — attachment bytes do not belong in Redis.
@@ -171,7 +177,7 @@ export type InboundAttachmentSkipReason =
   | 'too_many'
   | 'fetch_failed'
   | 'storage_failed'
-  // The provider's attachment import is not implemented yet (Gmail).
+  // The provider's attachment import is not implemented yet (Gmail, Mailgun).
   | 'provider_unsupported';
 
 /** Bytes already written to attachment storage, awaiting their `ticket_attachments` row. */

@@ -374,11 +374,30 @@ audit log as `alert_rule.update`. Through the API, send
 `PATCH /alerts/rules/:id/active` with `{ "isActive": false }`. Any other legacy rule
 returns `410 Gone`.
 
+Search the built-in alerts by name or organization, filter them by severity and
+status, and sort them by any column. **Severity** is in the column chooser. Without
+`alerts:write` the **Active** column shows the status as text. The legacy rules under
+**Needs conversion** have the same search and filters. Each list keeps its own search,
+filters and page in the address, apart from those of the monitors above.
+
 ## Device Monitoring and recurrence
 
 Open a device's **Monitoring** tab (`#monitoring`) to see effective monitor, kind,
 source policy, healthy/breaching/unknown state, open episode and escalation status.
 No evidence means unknown. Disabled winning attachments remain visible.
+
+A monitor's **Activity** tab lists every device the monitor covers, with its state
+on each device. The number of devices on the **Settings** tab opens the same list.
+Filter it by state, escalation, status, OS or site, open the row menu for device
+actions and **Reset escalation**, or tick devices to run a script on them.
+**Show episodes** opens the breach episodes of one device.
+
+For a monitor of every organization the list also names the organization of each
+device, and the site filter tells sites of the same name apart. Devices that were
+removed, or that you cannot open, are listed separately: they cannot be ticked and
+have no device actions. Breeze looks at the first 1,000 devices by name that the
+monitor's policies are assigned to, and lists those that the monitor covers. When
+there are more devices than that, it says that the list may not be complete.
 
 Recurrence counts breach episodes rather than repeated samples of one continuous
 breach. When escalation pauses responses, **Reset escalation** clears the latch and
@@ -402,6 +421,12 @@ Monitor CRUD, attachments, device tests and activity live under
 `/monitor-definitions`. Conversion routes live under
 `/monitor-definitions/conversion`. The device view reads `/devices/:id/monitors`;
 escalation reset posts to `/monitor-definitions/:id/devices/:deviceId/reset`.
+
+`GET /monitor-definitions/:id/devices` answers `{ data, hasMore }`, ordered by device
+name. Each row names the device and its organization (`deviceId`, `deviceName`, `orgId`)
+and gives the state of the monitor on it. The route looks at 1,000 devices at most and
+leaves out those that the monitor does not apply to, so `data` can be shorter. `hasMore`
+is `true` when there are devices that it did not look at.
 
 If a monitor does not appear on a device, check policy assignment, role/OS filters,
 inheritance and enabled state. If notifications are missing, inspect the resolved

@@ -60,6 +60,8 @@ A run that has no base uploads every file and shows a **Full** chip in the job l
 | An earlier backup was available, but no unchanged files could be reused | The run had a base but reused nothing. Common causes: the list of folders to back up changed, every file changed, or the device rejected the base. | If the folder list did not change, check the agent logs on the device. |
 | Reason not recorded (this backup ran before Breeze tracked it) | The run is older than the version of Breeze that records the reason. | Nothing. |
 
+A backup's result also carries the data Breeze verifies it with. In rare cases the result is too large to send in full and that data is left out. The backup itself is complete, but the next run cannot build on it, and its job shows *the next backup will be a full backup (unless an earlier verified backup can be its base), because the verification data of this one did not fit*.
+
 A run also starts a new chain after the agent on the device is re-enrolled, because a backup taken by an earlier installation is never used as a base.
 
 ## Interrupted and failed runs

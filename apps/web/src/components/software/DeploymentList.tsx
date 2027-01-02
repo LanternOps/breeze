@@ -10,6 +10,7 @@ import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
+import { formatDate } from "@/lib/dateTimeFormat";
 import { replaceUrl } from "../../lib/replaceUrl";
 import { useHashState } from "../../lib/useHashState";
 import { fetchWithAuth } from "../../stores/auth";
@@ -33,26 +34,11 @@ import {
   FIRST_DEPLOYMENT_LIST_VIEW,
   deploymentHash,
   deploymentListHash,
+  deploymentListQuery,
   fleetRequestHash,
   parseDeploymentListView,
   type DeploymentListView,
 } from "./deploymentLinks";
-
-/** The start of a day (YYYY-MM-DD) in the reader's own time; `new Date(day)` would be its start in UTC. */
-function startOfDay(day: string, daysLater = 0): string {
-  const [year, month, date] = day.split("-").map(Number);
-  const start = new Date(year!, month! - 1, date! + daysLater).getTime();
-  // The API reads years of four digits.
-  return new Date(Math.min(start, Date.UTC(9999, 11, 31))).toISOString();
-}
-
-/** Both chosen days whole: up to the start of the next day, however long the last day is. */
-function chosenPeriod(from: string, to: string): { createdFrom?: string; createdBefore?: string } {
-  return {
-    ...(from ? { createdFrom: startOfDay(from) } : {}),
-    ...(to ? { createdBefore: startOfDay(to, 1) } : {}),
-  };
-}
 
 /** Aggregate deployment status computed by the API over deployment_results. */
 export type SoftwareDeploymentAggregateStatus =
@@ -157,12 +143,6 @@ export function deploymentProgressPercent(
   return Math.round((terminal / counts.total) * 100);
 }
 
-function formatDate(dateString: string): string {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  return date.toLocaleDateString();
-}
-
 const PAGE_SIZE = 20;
 
 /** A name in the list: a link with an address of its own. A plain click opens the record in this page, any other is the browser's. */
@@ -195,6 +175,8 @@ export interface DeploymentListProps {
   /** The signed-in user may deploy (`devices.execute`); without it nothing can be cancelled here. */
   canDeploy?: boolean;
   refreshToken?: number;
+  /** A deployment was cancelled here. The page then changes `refreshToken`, for this list and for what else counts deployments. */
+  onChanged?: () => void;
 }
 
 export default function DeploymentList({
@@ -202,6 +184,7 @@ export default function DeploymentList({
   onSelectFleetRequest,
   canDeploy = true,
   refreshToken,
+  onChanged,
 }: DeploymentListProps) {
   const { t } = useTranslation(["policies", "common"]);
   // The filters and the page live in the address. The list is only drawn in the
@@ -231,12 +214,8 @@ export default function DeploymentList({
   // The server filters, so a filter covers every deployment. Another filter is
   // another list: it starts at its first page.
   const changeFilter = (change: Partial<Omit<DeploymentListView, "page">>) => changeView({ ...change, page: 1 });
-  const query = {
-    ...(filters.status !== "all" ? { status: filters.status } : {}),
-    // The fleet view has no filter on the kind of schedule.
-    ...(!fleetView && filters.type !== "all" ? { scheduleType: filters.type } : {}),
-    ...chosenPeriod(filters.from, filters.to),
-  };
+  // The fleet view has no filter on the kind of schedule.
+  const query = deploymentListQuery(fleetView ? { ...filters, type: "all" } : filters);
   const filtered = Object.keys(query).length > 0;
   const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), ...query });
   // The key names the view and the whole question: rows and number of another
@@ -289,13 +268,14 @@ export default function DeploymentList({
       try {
         setCancellingId(item.id);
         await cancelDeployment(url, item.counts?.cancelled ?? 0);
-        reload();
+        if (onChanged) onChanged();
+        else reload();
       } finally {
         setCancellingId(null);
         setCancelItem(null);
       }
     },
-    [reload],
+    [reload, onChanged],
   );
 
   return (

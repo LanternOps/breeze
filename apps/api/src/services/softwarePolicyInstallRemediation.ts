@@ -233,6 +233,21 @@ export async function hasUnfinishedPolicyOwnedInstall(
   return row != null;
 }
 
+/** Whether this policy created an install for this device since `since`, finished or not. */
+export async function hasPolicyOwnedInstallSince(policyId: string, deviceId: string, since: Date): Promise<boolean> {
+  const [row] = await db
+    .select({ id: deploymentResults.id })
+    .from(deploymentResults)
+    .innerJoin(softwareDeployments, eq(softwareDeployments.id, deploymentResults.deploymentId))
+    .where(and(
+      eq(softwareDeployments.softwarePolicyId, policyId),
+      eq(deploymentResults.deviceId, deviceId),
+      gte(softwareDeployments.createdAt, since),
+    ))
+    .limit(1);
+  return row != null;
+}
+
 /**
  * Create ONE policy-owned deployment for ONE device and dispatch it through the
  * existing seam.

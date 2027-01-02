@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 const showToast = vi.fn();
 vi.mock("../shared/Toast", () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -36,6 +39,7 @@ vi.mock("../../stores/orgStore", () => ({
 }));
 
 import ComplianceDashboard from "./ComplianceDashboard";
+import { findInlineAction } from "./policyListTestkit";
 import { fetchWithAuth } from "../../stores/auth";
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -95,7 +99,7 @@ describe("ComplianceDashboard — Remediate (#3616)", () => {
 
   it("renders Remediate as a labelled button that opens a confirmation instead of POSTing", async () => {
     render(<ComplianceDashboard />);
-    const button = await screen.findByTestId(`policy-remediate-${POLICY.id}`);
+    const button = await findInlineAction("remediate", POLICY.id);
     // A text label, not a tooltip-only icon (incident #3381).
     expect(button.textContent).toContain("Remediate");
 

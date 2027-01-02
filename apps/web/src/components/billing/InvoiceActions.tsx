@@ -12,6 +12,7 @@ import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
+import { useTimeChangesQuestion } from './useTimeChangesQuestion';
 import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendComposer';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
 import { invoiceTotalsAtRate } from './invoiceTotals';
@@ -29,6 +30,9 @@ type QueuedIssue = { kind: 'issue' | 'issueSend'; atFailureNonce: number };
 interface Props {
   detail: InvoiceDetailData;
   onChanged?: InvoiceReload;
+  /** The document was issued or deleted: what is still typed on the page cannot be saved
+   *  any more. Called before the page is read again or left. */
+  onDocumentDone?: () => void;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -48,6 +52,8 @@ interface Props {
    *  Issue refuses and names the field rather than queueing behind a save that
    *  is never coming. Null when everything is clean or genuinely saving. */
   unsavedFieldLabel?: string | null;
+  /** Brings that field into view. */
+  onShowUnsaved?: () => void;
   /** Bumped by the workspace on every editor save FAILURE. A failure can still
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a
    *  queued Issue must cancel on this signal rather than fire. */
@@ -70,7 +76,7 @@ interface Props {
  * the detail view's busy state with the payment mutations and belongs with the
  * issued-lifecycle rail, not the header.
  */
-export default function InvoiceActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
+export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -136,6 +142,17 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
     setIssueSendOpen(true);
   }, [partnerDeviceAppendix, loadPartnerDeviceAppendix]);
 
+  // Both ways to issue ask first about hours corrected since the draft was created.
+  const { ask: askTimeChanges, checking: checkingTime, dialog: timeChangesDialog } = useTimeChangesQuestion({
+    invoiceId: invoice.id,
+    currency,
+    hasTimeLines: lines.some((l) => l.sourceType === 'time_entry' && l.customerVisible),
+    canEdit: can('invoices', 'write'),
+    refresh,
+  });
+  const askIssue = useCallback(() => askTimeChanges(() => setIssueAskedFor(invoice.id)), [askTimeChanges, invoice.id]);
+  const askIssueSend = useCallback(() => askTimeChanges(() => void openIssueSendComposer()), [askTimeChanges, openIssueSendComposer]);
+
   const issue = useCallback(async (alsoSend: boolean, opts?: ComposedInvoiceEmail) => {
     if (issuing) return;
     // Issue's own 409 refusals: held for a block of hours (#8970), then the
@@ -189,11 +206,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
       setIssueSendOpen(false);
+      if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
       setIssuing(false);
     }
-  }, [issuing, invoice.id, refresh, stableT]);
+  }, [issuing, invoice.id, refresh, onDocumentDone, stableT]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
   // wait on a save that isn't coming — name the field instead. Hoisted above
@@ -201,7 +219,8 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // re-check share one toast/message.
   const refuseForUnsaved = useCallback(() => {
     showToast({ type: 'warning', message: t('invoiceActions.issueBlockedUnsaved', { field: unsavedFieldLabel }) });
-  }, [unsavedFieldLabel, t]);
+    onShowUnsaved?.();
+  }, [unsavedFieldLabel, onShowUnsaved, t]);
 
   const refuseForStale = useCallback(() => {
     showToast({ type: 'warning', message: stableT('invoiceActions.staleHint') });
@@ -250,9 +269,9 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       return;
     }
     // Both open their question: neither issues an invoice without a yes.
-    if (queued.kind === 'issue') setIssueAskedFor(invoice.id);
-    else void openIssueSendComposer();
-  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, hasVisibleLines, invoice.id, openIssueSendComposer, stableT]);
+    if (queued.kind === 'issue') askIssue();
+    else askIssueSend();
+  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, hasVisibleLines, askIssue, askIssueSend, stableT]);
 
   // Slow-save backstop: with failures handled above, the only way a queue waits
   // this long is a save that is genuinely still in flight (or a pending-state
@@ -425,18 +444,20 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         onUnauthorized: UNAUTHORIZED,
       });
       setDelOpen(false);
+      onDocumentDone?.();
       void navigateTo('/billing/invoices');
     } catch (err) {
       handleActionError(err, t('invoiceActions.deleteError'));
     } finally {
       setDeleting(false);
     }
-  }, [deleting, invoice.id, t]);
+  }, [deleting, invoice.id, onDocumentDone, t]);
 
   const header = variant === 'header';
   // Rail buttons stretch full-width and stack; header buttons size to content and
   // sit in a row. The class fragments below are the only thing the variant changes.
-  const layout = header ? 'flex flex-wrap items-center justify-end gap-2' : 'space-y-2';
+  // `contents`: the record header lays these out in one wrapping row with what stands beside them.
+  const layout = header ? 'contents' : 'space-y-2';
   const btnBase = header
     ? 'inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium'
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
@@ -470,7 +491,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // Nothing to show (e.g. a viewer on an issued invoice) — render no empty container.
   if (!canIssue && !canDownload && !canDelete && !canResend && !canCopyInvoiceLink) return null;
 
-  const issueDisabled = issuing || stale || !hasVisibleLines;
+  const issueDisabled = issuing || checkingTime || stale || !hasVisibleLines;
   // Why the money-buttons are held, if they are. 'saving' resolves on its own
   // and a click queues behind it; 'unsaved' never will, so a click refuses and
   // names the field. Order matters: a field mid-save is dirty AND in flight.
@@ -491,7 +512,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               onClick={() => {
                 if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
-                setIssueAskedFor(invoice.id);
+                askIssue();
               }}
               disabled={issueDisabled}
               aria-describedby={
@@ -514,10 +535,10 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
                   queued click awaiting quiescence. Plain savePending (a dirty
                   field, maybe one whose save failed and stays dirty by design)
                   gets the static hint below, never an infinite spinner. */}
-              {(issuing || queued !== null) && (
+              {(issuing || checkingTime || queued !== null) && (
                 <Loader2 className="absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 animate-spin" aria-hidden="true" />
               )}
-              <span className={issuing || queued !== null ? 'opacity-30' : ''}>
+              <span className={issuing || checkingTime || queued !== null ? 'opacity-30' : ''}>
                 {issuing ? t('invoiceActions.issuing') : t('invoiceActions.issue')}
               </span>
             </button>
@@ -526,7 +547,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               onClick={() => {
                 if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issueSend', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
-                void openIssueSendComposer();
+                askIssueSend();
               }}
               disabled={issueDisabled}
               aria-describedby={
@@ -547,10 +568,10 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               {/* Overlay spinner while a queued click settles or the issue is in
                   flight; the label always defines the button's size (mirrors the
                   quote Send button). See the spinner note on plain Issue above. */}
-              {(issuing || queued !== null) && (
+              {(issuing || checkingTime || queued !== null) && (
                 <Loader2 className="absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 animate-spin" aria-hidden="true" />
               )}
-              <span className={issuing || queued !== null ? 'opacity-30' : ''}>
+              <span className={issuing || checkingTime || queued !== null ? 'opacity-30' : ''}>
                 {issuing ? t('invoiceActions.issuing') : t('invoiceActions.issueAndSend')}
               </span>
             </button>
@@ -612,11 +633,11 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           // Visible in BOTH variants — a sighted keyboard user needs to see WHY the
           // highest-stakes buttons are disabled. Rendered LAST so in the header row
           // it wraps onto its own line BELOW the whole action cluster (never inline
-          // between buttons), right-aligned under the right-aligned buttons.
+          // between buttons).
           <p
             id={`invoice-no-visible-hint-${variant}`}
             data-testid="invoice-no-visible-hint"
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {t('invoiceActions.noVisibleLineHint')}
           </p>
@@ -630,7 +651,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           <p
             id={heldHintId}
             data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {heldReason === 'stale' ? t('invoiceActions.staleHint')
               : heldReason === 'saving' ? t('invoiceActions.savingHint')
@@ -639,6 +660,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         )}
       </div>
 
+      {timeChangesDialog}
       <ConfirmDialog
         open={canIssue && issueAskedFor === invoice.id}
         onClose={() => setIssueAskedFor(null)}

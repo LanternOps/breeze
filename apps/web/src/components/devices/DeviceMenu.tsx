@@ -10,7 +10,7 @@ import type { Device } from "./deviceTypes";
 import { nextDeviceRead, toRecordDevice, untilNewestRead } from "./deviceRecordRead";
 import type { DeviceRegistryActionId } from "./list/deviceActions";
 import { watchForNextStep, type NextStepWatch } from "./nextStep";
-import { useDeviceRecordActions } from "./useDeviceRecordActions";
+import { useDeviceRecordActions, type DeviceChange } from "./useDeviceRecordActions";
 
 /**
  * What a device's menu beside another record leaves out: the fields of the
@@ -30,6 +30,8 @@ interface MenuProps {
   nameOrganization?: boolean;
   /** Actions the place already has elsewhere. */
   leaveOut?: readonly DeviceRegistryActionId[];
+  /** The device was moved, removed or restored here; the answer about its new state comes later, or not at all. */
+  onChanged?: (change: DeviceChange) => void;
 }
 
 /**
@@ -38,7 +40,7 @@ interface MenuProps {
  * reads the device again, and also (`look`) each time the menu opens: the page
  * may have been open for hours. What is known stays on screen meanwhile.
  */
-export default function DeviceMenu({ device, reload, look, name, testId, leaveOut, nameOrganization, defaultOpen }: MenuProps & {
+export default function DeviceMenu({ device, reload, look, name, testId, leaveOut, nameOrganization, onChanged, defaultOpen }: MenuProps & {
   device: Device;
   reload: () => unknown;
   /** Settles once its answer is on screen, or could not be had. */
@@ -51,7 +53,11 @@ export default function DeviceMenu({ device, reload, look, name, testId, leaveOu
     deviceId: device.id,
     device,
     reload,
-    onRemoved: () => void reload(),
+    onRemoved: () => {
+      onChanged?.({ removed: true });
+      void reload();
+    },
+    onChanged,
     onActed: () => void reload(),
     nameOrganization,
   });

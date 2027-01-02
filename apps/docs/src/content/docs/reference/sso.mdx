@@ -20,7 +20,7 @@ Breeze RMM supports single sign-on through OpenID Connect (OIDC), at both the or
 | **Owner scope** | A provider is owned by either an **organization** (customer SSO) or the **partner** (MSP technician SSO) — exactly one of the two, never both. |
 | **Provider type** | `oidc` (OpenID Connect). Providers created as `saml` before v0.132.0 are listed but cannot be used to sign in. They can still be renamed and deleted, but a provider's type cannot be changed after creation: to move to OIDC, delete the provider and create a new OIDC provider. |
 | **Provider status** | `inactive` (default on creation), `testing`, or `active`. Only `active` providers are used for login. |
-| **Auto-provisioning** | When enabled (default), users who authenticate via SSO are automatically created in Breeze if they do not already exist. |
+| **Auto-provisioning** | When enabled (default), users who authenticate via an organization's provider are automatically created in Breeze if they do not already exist. Partner providers never create accounts, so their form does not offer it. |
 | **SSO enforcement** | When `enforceSSO` is `true`, password-based login is disabled for the organization. Users must authenticate through the IdP. |
 | **Allowed domains** | Comma-separated list of email domains. If set, only users with matching email domains can authenticate via SSO. |
 | **Attribute mapping** | Maps IdP claim names to Breeze user fields (`email`, `name`, `firstName`, `lastName`, `groups`). |
@@ -330,7 +330,7 @@ Breeze compares the issuer as an exact string. A provider whose configured `issu
 
 When a provider auto-creates users on first sign-in, the **default role** it assigns is a standing delegation: every future new user inherits it. Breeze verifies that the administrator configuring that default role is actually entitled to grant it -- both when the role is saved and again, against that administrator's **current** permissions, each time a brand-new user is about to be provisioned. A delegation can no longer outlive the authority of the person who set it.
 
-A consequence for existing deployments: a provider that was configured **before this gate existed**, or whose configuring administrator has since been deactivated, stops provisioning **brand-new** users until an entitled administrator re-saves the default role (which re-anchors the check to a live account). **Existing users are unaffected** -- this only governs first-time creation, never sign-ins for users who already have an account.
+A consequence for existing deployments: a provider that was configured **before this gate existed**, or whose configuring administrator has since been deactivated, stops provisioning **brand-new** users until an entitled administrator re-saves the default role (which re-anchors the check to a live account). To do that, edit the provider and tick **Save this role again, with me as its administrator** below the default role. Saving other settings does not change who stands behind the role. **Existing users are unaffected** -- this only governs first-time creation, never sign-ins for users who already have an account.
 
 ### Discovery Protected Against Unsafe Endpoints
 
@@ -481,7 +481,7 @@ If more than one partner provider is active, the button deterministically target
 
 Partner-axis sign-in is **identity-first** and never provisions accounts. An IdP identity that Breeze does not recognize is rejected and told to request an invite from an administrator — unlike organization providers, there is no just-in-time user creation on the partner axis. Technician accounts must exist (via invite) before they can sign in with SSO.
 
-A partner provider's `defaultRoleId`, when set, must be a **partner-scoped role** belonging to your partner.
+A partner provider's `defaultRoleId`, when set, must be a **partner-scoped role** belonging to your partner. No account is created with it, so **Settings → SSO** does not offer a default role for a partner provider; one that is already stored can be kept or removed there. A stored role that is not valid stops every sign-in with the provider until it is removed.
 
 ### Enforcement on the Login Page
 

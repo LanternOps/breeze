@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import type { Patch, PatchSeverity, PatchApprovalStatus, PatchInstallFailure } from './PatchList';
 import type { RingFeatureUpdates, UpdateRingItem } from './UpdateRingList';
 
@@ -34,18 +35,6 @@ const osLabels: Record<string, string> = {
   unknown: 'Unknown'
 };
 
-function formatSourceLabel(value: unknown): string {
-  if (typeof value !== 'string') {
-    return value ? String(value) : 'Unknown';
-  }
-  if (!value.trim()) return 'Unknown';
-  return value
-    .replace(/_/g, ' ')
-    .split(' ')
-    .map(part => (part ? part[0].toUpperCase() + part.slice(1) : part))
-    .join(' ');
-}
-
 function normalizeSeverity(value?: string): PatchSeverity {
   if (!value) return 'unrated';
   const normalized = value.toLowerCase();
@@ -74,7 +63,7 @@ function normalizeOs(value?: string): string {
 
 export function normalizePatch(raw: Record<string, unknown>, index: number): Patch {
   const id = raw.id ?? raw.patchId ?? raw.patch_id ?? `patch-${index}`;
-  const title = raw.title ?? raw.name ?? raw.patchTitle ?? 'Untitled patch';
+  const title = raw.title ?? raw.name ?? raw.patchTitle ?? i18n.t('patches:patchInstallHistory.unknownPatch');
   const source = raw.source ?? raw.sourceName ?? raw.source_label;
   // Prefer a scalar os field; fall back to the first entry of an osTypes
   // array (the raw patch-catalog shape) so endpoints that omit the derived
@@ -233,7 +222,7 @@ export function normalizeRingFeatureUpdates(raw: unknown): RingFeatureUpdates {
 export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
   return {
     id: String(raw.id ?? ''),
-    name: String(raw.name ?? 'Untitled'),
+    name: String(raw.name ?? i18n.t('patches:patchApprovalModal.confirm.selectedRing')),
     description: raw.description ? String(raw.description) : null,
     enabled: raw.enabled !== false,
     ringOrder: Number(raw.ringOrder ?? 0),
@@ -251,6 +240,7 @@ export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
     holdFailingVersions: raw.holdFailingVersions !== false,
     restorePreviousOnMissing: raw.restorePreviousOnMissing !== false,
     deviceCount: raw.deviceCount != null ? Number(raw.deviceCount) : undefined,
+    usedByPolicy: typeof raw.usedByPolicy === 'boolean' ? raw.usedByPolicy : undefined,
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
   };
 }

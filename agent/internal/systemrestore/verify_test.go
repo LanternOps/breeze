@@ -256,26 +256,6 @@ func TestCallBoundedReturnsTheResult(t *testing.T) {
 	}
 }
 
-func TestParseWMIDateTime(t *testing.T) {
-	tests := []struct {
-		in   string
-		want time.Time
-	}{
-		{"20260902180311.000000-000", time.Date(2026, 9, 2, 18, 3, 11, 0, time.UTC)},
-		// CIM offsets are minutes east of UTC: +060 is 17:03:11Z.
-		{"20260902180311.123456+060", time.Date(2026, 9, 2, 17, 3, 11, 123456000, time.UTC)},
-		{"20260902180311.000000-300", time.Date(2026, 9, 2, 23, 3, 11, 0, time.UTC)},
-		{"garbage", time.Time{}},
-		{"", time.Time{}},
-	}
-	for _, tc := range tests {
-		got := parseWMIDateTime(tc.in)
-		if !got.Equal(tc.want) {
-			t.Fatalf("parseWMIDateTime(%q) = %v, want %v", tc.in, got, tc.want)
-		}
-	}
-}
-
 func TestIsProviderAbsent(t *testing.T) {
 	tests := []struct {
 		name  string

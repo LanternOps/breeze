@@ -38,8 +38,8 @@ import { PamLinkWriteError } from '../../services/configPolicyPamLink';
 import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
 import { checkAutomationReachAllowed } from './automationExecuteGate';
 import { checkExecutableRulesArmAllowed } from './executableRulesGate';
-import { parentPolicyBringsAutomaticUninstall } from '../../services/configPolicyAutomaticUninstall';
-import { checkAutomaticUninstallArmAllowed } from './automaticUninstallGate';
+import { parentPolicySoftwareChange } from '../../services/configPolicyAutomaticSoftwareChange';
+import { checkAutomaticSoftwareChangeAllowed } from './automaticSoftwareChangeGate';
 import { loadAppliesToSummaries } from '../../services/configPolicyAppliesTo';
 import { copyConfigPolicy, ConfigPolicyCopyRefusedError } from '../../services/configPolicyCopy';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
@@ -80,6 +80,9 @@ crudRoutes.get(
       orgId: query.orgId,
       appliesToOrgId: query.appliesToOrgId,
       notApplied: query.notApplied === 'true',
+      featureType: query.featureType,
+      sort: query.sort,
+      order: query.order,
     }, { page, limit });
 
     // Applies-to summary (#12306 W01a). Merged here, not in listConfigPolicies,
@@ -92,7 +95,9 @@ crudRoutes.get(
       ...result,
       data: result.data.map((row) => {
         const appliesTo = summaries.get(row.id);
-        return appliesTo ? { ...row, appliesTo } : row;
+        // As in GET /:id. Decided from the caller and the row's owner: no read.
+        const access = policyViewerAccess(auth, row);
+        return appliesTo ? { ...row, appliesTo, access } : { ...row, access };
       }),
     });
   }
@@ -184,11 +189,12 @@ crudRoutes.post(
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
-    // The same door for automatic uninstalls: a parent's linked software policy
-    // that uninstalls software by itself does so wherever the child is
-    // assigned. Needs devices.execute + MFA, like arming the software policy.
-    if (data.parentPolicyId && await parentPolicyBringsAutomaticUninstall(data.parentPolicyId)) {
-      const gate = checkAutomaticUninstallArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+    // The same door for a parent's linked software policy that uninstalls or
+    // installs software by itself: it does so wherever the child is assigned.
+    // Needs devices.execute + MFA, like arming the software policy.
+    const softwareChange = data.parentPolicyId ? await parentPolicySoftwareChange(data.parentPolicyId) : null;
+    if (softwareChange) {
+      const gate = checkAutomaticSoftwareChangeAllowed(auth, c.get('permissions') as UserPermissions | undefined, softwareChange);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -429,7 +435,7 @@ crudRoutes.patch(
 
     // Activating a policy brings every one of its assignments into force at
     // once, so it runs the assignment-add arming check (HP CMSL #5511, vendor
-    // updates #11070, BitLocker suspension #13202, security agents, executable rules, automatic uninstalls, PAM, device-acting
+    // updates #11070, BitLocker suspension #13202, security agents, executable rules, automatic uninstalls and installs, PAM, device-acting
     // automations #13622) over the policy
     // as it stands. Only an actual change to active is gated. Taking an active
     // policy out of force (inactive or archived) is gated only for PAM: its

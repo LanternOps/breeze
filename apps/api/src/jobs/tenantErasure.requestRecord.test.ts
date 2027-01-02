@@ -18,6 +18,7 @@ const {
   actorStateRows,
   capturedWorkerProcessor,
   claimMock,
+  refusalMock,
   closeMock,
   markStaleMock,
 } = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ const {
     current: null as null | ((job: unknown) => Promise<unknown>),
   },
   claimMock: vi.fn(),
+  refusalMock: vi.fn(async (): Promise<string | null> => null),
   closeMock: vi.fn(),
   markStaleMock: vi.fn(),
 }));
@@ -70,8 +72,13 @@ vi.mock('../services/fixMemory/store', () => ({
 }));
 
 vi.mock('../services/orgJobRequests', () => ({
+  adminErasureRefusal: (...a: unknown[]) => refusalMock(...(a as [])),
   claimOrgJobRequest: (...a: unknown[]) => claimMock(...(a as [])),
   closeOrgJobRequest: (...a: unknown[]) => closeMock(...(a as [])),
+  closedRequestReason: vi.fn(async () => null),
+  nothingDeletedNote: vi.fn(async () => 'nothing was deleted'),
+  confirmErasureClaim: vi.fn(async () => undefined),
+  ErasureClaimLostError: class ErasureClaimLostError extends Error {},
 }));
 
 vi.mock('../db', () => ({
@@ -136,7 +143,7 @@ describe('tenant erasure requires a request record', () => {
 
   it('refuses a live-organization job that carries no request id, even with a platform-admin actor and source', async () => {
     orgStateRows.push([{ status: 'active', deletedAt: null }]);
-    actorStateRows.push([{ isPlatformAdmin: true, email: 'admin@example.test' }]);
+    actorStateRows.push([{ isPlatformAdmin: true, status: 'active', email: 'admin@example.test' }]);
 
     const result = await run({ orgId: ORG, performedBy: ADMIN, source: 'platform_admin' });
 
@@ -180,9 +187,19 @@ describe('tenant erasure requires a request record', () => {
     }));
   });
 
+  it('does nothing, and records no failure, when an erasure of the organization has begun already', async () => {
+    claimMock.mockResolvedValue({ ok: false, reason: 'already_begun' });
+
+    expect(await run({ orgId: ORG, requestId: REQUEST })).toEqual({ skipped: true, reason: 'already_begun' });
+    expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
+    expect(markStaleMock).not.toHaveBeenCalled();
+    expect(closeMock).not.toHaveBeenCalled();
+    expect(createAuditLogMock).not.toHaveBeenCalled();
+  });
+
   it('erases a live organization on a claimed platform-admin request, attributing the requester from the record', async () => {
     orgStateRows.push([{ status: 'active', deletedAt: null }]);
-    actorStateRows.push([{ isPlatformAdmin: true, email: 'admin@example.test' }]);
+    actorStateRows.push([{ isPlatformAdmin: true, status: 'active', email: 'admin@example.test' }]);
     claimMock.mockResolvedValue(adminRequest());
 
     // The payload names a different performer; the record wins.
@@ -213,6 +230,31 @@ describe('tenant erasure requires a request record', () => {
     const result = await run({ orgId: ORG, requestId: REQUEST });
 
     expect(result).toMatchObject({ skipped: true, reason: 'status_guard' });
+    expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
+  });
+
+  it('deletes nothing when the organization is no longer the one that was confirmed', async () => {
+    orgStateRows.push([{ status: 'active', deletedAt: null }]);
+    actorStateRows.push([{ isPlatformAdmin: true, status: 'active', email: 'admin@example.test' }]);
+    claimMock.mockResolvedValue(adminRequest());
+    refusalMock.mockResolvedValue('organization_changed');
+
+    const result = await run({ orgId: ORG, requestId: REQUEST });
+
+    expect(refusalMock).toHaveBeenCalledWith(REQUEST, `tenant-erasure-${ORG}`);
+    expect(result).toMatchObject({ skipped: true, reason: 'organization_changed' });
+    expect(markStaleMock).not.toHaveBeenCalled();
+    expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
+    expect(closeMock).toHaveBeenCalledWith(REQUEST, `tenant-erasure-${ORG}`, 'refused', 'organization_changed');
+    expect(createAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'tenant.erasure.refused_changed', result: 'failure' }));
+  });
+
+  it('refuses a live organization when the account of the requester was disabled', async () => {
+    orgStateRows.push([{ status: 'active', deletedAt: null }]);
+    actorStateRows.push([{ isPlatformAdmin: true, status: 'disabled', email: 'admin@example.test' }]);
+    claimMock.mockResolvedValue(adminRequest());
+
+    expect(await run({ orgId: ORG, requestId: REQUEST })).toMatchObject({ skipped: true, reason: 'status_guard' });
     expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
   });
 

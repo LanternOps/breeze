@@ -3,12 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-// The holding area on the shared list core (`device_list_v2` on). The rows come
+// The holding area on the shared list core. The rows come
 // from GET /pre-assignment/devices only; the assign dialog is the same one.
-const { fetchMock, partnerState, preview } = vi.hoisted(() => ({
+const { fetchMock, partnerState } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   partnerState: { current: { status: 'ready', partnerId: null } as { status: string; partnerId?: string | null } },
-  preview: { available: true, settled: true },
 }));
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -24,7 +23,6 @@ vi.mock('../shared/OrgRequiredState', () => ({
 }));
 vi.mock('../../stores/featuresStore', () => ({ usePreAssignmentGate: () => ({ enabled: true, loaded: true }) }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'client') }));
-vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => preview }));
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
@@ -86,36 +84,10 @@ const rowOrder = () =>
 beforeEach(() => {
   fetchMock.mockReset();
   partnerState.current = { status: 'ready', partnerId: null };
-  preview.available = true;
-  preview.settled = true;
   window.localStorage.clear();
   window.history.replaceState(null, '', '/devices/unassigned');
   useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [] } } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
-});
-
-describe('UnassignedDevicesPage on the shared list: which list is shown', () => {
-  it('draws the shared list with the preview on, and the page table with it off', async () => {
-    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1')]));
-    const { unmount } = render(<UnassignedDevicesPage />);
-    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
-    expect(screen.queryByTestId('parked-device-row-d1')).toBeNull();
-    unmount();
-
-    preview.available = false;
-    render(<UnassignedDevicesPage />);
-    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeInTheDocument());
-    expect(tableRow('d1')).toBeNull();
-  });
-
-  it('shows the page table, not the shared list, until the preview answer is known', async () => {
-    preview.available = false;
-    preview.settled = false;
-    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1')]));
-    render(<UnassignedDevicesPage />);
-    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeInTheDocument());
-    expect(tableRow('d1')).toBeNull();
-  });
 });
 
 describe('UnassignedDevicesPage on the shared list: rows and columns', () => {

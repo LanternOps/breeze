@@ -61,6 +61,11 @@ const MAX_THREAD_KEYS = 100;
 /** A longer provider id is kept as its digest: the sender chooses a Message-Id, and
  *  one over about 2,700 bytes does not fit the unique index of ticket_email_inbound. */
 const MAX_PROVIDER_ID_CHARS = 512;
+/** Most characters kept of one text of a message. The webhook takes 32 MiB because of
+ *  the attachments (#15400); the text must not fill the database with that. */
+export const MAX_STORED_TEXT_CHARS = 256 * 1024;
+/** The HTML fields of a Mailgun form. Like `html`, nothing reads them later. */
+const HTML_FORM_FIELDS = ['body-html', 'stripped-html'];
 
 const inSystem = <T>(label: string, fn: () => Promise<T>): Promise<T> =>
   runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
@@ -75,12 +80,13 @@ const oldestFirst = () => [asc(ticketEmailIntake.receivedAt), asc(ticketEmailInt
  * The message as jsonb can hold it: plain JSON (an uploaded file in a webhook form
  * becomes `{}`), with U+0000 and half surrogate pairs, which jsonb refuses,
  * replaced by U+FFFD. Replaced, not removed: `a\0b.test` must not become `ab.test`.
- * `html` is left out because nothing after normalization reads it, and it is
- * where large inline images are.
+ * `html`, also as a field of the form in `raw`, is left out because nothing after
+ * normalization reads it, and it is where large inline images are. Every other text
+ * is cut to MAX_STORED_TEXT_CHARS.
  */
 function storable(email: NormalizedInboundEmail): NormalizedInboundEmail {
   // With the u flag, only a surrogate without its other half matches.
-  const text = (value: string) => value.replace(/[\p{Surrogate}\u0000]/gu, '\ufffd');
+  const text = (value: string) => value.slice(0, MAX_STORED_TEXT_CHARS).replace(/[\p{Surrogate}\u0000]/gu, '\ufffd');
   const clean = (value: unknown): unknown => {
     if (typeof value === 'string') return text(value);
     if (Array.isArray(value)) return value.map(clean);
@@ -88,7 +94,8 @@ function storable(email: NormalizedInboundEmail): NormalizedInboundEmail {
     return value;
   };
   const { html: _html, ...rest } = email;
-  const message = clean(JSON.parse(JSON.stringify(rest))) as NormalizedInboundEmail;
+  const raw = Object.fromEntries(Object.entries(rest.raw ?? {}).filter(([field]) => !HTML_FORM_FIELDS.includes(field)));
+  const message = clean(JSON.parse(JSON.stringify({ ...rest, raw }))) as NormalizedInboundEmail;
   return message.providerMessageId.length <= MAX_PROVIDER_ID_CHARS
     ? message
     : { ...message, providerMessageId: `sha256:${digest(message.providerMessageId)}` };
@@ -113,7 +120,8 @@ function threadKeysOf(email: NormalizedInboundEmail): string[] {
 function mailboxTime(email: NormalizedInboundEmail): Date | null {
   const value = email.provider === 'm365' ? Date.parse(String(email.raw.receivedDateTime))
     : email.provider === 'gmail' ? Number(email.raw.internalDate)
-      : Number.NaN;
+      : email.provider === 'imap' ? Number(email.raw.internalDate)
+        : Number.NaN;
   return Number.isFinite(value) && value > 0 ? new Date(value) : null;
 }
 

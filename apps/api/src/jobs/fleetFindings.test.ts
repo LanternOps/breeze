@@ -63,6 +63,7 @@ vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
 }));
 
+vi.mock('./fleetRemediationDispatch', () => ({ recoverOpenRemediationRuns: recoverRunsMock }));
 vi.mock('../db', () => ({
   db: { select: selectMock },
   runOutsideDbContext: runOutsideDbContextMock,
@@ -71,6 +72,7 @@ vi.mock('../db', () => ({
 
 // Per-org jobs select only live tenants: the shared predicate is mocked to a
 // sentinel so each test can prove the org-selection WHERE carries it.
+const recoverRunsMock = vi.hoisted(() => vi.fn(async () => undefined));
 const LIVE_TENANT = vi.hoisted(() => ({ marker: 'live-tenant-predicate' }));
 // A per-org child rechecks its tenant's liveness itself; tests choose the answer.
 const isLiveTenantOrgMock = vi.hoisted(() => vi.fn(async (_executor: unknown, _orgId: string) => true));
@@ -205,6 +207,26 @@ describe('fleet findings queue helpers', () => {
     await workerProcessorMock({ data: { type: 'scan-orgs' } });
     expect(whereMock).toHaveBeenCalled();
     expect(whereMock.mock.calls.every(([where]) => carriesLiveTenant(where))).toBe(true);
+  });
+
+  it('looks for open remediation runs although the scan failed', async () => {
+    groupByMock.mockRejectedValueOnce(new Error('the database was away'));
+    await scheduleFleetFindingsJobs();
+    recoverRunsMock.mockClear();
+    await expect(workerProcessorMock({ data: { type: 'scan-orgs' } })).rejects.toThrow('the database was away');
+    expect(recoverRunsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks for open remediation runs after the scan, whose result stands although that failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    groupByMock.mockResolvedValue([{ orgId: 'org-1' }]);
+    await scheduleFleetFindingsJobs();
+    recoverRunsMock.mockClear();
+    addBulkMock.mockClear();
+    recoverRunsMock.mockRejectedValueOnce(new Error('the database was away'));
+    await expect(workerProcessorMock({ data: { type: 'scan-orgs' } })).resolves.toEqual({ queued: 1 });
+    expect(recoverRunsMock).toHaveBeenCalledTimes(1);
+    expect(addBulkMock.mock.invocationCallOrder[0]).toBeLessThan(recoverRunsMock.mock.invocationCallOrder[0]!);
   });
 
   it('fans out the scan into per-org jobs with jobId fleet-findings-org-<orgId>-<scanSlot>', async () => {

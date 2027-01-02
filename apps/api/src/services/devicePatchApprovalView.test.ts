@@ -246,7 +246,7 @@ describe('loadDevicePatchApprovalView: version holds (#14133)', () => {
 
     const view = await loadDevicePatchApprovalView(DEV, ORG);
 
-    expect(view.byPatchId.get(P1)).toEqual({ state: 'excluded', reason: 'held_version', holdUntil: expires.toISOString() });
+    expect(view.byPatchId.get(P1)).toEqual({ state: 'excluded', reason: 'held_version', holdUntil: expires.toISOString(), hold: { reasonCode: 'removes_app', origin: 'auto' } });
   });
 });
 

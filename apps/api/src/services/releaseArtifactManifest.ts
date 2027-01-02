@@ -3,6 +3,9 @@ import {
   timingSafeEqual,
   type KeyObject,
 } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import {
   EDITION_SELF_HOST,
   assertDistributableReleaseAsset,
@@ -399,6 +402,16 @@ function sha256Hex(buffer: Buffer): string {
 }
 
 /**
+ * SHA-256 of a file, hashed chunk by chunk as it is read (#13954): the file is
+ * never whole in memory, and other work runs between two chunks.
+ */
+export async function sha256HexOfFile(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(path), hash);
+  return hash.digest("hex");
+}
+
+/**
  * Release artifact bytes together with the SHA-256 of those bytes, computed
  * while they were read. Only objects returned by readHashedArtifactBytes are
  * registered, and verifyHashedReleaseArtifact refuses any other (checked at
@@ -705,7 +718,7 @@ export async function verifyHashedReleaseArtifact(
 
 async function verifyAssetDigestAgainstManifest(
   args: ReleaseArtifactVerificationArgs,
-  actual: { size: number; sha256: () => string },
+  actual: { size: number; sha256: () => string | Promise<string> },
 ): Promise<VerifiedReleaseArtifact> {
   verifyManifestSignature(args.manifestBytes, args.signatureBytes);
   const manifest = parseManifest(args.manifestBytes);
@@ -724,7 +737,7 @@ async function verifyAssetDigestAgainstManifest(
     );
   }
 
-  const actualSha256 = actual.sha256();
+  const actualSha256 = await actual.sha256();
   assertSha256Equal(actualSha256, entry.sha256, args.assetName);
   const publisher = readMacosPublisher(
     entry,
@@ -1277,9 +1290,10 @@ export async function peekVerifiedGithubReleaseArtifact(args: {
   });
 }
 
-export async function verifyGithubReleaseArtifactBuffer(args: {
+/** Checks a downloaded file against the signed manifest of its GitHub release. */
+export async function verifyGithubReleaseArtifactFile(args: {
   assetName: string;
-  assetBuffer: Buffer;
+  assetPath: string;
   manifestUrl: string;
   signatureUrl: string;
   expectedRepository?: string;
@@ -1305,15 +1319,20 @@ export async function verifyGithubReleaseArtifactBuffer(args: {
     ),
   ]);
 
-  return verifyReleaseArtifactBuffer({
-    assetName: args.assetName,
-    assetBuffer: args.assetBuffer,
-    manifestBytes,
-    signatureBytes,
-    expectedRepository: args.expectedRepository,
-    expectedRelease: args.expectedRelease,
-    expectedPlatformTrust: args.expectedPlatformTrust,
-    expectedEdition: args.expectedEdition,
-    requireMacosPublisher: args.requireMacosPublisher,
-  });
+  // As in verifyReleaseArtifactBuffer: hashed only after the signature and the
+  // size have passed.
+  const { size } = await stat(args.assetPath);
+  return verifyAssetDigestAgainstManifest(
+    {
+      assetName: args.assetName,
+      manifestBytes,
+      signatureBytes,
+      expectedRepository: args.expectedRepository,
+      expectedRelease: args.expectedRelease,
+      expectedPlatformTrust: args.expectedPlatformTrust,
+      expectedEdition: args.expectedEdition,
+      requireMacosPublisher: args.requireMacosPublisher,
+    },
+    { size, sha256: () => sha256HexOfFile(args.assetPath) },
+  );
 }

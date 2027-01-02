@@ -130,7 +130,7 @@ describe('POST /alerts/:id/unsuppress', () => {
     const res = await unsuppressRequest();
 
     expect(res.status).toBe(200);
-    expect(updateSets[0]).toEqual({ status: 'active', suppressedUntil: null });
+    expect(updateSets[0]).toEqual({ status: 'active', suppressedUntil: null, noticesDueAt: expect.anything() });
     await expect(res.json()).resolves.toMatchObject({ id: alertRow.id, status: 'active' });
     expect(emitAlertStateFeedback).toHaveBeenCalledTimes(1);
     expect(writeRouteAudit).toHaveBeenCalledTimes(1);
@@ -163,7 +163,7 @@ describe('POST /alerts/:id/unsuppress', () => {
     const res = await unsuppressRequest({ restoreStatus: 'active' });
 
     expect(res.status).toBe(200);
-    expect(updateSets[0]).toEqual({ status: 'active', suppressedUntil: null });
+    expect(updateSets[0]).toEqual({ status: 'active', suppressedUntil: null, noticesDueAt: expect.anything() });
   });
 
   it('rejects a restoreStatus outside active/acknowledged', async () => {

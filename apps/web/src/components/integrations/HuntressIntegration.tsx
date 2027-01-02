@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -23,7 +23,11 @@ import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { Trans, useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
+import { useSortedPages } from "../settings/useSortedPages";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 
@@ -58,7 +62,6 @@ const SYNC_POLL_MAX_MS = 120_000;
 // fail, rather than silently spinning to the deadline on a persistently broken
 // endpoint.
 const SYNC_POLL_MAX_FAILURES = 4;
-const MAPPING_PAGE_SIZE = 25;
 
 type StatusSummary = {
   totalAgents: number;
@@ -202,6 +205,7 @@ function syncStatusBadge(
 
 export default function HuntressIntegration() {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -237,7 +241,6 @@ export default function HuntressIntegration() {
   const [mappingError, setMappingError] = useState<string | null>(null);
   const [mappingSearch, setMappingSearch] = useState("");
   const [showUnmappedOnly, setShowUnmappedOnly] = useState(false);
-  const [mappingPage, setMappingPage] = useState(0);
 
   // Each sync run gets a monotonic token; the poll loop bails the moment a newer
   // run starts or the component unmounts, so stale polls never clobber state.
@@ -312,24 +315,18 @@ export default function HuntressIntegration() {
     });
   }, [huntressOrgs, mappingSearch, showUnmappedOnly]);
 
-  const pageCount = Math.max(
-    1,
-    Math.ceil(filteredOrgs.length / MAPPING_PAGE_SIZE),
-  );
-  const safePage = Math.min(mappingPage, pageCount - 1);
-  const pagedOrgs = useMemo(
-    () =>
-      filteredOrgs.slice(
-        safePage * MAPPING_PAGE_SIZE,
-        safePage * MAPPING_PAGE_SIZE + MAPPING_PAGE_SIZE,
-      ),
-    [filteredOrgs, safePage],
-  );
-
-  // Snap back to the first page whenever the result set changes underneath us.
-  useEffect(() => {
-    setMappingPage(0);
-  }, [mappingSearch, showUnmappedOnly]);
+  const mappingList = useSortedPages({
+    rows: filteredOrgs,
+    testId: "huntress-orgs",
+    // The address holds the tab of the page and the provider.
+    inAddress: false,
+    valueOf: {
+      huntressOrg: (row) => row.huntressOrgName || row.huntressOrgId,
+      agents: (row) => row.agentsCount,
+      incidents: (row) => row.incidentsCount,
+      org: (row) => row.mappedOrgName,
+    },
+  });
 
   // Raw read used by both the initial load and the post-sync poll. Kept separate
   // from fetchIntegration so polling does NOT reset the credential/name form
@@ -342,7 +339,7 @@ export default function HuntressIntegration() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok)
       throw new Error(
-        readError(json, `Failed to load integration (${res.status})`),
+        readError(json, t("huntressIntegration.failedToLoadStatus", { status: res.status })),
       );
     return {
       data: (json as { data?: Integration | null }).data ?? null,
@@ -395,7 +392,7 @@ export default function HuntressIntegration() {
       throw new Error(
         readError(
           mappingJson,
-          `Failed to load Huntress organizations (${mappingRes.status})`,
+          t("huntressIntegration.failedToLoadOrganizationsStatus", { status: mappingRes.status }),
         ),
       );
     setHuntressOrgs(
@@ -666,7 +663,7 @@ export default function HuntressIntegration() {
         setMappingError(
           readError(
             json,
-            `Failed to map Huntress organization (${res.status})`,
+            t("huntressIntegration.failedToMapStatus", { status: res.status }),
           ),
         );
         return;
@@ -751,6 +748,8 @@ export default function HuntressIntegration() {
             {syncStatusBadge(integration, t)}
           </div>
 
+          <ReadOnlyNote allowed={mayChange} className="mt-4" />
+          <fieldset disabled={!mayChange} className="m-0 min-w-0 border-0 p-0">
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div>
               <label htmlFor="huntress-connection-name" className="mb-1 block text-sm font-medium">
@@ -942,6 +941,7 @@ export default function HuntressIntegration() {
               </span>
             )}
           </div>
+          </fieldset>
         </div>
       )}
 
@@ -1048,7 +1048,7 @@ export default function HuntressIntegration() {
                 <span className="text-foreground">
                   {integration.lastSyncAt
                     ? formatDateTime(integration.lastSyncAt)
-                    : "Never"}
+                    : t("huntressIntegration.never")}
                 </span>
               </div>
               {integration.lastSyncStatus === "success" && (
@@ -1156,7 +1156,10 @@ export default function HuntressIntegration() {
                 <input
                   type="text"
                   value={mappingSearch}
-                  onChange={(event) => setMappingSearch(event.target.value)}
+                  onChange={(event) => {
+                    setMappingSearch(event.target.value);
+                    mappingList.resetPage();
+                  }}
                   placeholder={t(
                     "huntressIntegration.searchHuntressOrBreezeOrganizations",
                   )}
@@ -1169,7 +1172,10 @@ export default function HuntressIntegration() {
                   <button
                     type="button"
                     aria-label={t("huntressIntegration.clearSearch")}
-                    onClick={() => setMappingSearch("")}
+                    onClick={() => {
+                      setMappingSearch("");
+                      mappingList.resetPage();
+                    }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
@@ -1180,9 +1186,10 @@ export default function HuntressIntegration() {
                 <input
                   type="checkbox"
                   checked={showUnmappedOnly}
-                  onChange={(event) =>
-                    setShowUnmappedOnly(event.target.checked)
-                  }
+                  onChange={(event) => {
+                    setShowUnmappedOnly(event.target.checked);
+                    mappingList.resetPage();
+                  }}
                   className="h-4 w-4 rounded border-input"
                 />
                 {t("huntressIntegration.unmappedOnly")}
@@ -1194,23 +1201,15 @@ export default function HuntressIntegration() {
             <table className="w-full min-w-[820px] text-sm">
               <thead>
                 <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.huntressOrg")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.agents")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.incidents")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.breezeOrganization")}
-                  </th>
+                  <SortableTh {...mappingList.column("huntressOrg", t("huntressIntegration.huntressOrg"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                  <SortableTh {...mappingList.column("agents", t("huntressIntegration.agents"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                  <SortableTh {...mappingList.column("incidents", t("huntressIntegration.incidents"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                  <SortableTh {...mappingList.column("org", t("huntressIntegration.breezeOrganization"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
                   <th className="pb-2">{t("common:labels.status")}</th>
                 </tr>
               </thead>
               <tbody>
-                {pagedOrgs.map((row) => (
+                {mappingList.pageRows.map((row) => (
                   <tr
                     key={row.huntressOrgId}
                     className="border-b last:border-0"
@@ -1233,6 +1232,7 @@ export default function HuntressIntegration() {
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-2">
                         <select
+                          aria-label={`${t("huntressIntegration.selectOrganization")}: ${row.huntressOrgName || row.huntressOrgId}`}
                           value={row.mappedOrgId ?? ""}
                           onChange={(event) =>
                             void handleMap(
@@ -1240,7 +1240,7 @@ export default function HuntressIntegration() {
                               event.target.value || null,
                             )
                           }
-                          disabled={mappingSaving[row.huntressOrgId]}
+                          disabled={!mayChange || mappingSaving[row.huntressOrgId]}
                           className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
                         >
                           <option value="">
@@ -1258,7 +1258,7 @@ export default function HuntressIntegration() {
                             onClick={() =>
                               void handleMap(row.huntressOrgId, null)
                             }
-                            disabled={mappingSaving[row.huntressOrgId]}
+                            disabled={!mayChange || mappingSaving[row.huntressOrgId]}
                             className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
                           >
                             <Unplug className="h-3.5 w-3.5" />{" "}
@@ -1306,48 +1306,7 @@ export default function HuntressIntegration() {
             </table>
           </div>
 
-          {filteredOrgs.length > MAPPING_PAGE_SIZE && (
-            <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
-              <span>
-                {t("huntressIntegration.showingRange", {
-                  start: safePage * MAPPING_PAGE_SIZE + 1,
-                  end: Math.min(
-                    (safePage + 1) * MAPPING_PAGE_SIZE,
-                    filteredOrgs.length,
-                  ),
-                  total: filteredOrgs.length,
-                })}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMappingPage((page) => Math.max(0, page - 1))
-                  }
-                  disabled={safePage === 0}
-                  className="inline-flex h-8 items-center rounded-md border px-3 hover:bg-muted disabled:opacity-50"
-                >
-                  {t("huntressIntegration.previous")}
-                </button>
-                <span className="text-foreground">
-                  {t("huntressIntegration.pageOf", {
-                    current: safePage + 1,
-                    total: pageCount,
-                  })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMappingPage((page) => Math.min(pageCount - 1, page + 1))
-                  }
-                  disabled={safePage >= pageCount - 1}
-                  className="inline-flex h-8 items-center rounded-md border px-3 hover:bg-muted disabled:opacity-50"
-                >
-                  {t("huntressIntegration.next")}
-                </button>
-              </div>
-            </div>
-          )}
+          {mappingList.pager && <ListPager {...mappingList.pager} />}
         </div>
       )}
 
@@ -1368,7 +1327,10 @@ export default function HuntressIntegration() {
                     {incident.reportedAt
                       ? formatDateTime(incident.reportedAt)
                       : t("huntressIntegration.unknownTime")}{" "}
-                    - {incident.status}
+                    -{" "}
+                    {t(/* i18n-dynamic */ `huntressIntegration.incidentStatus.${incident.status}`, {
+                      defaultValue: incident.status,
+                    })}
                   </div>
                 </div>
                 <SeverityBadge severity={incident.severity} />
@@ -1402,9 +1364,10 @@ function SecretInput(props: {
   onToggle: () => void;
   placeholder: string;
 }) {
+  const inputId = useId();
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium">
+      <label htmlFor={inputId} className="mb-1 block text-sm font-medium">
         {props.label}
         {props.hint && (
           <span className="ml-1 text-xs text-muted-foreground">
@@ -1414,6 +1377,7 @@ function SecretInput(props: {
       </label>
       <div className="relative">
         <input
+          id={inputId}
           type={props.visible ? "text" : "password"}
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}

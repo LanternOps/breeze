@@ -345,6 +345,15 @@ describe('a one-item list where one value is expected reads as that value', () =
     expect(compiled([value], field, operator)).toEqual(compiled(value, field, operator));
   });
 
+  it('"is" and "is not" on a day count compare whole days, the other operators the exact time (#16141)', () => {
+    for (const field of ['daysSinceLastSeen', 'daysSinceEnrolled']) {
+      for (const [operator, whole] of [['equals', true], ['notEquals', true], ['greaterThan', false], ['lessThanOrEquals', false]] as const) {
+        const [agent, network] = compiled(3, field, operator);
+        for (const query of [agent!, network!]) expect(query.sql.includes('FLOOR('), `${field} ${operator}`).toBe(whole);
+      }
+    }
+  });
+
   it('groupId keeps its list: one id and several compile as before', () => {
     const [g1, g2] = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2'];
     for (const operator of ['equals', 'notEquals']) {

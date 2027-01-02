@@ -21,6 +21,8 @@ export interface WhatItDoesStepProps {
    *  `run_script` outcome. The create flow cannot authorize scripts, so it
    *  leaves this at 0; the edit drawer passes the row's real count. */
   authorizedScriptCount?: number;
+  /** False for a person who may only look: the capabilities can still be opened and searched. */
+  mayChange?: boolean;
 }
 
 /**
@@ -38,6 +40,7 @@ export default function WhatItDoesStep({
   catalogLoading,
   ceilingState,
   authorizedScriptCount = 0,
+  mayChange = true,
 }: WhatItDoesStepProps) {
   const { t } = useTranslation('settings');
   const permissionsHeadingId = useId();
@@ -57,7 +60,7 @@ export default function WhatItDoesStep({
 
   return (
     <div className="space-y-3" data-testid="agent-step-does">
-      <fieldset className="space-y-2 rounded-md border p-3">
+      <fieldset disabled={!mayChange} className="space-y-2 rounded-md border p-3">
         <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
           {t('aiAgentsPage.sections.scope')}
         </legend>
@@ -208,6 +211,7 @@ export default function WhatItDoesStep({
             onChosenChange={(next) => patch({ toolCapabilitiesChosen: next })}
             ceilingState={ceilingState}
             authorizedScriptCount={authorizedScriptCount}
+            mayChange={mayChange}
           />
         ) : catalogLoading ? (
           <p className="text-xs text-muted-foreground" data-testid="ai-agent-catalog-loading">
@@ -219,7 +223,9 @@ export default function WhatItDoesStep({
               {t('aiAgentsPage.catalog.catalogUnavailable')}
             </p>
             <p className="text-xs text-muted-foreground">{t('aiAgentsPage.fields.toolAllowlistHint')}</p>
-            {listField('ai-agent-toolallowlist', t('aiAgentsPage.fields.toolAllowlist'), draft.toolAllowlist, (v) => patch({ toolAllowlist: v }), 4)}
+            <fieldset disabled={!mayChange} className="contents">
+              {listField('ai-agent-toolallowlist', t('aiAgentsPage.fields.toolAllowlist'), draft.toolAllowlist, (v) => patch({ toolAllowlist: v }), 4)}
+            </fieldset>
           </>
         )}
       </section>

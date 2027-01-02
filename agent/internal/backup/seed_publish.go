@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -57,21 +58,14 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time,
 		return err
 	}
 	defer unlock()
-	if found, err := stateFileExists(dir, name); err != nil {
+	var prior seedPublishTime
+	err = readSeedRecord(dir, name, func(data []byte) error { return json.Unmarshal(data, &prior) })
+	if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errDamagedRecord) {
 		return err
-	} else if found {
-		data, err := securefs.ReadRegularInRoot(dir, name)
-		if err != nil {
-			return err
-		}
-		var prior seedPublishTime
-		if err := json.Unmarshal(data, &prior); err != nil {
-			return err
-		}
-		if prior.Inputs == inputs && !prior.Ended.Before(c.coverage.CaptureStartedAt) {
-			c.coverage.CaptureEndedAt = prior.Ended
-			return nil
-		}
+	}
+	if err == nil && prior.Inputs == inputs && !prior.Ended.Before(c.coverage.CaptureStartedAt) {
+		c.coverage.CaptureEndedAt = prior.Ended
+		return nil
 	}
 	const tmp = name + ".tmp"
 	if stale, err := stateFileExists(dir, tmp); err != nil {
@@ -119,6 +113,12 @@ func (c *seedCheckpoint) unknown(dir *os.Root) (err error) {
 		}
 		live := c.liveDirectory(item.Path)
 		if live == "" {
+			// The list is final, so an error here would come back in every
+			// later run. Name the selected folder that holds the entry.
+			label, _, _ := strings.Cut(item.Path, "/")
+			live = c.liveRoots[label]
+		}
+		if live == "" {
 			return fmt.Errorf("invalid skipped inventory path %q", item.Path)
 		}
 		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, live)
@@ -136,12 +136,11 @@ func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
 		!sameSeedSeries(s.Coverage.SeriesID, r.Block.SeriesID) {
 		return errors.New("seed checkpoint does not match dispatch")
 	}
-	data, err := securefs.ReadRegularInRoot(state.config, "publish-time.json")
-	if err != nil {
-		return err
-	}
+	// A damaged record ends this job only. The next one makes the slice again.
 	var record seedPublishTime
-	if err := json.Unmarshal(data, &record); err != nil {
+	if err := readSeedRecord(state.config, "publish-time.json", func(data []byte) error { return json.Unmarshal(data, &record) }); errors.Is(err, errDamagedRecord) {
+		return errors.New("missing seed checkpoint counts")
+	} else if err != nil {
 		return err
 	}
 	if record.SnapshotID != s.ID || !record.Ended.Equal(s.Coverage.CaptureEndedAt) || record.StopReason == "" {

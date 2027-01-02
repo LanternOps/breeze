@@ -28,6 +28,7 @@ vi.mock('../services/emailDomains/sendingDomainService', () => ({
   SendingDomainServiceError: class extends Error {},
   listAllSendingDomains: vi.fn(async () => []),
   listAllSendingDomainsWithMetrics: vi.fn(async () => []),
+  pageAllSendingDomainsWithMetrics: vi.fn(async () => ({ data: [], total: 0 })),
   suspendSendingDomain: vi.fn(),
   unsuspendSendingDomain: vi.fn(),
   forceReleaseSendingDomain: vi.fn(),

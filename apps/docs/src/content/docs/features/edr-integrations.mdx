@@ -245,14 +245,14 @@ The following SentinelOne operations require MFA verification before they can be
 | `s1ThreatId` | String | Unique threat identifier from SentinelOne |
 | `deviceId` | UUID | Affected Breeze device (nullable if unmapped) |
 | `classification` | String | Threat classification (e.g., Malware, PUP) |
-| `severity` | String | Severity level (low, medium, high, critical) |
+| `severity` | String | Severity level. SentinelOne reports a confidence instead of a severity, so Breeze shows a `malicious` threat as `high` and a `suspicious` one as `medium` |
 | `threatName` | String | Name of the detected threat |
 | `processName` | String | Process that triggered the detection |
 | `filePath` | String | File path of the threat |
 | `mitreTactics` | JSON | MITRE ATT&CK tactic mappings |
-| `status` | String | Current threat status (active, in_progress, resolved, etc.) |
+| `status` | String | Current threat status (active, in_progress, quarantined, resolved), from the mitigation status and the incident status in SentinelOne |
 | `detectedAt` | Timestamp | When the threat was first detected |
-| `resolvedAt` | Timestamp | When the threat was resolved (nullable) |
+| `resolvedAt` | Timestamp | When the threat was resolved (nullable). SentinelOne sends no such date, so this is the last change it reported when Breeze first saw the threat resolved |
 | `details` | JSON | Full threat details from SentinelOne |
 
 #### SentinelOne Actions
@@ -274,7 +274,7 @@ SentinelOne organizes agents into "Sites." Breeze lets you map SentinelOne sites
 <Steps>
 1. With your scope selector set to **All orgs**, open **Settings > Integrations > Security > SentinelOne** and find the **Site mapping** section.
 2. Review the list of discovered SentinelOne sites, each shown with its agent count.
-3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned.
+3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned. The next threat sync after you map a site also brings in its older threats.
 4. The mapping saves immediately.
 </Steps>
 
@@ -306,10 +306,10 @@ Take direct action on detected threats without leaving Breeze:
 | `rollback` | Roll back changes made by the threat (Windows only) |
 
 <Steps>
-1. Navigate to the **Threats** view and find the threat(s) to act on.
-2. Select the threat action (kill, quarantine, or rollback).
-3. Confirm the action. Up to 200 threats can be acted on in a single request.
-4. The action is dispatched to SentinelOne and the status is tracked.
+1. Open `/security/edr` and find the threat on the **SentinelOne Threats** tab. Click its name to see its details.
+2. To kill a threat or roll it back, use **Kill** or **Roll back** on its row or in its details. To quarantine, tick one or more active threats and click **Quarantine** in the bar above the list, or use **Quarantine** in the details.
+3. Confirm the action. The question names the threats and their devices.
+4. Breeze sends the request to SentinelOne. Through the API, one request can act on up to 200 threats.
 </Steps>
 
 <Aside type="caution">
@@ -373,7 +373,11 @@ Once a company is mapped, Breeze syncs in the background: endpoint inventory hou
 
 ## Promote to Incident
 
-From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item. Breeze names the device and the threat and asks you to confirm; it then creates the incident, with a severity mapped from the EDR severity level, and links to it. The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
+From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item. Breeze creates the incident, with a severity mapped from the EDR severity level.
+
+On the `/security/edr` page, Breeze first names the device and the threat and asks you to confirm, and the item then links to the incident. There, an item that already became an incident shows **Open incident** instead of the button. When Breeze cannot tell which of several findings the incident is about, it says so and shows no link. On a device's **Security** tab the incident is created as soon as you click.
+
+The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
 
 Promotion uses the standard `POST /incidents` endpoint and follows normal incident-creation permissions. Users without them do not see the action.
 
@@ -540,7 +544,7 @@ Both integrations emit platform events that can trigger [automations](/features/
 | `huntress.incident_created` | A new Huntress incident is synced or received via webhook |
 | `huntress.incident_updated` | An existing incident changes severity, status, or resolution |
 | `huntress.agent_offline` | A Huntress agent transitions from online to offline |
-| `s1.threat_detected` | A new SentinelOne threat is detected |
+| `s1.threat_detected` | A new SentinelOne threat is detected. Threats from before the first sync are stored without this event, except those of the last 24 hours |
 | `s1.device_isolated` | A device isolation initiated from Breeze completes in SentinelOne |
 | `s1.threat_action_completed` | A threat action initiated from Breeze (kill, quarantine, rollback) completes |
 

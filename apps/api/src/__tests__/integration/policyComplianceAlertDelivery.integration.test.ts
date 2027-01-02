@@ -114,6 +114,13 @@ async function openAlerts(deviceId: string) {
     .where(and(eq(alerts.deviceId, deviceId), inArray(alerts.status, [...OPEN_STATUSES]))));
 }
 
+/** The policy's next check, once its interval has passed. */
+async function evaluateAgain(policyId: string) {
+  await withSystemDbAccessContext(() => db
+    .update(automationPolicies).set({ lastEvaluatedAt: null }).where(eq(automationPolicies.id, policyId)));
+  return __processEvaluatePolicy(policyId);
+}
+
 describe('automation-policy compliance alerts through the evaluate-policy job', () => {
   runDb('a compliant → failing transition raises the alert', async () => {
     const { device, policyId } = await seed();
@@ -124,7 +131,7 @@ describe('automation-policy compliance alerts through the evaluate-policy job', 
     expect(await openAlerts(device.id)).toHaveLength(0);
 
     await uninstallApp(device.id);
-    const second = await __processEvaluatePolicy(policyId);
+    const second = await evaluateAgain(policyId);
     expect(second).toMatchObject({ devicesEvaluated: 1, nonCompliant: 1 });
 
     // Published inside the job's transaction, the bridge read the committed
@@ -148,7 +155,7 @@ describe('automation-policy compliance alerts through the evaluate-policy job', 
     expect(await openAlerts(device.id)).toHaveLength(1);
 
     await installApp(device.id);
-    await __processEvaluatePolicy(policyId);
+    await evaluateAgain(policyId);
     expect(await openAlerts(device.id)).toHaveLength(0);
   });
 });

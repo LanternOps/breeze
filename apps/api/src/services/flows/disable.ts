@@ -15,6 +15,7 @@ import { publishIntentTerminalOutbox } from '../aiOperator/taskOutbox';
 import { requestLikeFromSnapshot, writeAuditEvent, type AuditEventInput } from '../auditEvents';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { captureException } from '../sentry';
+import { canMutateOrgWideGovernance } from '../siteCeilingAccess';
 
 /** Options of `disableFlow`. */
 export interface DisableFlowOptions {
@@ -33,7 +34,7 @@ export interface DisableFlowOptions {
 
 export type DisableFlowResult =
   | { ok: true; cancelledRuns: number }
-  | { ok: false; error: 'flow_not_found' | 'not_enabled' | 'partner_wide_forbidden' };
+  | { ok: false; error: 'flow_not_found' | 'not_enabled' | 'partner_wide_forbidden' | 'delegation_scope_restricted' };
 
 /** The statuses of a flow that may start runs, or may again once its pause is lifted. */
 export const LIVE_FLOW_STATUSES: readonly FlowStatus[] = ['enabled', 'paused'];
@@ -85,7 +86,8 @@ export function partnerWideReach(row: FlowRow, auth: AuthContext): 'ok' | 'not_f
  * `intent_cancelled` outbox row, whose consumer wakes the run); running runs
  * get `cancel_requested_at` and stop at their next checkpoint, unless the
  * caller lets them finish (`letWorkingRunsFinish`). One transaction, the
- * caller's.
+ * caller's. A flow works across its whole organization, so a caller limited to
+ * sites or devices is refused, as at enable.
  */
 export async function disableFlow(auth: AuthContext, flowId: string, opts: DisableFlowOptions = {}): Promise<DisableFlowResult> {
   const [row] = await db.select().from(flows).where(eq(flows.id, flowId)).limit(1);
@@ -94,6 +96,7 @@ export async function disableFlow(auth: AuthContext, flowId: string, opts: Disab
   if (reach === 'not_found') return { ok: false, error: 'flow_not_found' };
   if (!LIVE_FLOW_STATUSES.includes(row.status)) return { ok: false, error: 'not_enabled' };
   if (reach === 'forbidden') return { ok: false, error: 'partner_wide_forbidden' };
+  if (!canMutateOrgWideGovernance(auth)) return { ok: false, error: 'delegation_scope_restricted' };
 
   const now = new Date();
   const [flipped] = await db

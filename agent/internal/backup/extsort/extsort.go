@@ -136,6 +136,14 @@ func (d *Dir) New(budget int, less func([]byte, []byte) bool) *Sorter {
 
 func (s *Sorter) Spilled() bool { return len(s.runs) > 0 }
 
+// DiskSize is what this sort holds on disk now. Buffered records are not in it.
+func (s *Sorter) DiskSize() (size uint64) {
+	for _, r := range s.runs {
+		size += r.size
+	}
+	return size
+}
+
 func (s *Sorter) before(a, b record) bool {
 	return s.less(a.data, b.data) || a.seq < b.seq && !s.less(b.data, a.data)
 }

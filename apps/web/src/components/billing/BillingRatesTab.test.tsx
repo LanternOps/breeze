@@ -7,6 +7,7 @@ import { PageWithGuard, asksBeforeLeaving } from '../settings/unsavedFormsFixtur
 let canManagePartnerWide: boolean | undefined = true;
 let hasWriteGrant = true;
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) => sel({ user: { canManagePartnerWide } }),
 }));
@@ -45,6 +46,38 @@ it('says in the table that the work type columns are missing when they could not
   fireEvent.click(screen.getByTestId('billing-rates-work-types-missing-retry'));
   expect(await screen.findByTestId('billing-cell-p1-remote')).toBeInTheDocument();
   expect(screen.queryByTestId('billing-rates-work-types-missing')).toBeNull();
+  error.mockRestore();
+});
+it('does not call the work type columns missing when they stand there and only the read after an archive failed', async () => {
+  let archived = false;
+  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => {
+    if (init?.method === 'DELETE') { archived = true; return response({ workType: { id: 'remote', isActive: false } }); }
+    if (!String(url).includes('work-types')) return response({ profiles: [profile] });
+    return archived ? response({ error: 'x' }, 503) : response({ workTypes: [{ id: 'remote', name: 'Remote', isActive: true }, { id: 'onsite', name: 'Onsite', isActive: true }] });
+  });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  render(<BillingRatesTab />);
+  fireEvent.click(await screen.findByTestId('work-type-archive-remote'));
+  fireEvent.click(screen.getByTestId('work-type-archive-confirm'));
+  expect(await screen.findByTestId('work-types-load-error')).toBeInTheDocument();
+  expect(screen.getByTestId('billing-cell-p1-onsite')).toBeInTheDocument();
+  expect(screen.queryByTestId('billing-rates-work-types-missing')).toBeNull();
+  error.mockRestore();
+});
+it('says that a column is missing when a new work type could not be read', async () => {
+  let created = false;
+  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => {
+    if (init?.method === 'POST') { created = true; return response({ workType: { id: 'new', name: 'New', isActive: true } }); }
+    if (!String(url).includes('work-types')) return response({ profiles: [profile] });
+    return created ? response({ error: 'x' }, 503) : response({ workTypes: [{ id: 'remote', name: 'Remote', isActive: true }] });
+  });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  render(<BillingRatesTab />);
+  await screen.findByTestId('billing-cell-p1-remote');
+  fireEvent.change(screen.getByTestId('work-type-new-name'), { target: { value: 'New' } });
+  fireEvent.click(screen.getByTestId('work-type-create'));
+  expect(await screen.findByTestId('billing-rates-work-types-missing')).toBeInTheDocument();
+  expect(screen.getByTestId('billing-cell-p1-remote')).toBeInTheDocument();
   error.mockRestore();
 });
 it('saves metadata, base pricing and all rules with exactly one PUT through runAction', async () => {

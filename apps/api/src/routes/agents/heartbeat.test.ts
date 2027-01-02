@@ -6314,6 +6314,77 @@ describe('POST /agents/:id/heartbeat — org agent update policy gating', () => 
     expect(body.upgradeTo).toBeFalsy();
   });
 
+  describe('withheld log', () => {
+    const DAILY_WINDOW = '02:00-04:00';
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    // Posts one beat per entry and returns the upgrade policy lines they logged.
+    // Each test uses its own org ids: the dedupe state lives as long as the module.
+    async function policyLines(
+      beats: Array<{ org: string; policy: 'auto' | 'staged' | 'manual'; window?: string; at?: string; agentId?: string }>,
+    ): Promise<string[]> {
+      const { getOrgAgentUpdateConfig } = await import('./helpers');
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.useFakeTimers({ toFake: ['Date'] });
+      for (const { org, policy, window = null, at = '2026-06-14T12:00:00Z', agentId = 'agent-1' } of beats) {
+        vi.setSystemTime(new Date(at));
+        vi.mocked(getOrgAgentUpdateConfig).mockResolvedValue({ settings: { policy, maintenanceWindow: window }, pins: { agent: null, watchdog: null } });
+        selectMock.mockReturnValueOnce(selectChainResolving([{ ...deviceRow, orgId: org }]));
+        selectMock.mockReturnValue(selectChainResolving([{ version: '0.66.0' }]));
+        const resp = await buildApp({ orgId: org, agentId }).request('/agents/device-1/heartbeat', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ role: 'agent', agentVersion: '0.65.10', metrics: minimalHeartbeatBody.metrics }),
+        });
+        expect(resp.status).toBe(200);
+      }
+      return log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('auto-upgrade'));
+    }
+
+    it('logs once for repeated heartbeats of several devices in one org', async () => {
+      const beat = { org: 'org-log-repeat', policy: 'manual' as const };
+      expect(await policyLines([beat, { ...beat, agentId: 'agent-2' }, beat])).toEqual([
+        '[agents] auto-upgrade withheld for org org-log-repeat by org update policy (manual-approval)',
+      ]);
+    });
+
+    it('logs again when the reason changes', async () => {
+      const org = 'org-log-reason';
+      const outside = { org, policy: 'staged' as const, window: DAILY_WINDOW };
+      expect(await policyLines([{ org, policy: 'manual' }, outside, outside])).toEqual([
+        `[agents] auto-upgrade withheld for org ${org} by org update policy (manual-approval)`,
+        `[agents] auto-upgrade withheld for org ${org} by org update policy (outside-maintenance-window)`,
+      ]);
+    });
+
+    it('logs the return to allowed once, and the next withhold again', async () => {
+      const org = 'org-log-return';
+      const beat = { org, policy: 'staged' as const, window: DAILY_WINDOW };
+      const inside = { ...beat, at: '2026-06-14T03:00:00Z' };
+      const withheld = `[agents] auto-upgrade withheld for org ${org} by org update policy (outside-maintenance-window)`;
+      expect(await policyLines([beat, inside, inside, beat])).toEqual([
+        withheld,
+        `[agents] auto-upgrade no longer withheld for org ${org} by org update policy`,
+        withheld,
+      ]);
+    });
+
+    it('keeps two orgs apart', async () => {
+      const a = { org: 'org-log-a', policy: 'manual' as const };
+      const b = { org: 'org-log-b', policy: 'manual' as const };
+      expect(await policyLines([a, b, a, b])).toHaveLength(2);
+    });
+
+    it('logs nothing for an org that was always allowed', async () => {
+      const beat = { org: 'org-log-allowed', policy: 'staged' as const };
+      expect(await policyLines([beat, beat])).toEqual([]);
+    });
+  });
+
   // #2125 — the update policy is a control-plane safety setting. If the lookup
   // throws the handler cannot prove auto-upgrades are allowed, so it must FAIL
   // CLOSED and withhold the version-to-version agent upgradeTo (a fail-open here

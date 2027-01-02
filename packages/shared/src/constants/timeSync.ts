@@ -9,6 +9,7 @@ export const TIME_SYNC_FINDING_CODES = [
   'sync_disabled',
   'sync_stale',
   'correction_refused',
+  'clock_offset',
   'timezone_mismatch',
   'policy_not_applied', // raised only from W03a on
   'policy_conflict_gpo', // raised only from W03a on
@@ -30,6 +31,7 @@ export const TIME_SYNC_FINDING_SEVERITY: Record<
   sync_disabled: 'critical',
   sync_stale: 'warning',
   correction_refused: 'warning',
+  clock_offset: 'warning',
   timezone_mismatch: 'info',
   policy_not_applied: 'warning',
   policy_conflict_gpo: 'info',
@@ -119,6 +121,13 @@ export const TIME_SYNC_FAILURE_EVENT_FINDING: Readonly<
 export const TIME_SYNC_SUCCESS_EVENT_IDS = [35, 37] as const;
 export const TIME_SYNC_EVENT_ACTIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const TIME_SYNC_SNAPSHOT_INTERVAL_MINUTES = 30;
+/** A device clock further from the server's than this is a `clock_offset`. */
+export const TIME_SYNC_CLOCK_OFFSET_LIMIT_MS = 2 * 60_000;
+/**
+ * How old a snapshot can be when it arrives: the agent ends a cycle, upload and
+ * retries included, after 60 seconds. It makes a clock look behind, never ahead.
+ */
+export const TIME_SYNC_UPLOAD_ALLOWANCE_MS = 60_000;
 /** A status older than this is stale (3 × interval). */
 export const TIME_SYNC_STALE_AFTER_MS =
   3 * TIME_SYNC_SNAPSHOT_INTERVAL_MINUTES * 60 * 1000;

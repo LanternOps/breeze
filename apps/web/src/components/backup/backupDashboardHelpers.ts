@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { secondsText } from './durationUnits';
 import type { JobPhaseFields } from './backupJobProgress';
 import {
   Activity,
@@ -101,12 +102,16 @@ export type AttentionItem = {
   failures?: number;
   reason?: string | null;
   at?: string;
+  /** An entry about one device; an older server names no id. */
+  deviceId?: string;
   deviceName?: string;
   stalled?: boolean;
   configId?: string;
   destinationName?: string;
   failureCategory?: BackupFailureCategory;
   failureCause?: BackupFailureCause | null;
+  /** #11781: no single cause, but every device was refused or told the bucket is missing. */
+  destinationRefusing?: boolean;
   failingDevices?: number;
   totalDevices?: number;
 };
@@ -331,11 +336,7 @@ export function formatDuration(startedAt?: string | null, completedAt?: string |
   if (Number.isNaN(start)) return '--';
   const end = completedAt ? new Date(completedAt).getTime() : Date.now();
   if (Number.isNaN(end)) return '--';
-  const seconds = Math.max(0, Math.floor((end - start) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return secondsText(Math.max(0, end - start) / 1000);
 }
 
 export function resolveJobDevice(job: BackupJob): string {

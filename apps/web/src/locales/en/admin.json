@@ -2,25 +2,16 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Back to deletion requests",
-      "retry": "Try again",
-      "errors": {
-        "network": "Network error",
-        "requestFailed": "Request failed ({{status}})"
-      },
+      "object": "account deletion request",
       "toast": {
-        "emailMismatch": "The email you typed does not match.",
-        "rejectNoteRequired": "A note is required when rejecting.",
-        "actionFailed": "Action failed ({{status}})",
+        "actionFailed": "Action failed",
         "approved": "Request approved and queued for processing.",
-        "rejected": "Request rejected. The user has been notified."
+        "rejected": "Request rejected. The user has been notified.",
+        "notWaiting": "Your decision was not saved: this request no longer waits for one. Status: {{status}}.",
+        "gone": "Your decision was not saved: this request no longer exists."
       },
       "unauthorized": {
-        "title": "Not allowed",
         "description": "You don't have permission to review this request."
-      },
-      "notFound": {
-        "title": "Request not found",
-        "description": "It may have been removed or it doesn't exist in your tenant."
       },
       "header": {
         "title": "Account deletion request",
@@ -35,7 +26,6 @@
       },
       "request": {
         "title": "Request details",
-        "status": "Status",
         "requested": "Requested",
         "processBy": "Process by",
         "processed": "Processed",
@@ -51,7 +41,8 @@
       },
       "actions": {
         "reject": "Reject",
-        "approveAndQueue": "Approve and queue for processing"
+        "approveAndQueue": "Approve and queue for processing",
+        "noUser": "The user of this request no longer exists."
       },
       "processedNotice": {
         "processing": "Approved and queued for processing.",
@@ -62,7 +53,6 @@
       "confirm": {
         "approveTitle": "Approve deletion?",
         "rejectTitle": "Reject deletion?",
-        "close": "Close",
         "approveDescription": "Approving queues this account for deletion. The actual deletion runs out-of-band; you can't undo this from the UI once it picks the request up.",
         "rejectDescription": "Rejecting cancels the request. The user will be emailed your note explaining why their request was declined.",
         "emailLabel": "Type the user's email to confirm",
@@ -70,9 +60,6 @@
         "optionalSuffix": "(optional)",
         "approvePlaceholder": "Optional internal context for the audit log…",
         "rejectPlaceholder": "Why are you declining? This is emailed to the user.",
-        "cancel": "Cancel",
-        "approving": "Approving…",
-        "rejecting": "Rejecting…",
         "approve": "Approve",
         "reject": "Reject"
       }
@@ -80,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Account deletion requests",
       "description": "Users in your tenant who've asked to delete their Breeze account. Approve to queue them for processing, or reject with a note explaining why.",
+      "object": "account deletion requests",
       "filterLabel": "Filter by status",
       "refresh": "Refresh",
-      "retry": "Try again",
-      "errors": {
-        "network": "Network error",
-        "requestFailed": "Request failed ({{status}})"
-      },
       "status": {
         "pending": "Pending",
         "processing": "Processing",
@@ -104,19 +87,17 @@
       },
       "table": {
         "user": "User",
+        "organization": "Organization",
         "requested": "Requested",
         "processBy": "Process by",
         "reason": "Reason",
-        "status": "Status",
-        "action": "Action"
+        "status": "Status"
       },
+      "sortNotHere": "The requests come newest first and cannot be sorted.",
       "noReasonGiven": "No reason given",
       "review": "Review",
-      "pagination": {
-        "showing": "Showing {{from}}–{{to}} of {{total}}",
-        "previous": "Previous",
-        "next": "Next"
-      }
+      "reviewOf": "Review the request of {{name}}",
+      "reviewOne": "Review the request"
     },
     "orgConnectedAppsPage": {
       "title": "Connected apps (org-wide)",
@@ -134,10 +115,9 @@
         "requestFailed": "Request failed ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Reason is required.",
-        "blockFailed": "Block failed ({{status}})",
+        "blockFailed": "Block failed",
         "blocked": "{{name}} blocked for the organization. Users will sign out within their token TTL (≤15 min).",
-        "unblockFailed": "Unblock failed ({{status}})",
+        "unblockFailed": "Unblock failed",
         "unblocked": "{{name}} unblocked. Users must re-authorize before tokens are issued again."
       },
       "unauthorized": {
@@ -169,7 +149,6 @@
       },
       "blockDialog": {
         "title": "Block {{name}}?",
-        "close": "Close",
         "descriptionPrefix": "This blocks",
         "descriptionMiddle": "for every user in",
         "descriptionSuffix": "All active grants and refresh tokens are revoked immediately. Users will see a sign-out within their access-token TTL (~15 min). They cannot re-authorize until you unblock.",
@@ -178,26 +157,19 @@
         "authorizedUsers_other": "users currently authorized — they'll lose access in this app.",
         "reason": "Reason",
         "reasonPlaceholder": "Vendor risk review, suspected compromise, policy change…",
-        "cancel": "Cancel",
-        "blocking": "Blocking…",
         "blockOrgWide": "Block org-wide"
       },
       "unblockDialog": {
         "title": "Unblock {{name}}?",
-        "close": "Close",
         "descriptionPrefix": "Users in this organization will be able to authorize",
         "descriptionSuffix": "again. Existing grants stay revoked — every user must sign in fresh through the OAuth flow.",
-        "cancel": "Cancel",
-        "unblocking": "Unblocking…",
         "unblock": "Unblock"
       }
     },
     "quarantinedDevices": {
       "title": "Quarantined Devices",
       "description": "Devices quarantined due to expired or invalid mTLS certificates. Approve to re-issue certificates or deny to decommission.",
-      "loading": "Loading quarantined devices...",
       "refresh": "Refresh",
-      "retry": "Try again",
       "success": {
         "approve": "Approved {{hostname}}.",
         "approveNoName": "Device approved.",
@@ -205,8 +177,6 @@
         "denyNoName": "Device denied."
       },
       "errors": {
-        "fetch": "Failed to fetch quarantined devices",
-        "generic": "An error occurred",
         "approve": "Failed to approve device",
         "deny": "Failed to deny device"
       },
@@ -215,20 +185,14 @@
         "description": "All devices have valid mTLS certificates. Devices with expired or revoked certificates will appear here for review."
       },
       "table": {
-        "hostname": "Hostname",
         "agentId": "Agent ID",
-        "os": "OS",
         "quarantinedAt": "Quarantined At",
-        "reason": "Reason",
-        "actions": "Actions"
+        "reason": "Reason"
       },
       "actions": {
         "approve": "Approve",
         "deny": "Deny"
       },
-      "count": "{{count}} quarantined device",
-      "count_one": "{{count}} quarantined device",
-      "count_other": "{{count}} quarantined devices",
       "denyDialog": {
         "title": "Deny Device",
         "descriptionPrefix": "Are you sure you want to deny",
@@ -247,23 +211,29 @@
       "searchPlaceholder": "Search by name, vendor, or winget ID…",
       "breezeTestedOnly": "Breeze-tested only",
       "breezeTested": "Breeze-tested",
+      "filterUnsupported": "This list can only be filtered by Breeze-tested.",
       "dismiss": "Dismiss",
-      "loading": "Loading catalog…",
-      "empty": "No catalog entries match the current filters.",
-      "confirmDelete": "Delete \"{{name}}\" from the catalog?",
+      "object": "catalog entries",
+      "empty": "The catalog has no entries yet.",
+      "sortNotHere": "The catalog is always ordered by vendor, then by package.",
+      "deleteDialog": {
+        "title": "Delete {{name}} from the catalog?",
+        "message": "{{name}} ({{packageId}}) is removed for every customer on this server. Patches for it lose the name and severity this entry gave them."
+      },
       "errors": {
         "load": "Failed to load catalog",
-        "queueTestStatus": "Failed to queue test ({{status}})",
         "queueTest": "Failed to queue test",
-        "deleteEntry": "Failed to delete entry",
-        "delete": "Failed to delete"
+        "deleteEntry": "Failed to delete entry"
       },
       "notice": {
         "testComplete": "Test complete — {{summary}}",
-        "testQueued": "Test queued for {{name}}. Polling for result…"
+        "testQueued": "Test queued for {{name}}. Polling for result…",
+        "deleted": "{{name}} deleted from the catalog."
       },
-      "prompt": {
-        "runSmokeTest": "Run smoke test for {{name}} at which version?"
+      "testDialog": {
+        "title": "Run smoke test for {{name}}?",
+        "message": "Breeze installs {{packageId}} in this version on the test machine and shows the result under Last test.",
+        "version": "Version to test"
       },
       "platformAdmin": {
         "title": "Platform-admin access required",
@@ -277,8 +247,7 @@
         "wingetId": "Winget ID",
         "severity": "Severity",
         "status": "Status",
-        "lastTest": "Last test",
-        "actions": "Actions"
+        "lastTest": "Last test"
       },
       "severity": {
         "critical": "critical",
@@ -299,6 +268,7 @@
         "retest": "Re-test",
         "runSmokeTest": "Run smoke test",
         "edit": "Edit",
+        "editRow": "Edit {{name}}",
         "delete": "Delete"
       }
     },
@@ -308,9 +278,9 @@
         "add": "Add catalog entry"
       },
       "errors": {
-        "saveStatus": "Save failed ({{status}})",
         "save": "Failed to save"
       },
+      "saved": "{{name}} saved.",
       "fields": {
         "packageId": "Winget package ID",
         "vendor": "Vendor",
@@ -354,8 +324,7 @@
         "network": "Network error"
       },
       "toast": {
-        "reasonRequired": "Reason is required.",
-        "blockFailed": "Block failed ({{status}})",
+        "blockFailed": "Block failed",
         "blocked": "Device blocked. {{name}} can no longer approve from this device until they re-pair."
       },
       "unauthorized": {
@@ -386,15 +355,12 @@
       },
       "blockDialog": {
         "title": "Block device",
-        "close": "Close",
         "descriptionPrefix": "This will block",
         "descriptionMiddle": "for",
         "descriptionSuffix": "Push tokens are wiped immediately and the user will need to re-pair before approving anything from their phone.",
         "reason": "Reason",
         "reasonPlaceholder": "Lost phone, employee offboarded, suspected compromise…",
         "reasonRequired": "A reason is required for the audit log.",
-        "cancel": "Cancel",
-        "blocking": "Blocking…",
         "blockDevice": "Block device"
       }
     },
@@ -451,7 +417,10 @@
         "delist": "Delist",
         "verify": "Run verification"
       },
-      "confirmDelist": "Delist \"{{name}}\"? Partners already using it keep working, but it disappears from selection for new setups.",
+      "delistDialog": {
+        "title": "Delist {{name}}?",
+        "message": "{{name}} disappears from the selection for every partner. For partners who already use it, AI stops until they choose another endpoint."
+      },
       "revision": {
         "baseUrl": "Base URL",
         "authMode": "Auth mode",
@@ -518,7 +487,8 @@
         "cancel": "Cancel",
         "running": "Running…",
         "passed": "Passed",
-        "failed": "Failed"
+        "failed": "Failed",
+        "revision": "Revision"
       }
     },
     "aiKillSwitch": {
@@ -553,7 +523,6 @@
         "restoreDescription": "This re-enables unattended AI agent activity for every partner on Breeze.",
         "reasonLabel": "Reason (required, for the audit log)",
         "reasonPlaceholder": "Describe the incident or reason for this change…",
-        "cancel": "Cancel",
         "killSubmit": "Kill AI actions",
         "restoreSubmit": "Restore AI actions"
       },
@@ -573,7 +542,8 @@
       "description": "Per-partner overview of Wisp grants and today's activity. Read-only.",
       "refresh": "Refresh",
       "retry": "Retry",
-      "loading": "Loading...",
+      "object": "partners",
+      "search": "Search by partner",
       "empty": "No partners have Wisp grants yet",
       "disabled": "Wisp is not enabled on this deployment (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -595,6 +565,7 @@
       },
       "grants": {
         "loading": "Loading grants...",
+        "loadingAgain": "Loading grants again. The ones shown are from before.",
         "error": "Failed to load grants",
         "empty": "This partner has no grants",
         "grantor": "Grantor",
@@ -896,12 +867,167 @@
       }
     },
     "trustQueue": {
-      "loadMoreFailed": "More partners could not be loaded"
+      "loadedMore": "Partners loaded: {{loaded}}. There are more.",
+      "loadedAll": "Partners in the queue: {{loaded}}",
+      "loadMoreFailed": "More partners could not be loaded",
+      "title": "Partner trust queue",
+      "description": "Review partner evidence and take an operator action.",
+      "requiresPlatformAdmin": "Sign in as a platform admin",
+      "loading": "Loading partner trust queue…",
+      "loadFailed": "Unable to load the partner trust queue",
+      "empty": "The trust queue is empty",
+      "emptyDescription": "There are no partners awaiting trust review.",
+      "loadMore": "Load more",
+      "loadingMore": "Loading…",
+      "columns": {
+        "partner": "Partner",
+        "plan": "Plan",
+        "trustState": "Trust state",
+        "reason": "Reason",
+        "changed": "Changed",
+        "signupIp": "Signup IP",
+        "blockers": "Promotion blockers",
+        "devices": "Devices",
+        "reviewRequested": "Review requested"
+      },
+      "trustStates": {
+        "probation": "probation",
+        "trusted": "trusted",
+        "restricted": "restricted"
+      },
+      "accountStates": {
+        "pending": "Account pending",
+        "suspended": "Account suspended",
+        "churned": "Account churned",
+        "offboarding": "Account offboarding"
+      },
+      "ipClasses": {
+        "residential": "residential",
+        "business": "business",
+        "hosting": "hosting",
+        "vpn": "vpn",
+        "tor": "tor",
+        "unknown": "unknown"
+      },
+      "ipSources": {
+        "notRecorded": "not recorded",
+        "nothingFound": "offline: nothing found",
+        "baseline": "offline baseline",
+        "torOnly": "offline: Tor list only",
+        "privateAddress": "private address, not checked"
+      },
+      "notAvailable": "Not available",
+      "notRequested": "Not requested",
+      "yes": "Yes",
+      "no": "No",
+      "none": "None",
+      "fraudFlag": "Billing fraud flag ({{flags}}); was {{state}}",
+      "blockers": {
+        "heldByRestriction": "Held by restriction",
+        "notEvaluated": "Not evaluated yet",
+        "asOf": "as of {{date}}",
+        "card_not_settled": "Card not settled",
+        "settled_too_recent": "Card settled less than 24 hours ago",
+        "signup_ip_hosting": "Signup IP is hosting, VPN or Tor",
+        "signup_ip_unclassified": "Signup IP unclassified",
+        "device_on_tor": "A device enrolled from Tor",
+        "device_ip_unclassified": "A device enrollment IP is unclassified",
+        "unresolved_alert": "Unresolved abuse alert",
+        "billing_hold": "Billing risk hold",
+        "billing_hold_unknown": "Billing risk hold unknown",
+        "email_unverified": "Email not verified",
+        "too_young": "Partner younger than 24 hours"
+      },
+      "evidence": {
+        "show": "Show evidence for {{name}}",
+        "hide": "Hide evidence for {{name}}",
+        "missing": "Evidence is not available.",
+        "userName": "User name",
+        "cardholderName": "Cardholder name",
+        "namesMatch": "Names match",
+        "billingRegion": "Billing region",
+        "paymentMethods": "Payment methods",
+        "paymentFailures": "Payment failures",
+        "denials": "Denials in last 24 h",
+        "matchedAxes": "Matched suspended axes",
+        "axes": {
+          "email_domain": "Email domain",
+          "billing_card_fingerprint": "Billing card fingerprint"
+        },
+        "sendingDomains": "Sending domains",
+        "devices": "Devices",
+        "noDevices": "No enrolled devices",
+        "hostname": "Hostname",
+        "enrollmentIpClass": "Enrollment IP class",
+        "virtual": "Virtual"
+      },
+      "actions": {
+        "approve": "Approve",
+        "approveName": "Approve {{name}}",
+        "restrict": "Restrict",
+        "suspend": "Suspend",
+        "restore": "Restore"
+      },
+      "done": {
+        "approve": "Partner approved",
+        "restrict": "Partner restricted",
+        "suspend": "Partner suspended",
+        "restore": "Partner restored"
+      },
+      "errors": {
+        "approve": "Unable to approve partner",
+        "restrict": "Unable to restrict partner",
+        "suspend": "Unable to suspend partner",
+        "restore": "Unable to restore partner"
+      },
+      "partialSuspend": "{{name}} is suspended, but not every sign-in could be ended. Suspend it again to end the rest.",
+      "leftovers": {
+        "subscription": "Its subscription could not be canceled and may still be charged. Cancel it in Stripe.",
+        "checkouts": "Its open checkouts could not be closed. Close them in Stripe.",
+        "sessions_one": "The remote sessions of {{count}} user could not be ended. End them by hand.",
+        "sessions_other": "The remote sessions of {{count}} users could not be ended. End them by hand.",
+        "message": "{{name}} is suspended, but not everything was ended. {{rest}}"
+      },
+      "override": {
+        "title": "Approve {{name}} with an override?",
+        "message": "{{name}} is restricted. An override approves it anyway, and it leaves the queue.",
+        "confirm": "Approve with override",
+        "reason": "Reason:"
+      },
+      "restore": {
+        "title": "Restore {{name}}?",
+        "message": "{{name}} goes back to {{state}}. The billing objects behind this restriction will not restrict it again. Checkouts closed by the restriction are not reopened."
+      }
     },
     "sendingDomainsAdmin": {
+      "title": "Partner sending domains",
+      "object": "sending domains",
+      "search": "Search by domain or partner",
+      "empty": "No partner has added a sending domain yet.",
+      "requiresPlatformAdmin": "Sign in as a platform admin",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Domain",
+        "status": "Status",
+        "messages": "7-day messages",
+        "bounceRate": "Bounce rate",
+        "complaints": "Complaints"
+      },
+      "sortNotHere": "The numbers of a partner cannot be sorted. Sort by partner, domain or status.",
+      "olderServer": {
+        "note": "The server is older than this page. It lists at most {{limit}} domains, those whose status changed last, and they cannot be searched or sorted.",
+        "noSort": "The server is older than this page and cannot sort the domains."
+      },
       "suspended": "Suspended {{domain}}",
       "unsuspended": "Unsuspended {{domain}}",
       "forceReleased": "Force released {{domain}}",
+      "unsuspend": "Unsuspend",
+      "running": "An action for this domain is still running.",
+      "errors": {
+        "suspend": "Unable to suspend {{domain}}",
+        "unsuspend": "Unable to unsuspend {{domain}}",
+        "forceRelease": "Unable to force release {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Suspend {{domain}}?",
         "message": "Mail that {{partner}} sends from {{domain}} is held from now on and does not go out. It can go out again after you unsuspend the domain.",
@@ -1470,6 +1596,7 @@
       "requestMetadata": "Request Metadata",
       "fields": {
         "timestamp": "Timestamp:",
+        "organization": "Organization:",
         "action": "Action:",
         "resource": "Resource:",
         "details": "Details:",
@@ -1511,6 +1638,7 @@
         "ipAddress": "IP",
         "result": "Result"
       },
+      "newestFirst": "Newest first",
       "expanded": {
         "fullDetails": "Full Details",
         "session": "Session",
@@ -1634,13 +1762,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Legacy alert conversion",
+    "description": "Preview each partner and record conversion results in the release checklist.",
+    "object": "partners",
+    "search": "Search partners by name",
+    "preview": "Preview",
+    "previewRow": "Preview {{name}}",
+    "busy": "Wait until the running request is done.",
+    "empty": "No partners yet.",
+    "unauthorized": "Platform administrator required",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Pending rows",
+      "pendingPolicies": "Pending policies",
+      "lastResult": "Last result"
+    },
+    "result": "Converted {{converted}} · {{unconvertible}} unconvertible",
+    "question": "Convert the legacy alerts of {{name}}?",
+    "scope": "{{rows}} rows across {{policies}} policies; {{convertible}} convertible.",
+    "standalone": "Standalone",
+    "leftovers": "Unconvertible sources remain for review or manual retirement now. A future release processes leftovers.",
+    "convert": "Convert reviewed scope",
+    "converted": "Conversion complete",
+    "errors": {
+      "preview": "Preview failed",
+      "convert": "Conversion failed",
+      "request": "Conversion request failed"
+    }
+  },
   "patchAdvisories": {
     "title": "Patch advisories",
     "description": "Versions that fail on devices across several partners. Candidates appear here for review.",
     "note": "Candidates are computed for review and are not enforced until activated. An active advisory shows to every partner that has the package in its fleet until it expires or is withdrawn.",
-    "loading": "Loading patch advisories",
+    "object": "advisories",
+    "search": "Search advisories by package or version",
     "loadFailed": "Patch advisories could not be loaded.",
-    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "sortNotHere": "The counts are worked out for the rows of this page, so the list cannot be sorted by them.",
+    "filterNotHere": "This list can be narrowed to one state at a time.",
+    "busy": "Wait until the running change is done.",
     "unauthorized": "Patch advisories are available to platform admins only.",
     "empty": "No advisories yet.",
     "columns": {
@@ -1650,8 +1810,7 @@
       "state": "State",
       "partners": "Partners",
       "devices": "Devices",
-      "expires": "Expires",
-      "actions": "Actions"
+      "expires": "Expires"
     },
     "severity": {
       "removes_app": "Removes the app",

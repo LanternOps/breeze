@@ -54,6 +54,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => ({
   // The real normalizer.
   normalizeSoftwarePolicyRules: (await importOriginal<typeof import('../services/softwarePolicyService')>()).normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
+  markPolicyOutOfForce: vi.fn(async () => undefined),
   readSoftwarePolicyAutoInstall: () => false,
 }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
@@ -323,7 +324,7 @@ describe('software policy executable[] rules require pam.manage_policy', () => {
     });
 
     expect(res.status).toBe(403);
-    expect(lockSpy).toHaveBeenCalledWith('update');
+    expect(lockSpy).toHaveBeenCalledWith('no key update');
     expect(db.transaction).not.toHaveBeenCalled();
   });
 

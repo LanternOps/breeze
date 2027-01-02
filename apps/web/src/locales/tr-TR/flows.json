@@ -71,12 +71,19 @@
     "schedule": "Zamanlama",
     "event": "Olay",
     "webhook": "Webhook",
-    "manual": "Manuel"
+    "manual": "Manuel",
+    "unknown": "Bu sürümün bilmediği bir başlatma"
   },
   "detail": {
     "back": "Akışlara dön",
     "trigger": "Tetikleyici",
     "inputs": "Girdiler",
+    "inputType": {
+      "string": "Metin",
+      "number": "Sayı",
+      "boolean": "Evet veya hayır",
+      "uuid": "Kimlik"
+    },
     "steps": "Adımlar",
     "version": "Revizyon {{version}}",
     "quietPeriod": "Bekleme süresi: {{duration}}",
@@ -98,6 +105,7 @@
     "slug": "Kısa ad"
   },
   "step": {
+    "numbered": "Adım {{n}}: {{what}}",
     "tool": "Araç",
     "tier": "Düzey {{tier}}",
     "approval": "Onay",
@@ -125,7 +133,7 @@
     },
     "notify": {
       "channel": "Kanal: {{channel}}",
-      "openDelivery": "Teslimat ayarlarını aç"
+      "chooseScope": "(açmak için üst bilgide {{scope}} seçin)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -249,7 +257,7 @@
     "invalidUuid": "{{name}} geçerli bir kimlik olmalıdır.",
     "inputsInvalid": "Bazı girdiler geçerli değil:",
     "notEnabled": "Bu akış etkin olmadığı için çalıştırılamaz.",
-    "delegationScopeRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğundan, tüm kuruluş genelinde çalışan bir akışı çalıştıramazsınız.",
+    "delegationScopeRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğundan, tüm kuruluş genelinde çalışan bir akışı çalıştıramaz, durduramaz veya devre dışı bırakamazsınız.",
     "interactiveUserRequired": "Elle çalıştırmayı yalnızca oturum açmış bir kişi başlatabilir. Web uygulamasında oturum açıp yeniden deneyin.",
     "orgForbidden": "Bu kuruluşa erişiminiz yok.",
     "notManual": "Bu akış elle çalıştırılmaz. Tetikleyicisiyle başlar."
@@ -313,9 +321,30 @@
   "runDetail": {
     "title": "Akış çalıştırması",
     "object": "akış çalıştırması",
-    "back": "Çalıştırmalara dön",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
     "openApprovals": "Onayları aç",
+    "openRequest": "İsteği aç",
+    "openRequestOfItem": "{{step}} adımının {{index}}. öğesi için isteği aç",
+    "cancel": {
+      "title": "Bu {{flow}} çalıştırması iptal edilsin mi?",
+      "message": "{{org}} için olan çalıştırma durur ve sürdürülemez. Adımların yaptıkları geri alınmaz.",
+      "done": "Sona erenler",
+      "underWay": "Sürmekte olan",
+      "notStarted": "Henüz başlamayanlar",
+      "none": "Yok",
+      "mayFinish": "Bu adımın şu anda yaptığı iş yine de tamamlanabilir.",
+      "requestWithdrawn": "Onay isteği hâlâ açıksa geri çekilir. Önceden onaylanmış bir işlem yine de tamamlanabilir.",
+      "keep": "Çalıştırmayı sürdür",
+      "meanwhile": "Çalıştırma durmadan önce bir adım başlayabilir veya bitebilir.",
+      "requested": "İptal istendi. Çalıştırma henüz iptal edilmedi."
+    },
+    "again": {
+      "button": "Yeniden başlat",
+      "hint": "Akışın şimdiki haliyle yeni bir çalıştırma başlatır. Bu çalıştırma olduğu gibi kalır.",
+      "hintInputs": "Girdiler yeniden girilir.",
+      "readFailed": "Bu akışın yeniden başlatılıp başlatılamayacağı kontrol edilemedi.",
+      "orgUnavailable": "Önceki çalıştırmanın kuruluşu kullanılamıyor. Yeni çalıştırma için kuruluşu seçin."
+    },
     "error": {
       "step_failed": "Bir adım başarısız oldu.",
       "rejected": "Bir onaylayıcı bir adımı reddetti.",
@@ -365,11 +394,26 @@
       },
       "input": "Girdi",
       "output": "Çıktı",
+      "records": {
+        "script": "Betik:",
+        "devices": {
+          "all": "Cihazlar:",
+          "sent": "Gönderilenler:",
+          "failed": "Gönderilemeyenler:",
+          "skipped": "Atlananlar, çevrimdışı:",
+          "leftOut": "Dışarıda bırakılanlar, bakım penceresi:",
+          "sentOrLeftOut": "Gönderilenler veya bakım penceresi nedeniyle dışarıda bırakılanlar:"
+        },
+        "more": "ve {{number}} tane daha, aşağıdaki verilere bakın",
+        "none": "Yok"
+      },
       "truncated": "Çıktı çok büyük olduğu için kısaltıldı.",
       "notReached": "Ulaşılmadı",
       "pending": "Beklemede",
       "item": "Öğe {{index}}",
-      "approver": "Onaylayan: {{id}}",
+      "approver": "Onaylayan: {{name}}",
+      "approverSelf": "Siz onayladınız",
+      "approverUnknown": "Başka bir kullanıcı onayladı (adı görüntülenemiyor)",
       "attempt": "Deneme {{n}}",
       "show": "Ayrıntıları göster",
       "hide": "Ayrıntıları gizle",
@@ -378,14 +422,13 @@
       "pruned": "Ayrıntılar saklama ilkesi nedeniyle kaldırıldı.",
       "redacted": "Adım ayrıntıları erişiminizle görüntülenemiyor.",
       "aiUsage": "Yapay zeka: {{input}} giriş, {{output}} çıkış token'ı, {{cost}}",
+      "costBelow": "{{amount}} altında",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Çalıştırma bulunamadı.",
     "alreadyTerminal": "Bu çalıştırma zaten sona erdi.",
     "loadFailed": "Bu çalıştırma yüklenemedi.",
-    "retry": "Yeniden dene",
     "version": "Revizyon {{version}} (yayın {{seq}})",
-    "org": "Kuruluş: {{org}}",
     "waitingUntil": "{{time}} tarihine kadar bekliyor",
     "queuedNote": "Sırada. Boş bir çalıştırma yuvası bekleniyor.",
     "paused": "Canlı güncellemeler duraklatıldı.",
@@ -403,7 +446,8 @@
     "runCancelled": "Çalıştırma iptal edildi",
     "draftSaved": "Taslak kaydedildi",
     "draftDeleted": "Taslak silindi",
-    "saved": "Akış kaydedildi"
+    "saved": "Akış kaydedildi",
+    "cancelRequested": "İptal istendi"
   },
   "disable": {
     "title_one": "Akışı devre dışı bırak",
@@ -889,6 +933,7 @@
     "notFormShaped": "Form bu belgedeki her şeyi gösteremediği için burada salt okunurdur. Bunun yerine belgeyi düzenleyin.",
     "openDocument": "Belgeyi aç",
     "validateFailed": "Belge denetlenemedi: {{message}}",
+    "validateNoReason": "sunucu bir neden bildirmedi",
     "conflict": "Siz düzenlerken başka biri bu akışı kaydetti. Değişiklikleriniz hâlâ burada. En son sürümü almak için yeniden yükleyin; yeniden yüklemek değişikliklerinizi siler.",
     "reload": "Yeniden yükle",
     "saveInvalid": "Belgede hatalar olduğu için akış kaydedilmedi. Listelenen sorunları düzeltin ve yeniden kaydedin.",

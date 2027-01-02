@@ -6,6 +6,8 @@ const h = vi.hoisted(() => ({
   redis: null as unknown,
   activeTokens: new Set<string>(),
   lookups: [] as string[][],
+  /** What the run rows say. */
+  holds: [] as Array<{ deviceId: string; token: string; firedAt: string | null; createdAt: Date; active: boolean }>,
 }));
 
 vi.mock('../../db', () => ({
@@ -19,6 +21,8 @@ vi.mock('./runStore', () => ({
     h.lookups.push([...tokens]);
     return new Set(tokens.filter((t) => h.activeTokens.has(t)));
   },
+  flowRunsHoldingDevices: async (input: { excludeToken: string; deviceIds: string[] }) =>
+    h.holds.filter((hold) => hold.token !== input.excludeToken && input.deviceIds.includes(hold.deviceId)),
 }));
 
 import { claimFlowDevices, EVENT_RUNS_PER_MINUTE, takeFlowEventRunSlot } from './quietPeriod';
@@ -64,7 +68,7 @@ const claim = (token: string, deviceIds: string[], now: Date, over: Record<strin
   claimFlowDevices({ flowId: FLOW, orgId: ORG, token, deviceIds, quietMinutes: 60, now, ...over });
 
 beforeEach(() => {
-  h.store.clear(); h.ttl.clear(); h.activeTokens.clear(); h.lookups = [];
+  h.store.clear(); h.ttl.clear(); h.activeTokens.clear(); h.lookups = []; h.holds = [];
   h.redis = fakeRedis();
 });
 
@@ -103,6 +107,24 @@ describe('claimFlowDevices', () => {
     await claim('schedule:a', [D1, D2], at(0));
     await claim('schedule:b', [D1, D2], at(61));
     expect(h.lookups).toEqual([['schedule:a']]);
+  });
+
+  it('a run of the period has its device although the key is gone, and gives nothing else away', async () => {
+    h.holds = [{ deviceId: D1, token: 'event:e1', firedAt: at(0).toISOString(), createdAt: at(0), active: false }];
+    const second = await claim('event:e2', [D1, D2], at(30));
+    expect(second.allowed).toEqual([D2]);
+    expect(second.covered).toEqual([{ deviceId: D1, by: 'event:e1' }]);
+    // The key it took for D1 is given back: after the period the device runs.
+    expect((await claim('event:e3', [D1], at(60))).allowed).toEqual([D1]);
+  });
+
+  it('counts a run from its trigger, not from when its row was written, unless it is still active', async () => {
+    const hold = { deviceId: D1, token: 'schedule:t:06', firedAt: at(0).toISOString(), createdAt: at(2) };
+    h.holds = [{ ...hold, active: false }];
+    expect((await claim('schedule:t:07', [D1], at(60))).allowed).toEqual([D1]);
+    h.store.clear();
+    h.holds = [{ ...hold, active: true }];
+    expect((await claim('schedule:t:07', [D1], at(60))).covered).toEqual([{ deviceId: D1, by: 'schedule:t:06' }]);
   });
 
   it('two slots exactly one period apart both run', async () => {

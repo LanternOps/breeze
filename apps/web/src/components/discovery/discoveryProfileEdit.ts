@@ -56,7 +56,7 @@ const fallbackSchedule: DiscoverySchedule = {
   time: '02:00',
   dayOfWeek: 'Monday',
   dayOfMonth: '1',
-  timezone: 'UTC',
+  timezone: '',
 };
 
 /** `stored` when the form has no fields that say the same. */
@@ -67,7 +67,7 @@ export function scheduleToForm(schedule: ApiDiscoverySchedule | null | undefined
     return {
       ...fallbackSchedule,
       ...(parsed ?? { cadence: 'stored' as const }),
-      timezone: schedule.timezone?.trim() || fallbackSchedule.timezone,
+      timezone: schedule.timezone?.trim() || 'UTC',
     };
   }
   const minutes = schedule.type === 'interval' ? schedule.intervalMinutes ?? 0 : 0;

@@ -193,6 +193,8 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   // routes/auth/login.ts
   'POST /api/v1/auth/login': 'public: Credential login; pre-auth',
   'POST /api/v1/auth/logout': 'own account: Ends the caller\'s own session',
+  // routes/auth/nativeLogout.ts
+  'POST /api/v1/auth/native/logout': 'own account: Ends the phone session named by its signed binding',
   'POST /api/v1/auth/refresh': 'public: Refresh-token cookie exchange; CSRF checked, no user JWT',
   // routes/auth/mfa.ts
   'POST /api/v1/auth/mfa/setup': 'own account: Caller\'s own TOTP enrollment, re-verified by password or SSO grant',

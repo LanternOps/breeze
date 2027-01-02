@@ -152,7 +152,8 @@ async function callListDevices() {
   });
 }
 
-describe('MCP partner-scoped key: creator perms fail closed on null (SR2-15 off-boarding deny)', () => {
+// Each test loads the whole MCP route again, which alone takes about 4.5 s.
+describe('MCP partner-scoped key: creator perms fail closed on null', { timeout: 60_000 }, () => {
   beforeEach(() => {
     vi.resetModules();
     mocks.getUserPermissions.mockClear();

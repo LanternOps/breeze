@@ -106,8 +106,8 @@ import {
   checkExecutableRulesArmAllowed,
   linkBringsExecutableRules,
 } from '../routes/configurationPolicies/executableRulesGate';
-import { checkAutomaticUninstallArmAllowed, linkBringsAutomaticUninstall } from '../routes/configurationPolicies/automaticUninstallGate';
-import { parentPolicyBringsAutomaticUninstall } from './configPolicyAutomaticUninstall';
+import { checkAutomaticSoftwareChangeAllowed, linkSoftwareChange } from '../routes/configurationPolicies/automaticSoftwareChangeGate';
+import { parentPolicySoftwareChange } from './configPolicyAutomaticSoftwareChange';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { InvalidParentPolicyError, isCompatibleParent } from './configPolicyOwnership';
@@ -262,12 +262,13 @@ export async function copyConfigPolicy(
 
   // A child with no software_policy link of its own inherits its parent's
   // whole (pam.manage_policy + MFA when that software policy's executable
-  // rules are in force, devices.execute + MFA when it uninstalls software by
-  // itself). A copy that carries its own link overrides it; the carried link
+  // rules are in force, devices.execute + MFA when it uninstalls or installs
+  // software by itself). A copy that carries its own link overrides it; the carried link
   // was judged in the plan. Before either mode returns.
   if (parentId && !plan.carried.some((link) => link.featureType === 'software_policy')) {
     if (await parentPolicyBringsExecutableRules(parentId)) gate(checkExecutableRulesArmAllowed(auth, opts.permissions));
-    if (await parentPolicyBringsAutomaticUninstall(parentId)) gate(checkAutomaticUninstallArmAllowed(auth, opts.permissions));
+    const softwareChange = await parentPolicySoftwareChange(parentId);
+    if (softwareChange) gate(checkAutomaticSoftwareChangeAllowed(auth, opts.permissions, softwareChange));
   }
 
   // From the plan, like `dropped`, so both modes say the same.
@@ -549,10 +550,11 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
     case 'software_policy': {
       // A software policy whose executable allow/deny rules are in force decides
       // elevation requests wherever the copy is applied: carrying the link is
-      // writing it (pam.manage_policy + MFA). One that uninstalls software by
-      // itself does so there (devices.execute + MFA). A 403 in both modes.
+      // writing it (pam.manage_policy + MFA). One that uninstalls or installs
+      // software by itself does so there (devices.execute + MFA). A 403 in both modes.
       if (await linkBringsExecutableRules(featurePolicyId)) gate(checkExecutableRulesArmAllowed(auth, permissions));
-      if (await linkBringsAutomaticUninstall(featurePolicyId)) gate(checkAutomaticUninstallArmAllowed(auth, permissions));
+      const softwareChange = await linkSoftwareChange(featurePolicyId);
+      if (softwareChange) gate(checkAutomaticSoftwareChangeAllowed(auth, permissions, softwareChange));
       return carry();
     }
 

@@ -42,6 +42,8 @@ import {
   inviteUserRedisKey,
   installAuthorizedUserSessionCookies,
 } from './helpers';
+import { markMailLinkUsed } from '../../services/mailLinks/store';
+import { readMobileDeviceId } from '../../services/mobileDeviceBinding';
 import { deleteRefusedStaffInviteGrant, readStaffInviteGrant, staffInviteGrantKeys, type StaffInviteGrantRead } from '../../services/staffInviteGrant';
 import { installAuthBindingReplacement, requestAuthBinding } from './binding';
 
@@ -68,7 +70,7 @@ function inviteIssuanceError(c: Context, error: unknown): Response | null {
 }
 
 /**
- * A value is stored under the invite's key but the API did not seal it for
+ * Something is stored for the invite's token but the API did not write it for
  * that token (or, once unsealed invites are no longer honoured, it is not
  * sealed at all). The caller answers exactly as for an unknown token; this
  * writes the audit row. The value names no account we can trust, so the row
@@ -167,11 +169,11 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
     return c.json({ error: passwordCheck.errors[0] }, 400);
   }
 
-  // Only an invite the API sealed for THIS token is honoured (and, until the
+  // Only an invite the API wrote for THIS token is honoured (and, until the
   // one-time sealing step has finished or its time limit has passed, an
-  // unsealed one from an earlier release). Any other value is refused exactly
-  // like an unknown token, removed (only while the key still holds the value
-  // that was judged), and audited. When whether an unsealed invite is still
+  // unsealed one from an earlier release). Anything else is refused exactly
+  // like an unknown token, removed when it came from Redis (only while the key
+  // still holds the value that was judged), and audited. When whether an unsealed invite is still
   // honoured cannot be read, the invite is neither accepted nor removed.
   const tokenHash = hashInviteToken(token);
   const grant = await readStaffInviteGrant(redis, tokenHash);
@@ -180,14 +182,16 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
   }
   if (grant.status === 'refused') {
     auditRefusedInvite(c, 'user.invite.accepted', grant);
-    await deleteRefusedStaffInviteGrant(redis, grant.key, grant.raw).catch((err: unknown) => {
-      console.error('[AcceptInvite] Failed to delete a refused invite value:', err);
-    });
+    if (grant.redis) {
+      await deleteRefusedStaffInviteGrant(redis, grant.redis.key, grant.redis.raw).catch((err: unknown) => {
+        console.error('[AcceptInvite] Failed to delete a refused invite value:', err);
+      });
+    }
   }
   if (grant.status !== 'ok') {
     return c.json({ error: 'Invalid or expired invite token' }, 400);
   }
-  const userId = grant.userId;
+  const { userId, linkId } = grant;
 
   // Pre-auth lookup — wrap in system scope so the `users` RLS policy
   // doesn't deny the read before the real request scope is applied.
@@ -247,6 +251,8 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
     scope: context.scope,
     mfa: sessionMfa.mfa,
     mfaSrc: sessionMfa.mfaSrc,
+    // As at a login: signing out finds the push registration of the phone by it.
+    mobileDeviceId: readMobileDeviceId(c) ?? undefined,
   };
   const passwordHash = await hashPassword(password);
 
@@ -255,6 +261,8 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
     capability = await beginAuthIssuance(requestAuthBinding(c));
     const guardedCapability = capability;
     const issued = await finishAuthIssuance(guardedCapability, async (tx) => {
+      // This update decides between two accepts at the same moment: the second
+      // waits for the account's row and then finds it no longer invited.
       const activated = await tx
         .update(users)
         .set({
@@ -273,6 +281,10 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
         ))
         .returning({ id: users.id });
       if (activated.length !== 1) throw new AuthIssuanceCapabilityError();
+      // The invitation is used up together with the activation, or not at all.
+      // After the account, as everybody who ends an invitation does: the other
+      // order can deadlock with a deletion or with an invitation sent again.
+      if (linkId && !(await markMailLinkUsed(linkId, tokenHash, tx))) throw new AuthIssuanceCapabilityError();
 
       const epochs = await advanceUserEpochs(tx, userId, { auth: true, passwordReset: true, credential: true });
       await lockActiveRefreshFamiliesForUsers(tx, [userId]);
@@ -285,6 +297,7 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
     });
 
     await bindIssuedUserSession(issued);
+    // An invitation an earlier version kept in Redis; without one this deletes nothing.
     await redis.del(...staffInviteGrantKeys(tokenHash)).catch((err: unknown) => {
       console.error('[AcceptInvite] Failed to delete invite token after commit:', err);
     });

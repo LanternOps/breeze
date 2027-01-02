@@ -423,6 +423,75 @@ export async function emitRebootPendingAlert(
   }
 }
 
+/**
+ * The candidates for which {@link emitRebootPendingAlert} would write nothing,
+ * whatever their maintenance window says, answered for many devices at once:
+ *
+ *   - the reboot has not been pending for the threshold yet, or
+ *   - every live built-in rule of the device's organization is inactive or
+ *     already holds an open alert for the device (what `createAlert` dedupes on).
+ *
+ * Only ever rules a device out. One that is absent from the answer (no rule
+ * yet, a cooldown, a flapping device) is for the emitter to decide.
+ */
+export async function loadDevicesWithNoRebootAlertDue(
+  candidates: ReadonlyArray<{ id: string; orgId: string; uptimeSeconds: number | null }>,
+  now = new Date(),
+): Promise<Set<string>> {
+  const due = (uptimeSeconds: number | null, oldestRebootRequiredSince: Date | null) => {
+    const since = rebootPendingSince({ uptimeSeconds, oldestRebootRequiredSince, now });
+    return since !== null && rebootPendingDays(since, now) >= REBOOT_PENDING_ALERT_THRESHOLD_DAYS;
+  };
+  // The last boot is the earliest a reboot can have been pending since, so a
+  // device that booted recently needs no read at all.
+  let open = candidates.filter((device) => due(device.uptimeSeconds, null));
+  if (open.length > 0) {
+    const rules = await db
+      .select({ id: alertRules.id, orgId: alertRules.orgId, isActive: alertRules.isActive })
+      .from(alertRules)
+      .where(and(
+        inArray(alertRules.orgId, [...new Set(open.map((device) => device.orgId))]),
+        eq(alertRules.name, REBOOT_PENDING_RULE_NAME),
+        isNull(alertRules.retiredAt),
+      ));
+    const held = rules.length === 0 ? [] : await db
+      .select({ ruleId: alerts.ruleId, deviceId: alerts.deviceId })
+      .from(alerts)
+      .where(and(
+        inArray(alerts.ruleId, rules.map((rule) => rule.id)),
+        inArray(alerts.deviceId, open.map((device) => device.id)),
+        isNull(alerts.subjectKey),
+        inArray(alerts.status, ['active', 'acknowledged', 'suppressed']),
+      ));
+    const heldKeys = new Set(held.map((alert) => `${alert.ruleId}:${alert.deviceId}`));
+    open = open.filter((device) => {
+      const own = rules.filter((rule) => rule.orgId === device.orgId);
+      return own.length === 0 || own.some((rule) => rule.isActive !== false && !heldKeys.has(`${rule.id}:${device.id}`));
+    });
+  }
+  if (open.length > 0) {
+    // `loadOldestRebootRequiredSince` for all of them.
+    const history = await db
+      .select({
+        deviceId: patchJobResults.deviceId,
+        orgId: patchJobs.orgId,
+        oldest: sql<Date | string | null>`MIN(${patchJobResults.completedAt})`,
+      })
+      .from(patchJobResults)
+      .innerJoin(patchJobs, eq(patchJobs.id, patchJobResults.jobId))
+      .where(and(
+        inArray(patchJobResults.deviceId, open.map((device) => device.id)),
+        eq(patchJobResults.status, 'completed'),
+        eq(patchJobResults.rebootRequired, true),
+      ))
+      .groupBy(patchJobResults.deviceId, patchJobs.orgId);
+    const oldest = new Map(history.map((row) => [`${row.orgId}:${row.deviceId}`, sqlTimestamp(row.oldest)]));
+    open = open.filter((device) => due(device.uptimeSeconds, oldest.get(`${device.orgId}:${device.id}`) ?? null));
+  }
+  const undecided = new Set(open.map((device) => device.id));
+  return new Set(candidates.map((device) => device.id).filter((id) => !undecided.has(id)));
+}
+
 /** Per-tick cap; the rest are picked up on the next sweep. */
 const REBOOT_PENDING_RESOLVE_BATCH = 500;
 

@@ -22,20 +22,20 @@ vi.mock('../../../db', () => {
 vi.mock('../../../services/configurationPolicy', () => ({ listFeatureLinks: m.links, addFeatureLink: m.add, updateFeatureLink: m.update }));
 const execRules = vi.hoisted(() => ({ inForce: vi.fn() }));
 vi.mock('../../../services/configPolicyExecutableRules', () => ({ softwarePolicyExecutableRulesInForce: execRules.inForce }));
-// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
-const { uninstalls } = vi.hoisted(() => ({
-  uninstalls: {
-    inForce: vi.fn(async (_id: string) => false),
-    policyLinks: vi.fn(async (_id: string) => false),
-    parentBrings: vi.fn(async (_id: string) => false),
-    listBrings: vi.fn(async (..._args: unknown[]) => false),
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
   },
 }));
-vi.mock('../../../services/configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: uninstalls.inForce,
-  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
-  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
-  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+vi.mock('../../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 import { applyStandardAlertPolicy } from './configureDefaults.monitors';
 import { alertRules, configPolicyAssignments, configurationPolicies } from '../../../db/schema';
@@ -139,9 +139,9 @@ describe('baseline monitor attachments', () => {
         ? [{ id: 'sp', featureType: 'software_policy', featurePolicyId: 'soft-1' }]
         : [{ id: 'mon', featureType: 'monitors', inlineSettings: { items: [] } }]);
       execRules.inForce.mockResolvedValue(false);
-      uninstalls.inForce.mockResolvedValueOnce(true);
+      changes.inForce.mockResolvedValueOnce('uninstall');
       expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false });
-      expect(uninstalls.inForce).toHaveBeenCalledWith('soft-1');
+      expect(changes.inForce).toHaveBeenCalledWith('soft-1');
       expect(assignmentInserts()).toEqual([]);
     });
     it('is not assigned when its parent cannot be read (fails closed)', async () => {

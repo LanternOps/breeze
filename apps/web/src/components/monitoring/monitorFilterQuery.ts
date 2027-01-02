@@ -125,7 +125,7 @@ const refuses = monitorFilterSupports((key) => key);
 
 /**
  * What of the hash means the same in another organization, or null: all but the
- * page and the conditions that name an organization. A filter that cannot be
+ * page (of the rule lists beside it too) and the conditions that name an organization. A filter that cannot be
  * read or applied is kept as it is, so the list goes on holding.
  */
 export function hashAcrossOrgSwitch(hash: string): string | null {
@@ -134,5 +134,5 @@ export function hashAcrossOrgSwitch(hash: string): string | null {
   if (filter && refuses(filter).ok) {
     kept = encodeListFilter({ ...filter, conditions: withoutOrganizations(filter) });
   }
-  return writeHashKeys(hashForView(hash, viewFromHash(hash)), { filters: kept ? [kept] : null, page: null }, ['needs-conversion']) || null;
+  return writeHashKeys(hashForView(hash, viewFromHash(hash)), { filters: kept ? [kept] : null, page: null, 'builtin.page': null, 'legacy.page': null }, ['needs-conversion']) || null;
 }

@@ -2,6 +2,8 @@ import '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+// The history draws each delivery also as a card for a phone: webhookDeliveries.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../stores/auth', async importOriginal => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn((url: string) => {

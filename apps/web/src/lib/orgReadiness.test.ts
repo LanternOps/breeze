@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orgConfigPolicies } from './orgLinks';
+import { orgConfigPolicies, overdueInvoicesHash } from './orgLinks';
 import {
   CONNECTOR_SETTINGS_HREF,
   NOT_LINKED_CONNECTOR_SYSTEMS,
@@ -111,8 +111,8 @@ describe('deriveReadinessChips — Account data chips', () => {
     ['primary contact without email', { account: { primaryContact: { name: 'Jane Doe', email: null, phone: '+1', mobile: null } } }, ['contactEmail'], `/organizations/${ORG_ID}#contacts`, 'warning'],
     ['primary contact with neither phone nor mobile', { account: { primaryContact: { name: 'Jane Doe', email: 'j@x.test', phone: null, mobile: null } } }, ['contactPhone'], `/organizations/${ORG_ID}#contacts`, 'warning'],
     ['no billing-role contact', { account: { billingRoleContact: false } }, ['billingContact'], `/organizations/${ORG_ID}#contacts`, 'warning'],
-    ['no billing address', { account: { billingAddress: false } }, ['billingAddress'], `/settings/organizations/${ORG_ID}`, 'warning'],
-    ['overdue invoices', { account: { overdueInvoices: 2 } }, ['overdueInvoices'], `/organizations/${ORG_ID}#billing`, 'destructive'],
+    ['no billing address', { account: { billingAddress: false } }, ['billingAddress'], `/settings/organizations/${ORG_ID}#billing`, 'warning'],
+    ['overdue invoices', { account: { overdueInvoices: 2 } }, ['overdueInvoices'], `/organizations/${ORG_ID}${overdueInvoicesHash()}`, 'destructive'],
     ['invitations not accepted', { account: { pendingInvitations: 1 } }, ['invitation'], `/organizations/${ORG_ID}#contacts`, 'warning'],
   ])('%s', (_name, overrides, expectedKeys, href, tone) => {
     const result = derive(readiness(overrides))!;
@@ -212,7 +212,8 @@ describe('helpers', () => {
     expect(repairHref('devices', ORG_ID)).toBe(`/organizations/${ORG_ID}#devices`);
     expect(repairHref('contacts', ORG_ID)).toBe(`/organizations/${ORG_ID}#contacts`);
     expect(repairHref('billing', ORG_ID)).toBe(`/organizations/${ORG_ID}#billing`);
-    expect(repairHref('settings', ORG_ID)).toBe(`/settings/organizations/${ORG_ID}`);
+    expect(repairHref('overdueInvoices', ORG_ID)).toBe(`/organizations/${ORG_ID}${overdueInvoicesHash()}`);
+    expect(repairHref('billingSettings', ORG_ID)).toBe(`/settings/organizations/${ORG_ID}#billing`);
     expect(repairHref('policies', ORG_ID)).toBe(orgConfigPolicies(ORG_ID));
     expect(repairHref('policies', ORG_ID)).toContain(ORG_ID);
   });

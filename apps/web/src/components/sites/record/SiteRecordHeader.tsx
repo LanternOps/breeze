@@ -25,7 +25,7 @@ function deleteBlockedBy(t: TFunction<'settings'>, site: SiteRecordSite): string
   return null;
 }
 
-export const SITES_HREF = '/settings/sites';
+export const SITES_HREF = '/sites';
 
 export function siteBreadcrumbs(t: TFunction<'settings'>, site: SiteRecordSite): BreadcrumbItem[] {
   return [

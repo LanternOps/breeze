@@ -27,11 +27,14 @@ import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { processPamActuationEvent } from '../../jobs/pamActuationWorker';
 import { rewriteDeviceSiteDenormalizedTables } from '../../routes/devices/core';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { deleteDeviceCascade, type DeviceDeletionTx } from '../../services/deviceDeletion';
 import { EVIDENCE_HOLD_RETAINED_TABLES } from '../../services/orgEvidenceHold';
 import * as orgMergeModule from '../../services/orgMerge';
+import { createPamDecisionIntent, requestPamCleanup } from '../../services/pamActuationLifecycle';
+import { recordPamActuationResult } from '../../services/pamActuationResult';
 import { PamDeviceMoveActiveError, PamDeviceMoveBlockedError } from '../../services/pamDeviceMoveGuard';
 import { resolvePamReconciliationBindings } from '../../services/pamReconciliationBinding';
 import { cascadeDeleteOrg, getOrgCascadeDeleteOrder } from '../../services/tenantCascade';
@@ -421,6 +424,43 @@ describe('matrix: device move', () => {
       expect(await resolveLedger(device, ledger.candidates)).toEqual(ledger.before);
     }
   }, 180_000);
+
+  it.each([['revoked', 'move'], ['expired', 'move'], ['revoked', 'merge'], ['expired', 'merge']] as const)(
+    'an elevation that was never sent and is %s: once the device has confirmed, the %s is not refused',
+    async (cause, operation) => {
+      const partner = await createPartner();
+      const a = await newOrg(partner.id);
+      const b = await newOrg(partner.id);
+      const device = await newDevice(a);
+      await q(sql`UPDATE devices SET os_type = 'windows' WHERE id = ${device.id}::uuid`);
+      const [request] = await q<{ id: string }>(sql`
+        INSERT INTO elevation_requests (org_id, site_id, partner_id, device_id, flow_type, subject_username, reason,
+          target_executable_path, target_executable_hash, status, approved_at, expires_at)
+        VALUES (${a.id}::uuid, ${a.siteId}::uuid, ${partner.id}::uuid, ${device.id}::uuid, 'uac_intercept', 'matrix-user', 'never sent',
+          ${EXE}, ${HASH}, 'approved', now(), now() + interval '15 minutes') RETURNING id`);
+      const { actuationId } = await sys(() => db.transaction((tx) => createPamDecisionIntent(tx, {
+        request: { id: request!.id, orgId: a.id, deviceId: device.id, targetExecutablePath: EXE, targetExecutableHash: HASH, subjectUsername: 'matrix-user' },
+        requestRevision: 1, decision: 'approved', expiresAt: new Date(Date.now() + 15 * 60_000),
+      })));
+      const { generation } = await sys(() => db.transaction((tx) => requestPamCleanup(tx, { elevationRequestId: request!.id, cause })));
+      await q(sql`UPDATE elevation_requests SET status = ${cause}::elevation_status,
+        revoked_at = ${cause === 'revoked' ? sql`now()` : null}, expired_at = ${cause === 'expired' ? sql`now()` : null} WHERE id = ${request!.id}::uuid`);
+      await expect(processPamActuationEvent({ actuationId, generation })).resolves.toBe('dispatched');
+      const [row] = await q<{ command: string }>(sql`SELECT current_command_id::text AS command FROM pam_actuations WHERE id = ${actuationId}::uuid`);
+      await expect(sys(() => recordPamActuationResult({
+        agentId: device.agentId, deviceId: device.id, commandId: row!.command,
+        result: {
+          protocolVersion: 2, observationId: randomUUID(), actuationId, generation, state: 'cleaned', observedAt: new Date().toISOString(),
+          evidence: { bootId: 'boot', jobMemberCount: 0, accountEnabled: false, accountInAdministrators: false, privilegedTokenPresent: false },
+        },
+      }))).resolves.toBe('applied');
+      const actor = await actorFor(partner.id);
+      await setTransfer(TRANSFER_ON);
+      if (operation === 'move') await moveDevice(device, a, b, actor);
+      else await mergeOrgs(a, b, partner.id, actor);
+      expect((await lineage(device.id)).device).toMatchObject({ org_id: b.id, ownership_epoch: 2 });
+    },
+  );
 
   it('A -> B -> A: the return trip opens epoch 3 in A and leaves epoch-1 evidence untouched', async () => {
     const partner = await createPartner();

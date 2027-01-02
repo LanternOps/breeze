@@ -40,6 +40,7 @@ vi.mock('@/lib/featureFlags', () => flagState);
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
 }));
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
@@ -190,8 +191,8 @@ vi.mock('./RmmCustomFieldImport', () => ({
   default: () => <div data-testid="rmm-import-stub" />,
 }));
 vi.mock('./ManualAssetModal', () => ({
-  default: ({ isOpen, existing }: { isOpen: boolean; existing?: { notes?: string | null } | null }) =>
-    isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} /> : null,
+  default: ({ isOpen, existing, readOnly }: { isOpen: boolean; existing?: { notes?: string | null } | null; readOnly?: boolean }) =>
+    isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} data-read-only={String(readOnly)} /> : null,
 }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
@@ -326,6 +327,28 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(fetchAllDevices).not.toHaveBeenCalled();
     expect(urlsFetched()).not.toContain('/device-groups?includeMemberships=true');
     expect(screen.queryByTestId('device-list')).toBeNull();
+  });
+
+  it('reads the group choices with ownerScope=all so partner-wide groups can be named (#14022)', async () => {
+    setPreview('off');
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      String(url).split('?')[0] === '/device-groups'
+        ? jsonResponse({
+            data: [
+              { id: 'group-org', name: 'Servers', type: 'static', orgId: 'org-1', deviceCount: 1 },
+              // A partner-wide group: no org of its own, only the partner's id.
+              { id: 'group-partner', name: 'QA partner macOS', type: 'static', orgId: null, deviceCount: 1 },
+            ],
+          })
+        : jsonResponse({ data: [] }));
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    // The chip, the value picker and the Admit dialog all name groups from the
+    // lookup the page hands the list; the API's default scope leaves out
+    // partner-wide groups, and the chip then shows the group's id instead.
+    expect(urlsFetched()).toContain('/device-groups?ownerScope=all');
+    await waitFor(() => expect(listView.props!.toolbarOptions?.groups).toHaveLength(2));
+    expect(listView.props!.toolbarOptions?.groups?.map((group) => group.id)).toEqual(['group-org', 'group-partner']);
   });
 
   it('does not wait for the preview answer: the new list mounts before /config answers', async () => {
@@ -490,10 +513,27 @@ describe('DevicesPage — device_list_v2 on', () => {
       act(() => listView.props!.onOpenManualRow!(manualRow()));
       const modal = await screen.findByTestId('manual-asset-modal-stub');
       expect(modal).toHaveAttribute('data-notes', 'battery swapped');
+      expect(modal).toHaveAttribute('data-read-only', 'false');
       const read = urlsFetched().find((url) => url.startsWith('/devices/manual?'))!;
       const params = new URL(read, 'http://x').searchParams;
       expect(params.get('orgId')).toBe('org-1');
       expect(params.get('search')).toBe('UPS closet');
+    });
+
+    it('opens it read-only without devices:write (#14340)', async () => {
+      const allGrants = permState.grants;
+      permState.grants = new Set(['devices:read']);
+      try {
+        setPreview('on');
+        vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+          jsonResponse({ data: url.startsWith('/devices/manual?') ? [{ id: MANUAL }] : [] }));
+        render(<DevicesPage />);
+        await screen.findByTestId('device-list-v2-stub');
+        act(() => listView.props!.onOpenManualRow!(manualRow()));
+        expect(await screen.findByTestId('manual-asset-modal-stub')).toHaveAttribute('data-read-only', 'true');
+      } finally {
+        permState.grants = allGrants;
+      }
     });
 
     it('when the record cannot be read, says so and opens nothing', async () => {
@@ -569,6 +609,14 @@ describe('DevicesPage — device_list_v2 on', () => {
       expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeInTheDocument();
       expect(screen.getByTestId('devices-page-add-menu-network-asset')).toBeInTheDocument();
       expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
+    });
+
+    it('#add-device opens nothing without organizations:write (#14340)', async () => {
+      permState.grants = new Set(['devices:write']);
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
     });
 
     it('organizations:write alone offers only Install agent', async () => {

@@ -43,11 +43,15 @@ describe('SsoProviderForm ownership selector', () => {
     expect(screen.queryByRole('option', { name: 'Partner Technician' })).toBeNull();
   });
 
-  it('filters the default-role dropdown to partner roles when partner scope is selected', () => {
+  it('offers no default role and no accounts when partner scope is selected, and says that people are invited', () => {
     render(<SsoProviderForm showOwnerScope roles={ROLES} />);
     fireEvent.click(screen.getByTestId('sso-provider-owner-partner'));
-    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'Org Technician' })).toBeNull();
+    expect(screen.queryByLabelText('Default role for new users')).toBeNull();
+    expect(screen.queryByLabelText(/Auto-provision users/)).toBeNull();
+    expect(screen.getByTestId('sso-partner-invite-note')).toHaveTextContent(/invite/i);
+    fireEvent.click(screen.getByTestId('sso-provider-owner-org'));
+    expect(screen.getByRole('option', { name: 'Org Technician' })).toBeTruthy();
+    expect(screen.getByLabelText(/Auto-provision users/)).toBeChecked();
   });
 
   it('submits ownerScope: "partner" in the payload when the partner radio is selected', async () => {
@@ -82,13 +86,6 @@ describe('SsoProviderForm ownership selector', () => {
     expect(screen.getByRole('option', { name: 'Org Technician' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Built-in Org Admin' })).toBeNull();
   });
-
-  it('excludes isSystem roles from the partner default-role dropdown', () => {
-    render(<SsoProviderForm showOwnerScope roles={ROLES_WITH_SYSTEM} />);
-    fireEvent.click(screen.getByTestId('sso-provider-owner-partner'));
-    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'Built-in Partner Admin' })).toBeNull();
-  });
 });
 
 // #7252: in the All-organizations (fleet) view there is no org for an
@@ -109,8 +106,8 @@ describe('SsoProviderForm in the All-organizations view (#7252)', () => {
     expect(orgRadio.checked).toBe(false);
     expect(orgRadio.disabled).toBe(true);
     expect(screen.getByTestId('sso-provider-owner-org-hint')).toBeTruthy();
-    // Partner roles are offered because the form starts on the partner axis.
-    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
+    // The form starts on the partner axis, which creates no accounts.
+    expect(screen.getByTestId('sso-partner-invite-note')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/Provider name/i), { target: { value: 'Authentik' } });
     fireEvent.click(screen.getByRole('button', { name: /save provider/i }));

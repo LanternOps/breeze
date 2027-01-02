@@ -64,6 +64,20 @@ describe('NetworkAssetRowActions', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('keeps the label of the web page button on one line, before and while its panel is open', async () => {
+    render(<NetworkAssetRowActions asset={ASSET} />);
+    const oneLine = () => {
+      const button = screen.getByTestId('network-row-open-web-ui-a1');
+      // The panel's own button takes the place of this one, so the rule stands on what holds both.
+      expect(button.closest('[class*="whitespace-nowrap"]')).toHaveClass('shrink-0', '[&_button[aria-expanded]]:whitespace-nowrap');
+      expect(button).toHaveAttribute('aria-expanded');
+    };
+    oneLine();
+    await userEvent.click(screen.getByTestId('network-row-open-web-ui-a1'));
+    await screen.findByRole('dialog');
+    oneLine();
+  });
+
   it('offers no web page for an asset without an address', async () => {
     render(<NetworkAssetRowActions asset={{ ...ASSET, ipAddress: null }} />);
     expect(screen.queryByTestId('network-row-open-web-ui-a1')).toBeNull();

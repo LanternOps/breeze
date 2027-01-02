@@ -55,70 +55,14 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Aprobar seleccionado ({{count}})",
-      "approving": "Aprobando...",
-      "clearAll": "Borrar todo",
-      "clearSelection": "Borrar selección",
-      "deselectAllVisible": "Deseleccionar todo lo visible",
-      "dismissSelected": "Descartar seleccionado ({{count}})",
-      "dismissing": "Descartando...",
-      "selectAllVisible": "Seleccionar todo visible",
-      "selectAllVisibleAssets": "Seleccionar todos los activos visibles",
-      "selectAsset": "Seleccionar activo {{asset}}",
       "viewDetails": "Ver detalles"
-    },
-    "columns": {
-      "approval": "Aprobación",
-      "host": "Equipo",
-      "lastSeen": "Visto por última vez"
-    },
-    "description": "Revise los activos detectados en su entorno.",
-    "search": "Buscar por nombre, dirección IP o MAC",
-    "empty": "Aún no se han descubierto activos.",
-    "emptyFiltered": "Ningún activo coincide con los filtros actuales.",
-    "errors": {
-      "approve": "No se pudo aprobar el activo",
-      "bulkApprove": "No se pudieron aprobar los activos seleccionados",
-      "bulkApproveUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se aprobaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo.",
-      "bulkDismiss": "No se pudieron descartar los activos seleccionados",
-      "bulkDismissUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se descartaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo.",
-      "dismiss": "No se pudo descartar el activo",
-      "fetch": "No se pudieron recuperar los activos descubiertos",
-      "generic": "Se produjo un error"
-    },
-    "filters": {
-      "profile": "Perfil",
-      "subnet": "Subred",
-      "noAddress": "Sin dirección",
-      "otherSubnets": "Otras subredes"
-    },
-    "loading": "Cargando activos descubiertos...",
-    "monitored": "Monitoreado",
-    "neverSeen": "Sin avistamientos registrados",
-    "tooManySelected": "Se pueden cambiar como máximo {{limit}} activos a la vez. Hay {{count}} seleccionados.",
-    "toasts": {
-      "approved": "{{count}} activos aprobados",
-      "approved_one": "{{count}} activo aprobado",
-      "approved_other": "{{count}} activos aprobados",
-      "approvedSome": "{{changed}} de {{total}} activos aprobados. Los demás no se modificaron.",
-      "approvedUncounted": "Se aprobaron los activos seleccionados",
-      "dismissed": "{{count}} activos descartados",
-      "dismissed_one": "{{count}} activo descartado",
-      "dismissed_other": "{{count}} activos descartados",
-      "dismissedSome": "{{changed}} de {{total}} activos descartados. Los demás no se modificaron.",
-      "dismissedUncounted": "Se descartaron los activos seleccionados"
-    },
-    "title": "Activos descubiertos",
-    "tryAgain": "Intentar otra vez",
-    "agentInstalled": "Agente"
+    }
   },
   "discoveryJobList": {
     "actions": {
       "assets": "Activos",
       "cancelJob": "Cancelar trabajo",
       "cancelScanOf": "Cancelar el análisis de {{name}}",
-      "clearAll": "Borrar todo",
-      "clearFilter": "Limpiar filtro",
       "viewDiscoveredAssets": "Ver activos descubiertos"
     },
     "columns": {
@@ -138,20 +82,20 @@
       "keep": "Seguir analizando"
     },
     "description": "Realice un seguimiento de los análisis en ejecución y programados.",
+    "object": "trabajos de descubrimiento",
+    "search": "Buscar por nombre del perfil",
     "empty": "Aún no hay trabajos de descubrimiento.",
     "emptyForProfile": "Aún no hay trabajos para este perfil.",
-    "emptyFiltered": "Ningún trabajo coincide con los filtros actuales.",
     "subnetUnknown": "No se pudieron cargar los perfiles, por lo que no se conocen los trabajos de esta subred.",
+    "filterNotHere": "Los trabajos de descubrimiento no se pueden filtrar por esto",
     "errors": {
       "cancelNamed": "No se pudo cancelar el análisis de «{{name}}»",
       "fetch": "No se pudieron recuperar los trabajos de descubrimiento",
       "generic": "Se produjo un error"
     },
-    "filteredByProfile": "Filtrado por perfil:",
     "filters": {
       "subnet": "Subred"
     },
-    "loading": "Cargando trabajos de descubrimiento...",
     "toasts": {
       "cancelled": "Análisis de «{{name}}» cancelado"
     },
@@ -164,7 +108,6 @@
       "pending": "Pendiente"
     },
     "title": "Trabajos de descubrimiento",
-    "tryAgain": "Intentar otra vez",
     "unknownProfile": "Perfil desconocido",
     "profileNameUnavailable": "Nombre del perfil no disponible"
   },
@@ -409,7 +352,6 @@
       "runProfile": "Ejecute {{name}}",
       "running": "En ejecución...",
       "runningProfile": "Ejecutando {{name}}",
-      "showAll": "Mostrar todos los perfiles",
       "viewJobs": "Ver trabajos"
     },
     "columns": {
@@ -423,12 +365,13 @@
     "configuredCount_other": "{{count}} perfiles configurados",
     "empty": "Aún no hay perfiles de descubrimiento. Cree su primer perfil para comenzar a escanear.",
     "emptySite": "Este sitio no tiene ningún perfil de descubrimiento. Quite el filtro de sitio para ver los perfiles de los demás sitios.",
+    "filterNotHere": "Los perfiles de descubrimiento no se pueden filtrar por esto",
     "lastRun": "Última ejecución {{time}}",
-    "loading": "Cargando perfiles de descubrimiento...",
     "nextRun": "Siguiente: {{time}}",
     "notRunYet": "Aún no se ha ejecutado",
-    "onlyProfile": "Solo se muestra el perfil {{name}}.",
+    "object": "perfiles de descubrimiento",
     "profileNotListed": "El perfil que abriste no está en esta lista. Puede que se haya eliminado o que pertenezca a otro sitio.",
+    "search": "Buscar por nombre o subred",
     "scheduleHint": "Los horarios se ejecutan automáticamente o bajo demanda",
     "status": {
       "active": "Activo",
@@ -436,8 +379,7 @@
       "draft": "Borrador",
       "error": "Error"
     },
-    "title": "Perfiles de descubrimiento",
-    "tryAgain": "Intentar otra vez"
+    "title": "Perfiles de descubrimiento"
   },
   "networkBaselinesPanel": {
     "actions": {
@@ -483,6 +425,7 @@
       "update": "No se pudo actualizar la línea base"
     },
     "everyHoursShort": "Cada {{count}}h",
+    "filterNotHere": "Las líneas base de red no se pueden filtrar por esto",
     "fields": {
       "alertSettings": "Configuración de alerta",
       "enableScheduledScans": "Habilitar análisis programados",
@@ -496,7 +439,6 @@
       "editTitle": "Editar línea base",
       "immutableHint": "El sitio y la subred son inmutables después de su creación."
     },
-    "loading": "Cargando líneas base de red...",
     "messages": {
       "created": "Línea base creada.",
       "deleted": "Línea base eliminada {{subnet}}.",
@@ -505,14 +447,21 @@
       "updated": "Configuración de referencia actualizada."
     },
     "next": "Siguiente: {{time}}",
+    "object": "líneas base de red",
     "shownOf": "Se muestran {{shown}} de {{total}} líneas base",
     "shownMore": "Se muestran {{shown}} líneas base, hay más",
+    "sortNeedsAll": "Cargue todas las líneas base para ordenarlas.",
+    "listIsCut": "Esta lista no está completa. La búsqueda solo abarca las líneas base cargadas hasta ahora.",
+    "noLoadedMatch": "Ninguna de las líneas base cargadas coincide",
+    "pagerCountsLoaded": "Los números de página y los totales solo cuentan las líneas base cargadas.",
     "options": {
       "selectSite": "Seleccionar sitio"
     },
     "paused": "En pausa",
     "scheduleBlocked": "Escaneo recurrente en pausa: se requiere nueva aprobación",
+    "search": "Buscar por subred o sitio",
     "permissionManage": "El servidor rechazó el último cambio, por lo que aquí no se pueden crear, editar, ejecutar ni eliminar líneas base. Es posible que tu rol no permita modificar dispositivos.",
+    "switchedOff": "Desactivado: el servidor rechazó el último cambio",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -588,17 +537,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Reconocer",
-      "allBaselines": "Mostrar todos los cambios",
-      "acknowledgeSelected": "Confirmar seleccionado",
       "acknowledging": "Reconociendo...",
       "details": "Detalles",
       "goToProfiles": "Ir a perfiles",
       "link": "Enlace",
-      "resetFilters": "Restablecer filtros",
       "clearFilters": "Limpiar filtros",
       "loadMore": "Cargar más",
       "loadingMore": "Cargando más...",
       "showAcknowledged": "Mostrar también los reconocidos"
+    },
+    "acknowledgeQuestion": {
+      "title": "Reconocer los eventos marcados ({{count}})",
+      "message": "Se marcan como reconocidos y salen de la lista de eventos no reconocidos. Aquí no se puede deshacer.",
+      "note": "Nota para todos (opcional)"
     },
     "columns": {
       "detected": "Detectado",
@@ -606,6 +557,8 @@
       "linkedDevice": "Dispositivo vinculado"
     },
     "description": "Revise y clasifica los eventos de cambio de red en todos los perfiles de descubrimiento.",
+    "object": "cambios de red",
+    "filterNotHere": "Los cambios de red no se pueden filtrar por esto",
     "empty": {
       "alertingDisabled": "Los análisis de descubrimiento no registrarán cambios hasta que se habiliten las alertas en un perfil de descubrimiento.",
       "enableAlerting": "Habilitar alertas",
@@ -622,19 +575,20 @@
       "acknowledgeSelected": "No se pudieron reconocer los eventos seleccionados",
       "linkDevice": "No se pudo vincular el dispositivo",
       "loadChanges": "No se pudieron cargar los cambios de red",
-      "loadDevices": "No se pudieron cargar los dispositivos",
-      "loadMetadata": "No se pudieron cargar los metadatos de la red",
       "loadProfileFilters": "No se pudieron cargar los filtros de perfil",
       "loadMore": "No se pudieron cargar los eventos siguientes"
     },
     "eventsLoaded": "eventos {{count}} cargados",
+    "pagerCountsLoaded": "Los números de página y los totales solo cuentan los eventos cargados.",
     "fields": {
-      "acknowledged": "Reconocido",
+      "baseline": "Línea base",
       "eventType": "Tipo de evento",
       "profile": "Perfil",
       "since": "Desde"
     },
-    "loading": "Cargando cambios de red...",
+    "sinceTime": "Desde {{time}}",
+    "oneBaseline": "Cambios de una línea base",
+    "beingRead": "Los eventos de este filtro aún se están cargando",
     "messages": {
       "acknowledgedCount": "Eventos {{count}} reconocidos.",
       "deviceLinked": "Dispositivo vinculado.",
@@ -642,19 +596,11 @@
     },
     "noMac": "Sin MAC",
     "notLinked": "No vinculado",
-    "onlyBaseline": "Solo se muestran los cambios de la línea base {{subnet}}.",
-    "onlyOneBaseline": "Solo se muestran los cambios de una línea base.",
     "options": {
-      "allProfiles": "Todos los perfiles",
-      "allSites": "Todos los sitios",
-      "allTypes": "Todos los tipos"
+      "allSites": "Todos los sitios"
     },
     "permissionAcknowledge": "El servidor rechazó el último reconocimiento, por lo que aquí no se pueden reconocer eventos. Es posible que tu rol no permita reconocer alertas.",
     "permissionLink": "El servidor rechazó vincular el dispositivo, por lo que aquí no se pueden vincular dispositivos. Es posible que tu rol no permita modificar dispositivos.",
-    "placeholders": {
-      "bulkNotes": "Notas de reconocimiento masivo opcionales"
-    },
-    "selectedUnacknowledged": "{{count}} evento(s) no reconocido(s) seleccionado(s)",
     "status": {
       "acknowledged": "Reconocido",
       "unacknowledged": "No reconocido"

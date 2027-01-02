@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { BusinessCalendarApplyPreviewDto } from '@breeze/shared';
@@ -28,7 +28,10 @@ export default function BusinessHoursApplyDialog({ calendarId, calendarName, ope
   const [applying, setApplying] = useState(false);
   const [changedNote, setChangedNote] = useState(false);
 
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const loadPreview = useCallback(async () => {
+    const read = ++readRef.current;
     setLoading(true);
     setLoadFailed(false);
     setPreview(null);
@@ -36,12 +39,13 @@ export default function BusinessHoursApplyDialog({ calendarId, calendarName, ope
       const res = await fetchWithAuth(`/business-calendars/${calendarId}/apply-revision/preview`);
       if (!res.ok) throw new Error(`preview failed: ${res.status}`);
       const body = (await res.json()) as { data: BusinessCalendarApplyPreviewDto };
-      setPreview(body.data);
+      if (read === readRef.current) setPreview(body.data);
     } catch (err) {
+      if (read !== readRef.current) return;
       console.warn('[BusinessHoursApplyDialog] preview failed', err);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, [calendarId]);
 
@@ -74,7 +78,8 @@ export default function BusinessHoursApplyDialog({ calendarId, calendarName, ope
         // kept their old revision: say so and leave the dialog open on a fresh
         // preview so the operator can apply again.
         showToast({ type: 'warning', message: t('businessHoursCard.toasts.appliedPartial', { skipped }) });
-        await loadPreview();
+        // Not waited for: the question can be closed while this reads.
+        void loadPreview();
         return;
       }
       onClose();
@@ -83,7 +88,7 @@ export default function BusinessHoursApplyDialog({ calendarId, calendarName, ope
       if (err instanceof ActionError && err.code === 'REVISION_CHANGED') {
         setChangedNote(true);
         showToast({ type: 'error', message: t('businessHoursCard.apply.revisionChanged') });
-        await loadPreview();
+        void loadPreview();
       } else if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: t('businessHoursCard.errors.apply') });
       }

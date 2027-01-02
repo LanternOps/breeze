@@ -8,7 +8,7 @@ import { DangerSection } from './DangerSection';
 import { showToast } from '@/components/shared/Toast';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

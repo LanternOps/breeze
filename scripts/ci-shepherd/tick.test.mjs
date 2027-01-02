@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -14,6 +13,7 @@ import { METRICS_TITLE, marker } from './metrics.mjs';
 import { probe } from './probe.mjs';
 import { REPO_ROOT } from './shepherd.mjs';
 import { readJsonl } from './state.mjs';
+import { tempDir } from './test-temp.mjs';
 import { tick } from './tick.mjs';
 import { ShadowWriteBlocked, createWriter, readOnlyGitHub } from './writer.mjs';
 
@@ -28,12 +28,12 @@ const iso = (t) => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const RUNNER_LOST = { name: 'Integration Tests (shard 11/16)', step: 'Run integration tests', annotations: ['The hosted runner lost communication with the server.'] };
 const UNKNOWN = { name: 'Security Audit', step: 'Run audit', annotations: [] };
 
-const tmpState = () => mkdtempSync(join(tmpdir(), 'ci-shepherd-state-'));
+const tmpState = () => tempDir('state');
 
 function setup({ mode = null } = {}) {
   const world = createWorld({ mode, now: T0 });
   const gh = createGitHub({ token: 'test', fetchImpl: world.fetchImpl, budget: 100_000 });
-  const stateDir = mkdtempSync(join(tmpdir(), 'ci-shepherd-tick-'));
+  const stateDir = tempDir('tick');
   const run = (over = {}) => tick({ gh, repo: REPO, stateDir, now: world.clock, clock: () => world.clock, exec: world.exec, repoRoot: REPO_ROOT, log: () => {}, weekly: async () => ({ status: 'stubbed' }), ...over });
   const decisions = () => readJsonl(join(stateDir, 'decisions.jsonl'));
   const state = () => JSON.parse(readFileSync(join(stateDir, 'state.json'), 'utf8'));

@@ -18,6 +18,11 @@ const totalOf = (body: Record<string, unknown>): number | undefined => {
   const total = (body.pagination as { total?: unknown } | null | undefined)?.total;
   return typeof total === 'number' ? total : undefined;
 };
+/** The assets the Network page opens on: those with active or paused monitoring. */
+const monitoredOf = (body: Record<string, unknown>): number | undefined => {
+  const configured = (body.data as { monitoring?: { configured?: unknown } | null } | null | undefined)?.monitoring?.configured;
+  return typeof configured === 'number' ? configured : undefined;
+};
 
 /** Each list as its page asks for it on arrival by the strip's link, so the number is that of the rows shown there. */
 const READS: Array<{
@@ -28,7 +33,7 @@ const READS: Array<{
   pick: (body: Record<string, unknown>) => number | undefined;
 }> = [
   { id: 'siteDeviceTickets', grant: 'tickets', path: '/tickets', query: { statusGroup: 'open', limit: '1' }, pick: totalOf },
-  { id: 'networkMonitoring', grant: 'devices', path: '/monitoring/assets', query: {}, pick: (body) => lengthOf(body.data) },
+  { id: 'networkMonitoring', grant: 'devices', path: '/network/assets/summary', query: {}, pick: monitoredOf },
   // A list that was cut off has more rows than it sent.
   { id: 'printers', grant: 'devices', path: '/monitoring/printers', query: {}, pick: (body) => (body.truncated ? undefined : lengthOf(body.printers)) },
   { id: 'networkBaselines', grant: 'devices', path: '/network/baselines', query: { limit: '1' }, pick: totalOf },

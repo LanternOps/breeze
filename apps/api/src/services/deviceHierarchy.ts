@@ -41,6 +41,8 @@ export interface DeviceHierarchy {
   readonly orgId: string;
   readonly siteId: string;
   readonly deviceRole: string;
+  /** Who set the role; 'auto' = the agent's own report. Absent in a hand-built hierarchy, which is read as 'auto'. */
+  readonly deviceRoleSource?: string;
   readonly osType: string;
   /** The device's organizations row; null when it did not resolve in the loading context. */
   readonly org: { readonly partnerId: string; readonly type: string } | null;
@@ -104,6 +106,7 @@ function hierarchyQuery(executor: DbExecutor) {
       orgId: devices.orgId,
       siteId: devices.siteId,
       deviceRole: devices.deviceRole,
+      deviceRoleSource: devices.deviceRoleSource,
       osType: devices.osType,
       orgPartnerId: organizations.partnerId,
       orgType: organizations.type,
@@ -128,6 +131,7 @@ function toHierarchy(row: Awaited<ReturnType<typeof hierarchyQuery>>[number]): D
     orgId: row.orgId,
     siteId: row.siteId,
     deviceRole: row.deviceRole,
+    deviceRoleSource: row.deviceRoleSource,
     osType: row.osType,
     org: row.orgPartnerId !== null && row.orgType !== null
       ? Object.freeze({ partnerId: row.orgPartnerId, type: row.orgType })

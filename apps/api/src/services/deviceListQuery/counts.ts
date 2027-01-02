@@ -43,6 +43,7 @@ import {
 import { devices, discoveredAssets, manualAssets } from '../../db/schema';
 import { buildGroupSQLForClass } from './classes';
 import { DeviceListQueryError, invalidListQuery } from './errors';
+import { assertFactPermissions, factNamesInFilter } from './factPermissions';
 import { allOf, compileDeviceListFilterParts, validateDeviceListFilter, withScalarOperands } from './filter';
 import { listFilterFields } from './listFields';
 import { groupIdsInFilter } from './groups';
@@ -253,6 +254,7 @@ export async function readDeviceListCounts(
   // reads) and each count's.
   assertWithinBudget(query, counts);
   assertCountsAreListQueries(query, counts);
+  assertFactPermissions(counts.flatMap((count) => factNamesInFilter(count.filter)), permissions);
   let checked: CompiledDeviceListQuery;
   try {
     checked = compileDeviceListQuery(auth, permissions, query);

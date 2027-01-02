@@ -1,9 +1,9 @@
 import { BasePage } from './BasePage';
 import { waitForAppReady } from './hydration';
 
-/** Settings → Sites (fleet and org-scoped views). */
+/** Fleet → Sites (fleet and org-scoped views). */
 export class SitesPage extends BasePage {
-  url = '/settings/sites';
+  url = '/sites';
 
   navSites = () => this.page.getByTestId('nav-sites');
   root = () => this.page.getByTestId('sites-page');

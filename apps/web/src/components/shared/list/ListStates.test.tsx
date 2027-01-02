@@ -94,6 +94,7 @@ describe('ListStates', () => {
       empty: <p>E</p>,
       noMatch: <p>N</p>,
       error: <p>R</p>,
+      timeout: <p>T</p>,
       forbidden: <p>F</p>,
       orgRequired: <p>O</p>,
     };
@@ -101,10 +102,11 @@ describe('ListStates', () => {
       { kind: 'empty' },
       { kind: 'noMatch' },
       { kind: 'error', message: 'm' },
+      { kind: 'timeout', message: 'm' },
       { kind: 'forbidden' },
       { kind: 'orgRequired' },
     ];
-    const expected = ['E', 'N', 'R', 'F', 'O'];
+    const expected = ['E', 'N', 'R', 'T', 'F', 'O'];
     states.forEach((state, i) => {
       const { container, unmount } = render(
         <ListStates object="scripts" state={state} columnCount={2} testId="s" overrides={overrides} />,

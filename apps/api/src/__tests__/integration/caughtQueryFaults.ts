@@ -42,6 +42,40 @@ export async function failWritesOn(
   });
 }
 
+/**
+ * Make every read of one row of `table` raise, for the role of the API only. It
+ * is a restrictive policy, so a statement that reads other rows goes on.
+ */
+export async function failReadsOfRow(table: string, id: string): Promise<void> {
+  const name = `caught_query_read_fault_${table}`;
+  await getTestDb().execute(sql.raw(`
+    CREATE OR REPLACE FUNCTION ${name}(row_id uuid) RETURNS boolean LANGUAGE plpgsql AS $fault$
+    BEGIN IF row_id = '${id}' THEN RAISE EXCEPTION 'forced read failure on ${table}'; END IF; RETURN true; END
+    $fault$`));
+  await getTestDb().execute(sql.raw(`GRANT EXECUTE ON FUNCTION ${name}(uuid) TO breeze_app`));
+  await getTestDb().execute(sql.raw(`DROP POLICY IF EXISTS ${name} ON ${table}`));
+  await getTestDb().execute(sql.raw(`CREATE POLICY ${name} ON ${table} AS RESTRICTIVE FOR SELECT TO breeze_app USING (${name}(id))`));
+  cleanups.push(async () => {
+    await getTestDb().execute(sql.raw(`DROP POLICY IF EXISTS ${name} ON ${table}`));
+    await getTestDb().execute(sql.raw(`DROP FUNCTION IF EXISTS ${name}(uuid)`));
+  });
+}
+
+/** Hold every UPDATE of a row of `table` for a moment after it took its lock, so that two requests overlap. */
+export async function slowUpdatesOn(table: string, seconds = 0.3): Promise<void> {
+  const name = `slow_updates_${table}`;
+  await getTestDb().execute(sql.raw(`
+    CREATE OR REPLACE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $slow$
+    BEGIN PERFORM pg_sleep(${seconds}); RETURN NULL; END
+    $slow$`));
+  await getTestDb().execute(sql.raw(`DROP TRIGGER IF EXISTS ${name} ON ${table}`));
+  await getTestDb().execute(sql.raw(`CREATE TRIGGER ${name} AFTER UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${name}()`));
+  cleanups.push(async () => {
+    await getTestDb().execute(sql.raw(`DROP TRIGGER IF EXISTS ${name} ON ${table}`));
+    await getTestDb().execute(sql.raw(`DROP FUNCTION IF EXISTS ${name}()`));
+  });
+}
+
 /** Make every statement naming `table` fail with 42P01 until the faults are cleared. */
 export async function failStatementsOn(table: string): Promise<void> {
   const hidden = `${table}_caught_query_fault`;

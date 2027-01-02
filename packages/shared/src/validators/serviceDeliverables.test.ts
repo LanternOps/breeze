@@ -6,6 +6,7 @@ import {
   moveDeliverablesSchema,
   rescheduleOccurrenceSchema,
   bulkRescheduleOccurrencesSchema,
+  listOccurrencesQuerySchema,
   updateDeliverableSchema,
 } from './serviceDeliverables';
 
@@ -19,6 +20,18 @@ describe('serviceDeliverables validators', () => {
     expect(r.artifactRequired).toBe(true);
     expect(r.completionMode).toBe('on_ticket_resolve');
     expect(r.portalVisible).toBe(true);
+  });
+  it('takes an evidence report type or a report id, never both (#11566)', () => {
+    const type = 'ticket_sla_performance';
+    const id = '55555555-5555-4555-8555-555555555555';
+    expect(createDeliverableSchema.parse({ ...base, autoEvidenceReportType: type }).autoEvidenceReportType).toBe(type);
+    expect(updateDeliverableSchema.parse({ autoEvidenceReportType: type })).toEqual({ autoEvidenceReportType: type });
+    for (const other of [id, null]) {
+      expect(createDeliverableSchema.safeParse({ ...base, autoEvidenceReportType: type, autoEvidenceReportId: other }).success).toBe(false);
+      expect(updateDeliverableSchema.safeParse({ autoEvidenceReportType: type, autoEvidenceReportId: other }).success).toBe(false);
+    }
+    // Only a managed type can be provisioned.
+    expect(createDeliverableSchema.safeParse({ ...base, autoEvidenceReportType: 'device_inventory' }).success).toBe(false);
   });
   it('rejects effectiveUntil before effectiveFrom', () =>
     expect(createDeliverableSchema.safeParse({ ...base, effectiveUntil: '2026-09-01' }).success).toBe(false));
@@ -63,6 +76,13 @@ describe('serviceDeliverables validators', () => {
     expect(addEvidenceSchema.safeParse({ kind: 'report_run', reportRunId: 'nope' }).success).toBe(false));
   it('reschedule requires an ISO date', () =>
     expect(rescheduleOccurrenceSchema.safeParse({ dueAt: '31/10/2026' }).success).toBe(false));
+
+  it('listOccurrencesQuerySchema: state and order are optional and take only known values', () => {
+    expect(listOccurrencesQuerySchema.parse({})).toEqual({ limit: 24 });
+    expect(listOccurrencesQuerySchema.parse({ state: 'live', order: 'asc', limit: '1' })).toEqual({ state: 'live', order: 'asc', limit: 1 });
+    expect(listOccurrencesQuerySchema.safeParse({ state: 'missed' }).success).toBe(false);
+    expect(listOccurrencesQuerySchema.safeParse({ order: 'oldest' }).success).toBe(false);
+  });
 
   describe('bulkRescheduleOccurrencesSchema (#9314)', () => {
     const id = '11111111-1111-4111-8111-111111111111';

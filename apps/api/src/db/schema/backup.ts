@@ -18,6 +18,7 @@ import {
   customType,
   type PgTableExtraConfig,
   type AnyPgColumn,
+  smallint,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { organizations, partners } from './orgs';
@@ -381,6 +382,21 @@ export const backupJobs = pgTable(
     // one of BACKUP_FULL_RUN_REASONS (@breeze/shared). NULL = the run had a base,
     // the mode has no base concept (hyperv/mssql), or it predates this column.
     fullBackupReason: varchar('full_backup_reason', { length: 64 }),
+    // When a worker took this job's dispatch, stamped before anything is sent.
+    // One dispatch per job: a second delivery finds it and stops. Never taken
+    // over: whether the command went out cannot be known, and a second one
+    // would replace the storage access of a running backup. A job whose worker
+    // died here ends through the reaper's pending limit.
+    dispatchClaimedAt: timestamp('dispatch_claimed_at', { withTimezone: true }),
+    // The device's terminal result, stored before it is acknowledged and
+    // cleared once recorded (services/backupReceivedResult.ts). JSON as text.
+    // Leave it out of list reads: it can hold a file list of up to 5 MB.
+    receivedResult: text('received_result'),
+    // Set with it and never cleared: a second copy of the result is ignored.
+    resultReceivedAt: timestamp('result_received_at', { withTimezone: true }),
+    // How often the stored result went to the queue, and when to look again (jobs/backupResultSweep.ts).
+    resultTries: smallint('result_tries'),
+    resultNextTryAt: timestamp('result_next_try_at', { withTimezone: true }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -409,6 +425,10 @@ export const backupJobs = pgTable(
       .on(table.snapshotId)
       .where(sql`snapshot_id IS NOT NULL`),
     createdAtIdx: index('backup_jobs_created_at_idx').on(table.createdAt),
+    // The sweep of stored results (jobs/backupResultSweep.ts).
+    receivedResultIdx: index('backup_jobs_received_result_idx')
+      .on(table.resultNextTryAt)
+      .where(sql`received_result IS NOT NULL`),
     // D18 W01 (#5429/§3.1): matches migration 160201's
     // backup_jobs_base_snapshot_id_idx.
     baseSnapshotIdIdx: index('backup_jobs_base_snapshot_id_idx')

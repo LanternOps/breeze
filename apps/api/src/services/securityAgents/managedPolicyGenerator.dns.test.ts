@@ -76,6 +76,7 @@ function fakeExecutor(results: unknown[][]) {
   };
   const settled = { then: (r: (v: unknown) => unknown) => Promise.resolve(undefined).then(r) };
   const executor = {
+    execute: vi.fn(async () => []), // the status rows' lock
     select: vi.fn(() => chain(queue.shift() ?? [])),
     insert: vi.fn(() => {
       writes.push('insert');

@@ -13,16 +13,8 @@
     "crossOrgNote_other": "Seçim {{count}} organizasyonu kapsar — ​​organizasyon başına bir bilet oluşturulacaktır.",
     "autoDetailNote": "Cihaz ve CVE ayrıntıları kuruluşa göre otomatik olarak eklenir.",
     "fields": {
-      "title": "Başlık",
       "note": "Not (isteğe bağlı)",
-      "notePlaceholder": "Teknisyen için herhangi bir bağlam ekleyin (isteğe bağlı)",
-      "priority": "Öncelik"
-    },
-    "priorities": {
-      "low": "Düşük",
-      "normal": "Normal",
-      "high": "Yüksek",
-      "urgent": "Acil"
+      "notePlaceholder": "Teknisyen için herhangi bir bağlam ekleyin (isteğe bağlı)"
     },
     "actions": {
       "create": "Bilet oluştur"

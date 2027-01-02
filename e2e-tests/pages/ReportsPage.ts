@@ -19,9 +19,8 @@ export class ReportsPage {
   businessGroup = () => this.page.getByTestId('report-template-group-business');
   templateCard = (type: string) => this.page.getByTestId(`report-template-card-${type}`);
   useTemplate = (type: string) => this.page.getByTestId(`report-template-use-${type}`);
-  /** The first business card of a report type. A saved org report with a
-   *  curated name replaces that curated slot under its OWN id, so a card is
-   *  found by its type marker rather than by `report-template-card-<type>`. */
+  /** The business template of a report type. Saved reports have a section of
+   *  their own and never stand here. */
   businessCardOfType = (type: string) =>
     this.businessGroup()
       .getByTestId(/^report-template-card-/)
@@ -52,7 +51,11 @@ export class ReportsPage {
   reportRow = (id: string) => this.page.getByTestId(`report-row-${id}`);
   // Multi-org series W01: the Covers cell replaced the partner-owned ScopeBadge.
   coversCell = (id: string) => this.page.getByTestId(`report-covers-${id}`);
-  generate = (id: string) => this.page.getByTestId(`report-generate-${id}`);
+  /** Generate now, in the menu of the row. */
+  async generate(id: string) {
+    await this.page.getByTestId(`report-actions-${id}`).click();
+    await this.page.getByTestId(`report-generate-${id}`).click();
+  }
 
   // Reports list — recent runs tab
   runsTab = () => this.page.getByTestId('reports-tab-runs');
@@ -89,7 +92,11 @@ export class ReportsPage {
   seriesOrgRow = (orgId: string) => this.page.getByTestId(`series-org-row-${orgId}`);
   seriesOrgExclude = (orgId: string) => this.page.getByTestId(`series-org-exclude-${orgId}`);
   confirmExclude = () => this.page.getByTestId('series-confirm-exclude');
-  seriesDelete = (seriesId: string) => this.page.getByTestId(`report-series-delete-${seriesId}`);
+  /** Delete, in the menu of the row. */
+  async seriesDelete(seriesId: string) {
+    await this.page.getByTestId(`report-series-actions-${seriesId}`).click();
+    await this.page.getByTestId(`report-series-delete-${seriesId}`).click();
+  }
   confirmDelete = () => this.page.getByTestId('series-confirm-delete');
 
   /** Series are grouped only on the All-organizations view: select it in the

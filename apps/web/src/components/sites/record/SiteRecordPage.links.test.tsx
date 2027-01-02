@@ -51,7 +51,7 @@ const PANELS = { overview: 'site-overview-facts', devices: 'devices-tab', polici
 const arrive = (href: string | null) => {
   if (href === null) throw new Error('the builder gave no link');
   const url = new URL(href, 'http://localhost');
-  expect(url.pathname).toBe(`/settings/sites/${SITE}`);
+  expect(url.pathname).toBe(`/sites/${SITE}`);
   window.history.replaceState({ index: 1 }, '', href);
   return render(<SiteRecordPage siteId={url.pathname.split('/').pop()!} />);
 };

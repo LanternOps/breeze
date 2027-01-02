@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import { pamOrgConfig } from '../db/schema';
-import { PAM_DEFAULTS, parsePamSettings } from '../routes/agents/pamSettings';
-import type { ApplicabilityRule, DevicePolicySet } from './devicePolicySet';
+import { PAM_APPLICABILITY, PAM_DEFAULTS, parsePamSettings } from '../routes/agents/pamSettings';
+import type { DevicePolicySet } from './devicePolicySet';
 import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from './devicePolicySetBatch';
 import { executionCandidatesWithLink, primeExecutionGroups } from './executionGatedAssignments';
 
@@ -12,9 +12,6 @@ export interface UacInterceptionCount {
   /** Of those, the ones the configuration policies (or the fallback) turn it on for. */
   enabledDevices: number;
 }
-
-/** PAM's own rule, as in `resolveDevicePamSettings` (routes/agents/helpers.ts). */
-const PAM_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' };
 
 /** The nearest level wins, as in the resolver. */
 const LEVEL_PRIORITY: Record<string, number> = { device: 5, device_group: 4, site: 3, organization: 2, partner: 1 };

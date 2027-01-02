@@ -6,6 +6,9 @@ import { ReadRegion, readBody, useRead } from '../shared/states';
 import { RISK_CHART_COLORS, DATA_TYPE_CHART_COLORS } from './constants';
 import { useSensitiveDataLabels, sortByRisk } from './useSensitiveDataLabels';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
+import HashLink from '../shared/HashLink';
+import { formatNumber } from '@/lib/i18n/format';
+import { findingsHash } from './sensitiveDataView';
 
 type DashboardData = {
   totals: {
@@ -19,19 +22,24 @@ type DashboardData = {
   byRisk: Record<string, number>;
 };
 
-function StatCard({ label, value, icon, accent }: { label: string; value: number | string; icon: React.ReactNode; accent?: string }) {
+/** A number that opens the findings it counts. */
+function CountLink({ label, value, hash }: { label: string; value: number; hash: string }) {
+  return <HashLink hash={hash} aria-label={`${label}: ${formatNumber(value)}`} className="hover:text-primary hover:underline">{formatNumber(value)}</HashLink>;
+}
+
+function StatCard({ label, value, icon, accent, hash }: { label: string; value: number; icon: React.ReactNode; accent?: string; /** The list of what it counts, where there is one. */ hash?: string }) {
   return (
     <div className="rounded-lg border bg-card p-5 shadow-xs">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">{label}</p>
         <span className={accent ?? 'text-muted-foreground'}>{icon}</span>
       </div>
-      <p className="mt-2 text-3xl font-bold">{value}</p>
+      <p className="mt-2 text-3xl font-bold">{hash ? <CountLink label={label} value={value} hash={hash} /> : formatNumber(value)}</p>
     </div>
   );
 }
 
-function BarChart({ data, colorMap, title, labelFor }: { data: Record<string, number>; colorMap: Record<string, string>; title: string; labelFor: (key: string) => string }) {
+function BarChart({ data, colorMap, title, labelFor, hashFor }: { hashFor: (key: string) => string;  data: Record<string, number>; colorMap: Record<string, string>; title: string; labelFor: (key: string) => string }) {
   const { t } = useTranslation('security');
   const entries = Object.entries(data);
   const max = Math.max(...entries.map(([, v]) => v), 1);
@@ -49,7 +57,7 @@ function BarChart({ data, colorMap, title, labelFor }: { data: Record<string, nu
           <div key={key}>
             <div className="flex items-center justify-between text-sm">
               <span>{labelFor(key)}</span>
-              <span className="font-medium">{count}</span>
+              <span className="font-medium"><CountLink label={labelFor(key)} value={count} hash={hashFor(key)} /></span>
             </div>
             <div className="mt-1 h-2 w-full rounded-full bg-muted">
               <div
@@ -67,7 +75,7 @@ function BarChart({ data, colorMap, title, labelFor }: { data: Record<string, nu
   );
 }
 
-function PieChart({ data, colorMap, title, labelFor, order }: { data: Record<string, number>; colorMap: Record<string, string>; title: string; labelFor: (key: string) => string; order?: (entries: Array<[string, number]>) => Array<[string, number]> }) {
+function PieChart({ data, colorMap, title, labelFor, hashFor, order }: { hashFor: (key: string) => string;  data: Record<string, number>; colorMap: Record<string, string>; title: string; labelFor: (key: string) => string; order?: (entries: Array<[string, number]>) => Array<[string, number]> }) {
   const { t } = useTranslation('security');
   const entries = order ? order(Object.entries(data)) : Object.entries(data);
   const total = entries.reduce((sum, [, v]) => sum + v, 0);
@@ -101,7 +109,7 @@ function PieChart({ data, colorMap, title, labelFor, order }: { data: Record<str
             <div key={s.key} className="flex items-center gap-2 text-sm">
               <span className="h-3 w-3 rounded-full" style={{ backgroundColor: s.color }} />
               <span>{labelFor(s.key)}</span>
-              <span className="text-muted-foreground">({s.count})</span>
+              <span className="text-muted-foreground">(<CountLink label={labelFor(s.key)} value={s.count} hash={hashFor(s.key)} />)</span>
             </div>
           ))}
           {total === 0 && (
@@ -137,15 +145,15 @@ export default function DashboardTab() {
       {(data) => (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={t('sensitiveDataDashboardTab.stats.totalFindings', { defaultValue: 'Total Findings' })} value={data.totals.findings} icon={<ShieldAlert className="h-5 w-5" />} />
-        <StatCard label={t('sensitiveDataDashboardTab.stats.criticalOpen', { defaultValue: 'Critical Open' })} value={data.totals.criticalOpen} icon={<AlertTriangle className="h-5 w-5" />} accent="text-red-500" />
+        <StatCard label={t('sensitiveDataDashboardTab.stats.totalFindings', { defaultValue: 'Total Findings' })} value={data.totals.findings} hash={findingsHash()} icon={<ShieldAlert className="h-5 w-5" />} />
+        <StatCard label={t('sensitiveDataDashboardTab.stats.criticalOpen', { defaultValue: 'Critical Open' })} value={data.totals.criticalOpen} hash={findingsHash({ risk: 'critical', status: 'open' })} icon={<AlertTriangle className="h-5 w-5" />} accent="text-red-500" />
         <StatCard label={t('sensitiveDataDashboardTab.stats.remediated24h', { defaultValue: 'Remediated (24h)' })} value={data.totals.remediated24h} icon={<CheckCircle className="h-5 w-5" />} accent="text-green-500" />
-        <StatCard label={t('sensitiveDataDashboardTab.stats.openFindings', { defaultValue: 'Open Findings' })} value={data.totals.open} icon={<Activity className="h-5 w-5" />} accent="text-yellow-500" />
+        <StatCard label={t('sensitiveDataDashboardTab.stats.openFindings', { defaultValue: 'Open Findings' })} value={data.totals.open} hash={findingsHash({ status: 'open' })} icon={<Activity className="h-5 w-5" />} accent="text-yellow-500" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <BarChart labelFor={dataTypeLabel} data={data.byDataType} colorMap={DATA_TYPE_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.findingsByDataType')} />
-        <PieChart labelFor={riskLabel} order={sortByRisk} data={data.byRisk} colorMap={RISK_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.riskDistribution')} />
+        <BarChart labelFor={dataTypeLabel} hashFor={(type) => findingsHash({ type })} data={data.byDataType} colorMap={DATA_TYPE_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.findingsByDataType')} />
+        <PieChart labelFor={riskLabel} hashFor={(risk) => findingsHash({ risk })} order={sortByRisk} data={data.byRisk} colorMap={RISK_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.riskDistribution')} />
       </div>
     </div>
       )}

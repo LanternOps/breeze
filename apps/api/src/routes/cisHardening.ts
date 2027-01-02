@@ -1130,6 +1130,7 @@ cisHardeningRoutes.post(
         status: cisRemediationActions.status,
         approvalStatus: cisRemediationActions.approvalStatus,
         requestedBy: cisRemediationActions.requestedBy,
+        details: cisRemediationActions.details,
       })
       .from(cisRemediationActions)
       .where(and(...conditions));
@@ -1187,22 +1188,10 @@ cisHardeningRoutes.post(
       }, 400);
     }
 
-    // Maker/checker: the requester cannot approve their own pending actions.
-    // CIS remediation queues hardening commands to endpoints, so the
-    // pending_approval → approved transition is a separation-of-duties control.
-    // Mirror the auditBaselines apply-approval guard. (Denials are skipped on
-    // an approval; an explicit rejection by the requester is still allowed.)
+    // The person who requested a fix may approve it (#15922), with the
+    // permission and MFA this route requires of every approver. The audit entry
+    // names the actions a person approved for themselves.
     if (body.approved) {
-      const selfApprovedIds = actions
-        .filter((action) => pendingIds.includes(action.id) && action.requestedBy === auth.user.id)
-        .map((action) => action.id);
-      if (selfApprovedIds.length > 0) {
-        return c.json({
-          error: 'Requester cannot approve their own remediation actions',
-          selfApprovedIds,
-        }, 403);
-      }
-
       // #15501: a rollback requested before it was refused at the request. The
       // whole list is refused, so nobody has to work out which part went ahead;
       // rejecting it is still possible.
@@ -1219,8 +1208,18 @@ cisHardeningRoutes.post(
     }
 
     const now = new Date();
+    // Decides only what still waits: somebody else may have decided it since the read above.
+    const stillPending = and(
+      inArray(cisRemediationActions.id, pendingIds),
+      eq(cisRemediationActions.status, 'pending_approval'),
+      eq(cisRemediationActions.approvalStatus, 'pending'),
+    );
+    const nothingLeft = () => c.json({
+      error: 'No pending remediation actions eligible for approval update',
+      skippedIds: actions.map((action) => action.id),
+    }, 400);
     if (body.approved) {
-      await db
+      const approved = await db
         .update(cisRemediationActions)
         .set({
           status: 'queued',
@@ -1228,40 +1227,47 @@ cisHardeningRoutes.post(
           approvedBy: auth.user.id,
           approvedAt: now,
           approvalNote: body.note ?? null,
+          // Why an earlier approval was sent back says nothing about this one.
+          details: sql`${cisRemediationActions.details} - 'returnedForReapprovalReason' - 'returnedForReapprovalAt'`,
         })
-        .where(inArray(cisRemediationActions.id, pendingIds));
+        .where(stillPending)
+        .returning({ id: cisRemediationActions.id });
+      const approvedIds = approved.map((row) => row.id);
+      if (approvedIds.length === 0) return nothingLeft();
+      skippedIds.push(...pendingIds.filter((id) => !approvedIds.includes(id)));
 
+      // What the approval changed is taken back for an action that is not queued,
+      // with the reason why an earlier approval was sent back.
+      const backToPending = async (ids: readonly string[]) => {
+        for (const { id, details } of actions.filter((action) => ids.includes(action.id))) {
+          const returned = Object.fromEntries(['returnedForReapprovalReason', 'returnedForReapprovalAt']
+            .flatMap((key) => (details && key in details ? [[key, details[key]]] : [])));
+          await db
+            .update(cisRemediationActions)
+            .set({
+              status: 'pending_approval',
+              approvalStatus: 'pending',
+              approvedBy: null,
+              approvedAt: null,
+              approvalNote: null,
+              details: sql`${cisRemediationActions.details} || ${JSON.stringify(returned)}::jsonb`,
+            })
+            .where(eq(cisRemediationActions.id, id));
+        }
+      };
       let queueResult;
       try {
-        queueResult = await scheduleCisRemediationWithResult(pendingIds);
+        queueResult = await scheduleCisRemediationWithResult(approvedIds);
       } catch (error) {
         captureException(error);
         // Rollback approval status on total queue failure
-        await db
-          .update(cisRemediationActions)
-          .set({
-            status: 'pending_approval',
-            approvalStatus: 'pending',
-            approvedBy: null,
-            approvedAt: null,
-            approvalNote: null,
-          })
-          .where(inArray(cisRemediationActions.id, pendingIds));
+        await backToPending(approvedIds);
         return c.json({ error: 'Failed to queue remediation actions, approval rolled back' }, 500);
       }
 
       // Mark any individually failed actions back to pending
       if (queueResult.failedActionIds.length > 0) {
-        await db
-          .update(cisRemediationActions)
-          .set({
-            status: 'pending_approval',
-            approvalStatus: 'pending',
-            approvedBy: null,
-            approvedAt: null,
-            approvalNote: null,
-          })
-          .where(inArray(cisRemediationActions.id, queueResult.failedActionIds));
+        await backToPending(queueResult.failedActionIds);
       }
 
       const queued = queueResult.queuedActionIds.length;
@@ -1274,7 +1280,12 @@ cisHardeningRoutes.post(
           details: {
             approved: true,
             queued,
-            actionIds: pendingIds,
+            actionIds: approvedIds,
+            ownRequestActionIds: actions
+              .filter((action) => action.orgId === orgId
+                && action.requestedBy === auth.user.id
+                && approvedIds.includes(action.id))
+              .map((action) => action.id),
             skippedIds,
             failedActionIds: queueResult.failedActionIds,
           },
@@ -1290,7 +1301,7 @@ cisHardeningRoutes.post(
       });
     }
 
-    await db
+    const rejected = await db
       .update(cisRemediationActions)
       .set({
         status: 'cancelled',
@@ -1299,7 +1310,11 @@ cisHardeningRoutes.post(
         approvedAt: now,
         approvalNote: body.note ?? null,
       })
-      .where(inArray(cisRemediationActions.id, pendingIds));
+      .where(stillPending)
+      .returning({ id: cisRemediationActions.id });
+    const rejectedIds = rejected.map((row) => row.id);
+    if (rejectedIds.length === 0) return nothingLeft();
+    skippedIds.push(...pendingIds.filter((id) => !rejectedIds.includes(id)));
 
     const orgIds = Array.from(new Set(actions.map((action) => action.orgId)));
     for (const orgId of orgIds) {
@@ -1309,7 +1324,7 @@ cisHardeningRoutes.post(
         resourceType: 'cis_remediation_action',
         details: {
           approved: false,
-          actionIds: pendingIds,
+          actionIds: rejectedIds,
           skippedIds,
         },
       });
@@ -1317,8 +1332,8 @@ cisHardeningRoutes.post(
 
     return c.json({
       approved: false,
-      rejected: pendingIds.length,
-      actionIds: pendingIds,
+      rejected: rejectedIds.length,
+      actionIds: rejectedIds,
       skippedIds,
     });
   }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Rows handed back, in order, to successive `db.select()` chains. */
 let selectResults: unknown[][] = [];
-const captured: { wheres: unknown[]; joins: unknown[] } = { wheres: [], joins: [] };
+const captured: { wheres: unknown[]; joins: unknown[]; innerJoins: unknown[]; orders: unknown[][] } = { wheres: [], joins: [], innerJoins: [], orders: [] };
 
 vi.mock('../db', () => {
   const chain = () => {
@@ -10,9 +10,9 @@ vi.mock('../db', () => {
     const c: Record<string, unknown> = {};
     c.from = () => c;
     c.leftJoin = (_table: unknown, condition: unknown) => { captured.joins.push(condition); return c; };
-    c.innerJoin = () => c;
+    c.innerJoin = (_table: unknown, condition: unknown) => { captured.innerJoins.push(condition); return c; };
     c.where = (condition: unknown) => { captured.wheres.push(condition); return c; };
-    c.orderBy = () => c;
+    c.orderBy = (...terms: unknown[]) => { captured.orders.push(terms); return c; };
     c.limit = () => Promise.resolve(rows);
     c.then = (ok: (v: unknown) => unknown, err: (e: unknown) => unknown) => Promise.resolve(rows).then(ok, err);
     return c;
@@ -32,6 +32,8 @@ beforeEach(() => {
   selectResults = [];
   captured.wheres = [];
   captured.joins = [];
+  captured.innerJoins = [];
+  captured.orders = [];
 });
 
 describe('loadReachabilityInputs', () => {
@@ -42,6 +44,32 @@ describe('loadReachabilityInputs', () => {
     expect(profileJoin).toBeDefined();
     expect(profileJoin).toContain('"discovery_profiles"."org_id" = "discovered_assets"."org_id"');
     expect(profileJoin).toContain('"discovery_profiles"."site_id" = "discovered_assets"."site_id"');
+  });
+
+  describe('means the enrollment and the checks of the network asset list', () => {
+    const render = (part: unknown) => new PgDialect().sqlToQuery(part as SQL).sql;
+    beforeEach(async () => {
+      selectResults = [[{ id: A1 }]];
+      await loadReachabilityInputs([A1]);
+    });
+
+    it('takes the active enrollment, then the newest, then the highest id', () => {
+      expect(captured.orders).toHaveLength(1);
+      expect(captured.orders[0]!.slice(1).map(render)).toEqual([
+        '"snmp_devices"."is_active" desc', '"snmp_devices"."created_at" desc', '"snmp_devices"."id" desc',
+      ]);
+    });
+
+    it.each(['snmp_devices', 'network_monitors'])('counts a row of %s only in the organization of the asset', (table) => {
+      const join = captured.innerJoins.map(render).find((sql) => sql.includes(`"${table}"."asset_id"`));
+      expect(join).toBeDefined();
+      expect(join).toContain(`"discovered_assets"."id" = "${table}"."asset_id"`);
+      expect(join).toContain(`"discovered_assets"."org_id" = "${table}"."org_id"`);
+    });
+
+    it('leaves out a retired check', () => {
+      expect(render(captured.wheres[2])).toContain('"network_monitors"."retired_at" is null');
+    });
   });
 
   it('returns an empty map without touching the database for an empty id list', async () => {

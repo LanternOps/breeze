@@ -13,7 +13,9 @@ import { attachWorkerObservability } from './workerObservability';
  * with a non-null `suppressed_until` in the past. Flips them back to `active`
  * and clears the stale deadline so they reappear for triage and stop blocking
  * new alerts (alertService dedupe counts 'suppressed' as open). Snooze semantics:
- * no event is published, so notification channels stay silent.
+ * no event is published, so notification channels stay silent. Only the steps of its
+ * escalation that are still to come, or came due within the last hour, go on
+ * (services/alertNotices).
  *
  * Indefinite ("Forever", suppressed_until IS NULL) suppressions are never touched.
  *
@@ -71,7 +73,8 @@ export async function reapExpiredSuppressions(): Promise<number> {
     )
     UPDATE ${alerts} AS a
     SET status = 'active',
-        suppressed_until = NULL
+        suppressed_until = NULL,
+        notices_due_at = CASE WHEN a.notified_at IS NOT NULL OR a.notices_due_at IS NOT NULL THEN now() END
     FROM due
     WHERE a.id = due.id
       AND a.status = 'suppressed'

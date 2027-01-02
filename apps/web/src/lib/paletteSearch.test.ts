@@ -113,7 +113,7 @@ describe('the first result for a word', () => {
     ['backup', '/backup'],
     // Reports
     ['ad-hoc report', '/reports/adhoc'],
-    ['report builder', '/reports/builder'],
+    ['report builder', '/reports/new'],
     ['report templates', '/reports/templates'],
     ['reports', '/reports'],
     ['partner overview', '/partner'],
@@ -248,7 +248,7 @@ describe('a page the person may not open is not offered', () => {
     ['create ticket', '/tickets/new', only('tickets:read')],
     ['create ticket', '/tickets/new', { serviceManagementMode: 'external' }],
     ['import tickets', '/tickets/import', { canManagePartnerWide: false }],
-    ['report builder', '/reports/builder', only('reports:read')],
+    ['report builder', '/reports/new', only('reports:read')],
     ['firewall status', '/security/firewall', only('alerts:read')],
     ['webhooks', '/integrations#webhooks', only('organizations:read')],
     ['trust queue', '/admin/trust-queue', { isPlatformAdmin: false }],

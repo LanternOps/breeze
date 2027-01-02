@@ -200,6 +200,7 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { interactiveOrgAuth, interactivePartnerAuth, orgContext, partnerContext } from './helpers/flowRls';
+import { processAtScanTime } from './scheduleClock';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -501,7 +502,7 @@ async function scheduleScriptFixture(onFailure: 'stop' | 'continue' | 'notify', 
 
   const HOUR = 3_600_000;
   const slot = new Date(Math.floor(Date.now() / HOUR) * HOUR);
-  const admitted = await automationWorker.processTriggerSchedule({
+  const admitted = await processAtScanTime(automationWorker.processTriggerSchedule, {
     type: 'trigger-schedule', automationId: row.id, slotKey: formatScheduleTriggerKey(slot),
     scanAt: new Date(slot.getTime() + 4_000).toISOString(), enqueuedWhileUnswitched: false,
   });

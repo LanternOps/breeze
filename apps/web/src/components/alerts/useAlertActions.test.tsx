@@ -84,6 +84,27 @@ describe('useAlertActions: suppress waits for the server', () => {
     expect(fetchWithAuth.mock.calls[1]![0]).toBe('/alerts/a-1/unsuppress');
     expect(bodyOf(1)).toEqual({ restoreStatus: 'acknowledged' });
   });
+
+  // A change of a suppression is not undone by ending it.
+  it.each([
+    ['with an end', '2999-01-01T00:00:00.000Z', { until: '2999-01-01T00:00:00.000Z' }],
+    ['without an end', null, {}],
+  ])('Undo of a changed suppression puts back the one before, %s', async (_name, suppressedUntil, body) => {
+    fetchWithAuth.mockResolvedValue(json({ status: 'suppressed' }));
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.confirmSuppress({ ...A, status: 'suppressed', suppressedUntil }, new Date('2998-01-01T00:00:00Z')); });
+    await act(async () => { showToast.mock.calls[0]![0].onUndo(); });
+    expect(fetchWithAuth.mock.calls[1]![0]).toBe('/alerts/a-1/suppress');
+    expect(bodyOf(1)).toEqual(body);
+  });
+
+  it('a changed suppression whose former end is over offers no Undo', async () => {
+    fetchWithAuth.mockResolvedValue(json({ status: 'suppressed' }));
+    const { hook } = setup();
+    await act(async () => { await hook.result.current.confirmSuppress({ ...A, status: 'suppressed', suppressedUntil: '2020-01-01T00:00:00Z' }, null); });
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
 });
 
 it('an answer goes to the callbacks of the page as it is now, not as it was at the press', async () => {

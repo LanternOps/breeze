@@ -456,7 +456,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       // Full-control W11 (#6781): bookkeeping that changes nothing on a device and can be undone or is only recorded.
       { name: 'manage_security_recommendations (complete/dismiss)', description: 'Mark a security recommendation completed or dismissed for one organization (reopen in the web app)', category: 'Security & Compliance' },
       { name: 'manage_access_reviews (decide_item)', description: 'Record keep/revoke on an access review item; nothing changes until a person completes the review (needs your MFA session)', category: 'Security & Compliance' },
-      { name: 'manage_audit_baselines (request_apply)', description: 'Request that an audit baseline be applied to devices; a different person approves it in the web app', category: 'Security & Compliance' },
+      { name: 'manage_audit_baselines (request_apply)', description: 'Request that an audit baseline be applied to devices; a person approves it in the web app', category: 'Security & Compliance' },
       // Full-control W12 (#6782): reversible, tenant-internal (writes need your MFA session).
       { name: 'manage_software_catalog (create/update/import_package)', description: 'Add a software package to the catalog or edit its name and description (a partner-wide package needs approval)', category: 'Fleet Operations' },
       { name: 'manage_software_deployments (cancel)', description: 'Cancel the pending installs of a software deployment', category: 'Fleet Operations' },
@@ -593,7 +593,6 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_groups (create/update/delete)', description: 'Create, update, or delete device groups', category: 'Fleet Operations' },
       // #10149: membership writes feed group-targeted policies and agent run scope.
       { name: 'manage_groups (add_devices/remove_devices)', description: 'Add devices to or remove devices from a static group', category: 'Fleet Operations' },
-      { name: 'manage_automations (run)', description: 'Run an automation on demand', category: 'Fleet Operations' },
       // Ticketing (P2-4, #4191)
       { name: 'manage_tickets (move_org)', description: 'Move a ticket to a different organization', category: 'Ticketing' },
       { name: 'manage_tickets (edit_comment/delete_comment)', description: 'Edit or delete a ticket comment (customer-visible text, no restore)', category: 'Ticketing' },

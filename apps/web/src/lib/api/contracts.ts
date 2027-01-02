@@ -220,6 +220,16 @@ export type ContractCurrencyIneligibleReason =
   | 'BROKEN_CONTRACT_LINEAGE'
   | 'UNBILLED_MONETARY_ROWS';
 
+/** A draft invoice that blocks a change of currency. */
+export interface BlockingDraftInvoice {
+  id: string;
+  invoiceNumber: string | null;
+  issueDate: string | null;
+  createdAt: string;
+  total: string;
+  currencyCode: string;
+}
+
 export interface ContractCurrencyMismatch {
   contractId: string;
   contractName: string;
@@ -231,6 +241,8 @@ export interface ContractCurrencyMismatch {
   nextBillingAt: string | null;
   draftMonetaryInvoiceCount: number;
   blockingDraftInvoiceIds: string[];
+  /** The newest of them, ten at most. Absent for a person who may not read invoices. */
+  blockingDraftInvoices?: BlockingDraftInvoice[];
   orphanedBillingPeriodCount: number;
   activeChangeEligible: boolean;
   ineligibleReason: ContractCurrencyIneligibleReason | null;

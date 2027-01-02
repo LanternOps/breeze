@@ -24,6 +24,9 @@ import { asRecord, normalizeStorageIdentity } from './backupStorageIdentity';
 //    as that issue's "single-device destination"): broken on one explicit
 //    refusal or missing destination, otherwise on its last two decisive
 //    occurrences both bad.
+//  - Broken for good (permanent): most failing devices agree on a refusal or a
+//    missing destination, or every decisive device got one of the two, whichever
+//    it was (#11781): some stores answer 403 to one request and 404 to the next.
 //  - Healthy only on affirmative evidence: no failing device, and clean
 //    occurrences from min(2, decisive devices) devices after the latest
 //    destination failure. Anything else is unknown.
@@ -77,6 +80,11 @@ export type BackupDestinationEvaluation = {
   severity: 'permanent' | 'transient' | null;
   /** The failing devices' cause when a strict majority agree; otherwise null. */
   cause: BackupFailureCause | null;
+  /**
+   * Broken with no majority cause, but every decisive device was refused or told
+   * that the bucket or its data is missing (#11781). Permanent, like one of them.
+   */
+  refusing: boolean;
   failingDevices: number;
   /** Devices with any terminal outcome on the current identity in the lookback. */
   totalDevices: number;
@@ -194,10 +202,14 @@ export function evaluateBackupDestination(input: {
     state = 'healthy';
   }
 
+  const refusing = state === 'broken' && cause === null && failing.length === decisiveDevices
+    && failingCauses.every((c) => c !== null && PERMANENT_DESTINATION_CAUSES.has(c));
+
   return {
     state,
-    severity: state === 'broken' ? (cause && PERMANENT_DESTINATION_CAUSES.has(cause) ? 'permanent' : 'transient') : null,
+    severity: state === 'broken' ? (refusing || (cause && PERMANENT_DESTINATION_CAUSES.has(cause)) ? 'permanent' : 'transient') : null,
     cause,
+    refusing,
     failingDevices: failing.length,
     totalDevices: runs.size,
     since: streakStarts.length > 0 ? new Date(Math.min(...streakStarts)) : null,

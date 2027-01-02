@@ -2,10 +2,14 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitorActivityTab from './MonitorActivityTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -82,8 +86,17 @@ const EPISODES = [
   },
 ];
 
+/** The entry in the device's row menu, which this opens; null when the row offers none. */
+const resetOf = (deviceId: string) => {
+  const menu = screen.queryAllByTestId(`monitor-devices-list-menu-agent:${deviceId}`)[0];
+  if (menu) fireEvent.click(menu);
+  return screen.queryByTestId(`monitor-devices-list-action-monitor-reset-agent:${deviceId}`);
+};
+
 describe('MonitorActivityTab (#5290)', () => {
   beforeEach(() => {
+  // Without devices:read the list needs nothing but the monitor's own answer.
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'alerts', action: 'read' }, { resource: 'alerts', action: 'write' }] } } as never);
     vi.clearAllMocks();
   });
 
@@ -93,19 +106,19 @@ describe('MonitorActivityTab (#5290)', () => {
       return json({ data: [] });
     });
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-row-d1')).toBeInTheDocument());
-    expect(screen.getByTestId('monitor-activity-row-d2')).toBeInTheDocument();
-    expect(screen.getByTestId('monitor-activity-state-d1')).not.toHaveTextContent('unknown');
-    expect(screen.getByTestId('monitor-activity-open-since-d1').textContent).not.toBe('—');
+    await waitFor(() => expect(screen.getByTestId('monitor-devices-list-table-row-agent:d1')).toBeInTheDocument());
+    expect(screen.getByTestId('monitor-devices-list-table-row-agent:d2')).toBeInTheDocument();
+    expect(screen.getAllByTestId('monitor-activity-state-d1')[0]!).not.toHaveTextContent('unknown');
+    expect(screen.getAllByTestId('monitor-activity-open-since-d1')[0]!.textContent).not.toBe('—');
   });
 
   it('shows an Escalated badge and the pause notice when responses are paused', async () => {
     fetchMock.mockResolvedValue(json({ data: ROWS }));
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-row-d2')).toBeInTheDocument());
-    expect(screen.getByTestId('monitor-activity-escalated-d2')).toBeInTheDocument();
-    expect(screen.getByTestId('monitor-activity-paused-d2')).toBeInTheDocument();
-    expect(screen.queryByTestId('monitor-activity-escalated-d1')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('monitor-devices-list-table-row-agent:d2')).toBeInTheDocument());
+    expect(screen.getAllByTestId('monitor-activity-escalated-d2')[0]!).toBeInTheDocument();
+    expect(screen.getAllByTestId('monitor-activity-paused-d2')[0]!).toBeInTheDocument();
+    expect(screen.queryAllByTestId('monitor-activity-escalated-d1')[0] ?? null).toBeNull();
   });
 
   it("lists the device's episodes newest first when a row is expanded", async () => {
@@ -115,8 +128,8 @@ describe('MonitorActivityTab (#5290)', () => {
       return json({ data: [] });
     });
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-row-d1')).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId('monitor-activity-expand-d1'));
+    await waitFor(() => expect(screen.getByTestId('monitor-devices-list-table-row-agent:d1')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByTestId('monitor-devices-list-inline-monitor-episodes-agent:d1')[0]!);
     await waitFor(() => expect(screen.getByTestId('monitor-activity-episode-ep-new')).toBeInTheDocument());
     const episodeEls = screen.getAllByTestId(/^monitor-activity-episode-/);
     expect(episodeEls.map((el) => el.getAttribute('data-testid'))).toEqual([
@@ -127,10 +140,10 @@ describe('MonitorActivityTab (#5290)', () => {
     expect(alerts[0]).toHaveAttribute('href', `/alerts/${EPISODES.find((ep) => ep.id === 'ep-new')!.alertId}`);
   });
 
-  it('shows the empty state when the monitor has never evaluated', async () => {
+  it('says that no device is covered when the monitor covers none', async () => {
     fetchMock.mockResolvedValue(json({ data: [] }));
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-empty')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('monitor-activity-empty')).toHaveTextContent('No devices are covered by this monitor yet.'));
   });
 
   it('calls POST /monitor-definitions/:id/devices/:deviceId/reset through runAction', async () => {
@@ -140,8 +153,8 @@ describe('MonitorActivityTab (#5290)', () => {
       return json({ data: [] });
     });
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-reset-d2')).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId('monitor-activity-reset-d2'));
+    await screen.findAllByTestId('monitor-activity-escalated-d2');
+    fireEvent.click(resetOf('d2')!);
     fireEvent.click(await screen.findByTestId('monitor-activity-reset-confirm'));
 
     await waitFor(() =>
@@ -159,12 +172,12 @@ describe('MonitorActivityTab (#5290)', () => {
       return json({ data: [] });
     });
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-reset-d2')).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId('monitor-activity-reset-d2'));
+    await screen.findAllByTestId('monitor-activity-escalated-d2');
+    fireEvent.click(resetOf('d2')!);
     fireEvent.click(await screen.findByTestId('monitor-activity-reset-confirm'));
 
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-    expect(screen.getByTestId('monitor-activity-escalated-d2')).toBeInTheDocument();
+    expect(screen.getAllByTestId('monitor-activity-escalated-d2')[0]!).toBeInTheDocument();
   });
 
   it('refetches and clears the Escalated/paused badges after a successful reset', async () => {
@@ -183,21 +196,21 @@ describe('MonitorActivityTab (#5290)', () => {
       return json({ data: [] });
     });
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-escalated-d2')).toBeInTheDocument());
-    expect(screen.getByTestId('monitor-activity-paused-d2')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByTestId('monitor-activity-escalated-d2')[0]!).toBeInTheDocument());
+    expect(screen.getAllByTestId('monitor-activity-paused-d2')[0]!).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('monitor-activity-reset-d2'));
+    fireEvent.click(resetOf('d2')!);
     fireEvent.click(await screen.findByTestId('monitor-activity-reset-confirm'));
 
     await waitFor(() => expect(devicesCallCount).toBe(2));
-    await waitFor(() => expect(screen.queryByTestId('monitor-activity-escalated-d2')).toBeNull());
-    expect(screen.queryByTestId('monitor-activity-paused-d2')).toBeNull();
+    await waitFor(() => expect(screen.queryAllByTestId('monitor-activity-escalated-d2')[0] ?? null).toBeNull());
+    expect(screen.queryAllByTestId('monitor-activity-paused-d2')[0] ?? null).toBeNull();
   });
 
   it('hides the reset button when the pair is not escalated', async () => {
     fetchMock.mockResolvedValue(json({ data: ROWS }));
     render(<MonitorActivityTab monitorId="m1" />);
-    await waitFor(() => expect(screen.getByTestId('monitor-activity-row-d1')).toBeInTheDocument());
-    expect(screen.queryByTestId('monitor-activity-reset-d1')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('monitor-devices-list-table-row-agent:d1')).toBeInTheDocument());
+    expect(resetOf('d1')).toBeNull();
   });
 });

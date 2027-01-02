@@ -1,7 +1,11 @@
 import '@/lib/i18n';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+}));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 import FleetTimeSyncReport from './FleetTimeSyncReport';
 

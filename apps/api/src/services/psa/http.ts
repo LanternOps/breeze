@@ -46,6 +46,24 @@ export function validatePsaBaseUrl(rawUrl: string): string | null {
   return result.ok ? null : result.reason ?? 'URL is not safe';
 }
 
+/**
+ * Why a base URL cannot be saved or tested, or null. It consists of scheme,
+ * host and an optional path (some products are served below one): adapters
+ * append their own path and query, and credentials belong in the credential
+ * fields. Checked when a connection is written or tested.
+ */
+export function psaBaseUrlPartsError(rawUrl: string): string | null {
+  // The raw text, because `URL` reports an empty query or fragment as absent.
+  if (rawUrl.includes('?')) return 'URL must not contain a query';
+  if (rawUrl.includes('#')) return 'URL must not contain a fragment';
+  try {
+    const url = new URL(rawUrl);
+    return url.username || url.password ? 'URL must not contain a user name or password' : null;
+  } catch {
+    return 'URL is not valid';
+  }
+}
+
 function urlHost(rawUrl: string): string {
   try {
     return new URL(rawUrl).host;

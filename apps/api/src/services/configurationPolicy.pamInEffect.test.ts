@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * authority is refused, and a policy with no `pam` link needs nothing extra.
  */
 
+// The order of the row locks is checked against Postgres (configPolicyChangeLockOrder.integration.test.ts).
+vi.mock('./configPolicyRowLock', () => ({ lockConfigPolicies: vi.fn(async () => undefined) }));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),

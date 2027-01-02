@@ -6,6 +6,7 @@ import {
   verifyConsentIdentityResultSchema,
   type ExecutorFailureCode,
   type IdentityFailureCode,
+  type IdentityFailureReason,
   type M365SyncActionResponse,
   type ReadActionRequest,
   type ReadActionResult,
@@ -131,21 +132,28 @@ async function fetchCredential(
   }
 }
 
-type IdentityFailureResult = { success: false; errorCode: IdentityFailureCode };
+type IdentityFailureResult = { success: false; errorCode: IdentityFailureCode; reason?: IdentityFailureReason };
 
-function identityFailed(errorCode: IdentityFailureCode): IdentityFailureResult {
+function identityFailed(errorCode: Exclude<IdentityFailureCode, 'identity_token_invalid'>): IdentityFailureResult {
   return { success: false, errorCode };
 }
 
+/** Every `identity_token_invalid` says why: the code alone covers a dozen different faults (#15047). */
+function identityInvalid(reason: IdentityFailureReason): IdentityFailureResult {
+  return { success: false, errorCode: 'identity_token_invalid', reason };
+}
+
 /** Only the two administrator-actionable identity outcomes survive; all else is invalid. */
-function identityFailureCode(error: unknown): IdentityFailureCode {
-  if (
-    error instanceof MicrosoftIdentityFailure
-    && (error.code === 'tenant_mismatch' || error.code === 'admin_role_required')
-  ) {
-    return error.code;
+function identityFailure(error: unknown): IdentityFailureResult {
+  if (error instanceof MicrosoftIdentityFailure) {
+    return error.code === 'identity_token_invalid'
+      ? identityInvalid(error.reason ?? 'token_malformed')
+      : identityFailed(error.code);
   }
-  return 'identity_token_invalid';
+  if (error instanceof MicrosoftTokenClientError) {
+    return identityInvalid(error.code === 'token_provider_rejected' ? 'code_redemption_rejected' : 'code_redemption_failed');
+  }
+  return identityInvalid('token_malformed');
 }
 
 /**
@@ -204,9 +212,9 @@ export async function verifyIdentityOperation(
   request: VerifyConsentIdentityRequest,
   dependencies: ExecutorOperationDependencies,
 ): Promise<VerifyConsentIdentityResult> {
-  if (request.redirectUri !== dependencies.callbackUrl) return identityFailed('identity_token_invalid');
+  if (request.redirectUri !== dependencies.callbackUrl) return identityInvalid('callback_mismatch');
   if (request.expectedTenantId !== null && !CANONICAL_UUID.test(request.expectedTenantId)) {
-    return identityFailed('identity_token_invalid');
+    return identityInvalid('request_invalid');
   }
   const credential = await fetchCredential(dependencies);
   if (typeof credential === 'string') return identityFailed('credential_unavailable');
@@ -226,7 +234,7 @@ export async function verifyIdentityOperation(
         nonce: request.nonce,
       }, dependencies);
     } catch (error) {
-      return identityFailed(identityFailureCode(error));
+      return identityFailure(error);
     }
     const result = verifyConsentIdentityResultSchema.safeParse({
       success: true,
@@ -235,7 +243,7 @@ export async function verifyIdentityOperation(
       administratorUsername: identity.administratorUsername,
       verifiedAt: new Date().toISOString(),
     });
-    return result.success ? result.data : identityFailed('identity_token_invalid');
+    return result.success ? result.data : identityInvalid('token_malformed');
   } finally {
     tokenClient = undefined;
     credential.certificatePem = '';

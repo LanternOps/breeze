@@ -8,6 +8,7 @@ const ctx = vi.hoisted(() => ({ open: false, opened: 0 }));
 
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
+  runAfterDbContextCommit: vi.fn((_label: string, fn: () => unknown) => { void fn(); }),
   hasDbAccessContext: vi.fn(() => ctx.open),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => {
     ctx.opened += 1;
@@ -87,6 +88,7 @@ describe('apply_cis_remediation handler', () => {
     const out = JSON.parse(await tool().handler(input(action), auth()));
     expect(out.queued).toBe(1);
     expect(mockDb.insert).toHaveBeenCalledTimes(1);
+    expect(scheduleCisRemediationWithResult).toHaveBeenCalledTimes(1);
   });
 
   it('never turns an action it does not know into an apply', async () => {

@@ -19,16 +19,22 @@ concurrency:
 env:
   PNPM_VERSION: '10.34.5'
   GO_VERSION: '1.26.12'
+  # As in ci.yml: git gives up on a crawling checkout, and actions/checkout tries
+  # again on a new connection (three attempts).
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
 
 # Least-privilege default; the SARIF-uploading job opts into
 # security-events: write per-job below.
 permissions:
   contents: read
 
+# Every job sets `timeout-minutes`: without one a hung job may run for 360 minutes.
 jobs:
   npm-audit:
     name: NPM Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     # Read-only: this job installs and scans the checked-out code (PR code on
     # pull_request runs). The tracking issue is written by npm-audit-issue.
     outputs:
@@ -103,6 +109,7 @@ jobs:
   npm-audit-issue:
     name: NPM Audit tracking issue
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [npm-audit]
     if: always() && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
     permissions:
@@ -219,6 +226,7 @@ jobs:
   go-vuln:
     name: Go Vulnerability Check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -262,6 +270,7 @@ jobs:
   cargo-audit:
     name: Cargo Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -287,6 +296,7 @@ jobs:
   trivy-fs-scan:
     name: Trivy Filesystem Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
@@ -383,6 +393,7 @@ jobs:
   trivy-image-scan:
     name: Trivy Image Scan (${{ matrix.image }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # How many reports fixable-findings-issue must find.
     outputs:
       images: ${{ strategy.job-total }}
@@ -509,6 +520,7 @@ jobs:
   fixable-findings-issue:
     name: Fixable findings tracking issue
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [trivy-fs-scan, trivy-image-scan]
     if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
     permissions:
@@ -594,6 +606,7 @@ jobs:
   workflow-lint:
     name: Workflow Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

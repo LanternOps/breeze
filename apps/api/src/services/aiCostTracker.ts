@@ -10,6 +10,7 @@ import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessC
 import { aiSessions, aiCostUsage, aiBudgets, organizations } from '../db/schema';
 import { aiAgentRuns } from '../db/schema/aiAgents';
 import { eq, and, sql, desc, isNotNull, isNull, inArray, type SQL } from 'drizzle-orm';
+import { chosenOrder, textOrder } from '../utils/listSort';
 import { AI_BUDGET_DEFAULTS } from '@breeze/shared';
 import { getRedis } from './redis';
 import { rateLimiter } from './rate-limit';
@@ -824,7 +825,10 @@ export async function updateBudget(orgId: string, requested: {
  */
 export async function getSessionHistory(
   orgId: string,
-  options: { limit?: number; offset?: number; flagged?: boolean },
+  options: {
+    limit?: number; offset?: number; flagged?: boolean;
+    sort?: 'title' | 'model' | 'turns' | 'cost' | 'status' | 'flaggedAt' | 'createdAt'; order?: 'asc' | 'desc';
+  },
   /** Topology M4-D2: the CALLER's pinned-site visibility, applied before LIMIT/OFFSET. Absent = no pinned session is shown. */
   topologyVisibility: TopologySessionVisibility = { kind: 'none' },
   /** Whether the caller may read a session's free text (`aiSessionContentAccess.ts`). */
@@ -858,11 +862,12 @@ export async function getSessionHistory(
   const topologyCondition = topologySessionCondition(topologyVisibility);
   if (topologyCondition) conditions.push(topologyCondition);
 
+  const title = sql<string | null>`CASE WHEN ${contentVisible} THEN ${aiSessions.title} END`;
   return db
     .select({
       id: aiSessions.id,
       userId: aiSessions.userId,
-      title: sql<string | null>`CASE WHEN ${contentVisible} THEN ${aiSessions.title} END`,
+      title,
       contentWithheld: sql<boolean>`NOT ${contentVisible}`,
       model: aiSessions.model,
       turnCount: aiSessions.turnCount,
@@ -877,7 +882,16 @@ export async function getSessionHistory(
     })
     .from(aiSessions)
     .where(and(...conditions))
-    .orderBy(desc(aiSessions.createdAt), desc(aiSessions.id))
+    .orderBy(...chosenOrder({
+      // What the caller is shown, never the stored title itself.
+      title: textOrder(title),
+      model: textOrder(aiSessions.model),
+      turns: aiSessions.turnCount,
+      cost: aiSessions.totalCostCents,
+      status: sql`${aiSessions.status}::text`,
+      flaggedAt: aiSessions.flaggedAt,
+      createdAt: aiSessions.createdAt,
+    }, options), desc(aiSessions.createdAt), desc(aiSessions.id))
     .limit(limit)
     .offset(offset);
 }

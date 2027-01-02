@@ -57,5 +57,6 @@ export async function quietPeriodOffModule() {
     })),
     takeAutomationEventRunSlot: vi.fn(async () => true),
     countTriggerOutcome: vi.fn(async () => {}),
+    releaseAutomationRunDevices: vi.fn(async () => {}),
   };
 }

@@ -17,10 +17,14 @@ import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
+import { OrgInText } from "../settings/OrgName";
 
 type Connection = {
   connected: boolean;
@@ -77,6 +81,9 @@ function M365ConnectionCard({
   consentAvailable = false,
 }: M365IntegrationProps) {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write");
+  // The connection holds for the whole organization: with a limit to some sites there is no form, only its state.
+  const siteLimited = useSiteLimit() === "limited" && mayChange;
   const fieldId = useId();
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const jwt = useJwtClaims();
@@ -102,6 +109,15 @@ function M365ConnectionCard({
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
   const isConnected = !!connection?.connected;
+  // What was typed before the limit was known is gone, the secret first of all.
+  useCloseWhenSiteLimited(siteLimited, !loading, () => {
+    setTenantId(connection?.tenantId ?? "");
+    setClientId(connection?.clientId ?? "");
+    setClientSecret("");
+    setShowSecret(false);
+    setConfirmingDisconnect(false);
+    setSaveState({ status: "idle" });
+  });
 
   const status: M365LegacyStatus = loading
     ? "loading"
@@ -145,7 +161,10 @@ function M365ConnectionCard({
           return;
         }
         setLoadError(
-          `Failed to load connection (${res.status}): ${(json as Record<string, unknown>).error ?? res.statusText}`,
+          t("m365Integration.loadConnectionFailedStatus", {
+            status: res.status,
+            reason: String((json as Record<string, unknown>).error ?? res.statusText),
+          }),
         );
         return;
       }
@@ -159,7 +178,9 @@ function M365ConnectionCard({
       }
     } catch (err) {
       setLoadError(
-        `Failed to load connection: ${err instanceof Error ? err.message : "Network error"}`,
+        t("m365Integration.loadConnectionFailed", {
+          reason: err instanceof Error ? err.message : t("m365Integration.networkError"),
+        }),
       );
     }
   }, []);
@@ -288,7 +309,7 @@ function M365ConnectionCard({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">
               {orgName
-                ? t("m365Integration.legacyHeadingForOrg", { orgName })
+                ? <OrgInText id={orgId} name={orgName}>{(org) => t("m365Integration.legacyHeadingForOrg", { orgName: org })}</OrgInText>
                 : t("m365Integration.legacyHeading")}
               <MaturityBadge feature="m365" className="ml-2 align-middle" />
             </h2>
@@ -341,7 +362,7 @@ function M365ConnectionCard({
             <li>{t("m365Integration.doesNotPowerReports")}</li>
           </ul>
         </div>
-        {consentAvailable && (
+        {consentAvailable && !siteLimited && (
           <p
             data-testid="m365-legacy-use-consent"
             className="font-medium md:col-span-2"
@@ -362,8 +383,12 @@ function M365ConnectionCard({
         />
       ) : (
       <>
+      {/* Where consent is available, its first step says it for the whole section. */}
+      {siteLimited && !consentAvailable && <SiteLimitNotice about="microsoft365" />}
+      {/* The answer to what was sent just before the limit was known. */}
+      {siteLimited && saveState.status === "error" && <p role="alert" className="mt-2 text-sm text-destructive">{saveState.message}</p>}
       {/* Connection card */}
-      <div className="rounded-xl border bg-card p-6 shadow-xs">
+      {!siteLimited && <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h3 className="text-base font-semibold">
           {t("m365Integration.connection")}
         </h3>
@@ -443,6 +468,7 @@ function M365ConnectionCard({
           </ol>
         </details>
 
+        <PermissionFieldset allowed={mayChange}>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label htmlFor={`${fieldId}-tenant`} className="mb-1 block text-sm font-medium">
@@ -585,7 +611,8 @@ function M365ConnectionCard({
             </span>
           )}
         </div>
-      </div>
+        </PermissionFieldset>
+      </div>}
 
       {/* Status card */}
       {isConnected && (
@@ -613,7 +640,7 @@ function M365ConnectionCard({
               <span className="text-foreground">
                 {connection?.lastVerifiedAt
                   ? formatDateTime(connection.lastVerifiedAt)
-                  : "Never"}
+                  : t("m365Integration.never")}
               </span>
             </div>
           </div>

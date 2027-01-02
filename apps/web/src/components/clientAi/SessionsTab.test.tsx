@@ -1,15 +1,15 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SessionsTab from './SessionsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { tableRow } from '@/__tests__/listRowKit';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (original) => ({ ...(await original<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
 
-const org = vi.hoisted(() => ({ currentOrgId: null as string | null, organizations: [] as { id: string; name: string }[] }));
-vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: typeof org) => unknown) => selector(org),
-}));
+const inHeader = (currentOrgId: string | null, organizations: { id: string; name: string }[] = []) =>
+  useOrgStore.setState({ currentOrgId, organizations: organizations as never });
 
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -111,23 +111,31 @@ function mockApi(listRow: Record<string, unknown> = LIST_ROW, detail: unknown = 
   });
 }
 
+const signIn = (...grants: string[]) => useAuthStore.setState({
+  user: { permissions: grants.map((grant) => ({ resource: grant.split(':')[0], action: grant.split(':')[1] })) } as never,
+  tokens: { accessToken: 'token' } as never,
+  preferencesUnread: false,
+});
+/** The session's row in the table, by its title. */
+const row = (title = 'Q3 budget review') => tableRow(title);
+const openRow = async (title = 'Q3 budget review') => fireEvent.click(within(await row(title)).getByRole('link', { name: title }));
+
 describe('SessionsTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    org.currentOrgId = null;
-    org.organizations = [];
+    window.localStorage.clear();
+    inHeader(null);
+    signIn('*:*');
     window.history.replaceState(null, '', '/ai-for-office#sessions');
   });
 
   it('lists sessions and shows the transcript with redaction badges + tool trail', async () => {
     mockApi();
     render(<SessionsTab />);
-    await waitFor(() =>
-      expect(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`)).toBeInTheDocument()
-    );
-    expect(screen.getByText('finance.user@contoso.com')).toBeInTheDocument();
+    await row();
+    expect(within(await row()).getByText('finance.user@contoso.com')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`));
+    await openRow();
     await waitFor(() =>
       expect(screen.getByTestId('ai-office-redaction-creditCard')).toBeInTheDocument()
     );
@@ -156,10 +164,8 @@ describe('SessionsTab', () => {
       return makeJsonResponse({ data: [{ orgId: ORG_ID, orgName: 'Contoso Accounting' }] });
     });
     render(<SessionsTab />);
-    await waitFor(() =>
-      expect(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`)).toBeInTheDocument()
-    );
-    fireEvent.click(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`));
+    await row();
+    await openRow();
     await waitFor(() => expect(screen.getByTestId('ai-office-tool-exec-t-refused')).toBeInTheDocument());
 
     const card = screen.getByTestId('ai-office-tool-exec-t-refused');
@@ -171,11 +177,9 @@ describe('SessionsTab', () => {
   it('flags a session with a reason (exact POST payload)', async () => {
     mockApi();
     render(<SessionsTab />);
-    await waitFor(() =>
-      expect(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`)).toBeInTheDocument()
-    );
+    await row();
 
-    fireEvent.click(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`));
+    await openRow();
     await waitFor(() => expect(screen.getByTestId('ai-office-session-flag')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('ai-office-session-flag'));
@@ -216,10 +220,8 @@ describe('SessionsTab', () => {
     });
 
     render(<SessionsTab />);
-    await waitFor(() =>
-      expect(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`)).toBeInTheDocument()
-    );
-    fireEvent.click(screen.getByTestId(`ai-office-session-row-${SESSION_ID}`));
+    await row();
+    await openRow();
     await waitFor(() => expect(screen.getByTestId('ai-office-session-unflag')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('ai-office-session-unflag'));
@@ -256,9 +258,7 @@ describe('SessionsTab', () => {
     it('labels the list row and shows the dated banner instead of "no messages"', async () => {
       mockApi(purgedRow, purgedDetail);
       render(<SessionsTab />);
-      const row = await screen.findByTestId(`ai-office-session-row-${SESSION_ID}`);
-      expect(row).toHaveTextContent('Removed by retention');
-      fireEvent.click(row);
+      await openRow('Removed by retention');
       const banner = await screen.findByTestId('ai-office-session-transcript-purged');
       expect(banner).toHaveTextContent(/Transcript removed by retention on/);
       expect(banner).toHaveTextContent(/2027/);
@@ -268,9 +268,8 @@ describe('SessionsTab', () => {
     it('renders unchanged when transcriptPurgedAt is null', async () => {
       mockApi({ ...LIST_ROW, transcriptPurgedAt: null }, { ...DETAIL, session: { ...DETAIL.session, transcriptPurgedAt: null } });
       render(<SessionsTab />);
-      const row = await screen.findByTestId(`ai-office-session-row-${SESSION_ID}`);
-      expect(row).not.toHaveTextContent('Removed by retention');
-      fireEvent.click(row);
+      expect(await row()).not.toHaveTextContent('Removed by retention');
+      await openRow();
       await screen.findByTestId('ai-office-redaction-creditCard');
       expect(screen.queryByTestId('ai-office-session-transcript-purged')).toBeNull();
     });
@@ -279,7 +278,7 @@ describe('SessionsTab', () => {
   it('a session is a link that opens it, by keyboard and in a new tab too', async () => {
     mockApi();
     render(<SessionsTab />);
-    const link = await screen.findByRole('link', { name: 'Q3 budget review' });
+    const link = within(await row()).getByRole('link', { name: 'Q3 budget review' });
     expect(link.getAttribute('href')).toBe(`#sessions/${SESSION_ID}`);
     fireEvent.click(link);
     expect(await screen.findByTestId('ai-office-redaction-creditCard')).toBeInTheDocument();
@@ -375,7 +374,7 @@ describe('SessionsTab', () => {
     window.history.replaceState(null, '', `/ai-for-office#sessions/${id}`);
     mockApi();
     render(<SessionsTab />);
-    await screen.findByTestId(`ai-office-session-row-${SESSION_ID}`);
+    await row();
     expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/client-ai/admin/sessions/'))).toEqual([]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -397,7 +396,7 @@ describe('SessionsTab', () => {
 
   it('says that the users of the organization could not be read', async () => {
     mockApi(); // answers 500 for the users of an organization
-    org.currentOrgId = ORG_ID;
+    inHeader(ORG_ID);
     render(<SessionsTab />);
     expect(await screen.findByTestId('ai-office-sessions-users-failed')).toHaveTextContent('The users could not be loaded');
   });
@@ -423,8 +422,7 @@ describe('SessionsTab', () => {
 
   it('starts from the organization in the header, and "All organizations" reads them all', async () => {
     mockApi();
-    org.currentOrgId = ORG_ID;
-    org.organizations = [{ id: ORG_ID, name: 'Contoso Accounting' }];
+    inHeader(ORG_ID, [{ id: ORG_ID, name: 'Contoso Accounting' }]);
     render(<SessionsTab />);
     await waitFor(() => expect(reads('sessions')).not.toHaveLength(0));
     expect(screen.getByTestId('ai-office-sessions-org')).toHaveValue(ORG_ID);
@@ -446,14 +444,182 @@ describe('SessionsTab', () => {
       }
       return answer(input, init);
     });
-    org.currentOrgId = ORG_ID;
-    const { rerender } = render(<SessionsTab />);
+    inHeader(ORG_ID);
+    render(<SessionsTab />);
     await waitFor(() => expect(reads('sessions')).not.toHaveLength(0));
-    org.currentOrgId = 'org-b';
-    rerender(<SessionsTab />);
+    act(() => inHeader('org-b'));
     await waitFor(() => expect(String(reads('sessions').at(-1)![0])).toContain('orgId=org-b'));
-    expect(await screen.findByText('Contoso Accounting', { selector: 'td, td *' })).toBeInTheDocument();
+    await row();
     await act(async () => { releaseLate(); });
-    expect(screen.getByText('Contoso Accounting', { selector: 'td, td *' })).toBeInTheDocument();
+    expect(await row()).toBeInTheDocument();
+  });
+
+  describe('as a shared list', () => {
+    /** 120 sessions, answered page by page as the server does. */
+    const mockPages = () => {
+      mockApi();
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (!String(input).startsWith('/client-ai/admin/sessions?')) return answer(input, init);
+        const query = new URL(String(input), 'http://x').searchParams;
+        const [limit, offset] = [Number(query.get('limit')), Number(query.get('offset'))];
+        const data = Array.from({ length: Math.min(limit, 120 - offset) }, (_, i) => ({
+          ...LIST_ROW, id: i === 0 ? SESSION_ID : `row-${offset + i}`, title: `Session ${offset + i + 1}`,
+        }));
+        return makeJsonResponse({ data, pagination: { total: 120, limit, offset } });
+      });
+    };
+    const lastQuery = () => String(reads('sessions').at(-1)![0]).split('?')[1];
+
+    it('says how many of how many are shown, and offers neither a sort nor a search of one page', async () => {
+      mockPages();
+      render(<SessionsTab />);
+      await row('Session 1');
+      expect(screen.getByTestId('ai-office-sessions-list')).toHaveTextContent(/1\D+50\D+120/);
+      expect(screen.queryByRole('button', { name: /^Sort by/ })).toBeNull();
+      expect(screen.queryByRole('searchbox')).toBeNull();
+    });
+
+    it('a session opened on page 2 leaves page 2 behind it, and closing it does too', async () => {
+      window.history.replaceState(null, '', '/ai-for-office#sessions&sessions.page=2&sessions.flagged=1');
+      mockPages();
+      render(<SessionsTab />);
+      await openRow('Session 51');
+      expect(await screen.findByTestId('ai-office-redaction-creditCard')).toBeInTheDocument();
+      expect(window.location.hash).toBe(`#sessions/${SESSION_ID}&sessions.page=2&sessions.flagged=1`);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(window.location.hash).toBe('#sessions&sessions.page=2&sessions.flagged=1');
+      expect(await row('Session 51')).toBeInTheDocument();
+      expect(reads('sessions').map(([u]) => String(u).split('?')[1])).toEqual(['limit=50&offset=50&flagged=true']);
+    });
+
+    it('a copied link opens the session over the page and filter it was seen in', async () => {
+      window.history.replaceState(null, '', `/ai-for-office#sessions/${SESSION_ID}&sessions.page=3&sessions.flagged=1`);
+      mockPages();
+      render(<SessionsTab />);
+      expect(await screen.findByTestId('ai-office-redaction-creditCard')).toBeInTheDocument();
+      expect(lastQuery()).toBe('limit=50&offset=100&flagged=true');
+      expect(screen.getByTestId('ai-office-sessions-flagged')).toBeChecked();
+    });
+
+    it('another filter starts at page 1, with one request', async () => {
+      window.history.replaceState(null, '', '/ai-for-office#sessions&sessions.page=2');
+      mockPages();
+      render(<SessionsTab />);
+      await row('Session 51');
+      fireEvent.click(screen.getByTestId('ai-office-sessions-flagged'));
+      await row('Session 1');
+      expect(reads('sessions').map(([u]) => String(u).split('?')[1])).toEqual(['limit=50&offset=50', 'limit=50&offset=0&flagged=true']);
+      expect(window.location.hash).toBe('#sessions&sessions.flagged=1');
+    });
+
+    it('keeps the page, the rows and the open session after it was flagged', async () => {
+      window.history.replaceState(null, '', `/ai-for-office#sessions/${SESSION_ID}&sessions.page=2`);
+      mockPages();
+      render(<SessionsTab />);
+      fireEvent.click(await screen.findByTestId('ai-office-session-flag'));
+      fireEvent.click(screen.getByTestId('ai-office-flag-confirm'));
+      await waitFor(() => expect(reads('sessions')).toHaveLength(2));
+      expect(lastQuery()).toBe('limit=50&offset=50');
+      expect(await row('Session 51')).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Session transcript' })).toBeInTheDocument();
+    });
+
+    it('names the organization as a link while all are shown, and not beside the one that is chosen', async () => {
+      mockApi();
+      render(<SessionsTab />);
+      expect(within(await row()).getByRole('link', { name: 'Contoso Accounting' })).toHaveAttribute('href', `/organizations/${ORG_ID}`);
+      await screen.findByRole('option', { name: 'Contoso Accounting' });
+      fireEvent.change(screen.getByTestId('ai-office-sessions-org'), { target: { value: ORG_ID } });
+      await waitFor(() => expect(lastQuery()).toContain('orgId='));
+      expect(within(await row()).queryByText('Contoso Accounting')).toBeNull();
+    });
+
+    it('puts neither the title nor the reason of a flag into a title attribute or the address', async () => {
+      mockApi({ ...LIST_ROW, flaggedAt: '2026-06-11T00:00:00Z', flagReason: 'Names a salary' });
+      const { container } = render(<SessionsTab />);
+      await openRow();
+      await screen.findByTestId('ai-office-redaction-creditCard');
+      const titles = [...container.ownerDocument.querySelectorAll('[title]')].map((el) => el.getAttribute('title'));
+      expect(titles.filter((text) => /budget|salary/i.test(text ?? ''))).toEqual([]);
+      expect(window.location.href).not.toMatch(/budget|salary/i);
+    });
+
+    it('offers Flag to who may change an organization only', async () => {
+      mockApi();
+      signIn('organizations:read', 'ai_sessions:read_all');
+      render(<SessionsTab />);
+      await openRow();
+      await screen.findByTestId('ai-office-redaction-creditCard');
+      expect(screen.queryByTestId('ai-office-session-flag')).toBeNull();
+    });
+
+    it('asks before Escape drops a typed reason', async () => {
+      mockApi();
+      render(<SessionsTab />);
+      await openRow();
+      fireEvent.click(await screen.findByTestId('ai-office-session-flag'));
+      fireEvent.change(screen.getByTestId('ai-office-flag-reason'), { target: { value: 'Card number' } });
+      fireEvent.keyDown(screen.getByTestId('ai-office-flag-reason'), { key: 'Escape' });
+      expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('ai-office-flag-reason')).toHaveValue('Card number');
+    });
+
+    it('says that the sessions could not be read, and Retry reads them', async () => {
+      mockApi();
+      const answer = fetchMock.getMockImplementation()!;
+      let broken = true;
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input).startsWith('/client-ai/admin/sessions?') && broken ? makeJsonResponse({}, false, 500) : answer(input, init));
+      render(<SessionsTab />);
+      const retry = await screen.findByTestId('ai-office-sessions-list-state-retry');
+      broken = false;
+      fireEvent.click(retry);
+      expect(await row()).toBeInTheDocument();
+    });
+
+    it('Back to page 2 from a filtered list shows page 2 again', async () => {
+      window.history.replaceState(null, '', '/ai-for-office#sessions&sessions.page=2');
+      mockPages();
+      render(<SessionsTab />);
+      await row('Session 51');
+      window.history.pushState(null, '', '/ai-for-office#sessions&sessions.flagged=1');
+      act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await row('Session 1');
+      act(() => window.history.back());
+      expect(await row('Session 51')).toBeInTheDocument();
+      expect(window.location.hash).toContain('sessions.page=2');
+    });
+
+    it('a session flagged while the list still loads is shown as flagged', async () => {
+      mockPages();
+      const answer = fetchMock.getMockImplementation()!;
+      let release = () => {};
+      let first = true;
+      let flagged = false;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).startsWith('/client-ai/admin/sessions?') && first) {
+          first = false;
+          await new Promise<void>((resolve) => { release = resolve; });
+          // What the server read before the flag was set.
+          return answer(input, init);
+        }
+        if (String(input).endsWith('/flag')) flagged = true;
+        if (flagged && String(input).startsWith('/client-ai/admin/sessions?')) {
+          return makeJsonResponse({ data: [{ ...LIST_ROW, flaggedAt: '2026-06-11T00:00:00Z' }], pagination: { total: 1, limit: 50, offset: 0 } });
+        }
+        return answer(input, init);
+      });
+      window.history.replaceState(null, '', `/ai-for-office#sessions/${SESSION_ID}`);
+      render(<SessionsTab />);
+      fireEvent.click(await screen.findByTestId('ai-office-session-flag'));
+      fireEvent.click(screen.getByTestId('ai-office-flag-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      expect(reads('sessions')).toHaveLength(1);
+      await act(async () => { release(); });
+      await waitFor(() => expect(reads('sessions')).toHaveLength(2));
+      await waitFor(() => expect(screen.getByTestId(`ai-office-sessions-list-table-row-${SESSION_ID}`)).toHaveTextContent('Flagged'));
+    });
   });
 });

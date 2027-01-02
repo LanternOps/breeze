@@ -97,6 +97,69 @@ describe('PartnerServicePrincipalsPage', () => {
     expect(screen.getByText('Weavestream')).toBeInTheDocument();
   });
 
+  const key = (id: string, over: Record<string, unknown> = {}) => ({ id, name: id, keyPrefix: `brz_${id}`, status: 'active', expiresAt: null, rateLimit: 600, ...over });
+  const principalWith = (over: Record<string, unknown> = {}) => ({
+    id: PRINCIPAL_ID, name: 'Weavestream', description: null, status: 'active', scopes: ['devices:read'],
+    expiresAt: null, sourceCidrs: [], owner: OWNER, keys: [], ...over,
+  });
+
+  it('sorts the keys of a principal by every column, each principal for itself', async () => {
+    mocks.fetchWithAuth.mockResolvedValue(response({ data: [
+      principalWith({ keys: [
+        key('b', { status: 'revoked', expiresAt: '2099-02-01T00:00:00.000Z', rateLimit: 10, lastUsedAt: '2026-02-01T00:00:00.000Z' }),
+        key('a', { rateLimit: 300 }),
+        key('c', { expiresAt: '2099-01-01T00:00:00.000Z', rateLimit: 20, lastUsedAt: '2026-01-01T00:00:00.000Z' }),
+      ] }),
+      principalWith({ id: 'p2', name: 'Other', keys: [key('z'), key('y')] }),
+    ] }));
+    render(<PartnerServicePrincipalsPage />);
+    await screen.findByText('Weavestream');
+    const names = () => screen.getAllByTestId(/^principal-key-/).map((row) => row.getAttribute('data-testid')!.replace('principal-key-', ''));
+    const sortBy = (column: string) => fireEvent.click(screen.getByTestId(`principal-keys-${PRINCIPAL_ID}-sort-${column}`));
+    sortBy('name');
+    expect(names()).toEqual(['a', 'b', 'c', 'z', 'y']);
+    sortBy('prefix');
+    sortBy('prefix');
+    expect(names()).toEqual(['c', 'b', 'a', 'z', 'y']);
+    sortBy('status');
+    expect(names().slice(0, 3).at(-1)).toBe('b');
+    sortBy('expiry');
+    expect(names()).toEqual(['c', 'b', 'a', 'z', 'y']);
+    sortBy('lastUsed');
+    expect(names()).toEqual(['c', 'b', 'a', 'z', 'y']);
+    sortBy('rateLimit');
+    expect(names()).toEqual(['b', 'c', 'a', 'z', 'y']);
+  });
+
+  it('many keys and many principals have pages', async () => {
+    mocks.fetchWithAuth.mockResolvedValue(response({ data: [
+      principalWith({ keys: Array.from({ length: 60 }, (_, i) => key(`k${i}`)) }),
+      ...Array.from({ length: 59 }, (_, i) => principalWith({ id: `p${i}`, name: `Principal ${i}` })),
+    ] }));
+    render(<PartnerServicePrincipalsPage />);
+    await screen.findByText('Weavestream');
+    expect(screen.getAllByTestId(/^principal-key-/)).toHaveLength(50);
+    fireEvent.click(screen.getByTestId(`principal-keys-${PRINCIPAL_ID}-pager-next`));
+    expect(screen.getAllByTestId(/^principal-key-/)).toHaveLength(10);
+    expect(screen.getAllByTestId(/^principal-status-/)).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('service-principals-pager-next'));
+    expect(screen.getAllByTestId(/^principal-status-/)).toHaveLength(10);
+    expect(screen.queryByText('Weavestream')).toBeNull();
+  });
+
+  it('principals can be sorted by name', async () => {
+    const one = (await principalListResponse().json()).data[0];
+    mocks.fetchWithAuth.mockImplementation(async () => response({ data: ['Alpha', 'Zulu'].map((name) => ({ ...one, id: `p-${name}`, name, keys: [] })) }));
+    render(<PartnerServicePrincipalsPage />);
+    fireEvent.change(await screen.findByTestId('service-principals-sort'), { target: { value: 'name:desc' } });
+    expect(screen.getAllByTestId(/^principal-status-/).map((el) => el.dataset.testid)).toEqual(['principal-status-p-Zulu', 'principal-status-p-Alpha']);
+  });
+
+  it('the owner opens their user row', async () => {
+    render(<PartnerServicePrincipalsPage />);
+    expect(await screen.findByRole('link', { name: 'Pat Owner' })).toHaveAttribute('href', `/settings/users#${OWNER_ID}`);
+  });
+
   it('lists only masked prefixes', async () => {
     render(<PartnerServicePrincipalsPage />);
     expect(await screen.findByText('Weavestream')).toBeInTheDocument();

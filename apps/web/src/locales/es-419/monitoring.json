@@ -238,6 +238,7 @@
       "site": "Sitio",
       "noSite": "Sin sitio",
       "sitesFailed": "No se pudieron cargar los sitios.",
+      "noSiteToTest": "No tiene ningún sitio en esta organización, por lo que no hay ninguna alerta que probar.",
       "manage": "Administrar la entrega",
       "draft": "La vista previa usa los valores actuales del editor.",
       "skipped": "Omitido {{name}}: {{reason}}",
@@ -531,6 +532,8 @@
     "title": "Reglas de alerta heredadas",
     "description": "Reglas de alerta independientes que no son gestionadas por un monitor. Conviértalas para obtener respuestas, entrega y escalamiento en un solo lugar.",
     "empty": "Ninguna regla de alerta independiente necesita conversión.",
+    "object": "reglas de alerta heredadas",
+    "searchScope": "Buscar reglas de alerta por nombre, plantilla u organización",
     "columns": {
       "name": "Nombre",
       "template": "Plantilla",
@@ -545,6 +548,8 @@
       "device": "Dispositivo"
     },
     "convert": "Convertir en monitor",
+    "convertNamed": "Convertir en monitor: {{name}}",
+    "partnerWideLocked": "Esta regla se aplica a todas las organizaciones. Solo una persona con acceso a todas puede convertirla.",
     "converted": "Convertida",
     "notConvertible": "Las condiciones de esta regla no se pueden expresar como un solo monitor.",
     "systemManaged": "Regla administrada por el sistema. Breeze genera esta alerta por sí mismo, así que no hay nada que convertir.",
@@ -554,9 +559,17 @@
     },
     "truncated": "No se muestran todas las reglas. Convierta las reglas que aparecen aquí y vuelva a abrir esta lista para ver el resto."
   },
+  "ruleLists": {
+    "filterNotHere": "Esta lista solo se puede filtrar por una severidad y un estado a la vez.",
+    "cut": "No se muestran todas las alertas integradas. Seleccione una organización para ver todas las suyas.",
+    "noneInPart": "Ninguna de las reglas leídas coincide. No se leyeron todas las reglas.",
+    "sortCut": "Solo se leyó una parte de las reglas, por lo que no se pueden ordenar."
+  },
   "builtInRules": {
     "title": "Alertas integradas",
     "description": "Alertas que Breeze genera por sí mismo. Desactiva una para detener esa alerta en su organización; las alertas ya abiertas siguen abiertas hasta que las resuelvas.",
+    "object": "alertas integradas",
+    "searchScope": "Buscar alertas integradas por nombre u organización",
     "columns": {
       "name": "Nombre",
       "organization": "Organización",
@@ -576,13 +589,20 @@
   },
   "devices": {
     "title": "Dispositivos",
+    "count": "Dispositivos ({{formatted}})",
+    "countAtLeast": "Dispositivos ({{formatted}} o más)",
+    "limit": "Es posible que esta lista no esté completa: se comprueban como máximo {{formatted}} dispositivos por monitor y hay más que puede cubrir. Los números corresponden solo a los dispositivos listados.",
+    "unavailable": "Eliminado o no disponible",
+    "unavailableTitle": "Eliminados o no disponibles ({{formatted}})",
+    "unavailableHint": "El monitor aún tiene un estado para estos dispositivos. No se puede ejecutar ninguna acción en ellos.",
+    "orgUnknown": "organización desconocida",
     "columns": {
-      "device": "Dispositivo",
       "enabled": "Habilitado",
       "overrides": "Anulaciones",
       "source": "Política de origen"
     },
     "empty": "Todavía no hay dispositivos cubiertos por este monitor.",
+    "noneOfFirst": "Este monitor no cubre ninguno de los primeros {{formatted}} dispositivos. Hay más dispositivos que no se comprobaron.",
     "openPolicy": "Abrir política",
     "errors": {
       "fetch": "No se pudieron cargar los dispositivos"
@@ -591,7 +611,6 @@
   "activity": {
     "title": "Actividad",
     "columns": {
-      "device": "Dispositivo",
       "state": "Estado",
       "openSince": "Abierto desde",
       "episodesInWindow": "Episodios en la ventana",
@@ -613,13 +632,18 @@
       "success": "Escalamiento restablecido",
       "error": "No se pudo restablecer el escalamiento"
     },
-    "empty": {
-      "title": "Aún no hay actividad",
-      "body": "Este monitor todavía no ha evaluado ningún dispositivo."
+    "filters": {
+      "search": "Buscar dispositivos por nombre o sitio",
+      "responsesPaused": "Respuestas en pausa",
+      "notHere": "Los dispositivos de un monitor no se pueden filtrar por esto"
     },
     "loadFailed": "No se pudo cargar la actividad de este monitor.",
+    "factsFailed": "No se pudieron cargar el estado, el sistema operativo y el sitio de los dispositivos. Hasta entonces no se puede ejecutar ninguna acción en ellos.",
+    "orgsFailed": "No se pudieron cargar las organizaciones de los dispositivos.",
     "episodes": {
       "title": "Episodios",
+      "titleOf": "Episodios en {{device}}",
+      "show": "Ver episodios",
       "empty": "Aún no hay episodios en este dispositivo.",
       "loadFailed": "No se pudieron cargar los episodios de este dispositivo.",
       "openAlert": "Abrir la alerta",
@@ -827,6 +851,7 @@
           "sync_disabled": "La sincronización horaria está deshabilitada",
           "sync_stale": "No hay sincronizaciones correctas recientes",
           "correction_refused": "Se rechazó la corrección de hora",
+          "clock_offset": "El reloj del dispositivo está mal",
           "timezone_mismatch": "La zona horaria difiere de la esperada",
           "policy_not_applied": "No se aplicó la política de hora",
           "policy_conflict_gpo": "Una directiva de grupo controla la configuración de hora"
@@ -874,21 +899,12 @@
     },
     "filters": {
       "allSites": "Todos los sitios",
-      "allStates": "Todas las impresoras",
-      "search": "Buscar impresoras",
       "clear": "Borrar filtros",
-      "site": "Filtrar por sitio",
-      "state": "Filtrar por estado"
+      "site": "Filtrar por sitio"
     },
     "columns": {
       "printer": "Impresora",
-      "organization": "Organización",
-      "site": "Sitio",
-      "supplies": "Consumibles",
-      "lowest": "Más bajo",
-      "runsOut": "Se agota",
-      "pages30d": "Páginas, 30 días",
-      "lastReading": "Última lectura"
+      "site": "Sitio"
     },
     "state": {
       "notMonitored": "Sin supervisar",

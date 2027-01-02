@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('./AuditFilters', () => ({
   default: ({ onApply }: { onApply: (f: unknown) => void }) => (
@@ -35,7 +36,7 @@ async function renderSearch(row: unknown) {
   vi.mocked(fetchWithAuth).mockImplementation(async () =>
     new Response(JSON.stringify({ data: [row], pagination: { total: 1, totalPages: 1 } }), { status: 200 }));
   render(<AuditLogViewer orgId="org-record-1" />);
-  await screen.findByText('Dana Reed');
+  await tableScreen.findByText('Dana Reed');
 }
 
 beforeEach(() => {
@@ -47,14 +48,14 @@ beforeEach(() => {
 describe('AuditLogViewer — links', () => {
   it('links the actor and the resource when the entry carries their ids', async () => {
     await renderSearch(entry());
-    expect(screen.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER}`);
-    expect(screen.getByRole('link', { name: 'edge-01' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+    expect(tableScreen.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER}`);
+    expect(tableScreen.getByRole('link', { name: 'edge-01' })).toHaveAttribute('href', `/devices/${DEVICE}`);
   });
 
   it('shows text to a person who may open neither', async () => {
     allowed.clear();
     await renderSearch(entry());
-    expect(screen.getByText('edge-01')).toBeInTheDocument();
+    expect(tableScreen.getByText('edge-01')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
@@ -62,7 +63,7 @@ describe('AuditLogViewer — links', () => {
     allowed.add('organizations:read');
     const org = entry({ action: 'organization.update', resource: { type: 'organization', id: DEVICE, name: 'Acme Dental' } });
     await renderSearch(org);
-    expect(screen.getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', expect.stringContaining(`/organizations/${DEVICE}`));
+    expect(tableScreen.getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', expect.stringContaining(`/organizations/${DEVICE}`));
     cleanup();
     scope = 'organization';
     await renderSearch(org);
@@ -75,10 +76,10 @@ describe('AuditLogViewer — links', () => {
   it('links a ticket entry that is about one ticket', async () => {
     allowed.add('tickets:read');
     await renderSearch(ticketEntry('ticket.status_change', {}));
-    expect(screen.getByRole('link', { name: 'the entry' })).toHaveAttribute('href', expect.stringContaining(DEVICE));
+    expect(tableScreen.getByRole('link', { name: 'the entry' })).toHaveAttribute('href', expect.stringContaining(DEVICE));
     cleanup();
     await renderSearch(ticketEntry('ticket.bulk_status', { ticketIds: [DEVICE], updated: 1 }));
-    expect(screen.getByRole('link', { name: 'the entry' })).toBeInTheDocument();
+    expect(tableScreen.getByRole('link', { name: 'the entry' })).toBeInTheDocument();
   });
 
   it.each([
@@ -87,14 +88,14 @@ describe('AuditLogViewer — links', () => {
   ])('does not link a bulk entry that %s', async (_what, details) => {
     allowed.add('tickets:read');
     await renderSearch(ticketEntry('ticket.bulk_status', details));
-    expect(screen.getByText('the entry')).toBeInTheDocument();
+    expect(tableScreen.getByText('the entry')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'the entry' })).toBeNull();
   });
 
   it("links a policy entry only when its id is a policy's", async () => {
     const policy = (action: string) => entry({ action, resource: { type: 'configuration_policy', id: DEVICE, name: 'the entry' } });
     await renderSearch(policy('config_policy.assign'));
-    expect(screen.getByRole('link', { name: 'the entry' })).toHaveAttribute('href', `/configuration-policies/${DEVICE}`);
+    expect(tableScreen.getByRole('link', { name: 'the entry' })).toHaveAttribute('href', `/configuration-policies/${DEVICE}`);
     cleanup();
     // This one carries the organization's id when no policy was written.
     await renderSearch(policy('network_check.convert_to_monitor'));
@@ -108,7 +109,7 @@ describe('AuditLogViewer — links', () => {
     ['an answer without ids', { resource: 'edge-01', resourceType: 'device', user: { name: 'Dana Reed', email: '', role: 'user' } }, 'edge-01'],
   ])('does not link %s', async (_what, over, name) => {
     await renderSearch(entry(over));
-    await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
+    await waitFor(() => expect(tableScreen.getByText(name)).toBeInTheDocument());
     expect(screen.queryByRole('link', { name })).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { PERMISSION_GRANTS as PERMISSIONS } from '@breeze/shared';
 import { db,runOutsideDbContext,withSystemDbAccessContext } from '../../db';
-import { authMiddleware,requirePermission } from '../../middleware/auth';
+import { authMiddleware,requirePermission,requireScope } from '../../middleware/auth';
 import { autopayRequestRecipientResourceDigest } from '../../services/mfaStepUpGrant';
 import { requireBillingStepUp } from '../billingStepUp';
 import { hasPermission, type UserPermissions } from '../../services/permissions';
@@ -13,20 +13,19 @@ import { requireAutopayEnabled } from '../../services/autopay/autopayGate';
 import { listAutopayEnrollments } from '../../services/autopay/enrollmentViews';
 import { requestAutopay,pauseAutopay,resumeAutopay,turnOffAutopay } from '../../services/autopay/enrollmentService';
 export const autopayRoutes=new Hono();
+const scopes=requireScope('partner','system');
 const manage=requirePermission(PERMISSIONS.BILLING_MANAGE.resource,PERMISSIONS.BILLING_MANAGE.action);
 for(const path of ['/billing/autopay','/billing/autopay/requests','/orgs/:orgId/autopay']) {
-  autopayRoutes.use(path,authMiddleware,manage,requireAutopayEnabled());
+  autopayRoutes.use(path,authMiddleware,scopes,manage,requireAutopayEnabled());
 }
 autopayRoutes.onError(autopayErrorHandler);
 const orgParam=z.object({orgId:z.string().uuid()});
 const allowed=(actor:ReturnType<typeof invoiceActorFrom>,ids:string[])=>actor.userId!==null&&actor.partnerId!==null&&
   ids.every(id=>actor.accessibleOrgIds===null||actor.accessibleOrgIds.includes(id));
-/** The invoice of the last charge is named only to a caller who may open invoices,
- *  so also of a scope that the invoice routes admit. */
+/** The invoice of the last charge is named only to a caller who may open invoices. */
 const reader=(c:{get:(k:string)=>unknown})=>{
   const perms=c.get('permissions') as UserPermissions|undefined;
-  const orgScope=(c.get('auth') as {scope?:string}).scope==='organization';
-  return {canReadInvoices:!orgScope&&!!perms&&hasPermission(perms,PERMISSIONS.INVOICES_READ.resource,PERMISSIONS.INVOICES_READ.action)};
+  return {canReadInvoices:!!perms&&hasPermission(perms,PERMISSIONS.INVOICES_READ.resource,PERMISSIONS.INVOICES_READ.action)};
 };
 autopayRoutes.get('/billing/autopay',async c=>{
   const data=await listAutopayEnrollments(invoiceActorFrom(c),undefined,reader(c));

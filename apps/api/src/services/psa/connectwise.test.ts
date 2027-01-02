@@ -223,12 +223,13 @@ describe('error classification', () => {
   });
 
   it('keeps the response body out of the message and scrubs + caps the snippet', async () => {
-    const body = `echo Authorization: ${AUTH} Bearer abc.def.ghi priv-key-456 pub-key-123 client-789 ${'z'.repeat(2000)}`;
-    psaFetchMock.mockResolvedValueOnce(new Response(body, { status: 400 }));
+    const message = `echo Authorization: ${AUTH} Bearer abc.def.ghi.jkl.mno.pqr priv-key-456 pub-key-123 client-789 ${'z '.repeat(2000)}`;
+    psaFetchMock.mockResolvedValueOnce(json({ message }, 400));
     const err = await captureError(provider().listBoards());
     expect(err.message).not.toContain('echo');
-    expect(err.message).not.toContain('zzz');
+    expect(err.message).not.toContain('z z');
     expect(err.bodySnippet.length).toBeLessThanOrEqual(PSA_ADAPTER_ERROR_BODY_MAX);
+    expect(err.bodySnippet).toContain('echo Authorization');
     for (const secret of [AUTH.slice(6), 'priv-key-456', 'pub-key-123', 'client-789', 'abc.def.ghi']) {
       expect(err.bodySnippet).not.toContain(secret);
     }

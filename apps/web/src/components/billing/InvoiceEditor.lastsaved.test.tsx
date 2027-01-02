@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceEditor from './InvoiceEditor';
+import { UnsavedDraft } from './shared/draftWork';
 import type { InvoiceDetail } from './invoiceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -147,15 +148,16 @@ describe('InvoiceEditor — autosave hint + last-saved indicator', () => {
       return json({ data: {} });
     });
     const onPending = vi.fn();
-    const onUnsaved = vi.fn();
 
     render(
-      <InvoiceEditor
-        detail={draft()}
-        onChanged={vi.fn()}
-        onPendingEditsChange={onPending}
-        onUnsavedEditsChange={onUnsaved}
-      />,
+      <UnsavedDraft question="Leave?">
+        {({ refused }) => (
+          <>
+            <output data-testid="refused">{refused?.name}</output>
+            <InvoiceEditor detail={draft()} onChanged={vi.fn()} onPendingEditsChange={onPending} />
+          </>
+        )}
+      </UnsavedDraft>,
     );
     await waitFor(() => expect(screen.getByTestId('invoice-editor')).toBeInTheDocument());
 
@@ -163,13 +165,13 @@ describe('InvoiceEditor — autosave hint + last-saved indicator', () => {
     fireEvent.change(textarea, { target: { value: 'Edited' } });
     fireEvent.blur(textarea);
 
-    await waitFor(() => expect(onUnsaved).toHaveBeenLastCalledWith('Notes'));
+    await waitFor(() => expect(screen.getByTestId('refused')).toHaveTextContent('Notes'));
     expect(onPending).toHaveBeenLastCalledWith(false);
 
     // Retrying the same field succeeds → the block lifts.
     failNext = false;
     fireEvent.change(textarea, { target: { value: 'Edited again' } });
     fireEvent.blur(textarea);
-    await waitFor(() => expect(onUnsaved).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(screen.getByTestId('refused')).toBeEmptyDOMElement());
   });
 });

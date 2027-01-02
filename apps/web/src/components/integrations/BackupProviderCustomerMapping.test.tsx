@@ -5,7 +5,16 @@ import BackupProviderCustomerMapping, { type BackupProviderCustomer } from "./Ba
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+const session = vi.hoisted(() => ({ grants: ["organizations:read", "organizations:write"], partnerWide: true as boolean | undefined, org: true }));
+vi.mock("../../stores/auth", () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: session.partnerWide } }),
+}));
+vi.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => session.grants.includes(`${resource}:${action}`) }),
+}));
+vi.mock("@/hooks/useOpensRecords", () => ({ useOpensRecords: () => ({ org: session.org, site: true }) }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("../../stores/orgStore", () => ({
   useOrgStore: (selector: (s: { organizations: Array<{ id: string; name: string }> }) => unknown) =>
@@ -19,7 +28,7 @@ const res = (payload: unknown, ok = true): Response =>
 
 const customer = (o: Partial<BackupProviderCustomer> = {}): BackupProviderCustomer => ({
   id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer",
-  vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12,
+  vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12,
   lastSeenAt: "2026-09-15T11:50:00.000Z", countState: "ready", ...o,
 });
 
@@ -27,10 +36,50 @@ const onChanged = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.grants = ["organizations:read", "organizations:write"];
+  session.partnerWide = true;
+  session.org = true;
   fetchMock.mockResolvedValue(res({ success: true }));
 });
 
 describe("BackupProviderCustomerMapping", () => {
+  const shown = () => screen.getAllByTestId(/^backup-mapping-row-/).map((row) => row.getAttribute("data-testid")!.replace("backup-mapping-row-", ""));
+
+  it("sorts by every column that has an order; a count that is not current stands last", () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" onChanged={onChanged} customers={[
+      customer({ id: "b", vendorCustomerName: "Bravo", vendorLevel: "Reseller", deviceCount: 2, orgId: "org-2", mappingSource: "manual" }),
+      customer({ id: "a", vendorCustomerName: "Alpha", vendorLevel: "EndCustomer", deviceCount: 10, mappingSource: "manual_unmapped" }),
+      customer({ id: "c", vendorCustomerName: "Charlie", vendorLevel: "Site", deviceCount: 1, countState: "pending_sync", orgId: "org-1", mappingSource: "manual" }),
+    ]} />);
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-sort-customer"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-sort-level"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("backup-mapping-count-heading"));
+    expect(shown()).toEqual(["b", "a", "c"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Organization" }));
+    expect(shown()).toEqual(["c", "b", "a"]);
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-sort-status"));
+    expect(shown().at(-1)).toBe("a");
+  });
+
+  it("has pages; the question for a mapped account stays over a change of page", async () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" onChanged={onChanged}
+      customers={Array.from({ length: 60 }, (_, i) => customer({ id: `c${i}`, vendorCustomerName: `Customer ${i}`, orgId: "org-1", mappingSource: "manual" }))} />);
+    expect(shown()).toHaveLength(50);
+    fireEvent.change(screen.getByTestId("backup-mapping-select-c3"), { target: { value: "org-2" } });
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-pager-next"));
+    expect(shown()).toHaveLength(10);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Customer 3");
+    fireEvent.click(screen.getByTestId("backup-remap-confirm"));
+    await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/backup/providers/customers/c3/mapping"));
+  });
+
+  it("each select says whose organization it sets", () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer()]} onChanged={onChanged} />);
+    expect(screen.getByRole("combobox", { name: "Organization: Acme North" })).toBeInTheDocument();
+  });
+
   it("PUTs the chosen org for an unmapped customer", async () => {
     render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer()]} onChanged={onChanged} />);
     fireEvent.change(screen.getByTestId("backup-mapping-select-cust-1"), { target: { value: "org-2" } });
@@ -125,21 +174,59 @@ describe("BackupProviderCustomerMapping", () => {
     expect((screen.getByTestId("backup-mapping-select-cust-1") as HTMLSelectElement).value).toBe("__unmapped__");
   });
 
-  it("summarises the unmapped customers and their devices", () => {
+  it("counts the devices of the customers without an organization, as the route's own summary does", () => {
+    // A row of GET /backup/providers/connections/:id/customers holds `deviceCount`, whatever its organization is.
     render(
       <BackupProviderCustomerMapping
         connectionId="conn-1"
         customers={[
-          customer({ id: "cust-1", unmappedDeviceCount: 12 }),
-          customer({ id: "cust-2", unmappedDeviceCount: 6 }),
-          customer({ id: "cust-3", orgId: "org-1", mappingSource: "manual", unmappedDeviceCount: 0 }),
+          customer({ id: "cust-1", deviceCount: 12 }),
+          customer({ id: "cust-2", deviceCount: 6, mappingSource: "manual_unmapped" }),
+          customer({ id: "cust-3", deviceCount: 40, orgId: "org-1", mappingSource: "manual" }),
         ]}
         onChanged={onChanged}
       />,
     );
-    const summary = screen.getByTestId("backup-mapping-summary").textContent ?? "";
-    expect(summary).toContain("2");
-    expect(summary).toContain("18");
+    expect(screen.getByTestId("backup-mapping-summary")).toHaveTextContent(/\b2\b.*\b18\b/);
+  });
+
+  describe("who may not decide", () => {
+    const match = { status: "match", orgId: "org-2", orgName: "Globex", matchKey: "globex" } as unknown as BackupProviderCustomer["suggestion"];
+    const rows = [
+      customer({ id: "a", orgId: "org-1", orgName: "Acme", mappingSource: "auto_name" }),
+      customer({ id: "b", mappingSource: "manual_unmapped" }),
+      customer({ id: "c", suggestion: match }),
+    ];
+    const readOnly = () => {
+      expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+      expect(screen.queryByTestId("backup-mapping-suggestion-c")).toBeNull();
+      expect(screen.queryByTestId("backup-mapping-review-suggestions")).toBeNull();
+      expect(screen.getByTestId("backup-mapping-status-b")).toHaveTextContent("Unmapped (kept)");
+      expect(screen.getByTestId("backup-mapping-status-c")).toHaveTextContent("Not decided yet");
+      expect(screen.getByTestId("backup-mapping-auto-a")).toBeInTheDocument();
+    };
+
+    it("without organizations:write the organization is a link, and nothing can be chosen or accepted", () => {
+      session.grants = ["organizations:read"];
+      render(<BackupProviderCustomerMapping connectionId="conn-1" customers={rows} onChanged={onChanged} />);
+      readOnly();
+      expect(within(screen.getByTestId("backup-mapping-row-a")).getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/organizations/org-1");
+    });
+
+    it("without partner-wide management too; the name is text for who may not open it", () => {
+      session.partnerWide = false;
+      session.org = false;
+      render(<BackupProviderCustomerMapping connectionId="conn-1" customers={rows} onChanged={onChanged} />);
+      readOnly();
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(screen.getByTestId("backup-mapping-row-a")).toHaveTextContent("Acme");
+    });
+
+    it("a session that does not say about the partner keeps the choice", () => {
+      session.partnerWide = undefined;
+      render(<BackupProviderCustomerMapping connectionId="conn-1" customers={rows} onChanged={onChanged} />);
+      expect(screen.getAllByRole("combobox")).toHaveLength(3);
+    });
   });
 
   it("renders an empty state when nothing has been discovered", () => {

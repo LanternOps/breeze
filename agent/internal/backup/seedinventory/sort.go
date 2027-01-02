@@ -249,7 +249,12 @@ func (s *store) merge(visit func(Record) error) error {
 	if err != nil {
 		return err
 	}
-	return s.mergeRuns(s.Runs, done, visit)
+	return s.mergeRuns(s.Runs, done, func(r Record) error {
+		if s.neverRecord(r) {
+			return nil // only a list that an earlier agent saved holds one
+		}
+		return visit(r)
+	})
 }
 
 func (s *store) mergeRuns(runs []run, done []byte, visit func(Record) error) error {

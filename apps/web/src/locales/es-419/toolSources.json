@@ -64,10 +64,10 @@
   },
   "detail": {
     "back": "Volver a las fuentes de herramientas",
+    "object": "fuente de herramientas",
     "rediscover": "Volver a descubrir herramientas",
     "edit": "Editar",
     "delete": "Eliminar",
-    "deleteTitle": "¿Eliminar esta fuente de herramientas?",
     "deleteConfirm": "Sus herramientas descubiertas dejan de ofrecerse a Breeze AI de inmediato y su credencial almacenada se destruye. Esta acción no se puede deshacer.",
     "endpoint": "Punto final",
     "specUrl": "Documento OpenAPI",
@@ -94,7 +94,6 @@
       "error": "Error",
       "disabled": "Deshabilitada"
     },
-    "refreshFailed": "No se pudo volver a leer esta fuente de herramientas. Lo que ve puede estar desactualizado.",
     "stillDiscovering": "El descubrimiento está tardando más de un minuto y continúa en segundo plano.",
     "checkAgain": "Comprobar de nuevo"
   },

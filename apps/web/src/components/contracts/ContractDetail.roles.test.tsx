@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ContractDetail from './ContractDetail';
@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 const showToast = vi.hoisted(() => vi.fn());
 
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
@@ -109,7 +111,7 @@ describe('ContractDetail — per_device_role (#3205)', () => {
       .mockResolvedValueOnce(resp({ data: { currencyCode: 'EUR', periodTotal: '25.00', lines: [], uncoveredDevices: null, overages: [] } }));
     render(<ContractDetail detail={{ ...detail, lines: [roleLine] }} onChanged={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    fireEvent.click(within(await screen.findByTestId('contract-estimate-stale')).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(contractsApi.getContractEstimate).toHaveBeenCalledTimes(2));
   });
 

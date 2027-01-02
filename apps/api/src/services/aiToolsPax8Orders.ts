@@ -7,7 +7,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { PAX8_DRAFT_ACTIONS, pax8ExpectedLineSchema, pax8SubmitAssertionsSchema, pax8AddLineSchema, pax8UpdateLineSchema, pax8ToolSchemas } from './aiToolSchemasPax8';
-import { pax8Clip, pax8DbContext, pax8Error, pax8InputSchema, pax8Page, pax8Partner } from './aiToolsPax8';
+import { pax8Clip, pax8DbContext, pax8Error, pax8InputSchema, pax8Integration, pax8NotConnected, pax8Page, pax8Partner } from './aiToolsPax8';
 import { addOrderLine, getOrderWithLines, getOrCreateDraftOrder, listPax8Orders, removeOrderLine, updateOrderLine, type Pax8OrderLineRow, type Pax8OrderRow } from './pax8OrderService';
 import { previewPax8Order } from './pax8OrderPreview';
 import { preflightOrder, submitOrder, reconcileOrder, type Pax8SubmitRefusalCode, type SubmitResult } from './pax8OrderSubmit';
@@ -27,6 +27,8 @@ const TOOL = 'manage_pax8_orders';
 const WRITES: ReadonlySet<(typeof PAX8_DRAFT_ACTIONS)[number]> = new Set(
   PAX8_DRAFT_ACTIONS.filter(action => action !== 'list' && action !== 'get' && action !== 'preview'),
 );
+/** Besides create_draft. What is staged can still be read, changed and removed after a disconnect. */
+const NEEDS_CONNECTION: ReadonlySet<string> = new Set(['add_line', 'preview', 'preflight', 'submit', 'reconcile']);
 function presentOrder(order: Pax8OrderRow) {
   return { id: order.id, orgId: order.orgId, source: order.source, sourceQuoteId: order.sourceQuoteId, status: order.status,
     pax8CompanyId: order.pax8CompanyId, pax8OrderId: order.pax8OrderId, createdAt: order.createdAt, updatedAt: order.updatedAt,
@@ -59,6 +61,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
       // Preview material includes contract_lines and catalog prices for the whole org.
       if (action === 'preview' && auth.allowedSiteIds !== undefined) return jsonError('Pax8 billing previews require unrestricted organization visibility', 'ACCESS_DENIED');
       const ctx = pax8DbContext(auth, partnerId);
+      const connected = () => withDbAccessContext(ctx, () => pax8Integration(partnerId));
       try {
         if (action === 'list') {
           if (typeof input.orgId === 'string' && !auth.canAccessOrg(input.orgId)) return jsonError('Access to organization denied', 'FORBIDDEN');
@@ -68,6 +71,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
         if (action === 'create_draft') {
           if (typeof input.orgId !== 'string') return jsonError('orgId is required', 'VALIDATION_ERROR');
           if (!auth.canAccessOrg(input.orgId)) return jsonError('Access to organization denied', 'FORBIDDEN');
+          if (!await connected()) return pax8NotConnected();
           const order = await getOrCreateDraftOrder({ partnerId, orgId: input.orgId, actorUserId: await verifiedUserIdOrNull(auth) });
           audit(auth, partnerId, order.orgId, 'pax8.order.create', order.id);
           return bounded({ data: presentOrder(order) });
@@ -77,6 +81,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
         const bundle = await withDbAccessContext(ctx, () => getOrderWithLines({ partnerId, orderId }));
         if (!auth.canAccessOrg(bundle.order.orgId)) return jsonError('Access to organization denied', 'FORBIDDEN');
         if (action === 'get') return bounded({ data: { order: presentOrder(bundle.order), lines: bundle.lines.map(presentLine) } });
+        if (NEEDS_CONNECTION.has(action) && !await connected()) return pax8NotConnected();
         if (action === 'preview') return bounded(await runOutsideDbContext(() => previewPax8Order({ partnerId, orderId })));
         if (action === 'reconcile') {
           try {

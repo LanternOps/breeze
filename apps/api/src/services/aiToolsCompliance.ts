@@ -26,10 +26,11 @@ import { aiCallerExecutableRulesRefusal } from './softwarePolicyExecutableRulesA
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
-import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
+import { cleanupSoftwarePolicyElevations, markPolicyOutOfForce, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
 import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
-import { carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
+import { carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { cancelDisarmedPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { lockComplianceRowsOfPolicy } from './softwareComplianceRowLock';
 import {
   auditSoftwarePolicyToolEvent,
   auditToolDisarmCancel,
@@ -51,24 +52,18 @@ import {
 } from './aiToolsSiteScope';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
-import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
+import { SOFTWARE_RULE_LISTS, type SoftwarePolicyRuleMode } from '@breeze/shared';
+import { givenRuleLists, readRuleList, ruleListChanges, ruleListSaveRefusal, rulesToStore } from './softwarePolicyRuleLists';
+import type { SoftwarePolicyRulesDefinition } from '../db/schema/softwarePolicies';
 
-/**
- * #7947: a rule key only one mode reads (allowlist `permittedOnly`) is refused
- * under any other mode. Same message and code as routes/softwarePolicies.ts.
- */
-function softwareRuleKeyModeRefusal(
-  mode: SoftwarePolicyRuleMode,
-  software: ReadonlyArray<Record<string, unknown>>,
-): { error: string; code: string; issues: Array<{ index: number; key: string }> } | null {
-  const issues = ruleKeyModeIssues(mode, software);
-  if (issues.length === 0) return null;
-  const keys = Array.from(new Set(issues.map((issue) => issue.key))).join(', ');
-  return {
-    error: `Rule option ${keys} is not valid for a ${mode} policy`,
-    code: ERROR_CODES.SOFTWARE_RULE_KEY_MODE_MISMATCH,
-    issues,
-  };
+/** The rule lists a call of manage_software_policy names, without its other fields. */
+function softwareListsOf(input: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(SOFTWARE_RULE_LISTS.map((list) => [list, input[list]]));
+}
+
+/** A policy may hold only `approved`, or only `denied`. */
+function hasSoftwareRule(rules: SoftwarePolicyRulesDefinition): boolean {
+  return SOFTWARE_RULE_LISTS.some((list) => (rules[list]?.length ?? 0) > 0);
 }
 
 type AiToolTier = 1 | 2 | 3 | 4;
@@ -219,7 +214,7 @@ registerTool({
         orgId: { type: 'string', description: 'Organization ID (required for create in partner/system scope)' },
         name: { type: 'string', description: 'Policy name' },
         description: { type: 'string', description: 'Policy description' },
-        mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode. An update to or from allowlist needs software in the same call.' },
+        mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode. An update to or from allowlist needs software in the same call; any change of mode needs approved or denied too if the policy has them.' },
         software: {
           type: 'array',
           items: {
@@ -238,6 +233,8 @@ registerTool({
           },
           description: 'Software rule definitions',
         },
+        approved: { type: 'array', items: { type: 'object' }, description: 'Blocklist only: approved titles, rules as in software. Left out keeps them; send the list without a rule to take it out. New entries are refused.' },
+        denied: { type: 'array', items: { type: 'object' }, description: 'Allowlist only: denied titles, rules as in software. Same handling as approved.' },
         allowUnknown: { type: 'boolean', description: 'Allow unmatched software in allowlist mode' },
         targetType: { type: 'string', enum: ['organization', 'site', 'device_group', 'devices'], description: 'Target scope' },
         targetIds: { type: 'array', items: { type: 'string' }, description: 'Target IDs' },
@@ -315,16 +312,16 @@ registerTool({
       const orgResolution = resolveWritableToolOrgId(auth, typeof input.orgId === 'string' ? input.orgId : undefined);
       if (!orgResolution.orgId) return JSON.stringify({ error: orgResolution.error });
 
-      const rules = normalizeSoftwarePolicyRules({
-        software: Array.isArray(input.software) ? input.software : [],
+      const rules = rulesToStore(null, normalizeSoftwarePolicyRules({
+        ...softwareListsOf(input),
         allowUnknown: input.allowUnknown === true,
-      });
-      if (rules.software.length === 0) {
+      }), input.mode as SoftwarePolicyRuleMode) as unknown as SoftwarePolicyRulesDefinition;
+      if (!hasSoftwareRule(rules)) {
         return JSON.stringify({ error: 'At least one software rule is required' });
       }
 
-      const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode as SoftwarePolicyRuleMode, rules.software);
-      if (createKeyModeRefusal) return JSON.stringify(createKeyModeRefusal);
+      const createListRefusal = ruleListSaveRefusal(null, rules, input.mode as SoftwarePolicyRuleMode);
+      if (createListRefusal) return JSON.stringify(createListRefusal.body);
 
       // #8959: never autoRemove the Breeze agent or Breeze Assist, and arming
       // removal (autoRemove on a rule, or autoUninstall for the whole policy)
@@ -392,7 +389,7 @@ registerTool({
         auditLogAction: 'software_policy.create',
         details: {
           mode: policy.mode,
-          rules: rules.software.length,
+          rules: SOFTWARE_RULE_LISTS.reduce((count, list) => count + (rules[list]?.length ?? 0), 0),
           scheduleWarning,
           ...summarizeEnforcementChange(input),
         },
@@ -419,7 +416,8 @@ registerTool({
       // Locked for the rest of the tool call: the PAM check below and the
       // executable[] carried into the write both judge this exact row, so a
       // concurrent executable-rule change waits instead of being overwritten.
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+      // As the REST PATCH locks it.
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Partner-wide templates are administrable only with the partner-wide
@@ -432,35 +430,35 @@ registerTool({
       const managed = await managedSoftwarePolicyRefusal(existing);
       if (managed) return JSON.stringify(managed);
 
-      // #7947: judged over the resulting (mode, software[]) pair, only when this
+      // The rules this update writes: each list and allowUnknown that the call
+      // leaves out stay as stored, and so do the executable[] rules, which this
+      // tool cannot express. Judged below and stored as judged.
+      const existingRules = (existing.rules ?? {}) as { executable?: unknown[] };
+      const nextMode = (typeof input.mode === 'string' ? input.mode : existing.mode) as SoftwarePolicyRuleMode;
+      const listsGiven = SOFTWARE_RULE_LISTS.filter((list) => Array.isArray(input[list]));
+      const listGiven = listsGiven.length > 0;
+      const nextRules = listGiven || input.allowUnknown !== undefined
+        ? rulesToStore(existing, {
+          ...givenRuleLists(input, normalizeSoftwarePolicyRules(softwareListsOf(input))),
+          allowUnknown: input.allowUnknown,
+        }, nextMode) as unknown as SoftwarePolicyRulesDefinition
+        : undefined;
+
+      // #7947: judged over the resulting mode and lists, only when this
       // update changes either, so a rename or deactivation is never refused
       // for what is stored. Same rule as routes/softwarePolicies.ts PATCH.
-      if (typeof input.mode === 'string' || Array.isArray(input.software)) {
-        const updateKeyModeRefusal = softwareRuleKeyModeRefusal(
-          (typeof input.mode === 'string' ? input.mode : existing.mode) as SoftwarePolicyRuleMode,
-          normalizeSoftwarePolicyRules(
-            Array.isArray(input.software) ? { software: input.software } : existing.rules,
-          ).software,
-        );
-        if (updateKeyModeRefusal) return JSON.stringify(updateKeyModeRefusal);
+      if (typeof input.mode === 'string' || listGiven) {
+        const updateCarriedRefusal = carriedRuleListsRefusal(existing, input.mode, input);
+        if (updateCarriedRefusal) return JSON.stringify(updateCarriedRefusal);
+        const updateListRefusal = ruleListSaveRefusal(existing, normalizeSoftwarePolicyRules(nextRules ?? existing.rules), nextMode);
+        if (updateListRefusal) return JSON.stringify(updateListRefusal.body);
       }
-
-      // The rules this update writes: a software[] replacement and allowUnknown
-      // each keep the other as stored. Judged below and stored as judged.
-      const existingRules = (existing.rules ?? {}) as { software?: unknown; allowUnknown?: boolean; executable?: unknown[] };
-      const nextRules = Array.isArray(input.software) || input.allowUnknown !== undefined
-        ? normalizeSoftwarePolicyRules({
-          software: Array.isArray(input.software) ? input.software : existingRules.software,
-          allowUnknown: typeof input.allowUnknown === 'boolean' ? input.allowUnknown : existingRules.allowUnknown === true,
-        })
-        : undefined;
 
       // #8959: the same protected-title, empty-allowlist and removal-arming gates as the route
       // PATCH, over the post-write state.
-      if (nextRules && Array.isArray(input.software)) {
-        const updateProtectedRefusal = protectedAutoRemoveRefusal(nextRules);
-        if (updateProtectedRefusal) return JSON.stringify(updateProtectedRefusal);
-      }
+      // The first judges only the lists this call gives, so a stored rule never blocks another change.
+      const updateProtectedRefusal = protectedAutoRemoveRefusal(nextRules, listsGiven);
+      if (updateProtectedRefusal) return JSON.stringify(updateProtectedRefusal);
       const removalPatch = {
         mode: typeof input.mode === 'string' ? input.mode : undefined,
         enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,
@@ -512,7 +510,7 @@ registerTool({
       if (resultingArmed && !isPureDeactivation(existing, input)) {
         return JSON.stringify({ error: AI_INSTALL_ARMED_POLICY_REFUSAL_MESSAGE });
       }
-      const carriedListRefusal = carriedSoftwareListRefusal(existing, input.mode, Array.isArray(input.software));
+      const carriedListRefusal = carriedSoftwareListRefusal(existing, input.mode, input);
       if (carriedListRefusal) return JSON.stringify(carriedListRefusal);
 
       const updates: Omit<Partial<typeof softwarePolicies.$inferInsert>, 'approvalGeneration'> & { approvalGeneration?: SQL } = {
@@ -531,15 +529,15 @@ registerTool({
       }
 
       if (nextRules) {
-        if (nextRules.software.length === 0) {
+        // The stored executable rules stay, and a policy may hold only those (as the REST PATCH).
+        const resulting = normalizeSoftwarePolicyRules(nextRules);
+        if (!hasSoftwareRule(resulting) && (resulting.executable?.length ?? 0) === 0) {
           return JSON.stringify({ error: 'At least one software rule is required' });
         }
-        // This tool cannot express executable[] rules, so replacing the
-        // software list keeps the stored ones (and the PAM check above judged
-        // them untouched).
-        updates.rules = Array.isArray(existingRules.executable) && existingRules.executable.length > 0
-          ? { ...nextRules, executable: existingRules.executable as typeof nextRules.executable }
-          : nextRules;
+        updates.rules = nextRules;
+      } else if (nextMode !== existing.mode && readRuleList(existing.rules, 'software').length > 0) {
+        // As the REST PATCH: `since` starts again on a blocklist and goes under any other mode.
+        updates.rules = rulesToStore(existing, {}, nextMode) as unknown as SoftwarePolicyRulesDefinition;
       }
 
       // Same transaction shape as REST PATCH: the write and the PAM elevation
@@ -567,6 +565,8 @@ registerTool({
             policy: existing, before: existing, after: rows[0]!, reason: 'policy_update',
           }));
         }
+        // #15435: as the REST PATCH, off or on again, its wait starts anew.
+        if (typeof input.isActive === 'boolean' && input.isActive !== existing.isActive) await markPolicyOutOfForce(tx, existing.id);
         return rows;
       });
       if (!updated) {
@@ -596,6 +596,7 @@ registerTool({
         auditLogAction: 'software_policy.update',
         details: {
           updatedFields,
+          ...(listGiven ? { ruleLists: ruleListChanges(existing.rules, input, nextRules) } : {}),
           scheduleWarning,
           ...summarizeEnforcementChange(input),
         },
@@ -620,8 +621,9 @@ registerTool({
         );
       }
 
-      // Locked: the uninstalls cancelled below are judged on this row.
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+      // Locked: the uninstalls cancelled below are judged on this row. As the
+      // saves, not FOR UPDATE: the cancel waits for status rows (settlePolicyForce).
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Same partner-wide administration gate as update.
@@ -657,6 +659,7 @@ registerTool({
           }));
         }
 
+        await lockComplianceRowsOfPolicy(existing.id, tx);
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, existing.id));

@@ -37,7 +37,7 @@ export function FlowOverviewTab({ flow }: { flow: FlowRecord }) {
               {definition.inputs.map((input) => (
                 <tr key={input.name} className="border-t">
                   <td className="p-2 font-mono">{input.name}</td>
-                  <td className="p-2 text-muted-foreground">{input.type}</td>
+                  <td className="p-2 text-muted-foreground">{t(/* i18n-dynamic */ `detail.inputType.${input.type}`, { defaultValue: input.type })}</td>
                   <td className="p-2 text-muted-foreground">{input.description ?? ''}</td>
                 </tr>
               ))}

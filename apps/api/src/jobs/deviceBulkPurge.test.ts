@@ -25,7 +25,7 @@ vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/bullmqUtils', () => ({
   enqueueOrReplaceStale: vi.fn(async () => ({ id: 'enqueued' })),
 }));
-vi.mock('../services/auditService', () => ({ createAuditLog: vi.fn(async () => undefined) }));
+vi.mock('../services/auditService', () => ({ insertAuditLogInTransaction: vi.fn(async () => undefined) }));
 vi.mock('../services/agentOrgRateLimit', () => ({
   invalidateOrgDeviceCount: vi.fn(async () => undefined),
 }));
@@ -86,7 +86,7 @@ import {
   type DeviceBulkPurgeResult,
 } from './deviceBulkPurge';
 import { purgeRemovedDevice, DeviceLifecycleError } from '../services/deviceLifecycle';
-import { createAuditLog } from '../services/auditService';
+import { insertAuditLogInTransaction } from '../services/auditService';
 import { invalidateOrgDeviceCount } from '../services/agentOrgRateLimit';
 import { enqueueOrReplaceStale } from '../services/bullmqUtils';
 import { db } from '../db';
@@ -210,11 +210,11 @@ describe('processDeviceBulkPurgeJob', () => {
     const { job } = fakeJob(payload());
     await processDeviceBulkPurgeJob(job as never);
 
-    expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+    expect(insertAuditLogInTransaction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       resourceId: DEV_1,
       details: expect.objectContaining({ uninstallState: 'reattached', force: false }),
     }));
-    expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+    expect(insertAuditLogInTransaction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       resourceId: DEV_2,
       details: expect.objectContaining({ uninstallState: 'completed', force: false }),
     }));
@@ -266,7 +266,7 @@ describe('processDeviceBulkPurgeJob', () => {
       ],
     });
     expect(purgeRemovedDevice).not.toHaveBeenCalled();
-    expect(createAuditLog).not.toHaveBeenCalled();
+    expect(insertAuditLogInTransaction).not.toHaveBeenCalled();
   });
 
   it('records an unexpected error as ERROR and keeps going', async () => {
@@ -302,8 +302,9 @@ describe('processDeviceBulkPurgeJob', () => {
 
     // The device row is GONE, so the audit entry is the only durable record
     // that this destructive operation happened at all.
-    expect(createAuditLog).toHaveBeenCalledTimes(2);
-    expect(createAuditLog).toHaveBeenCalledWith(
+    expect(insertAuditLogInTransaction).toHaveBeenCalledTimes(2);
+    expect(insertAuditLogInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({
         orgId: ORG_A,
         action: 'device.permanent_delete',
@@ -337,7 +338,8 @@ describe('processDeviceBulkPurgeJob', () => {
     const { job } = fakeJob(payload());
     await processDeviceBulkPurgeJob(job as never);
 
-    expect(createAuditLog).toHaveBeenCalledWith(
+    expect(insertAuditLogInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({
         resourceId: DEV_1,
         details: expect.objectContaining({ linkGroupId: 'grp-vm-1', linkGroupDissolved: true, detachedTopologyAlerts: 2 }),
@@ -351,7 +353,7 @@ describe('processDeviceBulkPurgeJob', () => {
     const { job } = fakeJob(payload());
     await processDeviceBulkPurgeJob(job as never);
 
-    const details = vi.mocked(createAuditLog).mock.calls.map((c) => c[0].details ?? {});
+    const details = vi.mocked(insertAuditLogInTransaction).mock.calls.map((c) => c[1].details ?? {});
     expect(details).toHaveLength(2);
     for (const d of details) {
       expect(d).not.toHaveProperty('linkGroupId');
@@ -367,7 +369,7 @@ describe('processDeviceBulkPurgeJob', () => {
     const { job } = fakeJob(payload());
     await processDeviceBulkPurgeJob(job as never);
     expect(invalidateOrgDeviceCount).not.toHaveBeenCalled();
-    expect(createAuditLog).not.toHaveBeenCalled();
+    expect(insertAuditLogInTransaction).not.toHaveBeenCalled();
   });
 
   it('reports progress after every device', async () => {
@@ -411,7 +413,7 @@ describe('processDeviceBulkPurgeJob', () => {
     lockedOrgByDevice.set(DEV_1, ORG_B);
     const { job } = fakeJob(payload());
     await processDeviceBulkPurgeJob(job as never);
-    const auditedIds = vi.mocked(createAuditLog).mock.calls.map((c) => c[0].resourceId);
+    const auditedIds = vi.mocked(insertAuditLogInTransaction).mock.calls.map((c) => c[1].resourceId);
     expect(auditedIds).toEqual([DEV_2]);
   });
 });

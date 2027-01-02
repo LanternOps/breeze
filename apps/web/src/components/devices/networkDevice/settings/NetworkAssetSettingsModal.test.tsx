@@ -5,7 +5,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NetworkAssetSettingsModal } from './NetworkAssetSettingsModal';
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn().mockResolvedValue({
   ok: true, status: 200, json: vi.fn().mockResolvedValue({ data: [] }),

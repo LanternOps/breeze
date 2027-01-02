@@ -10,7 +10,11 @@
     "nextDue": "Sonraki son tarih",
     "lastDelivered": "Son teslim",
     "status": "Durum",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "hizmet çıktıları",
+    "search": "Ada veya açıklamaya göre ara",
+    "searchWithContract": "Ada, açıklamaya veya sözleşmeye göre ara",
+    "oneStatus": "Bu liste aynı anda tek bir durum alır."
   },
   "cadence": {
     "monthly": "Aylık",
@@ -73,6 +77,11 @@
     "autoEvidenceNone": "Yok",
     "autoEvidenceHelp": "Kanıt, vade gününde oluşturulur ve tekrarlama teslim edildiğinde müşteriye görünür hale gelir.",
     "autoEvidenceEmpty": "Henüz kullanılabilir yönetilen kanıt raporu türü yok.",
+    "autoEvidenceTypes": "Rapor türleri",
+    "autoEvidenceOwnReports": "Bu kuruluşun raporları",
+    "autoEvidenceTarget": "Bu kuruluşta zaten bulunan “{{name}}” raporunu çalıştırır.",
+    "autoEvidenceTargetNew": "Bu kuruluşta henüz bu türde bir rapor yok. Kaydettiğinizde oluşturulur.",
+    "autoEvidenceLoadFailed": "Bu kuruluşun raporları yüklenemedi. Yine de bir rapor türü seçebilirsiniz.",
     "owner": "Sorumlu",
     "ticketCategory": "Bilet kategorisi",
     "portalVisible": "Müşteri portalında göster",
@@ -286,12 +295,10 @@
     "collision": "Hiçbir şey taşınmadı. Bu adlar hedef sözleşmede zaten var: {{names}}"
   },
   "bulk": {
-    "select": "{{name}} seç",
-    "selectAll": "Tüm teslimatları seç",
-    "count_one": "{{count}} seçili",
-    "count_other": "{{count}} seçili",
     "reschedule": "Seçilenleri yeniden planla",
-    "clear": "Temizle",
+    "dialogTitle": "Teslimatları yeniden planla",
+    "explain_one": "Bu teslimatın en eski açık oluşumu yeni son tarihi alır:",
+    "explain_other": "Bu {{count}} teslimatın her birinin en eski açık oluşumu yeni son tarihi alır:",
     "newDate": "Yeni son tarih",
     "done_one": "{{count}} oluşum yeniden planlandı",
     "done_other": "{{count}} oluşum yeniden planlandı",

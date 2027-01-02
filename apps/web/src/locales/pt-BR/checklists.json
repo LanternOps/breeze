@@ -6,7 +6,9 @@
     "addPlaceholder": "Adicionar uma etapa",
     "add": "Adicionar",
     "internalOnly": "Interno — nunca exibido ao cliente",
-    "detailPlaceholder": "Nota opcional para esta etapa"
+    "detailPlaceholder": "Nota opcional para esta etapa",
+    "start": "Adicionar checklist",
+    "createTemplate": "Criar um modelo de checklist para reutilizar etapas"
   },
   "actions": {
     "moveUp": "Mover para cima",

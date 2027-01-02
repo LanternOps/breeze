@@ -108,7 +108,7 @@ afterEach(() => {
 describe('custom field definitions across a change of signed-in user', () => {
   it('sign-out drops both caches, and the next user of the same partner reads fresh', async () => {
     await userAReadsEverything();
-    await apiLogout();
+    await apiLogout('user_request');
     expect(useOrgStore.getState().currentPartnerId).toBe('p-1');
     expectNothingOfUserA();
     signIn('user-b');
@@ -152,7 +152,7 @@ describe('custom field definitions across a change of signed-in user', () => {
     const store = useCustomFieldDefinitionsStore.getState();
     const readingY = store.fetchCustomFieldDefinitionsForOrg(ORG_Y);
     const readingShared = store.fetchCustomFieldDefinitions();
-    await apiLogout();
+    await apiLogout('user_request');
     resolveY(ok([def('a_saw_y')]));
     resolveShared(ok([def('a_saw_shared')]));
     await Promise.all([readingY, readingShared]);

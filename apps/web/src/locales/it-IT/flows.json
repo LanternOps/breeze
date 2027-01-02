@@ -71,12 +71,19 @@
     "schedule": "Pianificazione",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manuale"
+    "manual": "Manuale",
+    "unknown": "Un avvio che questa versione non riconosce"
   },
   "detail": {
     "back": "Torna ai flussi",
     "trigger": "Trigger",
     "inputs": "Input",
+    "inputType": {
+      "string": "Testo",
+      "number": "Numero",
+      "boolean": "Sì o no",
+      "uuid": "Identificativo"
+    },
     "steps": "Passaggi",
     "version": "Revisione {{version}}",
     "quietPeriod": "Periodo di quiete: {{duration}}",
@@ -98,6 +105,7 @@
     "slug": "Identificativo"
   },
   "step": {
+    "numbered": "Passaggio {{n}}: {{what}}",
     "tool": "Strumento",
     "tier": "Livello {{tier}}",
     "approval": "Approvazione",
@@ -125,7 +133,7 @@
     },
     "notify": {
       "channel": "Canale: {{channel}}",
-      "openDelivery": "Apri le impostazioni di consegna"
+      "chooseScope": "(scegli {{scope}} nell’intestazione per aprirlo)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -249,7 +257,7 @@
     "invalidUuid": "{{name}} deve essere un ID valido.",
     "inputsInvalid": "Alcuni input non sono validi:",
     "notEnabled": "Questo flusso non è attivo, quindi non può essere eseguito.",
-    "delegationScopeRestricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi eseguire un flusso che opera sull’intera organizzazione.",
+    "delegationScopeRestricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi eseguire, interrompere né disattivare un flusso che opera sull’intera organizzazione.",
     "interactiveUserRequired": "Solo una persona con accesso effettuato può avviare un’esecuzione manuale. Accedi all’app web e riprova.",
     "orgForbidden": "Non hai accesso a questa organizzazione.",
     "notManual": "Questo flusso non si esegue manualmente. Parte dal suo trigger."
@@ -313,9 +321,30 @@
   "runDetail": {
     "title": "Esecuzione del flusso",
     "object": "esecuzione del flusso",
-    "back": "Torna alle esecuzioni",
     "awaitingApproval": "Questa esecuzione è in pausa finché qualcuno non approva un passaggio.",
     "openApprovals": "Apri approvazioni",
+    "openRequest": "Apri la richiesta",
+    "openRequestOfItem": "Apri la richiesta di {{step}}, elemento {{index}}",
+    "cancel": {
+      "title": "Annullare questa esecuzione di {{flow}}?",
+      "message": "L’esecuzione per {{org}} si ferma e non può essere ripresa. Ciò che i suoi passaggi hanno fatto non viene annullato.",
+      "done": "Già terminati",
+      "underWay": "In corso",
+      "notStarted": "Non ancora iniziati",
+      "none": "Nessuno",
+      "mayFinish": "Ciò che questo passaggio sta facendo può ancora terminare.",
+      "requestWithdrawn": "Se la sua richiesta di approvazione è ancora aperta, viene ritirata. Un’azione già approvata può ancora terminare.",
+      "keep": "Mantieni l’esecuzione",
+      "meanwhile": "Un passaggio può iniziare o terminare prima che l’esecuzione si fermi.",
+      "requested": "Annullamento richiesto. L’esecuzione non è ancora annullata."
+    },
+    "again": {
+      "button": "Avvia di nuovo",
+      "hint": "Avvia una nuova esecuzione del flusso così com’è ora. Questa esecuzione resta com’è.",
+      "hintInputs": "Gli input vanno inseriti di nuovo.",
+      "readFailed": "Impossibile verificare se questo flusso può essere avviato di nuovo.",
+      "orgUnavailable": "L’organizzazione dell’esecuzione precedente non è disponibile. Scegli l’organizzazione per la nuova esecuzione."
+    },
     "error": {
       "step_failed": "Un passaggio non è riuscito.",
       "rejected": "Un approvatore ha rifiutato un passaggio.",
@@ -365,11 +394,26 @@
       },
       "input": "Dati in ingresso",
       "output": "Risultato",
+      "records": {
+        "script": "Script eseguito:",
+        "devices": {
+          "all": "Dispositivi:",
+          "sent": "Inviato a:",
+          "failed": "Impossibile inviare a:",
+          "skipped": "Saltati, offline:",
+          "leftOut": "Esclusi, finestra di manutenzione:",
+          "sentOrLeftOut": "Inviato a, o esclusi per una finestra di manutenzione:"
+        },
+        "more": "e altri {{number}}, vedi i dati qui sotto",
+        "none": "Nessuno"
+      },
       "truncated": "Il risultato è stato accorciato perché troppo grande.",
       "notReached": "Non raggiunto",
       "pending": "In attesa",
       "item": "Elemento {{index}}",
-      "approver": "Approvatore: {{id}}",
+      "approver": "Approvato da {{name}}",
+      "approverSelf": "Approvato da te",
+      "approverUnknown": "Approvato da un altro utente (nome non disponibile)",
       "attempt": "Tentativo {{n}}",
       "show": "Mostra dettagli",
       "hide": "Nascondi dettagli",
@@ -378,14 +422,13 @@
       "pruned": "I dettagli sono stati rimossi dalla politica di conservazione.",
       "redacted": "I dettagli del passaggio non sono disponibili con il tuo livello di accesso.",
       "aiUsage": "IA: {{input}} token in ingresso, {{output}} in uscita, {{cost}}",
+      "costBelow": "meno di {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Esecuzione non trovata.",
     "alreadyTerminal": "Questa esecuzione è già terminata.",
     "loadFailed": "Impossibile caricare questa esecuzione.",
-    "retry": "Riprova",
     "version": "Revisione {{version}} (pubblicazione {{seq}})",
-    "org": "Organizzazione: {{org}}",
     "waitingUntil": "In attesa fino a {{time}}",
     "queuedNote": "In coda. In attesa di uno slot di esecuzione libero.",
     "paused": "Aggiornamenti in tempo reale sospesi.",
@@ -403,7 +446,8 @@
     "runCancelled": "Esecuzione annullata",
     "draftSaved": "Bozza salvata",
     "draftDeleted": "Bozza eliminata",
-    "saved": "Flusso salvato"
+    "saved": "Flusso salvato",
+    "cancelRequested": "Annullamento richiesto"
   },
   "disable": {
     "title_one": "Disattiva flusso",
@@ -889,6 +933,7 @@
     "notFormShaped": "Il modulo non può mostrare tutto il contenuto di questo documento, quindi qui è di sola lettura. Modifica invece il documento.",
     "openDocument": "Apri il documento",
     "validateFailed": "Impossibile controllare il documento: {{message}}",
+    "validateNoReason": "il server non ha indicato il motivo",
     "conflict": "Qualcun altro ha salvato questo flusso mentre lo modificavi. Le tue modifiche sono ancora qui. Ricarica per ottenere l'ultima versione; ricaricando perdi le tue modifiche.",
     "reload": "Ricarica",
     "saveInvalid": "Il flusso non è stato salvato perché il documento contiene errori. Correggi i problemi elencati e salva di nuovo.",

@@ -1,6 +1,8 @@
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { EntityLink } from '../shared/EntityLink';
 import '../../lib/i18n';
 
 const REASONS = [
@@ -14,6 +16,8 @@ export type NotStartedGroup = { reason: string; count: number; names: string[] }
 export type BackupRunOutcome = {
   started: number;
   notStarted: NotStartedGroup[];
+  /** The ids of the named devices, for their links. */
+  deviceIds?: Readonly<Record<string, string>>;
   /**
    * "Run overdue" only, in devices: how many started (the names of those where
    * only some of the jobs did) and were refused, the names of those that gave no
@@ -41,6 +45,13 @@ type NotStartedDevice = { deviceId: string; deviceName?: string | null; reason: 
 
 const NAMES_SHOWN = 10;
 
+/** Ids by name; a name that two devices share leads to neither. */
+export function idsByName(devices: ReadonlyArray<{ id: string; name: string }>): Record<string, string> {
+  const ids = new Map<string, string | null>();
+  for (const { id, name } of devices) ids.set(name, ids.has(name) && ids.get(name) !== id ? null : id);
+  return Object.fromEntries([...ids].filter((entry): entry is [string, string] => entry[1] !== null));
+}
+
 export function groupNotStarted(
   devices: ReadonlyArray<{ name: string; reason: string }>,
 ): NotStartedGroup[] {
@@ -54,8 +65,10 @@ export function groupNotStarted(
   return [...groups.values()];
 }
 
+const nameOf = (d: NotStartedDevice) => d.deviceName ?? d.deviceId.slice(0, 8);
+
 export const groupDevices = (devices: readonly NotStartedDevice[]): NotStartedGroup[] =>
-  groupNotStarted(devices.map((d) => ({ name: d.deviceName ?? d.deviceId.slice(0, 8), reason: d.reason })));
+  groupNotStarted(devices.map((d) => ({ name: nameOf(d), reason: d.reason })));
 
 const count = (value: unknown): number => (typeof value === 'number' && value > 0 ? value : 0);
 
@@ -63,9 +76,11 @@ const count = (value: unknown): number => (typeof value === 'number' && value > 
 export function parseRunAllOutcome(result: Record<string, unknown>): BackupRunOutcome {
   const started = count(result.created);
   if (Array.isArray(result.notStarted)) {
+    const devices = result.notStarted as NotStartedDevice[];
     return {
       started,
-      notStarted: groupDevices(result.notStarted as NotStartedDevice[]),
+      notStarted: groupDevices(devices),
+      deviceIds: idsByName(devices.map((d) => ({ id: d.deviceId, name: nameOf(d) }))),
     };
   }
   const counters: Array<[RunReason, unknown]> = [
@@ -83,8 +98,19 @@ export function parseRunAllOutcome(result: Record<string, unknown>): BackupRunOu
   };
 }
 
-/** One line per reason, with the devices it holds for. */
-export function NotStartedList({ groups }: { groups: readonly NotStartedGroup[] }) {
+/** Device names in one line, each a link where its id is known. */
+function DeviceNames({ names, ids }: { names: readonly string[]; ids?: BackupRunOutcome['deviceIds'] }) {
+  const mayOpen = usePermissions().can('devices', 'read');
+  return names.map((name, i) => (
+    <span key={`${i}-${name}`}>
+      {i > 0 && ', '}
+      {mayOpen && ids && Object.hasOwn(ids, name) ? <EntityLink kind="device" id={ids[name]!} name={name} tone="muted" /> : name}
+    </span>
+  ));
+}
+
+/** One line per reason, with the devices it holds for. `deviceIds` makes their names links: not in a question, which a link would leave. */
+export function NotStartedList({ groups, deviceIds }: { groups: readonly NotStartedGroup[]; deviceIds?: BackupRunOutcome['deviceIds'] }) {
   const { t } = useTranslation('backup');
   return (
     <ul className="list-disc pl-5">
@@ -97,7 +123,7 @@ export function NotStartedList({ groups }: { groups: readonly NotStartedGroup[] 
         return (
           <li key={group.reason}>
             {t('backupOverviewContent.run.group', { reason, count: group.count })}
-            {names.length > 0 && ` – ${names.join(', ')}`}
+            {names.length > 0 && <> – <DeviceNames names={names} ids={deviceIds} /></>}
             {more > 0 && ` ${t('backupOverviewContent.run.more', { count: more })}`}
           </li>
         );
@@ -140,7 +166,7 @@ export function partlyText({ overdue }: BackupRunOutcome, t: TFunction): string 
 /** What a run started and what it did not, with the reason. Green only when nothing was left out. */
 export default function BackupRunResult({ outcome, testId }: { outcome: BackupRunOutcome; testId: string }) {
   const { t } = useTranslation('backup');
-  const { started, notStarted, overdue } = outcome;
+  const { started, notStarted, overdue, deviceIds } = outcome;
   const uncertain = isUncertain(outcome);
   const none = noneAsked(outcome);
   const tone = notStarted.length === 0 && !uncertain
@@ -170,20 +196,23 @@ export default function BackupRunResult({ outcome, testId }: { outcome: BackupRu
       {overdue && !none && <p className="mt-1">{overdueText(outcome, t)}</p>}
       {overdue && overdue.partly.length > 0 && (
         <p className="mt-1" data-testid="backup-run-partly">
-          {partlyText(outcome, t)}
+          {t('backupOverviewContent.run.partly', { count: overdue.partly.length })}{' '}
+          <DeviceNames names={overdue.partly.slice(0, NAMES_SHOWN)} ids={deviceIds} />
+          {overdue.partly.length > NAMES_SHOWN && ` ${t('backupOverviewContent.run.more', { count: overdue.partly.length - NAMES_SHOWN })}`}
         </p>
       )}
       {overdue && overdue.unknown.length > 0 && (
         <p className="mt-1" data-testid="backup-run-unknown">
           {t('backupOverviewContent.run.unknown', { count: overdue.unknown.length })}
-          {` ${overdue.unknown.slice(0, NAMES_SHOWN).join(', ')}`}
+          {' '}
+          <DeviceNames names={overdue.unknown.slice(0, NAMES_SHOWN)} ids={deviceIds} />
           {overdue.unknown.length > NAMES_SHOWN && ` ${t('backupOverviewContent.run.more', { count: overdue.unknown.length - NAMES_SHOWN })}`}
         </p>
       )}
       {notStarted.length > 0 && (
         <>
           <p className="mt-1">{t('backupOverviewContent.run.notStartedHeading')}</p>
-          <NotStartedList groups={notStarted} />
+          <NotStartedList groups={notStarted} deviceIds={deviceIds} />
         </>
       )}
     </div>

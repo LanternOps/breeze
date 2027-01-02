@@ -203,7 +203,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   // and devices the form offers are read for the owner (#14310). Undefined = the switcher's.
   const switcherOrgId = useOrgStore((s) => s.currentOrgId);
   const readOrgId = ownerOrgId && ownerOrgId !== switcherOrgId ? ownerOrgId : undefined;
-  const filterFields = useDeviceFilterFields(readOrgId);
+  // The rule being edited keeps the names of the device facts it holds (#15690).
+  const filterFields = useDeviceFilterFields(readOrgId, { alsoName: mode === "edit" ? group?.filterConditions : null });
   const { canCreatePartnerGroup } = usePartnerGroupCapabilities();
   const { defaultOwnerScope } = useDefaultOwnerScope();
   // All-orgs view injects no `?orgId=`, so a create needs an explicit owner org

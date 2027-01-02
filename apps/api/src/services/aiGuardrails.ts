@@ -20,6 +20,7 @@ import { rateLimiter } from './rate-limit';
 import { TOOL_RATE_LIMITS, resolveToolRateLimitMultiplier, scaleToolRateLimit, type ToolRateLimitScope } from './aiToolRateLimits';
 export { listEffectiveToolRateLimits, type EffectiveToolRateLimit } from './aiToolRateLimits';
 import { getRedis } from './redis';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { describePax8Action, describePax8Submit, humanizeToolAction, patchInstallHeadline } from './actionIntents/actionLabel';
 import { isSecretBearingTool } from './actionIntents/secretBearingTools';
 import { isWispLanePromotion } from './actionIntents/selfApprovalPolicy';
@@ -173,8 +174,8 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
   manage_known_guests: ['add', 'delete'],
   // Full-control W11 (#6781): reversible, tenant-internal bookkeeping. A recommendation status is one audit row
   // (reopen undoes it); an access-review item decision is recorded only (completing the review, which revokes,
-  // is human-only and absent from the tool); an audit-baseline apply request is one pending row a different
-  // person must approve. Every other W11 write is tier 3 (TIER3_ACTIONS).
+  // is human-only and absent from the tool); an audit-baseline apply request is one pending row a person
+  // must approve in the web app. Every other W11 write is tier 3 (TIER3_ACTIONS).
   manage_security_recommendations: ['complete', 'dismiss'],
   manage_access_reviews: ['decide_item'],
   manage_audit_baselines: ['request_apply'],
@@ -3471,6 +3472,12 @@ export function checkGuardrails(
   // Check for action-based tier escalation. Non-string values resolve to
   // undefined, which falls through to the base tier (fail-closed).
   const action = resolveActionForTool(toolName, input);
+
+  // Before every tier: nobody is asked to approve an action that never runs.
+  const refusedAction = refusedToolAction(toolName, action);
+  if (refusedAction) {
+    return { tier: 4, allowed: false, requiresApproval: false, reason: refusedAction };
+  }
 
   // Tier 1 downgrade: read-only actions on otherwise-high-tier tools
   if (action && TIER1_ACTIONS[toolName]?.includes(action)) {

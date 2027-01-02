@@ -30,6 +30,10 @@ export type PatchOutcomeKind = (typeof PATCH_OUTCOME_KINDS)[number];
 export const HOLD_REASON_CODES = ['removes_app', 'fails_to_install', 'manual'] as const;
 export type HoldReasonCode = (typeof HOLD_REASON_CODES)[number];
 
+/** Who holds a version: Breeze from this partner's own outcomes, a technician, or a Breeze advisory. */
+export const HOLD_ORIGINS = ['auto', 'manual', 'advisory'] as const;
+export type HoldOrigin = (typeof HOLD_ORIGINS)[number];
+
 /** The server's classification of a failed install, derived from structured exit data only. */
 export const OUTCOME_FAILURE_CLASSES = [
   'installer_failed',

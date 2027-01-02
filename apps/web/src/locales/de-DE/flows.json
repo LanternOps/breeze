@@ -71,12 +71,19 @@
     "schedule": "Zeitplan",
     "event": "Ereignis",
     "webhook": "Webhook",
-    "manual": "Manuell"
+    "manual": "Manuell",
+    "unknown": "Ein Start, den diese Version nicht kennt"
   },
   "detail": {
     "back": "Zurück zu den Abläufen",
     "trigger": "Auslöser",
     "inputs": "Eingaben",
+    "inputType": {
+      "string": "Freitext",
+      "number": "Nummer",
+      "boolean": "Ja oder Nein",
+      "uuid": "Kennung"
+    },
     "steps": "Schritte",
     "version": "Revision {{version}}",
     "quietPeriod": "Ruhezeit: {{duration}}",
@@ -98,6 +105,7 @@
     "slug": "Kurzname"
   },
   "step": {
+    "numbered": "Schritt {{n}}: {{what}}",
     "tool": "Werkzeug",
     "tier": "Stufe {{tier}}",
     "approval": "Freigabe",
@@ -125,7 +133,7 @@
     },
     "notify": {
       "channel": "Kanal: {{channel}}",
-      "openDelivery": "Zustellungseinstellungen öffnen"
+      "chooseScope": "(zum Öffnen in der Kopfzeile {{scope}} wählen)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -249,7 +257,7 @@
     "invalidUuid": "{{name}} muss eine gültige ID sein.",
     "inputsInvalid": "Einige Eingaben sind ungültig:",
     "notEnabled": "Dieser Flow ist nicht aktiviert und kann nicht ausgeführt werden.",
-    "delegationScopeRestricted": "Ihr Zugriff ist auf einzelne Standorte beschränkt. Deshalb können Sie keinen Flow starten, der für die gesamte Organisation läuft.",
+    "delegationScopeRestricted": "Ihr Zugriff ist auf einzelne Standorte beschränkt. Deshalb können Sie keinen Flow starten, stoppen oder deaktivieren, der für die gesamte Organisation läuft.",
     "interactiveUserRequired": "Nur angemeldete Personen können einen manuellen Lauf starten. Melden Sie sich in der Web-App an und versuchen Sie es erneut.",
     "orgForbidden": "Sie haben keinen Zugriff auf diese Organisation.",
     "notManual": "Dieser Flow wird nicht manuell gestartet. Er läuft über seinen Auslöser."
@@ -313,9 +321,30 @@
   "runDetail": {
     "title": "Ablaufausführung",
     "object": "Ablaufausführung",
-    "back": "Zurück zu den Ausführungen",
     "awaitingApproval": "Diese Ausführung ist angehalten, bis jemand einen Schritt freigibt.",
     "openApprovals": "Freigaben öffnen",
+    "openRequest": "Anfrage öffnen",
+    "openRequestOfItem": "Anfrage von {{step}}, Element {{index}} öffnen",
+    "cancel": {
+      "title": "Diese Ausführung von {{flow}} abbrechen?",
+      "message": "Die Ausführung für {{org}} wird beendet und kann nicht fortgesetzt werden. Was ihre Schritte getan haben, wird nicht rückgängig gemacht.",
+      "done": "Bereits beendet",
+      "underWay": "Gerade in Arbeit",
+      "notStarted": "Noch nicht gestartet",
+      "none": "Keine",
+      "mayFinish": "Was dieser Schritt gerade tut, kann noch zu Ende laufen.",
+      "requestWithdrawn": "Ist die Freigabeanfrage noch offen, wird sie zurückgezogen. Eine bereits freigegebene Aktion kann noch zu Ende laufen.",
+      "keep": "Ausführung behalten",
+      "meanwhile": "Ein Schritt kann noch starten oder enden, bevor die Ausführung anhält.",
+      "requested": "Abbruch angefordert. Die Ausführung ist noch nicht abgebrochen."
+    },
+    "again": {
+      "button": "Erneut starten",
+      "hint": "Startet eine neue Ausführung des Ablaufs in seiner jetzigen Form. Diese Ausführung bleibt unverändert.",
+      "hintInputs": "Die Eingaben werden neu eingetragen.",
+      "readFailed": "Es konnte nicht geprüft werden, ob dieser Ablauf erneut gestartet werden kann.",
+      "orgUnavailable": "Die Organisation der früheren Ausführung ist nicht verfügbar. Wählen Sie die Organisation für die neue Ausführung."
+    },
     "error": {
       "step_failed": "Ein Schritt ist fehlgeschlagen.",
       "rejected": "Eine genehmigende Person hat einen Schritt abgelehnt.",
@@ -365,11 +394,26 @@
       },
       "input": "Eingabe",
       "output": "Ausgabe",
+      "records": {
+        "script": "Skript:",
+        "devices": {
+          "all": "Geräte:",
+          "sent": "Gesendet an:",
+          "failed": "Konnte nicht gesendet werden an:",
+          "skipped": "Übersprungen, offline:",
+          "leftOut": "Ausgelassen, Wartungsfenster:",
+          "sentOrLeftOut": "Gesendet an oder wegen eines Wartungsfensters ausgelassen:"
+        },
+        "more": "und {{number}} weitere, siehe die Daten unten",
+        "none": "Keine"
+      },
       "truncated": "Die Ausgabe wurde gekürzt, weil sie zu groß war.",
       "notReached": "Nicht erreicht",
       "pending": "Ausstehend",
       "item": "Element {{index}}",
-      "approver": "Genehmiger: {{id}}",
+      "approver": "Freigegeben von {{name}}",
+      "approverSelf": "Von Ihnen freigegeben",
+      "approverUnknown": "Von einer anderen Person freigegeben (Name nicht verfügbar)",
       "attempt": "Versuch {{n}}",
       "show": "Details anzeigen",
       "hide": "Details ausblenden",
@@ -378,14 +422,13 @@
       "pruned": "Die Details wurden durch die Aufbewahrungsrichtlinie entfernt.",
       "redacted": "Die Schrittdetails sind mit Ihrem Zugriff nicht verfügbar.",
       "aiUsage": "KI: {{input}} Eingabe-, {{output}} Ausgabe-Tokens, {{cost}}",
+      "costBelow": "weniger als {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Ausführung nicht gefunden.",
     "alreadyTerminal": "Diese Ausführung ist bereits beendet.",
     "loadFailed": "Diese Ausführung konnte nicht geladen werden.",
-    "retry": "Erneut versuchen",
     "version": "Revision {{version}} (Veröffentlichung {{seq}})",
-    "org": "Organisation: {{org}}",
     "waitingUntil": "Wartet bis {{time}}",
     "queuedNote": "In der Warteschlange. Wartet auf einen freien Ausführungsplatz.",
     "paused": "Live-Aktualisierungen pausiert.",
@@ -403,7 +446,8 @@
     "runCancelled": "Ausführung abgebrochen",
     "draftSaved": "Entwurf gespeichert",
     "draftDeleted": "Entwurf gelöscht",
-    "saved": "Ablauf gespeichert"
+    "saved": "Ablauf gespeichert",
+    "cancelRequested": "Abbruch angefordert"
   },
   "disable": {
     "title_one": "Flow deaktivieren",
@@ -889,6 +933,7 @@
     "notFormShaped": "Das Formular kann nicht alles in diesem Dokument darstellen und ist hier daher schreibgeschützt. Bearbeiten Sie stattdessen das Dokument.",
     "openDocument": "Dokument öffnen",
     "validateFailed": "Das Dokument konnte nicht geprüft werden: {{message}}",
+    "validateNoReason": "Der Server hat keinen Grund genannt",
     "conflict": "Jemand anderes hat diesen Ablauf gespeichert, während Sie ihn bearbeitet haben. Ihre Änderungen sind noch vorhanden. Laden Sie neu, um die neueste Version zu erhalten; beim Neuladen gehen Ihre Änderungen verloren.",
     "reload": "Neu laden",
     "saveInvalid": "Der Ablauf wurde nicht gespeichert, weil das Dokument Fehler enthält. Beheben Sie die aufgeführten Probleme und speichern Sie erneut.",

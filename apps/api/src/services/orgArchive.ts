@@ -3,6 +3,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { organizations } from '../db/schema';
 import { envInt } from '../utils/envInt';
 import { liftArchiveSuspension } from './tenantLifecycle';
+import { withdrawErasures } from './orgJobRequests';
 import { ARCHIVE_PRIOR_STATUS_KEY } from './orgSettingsInternalKeys';
 import {
   abortOrganizationOffboarding,
@@ -73,6 +74,25 @@ export class OrgArchiveStateError extends Error {
   }
 }
 
+/** An erasure of the organization has begun: a restore would bring back a part of it. */
+export class OrgErasureBegunError extends Error {
+  constructor(orgId: string) {
+    super(`Organization ${orgId} cannot be restored: its erasure has begun, and part of its data may be deleted already`);
+    this.name = 'OrgErasureBegunError';
+  }
+}
+
+/**
+ * An earlier erasure of the organization stopped where it may have deleted a
+ * part. A restore would bring it back as if it were whole.
+ */
+export class OrgPartlyErasedError extends Error {
+  constructor(orgId: string) {
+    super(`Organization ${orgId} cannot be restored: an erasure of it was interrupted, and part of its data may be deleted already`);
+    this.name = 'OrgPartlyErasedError';
+  }
+}
+
 export interface BeginOrgArchiveInput {
   orgId: string;
   retentionDays: number | null | undefined;
@@ -93,6 +113,8 @@ export interface RestoreOrgFromArchiveResult {
   /** True when this restore aborted an in-flight archive drain rather than un-archiving. */
   aborted: boolean;
   uninstallsCancelled: number;
+  /** True when a confirmed erasure of the organization had not begun and was withdrawn with this restore. */
+  erasureWithdrawn: boolean;
 }
 
 /**
@@ -310,12 +332,29 @@ export async function beginOrgArchive(
  * then loses a race and throws, the whole transaction rolls back, so the failure
  * mode is "still draining" — never "live and billable with uncollected
  * self_uninstalls queued to its fleet".
+ *
+ * The same transaction withdraws an erasure of the organization that has not
+ * begun: whoever restores it wants to keep it. Once one has begun, also when it
+ * was interrupted since, the restore is refused. The claim of the erasure's job and this withdrawal update the same
+ * row, so exactly one of them wins.
  */
 export async function restoreOrgFromArchive(
   input: RestoreOrgFromArchiveInput
 ): Promise<RestoreOrgFromArchiveResult> {
   return runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
+      // The organization before the request, the order in which the erasure's own check locks them.
+      const [locked] = await db.select({ status: organizations.status }).from(organizations)
+        .where(eq(organizations.id, input.orgId)).for('no key update');
+      let erasureWithdrawn = false;
+      // In any other state the restore is refused below, with its own answer.
+      if (locked?.status === 'archived' || locked?.status === 'offboarding') {
+        const erasures = await withdrawErasures(input.orgId, { actorId: input.actor, why: 'organization_restored' });
+        if (erasures.begun) throw new OrgErasureBegunError(input.orgId);
+        if (erasures.partlyErased) throw new OrgPartlyErasedError(input.orgId);
+        erasureWithdrawn = erasures.withdrawn.length > 0;
+      }
+
       const restored = (await db.execute(
         buildArchiveRestoreCas(input.orgId)
       )) as unknown as Array<{ id: string; status: string }>;
@@ -327,6 +366,7 @@ export async function restoreOrgFromArchive(
           recreateRequired: [...REVERSIBILITY_NOTES],
           aborted: false,
           uninstallsCancelled: 0,
+          erasureWithdrawn,
         };
       }
 
@@ -373,6 +413,7 @@ export async function restoreOrgFromArchive(
         recreateRequired: [...REVERSIBILITY_NOTES],
         aborted: true,
         uninstallsCancelled,
+        erasureWithdrawn,
       };
     })
   );

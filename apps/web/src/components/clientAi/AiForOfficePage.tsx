@@ -34,7 +34,9 @@ export type TabState = { tab: SimpleTab; session?: string } | { tab: "policy"; o
 
 // Pure parser (leading `#` already stripped by useHashState) so it is
 // SSR-safe — the hash is adopted post-mount by the hook (#2421).
-export function getStateFromHash(hash: string): TabState {
+// The list of a tab keeps its keys behind the tab (`#orgs&orgs.sort=…`).
+export function getStateFromHash(fullHash: string): TabState {
+  const hash = fullHash.split("&")[0]!;
   if (hash.startsWith("policy/")) {
     const orgId = hash.slice("policy/".length);
     if (orgId) return { tab: "policy", orgId };
@@ -54,11 +56,13 @@ export default function AiForOfficePage() {
   // The policy editor's unsaved edits. Its own guard covers links and leaving
   // the page; the tabs and the browser's Back swap it out here.
   const policyDirtyRef = useRef(false);
-  const onPolicyDirtyChange = useCallback((dirty: boolean) => {
-    policyDirtyRef.current = dirty;
-  }, []);
   // Where the user was going when the edits stopped them.
   const [pendingLeave, setPendingLeave] = useState<TabState | null>(null);
+  const onPolicyDirtyChange = useCallback((dirty: boolean) => {
+    policyDirtyRef.current = dirty;
+    // The question goes with the edits that it was about.
+    if (!dirty) setPendingLeave(null);
+  }, []);
   const stateRef = useRef<TabState>({ tab: "orgs" });
   const [state, setState] = useHashState<TabState>(
     { tab: "orgs" },
@@ -77,6 +81,9 @@ export default function AiForOfficePage() {
     },
   );
   stateRef.current = state;
+  // No tab is drawn before the address was read: its list would ask for its
+  // rows and write its page size into the address of another tab's link.
+  const [addressRead] = useHashState(false, () => true);
   const { permissions, can } = usePermissions();
   const canReadTemplates = can("client_ai_templates", "read");
   // While permissions load, a #templates deep link keeps its tab selected
@@ -87,6 +94,8 @@ export default function AiForOfficePage() {
       canReadTemplates ||
       (permissions === undefined && state.tab === "templates"),
   );
+  const waiting =
+    !addressRead || (state.tab === "templates" && permissions === undefined);
   const templatesDenied =
     state.tab === "templates" && permissions !== undefined && !canReadTemplates;
   const view: TabState = templatesDenied ? { tab: "orgs" } : state;
@@ -160,18 +169,7 @@ export default function AiForOfficePage() {
         confirmTestId="ai-office-policy-discard-confirm"
       />
 
-      {view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
-      {view.tab === "policy" && (
-        <PolicyEditor
-          key={view.orgId}
-          orgId={view.orgId}
-          onBack={() => switchTab("orgs")}
-          onDirtyChange={onPolicyDirtyChange}
-        />
-      )}
-      {view.tab === "sessions" && <SessionsTab />}
-      {view.tab === "usage" && <UsageTab />}
-      {view.tab === "templates" && permissions === undefined && (
+      {waiting && (
         <div
           className="flex items-center justify-center py-12"
           data-testid="ai-office-tab-loading"
@@ -179,7 +177,18 @@ export default function AiForOfficePage() {
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       )}
-      {view.tab === "templates" && canReadTemplates && <TemplatesTab />}
+      {addressRead && view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
+      {addressRead && view.tab === "policy" && (
+        <PolicyEditor
+          key={view.orgId}
+          orgId={view.orgId}
+          onBack={() => switchTab("orgs")}
+          onDirtyChange={onPolicyDirtyChange}
+        />
+      )}
+      {addressRead && view.tab === "sessions" && <SessionsTab />}
+      {addressRead && view.tab === "usage" && <UsageTab />}
+      {addressRead && view.tab === "templates" && canReadTemplates && <TemplatesTab />}
     </div>
   );
 }

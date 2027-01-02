@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InstantBootStatus from './InstantBootStatus';
@@ -25,6 +25,22 @@ describe('InstantBootStatus', () => {
     vi.clearAllMocks();
     // Instant boot is a hidden feature in the feature maturity registry; these tests preview it.
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_instant_boot'] });
+  });
+
+  it('links the host, and says in the language of the person that the read failed (SF3, SF9)', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ data: [{ id: 'b1', vmName: 'VM', status: 'completed', hostDeviceId: 'host-1', hostDeviceName: 'HV-01' }] }));
+    const { unmount } = render(<InstantBootStatus />);
+    expect(await screen.findByRole('link', { name: 'HV-01' })).toHaveAttribute('href', '/devices/host-1');
+    unmount();
+    await loadLocale('de-DE');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    try {
+      fetchMock.mockResolvedValueOnce(makeJsonResponse({}, false));
+      render(<InstantBootStatus />);
+      expect(await screen.findByText('Der Status der Sofortstarts konnte nicht geladen werden.')).toBeTruthy();
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
   });
 
   it('not previewed: renders nothing and never requests the active instant boots', async () => {

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { GraphResponse, TopologyAiCitation } from '@breeze/shared';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 
 export type TopologyEvidenceTarget = { kind: 'node' | 'relationship'; id: string };
 
@@ -31,7 +32,7 @@ export default function TopologyEvidenceCitation({ citation, index, graph, onSel
   const target = citation.inspectorTarget;
   const name = citationTargetName(graph, target);
   const kind = t(/* i18n-dynamic */ `ai.citation.resource.${citation.resourceType}`);
-  const when = citation.observedAt ? t('ai.citation.observed', { time: new Date(citation.observedAt).toLocaleString() }) : t('ai.citation.notObserved');
+  const when = citation.observedAt ? t('ai.citation.observed', { time: formatDateTime(citation.observedAt) }) : t('ai.citation.notObserved');
   const label = t('ai.citation.label', { n: index + 1 });
   if (!target || !name) {
     return <span data-testid={`topology-evidence-citation-${index}`} className="inline-flex flex-wrap items-center gap-1 rounded border border-dashed px-2 py-0.5 text-xs text-muted-foreground">

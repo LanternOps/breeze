@@ -100,6 +100,17 @@ test.describe('Software Inventory bulk approve', () => {
           WHERE si.device_id = d.id AND si.name = '${TITLE_PREFIX} ' || lpad(n::text, 2, '0')
         );
     `);
+    // Approve records its answer on the Default Allowlist and never creates one. This one is assigned to nothing.
+    psql(`
+      INSERT INTO software_policies (org_id, name, mode, rules)
+      SELECT d.org_id, 'Default Allowlist', 'allowlist', '{"software":[]}'::jsonb
+      FROM devices d
+      WHERE d.id = '${SEEDED_WINDOWS_DEVICE_ID}'
+        AND NOT EXISTS (
+          SELECT 1 FROM software_policies p
+          WHERE p.org_id = d.org_id AND p.name = 'Default Allowlist' AND p.mode = 'allowlist' AND p.is_active
+        );
+    `);
   });
 
   test.beforeEach(clearRefreshState);
@@ -175,7 +186,7 @@ test.describe('Software Inventory bulk approve', () => {
       );
       await page.getByTestId('software-titles-bulk-confirm-submit').click();
       const response = await bulkResponse;
-      // A 409 here means the Default Allowlist would govern no device in the organization.
+      // A 409 here means the organization has no active Default Allowlist that can hold the answers.
       expect(response.status(), await response.text()).toBe(200);
 
       await expect(page.getByTestId('toast').filter({ hasText: `${before.length} changed` })).toBeVisible({ timeout: 15_000 });

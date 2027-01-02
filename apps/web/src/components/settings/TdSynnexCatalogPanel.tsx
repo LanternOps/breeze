@@ -1,11 +1,13 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Plug, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Plug } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
@@ -137,6 +139,8 @@ function toMoney(value: string): number | null {
 
 export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () => void }) {
   const { t } = useTranslation('settings');
+  const mayConnect = useMayChange('catalog', 'write', { partnerWide: true });
+  const mayImport = useMayChange('catalog', 'write');
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
@@ -146,6 +150,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
   const [testing, setTesting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
+  // Only the newest search may answer.
+  const searchSeq = useRef(0);
   const [products, setProducts] = useState<TdSynnexProduct[]>([]);
   const [draftProduct, setDraftProduct] = useState<TdSynnexProduct | null>(null);
   const [importForm, setImportForm] = useState<ImportForm | null>(null);
@@ -280,6 +286,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
 
   const searchProducts = useCallback(async () => {
     if (!query.trim()) return;
+    const seq = ++searchSeq.current;
     setSearching(true);
     setProducts([]);
     try {
@@ -294,11 +301,13 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
       if (isApiFailure(body, res.status)) {
         throw new Error(extractApiError(body, t('tdSynnexCatalogPanel.tDSYNNEXSearchFailed')));
       }
+      if (seq !== searchSeq.current) return;
       setProducts(body?.data ?? []);
     } catch (err) {
+      if (seq !== searchSeq.current) return;
       showToast({ message: err instanceof Error ? err.message : t('tdSynnexCatalogPanel.tDSYNNEXSearchFailed'), type: 'error' });
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   }, [query]);
 
@@ -385,6 +394,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
         </div>
       </div>
 
+      <PermissionFieldset allowed={mayConnect} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="text-xs font-medium">
           {t('tdSynnexCatalogPanel.baseURL')}<input
@@ -512,21 +522,18 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
           {testing ? t('tdSynnexCatalogPanel.testing') : t('tdSynnexCatalogPanel.testConnection')}
         </button>
       </div>
+      </PermissionFieldset>
 
       <div className="space-y-3 border-t pt-4">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void searchProducts();
-              }}
-              className="w-full rounded-md border bg-background py-1.5 pl-8 pr-2.5 text-sm"
-              placeholder={t('tdSynnexCatalogPanel.searchBySKUManufacturerPartNumberOrProductName')}
-              data-testid="td-synnex-search-query"
-            />
+          {/* Typing sends nothing; Enter and the button do. */}
+          <div
+            className="flex min-h-10 min-w-0 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:min-h-9"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void searchProducts();
+            }}
+          >
+            <SearchBox value={query} onChange={setQuery} scope={t('tdSynnexCatalogPanel.searchBySKUManufacturerPartNumberOrProductName')} wait={false} testId="td-synnex-search-query" />
           </div>
           <button
             type="button"
@@ -561,13 +568,13 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                   <td className="px-3 py-2">{product.cost ? `${product.currency ?? t('tdSynnexCatalogPanel.uSD')} ${product.cost}` : t('tdSynnexCatalogPanel.nA')}</td>
                   <td className="px-3 py-2">{product.availability ?? t('tdSynnexCatalogPanel.nA')}</td>
                   <td className="px-3 py-2 text-right">
-                    <button
+                    {mayImport && <button
                       type="button"
                       onClick={() => openImport(product)}
                       className="text-sm text-primary hover:underline"
                       data-testid={`td-synnex-import-open-${product.sourceProductId}`}
                     >
-                      {t('tdSynnexCatalogPanel.import')}</button>
+                      {t('tdSynnexCatalogPanel.import')}</button>}
                   </td>
                 </tr>
               ))}

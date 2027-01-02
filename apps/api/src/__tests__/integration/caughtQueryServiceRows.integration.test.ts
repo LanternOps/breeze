@@ -16,6 +16,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const queueStub = vi.hoisted(() => ({ noRow: false }));
+const s1Provider = vi.hoisted(() => ({ refuses: false }));
 
 // The queue answers "no row" when armed; everything else in commandQueue stays real.
 vi.mock('../../services/commandQueue', async (importOriginal) => {
@@ -29,8 +30,11 @@ vi.mock('../../services/aiToolsRestoreAuthorization', () => ({ authorizeAiRestor
 
 vi.mock('../../jobs/s1Sync', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../jobs/s1Sync')>();
-  // The provider call is the only stub: a dispatch with no activity id, so nothing is scheduled.
-  const dispatched = async () => ({ providerActionId: null, raw: {} });
+  // The provider call is the only stub: a dispatch with no activity id, so nothing is scheduled, or a refusal.
+  const dispatched = async () => {
+    if (s1Provider.refuses) throw new Error('the provider refused');
+    return { providerActionId: null, raw: {} };
+  };
   return { ...actual, dispatchS1Isolation: dispatched, dispatchS1ThreatAction: dispatched };
 });
 
@@ -403,6 +407,25 @@ describe('sentinelOne actions: a failed s1_actions insert after dispatch answers
     return { integrationId: integration!.id, requestedBy: user.id };
   }
   const recorded = async (t: Tenant) => getTestDb().select().from(s1Actions).where(eq(s1Actions.orgId, t.orgId));
+  afterEach(() => { s1Provider.refuses = false; });
+
+  // #16023: the held transaction stays usable, and the refusal is what is answered.
+  runDb.each(['isolation', 'threat action'] as const)('%s that SentinelOne refused too: 502 with both messages', async (kind) => {
+    const t = await tenant();
+    const f = await s1Fixture(t);
+    await failWritesOn('s1_actions');
+    const logged = errorLog();
+    s1Provider.refuses = true;
+    const out = await inHeldContext(t, async (): Promise<unknown> => (kind === 'isolation'
+      ? executeS1IsolationForOrg({ orgId: t.orgId, ...f, deviceIds: [t.deviceId.toUpperCase()], isolate: true })
+      : executeS1ThreatActionForOrg({ orgId: t.orgId, ...f, action: 'quarantine', threatIds: ['threat-1'] })));
+    expectLogged(logged, 'Failed to persist action records');
+    expect(out).toMatchObject({ ok: false, status: 502 });
+    const { error } = out as { error: string };
+    expect(error).toContain('SentinelOne action dispatch failed: the provider refused');
+    expect(error).toContain('Failed to persist action records');
+    expect(await recorded(t)).toHaveLength(0);
+  });
 
   runDb('executeS1IsolationForOrg', async () => {
     const t = await tenant();

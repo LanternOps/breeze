@@ -13,11 +13,12 @@
  */
 import './setup';
 
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 
-let activeAuth: { userId: string; orgId: string; partnerId: string; mdid?: string } | null = null;
+let activeAuth: { userId: string; orgId: string; partnerId: string; sid?: string; mdid?: string } | null = null;
 
 vi.mock('../../middleware/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../middleware/auth')>();
@@ -33,7 +34,7 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
         partnerId: activeAuth.partnerId,
         accessibleOrgIds: [activeAuth.orgId],
         canAccessOrg: (id: string) => id === activeAuth?.orgId,
-        token: activeAuth.mdid ? { mdid: activeAuth.mdid } : {},
+        token: { sid: activeAuth.sid, ...(activeAuth.mdid ? { mdid: activeAuth.mdid } : {}) },
       });
       return withDbAccessContext(
         {
@@ -52,7 +53,7 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
 });
 
 import { db, withSystemDbAccessContext } from '../../db';
-import { mobileDevices } from '../../db/schema';
+import { mobileDevices, refreshTokenFamilies } from '../../db/schema';
 import { getBoundMobileDeviceBlock } from '../../middleware/mobileDeviceBlocked';
 import { createOrganization, createPartner, createUser } from './db-utils';
 
@@ -81,7 +82,11 @@ async function seedUser() {
     orgId: org.id,
     email: `mobile-unregister-${unique()}@example.test`,
   });
-  return { partnerId: partner.id, orgId: org.id, userId: user.id };
+  // Registering asks for a session that is still signed in.
+  const sid = randomUUID();
+  await withSystemDbAccessContext(() =>
+    db.insert(refreshTokenFamilies).values({ familyId: sid, userId: user.id, absoluteExpiresAt: new Date(Date.now() + 3600_000) }));
+  return { partnerId: partner.id, orgId: org.id, userId: user.id, sid };
 }
 
 async function seedDevice(
@@ -131,13 +136,13 @@ async function deviceIdsForUser(userId: string) {
 
 describe('mobile device unregister keeps an admin block (real Postgres)', () => {
   runDb('unregistering a blocked device, then registering again, stays blocked', async () => {
-    const { userId, orgId, partnerId } = await seedUser();
+    const { userId, orgId, partnerId, sid } = await seedUser();
     const installId = `install-${unique()}`;
     const blocked = await seedDevice(userId, installId, 'blocked');
     expect(await getBoundMobileDeviceBlock(userId, installId)).toEqual({ reason: 'lost phone' });
 
     const app = await buildApp();
-    activeAuth = { userId, orgId, partnerId };
+    activeAuth = { userId, orgId, partnerId, sid };
     const del = await app.request(`/mobile/devices/${blocked.id}`, { method: 'DELETE' });
     expect(del.status).toBe(200);
 
@@ -154,7 +159,7 @@ describe('mobile device unregister keeps an admin block (real Postgres)', () => 
     // drives the route itself, to show that the row it writes is keyed on the
     // signed installation id (a fresh row beside the marker) and never on the
     // body id, so the block lookup still sees the marker.
-    activeAuth = { userId, orgId, partnerId, mdid: installId };
+    activeAuth = { userId, orgId, partnerId, sid, mdid: installId };
     const bodyId = `body-${unique()}`;
     const reg = await registerDevice(app, bodyId);
     expect(reg.status).toBe(201);
@@ -167,12 +172,12 @@ describe('mobile device unregister keeps an admin block (real Postgres)', () => 
   });
 
   runDb('push-token unregister of a blocked device keeps the block', async () => {
-    const { userId, orgId, partnerId } = await seedUser();
+    const { userId, orgId, partnerId, sid } = await seedUser();
     const installId = `install-${unique()}`;
     const blocked = await seedDevice(userId, installId, 'blocked');
 
     const app = await buildApp();
-    activeAuth = { userId, orgId, partnerId };
+    activeAuth = { userId, orgId, partnerId, sid };
     const res = await app.request('/mobile/notifications/unregister', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -187,11 +192,11 @@ describe('mobile device unregister keeps an admin block (real Postgres)', () => 
   });
 
   runDb('unregistering an active device still removes its row', async () => {
-    const { userId, orgId, partnerId } = await seedUser();
+    const { userId, orgId, partnerId, sid } = await seedUser();
     const active = await seedDevice(userId, `install-${unique()}`, 'active');
 
     const app = await buildApp();
-    activeAuth = { userId, orgId, partnerId };
+    activeAuth = { userId, orgId, partnerId, sid };
     const del = await app.request(`/mobile/devices/${active.id}`, { method: 'DELETE' });
     expect(del.status).toBe(200);
     expect(await rowById(active.id)).toBeNull();
@@ -201,11 +206,11 @@ describe('mobile device unregister keeps an admin block (real Postgres)', () => 
   });
 
   runDb('push-token unregister of an active device still removes its row', async () => {
-    const { userId, orgId, partnerId } = await seedUser();
+    const { userId, orgId, partnerId, sid } = await seedUser();
     const active = await seedDevice(userId, `install-${unique()}`, 'active');
 
     const app = await buildApp();
-    activeAuth = { userId, orgId, partnerId };
+    activeAuth = { userId, orgId, partnerId, sid };
     const res = await app.request('/mobile/notifications/unregister', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -234,12 +239,12 @@ describe('mobile device unregister keeps an admin block (real Postgres)', () => 
   });
 
   runDb('registration keys on the signed installation id, not the body id', async () => {
-    const { userId, orgId, partnerId } = await seedUser();
+    const { userId, orgId, partnerId, sid } = await seedUser();
     const installId = `install-${unique()}`;
     const bodyId = `body-${unique()}`;
 
     const app = await buildApp();
-    activeAuth = { userId, orgId, partnerId, mdid: installId };
+    activeAuth = { userId, orgId, partnerId, sid, mdid: installId };
     const reg = await registerDevice(app, bodyId);
     expect(reg.status).toBe(201);
     expect((await reg.json()).deviceId).toBe(installId);
@@ -248,21 +253,21 @@ describe('mobile device unregister keeps an admin block (real Postgres)', () => 
   });
 
   runDb('registration with only the installation header keys on the header', async () => {
-    const { userId, orgId, partnerId } = await seedUser();
+    const { userId, orgId, partnerId, sid } = await seedUser();
     const headerId = `install-${unique()}`;
 
     const app = await buildApp();
-    activeAuth = { userId, orgId, partnerId };
+    activeAuth = { userId, orgId, partnerId, sid };
     const reg = await registerDevice(app, `body-${unique()}`, { 'X-Breeze-Mobile-Device-Id': headerId });
     expect(reg.status).toBe(201);
     expect(await deviceIdsForUser(userId)).toEqual([headerId]);
   });
 
   runDb('registration without a signed installation id or the header is refused', async () => {
-    const { userId, orgId, partnerId } = await seedUser();
+    const { userId, orgId, partnerId, sid } = await seedUser();
 
     const app = await buildApp();
-    activeAuth = { userId, orgId, partnerId };
+    activeAuth = { userId, orgId, partnerId, sid };
     const reg = await registerDevice(app, `body-${unique()}`);
     expect(reg.status).toBe(400);
     expect((await reg.json()).code).toBe('installation_id_required');

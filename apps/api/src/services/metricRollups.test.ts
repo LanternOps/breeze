@@ -142,6 +142,21 @@ describe('metric rollups service', () => {
     expect(executeMock).not.toHaveBeenCalled();
   });
 
+  it('writes no process rollups while anomaly detection, their only reader, is off (#14620)', async () => {
+    shouldProduceMlOutputMock.mockImplementation(async (_orgId: string, flag: string) => flag !== 'ml.anomalies.enabled');
+
+    const result = await rollupDeviceMetricsRange({
+      orgId: '11111111-1111-1111-1111-111111111111',
+      from: new Date('2026-06-18T12:00:00.000Z'),
+      to: new Date('2026-06-18T13:00:00.000Z'),
+    });
+
+    expect(result).toMatchObject({ statements: 6, skipped: false });
+    const labels = [...executedByLabel.keys()];
+    expect(labels.filter((label) => label.includes('device_process_samples'))).toEqual([]);
+    expect(labels).toEqual(expect.arrayContaining(['metricRollups.raw.device_metrics', 'metricRollups.raw.snmp_metrics']));
+  });
+
   it('upserts raw 5-minute buckets and derived hourly/daily buckets idempotently', async () => {
     const result = await rollupDeviceMetricsRange({
       orgId: '11111111-1111-1111-1111-111111111111',

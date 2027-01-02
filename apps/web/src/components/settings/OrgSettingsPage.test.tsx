@@ -10,9 +10,13 @@ import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 
+// The portal users table asks for the write grant.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  waitForPendingRefresh: vi.fn().mockResolvedValue(undefined)
+  waitForPendingRefresh: vi.fn().mockResolvedValue(undefined),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: null }), { getState: () => ({ user: null }) }),
 }));
 
 const storeFetchOrganizations = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -249,6 +253,21 @@ describe('OrgSettingsPage general tab — name editing', () => {
     createdAt: '2026-01-01T00:00:00.000Z',
     settings: {}
   };
+
+  it('names the status in the language of the page', async () => {
+    const { applyLocale } = await import('@/lib/i18n');
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      Promise.resolve(makeJsonResponse(url.endsWith('/effective-settings') ? { locked: [] } : { ...orgDetails, status: 'churned' })));
+    await applyLocale('de-DE');
+    try {
+      render(<OrgSettingsPage orgId="org-1" />);
+      await screen.findByTestId('org-name-input');
+      expect(screen.getByText('Abgewandert')).toBeInTheDocument();
+      expect(screen.queryByText('churned')).toBeNull();
+    } finally {
+      await applyLocale('en');
+    }
+  });
 
   it('renders the organization name in an editable input', async () => {
     fetchWithAuthMock.mockImplementation((url: string) => {
@@ -610,6 +629,14 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     });
   });
 
+  it.each(['#portal', '#portal&portal-users.page=2&portal-users.size=50'])('%s opens the portal tab', async (hash) => {
+    window.location.hash = hash;
+    render(<OrgSettingsPage orgId="org-1" />);
+    const link = await screen.findByRole('link', { name: /portal/i, current: 'page' });
+    expect(link).toBeInTheDocument();
+    expect(window.location.hash).toBe(hash);
+  });
+
   it('deep-links the hash to the right section on mount', async () => {
     window.location.hash = '#remote-access';
 
@@ -764,6 +791,16 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(await screen.findByTestId('pax8-org-tab')).toBeInTheDocument();
+  });
+
+  it.each([
+    '#pax8&subscriptions.q=office&subscriptions.page=2',
+    '#pax8/44444444-4444-4444-8444-444444444444&subscriptions.page=2',
+  ])('opens the Pax8 tab from a link with the state of its list: %s', async (hash) => {
+    window.location.hash = hash;
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByTestId('pax8-org-tab')).toHaveTextContent('org-1');
+    expect(window.location.hash).toBe(hash);
   });
 
   it('renders the Extensions tab with ONLY the documented organization context — no full org object leak', async () => {

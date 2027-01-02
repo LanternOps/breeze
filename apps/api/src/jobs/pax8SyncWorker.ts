@@ -72,7 +72,27 @@ export async function enqueuePax8Sync(integrationId: string): Promise<string> {
 export async function processPax8SyncIntegration(integrationId: string) {
   // syncPax8Integration self-manages its DB contexts so its Pax8 API fetch runs
   // outside any held transaction (#1697); no blanket wrap here.
-  return syncPax8Integration(integrationId);
+  try {
+    return await syncPax8Integration(integrationId);
+  } catch (err) {
+    // Disconnected while the job waited or ran: not a failure, so no retry and no alert.
+    if (await isPax8Disconnected(integrationId)) return { skipped: 'not_connected' as const };
+    throw err;
+  }
+}
+
+async function isPax8Disconnected(integrationId: string): Promise<boolean> {
+  try {
+    const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() =>
+      db.select({ isActive: pax8Integrations.isActive })
+        .from(pax8Integrations)
+        .where(eq(pax8Integrations.id, integrationId))
+        .limit(1)));
+    return row?.isActive === false;
+  } catch (err) {
+    console.error('[Pax8SyncWorker] could not read the connection after a failed sync:', err instanceof Error ? err.message : err);
+    return false;
+  }
 }
 
 export async function processPax8SyncAll(): Promise<{ queued: number; failed: number }> {

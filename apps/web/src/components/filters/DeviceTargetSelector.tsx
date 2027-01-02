@@ -277,13 +277,16 @@ export function DeviceTargetSelector({
   const readFailed = (modes.includes('groups') && groupsError !== null) || (activeMode === 'manual' && deviceOptions.state === 'error');
   useEffect(() => onReadFailedChange?.(readFailed), [readFailed, onReadFailedChange]);
 
-  // Selected ids the partner list does not hold. Never dropped silently: they
-  // stay selected, are shown as not available, and are reported to the caller.
+  // Selected ids the list does not hold, such as a deleted group (#14313). Never
+  // dropped silently: they stay selected and are shown as not available. In
+  // partner scope they are reported to the caller too. A list the caller
+  // provides may still be loading, so an organization's is judged only here.
   const unavailableGroupIds = useMemo(() => {
-    if (!partnerGroups || !groupsLoaded || value.type !== 'groups') return [];
+    if (!groupsLoaded || value.type !== 'groups') return [];
+    if (!partnerGroups && (propGroups || groupsScope !== 'organization' || groupsOrg !== orgId)) return [];
     const listed = new Set(groups.map((group) => group.id));
     return (value.groupIds ?? []).filter((id) => !listed.has(id));
-  }, [partnerGroups, groupsLoaded, groups, value.type, value.groupIds]);
+  }, [partnerGroups, propGroups, groupsLoaded, groups, groupsScope, groupsOrg, orgId, value.type, value.groupIds]);
   const unavailableKey = unavailableGroupIds.join(',');
 
   // Whether the caller holds a report from partner scope that a later `[]`

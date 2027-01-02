@@ -18,6 +18,8 @@ vi.mock('../../services/invoiceService', () => ({
   requireOrgAccess: vi.fn(),
   requireSiteAccess: vi.fn(),
   issueInvoice: vi.fn(),
+  getInvoiceTimeChanges: vi.fn(),
+  takeOverTimeHours: vi.fn(),
   voidInvoice: vi.fn(),
   recordPayment: vi.fn(),
   listPayments: vi.fn(),
@@ -271,6 +273,38 @@ describe('invoice crud + lines routes', () => {
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.code).toBe('NOTHING_TO_INVOICE');
+  });
+});
+
+describe('POST /:id/time-changes (#15335)', () => {
+  const lineId = '44444444-4444-4444-8444-444444444444';
+  const post = (lines: unknown) => app().request(`/${INV_ID}/time-changes`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines }),
+  });
+  beforeEach(() => vi.clearAllMocks());
+
+  it('takes the named hours over and audits from what to what', async () => {
+    (svc.takeOverTimeHours as any).mockResolvedValue({
+      invoiceId: INV_ID, orgId: ORG_ID, lines: [{ lineId, timeEntryId: 'te', description: 'private', lineQuantity: '1.50', entryQuantity: '2.00' }],
+    });
+    expect((await post([{ lineId, entryQuantity: '2.00' }])).status).toBe(200);
+    expect(svc.takeOverTimeHours).toHaveBeenCalledWith(INV_ID, [{ lineId, entryQuantity: '2.00' }], expect.objectContaining({ userId: 'u1' }));
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'invoice.time_lines.hours_taken_over', resourceId: INV_ID, details: { lines: [{ lineId, timeEntryId: 'te', from: '1.50', to: '2.00' }] },
+    }));
+  });
+
+  it('answers 409 when the hours changed again, without an audit entry', async () => {
+    (svc.takeOverTimeHours as any).mockRejectedValue(new InvoiceServiceError('changed', 409, 'TIME_ENTRY_CHANGED'));
+    const res = await post([{ lineId, entryQuantity: '2.00' }]);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('TIME_ENTRY_CHANGED');
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it.each([[[]], [[{ lineId, entryQuantity: '-1' }]], [[{ lineId, entryQuantity: '2' }, { lineId, entryQuantity: '2' }]]])('refuses %j', async (lines) => {
+    expect((await post(lines)).status).toBe(400);
+    expect(svc.takeOverTimeHours).not.toHaveBeenCalled();
   });
 });
 
@@ -839,6 +873,7 @@ describe('billing master switch', () => {
     ['due date', 'PATCH', `/${INV_ID}/due-date`, { dueDate: '2026-12-01' }, () => svc.updateIssuedDueDate],
     ['refresh time lines', 'POST', `/${INV_ID}/refresh-time-lines`, undefined, () => svc.refreshDraftTimeLines],
     ['issue', 'POST', `/${INV_ID}/issue`, undefined, () => svc.issueInvoice],
+    ['time changes', 'GET', `/${INV_ID}/time-changes`, undefined, () => svc.getInvoiceTimeChanges],
     ['void', 'POST', `/${INV_ID}/void`, { reason: 'dup' }, () => svc.voidInvoice],
   ];
   beforeEach(() => vi.clearAllMocks());

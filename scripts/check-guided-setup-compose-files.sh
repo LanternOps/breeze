@@ -805,7 +805,7 @@ local_install() {
   mkdir -p "${dir}/data/postgres"
   printf '%s' "${dir}"
 }
-for list in docker-compose.yml docker-compose.yml:docker-compose.monitoring.yml; do
+for list in "" docker-compose.yml docker-compose.yml:docker-compose.monitoring.yml; do
   dir="$(local_install "local-${#list}" "${list}")"
   before="$(snapshot "${dir}")"
   if output="$(STUB_PG_DATA="${dir}/data/postgres" PLAIN_DIR="${dir}" plain_run --download)"; then fail "COMPOSE_FILE=${list}: --download moves the database, the run must stop:\n${output}"; fi
@@ -813,6 +813,15 @@ for list in docker-compose.yml docker-compose.yml:docker-compose.monitoring.yml;
   [[ -z "$(changes)" ]] || fail "COMPOSE_FILE=${list}: the run started something before it stopped:\n$(changes)"
   # Backups and an empty key file are new; nothing that Compose starts from may differ.
   [[ "$(snapshot "${dir}" | grep -v '\.bak\.\|/\.empty-jwk')" == "${before}" ]] || fail "COMPOSE_FILE=${list}: a reboot would start the new files:\n$(diff <(echo "${before}") <(snapshot "${dir}"))"
+done
+# -y without a storage mode keeps the one of the install, also when the download
+# replaces its docker-compose.yml (#15393).
+for download in --download --no-download; do
+  dir="$(local_install "local-kept${download}" "")"
+  output="$(STUB_PG_DATA="${dir}/data/postgres" BREEZE_SETUP_INSTALL_SYSTEMD=false BREEZE_SETUP_STORAGE_MODE= BREEZE_SETUP_VERSION=0.135.0 BREEZE_SETUP_SECRET_MODE=auto \
+    harness --work-dir "${dir}" -y "${download}")" || fail "${download}: a local-storage install must stay one:\n${output}"
+  grep -q -- '- ./data/postgres:/var/lib/postgresql/data' "${dir}/docker-compose.yml" || fail "${download}: the database moved away from ./data:\n${output}"
+  [[ "$(changes | grep -c ' up ')" -gt 0 ]] || fail "${download}: Breeze was not started:\n${output}"
 done
 # A file that setup replaced twice (a download, then local storage written into
 # it) goes back to the first one.

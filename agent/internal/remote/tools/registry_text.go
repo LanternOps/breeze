@@ -4,8 +4,21 @@ import (
 	"bytes"
 	"encoding/binary"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
+
+// filetimeZero is where Windows starts to count, in Unix seconds. A key without
+// a write time (the root of a hive can be one) reads as this moment.
+const filetimeZero = -11644473600
+
+// registryTimeText is a key's last write time as it is sent, "" when there is none.
+func registryTimeText(t time.Time) string {
+	if t.Unix() <= filetimeZero {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
 
 func decodeUTF16LE(buf []byte) string {
 	if len(buf) < 2 {

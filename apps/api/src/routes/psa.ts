@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
@@ -107,6 +107,20 @@ const updateConnectionSchema = z.object({
     { message: 'Object too large (max 64KB)' }
   ).optional()
 });
+
+const PSA_CONNECTION_STATUSES = ['active', 'paused', 'error'] as const;
+type PsaConnectionStatus = (typeof PSA_CONNECTION_STATUSES)[number];
+
+const updateStatusSchema = z.object({ status: z.enum(PSA_CONNECTION_STATUSES) });
+
+/**
+ * The connection of a `/connections/:id/test` request, for its rate limit, in
+ * one normal form of its id.
+ */
+function testedConnectionKey(c: Context): string {
+  const id = /\/connections\/([^/]+)\/test$/.exec(c.req.path)?.[1] ?? '';
+  return id.replace(/[^0-9a-z]/gi, '').toLowerCase().slice(0, 32);
+}
 
 const listTicketsSchema = z.object({
   page: z.string().optional(),
@@ -291,12 +305,36 @@ function hasStoredCredentials(value: unknown): boolean {
   return false;
 }
 
-function deriveConnectionStatus(settings: unknown): 'active' | 'paused' | 'error' {
+function deriveConnectionStatus(settings: unknown): PsaConnectionStatus {
   if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
     const status = (settings as Record<string, unknown>).status;
     if (status === 'paused' || status === 'error') return status;
   }
   return 'active';
+}
+
+/**
+ * A request's settings without `status`, which only POST
+ * /connections/:id/status sets: it has its own checks and audit row.
+ */
+function writableSettings({ status: _status, ...settings }: Record<string, unknown>): Record<string, unknown> {
+  return settings;
+}
+
+/**
+ * The `settings` keys a response carries: `defaultQueue` is read by the web
+ * page, the others are the documented ones.
+ * `settings.status` is returned as the connection's own `status`.
+ */
+const PSA_PUBLIC_SETTINGS_KEYS = ['defaultQueue', 'defaultBoard', 'defaultStatus', 'autoSync'] as const;
+
+function publicSettings(settings: Record<string, unknown>) {
+  const visible: Partial<Record<(typeof PSA_PUBLIC_SETTINGS_KEYS)[number], string | number | boolean>> = {};
+  for (const key of PSA_PUBLIC_SETTINGS_KEYS) {
+    const value = settings[key];
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') visible[key] = value;
+  }
+  return visible;
 }
 
 function serializeConnection(
@@ -329,7 +367,7 @@ function serializeConnection(
     provider: connection.provider,
     name: connection.name,
     status: deriveConnectionStatus(settings),
-    settings,
+    settings: publicSettings(settings),
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt,
     lastTestedAt: extractLastTestedAt(connection.syncSettings),
@@ -636,7 +674,7 @@ psaRoutes.post(
         provider: data.provider as PsaProvider,
         name: data.name,
         credentials: credentialsEncrypted,
-        settings: data.settings ?? {},
+        settings: writableSettings(data.settings),
         syncSettings: {},
         createdBy: auth.user.id,
         updatedAt: new Date()
@@ -702,11 +740,12 @@ psaRoutes.get(
     // partner-wide connection, so handing them the edit-form prefill would
     // leak exactly the material #3291 gated to someone who cannot use it. The
     // prefill gate must therefore mirror the write gate, not just the
-    // permission.
+    // permission. The same holds for a caller with a site ceiling, whom
+    // requireOrgWideIntegrationAccess refuses on update, delete and test.
     const perms = c.get('permissions') as UserPermissions | undefined;
     const canManage = (perms
       ? hasPermission(perms, PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action)
-      : false) && !partnerWideWriteBlocked(connection, auth);
+      : false) && !partnerWideWriteBlocked(connection, auth) && auth.allowedSiteIds === undefined;
 
     return c.json({ data: serializeConnection(connection, canManage) });
   }
@@ -823,7 +862,7 @@ psaRoutes.patch(
       // above. `settings.status` is written by POST /connections/:id/status and
       // is NOT part of the edit form's payload, so a wholesale replace silently
       // reactivated a paused connection on any rename (#3291 review).
-      updates.settings = mergeObjectState(existing.settings, data.settings);
+      updates.settings = mergeObjectState(existing.settings, writableSettings(data.settings));
     }
 
     const [updated] = await db
@@ -938,6 +977,8 @@ psaRoutes.post(
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   requireMfa(),
   requireOrgWideIntegrationAccess,
+  // Each test is an outbound request, so each connection has a budget for it.
+  userRateLimit('psa-connection-test', 20, 3600, testedConnectionKey),
   async (c) => {
     const auth = c.get('auth');
     const connectionId = c.req.param('id')!;
@@ -957,9 +998,20 @@ psaRoutes.post(
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
 
+    if (existing.orgId) {
+      // Opens its own short DB context, so none is needed here.
+      const managedOrg = await managedOrgRefusal(existing.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
+    }
+
     const credentials = decryptCredentials(existing.credentials);
     if (!credentials) {
       return c.json({ error: 'PSA connection has no usable credentials' }, 400);
+    }
+
+    const baseUrlError = validatePsaCredentialBaseUrl(credentials);
+    if (baseUrlError) {
+      return c.json({ error: baseUrlError }, 400);
     }
 
     const settings = (existing.settings && typeof existing.settings === 'object' && !Array.isArray(existing.settings))
@@ -1071,9 +1123,11 @@ psaRoutes.post(
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   requireMfa(),
   requireOrgWideIntegrationAccess,
+  zValidator('json', updateStatusSchema),
   async (c) => {
     const auth = c.get('auth');
     const connectionId = c.req.param('id')!;
+    const body = c.req.valid('json');
 
     const existing = await getConnectionById(connectionId, auth);
     if (!existing) {
@@ -1088,7 +1142,6 @@ psaRoutes.post(
     if (partnerWideWriteBlocked(existing, auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
-    const body = await c.req.json<{ status: string }>();
 
     // On a Breeze-managed org a connection may still be paused (switched
     // off), as an SSO provider may be set inactive; it may not be switched on.
@@ -1506,8 +1559,8 @@ psaRoutes.post(
   requirePermission(PERMISSIONS.SITES_WRITE.resource, PERMISSIONS.SITES_WRITE.action),
   requireMfa(),
   // Each call is potentially a dozen 20s outbound requests on the partner's
-  // behalf. Placed AFTER the gates so a 403 never consumes the caller's budget —
-  // the bucket should count real PSA traffic, not rejected attempts.
+  // behalf. authMiddleware evaluates this limit before the gates above (see
+  // preContextChecks.ts), so a request that they refuse counts as well.
   userRateLimit('psa-company-import-preview', 10, 3600),
   async (c) => {
     const auth = c.get('auth');

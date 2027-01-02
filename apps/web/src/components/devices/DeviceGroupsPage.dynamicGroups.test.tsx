@@ -169,7 +169,7 @@ describe('DeviceGroupsPage dynamic groups', () => {
     await screen.findByText('Static Fleet');
     expect(screen.getByText(exactText('2 devices'))).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByText((_c, el) => el?.tagName === 'P' && el.textContent?.replace(/\s+/g, ' ').trim() === 'Are you sure you want to delete Static Fleet? This will remove 2 devices from the group.')).toBeInTheDocument();
+    expect(screen.getByText((_c, el) => el?.tagName === 'DIV' && el.textContent?.replace(/\s+/g, ' ').trim() === 'Are you sure you want to delete Static Fleet? This will remove 2 devices from the group.')).toBeInTheDocument();
   });
 
   it('resolves a scalar site/group id in the card chips to its name, not the UUID', async () => {

@@ -1,0 +1,50 @@
+{
+  "states": {
+    "open": "Ouverte",
+    "in_progress": "En cours",
+    "contained": "Contenue",
+    "closed": "Fermée"
+  },
+  "statuses": {
+    "detected": "Détectée",
+    "failed": "Échec",
+    "closed": "Fermée"
+  },
+  "fields": {
+    "threat": "Menace",
+    "state": "État",
+    "status": "Statut chez la source",
+    "severity": "Gravité",
+    "source": "Source",
+    "category": "Catégorie",
+    "device": "Appareil",
+    "organization": "Organisation",
+    "found": "Trouvée",
+    "hasIncident": "A un incident",
+    "disconnected": "Inclure les sources déconnectées"
+  },
+  "lastFailure": "La dernière tentative a échoué : {{action}}, {{when}}",
+  "blocks": {
+    "disconnected": "{{source}} est déconnecté",
+    "already_contained": "Déjà en quarantaine",
+    "closed": "Cette menace est fermée",
+    "no_device": "Cette menace n’est liée à aucun appareil",
+    "agent_too_old": "Cet appareil a besoin d’un agent plus récent pour restaurer",
+    "file_location_unknown": "Breeze ne sait pas où se trouve le fichier",
+    "has_incident": "Cette menace a déjà un incident",
+    "wrong_state": "Impossible dans l’état actuel de cette menace"
+  },
+  "refused": {
+    "nested": "Les conditions sur les menaces ne peuvent être reliées que par ET, hors d’un groupe",
+    "twice": "La liste accepte une seule condition sur ce champ",
+    "notHere": "Les menaces ne peuvent pas être filtrées par ce critère",
+    "days": "Le premier jour est postérieur au dernier",
+    "category": "Seul Breeze a ces catégories. Choisissez Breeze comme seule source.",
+    "pinned": "Cette liste est fixée sur une autre valeur"
+  },
+  "read": {
+    "noRoute": "Ce serveur n’a pas encore la liste commune des menaces. Réessayez après la mise à jour.",
+    "failed": "Impossible de charger les menaces",
+    "search": "Recherchez avec 2 à 200 caractères"
+  }
+}

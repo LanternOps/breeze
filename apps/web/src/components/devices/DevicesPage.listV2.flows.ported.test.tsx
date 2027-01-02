@@ -30,6 +30,7 @@ vi.mock('@/lib/featureFlags', () => flagState);
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
 }));
 
 vi.mock('@/lib/permissions', () => ({

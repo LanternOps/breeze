@@ -1,13 +1,31 @@
-import { useState, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { i18n } from '@/lib/i18n';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useAllowlistConfirm } from '../../software/useAllowlistConfirm';
+import { readDirectImpact, readPolicySoftwareLink } from '../../software/allowlistReach';
 import type { RecordAction } from '../../shared/record';
 import type { ConfigPolicyReach } from '../appliesTo/appliesToApi';
 import type { PolicyRef, PolicyStatus } from './PolicyHeader';
 import { deviceCountPhrase, policyCountPhrase, reachPhrase } from './ReachLine';
 import { changePolicyStatus } from './policyStatusApi';
+
+/**
+ * The policies whose status is being changed. Kept for each policy and not for each
+ * control: a list draws two for the same policy, its row and its phone card.
+ */
+const changing = new Set<string>();
+const listeners = new Set<() => void>();
+const setChanging = (policyId: string, on: boolean) => {
+  if (on) changing.add(policyId);
+  else changing.delete(policyId);
+  listeners.forEach((listener) => listener());
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
 
 export type PolicyStateActionsOptions = {
   /** Undefined while there is no policy (not read yet, or not created): no action. */
@@ -64,9 +82,10 @@ export function usePolicyStateActions({
   onChanged,
   onActivateRequest,
 }: PolicyStateActionsOptions): PolicyStateActions {
-  const [busy, setBusy] = useState(false);
+  const busy = useSyncExternalStore(subscribe, () => policyId !== undefined && changing.has(policyId), () => false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const allowlist = useAllowlistConfirm();
 
   if (readOnly || !policyId || !status) return { actions: [], error: null, dialog: null };
 
@@ -75,10 +94,17 @@ export function usePolicyStateActions({
     : null;
 
   const change = async (next: PolicyStatus) => {
-    setBusy(true);
+    if (changing.has(policyId)) return;
+    setChanging(policyId, true);
     setError(null);
     let changed = false;
     try {
+      // #3381: activating puts a default-deny software allowlist in front of devices.
+      if (next === 'active' && !(await allowlist.confirm({
+        softwarePolicyId: await readPolicySoftwareLink(policyId),
+        readImpact: () => readDirectImpact(policyId),
+        confirmLabel: i18n.t('policies:configurationPolicies.policyStateActions.activateAction'),
+      }))) return;
       await changePolicyStatus(policyId, next, status);
       changed = true;
     } catch (err) {
@@ -98,7 +124,7 @@ export function usePolicyStateActions({
           : i18n.t('policies:configurationPolicies.policyStateActions.changeFailed'),
       );
     } finally {
-      setBusy(false);
+      setChanging(policyId, false);
     }
     if (!changed) return;
     try {
@@ -181,6 +207,8 @@ export function usePolicyStateActions({
     actions,
     error,
     dialog: (
+      <>
+      {allowlist.dialog}
       <ConfirmDialog
         open={confirmDeactivate}
         onClose={() => setConfirmDeactivate(false)}
@@ -198,6 +226,7 @@ export function usePolicyStateActions({
         variant="warning"
         confirmTestId="config-policy-deactivate-confirm"
       />
+      </>
     ),
   };
 }

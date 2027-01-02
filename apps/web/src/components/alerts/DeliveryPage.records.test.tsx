@@ -3,7 +3,7 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({}), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({ useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }) }));
@@ -82,7 +82,7 @@ describe('a routing rule', () => {
     render(<DeliveryPage />);
     const row = await screen.findByTestId('routing-row-r-1');
     expect(row).toHaveTextContent('Severities: Critical, High');
-    expect(await within(row).findByRole('link', { name: 'Head office' })).toHaveAttribute('href', '/settings/sites/s-1');
+    expect(await within(row).findByRole('link', { name: 'Head office' })).toHaveAttribute('href', '/sites/s-1');
     expect(row).toHaveTextContent('unknown: 1');
   });
 

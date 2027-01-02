@@ -6,26 +6,48 @@
  * reaching another list on the page, a filter preview or a device group.
  */
 import { createContext, useContext, useMemo } from 'react';
-import type { FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+import { type FilterCondition, type FilterConditionGroup, type FilterFieldDefinition } from '@breeze/shared';
+import { familyOfField } from './facts/pageFields';
 import { V2_FILTER_FIELDS, getAllFilterFields, getFieldDef } from './filterFields';
 
 const CATALOG_KEYS = new Set(V2_FILTER_FIELDS.map((field) => field.key));
 
-const NONE: readonly FilterFieldDefinition[] = [];
+/** A field the page's list offers beside the catalog's. */
+export type PageFilterField = FilterFieldDefinition & {
+  /** A group's rule can hold it too (a device fact, #15690): it is previewed and saved like a catalog field. */
+  inRules?: boolean;
+};
 
-export const PageFilterFieldsContext = createContext<readonly FilterFieldDefinition[]>(NONE);
+const NONE: readonly PageFilterField[] = [];
 
-/** Whether the group names one of `fields` at any depth. */
+export const PageFilterFieldsContext = createContext<readonly PageFilterField[]>(NONE);
+
+type FactInRules = (condition: FilterCondition) => boolean;
+
+/**
+ * Whether a group's rule can hold a condition on a device fact, as the server
+ * told this list. Null outside a device list, where nothing was asked.
+ */
+export const FactInRulesContext = createContext<FactInRules | null>(null);
+
+/**
+ * Whether the group has, at any depth, a condition that only the page's list
+ * can evaluate: one on `fields`, or on a device fact that rules do not take. A
+ * link can name a fact the list has no field for, so facts, and the page fields
+ * of their families, are asked about by their key (`factInRules`), not by what
+ * is offered.
+ */
 export function filterUsesFields(
   group: FilterConditionGroup | null | undefined,
-  fields: readonly FilterFieldDefinition[],
+  fields: readonly PageFilterField[],
+  factInRules: FactInRules | null = null,
 ): boolean {
-  if (!group || fields.length === 0) return false;
-  return group.conditions.some((condition) =>
-    'conditions' in condition
-      ? filterUsesFields(condition, fields)
-      : fields.some((field) => field.key === condition.field),
-  );
+  if (!group || (fields.length === 0 && !factInRules)) return false;
+  return group.conditions.some((condition) => {
+    if ('conditions' in condition) return filterUsesFields(condition, fields, factInRules);
+    if (factInRules && familyOfField(condition.field)) return !factInRules(condition);
+    return fields.some((field) => field.key === condition.field && !field.inRules);
+  });
 }
 
 export interface FilterFieldLookup {
@@ -47,14 +69,15 @@ export interface FilterFieldLookup {
 /** The fields a filter control offers and labels. Reads the custom fields live, as `getFieldDef` does. */
 export function useFilterFieldLookup(): FilterFieldLookup {
   const fields = useContext(PageFilterFieldsContext);
+  const factInRules = useContext(FactInRulesContext);
   return useMemo(() => {
     const pageField = (key: string) => fields.find((field) => field.key === key);
     return {
       all: () => (fields.length > 0 ? [...fields, ...getAllFilterFields()] : getAllFilterFields()),
       get: (key) => pageField(key) ?? getFieldDef(key),
       pageField,
-      usesPageFields: (group) => filterUsesFields(group, fields),
+      usesPageFields: (group) => filterUsesFields(group, fields, factInRules),
       translatesLabel: (key) => !pageField(key) && CATALOG_KEYS.has(key),
     };
-  }, [fields]);
+  }, [fields, factInRules]);
 }

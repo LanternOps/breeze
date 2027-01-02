@@ -54,6 +54,18 @@ describe('legacy escalation steps (G1)', () => {
   });
 });
 
+it('to read only: every field is locked, and a recipient without a name still shows as one', async () => {
+  render(<EscalationPolicyDrawer open readOnly policy={{ id: 'ep', name: 'On-call', orgId: 'org', partnerId: null, steps: [{ delayMinutes: 5, channelIds: ['ch', 'gone'], userIds: ['user'], renotify: { everyMinutes: 15, maxTimes: 1 } }] } as EditableEscalationPolicy}
+    channels={[{ id: 'ch', name: 'Email', type: 'email', enabled: true }]} orgId="org" ownerScope="organization" showOwnerScope={false}
+    saving={false} onSave={() => {}} onCancel={() => {}} onDirtyChange={() => {}} />);
+  expect(await screen.findByRole('checkbox', { name: 'Unknown' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Deleted channel' })).toBeChecked();
+  for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
+  for (const field of ['escalation-name', 'escalation-step-0-delay', 'escalation-step-0-every', 'escalation-step-0-times']) expect(screen.getByTestId(field)).toHaveAttribute('readonly');
+  expect(screen.queryByTestId('escalation-policy-missing')).toBeNull();
+  expect(screen.getByTestId('escalation-policy-drawer-cancel')).toHaveTextContent('Close');
+});
+
 describe('inline escalation validation (G4)', () => {
   it.each([1441, 10080])('saves stored delay %s without repair (J2)', async (delayMinutes) => {
     const onSave = mount([{ ...validStep, delayMinutes }]);

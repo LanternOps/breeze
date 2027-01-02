@@ -3,7 +3,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 const h = vi.hoisted(() => ({ get: vi.fn(), preview: vi.fn(), submit: vi.fn(), reconcile: vi.fn(), material: vi.fn(), audit: vi.fn(), preflight: vi.fn(), capture: vi.fn() }));
 vi.mock('./sentry', () => ({captureException:h.capture}));
-vi.mock('../db', () => ({ db: {}, runOutsideDbContext: (f: any) => f(), withDbAccessContext: (_c: any, f: any) => f() }));
+vi.mock('../db', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 'connected' }] }) }) }) }, runOutsideDbContext: (f: any) => f(), withDbAccessContext: (_c: any, f: any) => f() }));
 vi.mock('./pax8OrderService', async original => ({ ...await original<typeof import('./pax8OrderService')>(), getOrderWithLines: h.get }));
 vi.mock('./pax8OrderSubmit', () => ({ preflightOrder: h.preflight, submitOrder: h.submit, reconcileOrder: h.reconcile }));
 vi.mock('./pax8OrderPreview', () => ({ previewPax8Order: h.preview }));

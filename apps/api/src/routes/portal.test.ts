@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { portalRoutes } from './portal';
+import { issuePortalCapabilityToken } from './portal/capabilityTokens';
+import { fakeMailLinks, resetFakeMailLinks } from '../testUtils/fakeMailLinkStore';
 
 const { sendPasswordResetMock, createTicketMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   sendPasswordResetMock: vi.fn().mockResolvedValue(undefined),
@@ -50,6 +52,8 @@ vi.mock('../services/password', () => ({
   verifyPassword: vi.fn()
 }));
 
+vi.mock('../services/mailLinks/store', async () => (await import('../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
+vi.mock('../services/mailLinks/queue', () => ({ enqueueMailLink: vi.fn(async () => true), isMailLinkJob: () => false }));
 vi.mock('../services/email', () => ({
   getEmailService: vi.fn(() => ({
     sendPasswordReset: sendPasswordResetMock
@@ -270,6 +274,7 @@ describe('portal routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetFakeMailLinks();
     app = new Hono();
     app.route('/portal', portalRoutes);
   });
@@ -409,10 +414,10 @@ describe('portal routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.success).toBe(true);
-      expect(sendPasswordResetMock).not.toHaveBeenCalled();
+      expect(fakeMailLinks).toEqual([expect.objectContaining({ mail: expect.objectContaining({ send: 0 }) })]);
     });
 
-    it('should send password reset email when user exists', async () => {
+    it('stores a request for the reset mail when the user exists, and sends nothing itself', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce(mockSelectLimit([
           {
@@ -420,8 +425,7 @@ describe('portal routes', () => {
             email: 'portal@example.com',
             orgId: 'f1b0c8a6-45d1-4f84-8b8b-0ad0ce620001',
             authMethod: 'password', browserAccess: 'granted',
-            partnerId: 'f1b0c8a6-45d1-4f84-8b8b-0ad0ce620777',
-            partnerName: 'CloudWise',
+            authEpoch: 3,
           }
         ]) as any)
         .mockReturnValueOnce(mockSelectLimit([]) as any); // password reset defaults enabled
@@ -436,21 +440,15 @@ describe('portal routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(sendPasswordResetMock).toHaveBeenCalledTimes(1);
-      // Spec §8.2: a portal password reset is the partner's `support` stream.
-      // The partner comes from the org the portal_users row already points at —
-      // one join, inside the system context the lookup already holds, never
-      // from request input (§8.1).
-      expect(sendPasswordResetMock).toHaveBeenCalledWith({
-        to: 'portal@example.com',
-        resetUrl: 'http://localhost:4321/portal/reset-password?token=nanoid-token&orgId=f1b0c8a6-45d1-4f84-8b8b-0ad0ce620001',
-        purpose: 'portal.password_reset',
-        // #12249: anyone can request a reset for any address, so the external
-        // bucket — reset volume can never spend or stop the partner's own mail.
-        trigger: 'external',
-        partnerId: 'f1b0c8a6-45d1-4f84-8b8b-0ad0ce620777',
-        partnerName: 'CloudWise',
-      });
+      // The mail itself, and its sender, are services/portalPasswordResetMail.ts.
+      expect(sendPasswordResetMock).not.toHaveBeenCalled();
+      expect(fakeMailLinks).toEqual([expect.objectContaining({
+        purpose: 'portal_password_reset',
+        mail: {
+          send: 1, email: 'portal@example.com', portalUserId: 'portal-user-1', authEpoch: 3,
+          orgId: 'f1b0c8a6-45d1-4f84-8b8b-0ad0ce620001', orgPage: 'f1b0c8a6-45d1-4f84-8b8b-0ad0ce620001',
+        },
+      })]);
     });
 
     it('keeps the generic response but does not issue a token when password reset is disabled', async () => {
@@ -474,33 +472,13 @@ describe('portal routes', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ success: true });
-      expect(sendPasswordResetMock).not.toHaveBeenCalled();
+      expect(fakeMailLinks[0]!.mail.send).toBe(0);
     });
   });
 
   describe('POST /portal/auth/reset-password', () => {
     it('should reset password with valid token', async () => {
-      vi.mocked(nanoid).mockReturnValueOnce('reset-token');
-      vi.mocked(db.select)
-        .mockReturnValueOnce(mockSelectLimit([
-          {
-            id: 'portal-user-1',
-            email: 'portal@example.com',
-            orgId: 'org-123',
-            authMethod: 'password', browserAccess: 'granted',
-            authEpoch: 1
-          }
-        ]) as any)
-        .mockReturnValueOnce(mockSelectLimit([]) as any); // issuance feature flag
-
-      await app.request('/portal/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: 'portal@example.com',
-          orgId: 'f1b0c8a6-45d1-4f84-8b8b-0ad0ce620001'
-        })
-      });
+      const token = await issuePortalCapabilityToken({ purpose: 'reset', portalUserId: 'portal-user-1', orgId: 'org-123', email: 'portal@example.com', authEpoch: 1 });
 
       const resetUpdate = vi.fn();
       vi.mocked(db.update).mockReturnValueOnce({
@@ -523,7 +501,7 @@ describe('portal routes', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          token: 'reset-token',
+          token,
           password: 'NewStrongPass123'
         })
       });
@@ -550,21 +528,8 @@ describe('portal routes', () => {
     });
 
     it('rejects a previously issued token if password reset is disabled before consumption', async () => {
-      vi.mocked(nanoid).mockReturnValueOnce('disabled-after-issue-token');
-      vi.mocked(db.select)
-        .mockReturnValueOnce(mockSelectLimit([{
-          id: 'portal-user-reset-disabled',
-          email: 'reset-disabled@example.com',
-          orgId: 'org-reset-disabled',
-          authMethod: 'password', browserAccess: 'granted',
-          authEpoch: 1,
-        }]) as any)
-        .mockReturnValueOnce(mockSelectLimit([{ enablePasswordReset: true }]) as any);
-
-      await app.request('/portal/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'reset-disabled@example.com' }),
+      const token = await issuePortalCapabilityToken({
+        purpose: 'reset', portalUserId: 'portal-user-reset-disabled', orgId: 'org-reset-disabled', email: 'reset-disabled@example.com', authEpoch: 1,
       });
 
       vi.mocked(db.select)
@@ -580,7 +545,7 @@ describe('portal routes', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          token: 'disabled-after-issue-token',
+          token,
           password: 'NewStrongPass123',
         }),
       });

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -269,6 +270,35 @@ func TestOwnProcessGroupRequiresAStartedOwnGroupLeader(t *testing.T) {
 	cmd.Process = started
 	if got := ownProcessGroup(cmd); got != 4242 {
 		t.Fatalf("setProcessGroup's configuration not recognised as group-leading: got %d", got)
+	}
+}
+
+// #15351: a script that has ended and is reaped was not stopped, although a child
+// that it left behind keeps the group alive.
+func TestKillOfAReapedLeaderWithALivingChildStopsNothing(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!")
+	setProcessGroup(cmd)
+	r := newRunningExecution(time.Now(), ScriptTypeBash)
+	r.beginStart(cmd, func() {})
+	out, err := cmd.Output() // starts it, and returns when it is reaped
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	r.markStarted()
+	r.attachProcessGroup(ownProcessGroup(cmd))
+
+	for _, grace := range []int{0, 1} {
+		if err := terminateProcessTree(r, grace); !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("grace %d: %v, want os.ErrProcessDone", grace, err)
+		}
+	}
+	if err := syscall.Kill(child, 0); err != nil {
+		t.Errorf("the child was stopped: %v", err)
 	}
 }
 

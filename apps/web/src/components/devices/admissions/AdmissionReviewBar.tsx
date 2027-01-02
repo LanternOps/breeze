@@ -1,10 +1,10 @@
 // The review-list bar above the Devices list while a reviewed group is chosen
 // (#13824 A3b): each count opens its set (ui-coherence rule 5), and a note says
 // which of the group's fields the device reports itself.
-import { useEffect } from 'react';
+import { useState } from 'react';
 import { GROUP_ADMISSION_STATES, type GroupAdmissionState } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
-import { keepHashAcrossOrgSwitch } from '../../../lib/orgSwitch';
+import { applyOrgSwitch } from '../../../lib/orgSwitch';
 import { FILTER_FIELDS } from '../../filters/filterFields';
 import { EntityLink } from '../../shared/EntityLink';
 import { admissionStateLabel } from './AdmissionCell';
@@ -20,11 +20,23 @@ const chip = 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 t
 /** Shown to a caller who may review a partner-wide group while one organization is selected. */
 export function AllOrgsReviewNote() {
   const { t } = useTranslation('devices');
-  // The switch keeps the hash, which names the group and the admission filter.
-  useEffect(() => keepHashAcrossOrgSwitch(() => window.location.hash), []);
+  const [switching, setSwitching] = useState(false);
+  // The switch keeps the hash, which names the group and the admission filter (useDeviceListReview).
+  const selectAll = async () => {
+    setSwitching(true);
+    try {
+      await applyOrgSwitch(null, t('common:layout.org.toast.showingAll'));
+    } finally {
+      setSwitching(false);
+    }
+  };
   return (
-    <p className="border-b px-4 py-3 text-xs text-muted-foreground" data-testid="admission-select-all-orgs">
+    <p className="flex flex-wrap items-center gap-2 border-b px-4 py-3 text-xs text-muted-foreground" data-testid="admission-select-all-orgs">
       {t('admissions.review.selectAllOrgs')}
+      <button type="button" className="rounded border px-2 py-0.5 text-foreground hover:bg-muted disabled:opacity-50"
+        data-testid="admission-select-all-orgs-switch" disabled={switching} onClick={() => void selectAll()}>
+        {t('common:layout.org.allOrganizations')}
+      </button>
     </p>
   );
 }

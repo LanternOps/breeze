@@ -8,7 +8,8 @@ const fetchWithAuth = vi.fn();
 // existing assertion here is about the General section only.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => 
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -53,7 +54,10 @@ async function clickUseTemplate(name: string) {
 }
 
 describe('ReportTemplates — Identity & Access Review card (#5784 W06)', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+  window.history.replaceState(null, '', '/reports/templates');
+  vi.clearAllMocks();
+});
 
   it('opens the options form rather than the freeform builder, and creates with the defaults', async () => {
     mockTemplatesFetch(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: { id: 'rep-1' } }) }));

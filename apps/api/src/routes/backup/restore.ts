@@ -229,12 +229,17 @@ restoreRoutes.post(
     // any root is refused here, before anything is created, unless the
     // request confirms it: helpers that predate allowOverwriteOriginals
     // would overwrite without asking.
-    if (payload.targetPath && isVolumeRootRestoreTarget(payload.targetPath) && !payload.allowOverwriteOriginals) {
-      return c.json({
-        error: `${payload.targetPath.trim()} is the root of a drive or share. If the files came from it, restoring there writes each one back over its original. `
+    const { targetPath } = payload;
+    const refuseRootTarget = (path: string) =>
+      c.json({
+        error: `${path.trim()} is the root of a drive or share. If the files came from it, restoring there writes each one back over its original. `
           + 'Choose a new, empty folder instead, or set allowOverwriteOriginals to confirm overwriting the originals.',
         code: RESTORE_WOULD_OVERWRITE_ORIGINALS,
       }, 400);
+    // A root on every device. What only macOS reads as one is decided below,
+    // when the device is known (#12747).
+    if (targetPath && !payload.allowOverwriteOriginals && isVolumeRootRestoreTarget(targetPath, 'linux')) {
+      return refuseRootTarget(targetPath);
     }
 
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
@@ -305,13 +310,16 @@ restoreRoutes.post(
     const now = new Date();
     const resolvedTargetDeviceId = payload.deviceId ?? snapshot.deviceId;
     const [targetDevice] = await db
-      .select({ id: devices.id, status: devices.status, siteId: devices.siteId })
+      .select({ id: devices.id, status: devices.status, siteId: devices.siteId, osType: devices.osType })
       .from(devices)
       .where(and(eq(devices.id, resolvedTargetDeviceId), eq(devices.orgId, orgId)))
       .limit(1);
 
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
+    }
+    if (targetPath && !payload.allowOverwriteOriginals && isVolumeRootRestoreTarget(targetPath, targetDevice.osType)) {
+      return refuseRootTarget(targetPath);
     }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');

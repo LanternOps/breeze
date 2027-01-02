@@ -1,0 +1,1 @@
+components/discovery/NetworkChangeStates.tsx | draws the states of one network change side by side, not a list of assets

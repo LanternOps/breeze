@@ -26,6 +26,7 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { deleteItem, editButton } from './ringListTestKit';
 import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -197,15 +198,15 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
     const viewer = render(<PatchesPage />);
     expect((await screen.findAllByText('Pilot')).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('patch-new-ring')).toBeNull();
-    expect(screen.queryByTestId('ring-edit-r-1')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete Pilot' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit Pilot' })).toBeNull();
+    expect(screen.queryByTestId('update-rings-menu-r-1')).toBeNull();
     viewer.unmount();
 
     h.granted.add('devices:write');
     render(<PatchesPage />);
-    expect(await screen.findByTestId('ring-edit-r-1')).toBeEnabled();
+    expect(await editButton('r-1')).not.toHaveAttribute('aria-disabled');
     expect(screen.getByTestId('patch-new-ring')).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Delete Pilot' })).toBeEnabled();
+    expect(await deleteItem('r-1')).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('claims no missing permission while the permissions are still loading', async () => {

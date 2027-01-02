@@ -30,7 +30,8 @@ export type DeviceListAuth = Pick<
   'scope' | 'orgId' | 'partnerId' | 'partnerOrgAccess' | 'accessibleOrgIds' | 'canAccessOrg' | 'orgCondition'
 >;
 
-export type DeviceListPermissions = Pick<UserPermissions, 'allowedSiteIds'> | undefined;
+/** `permissions` decides the facts that need more than `devices:read` (`factPermissions.ts`); absent, those are refused. */
+export type DeviceListPermissions = (Pick<UserPermissions, 'allowedSiteIds'> & Partial<Pick<UserPermissions, 'permissions'>>) | undefined;
 
 type ScopeQuery = Pick<DeviceListQueryInput, 'scope' | 'includeDecommissioned'>;
 

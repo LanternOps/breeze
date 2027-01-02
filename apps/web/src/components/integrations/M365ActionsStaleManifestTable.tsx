@@ -4,6 +4,10 @@ import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { applyOrgSwitch } from "../../lib/orgSwitch";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
+import { OrgName } from "../settings/OrgName";
+import { useSortedPages } from "../settings/useSortedPages";
 import "@/lib/i18n";
 
 // Read-only view: the only request is a GET, so there is deliberately no
@@ -12,6 +16,9 @@ import "@/lib/i18n";
 
 const STALE_MANIFEST_PATH = "/m365/customer-graph-actions/connections/stale-manifest";
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The server lists this many connections at most.
+const LIST_LIMIT = 500;
+const NONE: StaleConnection[] = [];
 const STATUSES = ["pending-consent", "verifying", "active", "degraded", "suspended", "revoked"] as const;
 
 interface StaleConnection {
@@ -84,6 +91,22 @@ export default function M365ActionsStaleManifestTable() {
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
+  const connections = state.kind === "ready" ? state.connections : NONE;
+  const complete = connections.length < LIST_LIMIT;
+  const list = useSortedPages({
+    rows: connections,
+    complete,
+    testId: "m365-stale",
+    // The address holds the tab of the Integrations page.
+    inAddress: false,
+    valueOf: {
+      org: (connection) => connection.orgName,
+      tenant: (connection) => connection.displayName,
+      version: (connection) => connection.manifestVersion,
+      verified: (connection) => (connection.lastVerifiedAt ? Date.parse(connection.lastVerifiedAt) : null),
+    },
+  });
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -130,6 +153,11 @@ export default function M365ActionsStaleManifestTable() {
     );
   }
 
+  const head = (key: Parameters<typeof list.column>[0], label: string, className: string) =>
+    complete
+      ? <SortableTh {...list.column(key, label)} className={className} />
+      : <th className={`${className} font-medium`}>{label}</th>;
+
   // The normal switch: the page is loaded again for the new organization, so
   // no card can keep the previous one's connection. It keeps the tab's hash.
   const openOrganization = (connection: StaleConnection) =>
@@ -150,18 +178,23 @@ export default function M365ActionsStaleManifestTable() {
       <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
         {t("m365CustomerGraphActions.staleManifest.description")}
       </p>
+      {!complete && (
+        <p className="mt-2 max-w-3xl text-sm text-muted-foreground" data-testid="m365-stale-cut">
+          {t("m365CustomerGraphActions.staleManifest.cut", { count: LIST_LIMIT })}
+        </p>
+      )}
       <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[32rem] text-left text-sm">
           <thead>
             <tr className="border-b text-xs font-medium text-muted-foreground">
-              <th scope="col" className="py-2 pr-4">{t("m365CustomerGraphActions.staleManifest.columnOrganization")}</th>
-              <th scope="col" className="py-2 pr-4">{t("m365CustomerGraphActions.staleManifest.columnTenant")}</th>
-              <th scope="col" className="py-2 pr-4">{t("m365CustomerGraphActions.staleManifest.columnVersion")}</th>
-              <th scope="col" className="py-2">{t("m365CustomerGraphActions.staleManifest.columnLastVerified")}</th>
+              {head("org", t("m365CustomerGraphActions.staleManifest.columnOrganization"), "px-0 py-2 pr-4")}
+              {head("tenant", t("m365CustomerGraphActions.staleManifest.columnTenant"), "px-0 py-2 pr-4")}
+              {head("version", t("m365CustomerGraphActions.staleManifest.columnVersion"), "px-0 py-2 pr-4")}
+              {head("verified", t("m365CustomerGraphActions.staleManifest.columnLastVerified"), "px-0 py-2")}
             </tr>
           </thead>
           <tbody>
-            {state.connections.map((connection) => (
+            {list.pageRows.map((connection) => (
               <tr
                 key={connection.id}
                 data-testid="m365-stale-connection-row"
@@ -169,6 +202,8 @@ export default function M365ActionsStaleManifestTable() {
                 tabIndex={0}
                 onClick={() => openOrganization(connection)}
                 onKeyDown={(event) => {
+                  // Enter on the name of the organization is the link's.
+                  if (event.target !== event.currentTarget) return;
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
                     openOrganization(connection);
@@ -178,7 +213,7 @@ export default function M365ActionsStaleManifestTable() {
                   currentOrgId === connection.orgId ? "bg-muted" : ""
                 }`}
               >
-                <td className="py-3 pr-4 font-medium text-foreground">{connection.orgName}</td>
+                <td className="py-3 pr-4 font-medium text-foreground"><OrgName id={connection.orgId} name={connection.orgName} /></td>
                 <td className="py-3 pr-4 text-foreground">
                   {connection.displayName || t("m365CustomerGraphActions.unnamedTenant")}
                 </td>
@@ -195,6 +230,7 @@ export default function M365ActionsStaleManifestTable() {
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
     </section>
   );
 }

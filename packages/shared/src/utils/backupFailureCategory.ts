@@ -43,6 +43,7 @@ export const BACKUP_FAILURE_CAUSES = [
   'run_cancelled_on_device',
   'never_started',
   'no_agent_signal',
+  'shadow_copy_lost',
 ] as const;
 
 export type BackupFailureCause = (typeof BACKUP_FAILURE_CAUSES)[number];
@@ -70,9 +71,10 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
     pattern: /\bdisk_full: /,
   },
   {
-    // A publish or helper error can wrap the server's manifest size limit.
+    // A publish or helper error can wrap the size limit of the server or of the
+    // manifest format.
     category: 'configuration',
-    pattern: /\bmanifest_over_server_cap\b/i,
+    pattern: /\bmanifest_over_(?:server_cap|format_limit)\b/i,
   },
   {
     category: 'device_offline',
@@ -183,6 +185,9 @@ const CAUSE_RULES: ReadonlyArray<{ cause: BackupFailureCause; pattern: RegExp }>
   // shutdown). Category cancelled, from the `^backup stopped` rule; an older
   // agent reported this case as the crash text below.
   { cause: 'agent_restarted', pattern: /^backup stopped because the agent was updated or restarted\b/i },
+  // The shadow copy went away under the run (agent/internal/backup/shadow_space.go).
+  // Anchored: only when it is what ended the run, not a note behind another error.
+  { cause: 'shadow_copy_lost', pattern: /^the vss shadow copy of .+? was lost during the backup\b/i },
   { cause: 'helper_stopped', pattern: CLOSED_HELPER_SESSION },
   // The second form (#11044) is the agent closing the helper's session itself,
   // which the agent used to report as the first.

@@ -4,20 +4,23 @@ import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '../../lib/siteLimit';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ReadRegion } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
-import { useLiveRead } from './useLiveRead';
+import DeleteSignerGroupDialog from './DeleteSignerGroupDialog';
+import { useLiveRead, type OnRead } from './useLiveRead';
 import { type PamSignerGroup } from './types';
 import {
   DialogHeader,
   EmptyState,
   ErrorAlert,
+  actionsClass,
   btnGhostClass,
   btnOutlineClass,
   btnOutlineDestructiveClass,
@@ -26,7 +29,9 @@ import {
   tableClass,
   tableWrapClass,
   tbodyClass,
+  tdActionsClass,
   tdClass,
+  thActionsClass,
   thClass,
   theadClass,
   theadRowClass,
@@ -38,14 +43,20 @@ import {
  * list of Authenticode signer (subject CN) patterns referenced from PAM rules
  * via matchSignerGroupId. Manage vendors once, reference everywhere.
  */
-export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number }) {
+export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
-  const canManage = can('pam', 'manage_policy');
+  const permitted = can('pam', 'manage_policy');
+  const siteLimited = useSiteLimit() === 'limited' && permitted;
+  const canManage = permitted && !siteLimited;
   const [editing, setEditing] = useState<PamSignerGroup | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamSignerGroup | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, creating || editing !== null || deleteTarget !== null, () => {
+    setCreating(false);
+    setEditing(null);
+    setDeleteTarget(null);
+  });
 
   const read = useLiveRead(
     '/pam/signer-groups',
@@ -55,42 +66,8 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
     },
     (list) => list.length > 0,
     liveTick,
+    onRead,
   );
-
-  const confirmDelete = async () => {
-    if (!deleteTarget || deleting) return;
-    const group = deleteTarget;
-    setDeleting(true);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/pam/signer-groups/${group.id}`, { method: 'DELETE' }),
-        errorFallback: t('pamPamSignerGroupsTab.errors.deleteGroup', {
-          defaultValue: 'Failed to delete signer group',
-        }),
-        successMessage: t('pamPamSignerGroupsTab.toasts.groupDeleted', {
-          defaultValue: 'Signer group "{{name}}" deleted',
-          name: group.name,
-        }),
-        onUnauthorized: () => void navigateTo('/login', { replace: true }),
-      });
-      read.reload();
-    } catch (err) {
-      // A 409 ("used by N rule(s)") is surfaced by runAction's toast — just
-      // don't re-toast it here.
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) {
-        showToast({
-          type: 'error',
-          message: t('pamPamSignerGroupsTab.errors.deleteGroup', {
-            defaultValue: 'Failed to delete signer group',
-          }),
-        });
-      }
-    } finally {
-      setDeleting(false);
-      setDeleteTarget(null);
-    }
-  };
 
   return (
     <div className="space-y-4">
@@ -114,6 +91,7 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
         )}
       </div>
 
+      {siteLimited && <SiteLimitNotice about="signerGroups" />}
       <ReadRegion
         read={read}
         label={t('pamPamPage.tabs.signerGroups')}
@@ -149,7 +127,7 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.name', { defaultValue: 'Name' })}</th>
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.signers', { defaultValue: 'Signers' })}</th>
-                <th className={thClass} />
+                <th className={thActionsClass} />
               </tr>
             </thead>
             <tbody className={tbodyClass}>
@@ -186,8 +164,8 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
                       </span>
                     )}
                   </td>
-                  <td className={`${tdClass} whitespace-nowrap text-right`}>
-                    <div className="inline-flex items-center gap-1.5">
+                  <td className={tdActionsClass}>
+                    <div className={actionsClass}>
                       {canManage && (
                         <button
                           type="button"
@@ -220,23 +198,17 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
         )}
       </ReadRegion>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => void confirmDelete()}
-        title={t('pamPamSignerGroupsTab.deleteDialog.title', { defaultValue: 'Delete signer group' })}
-        message={t('pamPamSignerGroupsTab.deleteDialog.message', {
-          defaultValue:
-            'Delete signer group "{{name}}"? Rules referencing it must be updated first.',
-          name: deleteTarget?.name ?? '',
-        })}
-        confirmLabel={t('pamPamSignerGroupsTab.deleteDialog.confirm', { defaultValue: 'Delete group' })}
-        variant="destructive"
-        isLoading={deleting}
-        confirmTestId="pam-signer-group-delete-confirm"
-      />
+      {canManage && deleteTarget && (
+        <DeleteSignerGroupDialog
+          key={deleteTarget.id}
+          group={deleteTarget}
+          liveTick={liveTick}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={read.reload}
+        />
+      )}
 
-      {(creating || editing) && (
+      {canManage && (creating || editing) && (
         <PamSignerGroupModal
           group={editing}
           onClose={() => {

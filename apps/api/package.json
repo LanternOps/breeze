@@ -26,6 +26,7 @@
     "metric-rollups:backfill": "tsx scripts/metric-rollup-backfill.ts",
     "dry-run:labour-pricing": "tsx scripts/labour-pricing-dry-run.ts",
     "device-list-query:benchmark": "tsx scripts/device-list-query-benchmark.ts",
+    "network-asset-list:benchmark": "tsx scripts/network-asset-list-benchmark.ts",
     "m365-sync:benchmark": "tsx scripts/m365-sync-benchmark.ts",
     "partner-group-eval:benchmark": "tsx scripts/partner-group-eval-benchmark.ts",
     "partner-trust:backfill-cards": "tsx scripts/partner-trust-backfill-cards.ts",
@@ -43,6 +44,7 @@
     "acceptances:verify-hashes:prod": "node dist/scripts/verify-acceptance-hashes.cjs",
     "secrets:reencrypt": "tsx ../../scripts/re-encrypt-secrets.ts",
     "start": "node dist/index.cjs",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --build tsconfig.src.json && node node_modules/typescript-native/bin/tsc --build tsconfig.tests.json --builders 1",
     "test": "vitest",
     "worker:closure": "tsx scripts/worker-closure-report.ts",
     "test:coverage": "vitest run --coverage",
@@ -63,11 +65,11 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.323",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
     "@anthropic-ai/sdk": "^0.133.0",
-    "@aws-sdk/client-s3": "^3.1100.0",
-    "@aws-sdk/lib-storage": "^3.1100.0",
-    "@aws-sdk/s3-request-presigner": "^3.1194.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/lib-storage": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "@breeze/ext-workspace": "workspace:*",
     "@breeze/extension-sdk": "workspace:*",
     "@breeze/shared": "workspace:*",
@@ -87,7 +89,7 @@
     "@peculiar/asn1-x509": "^2.8.0",
     "@peculiar/x509": "^2.1.0",
     "@sentry/node": "^10.69.0",
-    "@simplewebauthn/server": "^14.0.2",
+    "@simplewebauthn/server": "^14.2.1",
     "@types/qrcode": "^1.5.6",
     "@vercel/sandbox": "3.3.0",
     "ajv": "^8.20.0",
@@ -107,6 +109,7 @@
     "js-yaml": "^5.4.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "mailparser": "^3.15.12",
     "nanoid": "^6.0.2",
     "node-stream-zip": "^1.17.0",
     "nodemailer": "^10.5.0",
@@ -151,6 +154,7 @@
     "tsup": "^9.0.0",
     "tsx": "^4.23.16",
     "typescript": "^5.7.2",
+    "typescript-native": "npm:typescript@7.1.2",
     "vitest": "^4.1.12"
   }
 }

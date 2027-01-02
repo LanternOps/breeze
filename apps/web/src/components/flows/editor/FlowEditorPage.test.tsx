@@ -61,6 +61,8 @@ vi.mock('./FlowFormView', () => ({
     </div>
   ),
 }));
+const zone = vi.hoisted(() => ({ value: 'Europe/Paris' }));
+vi.mock('../../../hooks/useDefaultTimezone', () => ({ useDefaultTimezone: () => zone.value }));
 vi.mock('./FlowDocumentTab', () => ({
   FlowDocumentTab: ({ text, onChange, parseError }: { text: string; onChange: (t: string) => void; parseError: string | null }) => (
     <div>
@@ -168,6 +170,23 @@ describe('FlowEditorPage', () => {
     expect(await screen.findByTestId('flow-editor-not-form-shaped')).toBeInTheDocument();
     expect(screen.queryByTestId('mock-form')).toBeNull();
     expect(screen.getByTestId('flow-steps')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['takes the partner zone that is read after the form opened', false, 'America/Denver'],
+    ['keeps what the person already edited', true, 'Europe/Paris'],
+  ])('a new flow %s (#15049)', async (_name, editFirst, expected) => {
+    const page = render(<FlowEditorPage />);
+    await screen.findByTestId('mock-form-pick-all');
+    if (editFirst) fireEvent.click(screen.getByTestId('mock-form-rename'));
+    zone.value = 'America/Denver';
+    try {
+      page.rerender(<FlowEditorPage />);
+      fireEvent.click(screen.getByRole('tab', { name: /document/i }));
+      expect((await screen.findByTestId<HTMLTextAreaElement>('mock-doc')).value).toContain(expected);
+    } finally {
+      zone.value = 'Europe/Paris';
+    }
   });
 
   it('Save on a new flow creates and navigates to edit', async () => {

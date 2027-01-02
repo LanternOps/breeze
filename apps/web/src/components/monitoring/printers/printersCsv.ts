@@ -1,7 +1,7 @@
 // CSV builders for the printers page. Headers come from translated labels;
 // state, partial and note cells are machine values so a spreadsheet can filter
 // on them in any language. Cells are formula-neutralised and quoted by toCsv.
-import type { PrinterFleetRow, PrinterUsageOrg } from '@breeze/shared';
+import type { NetworkAssetListRow, PrinterUsageOrg } from '@breeze/shared';
 import { toCsv } from '../../../lib/csvExport';
 import { lowestSupply, soonestRunOut } from './printerFilters';
 
@@ -37,29 +37,31 @@ export type UsageCsvLabels = {
   notes: string;
 };
 
-export function suppliesCsv(rows: readonly PrinterFleetRow[], labels: SuppliesCsvLabels): string {
+/** One line for each row of the supplies list, in its order. */
+export function suppliesCsv(rows: readonly NetworkAssetListRow[], labels: SuppliesCsvLabels): string {
   const header = [
     labels.organization, labels.site, labels.printer, labels.model, labels.serial, labels.state,
     labels.lowestSupply, labels.lowestPercent, labels.runsOutDays, labels.pages30d, labels.pages30dPartial, labels.lifeCount, labels.lastReading,
   ];
-  const body = rows.map((row) => {
-    const lowest = lowestSupply(row);
-    const runOut = soonestRunOut(row);
-    return [
+  const body = rows.flatMap(({ printer, ...row }) => {
+    if (!printer) return [];
+    const lowest = lowestSupply(printer);
+    const runOut = soonestRunOut(printer);
+    return [[
       row.orgName,
       row.siteName,
       row.name,
       row.model,
-      row.serialNumber,
-      row.state,
+      printer.serialNumber,
+      printer.state,
       lowest?.label,
       lowest?.percent,
       runOut?.runsOutInDays,
-      row.pages30d,
-      String(row.pages30dPartial),
-      row.lifeCount,
-      row.lastPolledAt,
-    ];
+      printer.pages30d,
+      String(printer.pages30dPartial),
+      printer.lifeCount,
+      printer.lastPolledAt,
+    ]];
   });
   return toCsv(header, body);
 }

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mail, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import { OrgPickerField, type ReportTargetOrg } from './OrgPickerField';
+import { ContactsLimitNote } from './contactRecipients';
+import { readOrgContacts, type ContactOption } from './readOrgContacts';
 import type { ReportSchedule } from './ReportsList';
 import { CoversControl } from './series/CoversControl';
 import { SeriesScheduleField } from './series/SeriesScheduleField';
@@ -22,7 +24,7 @@ export type TemplateDeliveryValue = {
   seriesSchedule: SeriesSchedule | '';
   /** Single-organization mode. */
   schedule: ReportSchedule;
-  contactIds: string[];
+  contacts: ContactOption[];
   emailRecipients: string[];
 };
 
@@ -33,7 +35,7 @@ export function initialTemplateDelivery(schedule: ReportSchedule | undefined): T
     covers: { mode: 'org' },
     seriesSchedule: isSeriesSchedule(resolved) ? resolved : '',
     schedule: resolved,
-    contactIds: [],
+    contacts: [],
     emailRecipients: [],
   };
 }
@@ -46,32 +48,31 @@ export function initialTemplateDelivery(schedule: ReportSchedule | undefined): T
  */
 export function singleOrgDeliveryOf(value: TemplateDeliveryValue): {
   schedule: ReportSchedule;
-  contactIds: string[];
+  contacts: ContactOption[];
   emailRecipients: string[];
 } {
-  if (value.schedule === 'one_time') return { schedule: 'one_time', contactIds: [], emailRecipients: [] };
-  return { schedule: value.schedule, contactIds: value.contactIds, emailRecipients: value.emailRecipients };
+  if (value.schedule === 'one_time') return { schedule: 'one_time', contacts: [], emailRecipients: [] };
+  return { schedule: value.schedule, contacts: value.contacts, emailRecipients: value.emailRecipients };
 }
 
 const SCHEDULES: ReportSchedule[] = ['one_time', 'daily', 'weekly', 'monthly'];
 
-type ContactOption = { id: string; name: string | null; email: string };
-type ContactsState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'ready'; contacts: ContactOption[] }
-  | { status: 'failed' };
+type ContactsState = { status: 'idle' | 'loading' | 'ready' | 'failed'; contacts: ContactOption[]; limited: boolean };
+const NO_CONTACTS = { contacts: [], limited: false };
 
 export function TemplateDeliveryFields({
   reportType,
   value,
   onChange,
+  onEmailText,
   orgTarget,
   seriesScheduleMissing,
 }: {
   reportType: string;
   value: TemplateDeliveryValue;
   onChange: (next: TemplateDeliveryValue) => void;
+  /** The address in the field that is not added yet; '' when there is none. The dialog counts it as a change. */
+  onEmailText?: (text: string) => void;
   orgTarget: ReportTargetOrg;
   seriesScheduleMissing: boolean;
 }) {
@@ -79,9 +80,16 @@ export function TemplateDeliveryFields({
   const orgId = orgTarget.orgId;
   const singleOrg = value.covers.mode === 'org';
   const recurring = value.schedule !== 'one_time';
-  const [contactsState, setContactsState] = useState<ContactsState>({ status: 'idle' });
-  const [emailInput, setEmailInput] = useState('');
+  const [contactsState, setContactsState] = useState<ContactsState>({ status: 'idle', ...NO_CONTACTS });
+  const [emailInput, setEmailText] = useState('');
+  const setEmailInput = (text: string) => {
+    setEmailText(text);
+    onEmailText?.(text.trim());
+  };
   const [emailInvalid, setEmailInvalid] = useState(false);
+  // As in the report form: the server asks for `reports:export` to add someone who receives a report.
+  const { permissions, can } = usePermissions();
+  const recipientsLocked = permissions !== undefined && !can('reports', 'export');
 
   // Contacts belong to one organization: a contact picked for the previous
   // organization must never be attached to a report for the next one.
@@ -92,44 +100,29 @@ export function TemplateDeliveryFields({
     if (lastOrgId.current === orgId) return;
     lastOrgId.current = orgId;
     const { value: current, onChange: emit } = latest.current;
-    if (current.contactIds.length > 0) emit({ ...current, contactIds: [] });
+    if (current.contacts.length > 0) emit({ ...current, contacts: [] });
   }, [orgId]);
 
   useEffect(() => {
     if (!singleOrg || !recurring || !orgId) {
-      setContactsState({ status: 'idle' });
+      setContactsState({ status: 'idle', ...NO_CONTACTS });
       return;
     }
     let active = true;
-    setContactsState({ status: 'loading' });
-    fetchWithAuth(`/orgs/organizations/${orgId}/contacts`, { orgIdOverride: orgId })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`contacts ${response.status}`);
-        const payload = (await response.json()) as { data?: unknown };
-        // A body without a contact list is a failure, not an empty organization.
-        if (!Array.isArray(payload.data)) throw new Error('contacts response has no data array');
-        if (!active) return;
-        setContactsState({
-          status: 'ready',
-          contacts: (payload.data as ContactOption[]).filter((contact) => Boolean(contact.email)),
-        });
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        console.warn('[TemplateDeliveryFields] could not load organization contacts', err);
-        setContactsState({ status: 'failed' });
-      });
+    setContactsState({ status: 'loading', ...NO_CONTACTS });
+    void readOrgContacts(orgId).then(({ contacts, end }) => {
+      if (active) setContactsState({ status: end === 'failed' ? 'failed' : 'ready', contacts, limited: end === 'limit' });
+    });
     return () => {
       active = false;
     };
   }, [orgId, singleOrg, recurring]);
 
-  const toggleContact = (contactId: string) =>
+  const isPicked = (contact: ContactOption) => value.contacts.some(({ id }) => id === contact.id);
+  const toggleContact = (contact: ContactOption) =>
     onChange({
       ...value,
-      contactIds: value.contactIds.includes(contactId)
-        ? value.contactIds.filter((id) => id !== contactId)
-        : [...value.contactIds, contactId],
+      contacts: isPicked(contact) ? value.contacts.filter(({ id }) => id !== contact.id) : [...value.contacts, contact],
     });
 
   const addEmail = () => {
@@ -228,8 +221,9 @@ export function TemplateDeliveryFields({
                       {t('reports.reportTemplates.delivery.noContacts')}
                     </p>
                   )}
-                  {contactsState.status === 'ready' && contactsState.contacts.length > 0 && (
-                    <div className="grid gap-2 sm:grid-cols-2">
+                  {contactsState.limited && <ContactsLimitNote />}
+                  {contactsState.contacts.length > 0 && (
+                    <div className="grid max-h-96 gap-2 overflow-y-auto sm:grid-cols-2">
                       {contactsState.contacts.map((contact) => (
                         <label
                           key={contact.id}
@@ -238,8 +232,9 @@ export function TemplateDeliveryFields({
                         >
                           <input
                             type="checkbox"
-                            checked={value.contactIds.includes(contact.id)}
-                            onChange={() => toggleContact(contact.id)}
+                            checked={isPicked(contact)}
+                            disabled={recipientsLocked && !isPicked(contact)}
+                            onChange={() => toggleContact(contact)}
                           />
                           <span className="min-w-0 break-all">
                             {contact.name || contact.email}
@@ -289,6 +284,7 @@ export function TemplateDeliveryFields({
                     data-testid="template-delivery-email-input"
                     aria-label={t('reports.reportBuilder.recipients.emailAddresses')}
                     value={emailInput}
+                    disabled={recipientsLocked}
                     onChange={(event) => {
                       setEmailInput(event.target.value);
                       setEmailInvalid(false);
@@ -306,11 +302,17 @@ export function TemplateDeliveryFields({
                     type="button"
                     data-testid="template-delivery-email-add"
                     onClick={addEmail}
+                    disabled={recipientsLocked}
                     className="h-9 rounded-md border px-3 text-xs font-medium hover:bg-muted"
                   >
                     {t('reports.reportBuilder.addRecipient')}
                   </button>
                 </div>
+                {recipientsLocked && (
+                  <p data-testid="template-recipients-locked" className="text-xs text-muted-foreground">
+                    {t('reports.series.errors.recipientsNeedExportAndMfa')}
+                  </p>
+                )}
                 {emailInvalid && (
                   <p data-testid="template-delivery-email-error" role="alert" className="text-xs text-destructive">
                     {t('reports.reportBuilder.errors.validEmail')}

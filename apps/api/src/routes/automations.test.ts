@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { createHmac } from 'crypto';
+import { JOB_FLOW_STILL_ON_MESSAGE } from '../services/automationDelete';
 import { automationRoutes, automationWebhookRoutes } from './automations';
 
 // W06 R1 (#5221, Decision 8): with Flows enabled (the default) POST /automations
@@ -127,7 +128,9 @@ vi.mock('../services/automationTargetValidation', () => ({
 const { deleteAutomationMock } = vi.hoisted(() => ({
   deleteAutomationMock: vi.fn(async (_auth?: unknown, _automationId?: unknown): Promise<Record<string, unknown>> => ({ deleted: true, disabledFlows: [] })),
 }));
-vi.mock('../services/automationDelete', () => ({ deleteAutomation: deleteAutomationMock }));
+vi.mock('../services/automationDelete', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/automationDelete')>()), deleteAutomation: deleteAutomationMock,
+}));
 
 vi.mock('../db', () => ({
   db: {
@@ -2054,6 +2057,21 @@ describe('automations routes', () => {
     expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 
+  it('answers 403 and audits nothing when the delete would turn off a flow the caller may not turn off', async () => {
+    mockDeletableAutomation();
+    deleteAutomationMock.mockResolvedValueOnce({ deleted: false, refused: 'delegation_scope_restricted' });
+    vi.mocked(writeRouteAudit).mockClear();
+
+    const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer valid-token' }
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: JOB_FLOW_STILL_ON_MESSAGE });
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
   // The DELETE path issues two selects: the automation itself, then the
   // owning agent's liveness (managedAutomationOwnerIsLive). Feeding them
   // separately is what makes the "agent is disabled" case provable — a single
@@ -3018,6 +3036,8 @@ describe('automations routes', () => {
 	        .mockResolvedValueOnce('OK') // first request: signature-derived key
 	        .mockResolvedValueOnce('OK') // first request: event-id-derived key
 	        .mockResolvedValueOnce(null) // second request: signature-derived key (duplicate)
+	        .mockResolvedValueOnce('OK'),
+	      get: vi.fn().mockResolvedValue('run'),
 	    };
 	    vi.mocked(getRedis).mockReturnValue(redis as any);
 	    vi.mocked(db.select).mockReturnValue({
@@ -3051,7 +3071,7 @@ describe('automations routes', () => {
 	    expect((await request()).status).toBe(409);
 	    expect(redis.set).toHaveBeenCalledWith(
 	      expect.stringMatching(/^automation-webhook-replay:11111111-1111-4111-8111-111111111111:/),
-	      '1',
+	      'run',
 	      'PX',
 	      5 * 60 * 1000,
 	      'NX',

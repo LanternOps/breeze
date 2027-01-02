@@ -13,7 +13,7 @@ vi.mock('../remote/ConnectDesktopButton', () => ({
   // At phone width it draws the page's menu around its own item.
   default: ({ renderMenu }: { renderMenu?: (item: object) => unknown }) => renderMenu?.({ label: 'Connect Desktop', start: vi.fn() }) ?? null,
 }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => mocks.phone }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => mocks.phone }));
 vi.mock('../aiOperator/DelegateToOperatorButton', () => ({ DelegateToOperatorButton: () => null }));
 const device = { id: 'device-1', hostname: 'control.example.test', os: 'windows', osVersion: 'Windows Server', status: 'offline', agentVersion: '0.1.0', tags: [] } as unknown as Device;
 beforeEach(() => { mocks.phone = false; mocks.asks.mockClear(); mocks.can.mockReturnValue(true); mocks.data.episodes = []; });

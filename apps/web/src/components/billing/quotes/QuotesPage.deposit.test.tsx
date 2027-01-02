@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuotesPage from './QuotesPage';
@@ -47,15 +47,15 @@ describe('QuotesPage deposit badge', () => {
   it('shows no badge for a quote without a deposit', async () => {
     wire([quote({ id: 'qn', depositType: 'none' })]);
     render(<QuotesPage />);
-    await waitFor(() => expect(screen.getByTestId('quotes-row-qn')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('quotes-table-row-qn')).toBeInTheDocument());
     expect(screen.queryByTestId('quotes-deposit-badge-qn')).not.toBeInTheDocument();
   });
 
   it('shows a neutral Deposit chip for a draft with a deposit configured', async () => {
     wire([quote({ id: 'qd', depositType: 'percent' })]);
     render(<QuotesPage />);
-    await waitFor(() => expect(screen.getByTestId('quotes-deposit-badge-qd')).toHaveTextContent('Deposit'));
-    expect(screen.getByTestId('quotes-deposit-badge-qd')).not.toHaveTextContent('paid');
+    await waitFor(() => expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-deposit-badge-qd')).toHaveTextContent('Deposit'));
+    expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-deposit-badge-qd')).not.toHaveTextContent('paid');
   });
 
   it('shows Deposit unpaid / paid for converted quotes per the invoice money state', async () => {
@@ -64,7 +64,7 @@ describe('QuotesPage deposit badge', () => {
       quote({ id: 'qp', status: 'converted', depositType: 'percent', convertedInvoiceId: 'i2', invoiceDepositDue: '300.00', invoiceAmountPaid: '300.00' }),
     ]);
     render(<QuotesPage />);
-    await waitFor(() => expect(screen.getByTestId('quotes-deposit-badge-qu')).toHaveTextContent('Deposit unpaid'));
-    expect(screen.getByTestId('quotes-deposit-badge-qp')).toHaveTextContent('Deposit paid');
+    await waitFor(() => expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-deposit-badge-qu')).toHaveTextContent('Deposit unpaid'));
+    expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-deposit-badge-qp')).toHaveTextContent('Deposit paid');
   });
 });

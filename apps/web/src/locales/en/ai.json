@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Failed to remove tenant mapping",
-      "loadStatus": "Failed to load organization status.",
       "saveMapping": "Failed to save tenant mapping",
       "copyConsent": "Could not copy — select the URL manually",
       "enableAi": "Failed to enable AI for Office",
@@ -284,6 +283,8 @@
     },
     "title": "Client organizations",
     "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-in.",
+    "object": "organizations",
+    "search": "Search by organization or Entra tenant ID",
     "columns": {
       "aiEnabled": "AI enabled",
       "entraTenant": "Entra tenant",
@@ -435,7 +436,6 @@
     "errors": {
       "flag": "Failed to flag session",
       "unflag": "Failed to unflag session",
-      "load": "Failed to load sessions.",
       "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
       "users": "The users could not be loaded, so no user can be chosen here.",
       "loadTranscript": "Failed to load the session transcript."
@@ -449,6 +449,8 @@
     "from": "From",
     "to": "To",
     "flaggedOnly": "Flagged only",
+    "label": "End-user sessions",
+    "object": "sessions",
     "columns": {
       "started": "Started",
       "title": "Title",
@@ -459,8 +461,6 @@
     "untitled": "Untitled",
     "flagged": "Flagged",
     "empty": "No client AI sessions match the filters",
-    "pagination": "{{from}}–{{to}} of {{total}}",
-    "prev": "Prev",
     "transcriptTitle": "Session transcript",
     "untitledSession": "Untitled session",
     "flagReason": "Flag reason: {{reason}}",
@@ -492,7 +492,6 @@
     "org": "Org",
     "errors": {
       "delete": "Failed to delete template",
-      "load": "Failed to load templates.",
       "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
       "update": "Failed to update template",
       "create": "Failed to create template"
@@ -505,6 +504,9 @@
     "title": "Prompt templates",
     "description": "Shown in the add-in's empty-chat picker. \"All orgs\" templates reach every client org; org templates only theirs.",
     "newTemplate": "New template",
+    "object": "templates",
+    "search": "Search by name, description, category or organization",
+    "none": "No templates yet",
     "columns": {
       "scope": "Scope",
       "apps": "Apps",
@@ -517,6 +519,8 @@
       "message": "Delete \"{{name}}\"? It disappears from the add-in's template picker immediately."
     },
     "editTemplate": "Edit template",
+    "viewTemplate": "View template",
+    "linkFailed": "The template in this link could not be opened. It may be gone, or you may not have access to it.",
     "categoryPlaceholder": "e.g. finance",
     "promptBody": "Prompt body",
     "partnerWide": "All organizations (partner-wide)",
@@ -610,6 +614,8 @@
     "unavailable": "This proposal is no longer available. It may have been decided, expired or belong to another organization.",
     "loadFailed": "This proposal could not be loaded. Try again in a moment.",
     "title": "AI-authored script",
+    "openPage": "Open the proposal",
+    "opensInNewTab": "(opens in a new tab)",
     "goal": "Goal",
     "expectedEffect": "Expected effect",
     "verificationClaim": "How this will be verified",
@@ -643,6 +649,7 @@
     "reviewVerdictApprove": "Reviewer recommends approving",
     "reviewVerdictChanges": "Reviewer recommends changes",
     "reviewVerdictReject": "Reviewer recommends rejecting",
+    "reviewVerdictOther": "Reviewer recommends: {{verdict}}",
     "promoteDescription": "Description (optional)",
     "ownerScopeOrganization": "This organization only",
     "ownerScopePartner": "All organizations under this partner",

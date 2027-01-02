@@ -1,38 +1,26 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
-import type { TFunction } from "i18next";
-import type { FilterFieldDefinition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, HardDrive, Lock } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
-import type { DeviceRow } from "../../lib/deviceList/types";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import AccessDenied from "../shared/AccessDenied";
-import type { ListColumn } from "../shared/list/types";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import DeviceNotListedDrawer from "./DeviceNotListedDrawer";
 import { securityListHref } from "./securityListHref";
 import { useDeviceDetails } from "./useDeviceDetails";
 import EncryptionDetailsDrawer, { reportedVolumes } from "./EncryptionDetailsDrawer";
-import { encryptionMethodLabel, encryptionStatusLabel } from "./encryptionLabels";
 import {
-  Blank,
-  NotReported,
-  Pill,
   SecurityDeviceList,
   SummaryTiles,
   osQuickFilters,
   quickFilter,
-  securityFilterField,
-  securityReportFilterField,
   securityStatusOf,
   useListAccessDenied,
-  type PillTone,
 } from "./securityDeviceList";
 import { NOT_REPORTED_CONDITION, useSecurityTiles, type TileConditions } from "./securityTiles";
 
-type T = TFunction<"security">;
 type MethodTile = "bitlocker" | "filevault" | "luks" | "none" | "unknown" | "other";
 
 /** Preference key of the list. */
@@ -62,13 +50,6 @@ export const ENCRYPTION_TILES = {
   unknown: isMethod("unknown"),
 } satisfies TileConditions<string>;
 
-const STATUS_TONE: Record<string, PillTone> = {
-  encrypted: "green",
-  partial: "amber",
-  unencrypted: "red",
-  unknown: "slate",
-};
-
 export const ENCRYPTION_DEFAULT_COLUMNS: readonly string[] = [
   "hostname",
   "os",
@@ -76,107 +57,6 @@ export const ENCRYPTION_DEFAULT_COLUMNS: readonly string[] = [
   "encryptionStatus",
   "recoveryKeyEscrowed",
 ];
-
-/** Method, status and recovery key escrow, sorted on the server by the projection's keys. */
-export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
-  return [
-    {
-      id: "encryptionMethod",
-      label: t("security:securityEncryptionPage.method"),
-      sortKey: "securityStatus.encryptionMethod",
-      card: "field",
-      testId: "device-col-encryptionMethod",
-      exportProjection: { projection: 'securityStatus', field: 'encryptionMethod' },
-      exportValue: (row) => securityStatusOf(row)?.encryptionMethod ?? null,
-      cell: (row) => {
-        const method = securityStatusOf(row)?.encryptionMethod;
-        // A device with no security report has no method (#13852).
-        if (!method) return <Blank testId={`encryption-method-${row.id}`} />;
-        return (
-          <span className="text-sm" data-testid={`encryption-method-${row.id}`}>
-            {encryptionMethodLabel(method, t)}
-          </span>
-        );
-      },
-    },
-    {
-      id: "encryptionStatus",
-      label: t("security:securityEncryptionPage.status"),
-      sortKey: "securityStatus.encryptionStatus",
-      card: "subtitle",
-      testId: "device-col-encryptionStatus",
-      exportProjection: { projection: 'securityStatus', field: 'encryptionStatus' },
-      exportValue: (row) => securityStatusOf(row)?.encryptionStatus ?? null,
-      cell: (row) => {
-        const status = securityStatusOf(row);
-        const state = status?.encryptionStatus;
-        // A device with no security report is "Not reported", never "Unencrypted" (#13852).
-        if (!state) return status ? <NotReported testId={`encryption-status-${row.id}`} t={t} /> : <Blank testId={`encryption-status-${row.id}`} />;
-        return (
-          <Pill tone={STATUS_TONE[state] ?? "slate"} testId={`encryption-status-${row.id}`}>
-            {encryptionStatusLabel(state, t)}
-          </Pill>
-        );
-      },
-    },
-    {
-      id: "recoveryKeyEscrowed",
-      label: t("security:securityEncryptionPage.recoveryKey"),
-      sortKey: "securityStatus.recoveryKeyEscrowed",
-      card: "field",
-      testId: "device-col-recoveryKeyEscrowed",
-      exportProjection: { projection: 'securityStatus', field: 'recoveryKeyEscrowed' },
-      exportValue: (row) => {
-        const status = securityStatusOf(row);
-        return status ? String(status.recoveryKeyEscrowed) : null;
-      },
-      cell: (row) => {
-        const status = securityStatusOf(row);
-        const testId = `encryption-escrow-${row.id}`;
-        if (!status) return <Blank testId={testId} />;
-        if (status.recoveryKeyEscrowed) {
-          return <Pill tone="green" testId={testId}>{t("security:securityEncryptionPage.escrowed")}</Pill>;
-        }
-        // A key is expected where something is encrypted, except on Linux; a
-        // device with no security report, or an unknown state, is not known to be.
-        const encrypted = status.encryptionStatus === "encrypted" || status.encryptionStatus === "partial";
-        if (encrypted && row.os !== "linux") {
-          return <Pill tone="red" testId={testId}>{t("security:securityEncryptionPage.missing")}</Pill>;
-        }
-        return <Blank testId={testId} />;
-      },
-    },
-  ];
-}
-
-// Every device-level method the server stores (#13852): what an agent reports
-// (bitlocker on Windows, filevault on macOS, luks or zfs on Linux) plus the
-// server's none and unknown.
-const ENCRYPTION_METHODS = ["bitlocker", "filevault", "luks", "zfs", "none", "unknown"] as const;
-
-/**
- * The projection's status, method and escrow fields. The method is offered as
- * the values the server compares (lower case), with the column's labels.
- */
-export function encryptionFilterFields(t: T): FilterFieldDefinition[] {
-  return [
-    securityFilterField("encryptionStatus", t("security:securityEncryptionPage.status"), {
-      values: ["encrypted", "partial", "unencrypted", "unknown"],
-      labels: {
-        encrypted: t("security:securityEncryptionPage.encrypted"),
-        partial: t("security:securityEncryptionPage.partial"),
-        unencrypted: t("security:securityEncryptionPage.unencrypted"),
-        unknown: t("security:securityEncryptionPage.unknown"),
-      },
-    }),
-    securityFilterField("encryptionMethod", t("security:securityEncryptionPage.method"), {
-      values: ENCRYPTION_METHODS,
-      labels: Object.fromEntries(ENCRYPTION_METHODS.map((method) => [method, encryptionMethodLabel(method, t)])),
-    }),
-    securityFilterField("recoveryKeyEscrowed", t("security:securityEncryptionPage.recoveryKey"), "boolean"),
-    securityReportFilterField(t),
-  ];
-}
 
 export default function EncryptionPage() {
   const { t } = useTranslation("security");
@@ -193,8 +73,6 @@ export default function EncryptionPage() {
   const details = useDeviceDetails(t("securityEncryptionPage.details"));
   const pageActions = useMemo(() => [details.action], [details.action]);
 
-  const columns = useMemo(() => encryptionColumns(t), [t]);
-  const filterFields = useMemo(() => encryptionFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       ...(["encrypted", "partial", "unencrypted", "unknown"] as const).map((state) =>
@@ -360,9 +238,7 @@ export default function EncryptionPage() {
       <SecurityDeviceList
         listId={ENCRYPTION_LIST_ID}
         label={t("securityEncryptionPage.encryptionStatus")}
-        columns={columns}
         defaultColumns={ENCRYPTION_DEFAULT_COLUMNS}
-        filterFields={filterFields}
         quickFilters={quickFilters}
         pageActions={pageActions}
         refreshKey={listKey}

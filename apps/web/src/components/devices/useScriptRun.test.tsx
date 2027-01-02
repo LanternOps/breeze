@@ -141,4 +141,29 @@ describe('useScriptRun', () => {
     toast.action.onClick();
     expect(navigateTo).toHaveBeenCalledWith('/scripts/s1/executions');
   });
+
+  it('says that a send could not be confirmed, for one device and for several (#14831)', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+      targets: targets.map(({ id }, i) => ({
+        requestedDeviceId: id, admission: 'admitted', executionId: `e-${id}`, delivery: i === 0 ? 'indeterminate' : 'delivered',
+      })),
+    }), { status: 201 }));
+    const { unmount } = render(<Host />);
+    fireEvent.click(await ask());
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls.at(-1)![0]).toMatchObject({
+      type: 'warning', message: expect.stringContaining('For 1 device it is not known whether the script arrived'),
+    });
+    unmount();
+    showToast.mockClear();
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+      targets: [{ requestedDeviceId: targets[0]!.id, admission: 'admitted', executionId: 'e', delivery: 'indeterminate' }],
+    }), { status: 201 }));
+    render(<Host devices={[targets[0]!]} />);
+    fireEvent.click(await ask());
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls.at(-1)![0]).toMatchObject({
+      type: 'warning', message: expect.stringContaining('It is not known whether it runs there'),
+    });
+  });
 });

@@ -90,8 +90,8 @@ test('gated document: request → verify → approve → download → revoke', a
 
       // The admin approves in the editor.
       await page.reload();
-      await expect(page.getByTestId(`trust-access-approve-${requestId}`)).toBeVisible({ timeout: 60_000 });
-      await page.getByTestId(`trust-access-approve-${requestId}`).click();
+      await expect(page.getByTestId('trust-access-table').getByTestId(`trust-access-inline-approve-${requestId}`)).toBeVisible({ timeout: 60_000 });
+      await page.getByTestId('trust-access-table').getByTestId(`trust-access-inline-approve-${requestId}`).click();
       await expect.poll(() => psql(`SELECT status FROM trust_page_access_requests WHERE id = '${requestId}'`), { timeout: 30_000 }).toBe('approved');
       plantToken(requestId, 'download', downloadRaw);
 
@@ -108,7 +108,8 @@ test('gated document: request → verify → approve → download → revoke', a
       await expect.poll(() => psql(`SELECT download_count FROM trust_page_access_requests WHERE id = '${requestId}'`)).toBe('1');
 
       // Revoke: the same link stops working.
-      await page.getByTestId(`trust-access-revoke-${requestId}`).click();
+      await page.getByTestId('trust-access-table').getByTestId(`trust-access-menu-${requestId}`).click();
+      await page.getByTestId(`trust-access-action-revoke-${requestId}`).click();
       await page.getByTestId('trust-access-revoke-confirm').click();
       await expect.poll(() => psql(`SELECT status FROM trust_page_access_requests WHERE id = '${requestId}'`), { timeout: 30_000 }).toBe('revoked');
       const again = await anon.newPage();

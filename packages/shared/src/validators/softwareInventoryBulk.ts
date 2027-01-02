@@ -24,9 +24,21 @@ export const softwareTitleKeySchema = z
   })
   .transform(normalizeTitleKey);
 
+/**
+ * The questions of a Deny or of "keep removing" that a person answered yes, by
+ * the code each came with (SoftwareListConfirm). The server works the code out
+ * again and compares: a wrong one only brings the question back.
+ */
+export const softwareListConfirmSchema = z.object({
+  takeover: z.string().max(128).optional(),
+  otherVendors: z.string().max(128).optional(),
+});
+
 export const softwareInventoryBulkSchema = z.object({
   action: z.enum(SOFTWARE_TITLE_BULK_ACTIONS),
   titles: z.array(softwareTitleKeySchema).min(1).max(SOFTWARE_TITLE_BULK_MAX),
+  // Read by Deny only.
+  confirm: softwareListConfirmSchema.optional(),
 });
 
 export const softwarePolicyStatusFilterSchema = z.enum(SOFTWARE_POLICY_STATUSES);

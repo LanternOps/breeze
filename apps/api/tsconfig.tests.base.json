@@ -1,0 +1,8 @@
+{
+  // What the test projects share (tsconfig.tests.json). Not a project itself.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "incremental": true },
+  // Additions to shared types (`declare module`), so that every part sees them all.
+  // `files` is kept next to each part's own `include`.
+  "files": ["./src/__tests__/sharedTypeAdditions.d.ts"]
+}

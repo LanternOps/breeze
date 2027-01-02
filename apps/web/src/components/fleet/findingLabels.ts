@@ -94,6 +94,8 @@ export const SKIP_REASON_LABEL_KEYS: Record<string, string> = {
   decommissioned: 'longTail.fleet.FixPicker.skipReasons.decommissioned',
   timeout: 'longTail.fleet.FixPicker.skipReasons.timeout',
   dispatch_enqueue_failed: 'longTail.fleet.FixPicker.skipReasons.dispatchEnqueueFailed',
+  // The run could no longer send its commands in time (10 minutes for a restart, 30 for the rest).
+  not_sent_in_time: 'longTail.fleet.FixPicker.skipReasons.notSentInTime',
   // #4919 — written at dispatch time when the device is inside a maintenance
   // window that suppresses scripts.
   maintenance_window: 'longTail.fleet.FixPicker.skipReasons.maintenanceWindow',

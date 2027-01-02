@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -13,6 +13,7 @@ import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { useUnsavedForm } from './unsavedForms';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 interface MailboxConnectionDTO {
   id: string;
@@ -279,14 +280,19 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
   // Never rejects: a failed re-read after a change is not a failed change. An
   // ended session stays on "Loading": the redirect to the login page follows.
   // `quiet` keeps the list on screen, and with it what is typed in a row.
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const refresh = useCallback(async (quiet = false) => {
+    const read = ++readRef.current;
     if (!quiet) setLoading(true);
     setLoadError(null);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
+      if (read !== readRef.current) return;
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
       const body: unknown = await res.json();
+      if (read !== readRef.current) return;
       if (!isRecord(body) || !Array.isArray(body.connections)) throw new Error('unexpected mailbox response');
       setAppId(parseAppId(body));
       setRedirectUri(typeof body.redirectUri === 'string' && body.redirectUri ? body.redirectUri : null);
@@ -297,6 +303,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
       );
       setLoading(false);
     } catch (err) {
+      if (read !== readRef.current) return;
       const failure = loadErrorFromThrown(err);
       if (!failure) return;
       setLoadError(failure);
@@ -413,8 +420,10 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
           successMessage: t('m365Mailbox.disconnected'),
           onUnauthorized,
         });
+        // The question and the row go at once; the list is read behind them.
         setDisconnecting(null);
-        await refresh(true);
+        setConnections((shown) => shown.filter((connection) => connection.id !== id));
+        void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.disconnectFailed'));
       } finally {
@@ -427,8 +436,10 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
   const visible = connections.filter((c) => c.status !== 'disabled');
   const partnerWideReason = canAdminMailbox && !canManagePartnerWide ? 'm365-partner-wide-reason' : undefined;
 
+  const notePressed = useDialogReturnFocus(disconnecting !== null, disconnecting !== null);
+
   return (
-    <section data-testid="m365-mailbox-card" className="rounded-lg border p-4">
+    <section onClickCapture={notePressed} data-testid="m365-mailbox-card" className="rounded-lg border p-4">
       <h3 className="text-base font-semibold">{t('m365Mailbox.title')}</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {t('m365Mailbox.description')}

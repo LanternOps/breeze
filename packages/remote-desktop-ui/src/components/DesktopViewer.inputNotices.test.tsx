@@ -22,6 +22,7 @@ vi.mock('../transports/webrtc', async (importOriginal) => ({
 import { FakeSocket } from '../__tests__/fakeSocket';
 import { en } from '../strings/en';
 import DesktopViewer from './DesktopViewer';
+import { noticeTimeMs } from './ViewerWarnings';
 
 let warn: ReturnType<typeof vi.spyOn>;
 
@@ -56,8 +57,11 @@ async function untilLine(text: string) {
   expect(line()).toBe(text);
 }
 const click = (el: Element) => act(async () => { fireEvent.click(el); });
-/** The red line in the toolbar. */
-const line = () => screen.getByTestId('input-notice').textContent || null;
+/** The passing line, or else the newest message that stays until it is closed. */
+const line = () => screen.getByTestId('input-notice').textContent || (warnings().slice(-1)[0] ?? null);
+const warnings = () => screen.queryAllByTestId('viewer-warning').map((w) => w.textContent);
+/** The time a passing line stays. */
+const shownFor = (text: string, except = 0) => advance(noticeTimeMs(text) - except + 50);
 const sendKeys = async (label: string) => {
   await click(screen.getByText('Send Keys'));
   await click(screen.getByText(label));
@@ -101,6 +105,18 @@ async function gated(over: Partial<RemoteDesktopHost> = {}) {
 const OVERFLOW = { type: 'notice', code: 'INPUT_OVERFLOW', message: 'E_SERVER too fast' };
 
 describe('the server refused some input (WebSocket)', () => {
+  it('says that a late click was skipped, but not over a line about lost input (#15126)', async () => {
+    const late = { type: 'notice', code: 'INPUT_CLICK_LATE', message: 'E_SERVER late' };
+    const s = await webSocket();
+    await s.message(late);
+    expect(line()).toBe(en.clickTooLate);
+    expect(document.body.textContent).not.toContain('E_SERVER');
+    expect(s.socket.close).not.toHaveBeenCalled();
+    await s.message(OVERFLOW);
+    await s.message(late);
+    expect(line()).toBe(en.inputRefused);
+  });
+
   it('says so in its own words, and the session goes on', async () => {
     const s = await webSocket();
     await s.message(OVERFLOW);
@@ -153,7 +169,7 @@ describe('the server refused some input (WebSocket)', () => {
     s.socket.readyState = FakeSocket.CLOSED;
     await act(async () => { press(s.canvas, 'a'); });
     expect(line()).toBe(en.inputNotDelivered);
-    await advance(4_100);
+    await shownFor(en.inputNotDelivered);
     expect(line()).toBeNull();
   });
 
@@ -259,7 +275,7 @@ describe('a paste over the WebSocket', () => {
     // The old socket has nothing more to say.
     await s.message(OVERFLOW);
     expect(line()).toBe(en.inputLost);
-    await advance(4_100);
+    await click(screen.getByLabelText(en.warningDismiss));
     await s.message(OVERFLOW);
     expect(line()).toBeNull();
   });
@@ -274,7 +290,7 @@ describe('a paste over the WebSocket', () => {
   it('says it when keys typed meanwhile cannot be sent after it', async () => {
     const s = await pasting();
     await stopsTaking(s, ['b', 'c']);
-    expect(line()).toBe(en.inputLost);
+    expect(warnings()).toEqual([en.inputLost]);
   });
 
   it('keys given up because view only was turned on get no line', async () => {
@@ -320,8 +336,8 @@ describe('a click while the size of the picture changes', () => {
     expect(line()).toBe(en.clickWaitsForPicture);
     await advance(1_000);
     await mouse(s.video());
-    // The line is not renewed by the second click: it goes 4 s after the first.
-    await advance(3_100);
+    // The line is not renewed by the second click.
+    await shownFor(en.clickWaitsForPicture, 1_000);
     expect(line()).toBeNull();
     expect(inputTypes(s.peer)).toEqual([]);
 
@@ -341,7 +357,7 @@ describe('a click while the size of the picture changes', () => {
     await advance(3_000);
     await s.receive(CHANGE);
     await mouse(s.video());
-    await advance(1_100);
+    await shownFor(en.clickWaitsForPicture, 3_000);
     expect(line()).toBe(en.clickWaitsForPicture);
     await advance(3_000);
     expect(line()).toBeNull();
@@ -369,7 +385,7 @@ describe('input before the picture is there', () => {
     // The line that is there is not renewed.
     await advance(3_000);
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); press(s.video(), 'a'); });
-    await advance(1_100);
+    await shownFor(en.inputWaitsForPicture, 3_000);
     expect(line()).toBeNull();
     await act(async () => { press(s.video(), 'b'); });
     expect(line()).toBe(en.inputWaitsForPicture);
@@ -379,7 +395,7 @@ describe('input before the picture is there', () => {
   /** Clicks 3 s after the line came; a fresh hold gives it its full time again. */
   const isFresh = async (s: { video(): Element }) => {
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
-    await advance(1_100);
+    await shownFor(en.inputWaitsForPicture, 3_000);
     expect(line()).toBe(en.inputWaitsForPicture);
     await advance(3_000);
     expect(line()).toBeNull();
@@ -547,7 +563,7 @@ describe('a paste that the viewer stops itself', () => {
     expect(inputTypes(s.peer)).toEqual([]);
   });
 
-  it('a click, an unknown button or an unknown key after it leaves its line on the screen', async () => {
+  it('its message stays beside one about a click, an unknown button or an unknown key, until it is closed', async () => {
     let answer!: (text: string) => void;
     const s = await gated({ readPasteText: () => new Promise((r) => { answer = r; }) });
     await s.picture();
@@ -558,17 +574,23 @@ describe('a paste that the viewer stops itself', () => {
     expect(line()).toBe(en.pasteStopped);
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
     await s.picture();
-    await act(async () => {
-      fireEvent.mouseDown(s.video(), { button: 3 });
-      fireEvent.keyDown(s.video(), { key: 'F13', code: 'F13' });
-    });
-    expect(line()).toBe(en.pasteStopped);
-    await advance(8_100);
-    expect(line()).toBeNull();
-
-    // Gone, so the next one speaks.
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); });
     expect(line()).toBe(en.mouseButtonNotSent);
+    expect(warnings()).toEqual([en.pasteStopped]);
+    await advance(60_000);
+    expect(line()).toBe(en.pasteStopped);
+    await click(screen.getByLabelText(en.warningDismiss));
+    expect(line()).toBeNull();
+  });
+
+  it('its message goes when the text is pasted again', async () => {
+    const s = await webRTC({ readPasteText: async () => 'again' });
+    await s.receive({ type: 'input_capabilities', typeText: true });
+    await s.receive({ type: 'type_text_result', ok: false });
+    expect(warnings()).toHaveLength(1);
+    await click(screen.getByText(en.pasteText));
+    await advance(10);
+    expect(warnings()).toEqual([]);
   });
 
   it('nor does an unknown button remove the line that the device did not take the text', async () => {
@@ -577,7 +599,7 @@ describe('a paste that the viewer stops itself', () => {
     const shown = line();
     expect(shown).toBeTruthy();
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); });
-    expect(line()).toBe(shown);
+    expect(warnings()).toEqual([shown]);
   });
 
   it('nor does "Send clipboard to remote" before the next picture', async () => {
@@ -590,7 +612,7 @@ describe('a paste that the viewer stops itself', () => {
       if (!screen.queryByText(en.clipboardSendToRemote)) await click(button);
     }
     await click(screen.getByText(en.clipboardSendToRemote));
-    expect(line()).toBe(shown);
+    expect(warnings()).toEqual([shown]);
   });
 
   it('a new session does not begin with it', async () => {
@@ -613,7 +635,7 @@ describe('a paste that the viewer stops itself', () => {
     expect(line()).toBe(en.mouseButtonNotSent);
   });
 
-  it('Ctrl+Alt+Del that did not work does take its place', async () => {
+  it('Ctrl+Alt+Del that did not work is said too', async () => {
     const s = await webRTC();
     await s.receive({ type: 'type_text_result', ok: false });
     await s.receive({ type: 'sas_result', ok: false });
@@ -671,7 +693,7 @@ describe('a connection that takes nothing', () => {
     expect(line()).toBeNull();
     await act(async () => { fireEvent.mouseDown(video, { button: 0 }); });
     expect(line()).toBe(en.inputNotDelivered);
-    await advance(4_100);
+    await shownFor(en.inputNotDelivered);
     await act(async () => { press(video, 'b'); });
     expect(line()).toBe(en.inputNotDelivered);
   });
@@ -769,7 +791,15 @@ describe('Ctrl+Alt+Del and Lock', () => {
     await s.receive({ type, ok: false, error: 'E_AGENT 1' });
     expect(line()).toBe(text);
     expect(document.body.textContent).not.toContain('E_AGENT');
-    await advance(4_100);
+    await shownFor(text);
+    // That the computer is not locked stays on the screen.
+    expect(line()).toBe(type === 'lock_result' ? text : null);
+  });
+
+  it('"could not be locked" goes when the lock is sent again', async () => {
+    const s = await webRTC();
+    await s.receive({ type: 'lock_result', ok: false });
+    await sendKeys('Win+L');
     expect(line()).toBeNull();
   });
 
@@ -826,6 +856,6 @@ describe('Ctrl+Alt+Del and Lock', () => {
     expect(line()).toBe(en.sasFailed);
     expect(screen.queryByText(en.sasSent)).toBeNull();
     await sendKeys('Win+L');
-    expect(line()).toBe(en.lockFailed);
+    expect(warnings()).toEqual([en.lockFailed]);
   });
 });

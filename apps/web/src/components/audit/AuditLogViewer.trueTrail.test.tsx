@@ -4,8 +4,9 @@ import '@/lib/i18n';
 import { AUDIT_EXPORT_MAX_ROWS } from '@breeze/shared';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -63,17 +64,18 @@ describe('AuditLogViewer tells what the trail is', () => {
   ])('shows in the row that an action ended as %s', async (result, words) => {
     serve([entry('a', { result })], { total: 1, totalPages: 1 });
     render(<AuditLogViewer />);
-    const chip = await screen.findByTestId('audit-result');
+    const chip = await tableScreen.findByTestId('audit-result');
     expect(chip).toHaveTextContent(words);
     expect(chip).toHaveAttribute('data-result', result);
-    expect(screen.getByRole('columnheader', { name: 'Result' })).toBeInTheDocument();
+    expect(tableScreen.getByRole('columnheader', { name: 'Result' })).toBeInTheDocument();
   });
 
   it('does not call an action successful when the answer has no result', async () => {
     render(<AuditLogViewer />);
-    const row = (await screen.findByText('Person a')).closest('tr')!;
+    const row = (await tableScreen.findByText('Person a')).closest('tr')!;
     expect(within(row).queryByTestId('audit-result')).toBeNull();
-    expect(within(row).getByText('Not reported')).toBeInTheDocument();
+    const column = tableScreen.getAllByRole('columnheader').findIndex((head) => head.textContent === 'Result');
+    expect(row.children[column]).toHaveTextContent('Not reported');
   });
 
   it('shows a date range as a filter, with a count and Clear', async () => {
@@ -87,7 +89,7 @@ describe('AuditLogViewer tells what the trail is', () => {
 
     fireEvent.click(screen.getByTestId('audit-clear-filters'));
     await waitFor(() => expect(listQueries().at(-1)!.has('from')).toBe(false));
-    await screen.findByText('Person a');
+    await tableScreen.findByText('Person a');
     expect(screen.queryByTestId('audit-filter-count')).toBeNull();
   });
 
@@ -107,12 +109,12 @@ describe('AuditLogViewer tells what the trail is', () => {
   it('offers no sorting of the page alone and keeps the order of the trail', async () => {
     serve([entry('z'), entry('a'), entry('m')], { total: 60, totalPages: 3 });
     render(<AuditLogViewer />);
-    await screen.findByText('Person z');
-    for (const header of screen.getAllByRole('columnheader')) {
+    await tableScreen.findByText('Person z');
+    for (const header of tableScreen.getAllByRole('columnheader')) {
       expect(within(header).queryByRole('button')).toBeNull();
     }
-    expect(screen.getByRole('columnheader', { name: 'Timestamp' })).toHaveAttribute('aria-sort', 'descending');
-    expect(screen.getAllByText(/^Person /).map((node) => node.textContent)).toEqual(['Person z', 'Person a', 'Person m']);
+    expect(tableScreen.getByRole('columnheader', { name: /^Timestamp/ })).toHaveTextContent('Newest first');
+    expect(tableScreen.getAllByText(/^Person /).map((node) => node.textContent)).toEqual(['Person z', 'Person a', 'Person m']);
   });
 
   it('tells no match from an empty trail', async () => {
@@ -188,7 +190,7 @@ describe('AuditLogViewer tells what the trail is', () => {
       expect(screen.queryByTestId('audit-empty')).toBeNull();
 
       fireEvent.click(screen.getByTestId('audit-error-last-7-days'));
-      expect(await screen.findByText('Person a')).toBeInTheDocument();
+      expect(await tableScreen.findByText('Person a')).toBeInTheDocument();
       const query = listQueries().at(-1)!;
       expect(query.get('q')).toBe('printer');
       const from = new Date();
@@ -208,7 +210,7 @@ describe('AuditLogViewer tells what the trail is', () => {
       expect(screen.getByPlaceholderText('Search activity details')).toHaveValue('printer');
 
       fireEvent.click(screen.getByTestId('audit-clear-filters'));
-      expect(await screen.findByText('Person a')).toBeInTheDocument();
+      expect(await tableScreen.findByText('Person a')).toBeInTheDocument();
       expect(screen.queryByTestId('audit-error')).toBeNull();
       expect(listQueries().at(-1)!.has('q')).toBe(false);
     });
@@ -265,7 +267,7 @@ describe('AuditLogViewer tells what the trail is', () => {
     ])('says nothing when %s', async (_name, pagination) => {
       serve([entry('a')], pagination);
       render(<AuditLogViewer />);
-      await screen.findByText('Person a');
+      await tableScreen.findByText('Person a');
       expect(screen.queryByTestId('audit-export-note')).toBeNull();
     });
   });

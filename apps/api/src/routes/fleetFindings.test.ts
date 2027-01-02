@@ -82,6 +82,7 @@ vi.mock('../db', () => ({ db: { select: h.mockSelect, update: h.mockUpdate, tran
 vi.mock('../db/schema', () => ({
   devices: { id: 'd.id', orgId: 'd.orgId', siteId: 'd.siteId', hostname: 'd.hostname', displayName: 'd.displayName', osType: 'd.osType' },
   organizations: { id: 'o.id', name: 'o.name' },
+  scripts: { id: 's.id', parameters: 's.parameters' },
 }));
 
 vi.mock('../db/schema/fleetFindings', () => ({
@@ -159,10 +160,13 @@ vi.mock('drizzle-orm', () => ({
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   inArray: (column: unknown, values: unknown[]) => ({ op: 'inArray', column, values }),
   desc: (column: unknown) => ({ op: 'desc', column }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({
+    op: 'sql', strings, values, mapWith() { return this; },
+  }),
 }));
 
 vi.mock('../middleware/auth', () => ({
+  withAuthDbAccessContext: (_auth: unknown, fn: () => Promise<unknown>) => fn(),
   authMiddleware: (_c: unknown, next: () => Promise<void>) => next(),
   requireScope: () => (_c: unknown, next: () => Promise<void>) => next(),
   requirePermission: () => (_c: unknown, next: () => Promise<void>) => next(),
@@ -227,6 +231,9 @@ interface AuthOverrides {
   allowedDeviceIds?: string[];
 }
 
+/** What `requirePermission` leaves on the context for the handler. */
+let grantedPermissions: Array<{ resource: string; action: string }> | undefined;
+
 function makeAuth(overrides: AuthOverrides = {}) {
   const scope = overrides.scope ?? 'organization';
   const orgId = overrides.orgId !== undefined ? overrides.orgId : scope === 'system' ? null : ORG_1;
@@ -262,6 +269,7 @@ function appWithAuth(auth: ReturnType<typeof makeAuth>) {
   const a = new Hono();
   a.use('*', async (c, next) => {
     c.set('auth', auth);
+    if (grantedPermissions) c.set('permissions' as never, { permissions: grantedPermissions } as never);
     await next();
   });
   a.route('/fleet/findings', fleetFindingsRoutes);
@@ -339,6 +347,7 @@ function memberLink(deviceId: string, siteId: string, orgId: string = ORG_1) {
 }
 
 beforeEach(() => {
+  grantedPermissions = undefined;
   h.selectQueue.length = 0;
   h.updateQueue.length = 0;
   h.capturedWheres.length = 0;
@@ -1030,6 +1039,26 @@ describe('PATCH /fleet/findings/:id — lifecycle transitions', () => {
     );
   });
 
+  it.each([
+    ['dismiss', 'on HIDDEN-HOST only', true],
+    ['dismiss', undefined, false],
+    ['dismiss', '', false],
+  ])('%s with note %j audits whether a note was given, not its text, under a neutral name', async (action, notes, noteProvided) => {
+    const title = 'Low reliability on HIDDEN-HOST and 4 more';
+    h.selectQueue.push([findingRow({ status: 'open', kind: 'reliability_offenders', title })]);
+    h.selectQueue.push([memberLink(DEVICE_1, SITE_1)]);
+    h.updateQueue.push([findingRow({ status: 'dismissed', kind: 'reliability_offenders', title, dismissNotes: notes ?? null })]);
+
+    const res = await patch(makeAuth(), `/${FINDING_1}`, { action, ...(notes === undefined ? {} : { notes }) });
+
+    expect(res.status).toBe(200);
+    const event = vi.mocked(writeRouteAudit).mock.calls[0]![1];
+    // No device count either: readers of the audit log see different subsets.
+    expect(event).toMatchObject({ resourceId: FINDING_1, resourceName: 'Low reliability' });
+    expect(event.details).toEqual({ noteProvided, newStatus: 'dismissed' });
+    expect(JSON.stringify(event)).not.toContain('HIDDEN-HOST');
+  });
+
   it.each([['acknowledged'], ['dismissed'], ['resolved']])('acknowledge from %s is rejected with 400', async (status) => {
     h.selectQueue.push([findingRow({ status })]);
     h.selectQueue.push([memberLink(DEVICE_1, SITE_1)]);
@@ -1168,6 +1197,25 @@ describe('GET /fleet/findings/runs/:runId', () => {
     expect(body.targets).toEqual([
       expect.objectContaining({ deviceId: DEVICE_1, hostname: 'WS-01', status: 'queued' }),
     ]);
+  });
+
+  it.each([
+    ['devices:read alone', [{ resource: 'devices', action: 'read' }], null],
+    ['no permissions on the context', undefined, null],
+    ['scripts:read as well', [{ resource: 'devices', action: 'read' }, { resource: 'scripts', action: 'read' }], { path: 'C:/Temp' }],
+    ['the full-access grant', [{ resource: '*', action: '*' }], { path: 'C:/Temp' }],
+  ])('script parameters with %s', async (_label, permissions, expected) => {
+    grantedPermissions = permissions as typeof grantedPermissions;
+    h.selectQueue.push([runRow({
+      actionKind: 'script', scriptId: SCRIPT_1, commandType: null, parameterSnapshot: { path: 'C:/Temp' },
+    })]);
+    h.selectQueue.push([]);
+    h.selectQueue.push([{ parameters: [{ name: 'path', type: 'string', source: 'runtime' }] }]);
+
+    const res = await get(makeAuth(), `/runs/${RUN_1}`);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toHaveProperty('parameterSnapshot', expected);
   });
 
   it('site-restricted caller sees only in-site targets', async () => {

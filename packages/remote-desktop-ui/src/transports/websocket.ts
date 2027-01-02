@@ -25,6 +25,8 @@ export interface WebSocketDeps {
   onAgentMoved: () => void;
   /** The server began to refuse clicks and keys, and goes on for a while. The session goes on. */
   onInputRefused: () => void;
+  /** The server skipped a click that had waited too long. */
+  onClickLate: () => void;
   /** A paste, or keys typed during one, will not be sent any more. */
   onInputLost: () => void;
   // Frames
@@ -150,6 +152,7 @@ export async function connectWebSocket(
           console.warn('Server notice:', msg.code, msg.message);
           // Sent for more than one reason; the text of the viewer fits them all.
           if (msg.code === 'INPUT_OVERFLOW') deps.onInputRefused();
+          if (msg.code === 'INPUT_CLICK_LATE') deps.onClickLate();
           break;
         case 'error': {
           if (msg.code === 'AGENT_MOVED') {

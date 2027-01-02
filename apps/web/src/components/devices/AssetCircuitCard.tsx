@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
+import { MissingValue } from '../shared/states/MissingValue';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -51,8 +52,6 @@ type CircuitsResponse = {
 type RoleResponse = { id: string; role: 'wan' | null };
 
 type AssetCircuitCardProps = { subject: 'device' | 'discovered'; id: string };
-
-const DASH = '—';
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isStrOrNull = (v: unknown) => v === null || typeof v === 'string';
@@ -243,13 +242,7 @@ function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
   const empty = circuits.length === 0 && (!showInterfaces || !hasWan);
 
   const dd = (value: string | null, testId: string) => (
-    <dd
-      className="text-sm font-medium"
-      data-testid={testId}
-      aria-label={value === null ? t('common:states.unknown') : undefined}
-    >
-      {value ?? DASH}
-    </dd>
+    <dd className="text-sm font-medium" data-testid={testId}>{value ?? <MissingValue reason="notReported" />}</dd>
   );
 
   const statusLabel = (s: string): string => {
@@ -299,6 +292,7 @@ function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">{t('assetCircuitCard.sitesServed')}</dt>
+                {/* An empty list is no proof that the circuit serves no other site. */}
                 {dd(
                   c.additionalServedSites.length > 0 ? c.additionalServedSites.map((s) => s.name).join(', ') : null,
                   'asset-circuit-sites',
@@ -310,8 +304,9 @@ function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
                 ? term.asset || term.interfaceName
                   ? t('assetCircuitCard.terminationSite', {
                       site: term.primarySite.name,
-                      asset: term.asset?.label ?? DASH,
-                      iface: term.interfaceName ?? DASH,
+                      // The asset is bound, but its name did not come.
+                      asset: term.asset?.label ?? t('common:stateParts.missing.unknown'),
+                      iface: term.interfaceName ?? t('common:stateParts.missing.notReported'),
                     })
                   : t('assetCircuitCard.terminationSiteBare', { site: term.primarySite.name })
                 : c.terminationState === 'unassigned'
@@ -334,7 +329,7 @@ function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
                   {i.name ? (
                     <span className="font-medium">{i.name}</span>
                   ) : (
-                    <span className="font-medium" aria-label={t('common:states.unknown')}>{i.kind ?? DASH}</span>
+                    <span className="font-medium">{i.kind || <MissingValue reason="notReported" />}</span>
                   )}
                   {i.role === 'wan' && (
                     <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary" data-testid="asset-circuit-wan-badge">

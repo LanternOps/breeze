@@ -9,8 +9,10 @@ let scope: "system" | "partner" | "organization" | null = "partner";
 // authority the invoice-push routes require, so both hide without invoices:write.
 let canWriteInvoices = true;
 
-vi.mock("../../stores/auth", () => ({
+vi.mock("../../stores/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../stores/auth")>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
 }));
 vi.mock("../shared/Toast", () => ({
   showToast: (...args: unknown[]) => showToast(...args),
@@ -33,6 +35,7 @@ vi.mock("../../lib/authScope", () => ({
 
 import AccountingConnectionPanel from "./AccountingConnectionPanel";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -60,6 +63,8 @@ const connected = {
   pullPayments: true,
   lastReconcileAt: null,
 };
+
+giveTabsRoom();
 
 describe("AccountingConnectionPanel", () => {
 it('mounts the fee form in the connected accounting card',async()=>{

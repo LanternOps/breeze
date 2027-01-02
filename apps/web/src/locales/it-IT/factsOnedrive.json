@@ -1,0 +1,33 @@
+{
+  "family": "OneDrive",
+  "columns": {
+    "signedIn": "Accesso a OneDrive",
+    "filesOnDemandOn": "File su richiesta",
+    "kfmRedirected": "Backup delle cartelle",
+    "mountedCount": "Raccolte montate",
+    "entitledCount": "Raccolte assegnate",
+    "driftCount": "Scostamenti delle raccolte",
+    "lastReportedAt": "Ultimo report di OneDrive"
+  },
+  "fields": {
+    "signedIn": "Accesso a OneDrive",
+    "filesOnDemandOn": "File su richiesta",
+    "kfmRedirected": "Cartelle reindirizzate",
+    "mountedCount": "Raccolte montate",
+    "entitledCount": "Raccolte assegnate",
+    "driftCount": "Scostamenti delle raccolte",
+    "lastReportedAt": "Ultimo report di OneDrive",
+    "kfmFolders": "Cartelle trovate",
+    "kfmProtected": "Tutte le cartelle protette",
+    "reported": "Report di OneDrive"
+  },
+  "values": {
+    "on": "Attivo",
+    "off": "Disattivo",
+    "yes": "Sì",
+    "no": "No",
+    "notReported": "Non segnalato",
+    "unknown": "Sconosciuto",
+    "noneReported": "Nessuna segnalata"
+  }
+}
