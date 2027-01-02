@@ -1,2 +1,2 @@
 ## State
-Working: base `fix/shared-parts-joined-38`. Saving (`ScriptForm.tsx`) and running (`ScriptExecutionModal.tsx`) of T20 are done and pushed with tests; running now: the wider checks (folder tests, tests that read the source, `astro check`, `pnpm pre-pr`), then the review. Nothing holds the work up.
+Working: base `fix/shared-parts-joined-38`. T20 is done and pushed, the review is worked in. Running now: `pnpm pre-pr` (with `astro check`), then the 310 web test files once more on the final code. Nothing holds the work up.
