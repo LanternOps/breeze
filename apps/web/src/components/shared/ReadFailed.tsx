@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useStateRegion } from './states/StateRegion';
@@ -38,12 +38,12 @@ export default function ReadFailed({ message, onRetry, retrying = false, variant
   const region = useStateRegion();
   const [pending, setPending] = useState(false);
   const busy = retrying || pending;
-  const messageRef = useRef<HTMLSpanElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
   /** What the notice said when Retry was pressed, until that read is over. */
   const asked = useRef<{ node: Node | null | undefined; text: string | null | undefined; started: boolean } | null>(null);
   const [failedAgain, setFailedAgain] = useState(0);
   const retry = async () => {
-    asked.current = { node: messageRef.current?.firstChild, text: messageRef.current?.textContent, started: false };
+    asked.current = { node: noticeRef.current?.firstChild, text: noticeRef.current?.textContent, started: false };
     const read = onRetry();
     if (!isPromise(read)) return;
     setPending(true);
@@ -57,15 +57,18 @@ export default function ReadFailed({ message, onRetry, retrying = false, variant
     if (busy) before.started = true;
     else if (before.started) {
       asked.current = null;
-      const now = messageRef.current;
-      if (now?.firstChild === before.node && now?.textContent === before.text && !now?.contains(document.activeElement)) {
+      const now = noticeRef.current;
+      const active = document.activeElement;
+      // A link in the message keeps the focus: it would go with the words.
+      const inMessage = now?.contains(active) && !active?.matches('[data-state-retry]');
+      if (now?.firstChild === before.node && now?.textContent === before.text && !inMessage) {
         setFailedAgain((n) => n + 1);
       }
     }
   });
   return (
-    <div role="alert" className={STYLES[variant]} data-testid={testId}>
-      <span key={failedAgain} ref={messageRef}>{message}</span>{' '}
+    <div ref={noticeRef} role="alert" className={STYLES[variant]} data-testid={testId}>
+      <Fragment key={failedAgain}>{message}</Fragment>{' '}
       <button
         type="button"
         // Not `disabled`, which would drop focus.
