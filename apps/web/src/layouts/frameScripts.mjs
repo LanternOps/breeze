@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { moduleWalker } from './neededModules.mjs';
 
 const SCRIPT = /\.(?:[cm]?[jt]sx?|json|astro)$/;
@@ -16,6 +17,17 @@ export function islandsOf(source) {
     .filter(([, name]) => new RegExp(`<${name}\\b[^>]*\\sclient:`).test(source))
     .map(([, , path]) => path.replace(/\.tsx$/, ''));
 }
+
+/** An .astro file and the .astro files that it uses, its layout among them. */
+function filesOf(file, found = new Set()) {
+  if (found.has(file) || !existsSync(file)) return found;
+  found.add(file);
+  for (const [, path] of readFileSync(file, 'utf8').matchAll(/^import \w+ from ['"](\.[^'"]+\.astro)['"]/gm)) filesOf(resolve(dirname(file), path), found);
+  return found;
+}
+
+/** The islands of a page, with those of its layout. */
+export const islandsOfPage = (file) => [...new Set([...filesOf(file)].flatMap((one) => islandsOf(readFileSync(one, 'utf8'))))];
 
 /** Scripts that need each other, if there are any: a part could run before what it needs is there. */
 export function importCircle(chunks) {
@@ -39,14 +51,14 @@ export function importCircle(chunks) {
 }
 
 /**
- * Vite plugin for the browser build: what every page with a frame needs becomes a few fixed scripts. The pages before
- * the sign-in get only what they need of it. Packages stand apart, since they change less often than our own code.
+ * Vite plugin for the browser build: what every page with a frame needs becomes a few fixed scripts. The sign-in page
+ * gets only what it needs of it (`start`), and the other pages without the frame little more (`alone`). Packages stand apart, since they change less often than our own code.
  * The scripts of the single pages stay as the builder makes them: put together, they were fewer, but a page then loaded
  * parts of others, and was ready no sooner.
  *
  * @param src the folder `src/` of the application
  * @param frame the layout whose islands stand on every page after the sign-in
- * @param entrance the files that draw the sign-in page
+ * @param entrance the sign-in page
  */
 export const frameScripts = ({ src, frame, entrance }) => {
   const scriptOf = new Map();
@@ -70,21 +82,24 @@ export const frameScripts = ({ src, frame, entrance }) => {
       const entries = ids.filter((id) => infoOf(id)?.isEntry);
       // What draws the islands and what changes the page stand on every page.
       const always = entries.filter((id) => /\/@astrojs\/react\/dist\/client|\/ClientRouter\.astro$/.test(pathOf(id)));
-      const islands = (files) => {
-        const paths = [...new Set(files.flatMap((file) => islandsOf(readFileSync(src + file, 'utf8'))))];
+      const needed = (files) => {
+        const paths = [...new Set(files.flatMap((file) => islandsOfPage(file)))];
         const found = entries.filter((id) => paths.some((path) => pathOf(id) === `${src}${path}.tsx`));
         if (paths.length === 0 || found.length !== paths.length || always.length < 2) {
-          this.error(`${files.join(', ')}: the build knows ${found.length} of ${paths.length} islands, and ${always.length} of the 2 scripts of every page.`);
+          this.error(`${files.length > 1 ? 'The pages without a frame' : files[0].slice(src.length)}: the build knows ${found.length} of ${paths.length} islands, and ${always.length} of the 2 scripts of every page.`);
         }
-        return [...always, ...found];
+        return neededBy([...always, ...found]);
       };
 
-      const early = neededBy(islands(entrance));
-      for (const id of neededBy(islands([frame]))) {
+      const layout = resolve(src, frame);
+      const pages = readdirSync(`${src}pages`, { recursive: true }).filter((name) => name.endsWith('.astro')).map((name) => join(src, 'pages', name));
+      const alone = pages.filter((page) => !filesOf(page).has(layout) && islandsOfPage(page).length > 0);
+      const byEntrance = needed([resolve(src, entrance)]), byAlone = needed(alone);
+      for (const id of needed([layout])) {
         if (!isScript(id)) continue;
         if (isReact(id)) scriptOf.set(id, 'react');
         else if (/\/src\/locales\//.test(pathOf(id))) scriptOf.set(id, 'words');
-        else scriptOf.set(id, `${early.has(id) ? 'start' : 'frame'}${isPackage(id) ? '-packages' : ''}`);
+        else scriptOf.set(id, `${byEntrance.has(id) ? 'start' : byAlone.has(id) ? 'alone' : 'frame'}${isPackage(id) ? '-packages' : ''}`);
       }
     },
     outputOptions: (options) => ({

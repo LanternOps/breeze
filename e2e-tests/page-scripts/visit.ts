@@ -41,6 +41,7 @@ async function stageOf(page: Page, front: Front, signedIn: boolean): Promise<Sta
   // tsx names the functions that it hands over with a helper that the page does not have.
   await page.addInitScript('globalThis.__name ??= (made) => made');
   const stage = await setStage(stand, { signedIn });
+  page.on('console', (message) => { if (message.type() === 'error') stage.errors.push(`console: ${message.text().slice(0, 200)}`); });
   const api = handlers.get('**/api/v1/**')!;
   front.setApi((method, url) => new Promise((done, fail) => {
     api({

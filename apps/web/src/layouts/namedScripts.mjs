@@ -1,22 +1,13 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { islandsOf } from './frameScripts.mjs';
+import { islandsOfPage } from './frameScripts.mjs';
 
 const MODULE = 'virtual:breeze-named-scripts';
 // The pages are built before the browser scripts have their names, so the names are put in at the end, as Astro does it
 // with its own list of files.
 const TOKEN = '@@BREEZE_NAMED_SCRIPTS@@';
 const ISLAND = /\/src\/(components\/.+)\.[jt]sx$/;
-
-/** The islands of an .astro file and of the .astro files that it uses, its layout among them. */
-export function islandsOfPage(file, seen = new Set()) {
-  if (seen.has(file) || !existsSync(file)) return [];
-  seen.add(file);
-  const source = readFileSync(file, 'utf8');
-  const others = [...source.matchAll(/^import \w+ from ['"](\.[^'"]+\.astro)['"]/gm)].flatMap(([, path]) => islandsOfPage(resolve(dirname(file), path), seen));
-  return [...new Set([...islandsOf(source), ...others])];
-}
 
 /** Every script that the given ones bring along with a plain import, themselves first. */
 export function wholeChain(names, importsOf) {

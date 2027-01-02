@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs consumed by the astro config, no typings
-import { islandsOfPage, namedScripts, wholeChain } from './namedScripts.mjs';
+import { namedScripts, wholeChain } from './namedScripts.mjs';
+// @ts-expect-error plain .mjs consumed by the astro config, no typings
+import { islandsOfPage } from './frameScripts.mjs';
 
 const layouts = join(process.cwd(), 'src/layouts');
 let root = '';

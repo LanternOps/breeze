@@ -114,7 +114,7 @@ export default defineConfig({
   vite: {
     plugins: [
       tailwindcss(), browserModuleLimit(), sharedTreeShaking(),
-      frameScripts({ src: `${root}src/`, frame: 'layouts/DashboardLayout.astro', entrance: ['layouts/AuthShellBranded.astro', 'pages/login.astro'] })
+      frameScripts({ src: `${root}src/`, frame: 'layouts/DashboardLayout.astro', entrance: 'pages/login.astro' })
     ],
     resolve: {
       dedupe: ['react', 'react-dom'],
