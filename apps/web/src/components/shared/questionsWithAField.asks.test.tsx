@@ -220,6 +220,13 @@ const holdNote = async () => {
 const showTrust = () => render(<TrustAccessSection orgId="o1" orgFetch={vi.fn() as never} canWrite onReload={async () => {}}
   state={{ page: { id: 'pg', publishedAt: null, publicationRevision: 5, ndaText: null, accessRequestCreatesTicket: false }, documents: [] } as never} />);
 
+it('breaks a long name of a computer or a customer: nothing runs out of the window', async () => {
+  render(<DelegateToOperatorButton orgId="org-1" orgLabel="Acme" deviceId="d1" deviceLabel={'h'.repeat(49)} source={{ kind: 'device', id: 'd1' }} />);
+  await press('delegate-to-operator');
+  expect(screen.getByText('h'.repeat(49)).className).toContain('[overflow-wrap:anywhere]');
+  expect(screen.getByText('Acme').className).toContain('[overflow-wrap:anywhere]');
+});
+
 describe('a held note goes once its request is settled', () => {
   const list = (...requests: unknown[]) => trust.pageTrustAccessRequests.mockResolvedValue({ total: requests.length, requests });
   beforeEach(() => { window.location.hash = ''; list(request('r1'), request('r2')); });
