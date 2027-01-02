@@ -19,5 +19,8 @@ describe.each(locales)('the help of an update ring in %s', (locale) => {
   it('"Deadline" names the field of the hold and the patches that have no release date', () => {
     expect(form.help.deadlineDays).toContain(form.holdAfterRelease);
     for (const source of ['Linux', 'winget', 'Homebrew']) expect(form.help.deadlineDays).toContain(source);
+    // Last but one: what follows the first sentence ("After that") speaks of the days, not of this.
+    const sentences = form.help.deadlineDays.split('. ') as string[];
+    expect(sentences.at(-2)).toContain('Homebrew');
   });
 });
