@@ -529,6 +529,7 @@
       },
       "content": {
         "introLabel": "Introducción",
+        "introCount": "{{used}} de {{max}} caracteres, formato incluido",
         "contactLabel": "Correo electrónico de contacto de seguridad",
         "contactInvalid": "Introduzca una dirección de correo electrónico válida.",
         "websiteLabel": "Sitio web",
