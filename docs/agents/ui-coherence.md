@@ -123,6 +123,21 @@ does the user start over somewhere else?
 
 **9. Every action answers.**
 - A mutation goes through `runAction` and the user sees the outcome.
+- **A write that got no answer may have been done.** There is one core for it,
+  `readUntilAnswered` (`apps/web/src/lib/outcomeCheck.ts`): it reads what is stored
+  until that is known (every 15 seconds while the window is visible, at once when the
+  connection or the window comes back), and stops at a refused read or a sign-out. Write
+  no second loop.
+  - A form with a list behind it: `useLostAnswer`, with `findMade`, `LostAnswerFields` and
+    `LostAnswerNotice`. Any other write: `useOutcomeCheck` with `OutcomeNotice`. Outside a
+    component: `readUntilAnswered`. A button that waits takes `heldBy`, not `disabled`.
+  - The page says what it read: "not in the list yet", never "was not created"; the
+    server can still be at work. The general words are `common:lostAnswer`.
+  - It says so once when the form was closed first, looks again before a second press
+    sends, and keeps a form that was changed since (`keep` of what was found).
+  - "Since the press" goes by the clock of the server with one slack, `CLOCK_SLACK_MS`
+    (30 seconds): the row has the time of the database, the answer that of the API. Too
+    little makes a second entry, so the entry must also fit what was sent, and its maker.
 - An action that is queued says so, and shows where it is waiting.
 - A control is disabled only when the server would refuse the action, and then
   it says why in its title.
