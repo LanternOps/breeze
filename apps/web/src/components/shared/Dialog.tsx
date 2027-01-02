@@ -29,6 +29,54 @@ const maxWidthClass: Record<DialogMaxWidth, string> = {
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+/** What says that a part is still read. Not on a control: a busy button is not a body that loads. */
+const LOADING = ['[data-state-loading]', '[aria-busy="true"]', '.animate-spin', '.animate-pulse']
+  .map((mark) => `${mark}:not(button, button *, a, a *, select, input)`)
+  .join(',');
+const TYPED_IN = 'textarea,input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"],[type="reset"],[type="file"])';
+/** `LoadingState` draws nothing for its first 300 ms: until then only the body that comes tells. */
+const BODY_COMES_MS = 1000;
+
+/**
+ * Puts the first focus in a dialog that opens: on its first control, or on the
+ * panel, which has the dialog's name, while the body is still loading. The first
+ * control then stands below what is to come, such as the pager of a list. A field
+ * to type in keeps the focus: it is ready whatever loads beside it.
+ * Returns what ends the watch.
+ */
+function placeFirstFocus(panel: HTMLElement): () => void {
+  const toPanel = () => panel.focus({ preventScroll: true });
+  const first = panel.querySelector<HTMLElement>(FOCUSABLE);
+  const typedIn = first?.matches(TYPED_IN) ?? false;
+  if (!first || (!typedIn && panel.querySelector(LOADING))) {
+    toPanel();
+    return () => {};
+  }
+  first.focus();
+  if (typedIn) return () => {};
+
+  const observer = new MutationObserver((records) => {
+    if (document.activeElement !== first) return stop();
+    const above = records.flatMap((record) => [...record.addedNodes]).some(
+      (node) => node instanceof Element && (node.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        && panel.contains(node),
+    );
+    if (!above) return;
+    stop();
+    toPanel();
+  });
+  const stop = () => {
+    window.clearTimeout(timer);
+    observer.disconnect();
+    for (const type of ['keydown', 'pointerdown']) document.removeEventListener(type, stop, true);
+  };
+  const timer = window.setTimeout(stop, BODY_COMES_MS);
+  observer.observe(panel, { childList: true, subtree: true });
+  // From the first key or press on, the focus is the person's.
+  for (const type of ['keydown', 'pointerdown']) document.addEventListener(type, stop, true);
+  return stop;
+}
+
 /* Gesture-tail guard (#3705).
  *
  * A dialog closes by tearing its portal out of the DOM, so on a REAL
@@ -284,17 +332,17 @@ export function Dialog({
   useEffect(() => {
     if (!open) return;
     triggerRef.current = document.activeElement;
+    let stopWatching = () => {};
     const raf = requestAnimationFrame(() => {
       if (!panelRef.current) return;
       // Focus already inside (an autoFocus field, or a click that beat this
       // frame) stays where it is: moving it would send the next keys elsewhere.
       if (panelRef.current.contains(document.activeElement)) return;
-      const first = panelRef.current.querySelector<HTMLElement>(FOCUSABLE);
-      if (first) first.focus();
-      else panelRef.current.focus();
+      stopWatching = placeFirstFocus(panelRef.current);
     });
     return () => {
       cancelAnimationFrame(raf);
+      stopWatching();
       if (triggerRef.current instanceof HTMLElement) triggerRef.current.focus();
     };
   }, [open]);
