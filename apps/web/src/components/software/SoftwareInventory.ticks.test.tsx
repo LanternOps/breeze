@@ -18,6 +18,7 @@ vi.mock('./DeviceDrawer', () => ({ default: () => null }));
 import SoftwareInventory from './SoftwareInventory';
 import { resetTitleRemovalSummaryForTests } from './removal/TitleRemovalStatus';
 import { titleRowId } from './titles/types';
+import { LIST_READ_LIMIT_MS } from '../shared/list/useListData';
 
 const ORG = '11111111-2222-4333-8444-555566667777';
 const OTHER_ORG = '22222222-2222-4333-8444-555566667777';
@@ -33,6 +34,8 @@ let holdList: Promise<void> | null;
 let total: number;
 let writable: boolean;
 let listFails: boolean;
+/** No answer, and an error once the signal says so, as the network does. */
+let listSilent: boolean;
 const keyOf = (name: string) => ({ name, vendor: 'Vendor' });
 const lists = () => fetchMock.mock.calls.filter(([url]) => /^\/software-inventory(\?|$)/.test(url)).length;
 
@@ -49,9 +52,9 @@ beforeEach(() => {
   hold = holdList = null;
   total = NAMES.length;
   writable = true;
-  listFails = false;
+  listFails = listSilent = false;
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string, init?: { body?: string }) => {
+  fetchMock.mockImplementation(async (url: string, init?: { body?: string; signal?: AbortSignal }) => {
     if (url === '/software-inventory/bulk') {
       const { titles, action } = JSON.parse(init!.body!);
       if (hold) await hold;
@@ -73,6 +76,7 @@ beforeEach(() => {
       const rows = NAMES.map((name) => ({
         ...keyOf(name), deviceCount: 2, versions: [], firstSeen: null, lastSeen: null, policyStatus: status[name] ?? 'no_policy', allowedRequired: false,
       }));
+      if (listSilent) return new Promise((_resolve, reject) => { init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)); });
       if (listFails) return json({ error: 'down' }, 500);
       const wait = holdList;
       if (wait) await wait;
@@ -176,6 +180,23 @@ describe('ticks after a change', () => {
     listFails = true;
     await approveTicked();
     expect(await screen.findByTestId('software-titles-state-error')).toBeInTheDocument();
+  });
+
+  it('does not keep the old status either when the read after the change gets no answer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<SoftwareInventory />);
+      await tick('Zoom', 'Slack');
+      const before = lists();
+      listSilent = true;
+      await approveTicked();
+      await waitFor(() => expect(lists()).toBe(before + 1));
+      listSilent = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIST_READ_LIMIT_MS); });
+      await statusShown('Zoom', 'Allowed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
