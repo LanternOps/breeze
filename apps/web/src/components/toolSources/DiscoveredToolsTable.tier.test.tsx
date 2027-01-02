@@ -195,6 +195,34 @@ describe('the risk tier of a tool', () => {
     expect(tier('a')).toHaveAccessibleDescription('Not saved');
   });
 
+  it('reads out what happened last: a choice in another row, and then a choice that was dropped there', async () => {
+    const user = userEvent.setup();
+    const status = screen.getByTestId.bind(screen, 'tools-tier-status');
+    const changed = (id: string) => tool(id, { revision: 'rev-2', reviewNeeded: true });
+    show([tool('a'), tool('b'), tool('c')]);
+    await user.selectOptions(tier('a'), '2');
+    act(() => setTools([changed('a'), tool('b'), tool('c')]));
+    expect(status()).toHaveTextContent('was not kept: hudu__a');
+
+    await user.selectOptions(tier('b'), '2');
+    expect(status()).toHaveTextContent('hudu__b: the risk tier is not saved yet');
+    // The row itself still says it.
+    expect(tier('a')).toHaveAccessibleDescription('Your choice was not kept: the tool has changed');
+
+    act(() => setTools([changed('a'), changed('b'), tool('c')]));
+    expect(status()).toHaveTextContent('Changed meanwhile, so your choice of risk tier was not kept: hudu__b');
+
+    await user.selectOptions(tier('c'), '2');
+    await user.click(discard('c'));
+    expect(status()).toBeEmptyDOMElement();
+
+    // Chosen anew and dropped anew, the first row is news again.
+    await user.selectOptions(tier('a'), '3');
+    expect(status()).toHaveTextContent('hudu__a: the risk tier is not saved yet');
+    act(() => setTools([tool('a', { revision: 'rev-3', reviewNeeded: true }), changed('b'), tool('c')]));
+    expect(status()).toHaveTextContent('Changed meanwhile, so your choice of risk tier was not kept: hudu__a');
+  });
+
   it('does not put a choice over the tier that a colleague set meanwhile', async () => {
     const user = userEvent.setup();
     show([tool('a')]);

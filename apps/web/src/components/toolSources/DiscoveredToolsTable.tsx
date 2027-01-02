@@ -59,7 +59,8 @@ export function DiscoveredToolsTable({
   const savingRef = useRef(new Set<string>());
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [choices, setChoices] = useState<Readonly<Record<string, TierChoice>>>({});
-  const [lastChosen, setLastChosen] = useState<string | null>(null);
+  /** The newest choice, and the tools whose choice was dropped before it: those were read out already. */
+  const [lastChosen, setLastChosen] = useState<{ id: string; droppedBefore: string[] } | null>(null);
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const isOpenapi = kind === 'openapi';
@@ -80,9 +81,10 @@ export function DiscoveredToolsTable({
   const unsaved = tools.filter((tool) => unsavedTier(tool) !== null);
   useUnsavedGuard(unsaved.length > 0, t('tools.tierLeave'));
   const dropped = tools.filter(choiceIsOld);
-  const lastUnsaved = unsaved.find((tool) => tool.id === lastChosen);
-  const tierStatus = dropped.length > 0
-    ? t('tools.tierDroppedStatus', { names: dropped.map((tool) => tool.qualifiedName).join(', ') })
+  const newlyDropped = dropped.filter((tool) => !lastChosen?.droppedBefore.includes(tool.id));
+  const lastUnsaved = unsaved.find((tool) => tool.id === lastChosen?.id);
+  const tierStatus = newlyDropped.length > 0
+    ? t('tools.tierDroppedStatus', { names: newlyDropped.map((tool) => tool.qualifiedName).join(', ') })
     : lastUnsaved ? t('tools.tierNotSavedStatus', { name: lastUnsaved.qualifiedName }) : '';
 
   const dropChoice = (id: string) => setChoices(({ [id]: _dropped, ...rest }) => rest);
@@ -253,7 +255,7 @@ export function DiscoveredToolsTable({
             if (isSaving) return;
             const tier = Number(e.target.value) as ToolTier;
             if (tier === tool.tier && !tool.reviewNeeded) return dropChoice(tool.id);
-            setLastChosen(tool.id);
+            setLastChosen({ id: tool.id, droppedBefore: dropped.filter(({ id }) => id !== tool.id).map(({ id }) => id) });
             setChoices((current) => ({ ...current, [tool.id]: { tier, from: tool.tier, revision: tool.revision } }));
           }}
         >
