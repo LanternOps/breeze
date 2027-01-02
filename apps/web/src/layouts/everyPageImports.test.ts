@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 // are opened (`import('…')`, `lib/useLoadedCode.ts`): this test follows the plain
 // imports and fails with the chain of files when one of them is back.
 const SRC = resolve(__dirname, '..');
+const LAYOUT = join(SRC, 'layouts/DashboardLayout.astro');
 
 /** What must not come along, by package or by file in `src`. */
 const HEAVY = {
@@ -70,6 +71,9 @@ function heavyChains(entry: string): Partial<Record<Heavy, string>> {
 }
 
 const file = (name: string) => join(SRC, name);
+const islands = plainImports(readFileSync(LAYOUT, 'utf8').split('---')[1]!)
+  .map((spec) => fileOf(LAYOUT, spec)!)
+  .filter((path) => path.endsWith('.tsx'));
 
 describe('what every page loads', () => {
   it('the walk sees each heavy part where it is used, so no check below passes for nothing', () => {
@@ -79,6 +83,16 @@ describe('what every page loads', () => {
     expect(heavyChains(file('components/software/SoftwareInventory.tsx'))).toHaveProperty('the devices of an application');
     expect(heavyChains(file('components/devices/networkDevice/OpenPortsSection.tsx'))).toHaveProperty('the panel of a web page of a network device');
     expect(heavyChains(file('components/trustCenter/TrustCenterTab.tsx'))).toHaveProperty('the text editor');
+  });
+
+  it('the parts of the frame are read from the layout', () => {
+    expect(islands.map(nameOf)).toEqual(expect.arrayContaining([
+      'components/layout/DockShell', 'components/layout/Sidebar', 'components/layout/Header',
+    ]));
+  });
+
+  it.each(islands.map(nameOf))('%s', (name) => {
+    expect(heavyChains(file(`${name}.tsx`))).toEqual({});
   });
 
   it.each([
