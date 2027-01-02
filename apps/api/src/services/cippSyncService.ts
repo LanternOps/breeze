@@ -17,6 +17,7 @@ import {
   toIso,
   type CippConnection,
 } from './cippClient';
+import { ensureCippCustomFields, setCippCustomFieldValue } from './cippCustomFields';
 
 export type CippSyncResult = {
   ok: boolean;
@@ -99,10 +100,12 @@ async function importUsersForTenant(
   filter: unknown,
   adminUpns: Set<string>,
   autoConfirm: boolean,
+  mfaByUpn: Map<string, Record<string, unknown>>,
 ): Promise<{ usersSeen: number; usersImported: number }> {
   const users = (await fetchJson(cippUrl(conn.base_url, `/api/ListUsers?${q}`), token)) as Array<Record<string, unknown>>;
   let usersSeen = 0;
   let usersImported = 0;
+  await ensureCippCustomFields(orgId);
   for (const u of users) {
     usersSeen += 1;
     const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
@@ -172,6 +175,15 @@ async function importUsersForTenant(
       if (contactId) {
         await db.execute(sql`INSERT INTO contact_external_links (org_id, system, external_id, contact_id) VALUES (${orgId}, 'cipp', ${upn || String(u.id ?? '')}, ${contactId}) ON CONFLICT DO NOTHING`);
       }
+    }
+    if (contactId) {
+      const mfaRow = mfaByUpn.get(upn.toLowerCase());
+      await setCippCustomFieldValue(orgId, contactId, 'cipp_user_id', String(u.id ?? '') || null);
+      await setCippCustomFieldValue(orgId, contactId, 'cipp_user_type', String(u.userType ?? u.user_type ?? '') || null);
+      await setCippCustomFieldValue(orgId, contactId, 'cipp_usage_location', String(u.usageLocation ?? '') || null);
+      await setCippCustomFieldValue(orgId, contactId, 'cipp_licenses', Array.isArray(u.assignedLicenses) ? u.assignedLicenses.map(String).join(', ') : null);
+      await setCippCustomFieldValue(orgId, contactId, 'cipp_mfa_enabled', mfaRow?.MFARegistration === true);
+      await setCippCustomFieldValue(orgId, contactId, 'cipp_is_admin', privileged);
     }
   }
   return { usersSeen, usersImported };
@@ -464,6 +476,7 @@ async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: s
     }
     if (!orgId) continue;
 
+    const mfaByUpn = new Map<string, Record<string, unknown>>();
     const mfaRows = await fetchCippList(conn, `/api/ListMFAUsers?${q}`, token);
     const adminUpns = new Set(
       mfaRows.filter((m) => m.IsAdmin === true || m.isAdmin === true).map((m) => String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '').toLowerCase()),
@@ -471,6 +484,7 @@ async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: s
     for (const m of mfaRows) {
       result.mfa += 1;
       const upn = String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '');
+      mfaByUpn.set(upn.toLowerCase(), m);
       await db.execute(sql`INSERT INTO cipp_mfa (integration_id, org_id, tenant_id, upn, display_name, mfa_enabled, is_admin, methods)
         VALUES (${integrationId}, ${orgId}, ${tenantId}, ${upn}, ${m.DisplayName ? String(m.DisplayName) : null},
           ${m.MFARegistration === true}, ${m.isAdmin === true || m.IsAdmin === true}, ${JSON.stringify(Array.isArray(m.MFAMethods) ? m.MFAMethods : [])})
@@ -479,7 +493,7 @@ async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: s
     }
 
     if (integration.import_contacts && !(await hasDirectM365Connection(orgId))) {
-      const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, integration.auto_confirm_contacts);
+      const userResult = await importUsersForTenant(integrationId, orgId, tenantId, q, conn, token, integration.user_import_filter, adminUpns, integration.auto_confirm_contacts, mfaByUpn);
       result.usersSeen += userResult.usersSeen;
       result.usersImported += userResult.usersImported;
     }

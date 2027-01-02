@@ -22,7 +22,7 @@ import {
   listCippTenantMappings,
   syncCippIntegration,
 } from '../services/cippSyncService';
-import { buildCippTenantSuggestions, mapCippTenant } from '../services/cippCompanyMapping';
+import { buildCippTenantSuggestions, CippMapRefusedError, mapCippTenant, mapCippTenantsBulk } from '../services/cippCompanyMapping';
 import { cippUrl, encryptCippSecret, fetchCippList, getCippToken, type CippConnection } from '../services/cippClient';
 import { safeFetch } from '../services/urlSafety';
 
@@ -345,6 +345,47 @@ cippRoutes.post(
       details: { cippTenantId: body.cippTenantId, orgId: body.orgId, ignored: body.ignored ?? false },
     });
     return c.json({ ok: true });
+  },
+);
+
+cippRoutes.post(
+  '/tenants/mappings/bulk',
+  authMiddleware,
+  requireScope('system', 'partner', 'organization'),
+  requireMfa(),
+  requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
+  async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      mappings?: Array<{ cippTenantId?: unknown; orgId?: unknown }>;
+    } | null;
+    if (!body?.mappings || body.mappings.length === 0) {
+      return c.json({ success: false, error: 'mappings must be a non-empty array' }, 400);
+    }
+    if (body.mappings.some((m) => typeof m.cippTenantId !== 'string' || typeof m.orgId !== 'string')) {
+      return c.json({ success: false, error: 'Each mapping needs cippTenantId and orgId' }, 400);
+    }
+    const conn = await withAuthDbAccessContext(readAuth(c), () => fetchConnection(readPartner(c as never)));
+    if (!conn) return c.json({ success: false, error: 'No CIPP connection' }, 404);
+    try {
+      const mapped = await mapCippTenantsBulk({
+        integrationId: String((conn as Record<string, unknown>).id),
+        partnerId: readPartner(c as never),
+        items: body.mappings.map((m) => ({ cippTenantId: m.cippTenantId as string, orgId: m.orgId as string })),
+      });
+      writeRouteAudit(c, {
+        action: 'cipp.tenant.mapping.bulk',
+        resourceName: 'cipp_tenant_mapping',
+        resourceType: 'mapping',
+        orgId: null,
+        details: { count: mapped.length ?? 0 },
+      });
+      return c.json({ success: true, data: mapped });
+    } catch (err) {
+      if (err instanceof CippMapRefusedError) {
+        return c.json({ success: false, error: err.message }, 400);
+      }
+      throw err;
+    }
   },
 );
 

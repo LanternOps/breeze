@@ -10,6 +10,7 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { partners } from './orgs';
 import { organizations } from './orgs';
 
@@ -80,6 +81,8 @@ export const cippTenantMappings = pgTable(
     index('idx_cipp_tenant_mappings_integration_id').on(t.integrationId),
     index('idx_cipp_tenant_mappings_partner_id').on(t.partnerId),
     index('idx_cipp_tenant_mappings_org_id').on(t.orgId),
+    // One CIPP tenant per Breeze org (partial in migration: WHERE org_id IS NOT NULL).
+    uniqueIndex('uq_cipp_tenant_mappings_org').on(t.integrationId, t.orgId).where(sql`${t.orgId} IS NOT NULL`),
   ],
 );
 
@@ -104,6 +107,7 @@ export const cippGroups = pgTable(
   (t) => [
     index('idx_cipp_groups_org_tenant').on(t.orgId, t.tenantId),
     index('idx_cipp_groups_integration_id').on(t.integrationId),
+    uniqueIndex('uq_cipp_groups_org_tenant_group').on(t.orgId, t.tenantId, t.groupId),
   ],
 );
 
@@ -125,7 +129,10 @@ export const cippLicenses = pgTable(
     state: text('state'),
     syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_cipp_licenses_org_tenant').on(t.orgId, t.tenantId)],
+  (t) => [
+    index('idx_cipp_licenses_org_tenant').on(t.orgId, t.tenantId),
+    uniqueIndex('uq_cipp_licenses_org_tenant_sku').on(t.orgId, t.tenantId, t.sku),
+  ],
 );
 
 export const cippDevices = pgTable(
@@ -148,7 +155,10 @@ export const cippDevices = pgTable(
     azureAdDeviceId: text('azure_ad_device_id'),
     syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_cipp_devices_org_tenant').on(t.orgId, t.tenantId)],
+  (t) => [
+    index('idx_cipp_devices_org_tenant').on(t.orgId, t.tenantId),
+    uniqueIndex('uq_cipp_devices_org_tenant_device').on(t.orgId, t.tenantId, t.deviceId),
+  ],
 );
 
 export const cippMfa = pgTable(
@@ -165,7 +175,10 @@ export const cippMfa = pgTable(
     methods: jsonb('methods').notNull().default([]),
     syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_cipp_mfa_org_tenant').on(t.orgId, t.tenantId)],
+  (t) => [
+    index('idx_cipp_mfa_org_tenant').on(t.orgId, t.tenantId),
+    uniqueIndex('uq_cipp_mfa_org_tenant_upn').on(t.orgId, t.tenantId, t.upn),
+  ],
 );
 
 export const cippSyncRuns = pgTable(
