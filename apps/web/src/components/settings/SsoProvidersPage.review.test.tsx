@@ -113,7 +113,9 @@ describe('the lockout question', () => {
 
   const STATUS = 'POST /sso/providers/org-p/status';
   const confirmLockout = async () => {
-    fireEvent.click(await screen.findByTestId('enforce-lockout-ack'));
+    const tick = await screen.findByTestId<HTMLInputElement>('enforce-lockout-ack');
+    // After a refusal it is still set.
+    if (!tick.checked) fireEvent.click(tick);
     fireEvent.click(screen.getByTestId('enforce-lockout-confirm'));
   };
   const askActivate = async () => {
@@ -134,10 +136,13 @@ describe('the lockout question', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
     expect(calls(STATUS)).toHaveLength(1);
+    expect(screen.getByTestId('enforce-lockout-confirm')).toHaveAttribute('aria-busy', 'true');
 
     await answer({ error: 'down' }, 500);
     expect(toasts()).toEqual(['error: down']);
     expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('enforce-lockout-ack')).toBeChecked();
+    expect(screen.getByTestId('enforce-lockout-confirm')).not.toHaveAttribute('aria-busy', 'true');
 
     const second = pending(STATUS);
     await confirmLockout();

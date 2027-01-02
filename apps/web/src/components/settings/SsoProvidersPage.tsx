@@ -658,22 +658,19 @@ export default function SsoProvidersPage() {
   };
 
   // The question stays until the server has answered, and after a refusal.
-  const sentQuestion = useRef<PendingEnforceAction | null>(null);
+  const [sentQuestion, setSentQuestion] = useState<PendingEnforceAction | null>(null);
   const shownQuestion = useRef(pendingEnforceAction);
   shownQuestion.current = pendingEnforceAction;
   const handleConfirmEnforceLockout = async () => {
     const action = pendingEnforceAction;
-    if (!action || sentQuestion.current === action) return;
-    sentQuestion.current = action;
+    if (!action) return;
+    setSentQuestion(action);
     const saved = action.kind === 'save'
       ? await submitProvider(action.values, true)
       : await performToggleStatus(action.provider, 'active', true);
-    if (sentQuestion.current === action) sentQuestion.current = null;
-    // Another question took its place, or the organization changed.
-    if (shownQuestion.current !== action) return;
-    if (saved) closeLockoutConfirm();
-    // Asked afresh: its Confirm takes one press only.
-    else setLockoutQuestion((count) => count + 1);
+    setSentQuestion((sent) => (sent === action ? null : sent));
+    // Unless another question took its place, or the organization changed.
+    if (saved && shownQuestion.current === action) closeLockoutConfirm();
   };
 
   const handleConfirmDelete = async () => {
@@ -923,7 +920,8 @@ export default function SsoProvidersPage() {
         <SsoLockoutDialog
           key={lockoutQuestion}
           preflight={enforcePreflight}
-          onClose={() => { if (sentQuestion.current !== pendingEnforceAction) closeLockoutConfirm(); }}
+          isLoading={sentQuestion === pendingEnforceAction}
+          onClose={closeLockoutConfirm}
           onConfirm={() => void handleConfirmEnforceLockout()}
         />
       )}

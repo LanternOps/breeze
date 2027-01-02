@@ -18,8 +18,10 @@ export type EnforcementPreflight = {
  * Who loses sign-in when enforcement goes live. Mount it only while it asks:
  * the tick belongs to one question. It opens over the form, which keeps its input.
  */
-export default function SsoLockoutDialog({ preflight, onClose, onConfirm }: {
+export default function SsoLockoutDialog({ preflight, isLoading = false, onClose, onConfirm }: {
   preflight: EnforcementPreflight;
+  /** The answer was sent: nothing closes the question until the server has spoken. */
+  isLoading?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -29,6 +31,7 @@ export default function SsoLockoutDialog({ preflight, onClose, onConfirm }: {
   return (
     <ConfirmDialog
       open
+      isLoading={isLoading}
       onClose={onClose}
       onConfirm={onConfirm}
       title={t('ssoProvidersPage.enforceLockoutTitle')}

@@ -440,6 +440,7 @@ export default function PartnerServicePrincipalsPage() {
       const principal = latest.current.find((row) => row.id === id);
       if (principal) setQuestion({ action: 'disable', principal });
     };
+    if (loadError) { ask(); return; }
     waitingQuestion.current = ask;
     openWhenRead(id, ask);
   };
