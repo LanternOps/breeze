@@ -88,6 +88,9 @@ function makeJsonResponse(payload: unknown, ok = true): Response {
   } as unknown as Response;
 }
 
+// The open session stays in the address.
+afterEach(() => window.history.replaceState({}, '', '/remote/sessions'));
+
 it('shows the details in a dialog that Escape closes', async () => {
   render(<SessionHistoryPage />);
   fireEvent.click(screen.getByText('Open details'));
@@ -120,6 +123,49 @@ describe('SessionHistoryPage', () => {
     fireEvent.click(screen.getByText('Open details'));
 
     expect(screen.queryByRole('link', { name: 'View Recording' })).toBeNull();
+  });
+
+  // #15024
+  it('shows the time on VNC, and no such line for a session that never was on it', () => {
+    sessionState.session = { ...sessionState.session, durationSeconds: 1200, vncSeconds: 720 };
+    const { unmount } = render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(screen.getByText('Time on VNC')).toBeTruthy();
+    expect(screen.getByTestId('session-detail-vnc').textContent).toBe('12m 0s');
+    unmount();
+    sessionState.session = { ...sessionState.session, vncSeconds: null };
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(screen.queryByTestId('session-detail-vnc')).toBeNull();
+  });
+
+  it('keeps the open session in the address, beside the filters of the list', async () => {
+    window.history.replaceState({}, '', '/remote/sessions#type=desktop');
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(window.location.hash).toBe(`#type=desktop&session=${sessionState.session.id}`);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    expect(window.location.hash).toBe('#type=desktop');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the session that a link names, also when it is not on the page of the list', async () => {
+    window.history.replaceState({}, '', '/remote/sessions#session=linked-1');
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [{ ...sessionState.session, id: 'linked-1', orgId: 'org-1', orgName: 'Contoso' }] }));
+    render(<SessionHistoryPage />);
+    const dialog = await screen.findByRole('dialog', { name: 'Session details' });
+    expect(dialog.textContent).toContain('linked-1');
+    expect(dialog.textContent).toContain('Contoso');
+    expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/remote/sessions/history?sessionId=linked-1', { skipOrgIdInjection: true });
+  });
+
+  it('says so when the linked session is not in the history, and drops it from the address', async () => {
+    window.history.replaceState({}, '', '/remote/sessions#session=gone&type=desktop');
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [] }));
+    render(<SessionHistoryPage />);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(window.location.hash).toBe('#type=desktop');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   // #5537 — the detail panel flags a teardown the device has not

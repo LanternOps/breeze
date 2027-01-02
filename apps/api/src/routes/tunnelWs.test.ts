@@ -1100,6 +1100,17 @@ describe('the agent of a tunnel moves (#13656 W3b)', () => {
     expect(sendCommandToAgent).toHaveBeenCalledExactlyOnceWith('agent-1', expect.objectContaining({ type: 'tunnel_data' }));
   });
 
+  // #15024: the session history shows why the VNC part ended.
+  it.each([['onClose', 'viewer_closed'], ['onError', 'connection_lost']] as const)('%s records %s as the reason of the end', async (event, endReason) => {
+    const handlers = await captureTunnelHandlers(testSharedLeases(Number.MAX_SAFE_INTEGER));
+    const ws = makeFakeWs();
+    await handlers.onOpen({}, ws as never);
+    vi.mocked(db.update).mockClear();
+    await handlers[event]({} as never, ws as never);
+    const sets = vi.mocked(db.update).mock.results.flatMap((r) => (r.value as { set: { mock: { calls: unknown[][] } } }).set.mock.calls);
+    expect(sets).toContainEqual([expect.objectContaining({ status: 'disconnected', endReason })]);
+  });
+
   // #15021: the agent runs a command id once, so an id shared by two pieces of
   // one millisecond cut the second one out of the byte stream.
   it('gives every piece of tunnel data a command id of its own, binary and text', async () => {

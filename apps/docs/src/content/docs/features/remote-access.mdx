@@ -627,11 +627,13 @@ When a session ends (`disconnected` or `failed`), the platform records `duration
 
 Every remote session that ends records a reason, shown under its status in **Fleet → Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
 
+When the Breeze Viewer switches a desktop session to VNC, the history keeps one entry: its duration, end and reason include the time on VNC, and the details show **Time on VNC** (`vncSeconds`). While the VNC part is open, the entry is **Active** and has no duration yet. When Breeze never learned how the VNC part ended, the entry counts as ended 24 hours after it began, without an end time or a duration. A switch back to WebRTC starts a new entry. Sessions from before this was recorded show only their WebRTC part.
+
 | Reason | What happened |
 |--------|---------------|
 | Ended by the user | The person at the device ended it from the on-screen indicator. |
 | Ended by a technician | A technician ended it: closed the session window in the Breeze Viewer (with a current viewer, also when the window had stopped responding), cancelled a reconnect, or ended it from the web console, for example with the terminal's **Disconnect** button. |
-| Viewer closed | The viewer's connection closed normally (WebSocket desktop or terminal). |
+| Viewer closed | The viewer's connection closed normally (WebSocket desktop, VNC or terminal). |
 | Connection to the viewer lost | The viewer's connection failed, stopped answering heartbeats, or the API server holding it went away. |
 | Connection closed | The device reported that the peer connection closed without the viewer ending the session first: a dropped network connection, the Breeze Viewer quit or crashed, or the viewer could not reach the API in time when you closed the window. Older viewer versions show every hang-up this way. When the viewer was reconnecting, Breeze first waits a short grace period. |
 | Never connected | The session was still pending or connecting when it timed out. A device whose sessions keep ending this way is worth checking for a connection that cannot be established between viewer and device. |
@@ -700,7 +702,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/remote/sessions` | Create a session (body: `deviceId`, `type`) |
 | GET | `/remote/sessions` | List sessions (`?deviceId=&status=&type=&includeEnded=`) |
 | GET | `/remote/sessions/:id` | Get session details |
-| GET | `/remote/sessions/history` | Your ended sessions (`?page=&limit=&orgId=&deviceId=&userId=&type=&startDate=&endDate=&search=`; `orgId` is one of your organizations, by default all of them; `search` is part of a device name), with the totals of every session that matches: count, total and average duration, bytes transferred |
+| GET | `/remote/sessions/history` | Your ended sessions (`?page=&limit=&orgId=&deviceId=&userId=&type=&status=&startDate=&endDate=&search=&sessionId=&sort=&dir=`; `status` is `disconnected` or `failed`; `sort` is `started`, `duration` or `device`; `orgId` is one of your organizations, by default all of them; `search` is part of a device name), with the totals of every session that matches: count, total and average duration, bytes transferred |
 | DELETE | `/remote/sessions/stale` | Terminate all pending, connecting, and active sessions |
 | GET | `/remote/devices/:deviceId/active-sessions` | Live sessions on a device (all users), for the [Who's Connected](#whos-connected) banner |
 | GET | `/remote/ice-servers` | Get ICE/TURN server configuration for WebRTC |

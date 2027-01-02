@@ -85,8 +85,39 @@ describe('SessionHistory in the address', () => {
     await waitFor(() => expect(window.location.hash).toBe(''));
   });
 
+  it('filters by status and sorts on the server, and keeps both in the address', async () => {
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'failed' } });
+    await waitFor(() => expect(lastQuery().get('status')).toBe('failed'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort by Duration' }));
+    await waitFor(() => expect(Object.fromEntries(lastQuery())).toMatchObject({ status: 'failed', sort: 'duration', dir: 'desc' }));
+    expect(window.location.hash).toBe('#sort=duration.desc&status=failed');
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort by Duration, Descending' }));
+    await waitFor(() => expect(lastQuery().get('dir')).toBe('asc'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort by Device' }));
+    await waitFor(() => expect(Object.fromEntries(lastQuery())).toMatchObject({ sort: 'device', dir: 'asc' }));
+  });
+
+  it('opens a link with its sort and status', async () => {
+    window.location.hash = '#sort=started.asc&status=disconnected';
+    fetchMock.mockImplementation(async () => answer([row('a')]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(lastQuery())).toMatchObject({ sort: 'started', dir: 'asc', status: 'disconnected' });
+  });
+
+  it('names the organization of the device when all organizations are shown', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+    fetchMock.mockImplementation(async () => answer([row('a', { device: { hostname: 'host-a', osType: 'linux', orgId: 'org-1', orgName: 'Contoso' } })]));
+    render(<SessionHistory />);
+    expect(await screen.findByText('Contoso')).toBeInTheDocument();
+  });
+
   it('ignores what no filter has', async () => {
-    window.location.hash = '#type=nonsense&date=soon&page=x';
+    window.location.hash = '#type=nonsense&status=active&sort=color.asc&date=soon&page=x';
     fetchMock.mockImplementation(async () => answer([row('a')]));
     render(<SessionHistory />);
     await screen.findByText('host-a');

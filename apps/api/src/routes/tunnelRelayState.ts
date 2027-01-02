@@ -331,7 +331,7 @@ async function endUnattachedTunnel(
     const ended = await withSystemDbAccessContext(async () =>
     db
       .update(tunnelSessions)
-      .set({ status: 'disconnected', endedAt: new Date(), errorMessage: reason })
+      .set({ status: 'disconnected', endedAt: new Date(), errorMessage: reason, endReason: 'never_connected' })
       .where(and(
         eq(tunnelSessions.id, tunnelId),
         inArray(tunnelSessions.status, [...NOT_ATTACHED_STATUSES]),

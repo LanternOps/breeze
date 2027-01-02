@@ -817,6 +817,7 @@
       "started": "Begonnen"
     },
     "filters": {
+      "allStatuses": "Alle Status",
       "allTime": "Alle Zeit",
       "allTypes": "Alle Typen",
       "allUsers": "Alle Benutzer",
@@ -891,9 +892,11 @@
     "unknownUser": "Unbekannter Benutzer",
     "detailsTitle": "Sitzungsdetails",
     "errors": {
+      "openLinked": "Diese Sitzung konnte nicht geöffnet werden. Möglicherweise steht sie nicht in Ihrem Verlauf.",
       "exportFetch": "Sitzungen für den Export konnten nicht abgerufen werden"
     },
     "fields": {
+      "vncTime": "Zeit über VNC",
       "dataTransferred": "Daten übertragen",
       "deviceId": "Geräte-ID",
       "duration": "Dauer",

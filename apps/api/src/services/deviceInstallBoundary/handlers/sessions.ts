@@ -53,7 +53,7 @@ export const sessionsHandler: BoundaryHandler = {
 
     const tunnels = await db
       .update(tunnelSessions)
-      .set({ status: 'disconnected', endedAt: ctx.at })
+      .set({ status: 'disconnected', endedAt: ctx.at, endReason: 'device_removed' })
       .where(and(eq(tunnelSessions.deviceId, d), inArray(tunnelSessions.status, [...ACTIVE_REMOTE_SESSION_STATUSES])))
       .returning({ id: tunnelSessions.id, type: tunnelSessions.type, deviceId: tunnelSessions.deviceId });
 

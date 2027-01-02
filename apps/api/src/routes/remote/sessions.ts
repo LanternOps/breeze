@@ -8,6 +8,7 @@ import { and, eq, sql, desc, gte, lte, ilike, inArray, or, type SQL } from 'driz
 import { db, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import {
   remoteSessions,
+  tunnelSessions,
   devices,
   deviceHardware,
   users,
@@ -75,7 +76,7 @@ import {
 } from '../../services/remoteRevocationLease';
 import { trustDenyBody } from '../../services/partnerTrust';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
-import { remoteSessionStaleCondition } from '../../services/remoteSessionStaleness';
+import { remoteSessionStaleCondition, REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../../services/remoteSessionStaleness';
 import {
   runTerminalWrite,
   terminalIntentSet,
@@ -567,7 +568,18 @@ const sessionHistoryQuerySchema = sessionHistorySchema.extend({
   endDate: readableDate,
   /** Part of the device's hostname or display name. */
   search: z.string().trim().max(200).optional(),
+  /** One session, for a link that opens it. */
+  sessionId: z.string().guid().optional(),
+  status: z.enum(['disconnected', 'failed']).optional(),
+  /** Without it the newest session comes first. */
+  sort: z.enum(['started', 'duration', 'device']).optional(),
+  dir: z.enum(['asc', 'desc']).default('desc'),
 });
+
+/** The VNC part of a desktop session. Without `endedAtMs` it is open, or its end was never recorded. */
+type VncPart = {
+  open: boolean; seconds: number | null; endedAtMs: number | null; endReason: string | null; errorMessage: string | null;
+};
 
 // GET /remote/sessions/history - Session history with duration stats.
 // `stats` and `pagination.total` cover every session that matches, not the page.
@@ -666,19 +678,42 @@ sessionRoutes.get(
       conditions.push(or(ilike(devices.hostname, pattern), ilike(devices.displayName, pattern))!);
     }
 
+    if (query.sessionId) {
+      conditions.push(eq(remoteSessions.id, query.sessionId));
+    }
+
     // Only include completed sessions in history
     conditions.push(
-      inArray(remoteSessions.status, ['disconnected', 'failed'])
+      inArray(remoteSessions.status, query.status ? [query.status] : ['disconnected', 'failed'])
     );
 
-    const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
+    // #15024: a desktop session that the viewer switched to VNC goes on in tunnel
+    // sessions of its own. It lasts until the last of them ends, and ends as that one
+    // did. Tunnels that never carried a picture (no started_at) do not count.
+    const vncParts = sql`FROM ${tunnelSessions}
+      WHERE ${tunnelSessions.remoteSessionId} = ${remoteSessions.id}
+        AND ${tunnelSessions.type} = 'vnc' AND ${tunnelSessions.startedAt} IS NOT NULL`;
+    const allEnded = sql`bool_and(${tunnelSessions.endedAt} IS NOT NULL)`;
+    // Nothing ends the row of a tunnel whose API process and device both went away, so
+    // one this old counts as ended, at an unknown time, as in deviceActiveSessions.ts.
+    const recent = gte(tunnelSessions.createdAt, new Date(Date.now() - REMOTE_SESSION_ACTIVE_MAX_AGE_MS));
+    // A session that goes on over VNC is shown as active, so a filter on an ended status leaves it out.
+    if (query.status) conditions.push(sql`NOT EXISTS (SELECT 1 ${vncParts} AND ${tunnelSessions.endedAt} IS NULL AND ${recent})`);
+    const whereCondition = and(...conditions);
+
+    // No duration while the end is open or unknown: the WebRTC part alone is not it.
+    const wholeDuration = sql`(
+      SELECT CASE WHEN count(*) = 0 THEN ${remoteSessions.durationSeconds} WHEN ${allEnded} THEN GREATEST(0, round(extract(epoch FROM
+        max(${tunnelSessions.endedAt}) - LEAST(${remoteSessions.startedAt}, min(${tunnelSessions.startedAt}))
+      )))::int END ${vncParts}
+    )`;
 
     // Get total count and stats
     const countResult = await db
       .select({
         count: sql<number>`count(*)`,
-        totalDuration: sql<number>`COALESCE(SUM(${remoteSessions.durationSeconds}), 0)`,
-        avgDuration: sql<number>`COALESCE(AVG(${remoteSessions.durationSeconds}), 0)`,
+        totalDuration: sql<number>`COALESCE(SUM(${wholeDuration}), 0)`,
+        avgDuration: sql<number>`COALESCE(AVG(${wholeDuration}), 0)`,
         // Null when no session reported its bytes: that is not zero bytes.
         totalBytes: sql<string | null>`SUM(${remoteSessions.bytesTransferred})`
       })
@@ -691,11 +726,23 @@ sessionRoutes.get(
     const avgDurationSeconds = Number(countResult[0]?.avgDuration ?? 0);
     const totalBytes = countResult[0]?.totalBytes ?? null;
 
+    // What each column shows. The newest-first order after it keeps the pages stable.
+    const sortValue = query.sort && {
+      started: sql`COALESCE(${remoteSessions.startedAt}, ${remoteSessions.createdAt})`,
+      duration: wholeDuration,
+      device: sql`lower(COALESCE(NULLIF(${devices.displayName}, ''), ${devices.hostname}))`,
+    }[query.sort];
+    const sortOrder = sortValue
+      ? [query.dir === 'asc' ? sql`${sortValue} ASC NULLS LAST` : sql`${sortValue} DESC NULLS LAST`]
+      : [];
+
     // Get sessions with device and user info
     const sessionsList = await db
       .select({
         id: remoteSessions.id,
         deviceId: remoteSessions.deviceId,
+        orgId: devices.orgId,
+        orgName: sql<string | null>`(SELECT ${organizations.name} FROM ${organizations} WHERE ${organizations.id} = ${devices.orgId})`,
         userId: remoteSessions.userId,
         type: remoteSessions.type,
         status: remoteSessions.status,
@@ -704,7 +751,17 @@ sessionRoutes.get(
         errorMessage: remoteSessions.errorMessage,
         startedAt: remoteSessions.startedAt,
         endedAt: remoteSessions.endedAt,
-        durationSeconds: remoteSessions.durationSeconds,
+        durationSeconds: sql<number | null>`${wholeDuration}`,
+        vnc: sql<VncPart | null>`(
+          SELECT json_build_object(
+            'open', bool_or(${tunnelSessions.endedAt} IS NULL AND ${recent}),
+            'seconds', CASE WHEN ${allEnded}
+              THEN GREATEST(0, round(sum(extract(epoch FROM ${tunnelSessions.endedAt} - ${tunnelSessions.startedAt}))))::int END,
+            'endedAtMs', CASE WHEN ${allEnded} THEN round(extract(epoch FROM max(${tunnelSessions.endedAt})) * 1000) END,
+            'endReason', (array_agg(${tunnelSessions.endReason} ORDER BY ${tunnelSessions.startedAt} DESC))[1],
+            'errorMessage', (array_agg(${tunnelSessions.errorMessage} ORDER BY ${tunnelSessions.startedAt} DESC))[1]
+          ) ${vncParts} HAVING count(*) > 0
+        )`,
         bytesTransferred: remoteSessions.bytesTransferred,
         recordingUrl: remoteSessions.recordingUrl,
         createdAt: remoteSessions.createdAt,
@@ -718,7 +775,7 @@ sessionRoutes.get(
       .innerJoin(devices, eq(remoteSessions.deviceId, devices.id))
       .leftJoin(users, eq(remoteSessions.userId, users.id))
       .where(whereCondition)
-      .orderBy(desc(remoteSessions.createdAt), desc(remoteSessions.id))
+      .orderBy(...sortOrder, desc(remoteSessions.createdAt), desc(remoteSessions.id))
       .limit(limit)
       .offset(offset);
 
@@ -728,21 +785,26 @@ sessionRoutes.get(
         deviceId: s.deviceId,
         userId: s.userId,
         type: s.type,
-        status: s.status,
+        // On VNC now: the WebRTC part has ended, the session has not.
+        status: s.vnc?.open ? 'active' : s.status,
         terminationPhase: s.terminationPhase ?? 'none',
         // Why it ended (#11839, REMOTE_SESSION_END_REASONS); null on rows that predate it.
-        endReason: s.endReason ?? null,
-        errorMessage: s.errorMessage ?? null,
+        endReason: (s.vnc ? s.vnc.endReason : s.endReason) ?? null,
+        errorMessage: (s.vnc ? s.vnc.errorMessage : s.errorMessage) ?? null,
         startedAt: s.startedAt,
-        endedAt: s.endedAt,
+        endedAt: s.vnc ? (s.vnc.endedAtMs === null ? null : new Date(s.vnc.endedAtMs)) : s.endedAt,
         durationSeconds: s.durationSeconds,
+        // Seconds of it on VNC; null when the viewer never switched, or the end is open or unknown.
+        vncSeconds: s.vnc?.seconds ?? null,
         bytesTransferred: s.bytesTransferred ? Number(s.bytesTransferred) : null,
         recordingUrl: s.recordingUrl,
         createdAt: s.createdAt,
         device: {
           hostname: s.deviceHostname,
           displayName: s.deviceDisplayName,
-          osType: s.deviceOsType
+          osType: s.deviceOsType,
+          orgId: s.orgId,
+          orgName: s.orgName ?? null
         },
         user: {
           name: s.userName,

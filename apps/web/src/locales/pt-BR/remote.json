@@ -817,6 +817,7 @@
       "started": "Iniciada"
     },
     "filters": {
+      "allStatuses": "Todos os status",
       "allTime": "Todo o período",
       "allTypes": "Todos os tipos",
       "allUsers": "Todos os usuários",
@@ -891,9 +892,11 @@
     "unknownUser": "Usuário desconhecido",
     "detailsTitle": "Detalhes da sessão",
     "errors": {
+      "openLinked": "Não foi possível abrir esta sessão. Talvez ela não esteja no seu histórico.",
       "exportFetch": "Falha ao buscar as sessões para exportação"
     },
     "fields": {
+      "vncTime": "Tempo em VNC",
       "dataTransferred": "Dados transferidos",
       "deviceId": "ID do dispositivo",
       "duration": "Duração",

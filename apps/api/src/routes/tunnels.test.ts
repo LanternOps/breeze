@@ -1891,11 +1891,22 @@ describe('with slots configured, an agent that is not connected here (#13656 W3a
     };
     const commit = async () => { for (const work of afterCommitWork.splice(0)) await work(); };
 
+    // #15024: the session history joins the two parts by this id.
+    it('the viewer switch to VNC records which desktop session it came from, a plain tunnel records none', async () => {
+      const inserted: Array<Record<string, unknown>> = [];
+      const chain = makeAuditAwareInsertChain([sessionRecord]) as any;
+      vi.mocked(db.insert).mockReturnValue({ values: (row: Record<string, unknown>) => { inserted.push(row); return chain.values(row); } } as any);
+      await switchToVnc();
+      await create();
+      const tunnels = inserted.filter((row) => row.type === 'vnc');
+      expect(tunnels.map((row) => row.remoteSessionId)).toEqual([SESSION_ID, undefined]);
+    });
+
     it.each([['tunnel create', create], ['the viewer switch to VNC', switchToVnc]])('%s: the row is ended, and the answer asks for the new owner', async (_name, send) => {
       vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { here = false; return false; });
       const res = await send();
       expect(res.status).toBe(503);
-      expect(rows).toEqual([expect.objectContaining({ status: 'failed' })]);
+      expect(rows).toEqual([expect.objectContaining({ status: 'failed', endReason: 'start_failed' })]);
       expect(asked).toEqual([{ agentId: 'agent-abc', answer: 'refuse' }]);
       await commit();
       expect(trackOpeningTunnel).not.toHaveBeenCalled();
