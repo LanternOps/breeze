@@ -702,6 +702,7 @@
     "anomalyDetectionIsDisabledForThis": "Anomaly detection is disabled for this organization.",
     "anomalyDetectionDisabled": "Anomaly detection disabled",
     "anomalyDetectionDisabledHint": "Turn it on in <orgLink>organization settings</orgLink> → AI.",
+    "anomalyDetectionDisabledOther": "Only somebody who may change the organization settings can turn it on.",
     "showingTheLinkedAnomalyAndRecent": "Showing the linked anomaly and recent anomaly history",
     "openSignalsDetectedFromMetricRollups": "Open signals detected from metric rollups",
     "refreshAnomalies": "Refresh anomalies",

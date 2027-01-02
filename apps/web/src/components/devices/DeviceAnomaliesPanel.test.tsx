@@ -4,12 +4,12 @@ import DeviceAnomaliesPanel from './DeviceAnomaliesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
-// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
-vi.mock('@/lib/permissions', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/permissions')>()),
-  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+// A partner's person with every right; what others see is in the *.readers.test.tsx files.
+const signedIn = vi.hoisted(() => ({
+  user: { permissions: [{ resource: '*', action: '*' }] },
+  tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` },
 }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select(signedIn) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);

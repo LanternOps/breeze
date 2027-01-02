@@ -1,6 +1,8 @@
 import type { JSX, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { usePermissions } from '@/lib/permissions';
 import { deviceDisplayLabel, deviceSecondaryHostname } from '@/lib/deviceDisplayLabel';
 import { EntityLink } from '../shared/EntityLink';
 import { useRemoteDevice } from './useRemoteDevice';
@@ -19,7 +21,7 @@ interface RemoteDeviceLineProps {
   className?: string;
 }
 
-/** One line for the header of a remote page: the device and its organization, both as links. */
+/** One line for the header of a remote page: the device and its organization, as links to whoever may open them. */
 export function RemoteDeviceLine({
   deviceId,
   displayName,
@@ -32,18 +34,20 @@ export function RemoteDeviceLine({
 }: RemoteDeviceLineProps): JSX.Element {
   const name = deviceDisplayLabel(displayName, hostname, fallback);
   const secondary = deviceSecondaryHostname(name, hostname);
+  const opens = useOpensRecords();
+  const opensDevice = usePermissions().can('devices', 'read');
   return (
     <div
       className={cn('flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground', className)}
       data-testid="remote-device-line"
     >
-      <EntityLink kind="device" id={deviceId} name={name} className="font-medium" />
+      <EntityLink kind="device" id={opensDevice ? deviceId : ''} name={name} className="font-medium" />
       {secondary && <span className="truncate">{secondary}</span>}
       {children}
       {orgId && orgName && (
         <>
           <span aria-hidden="true">·</span>
-          <EntityLink kind="org" id={orgId} name={orgName} tone="muted" />
+          <EntityLink kind="org" id={opens.org ? orgId : ''} name={orgName} tone="muted" />
         </>
       )}
     </div>

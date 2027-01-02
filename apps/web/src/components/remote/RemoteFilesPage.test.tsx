@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RemoteFilesPage from './RemoteFilesPage';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -17,7 +17,11 @@ const answer = (body: unknown, status = 200) =>
   vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify(body), { status }));
 
 describe('RemoteFilesPage', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // A partner's person with every right; what others see is in RemoteDeviceLine.test.tsx.
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` } } as never);
+  });
 
   it.each(['online', 'offline'])('names an %s device and its organization as links', async (status) => {
     answer({ ...DEVICE, status });

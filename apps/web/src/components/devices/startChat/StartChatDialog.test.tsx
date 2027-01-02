@@ -8,6 +8,8 @@ import StartChatDialog from './StartChatDialog';
 
 const { carry, can } = vi.hoisted(() => ({ carry: vi.fn(), can: vi.fn() }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// What a person finds as text instead of a link is in deviceLinks.readers.test.tsx.
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('@/stores/ticketSessionStore', () => ({ useTicketSessionStore: { getState: () => ({ carry }) } }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

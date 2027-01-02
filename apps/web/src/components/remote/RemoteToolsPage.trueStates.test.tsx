@@ -5,11 +5,16 @@ import RemoteToolsPage from './RemoteToolsPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
+// A partner's person with every right; what others see is in the *.readers.test.tsx files.
+const signedIn = vi.hoisted(() => ({
+  user: { permissions: [{ resource: '*', action: '*' }] },
+  tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` },
+}));
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+  useAuthStore: (select: (state: unknown) => unknown) => select(signedIn),
 }));
 vi.mock('@/hooks/useEventStream', () => ({
   useEventStream: () => ({ connected: false, subscribe: vi.fn(), send: vi.fn() }),

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { EntityLink } from "@/components/shared/EntityLink";
 import type { RecordHeaderSpec } from "@/components/shared/record";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
@@ -61,6 +62,9 @@ export function useDeviceHeader(
   { scopeMismatch, onSwitchToDeviceOrg, onDeviceChanged, identityStrip, actions }: DeviceHeaderOptions,
 ): RecordHeaderSpec<Device> {
   const { t } = useTranslation("devices");
+  const opens = useOpensRecords();
+  const orgLinkId = opens.org ? device.orgId : "";
+  const siteLinkId = opens.site ? device.siteId : "";
   const name = deviceName(device);
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
   const connection = connectionStatus(device);
@@ -111,17 +115,17 @@ export function useDeviceHeader(
             org: (
               <EntityLink
                 kind="org"
-                id={device.orgId}
+                id={orgLinkId}
                 name={device.orgName}
-                className={device.orgId ? LOCATION_LINK : undefined}
+                className={orgLinkId ? LOCATION_LINK : undefined}
               />
             ),
             site: (
               <EntityLink
                 kind="site"
-                id={device.siteId}
+                id={siteLinkId}
                 name={device.siteName}
-                className={device.siteId ? LOCATION_LINK : undefined}
+                className={siteLinkId ? LOCATION_LINK : undefined}
               />
             ),
           }}
