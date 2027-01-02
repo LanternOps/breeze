@@ -21,8 +21,9 @@ import { seedRouterHistoryState } from "@/lib/replaceUrl";
 import { pageToHash } from "@/lib/useHashParam";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { tabPageWanted, useTabFilters } from "./useTabFilters";
+import { DeviceZoneNote, LAST_INPUT_MOMENT, isoToZoneInput, zoneInputToIso } from "./deviceTimezone";
 import { useTranslation } from "react-i18next";
-import { canonicalizeTimezone, wallClockIn } from "@breeze/shared";
+import { canonicalizeTimezone } from "@breeze/shared";
 import "../../lib/i18n";
 
 type LogLevel = "info" | "warning" | "error" | "critical";
@@ -129,44 +130,6 @@ const osSourcePresets: Record<OSType, ({ value: string } & ({ word: string } | {
 const PAGE_SIZE = 50;
 const LEVELS = Object.keys(levelConfig) as LogLevel[];
 const CATEGORIES = Object.keys(categoryConfig) as LogCategory[];
-
-/** What the clock of a zone shows at a moment, as the UTC moment with the same digits. */
-function wallTime(at: number, timeZone: string): number {
-  const { y, m, d, hh, mm } = wallClockIn(new Date(at), timeZone);
-  // Not `Date.UTC`, which takes the years 0 to 99 for 1900 to 1999 while one is typed.
-  const wall = new Date(0);
-  wall.setUTCFullYear(y, m - 1, d);
-  return wall.setUTCHours(hh, mm);
-}
-
-/** The `YYYY-MM-DDTHH:mm` a datetime-local input shows for a moment: the clock of the zone the rows are written in. */
-function isoToZoneInput(iso: string, timeZone: string): string {
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return "";
-  const wall = new Date(wallTime(at, timeZone));
-  return `${String(wall.getUTCFullYear()).padStart(4, "0")}-${wall.toISOString().slice(-19, -8)}`;
-}
-
-/** Keeps the year at four digits while it is typed. */
-const LAST_INPUT_MOMENT = "9999-12-31T23:59";
-
-const DAY_MS = 86_400_000;
-
-/**
- * The moment a datetime-local input names on the clock of a zone; empty while
- * it names none. As `new Date(value)` does for the browser's zone: of an hour
- * that comes twice the first one, and an hour that is skipped counts on from before it.
- */
-function zoneInputToIso(value: string, timeZone: string): string {
-  const wall = Date.parse(`${value}Z`);
-  if (Number.isNaN(wall)) return "";
-  // With the clock as it stands a day before or a day after: they differ only around a clock change.
-  const withClockOf = (at: number) => wall - (wallTime(at, timeZone) - at);
-  const before = withClockOf(wall - DAY_MS);
-  const after = withClockOf(wall + DAY_MS);
-  const moment = [before, after].find((at) => wallTime(at, timeZone) === wall) ?? before;
-  return new Date(moment).toISOString();
-}
 
 const ZONE_NOTE_ID = "device-logs-time-zone-note";
 
@@ -433,11 +396,7 @@ export default function DeviceLogsTab({
             />
           </div>
         </div>
-        {otherZone && (
-          <p id={ZONE_NOTE_ID} data-testid="device-logs-time-zone" className="mt-3 text-xs text-muted-foreground">
-            {t("deviceLogsTab.timeZoneOfDevice", { zone: effectiveTimezone })}
-          </p>
-        )}
+        <DeviceZoneNote zone={effectiveTimezone} id={ZONE_NOTE_ID} testId="device-logs-time-zone" className="mt-3" />
       </div>
 
       {/* Results header */}

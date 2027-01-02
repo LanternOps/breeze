@@ -111,11 +111,6 @@ describe.each(KINDS)('a %s in the dark theme', (type) => {
     expect(token(wins('background-color', { type }))).toBe('background');
   });
 
-  it.each(['', 'border-border', 'border-muted'])('has an edge that is seen on a card and on the page, with the class "%s"', (className) => {
-    const edge = token(wins('border-color', { type, className }));
-    for (const under of ['card', 'background', 'muted']) expect(contrast('dark', edge, under)).toBeGreaterThanOrEqual(3);
-  });
-
   it('keeps the fill of its text colour when it is ticked', () => {
     expect(wins('background-color', { type, checked: true })?.toLowerCase()).toBe('currentcolor');
     expect(wins('border-color', { type, checked: true })).toBe('transparent');
@@ -126,15 +121,35 @@ describe.each(KINDS)('a %s in the dark theme', (type) => {
   });
 });
 
-it('a half ticked box keeps its fill in the dark theme', () => {
-  expect(wins('background-color', { mixed: true })?.toLowerCase()).toBe('currentcolor');
-  expect(wins('border-color', { mixed: true })).toBe('transparent');
+describe.each(['light', 'dark'] as const)('an empty one in the %s theme', (theme) => {
+  const dark = theme === 'dark';
+  describe.each(KINDS)('a %s', (type) => {
+    it.each(['', 'border-border', 'border-muted'])('has an edge that is seen on a card and on the page, with the class "%s"', (className) => {
+      const edge = token(wins('border-color', { dark, type, className }));
+      for (const under of ['card', 'background', 'muted']) expect(contrast(theme, edge, under)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('leaves the one that is ticked or focused its own edge', () => {
+      expect(wins('border-color', { dark, type, checked: true })).toBe('transparent');
+      expect(wins('border-color', { dark, type, focus: true })).not.toContain('muted-foreground');
+    });
+  });
+
+  it('a half ticked box keeps its fill', () => {
+    expect(wins('background-color', { dark, mixed: true })?.toLowerCase()).toBe('currentcolor');
+    expect(wins('border-color', { dark, mixed: true })).toBe('transparent');
+  });
 });
 
 describe.each(KINDS)('a %s in the light theme', (type) => {
-  it('looks as before', () => {
+  it('stays white', () => {
     expect(wins('background-color', { dark: false, type })).toBe('#fff');
     expect(wins('--tw-ring-offset-color', { dark: false, type, focus: true })).toBe('#fff');
+  });
+
+  it('leaves the one that cannot be changed the edge of its class', () => {
+    expect(wins('border-color', { dark: false, type, disabled: true, className: 'border-border' }))
+      .toBe(wins('border-color', { dark: false, type, disabled: true, checked: true, className: 'border-border' }));
   });
 });
 

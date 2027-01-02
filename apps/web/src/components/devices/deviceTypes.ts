@@ -108,6 +108,8 @@ export type Device = {
   orgName: string;
   siteId: string;
   siteName: string;
+  /** Only the answer of the record names it (`toRecordDevice`), not a row of a list. */
+  siteTimezone?: string;
   agentVersion: string;
   /** Why the server withholds update offers from this device (#6449); null/absent = offers flowing. */
   updateOfferWithheldReason?: string | null;

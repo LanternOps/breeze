@@ -3,6 +3,7 @@ import { Timer } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+import { useDeviceTimezone } from './deviceTimezone';
 
 export type ActiveSession = {
   id: string;
@@ -41,7 +42,7 @@ export function formatIdle(session: ActiveSession | null, t?: (key: string) => s
   return `${minutes}m`;
 }
 
-function tooltip(sessions: ActiveSession[], t: (key: string, options?: Record<string, unknown>) => string): string | undefined {
+function tooltip(sessions: ActiveSession[], t: (key: string, options?: Record<string, unknown>) => string, timeZone: string | undefined): string | undefined {
   if (sessions.length === 0) return undefined;
   const lines = sessions.map(
     (s) => `${s.username} (${s.sessionType ?? t('deviceUserIdleStat.unknown')}): ${formatIdle(s, t)}`
@@ -54,7 +55,7 @@ function tooltip(sessions: ActiveSession[], t: (key: string, options?: Record<st
   if (updatedAt) {
     const d = new Date(updatedAt);
     if (!isNaN(d.getTime())) {
-      lines.push(t('deviceUserIdleStat.asOf', { time: formatTime(d, { hour: '2-digit', minute: '2-digit' }) }));
+      lines.push(t('deviceUserIdleStat.asOf', { time: formatTime(d, { timeZone, hour: '2-digit', minute: '2-digit' }) }));
     }
   }
   return lines.join('\n');
@@ -66,6 +67,7 @@ type DeviceUserIdleStatProps = {
 
 export default function DeviceUserIdleStat({ deviceId }: DeviceUserIdleStatProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const [error, setError] = useState(false);
 
@@ -119,7 +121,7 @@ export default function DeviceUserIdleStat({ deviceId }: DeviceUserIdleStatProps
           className={`mt-auto pt-1 text-lg font-semibold ${
             formatIdle(selected, t) === '—' ? 'text-muted-foreground/60' : ''
           }`}
-          title={tooltip(sessions, t)}
+          title={tooltip(sessions, t, timezone)}
         >
           {formatIdle(selected, t)}
         </p>

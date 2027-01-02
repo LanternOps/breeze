@@ -131,11 +131,12 @@ export function formatBytes(value: number | undefined): string {
   return `${formatNumber(value / (1024 * 1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TB`;
 }
 
-export function formatDateTime(value: string | undefined): string {
+export function formatDateTime(value: string | undefined, timeZone: string | undefined): string {
   if (!value) return '-';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return formatUserDateTime(parsed, {
+    timeZone,
     year: 'numeric',
     month: 'short',
     day: 'numeric',

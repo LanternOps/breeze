@@ -6549,7 +6549,13 @@
       "folder": "Startup Folder",
       "service": "Service",
       "scheduled_task": "Scheduled Task",
-      "login_item": "Login Item"
+      "login_item": "Login Item",
+      "run_key": "Registry",
+      "startup_folder": "Startup Folder",
+      "launch_agent": "Launch Agent",
+      "launch_daemon": "Launch Daemon",
+      "cron": "Cron Job",
+      "init_d": "init.d Script"
     },
     "totalBootTime": "Total Boot Time",
     "join": {

@@ -6549,7 +6549,13 @@
       "folder": "Pasta de inicialização",
       "service": "Serviço",
       "scheduled_task": "Tarefa agendada",
-      "login_item": "Item de início"
+      "login_item": "Item de início",
+      "run_key": "Registro",
+      "startup_folder": "Pasta de inicialização",
+      "launch_agent": "Agente de inicialização",
+      "launch_daemon": "Daemon de inicialização",
+      "cron": "Tarefa cron",
+      "init_d": "Script init.d"
     },
     "totalBootTime": "Tempo total de inicialização",
     "join": {

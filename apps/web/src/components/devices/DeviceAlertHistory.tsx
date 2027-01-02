@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2, Ticket, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
@@ -21,6 +21,7 @@ import type { AlertAiVerdictSummaryDto } from "@breeze/shared";
 import { useOrgStore } from "../../stores/orgStore";
 import { useListFocus } from "../shared/list/useListFocus";
 import { MAX_TAB_ROWS, TAB_ROWS_STEP, tabRowsWanted, useTabFilters } from "./useTabFilters";
+import { DeviceZoneNote, dayBound, isOtherZone } from "./deviceTimezone";
 
 type AlertItem = AlertStaleFields & {
   id?: string;
@@ -50,26 +51,6 @@ const STATUSES = ["active", "acknowledged", "suppressed", "resolved", "dismissed
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 /** The most rows GET /alerts gives at a time. */
 const LIST_PAGE = 100;
-
-/** How far the clock of a zone is ahead of UTC at a moment, in ms. */
-function zoneOffset(at: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
-    hour: "numeric", minute: "numeric", second: "numeric",
-  }).formatToParts(at);
-  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
-  return wall - Math.floor(at / 1000) * 1000;
-}
-
-/** The first or the last moment of a day in the zone the rows are written in; undefined for no day. */
-function dayBound(day: string, edge: "start" | "end", timeZone: string): string | undefined {
-  const wall = Date.parse(`${day}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`);
-  if (Number.isNaN(wall)) return undefined;
-  // Twice: the first answer may lie on the other side of a clock change.
-  const guess = wall - zoneOffset(wall, timeZone);
-  return new Date(wall - zoneOffset(guess, timeZone)).toISOString();
-}
 
 type ActionableItem = { id: string; title: string; status: string };
 type LinkedTicket = { internalNumber: string | null; status: string };
@@ -159,6 +140,7 @@ export default function DeviceAlertHistory({
     siteTimezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+  const zoneNoteId = useId();
   const start = dayBound(filters.alertFrom, "start", effectiveTimezone);
   const end = dayBound(filters.alertTo, "end", effectiveTimezone);
 
@@ -361,6 +343,7 @@ export default function DeviceAlertHistory({
               <input
                 type="date"
                 aria-label={t("deviceAlertHistory.from")}
+                aria-describedby={isOtherZone(effectiveTimezone) ? zoneNoteId : undefined}
                 value={startDateInput}
                 onChange={(event) => setStartDateInput(event.target.value)}
                 className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -374,6 +357,7 @@ export default function DeviceAlertHistory({
               <input
                 type="date"
                 aria-label={t("deviceAlertHistory.to")}
+                aria-describedby={isOtherZone(effectiveTimezone) ? zoneNoteId : undefined}
                 value={endDateInput}
                 onChange={(event) => setEndDateInput(event.target.value)}
                 className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -396,6 +380,7 @@ export default function DeviceAlertHistory({
           </div>
         )}
       </div>
+      {showFilters && <DeviceZoneNote zone={effectiveTimezone} id={zoneNoteId} className="mt-3" />}
       {showFilters && severityWanted && !canRead && !undecided && (
         <p className="mt-3 text-sm text-muted-foreground">{t("deviceAlertHistory.severityNotAllowed")}</p>
       )}

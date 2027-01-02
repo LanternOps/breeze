@@ -11,6 +11,7 @@ import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
 import { useQueuedActionName } from "./queuedActionName";
+import { useDeviceTimezone } from "./deviceTimezone";
 import "../../lib/i18n";
 
 type QueuedCommand = {
@@ -66,6 +67,7 @@ function scriptRunId(command: QueuedCommand): string | undefined {
 // is nothing queued (design §H) — including while the initial fetch is still
 // in flight, so there's no empty-frame flash on every device page load.
 export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsProps) {
+  const timezone = useDeviceTimezone();
   const { t } = useTranslation("devices");
   const actionName = useQueuedActionName();
   // UX gate; cancel and mark-failed both require devices.execute.
@@ -375,7 +377,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                   {row.deliverBy && (
                     <>
                       {" · "}
-                      {t("queuedActions.expires", { date: formatDateTime(row.deliverBy) })}
+                      {t("queuedActions.expires", { date: formatDateTime(row.deliverBy, { timeZone: timezone }) })}
                     </>
                   )}
                 </p>

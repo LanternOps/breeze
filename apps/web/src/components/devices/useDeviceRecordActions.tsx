@@ -66,6 +66,8 @@ export interface DeviceRecordActionsHost {
   onActed?: () => void;
   /** Devices of other organizations stand beside this one: questions and messages say whose it is. */
   nameOrganization?: boolean;
+  /** The zone of the times on the page of the host; without it that of the browser. */
+  timezone?: string;
 }
 
 
@@ -84,6 +86,7 @@ export function useDeviceRecordActions({
   onEditDetails,
   onActed,
   nameOrganization = false,
+  timezone,
 }: DeviceRecordActionsHost): {
   handleAction: (action: string, device: Device, opts?: DeviceActionOptions) => Promise<void | false>;
   dialogs: ReactNode;
@@ -244,7 +247,7 @@ export function useDeviceRecordActions({
             message: result.delivery !== "queued_offline"
               ? t("deviceRecord.toasts.commandSent", { action: label, hostname: named(device) })
               : result.deliverBy
-                ? t("devicesPage.toasts.runsWhenOnline", { date: formatDateTime(result.deliverBy) })
+                ? t("devicesPage.toasts.runsWhenOnline", { date: formatDateTime(result.deliverBy, { timeZone: timezone }) })
                 : t("devicesPage.toasts.runsWhenOnlineNoExpiry"),
           });
           if (result.delivery === "queued_offline") announceCommandQueued(device.id);

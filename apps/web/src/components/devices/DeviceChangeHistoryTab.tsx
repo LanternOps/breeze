@@ -10,6 +10,7 @@ import { HistoryTable, type HistoryColumn } from '@/components/shared/history/Hi
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { CHIP_TONE } from '@/components/shared/chipTones';
 import { useTabFilters } from './useTabFilters';
+import { useDeviceTimezone } from "./deviceTimezone";
 
 type ChangeItem = {
   id: string;
@@ -51,10 +52,11 @@ const CHANGE_TYPES = [
 const CHANGE_ACTIONS = ["added", "removed", "modified", "updated"] as const;
 const PAGE_LIMIT = 100;
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, timeZone: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return formatUserDateTime(date, {
+    timeZone,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -253,6 +255,7 @@ export default function DeviceChangeHistoryTab({
 }: DeviceChangeHistoryTabProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<ChangeItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -371,7 +374,7 @@ export default function DeviceChangeHistoryTab({
       card: "subtitle",
       cell: (item) => (
         <span className="whitespace-nowrap text-muted-foreground">
-          {item.timestamp ? formatDateTime(item.timestamp) : <MissingValue reason="notReported" />}
+          {item.timestamp ? formatDateTime(item.timestamp, timezone) : <MissingValue reason="notReported" />}
         </span>
       ),
     },

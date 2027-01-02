@@ -2040,9 +2040,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                       return (
                         <tr key={patch.id ?? `${patch.name ?? patch.title ?? 'pending-other'}-${index}`} className="text-sm">
                           <td className="px-4 py-3">
-                            <div className="space-y-1">
+                            <div className="min-w-32 space-y-1">
                               <div className="flex items-center gap-1.5">
-                                <div className="font-medium">
+                                <div className="min-w-0 font-medium [overflow-wrap:anywhere]">
                                   {brewUrl ? (
                                     <a
                                       href={brewUrl}

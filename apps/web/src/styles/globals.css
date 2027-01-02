@@ -190,16 +190,18 @@
   }
 }
 
-/* The plugin paints tick boxes and radio buttons white too. In the dark theme
-   an empty one has the background of a field, and an edge that is seen: many
-   boxes carry a border class meant for a card (about 1.2:1 here), which only
-   `!important` beats. Ticked and half ticked keep the plugin's fill, as its
-   state rules weigh more. */
+/* An empty tick box or radio button has an edge that is seen: many carry a
+   border class meant for a card (about 1.2:1 in both themes), which only
+   `!important` beats. The plugin paints them white too, and in the dark theme
+   they take the background of a field. Ticked and half ticked keep the plugin's
+   fill, as its state rules weigh more. */
 @layer base {
   html:where(.dark) input:where([type='checkbox'], [type='radio']) {
     background-color: hsl(var(--background));
   }
 
+  html input:where([type='checkbox']:not(:checked, :indeterminate, :focus, :disabled)),
+  html input:where([type='radio']:not(:checked, :focus, :disabled)),
   html:where(.dark) input:where([type='checkbox']:not(:checked, :indeterminate, :focus)),
   html:where(.dark) input:where([type='radio']:not(:checked, :focus)) {
     border-color: hsl(var(--muted-foreground) / var(--tick-edge, 1)) !important;

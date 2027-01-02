@@ -6549,7 +6549,13 @@
       "folder": "Carpeta de inicio",
       "service": "Servicio",
       "scheduled_task": "Tarea programada",
-      "login_item": "Ítem de inicio"
+      "login_item": "Ítem de inicio",
+      "run_key": "Registro",
+      "startup_folder": "Carpeta de inicio",
+      "launch_agent": "Agente de inicio (launchd)",
+      "launch_daemon": "Daemon de inicio (launchd)",
+      "cron": "Tarea de cron",
+      "init_d": "Script de init.d"
     },
     "totalBootTime": "Tiempo total de arranque",
     "join": {

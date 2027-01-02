@@ -7,6 +7,7 @@ import { usePermissions } from '../../lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { DeviceZoneNote, dayBound, isoToZoneInput, isOtherZone } from './deviceTimezone';
 import { useTabFilters } from './useTabFilters';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import {
@@ -139,7 +140,7 @@ function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
   return map;
 }
 
-export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVulnerabilitiesTabProps) {
+export function DeviceVulnerabilitiesTab({ deviceId, timezone, offline = false }: DeviceVulnerabilitiesTabProps) {
   const orgId = useRecordOrgId();
   const { t } = useTranslation('devices');
   const [groups, setGroups] = useState<SoftwareGroup[]>([]);
@@ -578,6 +579,7 @@ export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVu
 
       {modal && (
         <VulnActionModal
+          timezone={timezone}
           modal={modal}
           busy={busyId === modal.id}
           onCancel={() => setModal(null)}
@@ -589,11 +591,13 @@ export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVu
 }
 
 function VulnActionModal({
+  timezone,
   modal,
   busy,
   onCancel,
   onSubmit,
 }: {
+  timezone: string | undefined;
   modal: NonNullable<ModalState>;
   busy: boolean;
   onCancel: () => void;
@@ -633,12 +637,14 @@ function VulnActionModal({
                 type="date"
                 data-testid="vuln-action-until"
                 value={until}
-                min={(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()}
+                aria-describedby={isOtherZone(timezone) ? 'vuln-action-until-zone' : undefined}
+                min={(() => { const d = new Date(); return timezone ? isoToZoneInput(d.toISOString(), timezone).slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()}
                 onChange={(e) => setUntil(e.target.value)}
                 className="mt-1 w-full rounded-md border bg-background px-2 py-1 text-sm"
               />
             </label>
           )}
+          {isAccept && <DeviceZoneNote zone={timezone} id="vuln-action-until-zone" />}
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={ACTION_BTN} onClick={onCancel} disabled={busy}>
@@ -652,7 +658,7 @@ function VulnActionModal({
             onClick={() =>
               onSubmit(
                 isAccept
-                  ? { reason: text.trim(), acceptedUntil: new Date(`${until}T00:00:00Z`).toISOString() }
+                  ? { reason: text.trim(), acceptedUntil: (timezone && dayBound(until, 'end', timezone)) || new Date(`${until}T00:00:00Z`).toISOString() }
                   : { note: text.trim() },
               )
             }

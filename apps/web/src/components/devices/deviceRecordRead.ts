@@ -1,3 +1,4 @@
+import { canonicalizeTimezone } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { parseWakeAvailability } from "./deviceRowTransform";
@@ -31,6 +32,15 @@ export function nextDeviceRead(): number {
 }
 
 /**
+ * The zone of every time on the record page. None for a name that no clock knows,
+ * and for UTC: a site that never chose a zone has it, so it does not say where the site is.
+ */
+function chosenTimezone(zone: unknown): string | undefined {
+  const known = canonicalizeTimezone(zone);
+  return known && known !== "UTC" ? known : undefined;
+}
+
+/**
  * The answer of `GET /devices/:id` as the `Device` that the record's actions
  * and dialogs work on. An explicit whitelist: a field left out here is silently
  * missing on the record page and in the device menu of a ticket or an incident.
@@ -55,6 +65,7 @@ export function toRecordDevice(data: Record<string, any>): Device {
     orgName: data.orgName ?? i18n.t("devices:devicesPage.unknownOrg"),
     siteId: data.siteId ?? "",
     siteName: data.siteName ?? i18n.t("devices:devicesPage.unknownSite"),
+    siteTimezone: chosenTimezone(data.siteTimezone),
     agentVersion: data.agentVersion ?? "",
     // Watchdog state for the "Restart agent" confirm (#9234). Same
     // whitelist hazard as the fields below: omit them and the confirm

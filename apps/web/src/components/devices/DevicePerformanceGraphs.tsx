@@ -20,6 +20,7 @@ import { createCancellableRequest, type CancellableRequest } from '../../lib/can
 import { useTabFilters } from './useTabFilters';
 import ProcessDrilldownPanel from './ProcessDrilldownPanel';
 import { formatNumber } from '@/lib/i18n/format';
+import { DeviceZoneNote, isOtherZone, useDeviceTimezone } from './deviceTimezone';
 
 type TimeRange = '24h' | '7d' | '30d';
 
@@ -102,20 +103,21 @@ const rangeIntervals: Record<TimeRange, string> = {
   '30d': '1d'
 };
 
-function formatTimestamp(value: string, range: TimeRange) {
+function formatTimestamp(value: string, range: TimeRange, timeZone: string | undefined) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   if (range === '24h') {
-    return formatTime(date, { hour: '2-digit', minute: '2-digit' });
+    return formatTime(date, { timeZone, hour: '2-digit', minute: '2-digit' });
   }
   if (range === '7d') {
-    return formatDateTime(date, { weekday: 'short', hour: '2-digit' });
+    return formatDateTime(date, { timeZone, weekday: 'short', hour: '2-digit' });
   }
-  return formatDate(date, { month: 'short', day: 'numeric' });
+  return formatDate(date, { timeZone, month: 'short', day: 'numeric' });
 }
 
 export default function DevicePerformanceGraphs({ deviceId, compact = false, offlineSince }: DevicePerformanceGraphsProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   // The Performance tab keeps its range in the address; the small chart of the
   // Overview is no part of that tab.
   const [filters, setFilters] = useTabFilters('performance', { perfRange: '24h', storageRange: '90d' });
@@ -309,11 +311,12 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
           <label htmlFor={momentId} className="font-medium">{t('devicePerformanceGraphs.processesAt')}</label>
           <select
             id={momentId}
+            aria-describedby={isOtherZone(timezone) ? `${momentId}-zone` : undefined}
             value={moment}
             onChange={(event) => setChosenMoment(event.target.value)}
             className="h-9 min-w-0 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring max-sm:min-h-11"
           >
-            {moments.map((at) => <option key={at} value={at}>{formatDateTime(at)}</option>)}
+            {moments.map((at) => <option key={at} value={at}>{formatDateTime(at, { timeZone: timezone })}</option>)}
           </select>
           <button
             type="button"
@@ -322,6 +325,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
           >
             {t('devicePerformanceGraphs.showProcesses')}
           </button>
+          <DeviceZoneNote zone={timezone} id={`${momentId}-zone`} className="basis-full" />
         </div>
       )}
       <div className={compact ? 'mt-4 h-56' : 'mt-4 h-80'}>
@@ -330,7 +334,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
             <XAxis
               dataKey="timestamp"
-              tickFormatter={(value) => formatTimestamp(value, timeRange)}
+              tickFormatter={(value) => formatTimestamp(value, timeRange, timezone)}
               tick={{ fontSize: 12 }}
               className="text-muted-foreground"
               interval="preserveStartEnd"
@@ -344,7 +348,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             />
             <Tooltip
               wrapperClassName="chart-tooltip"
-              labelFormatter={(value) => formatDateTime(String(value))}
+              labelFormatter={(value) => formatDateTime(String(value), { timeZone: timezone })}
               formatter={(value, name) => [`${value}%`, name]}
             />
             {!compact && <Legend />}
@@ -394,7 +398,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="timestamp"
-                  tickFormatter={(value) => formatTimestamp(value, timeRange)}
+                  tickFormatter={(value) => formatTimestamp(value, timeRange, timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
@@ -408,7 +412,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Tooltip
                   wrapperClassName="chart-tooltip"
-                  labelFormatter={(value) => formatDateTime(String(value))}
+                  labelFormatter={(value) => formatDateTime(String(value), { timeZone: timezone })}
                   formatter={(value, name) => [formatBandwidth(typeof value === "number" ? value : Number(value)), name]}
                 />
                 {!compact && <Legend />}
@@ -475,7 +479,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="timestamp"
-                  tickFormatter={(value) => formatTimestamp(value, timeRange)}
+                  tickFormatter={(value) => formatTimestamp(value, timeRange, timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
@@ -489,7 +493,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Tooltip
                   wrapperClassName="chart-tooltip"
-                  labelFormatter={(value) => formatDateTime(String(value))}
+                  labelFormatter={(value) => formatDateTime(String(value), { timeZone: timezone })}
                   formatter={(value, name) => [formatBytesPerSec(typeof value === "number" ? value : Number(value)), name]}
                 />
                 {!compact && <Legend />}

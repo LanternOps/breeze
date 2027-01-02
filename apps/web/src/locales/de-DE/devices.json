@@ -6549,7 +6549,13 @@
       "folder": "Autostart-Ordner",
       "service": "Dienst",
       "scheduled_task": "Geplante Aufgabe",
-      "login_item": "Anmeldeobjekt"
+      "login_item": "Anmeldeobjekt",
+      "run_key": "Registrierung",
+      "startup_folder": "Autostart-Ordner",
+      "launch_agent": "Launch-Agent",
+      "launch_daemon": "Launch-Daemon",
+      "cron": "Cronjob",
+      "init_d": "init.d-Skript"
     },
     "totalBootTime": "Gesamte Startzeit",
     "join": {
