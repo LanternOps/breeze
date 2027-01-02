@@ -9628,6 +9628,8 @@
       "addTags": "Add tags",
       "noChange": "No change",
       "unavailableUser": "Unavailable user",
+      "userNotRead": "Stored technician, the name could not be read",
+      "usersDenied": "You do not have access to the list of users, so you cannot choose a technician here.",
       "unavailableStatus": "Unavailable status",
       "unavailableCategory": "Unavailable category",
       "categoryOff": "{{name}} (switched off)",

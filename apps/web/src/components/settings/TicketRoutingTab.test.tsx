@@ -11,6 +11,7 @@ const { scopeState, claimsState, showToast } = vi.hoisted(() => ({
     canManagePartnerWide: true,
     canWriteTickets: true,
     canWriteOrgs: true,
+    canReadUsers: true,
     permissionsKnown: true,
   },
   claimsState: { scope: 'partner' as 'partner' | 'organization', orgId: null as string | null },
@@ -24,7 +25,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: scopeState.permissionsKnown ? [] : undefined, can: (resource: string, action: string) =>
-    ({ 'tickets:write': scopeState.canWriteTickets, 'organizations:write': scopeState.canWriteOrgs } as Record<string, boolean>)[`${resource}:${action}`] ?? true }),
+    ({ 'tickets:write': scopeState.canWriteTickets, 'organizations:write': scopeState.canWriteOrgs, 'users:read': scopeState.canReadUsers } as Record<string, boolean>)[`${resource}:${action}`] ?? true }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const state = {
@@ -171,6 +172,7 @@ beforeEach(async () => {
   scopeState.canManagePartnerWide = true;
   scopeState.canWriteTickets = true;
   scopeState.canWriteOrgs = true;
+  scopeState.canReadUsers = true;
   scopeState.permissionsKnown = true;
   claimsState.scope = 'partner';
   claimsState.orgId = null;
@@ -734,5 +736,65 @@ describe('TicketRoutingTab — a rule whose category is switched off', () => {
     fireEvent.change(within(panel).getByTestId('routing-test-subject'), { target: { value: 'Paper jam' } });
     fireEvent.click(within(panel).getByTestId('routing-test-run'));
     expect(await within(panel).findByTestId('routing-test-applied')).toHaveTextContent('Printers');
+  });
+});
+
+describe('TicketRoutingTab — the list of users (#14905)', () => {
+  const NO_ACCESS = 'You do not have access to the list of users, so you cannot choose a technician here.';
+  const withUsers = (answer: () => Promise<Response>) => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => (url === '/users' ? answer() : base(url, init)));
+  };
+  const assignee = () => screen.getByTestId<HTMLSelectElement>('routing-rule-set-assignee');
+  const openRule = async (id = 'a1') => {
+    fireEvent.click(await screen.findByTestId(`routing-rule-open-${id}`));
+    await screen.findByTestId('routing-rule-drawer');
+  };
+
+  it('a person who may not read it is told so at the technician, and not to reload', async () => {
+    scopeState.canReadUsers = false;
+    withUsers(() => Promise.resolve(res({ error: 'denied' }, 403)));
+    rules = [rule({ id: 'a1', setAssigneeUserId: 'u-1' })];
+    render(<TicketRoutingTab />);
+    await openRule();
+    await waitFor(() => expect(assignee()).toHaveAccessibleDescription(NO_ACCESS));
+    expect(assignee().selectedOptions[0]).toHaveTextContent('Stored technician, the name could not be read');
+    expect(screen.queryByTestId('routing-lookups-error')).not.toBeInTheDocument();
+    expect(callsTo('/users', 'GET')).toHaveLength(0);
+    // The other lists are there, and another field can be saved without losing the technician.
+    await waitFor(() => expect(within(screen.getByTestId('routing-rule-set-category')).getByText('Network')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('routing-rule-name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('routing-rule-save'));
+    await waitFor(() => expect(callsTo('/ticket-routing-rules/a1', 'PATCH')).toHaveLength(1));
+    expect(bodyOf(callsTo('/ticket-routing-rules/a1', 'PATCH')[0]!)).toMatchObject({ name: 'Renamed', setAssigneeUserId: 'u-1' });
+  });
+
+  it('a person who may read it chooses a technician', async () => {
+    rules = [rule({ id: 'a1', setAssigneeUserId: 'u-1' })];
+    render(<TicketRoutingTab />);
+    await openRule();
+    await waitFor(() => expect(assignee().selectedOptions[0]).toHaveTextContent('Tess Tech'));
+    expect(screen.queryByTestId('routing-users-refused')).not.toBeInTheDocument();
+  });
+
+  it('a read that failed is still worth a reload, and does not call the technician unavailable', async () => {
+    withUsers(() => Promise.resolve(res({ error: 'boom' }, 500)));
+    rules = [rule({ id: 'a1', setAssigneeUserId: 'u-1' })];
+    render(<TicketRoutingTab />);
+    await openRule();
+    expect(await screen.findByTestId('routing-lookups-error')).toBeInTheDocument();
+    expect(assignee().selectedOptions[0]).toHaveTextContent('Stored technician, the name could not be read');
+    expect(screen.queryByTestId('routing-users-refused')).not.toBeInTheDocument();
+  });
+
+  it('says nothing while the permissions are not known', async () => {
+    Object.assign(scopeState, { permissionsKnown: false, canReadUsers: false });
+    rules = [rule({ id: 'a1', setAssigneeUserId: 'u-1' })];
+    render(<TicketRoutingTab />);
+    await openRule();
+    await waitFor(() => expect(within(screen.getByTestId('routing-rule-set-category')).getByText('Network')).toBeInTheDocument());
+    expect(assignee().selectedOptions[0]).toHaveTextContent('Loading');
+    expect(screen.queryByTestId('routing-users-refused')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('routing-lookups-error')).not.toBeInTheDocument();
   });
 });

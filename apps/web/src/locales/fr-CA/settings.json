@@ -9628,6 +9628,8 @@
       "addTags": "Ajouter des étiquettes",
       "noChange": "Aucun changement",
       "unavailableUser": "Utilisateur indisponible",
+      "userNotRead": "Technicien enregistré, le nom n’a pas pu être lu",
+      "usersDenied": "Vous n’avez pas accès à la liste des utilisateurs, vous ne pouvez donc pas choisir de technicien ici.",
       "unavailableStatus": "Statut indisponible",
       "unavailableCategory": "Catégorie indisponible",
       "categoryOff": "{{name}} (désactivée)",

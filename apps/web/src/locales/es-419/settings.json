@@ -9628,6 +9628,8 @@
       "addTags": "Agregar etiquetas",
       "noChange": "Sin cambios",
       "unavailableUser": "Usuario no disponible",
+      "userNotRead": "Técnico guardado; no se pudo leer el nombre",
+      "usersDenied": "No tienes acceso a la lista de usuarios, por lo que aquí no puedes elegir un técnico.",
       "unavailableStatus": "Estado no disponible",
       "unavailableCategory": "Categoría no disponible",
       "categoryOff": "{{name}} (desactivada)",
