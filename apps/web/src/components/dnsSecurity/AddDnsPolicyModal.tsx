@@ -41,10 +41,11 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   const [chosenId, setIntegrationId] = useState('');
   // With one organization in view the header says whose the policy will be. Otherwise the list
   // says it, and of several integrations the person chooses: the first could be another customer's.
-  const oneOrganization = useOrgScope().scope === 'org';
+  const { scope } = useOrgScope();
+  const oneOrganization = scope === 'org';
   const organizations = useOrgStore((s) => s.organizations);
   // Their names come from another read: no choice before it has ended.
-  const namesPending = useOrgStore((s) => !s.organizationsLoaded && s.organizationsFailure === null) && !oneOrganization;
+  const namesPending = useOrgStore((s) => !s.organizationsLoaded && s.organizationsFailure === null) && scope === 'all';
   const starting = oneOrganization || integrations?.length === 1 ? integrations?.[0]?.id : undefined;
   // One that a later read no longer holds is not chosen any more.
   const integrationId = integrations?.find((it) => it.id === chosenId)?.id ?? starting ?? '';

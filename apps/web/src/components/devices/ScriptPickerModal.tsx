@@ -88,16 +88,17 @@ type ScriptPickerModalProps = {
    */
   schedule?: {
     blockFor(script: Script): ScheduleBlock | null;
+    /** The parameters have been checked. A chosen signed-in session belongs to a run now and is not handed over. */
+    onSchedule(script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>): void;
     /**
-     * The parameters have been checked. A chosen signed-in session belongs to a run now and is not handed over.
-     * `leaveOut` are the ids of the `devices` that the person takes out of the schedule; absent = all of them stay.
+     * For chosen devices: those whose system a script does not support are named before the schedule is made,
+     * and the person can leave them out. Absent for a device group: the dialog then says it without a number.
      */
-    onSchedule(script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, leaveOut?: string[]): void;
-    /**
-     * The chosen devices. Those whose system a script does not support are named before the schedule is made.
-     * Absent for a device group: the dialog then says it without a number.
-     */
-    devices?: readonly ScheduleDevice[];
+    chosen?: {
+      devices: readonly ScheduleDevice[];
+      /** As `onSchedule`, without the devices of these ids. */
+      onScheduleWithout(leaveOut: string[], script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>): void;
+    };
     busy: boolean;
     /** What the host does with the press, or why the last one did not leave the page. */
     message: string | null;
@@ -328,12 +329,12 @@ export default function ScriptPickerModal({
   const runDisabled = Boolean(runBlocked) || scheduling;
 
   const systemsFor = (script: Script) =>
-    systemCheck(script.osTypes, schedule?.devices, Array.isArray(deviceOs) ? deviceOs : undefined);
+    systemCheck(script.osTypes, schedule?.chosen?.devices, Array.isArray(deviceOs) ? deviceOs : undefined);
 
   const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, leaveOut?: string[]) => {
     setSystemQuestion(null);
     setSchedulePressed(true);
-    if (leaveOut) schedule?.onSchedule(script, runAs, parameters, leaveOut);
+    if (leaveOut) schedule?.chosen?.onScheduleWithout(leaveOut, script, runAs, parameters);
     else schedule?.onSchedule(script, runAs, parameters);
   };
 
