@@ -138,6 +138,43 @@ export function scheduleStoredLocaleAfterHydration(
   });
 }
 
+/** Longest wait for the islands of a new frame: one whose code never loads keeps its `ssr` marker for ever. */
+const NEW_FRAME_WAIT_MS = 5_000;
+/** Set while the islands of a new frame hydrate; `locale` is what was asked for meanwhile. */
+let newFrame: { locale?: LocalePreference } | null = null;
+
+/**
+ * A soft navigation that brings a whole new frame (the sign-in page leads to `/`) is a first load
+ * in an old runtime: the server drew every island in English, and i18next already speaks the
+ * reader's language. So it goes back to English before the page is swapped in, and the language
+ * follows after hydration, as on a hard load. Where the frame on screen stays
+ * (`transition:persist`), it keeps its language.
+ */
+function startNewFrameInEnglish(event: Event): void {
+  const incoming = (event as Event & { newDocument?: Document }).newDocument;
+  if (!incoming) return;
+  const persisted = (of: Document) =>
+    [...of.querySelectorAll('[data-astro-transition-persist]')].map(el => el.getAttribute('data-astro-transition-persist'));
+  const kept = new Set(persisted(document));
+  if (persisted(incoming).some(name => kept.has(name))) return;
+
+  const frame: { locale?: LocalePreference } = {};
+  newFrame = frame;
+  latestLocaleRequest += 1; // a change that is still loading must not land in the middle
+  if (i18next.language !== 'en') void i18next.changeLanguage('en');
+
+  const finish = () => {
+    if (newFrame !== frame) return;
+    newFrame = null;
+    const resolved = frame.locale ?? readResolvedLocalePreference();
+    if (resolved !== i18next.language) void applyLocale(resolved);
+  };
+  document.addEventListener('astro:after-swap', () => {
+    scheduleAfterAstroHydration(finish);
+    setTimeout(finish, NEW_FRAME_WAIT_MS);
+  }, { once: true });
+}
+
 /** Idempotently load a locale's namespace chunks into i18next. */
 export function loadLocale(locale: LocalePreference): Promise<void> {
   if (loadedLocales.has(locale)) return Promise.resolve();
@@ -329,9 +366,11 @@ if (!i18next.isInitialized) {
     // removes each island's `ssr` marker when hydration completes; wait for all
     // eager/idle islands before switching the shared runtime.
     scheduleStoredLocaleAfterHydration();
+    document.addEventListener('astro:before-swap', startNewFrameInEnglish);
   }
   subscribeLocale(locale => {
-    void applyLocale(locale);
+    if (newFrame) newFrame.locale = locale;
+    else void applyLocale(locale);
   });
 }
 
