@@ -823,7 +823,7 @@ export default function OrgOverviewTab({
                     <span className="font-medium">{formatAuditAction(row.action)}</span>
                     {/* The stored failure of a correcting entry is about the entry it corrects. */}
                     {row.result && row.result !== 'success' && !row.corrects && (
-                      <span className="ml-2"><AuditResultChip result={row.result} /></span>
+                      <>{' '}<AuditResultChip result={row.result} /></>
                     )}
                     {row.correction && (
                       <AuditCorrectionMark
