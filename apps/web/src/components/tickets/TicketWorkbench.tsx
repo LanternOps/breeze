@@ -38,6 +38,7 @@ import { useTicketAiAssist } from './useTicketAiAssist';
 import { useAssistLive } from './useAssistLive';
 import { useMergedTicketRefs } from './useMergedTicketRefs';
 import { useStickyScrollPadding } from './useStickyScrollPadding';
+import { assignTicketToMe } from './ticketRowRequests';
 import type { TicketType } from './ticketType';
 import type { TicketDetail, TicketStatus, TicketPriority } from './ticketConfig';
 import type { OrgOption, UserOption } from './ticketWorkbenchTypes';
@@ -183,7 +184,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const composerZoneRef = useRef<HTMLDivElement>(null);
   useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
-  const { can } = usePermissions();
+  const { permissions, can } = usePermissions();
   const canManage = can('tickets', 'manage');
   // #7900: type edits and link add/remove need tickets:write (UX only; the API re-checks).
   const canWrite = can('tickets', 'write');
@@ -608,6 +609,21 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     });
   }, [ticket, assignees, mutate, t]);
 
+  // Who may not read the list of users can still take the ticket, with the request of the queue's row menu.
+  const mayTake = canEdit && assignees === null && permissions !== undefined && !can('users', 'read')
+    && currentUserId !== undefined && ticket?.assignedTo !== currentUserId;
+  const takingRef = useRef(new Set<string>());
+  const onAssignToMe = useCallback(async () => {
+    if (!ticket || takingRef.current.has(ticket.id)) return;
+    takingRef.current.add(ticket.id);
+    try {
+      const assigned = await assignTicketToMe(ticket, t, { nameRefusal: messageText() });
+      if (assigned) afterMutation(assigned);
+    } finally {
+      takingRef.current.delete(ticket.id);
+    }
+  }, [ticket, t, messageText, afterMutation]);
+
   // Soft-delete this ticket (tickets:manage). Confirm-gated by the ConfirmDialog
   // below. On success the ticket leaves every queue: the standalone page goes
   // back to the queue; a queue host hears onDeleted and returns to its board.
@@ -950,6 +966,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
                 onCustomStatusChange={onCustomStatusChange}
                 onPriorityChange={onPriorityChange}
                 onAssign={onAssign}
+                onAssignToMe={mayTake ? () => void onAssignToMe() : undefined}
               />
             ),
           })}

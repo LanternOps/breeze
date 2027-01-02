@@ -5,7 +5,7 @@ vi.mock('../../lib/authScope', () => ({
   loginPathWithNext: () => '/login',
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'partner-1' } }),
 }));
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => false }) }));
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());

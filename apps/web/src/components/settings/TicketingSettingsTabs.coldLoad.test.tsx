@@ -20,6 +20,7 @@ import '@/lib/i18n';
 const { grantedActions } = vi.hoisted(() => ({ grantedActions: new Set<string>() }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({
+    permissions: [],
     can: (resource: string, action: string) => grantedActions.has(`${resource}:${action}`),
   }),
 }));
@@ -74,6 +75,7 @@ describe('TicketingSettingsTabs vs. late-arriving JWT scope (#4013)', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en');
     grantedActions.clear();
+    grantedActions.add('organizations:read');
     useAuthStore.setState({ tokens: null });
     window.location.hash = '';
   });
@@ -220,6 +222,7 @@ describe('TicketingSettingsTabs — Templates tab (dual-ownership, not scope-gat
   beforeEach(async () => {
     await i18n.changeLanguage('en');
     grantedActions.clear();
+    grantedActions.add('organizations:read');
     useAuthStore.setState({ tokens: null });
     window.location.hash = '#templates';
   });

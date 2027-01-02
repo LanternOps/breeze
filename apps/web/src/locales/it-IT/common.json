@@ -380,7 +380,9 @@
     },
     "noCards": {
       "title": "Niente nella dashboard per il tuo ruolo",
-      "description": "Le sue schede richiedono autorizzazioni che il tuo ruolo non ha. Puoi aprire queste pagine:"
+      "description": "Le sue schede richiedono autorizzazioni che il tuo ruolo non ha. Puoi aprire queste pagine:",
+      "titleBesideTickets": "Nient’altro nella dashboard per il tuo ruolo",
+      "descriptionBesideTickets": "Le altre schede richiedono autorizzazioni che il tuo ruolo non ha. Puoi aprire queste pagine:"
     },
     "fleetStatus": {
       "title": "Stato della flotta",

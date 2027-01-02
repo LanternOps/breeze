@@ -10,6 +10,7 @@ import { pageFromHash, pageToHash, useHashParam } from '../../lib/useHashParam';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import HashLink from '../shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
 import { BulkBar } from '../shared/list/BulkBar';
@@ -52,6 +53,7 @@ const weekHash = (entry: TsEntry): string =>
 export default function UnapprovedEntries() {
   const { t } = useTranslation('common');
   const { can } = usePermissions();
+  const opens = useOpensRecords();
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const canApprove = can('*', '*') || isPlatformAdmin;
   // Its own key: `tech` is the technician of the week, which stays behind this view.
@@ -180,7 +182,7 @@ export default function UnapprovedEntries() {
                     <div className="min-w-0 flex-1 basis-56">
                       <div className="flex flex-wrap items-center gap-x-2">
                         {entry.ticketId && <EntityLink kind="ticket" id={entry.ticketId} name={[entry.ticketNumber, entry.ticketSubject].filter(Boolean).join(' ')} className="font-medium" />}
-                        {entry.orgId && entry.orgName && <EntityLink kind="org" id={entry.orgId} name={entry.orgName} tone="muted" className="text-xs" />}
+                        {entry.orgId && entry.orgName && <EntityLink kind="org" id={opens.org ? entry.orgId : ''} name={entry.orgName} tone="muted" className="text-xs" />}
                       </div>
                       <p className={entry.description ? 'break-words' : 'text-muted-foreground'}>{entry.description || t('longTail.time.TimesheetPage.noDescription')}</p>
                     </div>

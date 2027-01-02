@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useDashboardQuery } from '../../hooks/useDashboardQuery';
+import { useDashboardQuery, type DashboardQueryState } from '../../hooks/useDashboardQuery';
 import { useNavViewer } from '../../lib/navVisibility';
 import { isNavGateVisible, navItemHref } from '../../lib/navGates';
 import { isNavEntryVisible } from '../../lib/paletteIndex';
@@ -83,14 +83,20 @@ const offlineDevicesQuery = (orgId: string | null): DeviceListQuery => ({
 /** The pages of the left menu, in its order, without this page; Settings stands at its foot. */
 const MENU_PAGES = [...topLevelNav, ...navSections.flatMap((section) => section.items)].filter((item) => item.href !== '/');
 
-/** The permissions that the cards' routes ask for. Tickets have a tile beside the devices, not a card. */
+/** The permissions that the cards' routes ask for. Tickets have a tile, not a card. */
 const CARD_PERMISSIONS = [['devices', 'read'], ['alerts', 'read'], ['audit', 'read']] as const;
 
+/** What a role without a card has of the figures that belong to the cards. */
+const NOT_READ: DashboardQueryState<never> = { data: null, error: null, isLoading: false, isFetching: false, unavailable: true, staleScope: false };
+
 /**
- * In place of the cards when the role may read none of them (Partner Billing):
- * the pages of the left menu that this person can open.
+ * In place of the cards when the role may read none of them (Partner Billing, a
+ * service desk): the pages of the left menu that this person can open.
  */
-function NoCardsState() {
+function NoCardsState({ besideTickets }: {
+  /** The ticket tile stands above, so it is not "nothing". */
+  besideTickets: boolean;
+}) {
   const { t } = useTranslation('common');
   const viewer = useNavViewer();
   const { enabled: flowsEnabled } = useFlowsGate();
@@ -131,8 +137,8 @@ function NoCardsState() {
       testId="dashboard-no-cards"
       headingLevel={2}
       icon={<LayoutDashboard className="h-7 w-7" />}
-      title={t('dashboard.noCards.title')}
-      description={t('dashboard.noCards.description')}
+      title={besideTickets ? t('dashboard.noCards.titleBesideTickets') : t('dashboard.noCards.title')}
+      description={besideTickets ? t('dashboard.noCards.descriptionBesideTickets') : t('dashboard.noCards.description')}
       action={
         <ul className="flex max-w-2xl flex-wrap justify-center gap-2">
           {links.map((link) => (
@@ -293,7 +299,9 @@ export default function DashboardPage() {
     user?.permissions !== undefined &&
     !CARD_PERMISSIONS.some(([resource, action]) => hasPermission(user.permissions, resource, action)) &&
     [devices, alertsSummary, alerts, patch, security, vulns, dashboardGroups].every((q) => !q.isLoading && !q.data) &&
+    !tickets.isLoading &&
     !showRecentlyViewed;
+  const ticketTile = tickets.data !== null || (tickets.error != null && hasPermission(user?.permissions, 'tickets', 'read'));
 
   return (
     <div className="space-y-6">
@@ -325,7 +333,10 @@ export default function DashboardPage() {
       />
 
       {noCards ? (
-        <NoCardsState />
+        <>
+          {ticketTile && <KpiStrip devices={NOT_READ} alerts={NOT_READ} tickets={tickets} patch={NOT_READ} onRetry={refresh} />}
+          <NoCardsState besideTickets={ticketTile} />
+        </>
       ) : (
         <>
           <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />

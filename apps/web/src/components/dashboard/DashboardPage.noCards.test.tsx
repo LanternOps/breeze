@@ -155,4 +155,52 @@ describe('the dashboard of a person whose role opens none of its cards (#14905)'
     await settle();
     expect(noCards()).toBeNull();
   });
+
+  describe('the service desk, whose role reads tickets and time alone', () => {
+    const DESK = grant('tickets:read', 'tickets:write', 'time_entries:read', 'time_entries:write');
+    const STATS = { open: 7, unassigned: 2, mine: 3, breached: 0, atRisk: 0 };
+
+    it('sees its tickets, that the rest needs a permission, and the pages it has', async () => {
+      serve({ '/tickets/stats': () => answer({ data: STATS }) });
+      signIn(DESK);
+      render(<DashboardPage />);
+      const state = within(await screen.findByTestId('dashboard-no-cards'));
+      const tile = screen.getByTestId('dashboard-tickets-card');
+      expect(tile).toHaveTextContent('7');
+      expect(tile.compareDocumentPosition(screen.getByTestId('dashboard-no-cards')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(state.getByRole('heading', { level: 2 })).toHaveTextContent('Nothing else on the dashboard for your role');
+      const links = state.getAllByRole('link').map((link) => link.getAttribute('href'));
+      expect(links).toEqual(expect.arrayContaining(['/tickets', '/timesheet']));
+      expect(links).not.toContain('/devices');
+    });
+
+    it('waits for the tickets, so that the sentence does not change under the reader', async () => {
+      let send: (r: Response) => void = () => {};
+      serve({ '/tickets/stats': () => new Promise<Response>((resolve) => { send = resolve; }) });
+      signIn(DESK);
+      render(<DashboardPage />);
+      await settle();
+      expect(noCards()).toBeNull();
+      await act(async () => send(answer({ data: STATS })));
+      expect(noCards()).toHaveTextContent('Nothing else on the dashboard');
+    });
+
+    it('a failed read of the tickets is a tile that says so, not "nothing"', async () => {
+      serve({ '/tickets/stats': () => answer({}, 500) });
+      signIn(DESK);
+      render(<DashboardPage />);
+      await screen.findByTestId('dashboard-no-cards');
+      expect(screen.getByTestId('dashboard-tickets-card')).toHaveTextContent('—');
+    });
+
+    it('has the tickets beside what was viewed recently', async () => {
+      useRecentsStore.getState().hydrate('u1');
+      useRecentsStore.getState().recordDevice({ id: 'd1', name: 'host-1' });
+      serve({ '/tickets/stats': () => answer({ data: STATS }) });
+      signIn(DESK);
+      render(<DashboardPage />);
+      await screen.findByTestId('dashboard-recently-viewed');
+      expect(await screen.findByTestId('dashboard-tickets-card')).toHaveTextContent('7');
+    });
+  });
 });

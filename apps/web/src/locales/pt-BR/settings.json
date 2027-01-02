@@ -9630,6 +9630,8 @@
       "addTags": "Adicionar tags",
       "noChange": "Sem alteração",
       "unavailableUser": "Usuário indisponível",
+      "userNotRead": "Técnico armazenado; não foi possível ler o nome",
+      "usersDenied": "Você não tem acesso à lista de usuários e por isso não pode escolher um técnico aqui.",
       "unavailableStatus": "Status indisponível",
       "unavailableCategory": "Categoria indisponível",
       "categoryOff": "{{name}} (desativada)",

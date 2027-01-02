@@ -9630,6 +9630,8 @@
       "addTags": "Etiket ekle",
       "noChange": "Değişiklik yok",
       "unavailableUser": "Kullanılamayan kullanıcı",
+      "userNotRead": "Kayıtlı teknisyen, adı okunamadı",
+      "usersDenied": "Kullanıcı listesine erişiminiz yok, bu nedenle burada bir teknisyen seçemezsiniz.",
       "unavailableStatus": "Kullanılamayan durum",
       "unavailableCategory": "Kullanılamayan kategori",
       "categoryOff": "{{name}} (kapalı)",

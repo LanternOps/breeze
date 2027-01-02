@@ -380,7 +380,9 @@
     },
     "noCards": {
       "title": "No hay nada en el panel para su rol",
-      "description": "Sus tarjetas requieren permisos que su rol no tiene. Puede abrir estas páginas:"
+      "description": "Sus tarjetas requieren permisos que su rol no tiene. Puede abrir estas páginas:",
+      "titleBesideTickets": "No hay nada más en el panel para su rol",
+      "descriptionBesideTickets": "Las demás tarjetas requieren permisos que su rol no tiene. Puede abrir estas páginas:"
     },
     "fleetStatus": {
       "title": "Estado de la flota",

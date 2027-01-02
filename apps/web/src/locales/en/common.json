@@ -380,7 +380,9 @@
     },
     "noCards": {
       "title": "Nothing on the dashboard for your role",
-      "description": "Its cards need permissions that your role does not have. You can open these pages:"
+      "description": "Its cards need permissions that your role does not have. You can open these pages:",
+      "titleBesideTickets": "Nothing else on the dashboard for your role",
+      "descriptionBesideTickets": "The other cards need permissions that your role does not have. You can open these pages:"
     },
     "fleetStatus": {
       "title": "Fleet Status",

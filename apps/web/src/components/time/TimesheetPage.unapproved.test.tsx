@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../lib/i18n';
 
 let canApprove = true;
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: (r: string) => (r === '*' ? canApprove : true) }) }));
+let canReadOrgs = true;
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: (r: string) => (r === '*' ? canApprove : r === 'organizations' ? canReadOrgs : true) }) }));
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me' }, tokens: null };
+  const state = { user: { id: 'u-me' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', orgId: null, partnerId: 'p-1' }))}.s` } };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
@@ -34,6 +35,7 @@ const approvals = () => fetchWithAuth.mock.calls.filter(([u]) => u === '/time-en
 
 beforeEach(() => {
   canApprove = true;
+  canReadOrgs = true;
   showToast.mockReset();
   window.history.replaceState(null, '', '/timesheet#view=unapproved');
   list = () => page([entry(1), entry(2, { userId: 'u-me', userName: 'Me' })]);
@@ -55,6 +57,14 @@ describe('the entries that are not approved yet', () => {
     for (const text of ['Sam', '10', '2026', 'T-42 Printer', 'Contoso', 'work 1', '1h 30m']) expect(row).toHaveTextContent(text);
     expect(lastQuery()).toEqual({ approved: 'false', running: 'false', limit: '50', offset: '0' });
     expect(screen.getByTestId('unapproved-count')).toHaveTextContent('2');
+  });
+
+  it.each([[true, '/organizations/org-1'], [false, null]])('the organization is a link only for a person who may read it: %s', async (may, href) => {
+    canReadOrgs = may;
+    render(<TimesheetPage />);
+    const row = await screen.findByTestId('unapproved-entry-te-1');
+    expect(row).toHaveTextContent('Contoso');
+    expect(within(row).queryByRole('link', { name: 'Contoso' })?.getAttribute('href') ?? null).toBe(href);
   });
 
   it('is a tab of the timesheet, and the week comes back as it was', async () => {

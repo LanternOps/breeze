@@ -409,11 +409,18 @@ export default function TicketRoutingRuleDrawer({
               className={inputClass}
               value={form.setAssigneeUserId}
               disabled={disabled}
+              aria-describedby={lookups.usersState === 'denied' ? 'routing-users-refused' : undefined}
               onChange={(e) => set('setAssigneeUserId', e.target.value)}
             >
               <option value="">{t('ticketRouting.drawer.noChange')}</option>
               {form.setAssigneeUserId && !lookups.users.some((u) => u.id === form.setAssigneeUserId) && (
-                <option value={form.setAssigneeUserId}>{t('ticketRouting.drawer.unavailableUser')}</option>
+                <option value={form.setAssigneeUserId}>
+                  {lookups.usersState === 'read'
+                    ? t('ticketRouting.drawer.unavailableUser')
+                    : lookups.usersState === 'loading'
+                      ? t('common:states.loading')
+                      : t('ticketRouting.drawer.userNotRead')}
+                </option>
               )}
               {lookups.users.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -421,6 +428,11 @@ export default function TicketRoutingRuleDrawer({
                 </option>
               ))}
             </select>
+            {lookups.usersState === 'denied' && (
+              <p id="routing-users-refused" className="mt-1 text-xs text-muted-foreground" data-testid="routing-users-refused">
+                {t('ticketRouting.drawer.usersDenied')}
+              </p>
+            )}
           </div>
 
           <div>
