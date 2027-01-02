@@ -3,6 +3,7 @@
 package patching
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/shirou/gopsutil/v3/disk"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/breeze-rmm/agent/internal/config"
@@ -108,7 +108,7 @@ func (r PreflightResult) FirstError() error {
 }
 
 // checkWUServiceHealth ensures the Windows Update service (wuauserv) is running.
-// If stopped, it attempts to start it and waits up to 30 seconds.
+// If stopped, it attempts to start it; see ensureWUServiceRunning for the waits.
 func checkWUServiceHealth() PreflightCheck {
 	check := PreflightCheck{Name: "service_health"}
 
@@ -126,63 +126,31 @@ func checkWUServiceHealth() PreflightCheck {
 	}
 	defer s.Close()
 
-	status, err := s.Query()
+	message, err := ensureWUServiceRunning(wuauserv{s}, time.Now, time.Sleep)
 	if err != nil {
-		check.Message = fmt.Sprintf("failed to query wuauserv status: %v", err)
+		check.Message = err.Error()
 		return check
 	}
 
-	if status.State == svc.Running {
-		check.Passed = true
-		check.Message = "wuauserv is running"
-		return check
-	}
-
-	// Attempt to start the service
-	if err := s.Start(); err != nil {
-		check.Message = fmt.Sprintf("wuauserv is %s and failed to start: %v", svcStateName(status.State), err)
-		return check
-	}
-
-	// Wait up to 30 seconds for it to reach Running state
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		status, err = s.Query()
-		if err != nil {
-			check.Message = fmt.Sprintf("failed to query wuauserv after start: %v", err)
-			return check
-		}
-		if status.State == svc.Running {
-			check.Passed = true
-			check.Message = "wuauserv started successfully"
-			return check
-		}
-		time.Sleep(1 * time.Second)
-	}
-
-	check.Message = fmt.Sprintf("wuauserv did not reach running state within 30s (state: %s)", svcStateName(status.State))
+	check.Passed = true
+	check.Message = message
 	return check
 }
 
-func svcStateName(state svc.State) string {
-	switch state {
-	case svc.Stopped:
-		return "Stopped"
-	case svc.StartPending:
-		return "StartPending"
-	case svc.StopPending:
-		return "StopPending"
-	case svc.Running:
-		return "Running"
-	case svc.ContinuePending:
-		return "ContinuePending"
-	case svc.PausePending:
-		return "PausePending"
-	case svc.Paused:
-		return "Paused"
-	default:
-		return fmt.Sprintf("Unknown(%d)", state)
+// wuauserv adapts the service manager's handle to wuServiceControl.
+type wuauserv struct{ service *mgr.Service }
+
+func (w wuauserv) State() (wuServiceState, error) {
+	status, err := w.service.Query()
+	return wuServiceState(status.State), err
+}
+
+func (w wuauserv) Start() error {
+	err := w.service.Start()
+	if errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return errWUServiceAlreadyRunning
 	}
+	return err
 }
 
 // checkDiskSpace verifies the system drive has at least minGB free space.
