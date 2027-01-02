@@ -132,6 +132,14 @@ describe('OccurrenceDrawer offers what the routes take from this person', () => 
   });
 });
 
+it('calls the date of an occurrence its due date, also of one that is delivered', async () => {
+  const fetcher = vi.fn(async () => jsonResp(200, { data: [{ ...occurrence, status: 'delivered', dueAt: '2026-12-30', originalDueAt: '2026-12-30' }] }));
+  render(<OccurrenceDrawer fetcher={fetcher} orgId="org-1" deliverable={deliverable} onClose={vi.fn()} />);
+  const row = await screen.findByTestId('occurrence-row-oc-1');
+  expect(row).toHaveTextContent('Due: 12/30/2026');
+  expect(row).not.toHaveTextContent('Next due');
+});
+
 describe('OccurrenceDrawer awaiting-evidence hint (#9310)', () => {
   const renderWith = async (status: Occurrence['status']) => {
     const fetcher = vi.fn(async () => jsonResp(200, { data: [{ ...occurrence, status, evidence: [] }] }));

@@ -105,6 +105,7 @@
   },
   "drawer": {
     "title": "Ocorrências",
+    "due": "Vencimento",
     "empty_one": "Ainda não há ocorrências. A primeira é planejada {{count}} dia antes do vencimento.",
     "empty_other": "Ainda não há ocorrências. A primeira é planejada {{count}} dias antes do vencimento.",
     "emptyWithDate_one": "Ainda não há ocorrências. A primeira é planejada {{count}} dia antes do vencimento ({{date}}).",
