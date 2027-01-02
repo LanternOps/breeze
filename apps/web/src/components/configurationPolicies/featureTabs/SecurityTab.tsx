@@ -428,7 +428,7 @@ export default function SecurityTab({
             placeholder={i18n.t(
               "policies:configurationPolicies.featureTabs.securityTab.addPath",
             )}
-            className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
           <button
             type="button"

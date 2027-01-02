@@ -2996,7 +2996,7 @@
           }
         },
         "skipTour": "Ignorer la visite",
-        "progress": "{{current}} de {{total}}",
+        "progress": "{{current}} sur {{total}}",
         "gotIt": "Compris"
       }
     },

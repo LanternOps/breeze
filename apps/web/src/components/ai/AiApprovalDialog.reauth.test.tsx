@@ -283,3 +283,16 @@ describe('AiApprovalDialog — critical re-auth (#13279)', () => {
     });
   });
 });
+
+describe('AiApprovalDialog — an account with nothing to confirm with', () => {
+  beforeEach(() => { authState.user = { mfaEnabled: false, mfaMethod: null, totpEnrolled: false, hasPassword: false }; });
+
+  it('says only how to get a factor, not to confirm with a password', async () => {
+    render(<AiApprovalDialog {...props} />);
+    decideIntentApproval.mockRejectedValueOnce(REAUTH_REQUIRED());
+    fireEvent.click(screen.getByTestId('ai-approval-approve'));
+    const notice = await screen.findByTestId('approval-reauth-unavailable-ap-1');
+    expect(notice.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.queryByTestId('ai-approval-error')).toBeNull();
+  });
+});

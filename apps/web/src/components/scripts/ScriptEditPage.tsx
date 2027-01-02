@@ -158,8 +158,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       setScript({
         name: scriptData.name,
         description: scriptData.description || '',
-        // Loose-file imports predating the 'Custom' default have no category.
-        category: scriptData.category || 'Custom',
+        // A script without a category keeps none until somebody chooses one.
+        category: scriptData.category || '',
         language: scriptData.language,
         osTypes: scriptData.osTypes,
         content: scriptData.content || '',

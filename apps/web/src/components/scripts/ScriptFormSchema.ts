@@ -38,7 +38,8 @@ export const exitCodeSeverityRowSchema = z.object({
 export const scriptSchema = z.object({
   name: z.string().min(1, { error: () => i18n.t('scripts:scriptForm.validation.nameRequired') }),
   description: z.string().optional(),
-  category: z.string().min(1, { error: () => i18n.t('scripts:scriptForm.validation.categoryRequired') }),
+  // May be empty: an imported script can have none, and the form offers that only for such a script.
+  category: z.string(),
   language: z.enum(['powershell', 'bash', 'python', 'cmd']),
   osTypes: z.array(z.enum(['windows', 'macos', 'linux'])).min(1, { error: () => i18n.t('scripts:scriptForm.validation.osRequired') }),
   content: z.string().min(1, { error: () => i18n.t('scripts:scriptForm.validation.contentRequired') }),

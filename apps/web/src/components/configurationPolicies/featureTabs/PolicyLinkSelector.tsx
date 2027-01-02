@@ -144,7 +144,7 @@ export default function PolicyLinkSelector({
               markDirty();
               onSelect(e.target.value || null);
             }}
-            className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           >
             <option value="">
               {i18n.t(

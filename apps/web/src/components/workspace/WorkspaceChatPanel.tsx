@@ -58,9 +58,10 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
 
   // The draft and the ticket itself both ask for it.
   const mayCreateTicket = usePermissions().can("tickets", "write");
+  /** The chat that the open ticket form was opened from; another one may be shown meanwhile. */
+  const [ticketTab, setTicketTab] = useState<Pick<TabState, "id" | "orgId"> | null>(null);
   // The draft names the organization; without one, the conversation does.
-  const tabOrgName = useOrgStore((s) => (tab.orgId ? s.organizations?.find((o) => o.id === tab.orgId)?.name : undefined));
-  const [modalOpen, setModalOpen] = useState(false);
+  const ticketOrgName = useOrgStore((s) => (ticketTab?.orgId ? s.organizations?.find((o) => o.id === ticketTab.orgId)?.name : undefined));
   const [draft, setDraft] = useState<AiTicketDraft | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -80,7 +81,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
 
   const openTicketModal = async () => {
     setBusy(true);
-    setModalOpen(true);
+    setTicketTab({ id: tab.id, orgId: tab.orgId });
     try {
       setDraft(await draftTicketFromChat(tab.id));
     } catch (err) {
@@ -101,10 +102,11 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
   const submitTicket: CreateTicketFromChatModalProps["onSubmit"] = async (
     payload,
   ) => {
+    if (!ticketTab) return;
     setBusy(true);
     try {
-      await saveTicketFromChat(tab.id, { ...payload, priority: undefined });
-      setModalOpen(false);
+      await saveTicketFromChat(ticketTab.id, { ...payload, priority: undefined });
+      setTicketTab(null);
       setDraft(null);
     } catch (err) {
       if (err instanceof ActionError) return; // already toasted by runAction
@@ -268,7 +270,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
       />}
 
       {/* Input, in the thread's reading-width column (W01 #10211) */}
-      <div className="mx-auto w-full max-w-3xl" data-testid="workspace-composer">
+      <div className="mx-auto w-full max-w-3xl print:hidden" data-testid="workspace-composer">
         <AiChatInput
           conversationId={tab.id}
           onSend={(content) => sendMessage(tab.id, content)}
@@ -283,15 +285,15 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
         />
       </div>
 
-      {modalOpen && (
+      {ticketTab && (
         <CreateTicketFromChatModal
           draft={draft}
-          orgName={draft?.orgName ?? tabOrgName ?? null}
+          orgName={draft?.orgName ?? ticketOrgName ?? null}
           deviceHostname={draft?.deviceHostname ?? null}
           busy={busy}
           onCancel={() => {
             if (!busy) {
-              setModalOpen(false);
+              setTicketTab(null);
               setDraft(null);
             }
           }}

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageAsks } from '@/lib/__tests__/windowAsks';
 
@@ -460,6 +460,32 @@ describe('WorkspaceChatPanel - the ticket form after the draft failed', () => {
   it.each([null, 'o-unknown'])('has no line for an organization without a name (%s)', async (orgId) => {
     await openForm(orgId);
     expect(screen.queryByTestId('create-ticket-from-chat-about')).toBeNull();
+  });
+});
+
+describe('WorkspaceChatPanel - another chat shown while the ticket form is open', () => {
+  it('the form keeps the chat it was opened from', async () => {
+    vi.clearAllMocks();
+    grants.current = new Set(['tickets:write']);
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme Dental' }, { id: 'o2', name: 'Birch Legal' }] as never });
+    store.draftTicketFromChat.mockReset().mockResolvedValue({ subject: 'Printer', problemSummary: 'It prints nothing', resolutionSummary: '', suggestedStatus: 'open' });
+    store.saveTicketFromChat.mockReset().mockResolvedValue(undefined);
+    const messages = [{ role: 'assistant', content: 'done' }];
+    const { rerender } = render(<WorkspaceChatPanel tab={baseTab({ id: 'first', orgId: 'o1', messages }) as any} />);
+    fireEvent.click(screen.getByRole('button', { name: /create ticket/i }));
+    await waitFor(() => expect(screen.getByLabelText('Subject')).toHaveValue('Printer'));
+    rerender(<WorkspaceChatPanel tab={baseTab({ id: 'second', orgId: 'o2', messages }) as any} />);
+    expect(screen.getByTestId('create-ticket-from-chat-about')).toHaveTextContent(/^Acme Dental$/);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /create ticket/i }));
+    await waitFor(() => expect(store.saveTicketFromChat).toHaveBeenCalledWith('first', expect.objectContaining({ subject: 'Printer' })));
+    useOrgStore.setState({ organizations: [] });
+  });
+});
+
+describe('WorkspaceChatPanel - on paper', () => {
+  it('the field to type in is left out', () => {
+    render(<WorkspaceChatPanel tab={baseTab() as any} />);
+    expect(screen.getByTestId('workspace-composer')).toHaveClass('print:hidden');
   });
 });
 

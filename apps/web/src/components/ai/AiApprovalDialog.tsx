@@ -29,6 +29,8 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 import { ApprovalReauthEntry } from "../approvals/ApprovalReauthField";
 import { useApprovalReauth } from "../approvals/useApprovalReauth";
+import { approvalReauthModes } from "@/lib/approvalReauth";
+import { useAuthStore } from "@/stores/auth";
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 
 // Fallback only: the product default (also `AI_APPROVAL_TIMEOUT_DEFAULT_MINUTES`
@@ -344,6 +346,8 @@ export default function AiApprovalDialog({
   // #13279: the critical (L4) re-auth, asked for once the server answers an
   // approve with `reauth_required` (this card is not told the risk tier).
   const reauth = useApprovalReauth();
+  // An account with neither a password nor an authenticator is not asked to confirm with one.
+  const canConfirm = approvalReauthModes(useAuthStore((state) => state.user)).length > 0;
 
   const canSelfDecide = Boolean(intentBacked && selfApprovalRequestId);
   // #9534: whether Approve runs a WebAuthn ceremony up front — the same rule
@@ -826,9 +830,12 @@ export default function AiApprovalDialog({
         reauth.required(selfApprovalRequestId) &&
         !resolution &&
         (intentDecideState === "idle" || intentDecideState === "deciding") && (
-        <ApprovalReauthEntry
-          {...reauth.entryProps(selfApprovalRequestId, intentDecideState === "deciding", () => setIntentError(null))}
-        />
+        // Without a way to confirm this is the one sentence that the press brings, so it is read out.
+        <div role={canConfirm ? undefined : "alert"}>
+          <ApprovalReauthEntry
+            {...reauth.entryProps(selfApprovalRequestId, intentDecideState === "deciding", () => setIntentError(null))}
+          />
+        </div>
       )}
 
       {canSelfDecide &&
@@ -894,7 +901,7 @@ export default function AiApprovalDialog({
         </p>
       )}
 
-      {canSelfDecide && intentError && (
+      {canSelfDecide && intentError && (canConfirm || intentError !== reauth.message("reauthRequired")) && (
         <p role="alert" data-testid={`${testIdPrefix}-error`} className="mt-2 text-xs text-red-500">
           {intentError}
         </p>

@@ -177,7 +177,7 @@ describe('ScriptEditPage form seeding', () => {
     vi.clearAllMocks();
   });
 
-  it('falls back to the Custom category when the saved script has none (loose-file imports)', async () => {
+  it('leaves the category empty when the saved script has none (loose-file imports), so that a save does not write one', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/scripts/script-1') return makeJsonResponse({ ...baseScript, category: null });
@@ -188,11 +188,11 @@ describe('ScriptEditPage form seeding', () => {
 
     await waitFor(() => {
       const calls = scriptFormPropsSpy.mock.calls as Array<[{ defaultValues?: { category?: unknown } }]>;
-      expect(calls.some(([p]) => p.defaultValues?.category === 'Custom')).toBe(true);
+      expect(calls.some(([p]) => p.defaultValues?.category === '')).toBe(true);
     });
     expect(
       (scriptFormPropsSpy.mock.calls as Array<[{ defaultValues?: { category?: unknown } }]>).some(
-        ([p]) => p.defaultValues?.category === null
+        ([p]) => p.defaultValues?.category === null || p.defaultValues?.category === 'Custom'
       )
     ).toBe(false);
   });

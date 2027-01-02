@@ -249,10 +249,13 @@ describe('the messages of the form', () => {
     return result.success ? [] : result.error.issues.map((issue) => issue.message);
   };
 
+  it('a script may have no category', () => {
+    expect(messages({ category: '' })).toEqual([]);
+  });
+
   it('are in the language of the reader', async () => {
     const cases: [object, string][] = [
       [{ name: '' }, 'Script name is required'],
-      [{ category: '' }, 'Category is required'],
       [{ osTypes: [] }, 'Select at least one OS'],
       [{ content: '' }, 'Script content is required'],
       [{ timeoutSeconds: 'abc' }, 'Enter a timeout value'],

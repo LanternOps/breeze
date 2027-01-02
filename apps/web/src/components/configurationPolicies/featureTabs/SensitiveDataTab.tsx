@@ -287,7 +287,7 @@ export default function SensitiveDataTab({
       </div>
 
       {/* Scan Scope */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <ListEditor
           label={i18n.t(
             "policies:configurationPolicies.featureTabs.sensitiveDataTab.includePaths",
@@ -326,7 +326,7 @@ export default function SensitiveDataTab({
         />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <ListEditor
           label={i18n.t(
             "policies:configurationPolicies.featureTabs.sensitiveDataTab.fileTypes",
@@ -534,7 +534,7 @@ function ListEditor({
             e.key === "Enter" && (e.preventDefault(), onAdd())
           }
           placeholder={placeholder}
-          className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
         <button
           type="button"
