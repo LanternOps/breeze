@@ -139,6 +139,19 @@ describe('bulk move from the table (#9302)', () => {
     expect(Array.from(target.options).map((o) => o.value)).toEqual(['', 'ct-1', 'ct-2']);
   });
 
+  it('says that only the first contracts are listed, in the move window and in the form', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ id: `ct-${i}`, name: `Contract ${i}`, status: 'active' }));
+    const answer = makeFetcher();
+    render(<DeliverableTable orgId="org-1" selectable fetcher={vi.fn(async (path: string, init?: RequestInit) =>
+      path.startsWith('/contracts') ? jsonResp(200, { data: many }) : answer(path, init))} />);
+    fireEvent.click(await screen.findByTestId('deliverables-table-select-d-1'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
+    await waitFor(() => expect(screen.getByTestId('move-to-target')).toHaveAccessibleDescription('Up to 100 contracts are listed.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit: Backups' })[0]!);
+    await waitFor(() => expect(screen.getByTestId('deliverable-form-contract')).toHaveAccessibleDescription('Up to 100 contracts are listed.'));
+  });
+
   it('names the colliding deliverables when the batch is refused with 409', async () => {
     const fetcher = makeFetcher(() =>
       jsonResp(409, { error: 'dup', code: 'DUPLICATE_NAME', details: { names: ['Patching'] } }));

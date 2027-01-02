@@ -52,6 +52,11 @@ describe('NetworkChangeDetailModal', () => {
     expect(useDeviceOptions).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-1', includeIds: [DEVICE], limit: 1, enabled: true }));
   });
 
+  it('offers the devices of the organization of the change, not of the header', () => {
+    show({}, { currentOrgId: null });
+    expect(useDeviceOptions).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-1', search: '' }));
+  });
+
   it('still links a linked device whose name is not known, without showing its id', () => {
     show({ linkedDeviceId: DEVICE });
     expect(screen.getByRole('link', { name: 'Open device' })).toHaveAttribute('href', `/devices/${DEVICE}`);

@@ -10,7 +10,7 @@ import {
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
 import { Dialog } from '../shared/Dialog';
-import { useContractOptions } from './useContractOptions';
+import { CONTRACT_OPTIONS_LIMIT, useContractOptions } from './useContractOptions';
 
 interface BaseProps {
   fetcher: Fetcher;
@@ -67,7 +67,7 @@ export function MoveToContractDialog({
   sourceContractIds?: Array<string | null>;
 }) {
   const { t } = useTranslation('deliverables');
-  const { options: allOptions, state } = useContractOptions(props.fetcher, props.orgId);
+  const { options: allOptions, state, limited } = useContractOptions(props.fetcher, props.orgId);
   const sharedSource = sourceContractIds.length > 0 && sourceContractIds.every((id) => id === sourceContractIds[0])
     ? sourceContractIds[0]
     : null;
@@ -86,6 +86,7 @@ export function MoveToContractDialog({
         value={target}
         onChange={(e) => setTarget(e.target.value)}
         disabled={state !== 'ready' || busy}
+        aria-describedby={limited ? 'move-target-limit' : undefined}
         data-testid="move-to-target"
       >
         <option value="">{t('form.noContract')}</option>
@@ -93,6 +94,9 @@ export function MoveToContractDialog({
           <option key={c.id} value={c.id}>{c.name}</option>
         ))}
       </select>
+      {limited && (
+        <p id="move-target-limit" className="mt-1 text-xs text-muted-foreground">{t('form.contractsLimit', { limit: CONTRACT_OPTIONS_LIMIT })}</p>
+      )}
       {state === 'failed' && (
         <p className="mt-1 text-xs text-destructive" role="alert">{t('form.contractsUnavailable')}</p>
       )}

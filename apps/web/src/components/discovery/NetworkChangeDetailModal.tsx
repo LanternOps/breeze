@@ -48,7 +48,7 @@ export default function NetworkChangeDetailModal({
   const [error, setError] = useState<string | null>(null);
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
-    orgId: currentOrgId ?? undefined,
+    orgId: event?.orgId ?? currentOrgId ?? undefined,
     includeIds: selectedDeviceId ? [selectedDeviceId] : [],
     enabled: open && canLinkDevice,
   });

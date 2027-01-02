@@ -188,6 +188,8 @@ Add `include=flows` to find flows by name too. You get the flows you can see on 
 
 Serial numbers, addresses and flows are searched after everything else, and each has a time limit. If one of them could not be searched, the other results are still returned and `incomplete` names what is missing, for example `"incomplete": ["identifiers"]` or `["flows"]`. The field is left out when nothing is missing.
 
+When there are more matches than the answer holds, `more` names their kinds, for example `"more": ["devices"]`. The kinds are `devices`, `organizations`, `sites`, `scripts`, `alerts`, `tickets`, `flows`, and `identifiers` for devices found by a serial number or address. The field is left out when the answer holds everything.
+
 By default the search covers every organization you can access. Two optional parameters change that:
 
 | Parameter | Effect |
@@ -238,6 +240,8 @@ Move through the results with the arrow keys or with **Tab**. **Enter** opens th
 Type the name of a page or of a tab inside it, or a usual word for it: `held versions` opens that tab of **Patches**, `webhooks` opens that tab of **Integrations**, `bitlocker` opens **Encryption Status**. The best match comes first. A tab of a device, a configuration policy or a compliance baseline (such as **Boot performance** or **Wake on LAN**) opens on the record you have open; from any other page the result opens the list, where you choose the record.
 
 Server results come from every customer you can access, even when one is selected in the header. When you have more than one customer, each result shows the customer it belongs to, and partner-wide scripts show **Partner-wide**. Matches from the customer selected in the header are listed first. To see only that customer, turn on **This customer only** under the search box. It is off by default.
+
+When there are more matches than the palette shows, the last row of the group opens the list with the same search, for example **All devices matching "frontdesk"**. If one customer is selected, this switches to all customers. The pages of a customer are offered only when it is the only one found.
 
 From v0.134.0, selecting an organization or a site opens its page. Under each organization and site the palette also offers the tabs of that page that you can see, such as **Devices**, so you can go straight to one.
 

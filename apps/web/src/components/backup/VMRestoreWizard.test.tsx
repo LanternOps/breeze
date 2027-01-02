@@ -13,6 +13,7 @@ import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton'
 
 const session = vi.hoisted(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] as object[] | undefined } }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (select: (state: unknown) => unknown) => select(session),
   restoreAccessTokenFromCookie: vi.fn(async () => true),

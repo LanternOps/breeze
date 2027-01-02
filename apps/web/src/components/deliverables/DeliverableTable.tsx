@@ -383,6 +383,7 @@ export default function DeliverableTable({
               contractId={contractId}
               contractOptions={contractChoices.options}
               contractsState={contractChoices.state === 'ready' ? undefined : contractChoices.state}
+              contractsLimited={contractChoices.limited}
               initial={editing.row}
               onSaved={(next) => {
                 replaceRow(next, scope);

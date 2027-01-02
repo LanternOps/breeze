@@ -100,7 +100,7 @@ export function ProgressItemList({
           className="flex items-center justify-between rounded-md px-3 py-1.5 text-sm"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="truncate font-medium text-foreground">
+            <span className="wrap-anywhere font-medium text-foreground">
               {item.label}
             </span>
             {item.detail && (

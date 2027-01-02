@@ -29,6 +29,7 @@ import { localDateInputValue } from '../../lib/localDate';
 import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { showToast } from '../shared/Toast';
 import { OwnerField, TicketCategoryField } from './RoutingFields';
+import { CONTRACT_OPTIONS_LIMIT } from './useContractOptions';
 
 const CADENCES: readonly DeliverableCadence[] = ['monthly', 'quarterly', 'semiannual', 'annual', 'one_time'];
 const COMPLETION_MODES: readonly DeliverableCompletionMode[] = ['explicit', 'on_ticket_resolve'];
@@ -65,6 +66,8 @@ export interface DeliverableFormProps {
   contractOptions?: Array<{ id: string; name: string; startDate?: string | null }>;
   /** How many contracts there are; more than `contractOptions` = the choice is cut and says so. */
   contractsTotal?: number;
+  /** The list may hold only the first contracts; how many there are is not known. */
+  contractsLimited?: boolean;
   /** Start date of the pinned `contractId`; the default for `effectiveFrom` (spec §4.1). */
   contractStartDate?: string | null;
   /** Lifecycle of the `contractOptions` load when `contractId` is not fixed:
@@ -173,6 +176,7 @@ export default function DeliverableForm({
   contractId: fixedContractId,
   contractOptions,
   contractsTotal,
+  contractsLimited = false,
   contractStartDate,
   contractsState,
   initial,
@@ -415,7 +419,7 @@ export default function DeliverableForm({
             onChange={(e) => pickContract(e.target.value)}
             disabled={contractsLoading || contractsFailed}
             aria-invalid={contractsFailed || undefined}
-            aria-describedby={contractsCut ? id('contracts-cut') : undefined}
+            aria-describedby={contractsCut || contractsLimited ? id('contracts-cut') : undefined}
             data-testid="deliverable-form-contract"
           >
             <option value="">{t('form.noContract')}</option>
@@ -432,6 +436,9 @@ export default function DeliverableForm({
             <p id={id('contracts-cut')} className="mt-1 text-xs text-muted-foreground" data-testid="deliverable-form-contracts-cut">
               {t('form.contractsCut', { shown: formatNumber(contractsShown), total: formatNumber(contractsTotal) })}
             </p>
+          )}
+          {!contractsCut && contractsLimited && (
+            <p id={id('contracts-cut')} className="mt-1 text-xs text-muted-foreground">{t('form.contractsLimit', { limit: CONTRACT_OPTIONS_LIMIT })}</p>
           )}
         </div>
       )}
