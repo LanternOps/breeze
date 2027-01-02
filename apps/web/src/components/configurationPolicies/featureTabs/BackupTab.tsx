@@ -1018,10 +1018,10 @@ export default function BackupTab({
       const notTested = response.ok && data.status === "unsupported";
       setTestMessage(
         notTested
-          ? data?.error || "This destination is not tested from the server."
+          ? data?.error || i18n.t("policies:configurationPolicies.featureTabs.backupTab.destinationNotTested")
           : capability?.supported === true
-            ? "Connection succeeded and object lock support was verified."
-            : testReasonText(data?.reason) || capability?.error || data?.error || "Connection test completed.",
+            ? i18n.t("policies:configurationPolicies.featureTabs.backupTab.connectionAndObjectLockVerified")
+            : testReasonText(data?.reason) || capability?.error || data?.error || i18n.t("policies:configurationPolicies.featureTabs.backupTab.connectionTestCompleted"),
       );
       setTestStatus(
         notTested

@@ -342,6 +342,26 @@ describe('BackupTab', () => {
     expect(providerOption.disabled).toBe(false);
   });
 
+  it.each([
+    [{ status: 'success', providerCapabilities: { objectLock: { supported: true } } }, 'Die Verbindung steht, und die Unterstützung für Objektsperren wurde bestätigt.'],
+    [{ status: 'success' }, 'Der Verbindungstest ist abgeschlossen.'],
+    [{ status: 'unsupported' }, 'Dieses Ziel wird vom Server nicht getestet.'],
+  ])('says the result of a test in the language of the person (%j)', async (answer, text) => {
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/backup/configs/config-1/test' ? makeJsonResponse(answer) : fallback(input, init));
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    const test = screen.getByRole('button', { name: /^Test connection$/i });
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    try {
+      fireEvent.click(test);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+
   it('shows a local destination that this server does not test as not tested, not failed', async () => {
     const unsupportedMessage = 'Local destinations are not tested from this server: BACKUP_LOCAL_ROOT is not set.';
     const fallback = fetchMock.getMockImplementation()!;
