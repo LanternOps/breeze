@@ -247,6 +247,14 @@ describe('ApprovalsInbox: a refused decision', () => {
     expect(screen.getByTestId('approvals-announcement')).toBeEmptyDOMElement();
   });
 
+  it('reads out that the password is needed, which no toast says', async () => {
+    mocks.decide.mockRejectedValue(new ActionError('no', 401, undefined, { error: 'reauth_required' }));
+    await show(card('a', { riskTier: 'critical', approvalScope: 'supervised' }), card('b'));
+    await press(() => button('a'));
+    await screen.findByTestId('approval-error-a');
+    expect(screen.getByTestId('approvals-announcement')).toHaveTextContent(/critical request/i);
+  });
+
   it('keeps the focus on Approve when the card now asks for more before it can be approved', async () => {
     mocks.decide.mockRejectedValue(new ActionError('no', 401, undefined, { error: 'reauth_required' }));
     await show(card('a', { riskTier: 'critical', approvalScope: 'supervised' }), card('b'));

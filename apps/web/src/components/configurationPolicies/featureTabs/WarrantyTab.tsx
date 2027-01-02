@@ -4,6 +4,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { Switch } from "@/components/shared/Switch";
 import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
@@ -205,7 +206,7 @@ export default function WarrantyTab({
         </p>
 
         {/* Enable toggle */}
-        <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+        <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
           <div>
             <p className="text-sm font-medium">
               {i18n.t(
@@ -218,18 +219,12 @@ export default function WarrantyTab({
               )}
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.enabled}
-            data-testid="warranty-tab-alerts-toggle"
-            onClick={() => update("enabled", !settings.enabled)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
-          >
-            <span
-              className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.enabled ? "translate-x-5" : "translate-x-1"}`}
-            />
-          </button>
+          <Switch
+            checked={settings.enabled}
+            onToggle={() => update("enabled", !settings.enabled)}
+            testId="warranty-tab-alerts-toggle"
+            ariaLabel={i18n.t("policies:configurationPolicies.featureTabs.warrantyTab.enableWarrantyExpiryAlerts")}
+          />
         </div>
 
         {settings.enabled && (
@@ -286,18 +281,12 @@ export default function WarrantyTab({
               )}
               <MaturityBadge feature="hp_warranty_collection" />
             </p>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.hpCmslEnabled}
-              data-testid="warranty-tab-hp-cmsl-toggle"
-              onClick={() => update("hpCmslEnabled", !settings.hpCmslEnabled)}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.hpCmslEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
-            >
-              <span
-                className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.hpCmslEnabled ? "translate-x-5" : "translate-x-1"}`}
-              />
-            </button>
+            <Switch
+              checked={settings.hpCmslEnabled}
+              onToggle={() => update("hpCmslEnabled", !settings.hpCmslEnabled)}
+              testId="warranty-tab-hp-cmsl-toggle"
+              ariaLabel={i18n.t("policies:configurationPolicies.featureTabs.warrantyTab.collectHpWarrantyFromTheDevice")}
+            />
           </div>
 
           <p

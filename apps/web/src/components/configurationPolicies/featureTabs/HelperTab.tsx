@@ -178,7 +178,7 @@ export default function HelperTab({
     >
       <div className="space-y-6">
         {/* Deploy toggle */}
-        <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+        <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
           <div>
             <p className="text-sm font-medium">
               {i18n.t(
@@ -206,7 +206,7 @@ export default function HelperTab({
             )}
             data-testid="helper-deploy"
             onClick={() => update("enabled", !settings.enabled)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -215,7 +215,7 @@ export default function HelperTab({
         </div>
 
         {/* Endpoint messaging: independent of the tray options below. */}
-        <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+        <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
           <div>
             <p className="text-sm font-medium">
               {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessaging")}
@@ -240,7 +240,7 @@ export default function HelperTab({
                 enabled: !settings.endpointMessaging.enabled,
               })
             }
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.endpointMessaging.enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -350,7 +350,7 @@ export default function HelperTab({
             </label>
 
             {/* Assistant (#13240): the assistant feature only; Assist stays. */}
-            <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+            <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
               <div>
                 <p className="text-sm font-medium" id="helper-assistant-label">
                   {i18n.t("policies:configurationPolicies.featureTabs.helperTab.assistantSwitch")}
@@ -367,7 +367,7 @@ export default function HelperTab({
                 disabled={!settings.enabled}
                 data-testid="helper-assistant-enabled"
                 onClick={() => update("assistantEnabled", !settings.assistantEnabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.assistantEnabled ? "translate-x-5" : "translate-x-1"}`}
@@ -376,7 +376,7 @@ export default function HelperTab({
             </div>
 
             {/* First-run notice (#13240 W03): once per account, never opens Assist. */}
-            <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+            <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
               <div>
                 <p className="text-sm font-medium" id="helper-first-run-notice-label">
                   {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstRunNotice")}
@@ -393,7 +393,7 @@ export default function HelperTab({
                 disabled={!settings.enabled}
                 data-testid="helper-first-run-notice"
                 onClick={() => update("firstRunNotice", !settings.firstRunNotice)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-emerald-500/80" : "bg-muted"}`}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-emerald-500/80" : "bg-muted"}`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.firstRunNotice ? "translate-x-5" : "translate-x-1"}`}

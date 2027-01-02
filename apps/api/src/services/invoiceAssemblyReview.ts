@@ -101,11 +101,11 @@ export interface LeftOutWork {
 /** So many of a group are named, the oldest first; the count is of all. */
 const MOST_NAMED = 50;
 
-const leftOutColumns = {
+const leftOutColumns = () => ({
   id: timeEntries.id, ticketId: timeEntries.ticketId, description: timeEntries.description, userId: timeEntries.userId,
   technicianName: users.name, startedAt: timeEntries.startedAt, endedAt: timeEntries.endedAt,
   durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes,
-};
+});
 
 /**
  * Counts all, and reads only those it names. The time of others is for who sees
@@ -121,7 +121,7 @@ async function groupOf(of: SQL, kind: SQL, actor: AssemblyActor): Promise<LeftOu
   const onTicket = actor.readsTickets === true && !actor.allowedSiteIds;
   const mayOpen = actor.seesAllTime ? undefined
     : or(actor.userId ? eq(timeEntries.userId, actor.userId) : sql`false`, onTicket ? isNotNull(timeEntries.ticketId) : undefined);
-  const rows = await db.select(leftOutColumns).from(timeEntries).leftJoin(users, eq(users.id, timeEntries.userId))
+  const rows = await db.select(leftOutColumns()).from(timeEntries).leftJoin(users, eq(users.id, timeEntries.userId))
     .where(and(all, mayOpen)).orderBy(asc(timeEntries.startedAt), asc(timeEntries.id)).limit(MOST_NAMED);
   return {
     count: counted.n,
@@ -135,9 +135,9 @@ async function groupOf(of: SQL, kind: SQL, actor: AssemblyActor): Promise<LeftOu
   };
 }
 
-const isWaiting = and(eq(timeEntries.billingStatus, 'awaiting_approval'), isNotNull(timeEntries.endedAt))!;
+const isWaiting = () => and(eq(timeEntries.billingStatus, 'awaiting_approval'), isNotNull(timeEntries.endedAt))!;
 // A timer that would be billable once it is stopped.
-const isRunning = and(isNull(timeEntries.endedAt), inArray(timeEntries.billingStatus, ['not_billed', 'awaiting_approval']))!;
+const isRunning = () => and(isNull(timeEntries.endedAt), inArray(timeEntries.billingStatus, ['not_billed', 'awaiting_approval']))!;
 
 /** The time of an organization that an invoice for these days (`YYYY-MM-DD`) does not take. */
 export async function leftOutOfOrg(
@@ -157,8 +157,8 @@ export async function leftOutOfOrg(
         eq(invoiceLines.sourceType, 'time_entry'), eq(invoiceLines.sourceId, timeEntries.id), eq(invoices.status, 'draft'),
       ))),
     )!, actor),
-    waiting: await groupOf(ofOrg, and(isWaiting, to ? lte(timeEntries.endedAt, to) : undefined)!, actor),
-    running: await groupOf(ofOrg, and(isRunning, to ? lte(timeEntries.startedAt, to) : undefined)!, actor),
+    waiting: await groupOf(ofOrg, and(isWaiting(), to ? lte(timeEntries.endedAt, to) : undefined)!, actor),
+    running: await groupOf(ofOrg, and(isRunning(), to ? lte(timeEntries.startedAt, to) : undefined)!, actor),
   };
 }
 
@@ -167,8 +167,8 @@ export async function leftOutOfTicket(ticketId: string, actor: AssemblyActor): P
   const ofTicket = eq(timeEntries.ticketId, ticketId);
   return {
     older: { count: 0, entries: [] },
-    waiting: await groupOf(ofTicket, isWaiting, actor),
-    running: await groupOf(ofTicket, isRunning, actor),
+    waiting: await groupOf(ofTicket, isWaiting(), actor),
+    running: await groupOf(ofTicket, isRunning(), actor),
   };
 }
 

@@ -598,7 +598,7 @@ export default function MonitorsTab({
                         type="button"
                         data-testid={`monitors-tab-item-enabled-${it.monitorId}`}
                         onClick={() => handleToggleEnabled(it.monitorId)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${it.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${it.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
                       >
                         <span
                           className={`inline-block h-5 w-5 rounded-full bg-white transition ${it.enabled ? "translate-x-5" : "translate-x-1"}`}

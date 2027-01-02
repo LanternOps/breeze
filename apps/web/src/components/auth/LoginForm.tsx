@@ -163,16 +163,11 @@ export default function LoginForm({
       </div>
 
       {!collapsed && (
-        <div ref={passwordBlockRef} className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label htmlFor="password" className="text-sm font-medium">
-              {t('fields.password', { defaultValue: 'Password' })}
-            </label>
-            <a href="/forgot-password" className="text-sm text-primary hover:underline">
-              {t('login.forgotPassword', { defaultValue: 'Forgot password?' })}
-            </a>
-          </div>
-          <div>
+        <div ref={passwordBlockRef} className="grid grid-cols-[1fr_auto] items-center gap-y-2">
+          <label htmlFor="password" className="justify-self-start text-sm font-medium">
+            {t('fields.password', { defaultValue: 'Password' })}
+          </label>
+          <div className="col-span-2">
             <input
               id="password"
               type="password"
@@ -185,6 +180,10 @@ export default function LoginForm({
             />
             <FieldError id={passwordErrorId} testId="login-password-error">{errors.password?.message}</FieldError>
           </div>
+          {/* After the field for Tab, above it for the eye: who types without looking must not open it. */}
+          <a href="/forgot-password" className="col-start-2 row-start-1 text-sm text-primary hover:underline">
+            {t('login.forgotPassword', { defaultValue: 'Forgot password?' })}
+          </a>
         </div>
       )}
 

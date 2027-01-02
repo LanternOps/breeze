@@ -424,7 +424,7 @@ export default function PeripheralPolicyForm({
               role="switch"
               aria-checked={isActive}
               onClick={() => setIsActive(!isActive)}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${isActive ? "bg-primary" : "bg-muted"}`}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${isActive ? "bg-primary" : "bg-muted"}`}
             >
               <span
                 className={`inline-block h-4 w-4 rounded-full bg-white transition ${isActive ? "translate-x-6" : "translate-x-1"}`}

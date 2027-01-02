@@ -1455,7 +1455,7 @@ export default function ApprovalsInbox() {
       // Genuine session expiry — send the user to login the same way
       // loadApprovals does.
       if (kind === null) UNAUTHORIZED();
-      else setDecisionError(approval.id, kind, err instanceof ActionError);
+      else setDecisionError(approval.id, kind, err instanceof ActionError && kind !== 'reauthRequired');
       if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setDecidingIds(new Set());
@@ -1562,7 +1562,7 @@ export default function ApprovalsInbox() {
       if (secret && !codeSent) restoreCode(target.approval.id, secret.value);
       const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
-      else setDecisionError(target.approval.id, kind, err instanceof ActionError);
+      else setDecisionError(target.approval.id, kind, err instanceof ActionError && kind !== 'reauthRequired');
       if (kind !== null && STALE_LIST_KINDS.has(kind)) {
         // The card says what happened, and its buttons wait for the read; the question does not.
         setAlwaysAllowBusy(false);

@@ -61,6 +61,13 @@ function savedSettings(): Record<string, any> {
 }
 
 describe('WarrantyTab', () => {
+  it('each switch says what it switches and is not squeezed beside a long text', () => {
+    render(<WarrantyTab {...baseProps} />);
+    expect(screen.getByRole('switch', { name: 'Enable warranty expiry alerts' })).toBe(screen.getByTestId('warranty-tab-alerts-toggle'));
+    expect(screen.getByRole('switch', { name: 'Collect HP warranty from the device' })).toBe(screen.getByTestId('warranty-tab-hp-cmsl-toggle'));
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   beforeEach(() => {
     saveMock.mockClear();
     fetchWithAuthMock.mockReset();

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deviceEventLogHash, eventLogFilterFromHash } from '@/lib/deviceEventLogLink';
 import { fetchWithAuth } from '../../stores/auth';
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '../../lib/cancellableRequest';
 import DeviceChangeHistoryTab from './DeviceChangeHistoryTab';
 import DeviceEventLogViewer from './DeviceEventLogViewer';
 import DeviceLogsTab from './DeviceLogsTab';
@@ -155,19 +156,20 @@ describe('Activities that could not be read', () => {
   });
 
   it('gives up on a server that never answers, and offers Retry', async () => {
-    const limit = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       // As the real function: with a signal of the caller's own, that one alone ends the request.
       request.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
         init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
       }));
       render(<DeviceEventLogViewer deviceId="d1" />);
-      await waitFor(() => expect(timeout).toHaveBeenCalledWith(30_000));
-      await act(async () => limit.abort(new DOMException('too late', 'TimeoutError')));
+      await waitFor(() => expect(request).toHaveBeenCalled());
+      await act(async () => vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1_000));
+      expect(screen.queryByTestId('device-activities-error-retry')).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(1_000));
       expect(await screen.findByTestId('device-activities-error-retry')).toBeInTheDocument();
     } finally {
-      timeout.mockRestore();
+      vi.useRealTimers();
     }
   });
 

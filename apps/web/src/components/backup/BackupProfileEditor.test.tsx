@@ -32,6 +32,11 @@ const open = () => {
 };
 
 describe('BackupProfileEditor: fields with their label (#14905)', () => {
+  it('no switch is squeezed beside a long text', () => {
+    open();
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   it('names the backup type of SQL Server', async () => {
     open();
     const type = screen.getByRole('combobox', { name: 'Backup type' });

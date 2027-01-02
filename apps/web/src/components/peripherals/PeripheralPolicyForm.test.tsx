@@ -203,6 +203,11 @@ function wallClockInEffectiveZone(iso: string): string {
 // #9621: labels pair with their controls, and the exception expiry is edited in
 // the browser's local time (it is stored as a UTC ISO string).
 describe('PeripheralPolicyForm — accessible labels and local expiry (#9621)', () => {
+  it('no switch is squeezed beside a long text', () => {
+    render(<PeripheralPolicyForm onClose={() => {}} />);
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   const originalTz = process.env.TZ;
   const policyWithExpiry = {
     id: 'pol-9',

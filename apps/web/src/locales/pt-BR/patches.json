@@ -726,7 +726,7 @@
     "placeholders": {
       "name": "ex.: Piloto, Geral",
       "description": "Opcional — para que este anel serve",
-      "noDeadline": "Sem prazo"
+      "noDeadline": "Quando a retenção termina"
     },
     "help": {
       "rolloutOrder": "Define apenas a posição do anel na lista. Para que um anel espere mais do que outro, ative “Aprovar automaticamente” e dê a ele mais dias em “Reter após o lançamento”.",

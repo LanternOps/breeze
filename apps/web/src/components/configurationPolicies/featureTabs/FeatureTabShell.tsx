@@ -375,7 +375,7 @@ export default function FeatureTabShell({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/50">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted/50">
               {icon}
             </div>
             <div>
