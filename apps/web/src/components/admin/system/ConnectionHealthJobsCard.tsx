@@ -141,7 +141,7 @@ export default function ConnectionHealthJobsCard() {
     <div
       key={id}
       data-testid={`connection-health-job-${id}`}
-      className="flex items-center justify-between gap-3 px-3 py-2"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:flex-nowrap"
     >
       <div className="min-w-0">
         <div className="text-sm font-medium">
@@ -207,10 +207,10 @@ export default function ConnectionHealthJobsCard() {
                   <li
                     key={k.kind}
                     data-testid={`connection-health-kind-${k.kind}`}
-                    className="flex items-center justify-between gap-3 px-3 py-1.5"
+                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5"
                   >
                     <code className="font-mono text-xs break-all">{k.kind}</code>
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       {k.state === 'failing' && (
                         <span className="text-xs text-red-800 dark:text-red-200">
                           {t('admin.systemPage.connectionHealthJobs.failureStreak', { count: k.failureStreak })}

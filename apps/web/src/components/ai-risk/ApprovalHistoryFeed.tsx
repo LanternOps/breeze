@@ -88,11 +88,11 @@ export function ApprovalHistoryHeader({
     { label: t("aiRiskApprovalHistoryFeed.rejected"), value: "rejected" },
   ];
   return (
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className="text-lg font-semibold">
           {t("aiRiskApprovalHistoryFeed.tier3ApprovalHistory")}
         </h2>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {filters.map((f) => (
             <button
               key={f.value}
