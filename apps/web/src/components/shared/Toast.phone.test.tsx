@@ -77,6 +77,41 @@ describe('messages on a phone', () => {
     await vi.waitFor(() => expect(stack().bottom).toBe('var(--breeze-toast-bottom, 1.5rem)'));
   });
 
+  it('still move for a window that opens after a page change, which puts a new body in place', async () => {
+    panel = { top: 50, bottom: 690 };
+    render(<ToastContainer />);
+    say();
+    const place = stack();
+    const old = document.body;
+    const next = document.createElement('body');
+    next.append(...old.childNodes);
+    old.replaceWith(next);
+    const dialog = document.createElement('div');
+    try {
+      await new Promise((done) => { setTimeout(done, 50); });
+      dialog.className = 'dialog-panel';
+      dialog.setAttribute('role', 'dialog');
+      next.append(dialog);
+      await vi.waitFor(() => expect(place.top).toBe('345px'));
+    } finally {
+      dialog.remove();
+      old.append(...next.childNodes);
+      next.replaceWith(old);
+    }
+  });
+
+  it('are measured again once the window has finished coming in', async () => {
+    // It grows from 95 %: at first there seems to be room above it.
+    panel = { top: 70, bottom: 670 };
+    render(windowOf());
+    say();
+    await vi.waitFor(() => expect(stack().top).toBe('8px'));
+    await new Promise((done) => { setTimeout(done, 50); });
+    panel = { top: 55, bottom: 685 };
+    act(() => { screen.getByRole('dialog').dispatchEvent(new Event('animationend', { bubbles: true })); });
+    await vi.waitFor(() => expect(stack().top).toBe('345px'));
+  });
+
   it('stand above the bar that is docked to the lower edge', async () => {
     bar = { top: 635, bottom: HEIGHT };
     render(<><div role="toolbar" style={{ position: 'fixed' }} /><ToastContainer /></>);

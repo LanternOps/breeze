@@ -59,14 +59,18 @@ export function useToastPhonePlace(stack: RefObject<HTMLElement | null>, shown: 
     resized?.observe(stack.current!);
     // A window or the bar comes and goes; a window taller than the screen scrolls with its layer.
     const changed = new MutationObserver(soon);
-    changed.observe(document.body, { childList: true, subtree: true });
+    // Not the body: a page change puts a new one in place, and the messages stay.
+    changed.observe(document.documentElement, { childList: true, subtree: true });
     window.addEventListener('resize', soon);
+    // A window is measured smaller than it is while it comes in.
+    document.addEventListener('animationend', soon);
     document.addEventListener('scroll', soon, { capture: true, passive: true });
     return () => {
       cancelAnimationFrame(frame);
       resized?.disconnect();
       changed.disconnect();
       window.removeEventListener('resize', soon);
+      document.removeEventListener('animationend', soon);
       document.removeEventListener('scroll', soon, { capture: true });
       setPlace(null);
     };
