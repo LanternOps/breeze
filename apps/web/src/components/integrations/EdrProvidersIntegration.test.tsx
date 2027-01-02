@@ -315,6 +315,19 @@ describe("EdrProvidersIntegration", () => {
     expect(body).not.toHaveProperty("credentials");
   });
 
+  it("a second press on Add connection keeps what was typed, and goes to the first field", async () => {
+    render(<EdrProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("edr-providers-add"));
+    fireEvent.change(screen.getByTestId("edr-add-cred-apiKey"), { target: { value: "typed-secret" } });
+    fireEvent.click(screen.getByTestId("edr-providers-add"));
+    expect(screen.getByTestId("edr-add-cred-apiKey")).toHaveValue("typed-secret");
+    expect(screen.getByTestId("edr-add-provider")).toHaveFocus();
+    // Taken out again, there is nothing to keep.
+    fireEvent.change(screen.getByTestId("edr-add-cred-apiKey"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("edr-providers-add"));
+    expect(screen.queryByTestId("edr-add-form")).toBeNull();
+  });
+
   it("Cancel in the credential editor discards typed secrets and the URL", async () => {
     connections = [conn({ provider: "fakevendor" })];
     render(<EdrProvidersIntegration />);

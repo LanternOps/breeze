@@ -100,10 +100,10 @@ export default function EdrProvidersIntegration() {
   }, [load]);
 
   const selected = providers.find((p) => p.key === form.provider) ?? providers[0];
-  useUnsavedForm(
-    canManage && adding && (selected?.key !== providers[0]?.key
-      || [form.name, form.baseUrl, form.detectionInterval, form.inventoryInterval, ...Object.values(form.creds)].some((typed) => typed !== "")),
-  );
+  const typed = adding && (selected?.key !== providers[0]?.key
+    || [form.name, form.baseUrl, form.detectionInterval, form.inventoryInterval, ...Object.values(form.creds)].some((value) => value !== ""));
+  useUnsavedForm(canManage && typed);
+  const firstField = useRef<HTMLSelectElement>(null);
   const fields = selected?.credentialFields ?? [];
   const policy = selected?.baseUrlPolicy ?? null;
   const detection = parseInterval(form.detectionInterval);
@@ -118,6 +118,11 @@ export default function EdrProvidersIntegration() {
     inventory !== undefined;
 
   const openAdd = () => {
+    // Cancel gives up what was typed; this button does not.
+    if (typed) {
+      firstField.current?.focus();
+      return;
+    }
     setAdding((v) => !v);
     setForm(EMPTY_FORM);
   };
@@ -205,6 +210,7 @@ export default function EdrProvidersIntegration() {
                 <label className="text-sm">
                   <span className="text-xs text-muted-foreground">{t("edrProviders.providerLabel")}</span>
                   <select
+                    ref={firstField}
                     data-testid="edr-add-provider"
                     value={selected.key}
                     onChange={(e) => setForm({ ...EMPTY_FORM, provider: e.target.value, name: form.name })}
