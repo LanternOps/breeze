@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Loader2, RefreshCw, SearchCheck, Sparkles } from 'lucide-react';
+import { usePermissions } from '../../lib/permissions';
 import type { ResearchPanelState } from './suggestionGroups';
 
 type ResearchControlsProps = {
@@ -23,6 +24,8 @@ type ResearchControlsProps = {
 export default function ResearchControls(props: ResearchControlsProps) {
   const { t } = useTranslation('common');
   const { state } = props;
+  // POST /research, for the button and both retries. Generate asks for what the whole panel does.
+  const mayResearch = usePermissions().can('ai_sessions', 'use');
   const inert = props.disabled || props.busy || state.kind === 'running';
   return (
     <div className="space-y-2">
@@ -38,16 +41,18 @@ export default function ResearchControls(props: ResearchControlsProps) {
           <Sparkles className="h-4 w-4" />
           {props.generateLabel}
         </button>
-        <button
-          type="button"
-          data-testid="research-deeper"
-          disabled={inert}
-          onClick={props.onResearchDeeper}
-          className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <SearchCheck className="h-4 w-4" />
-          {t('longTail.remediation.RemediationSuggestionsPanel.research.deeper')}
-        </button>
+        {mayResearch && (
+          <button
+            type="button"
+            data-testid="research-deeper"
+            disabled={inert}
+            onClick={props.onResearchDeeper}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <SearchCheck className="h-4 w-4" />
+            {t('longTail.remediation.RemediationSuggestionsPanel.research.deeper')}
+          </button>
+        )}
       </div>
       {state.kind === 'running' && (
         <p data-testid="research-state-running" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -66,19 +71,23 @@ export default function ResearchControls(props: ResearchControlsProps) {
       {state.kind === 'failed' && (
         <div data-testid="research-state-failed" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm">
           {t('longTail.remediation.RemediationSuggestionsPanel.research.failed')}
-          <button type="button" data-testid="research-retry" disabled={props.busy} onClick={props.onRetry} className="inline-flex items-center gap-1 underline disabled:opacity-60">
-            <RefreshCw className="h-3 w-3" />
-            {t('longTail.remediation.RemediationSuggestionsPanel.research.retry')}
-          </button>
+          {mayResearch && (
+            <button type="button" data-testid="research-retry" disabled={props.busy} onClick={props.onRetry} className="inline-flex items-center gap-1 underline disabled:opacity-60">
+              <RefreshCw className="h-3 w-3" />
+              {t('longTail.remediation.RemediationSuggestionsPanel.research.retry')}
+            </button>
+          )}
         </div>
       )}
       {state.kind === 'request_error' && (
         <div data-testid="research-state-request-error" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm">
           {t('longTail.remediation.RemediationSuggestionsPanel.errors.researchFailed')}
-          <button type="button" data-testid="research-retry" disabled={props.busy} onClick={props.onRetry} className="inline-flex items-center gap-1 underline disabled:opacity-60">
-            <RefreshCw className="h-3 w-3" />
-            {t('longTail.remediation.RemediationSuggestionsPanel.research.retry')}
-          </button>
+          {mayResearch && (
+            <button type="button" data-testid="research-retry" disabled={props.busy} onClick={props.onRetry} className="inline-flex items-center gap-1 underline disabled:opacity-60">
+              <RefreshCw className="h-3 w-3" />
+              {t('longTail.remediation.RemediationSuggestionsPanel.research.retry')}
+            </button>
+          )}
         </div>
       )}
       {state.kind === 'no_safe_fix' && (

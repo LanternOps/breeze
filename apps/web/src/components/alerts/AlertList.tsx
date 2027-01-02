@@ -185,6 +185,8 @@ export default function AlertList({
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can('alerts', 'acknowledge');
   const canWrite = can('alerts', 'write');
+  // What POST /ai/agents/verdicts/:id/feedback asks for.
+  const canVote = can('ai_agents', 'read');
 
   useEffect(() => {
     const present = new Set(withOtherPages(alerts, matching).map(a => a.id));
@@ -512,7 +514,7 @@ export default function AlertList({
                         <AlertVerdictBadge
                           compact
                           verdict={alert.aiVerdict}
-                          onFeedback={value => submitVerdictFeedback(alert.aiVerdict!.id, value)}
+                          onFeedback={canVote ? value => submitVerdictFeedback(alert.aiVerdict!.id, value) : undefined}
                         />
                       ) : (
                         <span title={t('alertVerdict.none')}>—</span>

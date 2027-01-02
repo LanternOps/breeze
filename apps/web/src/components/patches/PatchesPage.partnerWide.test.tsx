@@ -204,7 +204,7 @@ describe('PatchesPage for an org-scope user with canManagePartnerWide: false', (
     // Org users already never see the rings tab; the new note is only for partner users.
     expect(screen.queryByTestId('patch-tab-rings')).toBeNull();
     expect(screen.queryByTestId('patches-partner-wide-notice')).toBeNull();
-    expect(screen.getByTestId('patch-bulk-approve')).not.toHaveAttribute('title');
+    expect(screen.getByTestId('patch-bulk-approve')).toHaveAttribute('title', 'Patch approvals are managed at the partner level');
 
     fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
     expect(await screen.findByTestId('patch-approval-scope-notice')).toHaveTextContent(

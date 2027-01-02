@@ -1740,6 +1740,7 @@
       "filters": "Filter",
       "clear": "Löschen",
       "exportLogs": "Protokolle exportieren",
+      "exportNoPermission": "Ihre Rolle hat dafür keine Berechtigung.",
       "empty": "Keine Auditprotokolle gefunden.",
       "viewDetails": "Details anzeigen",
       "errors": {

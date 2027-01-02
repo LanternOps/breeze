@@ -1,9 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import '../../lib/i18n';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import SuggestionRow from './SuggestionRow';
 import type { RemediationSuggestion } from './suggestionRowModel';
+
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 const suggestion: RemediationSuggestion = {
   id: 's-1',

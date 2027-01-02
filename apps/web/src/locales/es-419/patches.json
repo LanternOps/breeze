@@ -69,6 +69,7 @@
       "view": "Ver"
     },
     "export": {
+      "noPermission": "Su rol no tiene el permiso necesario.",
       "selectOrganization": "Seleccione una organización para exportar un informe de cumplimiento",
       "generateFailed": "No se pudo generar el informe",
       "queued": "Informe de cumplimiento {{reportId}} en cola. Preparando descarga...",

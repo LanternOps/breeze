@@ -7,6 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { handleActionError } from '@/lib/runAction';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
@@ -77,6 +78,9 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
   const { organizations, currentOrgId } = useOrgStore();
   // The report needs one organization: the switcher's, or the ring's.
   const canExport = currentOrgId !== null || !!ringId;
+  const { permissions, can } = usePermissions();
+  /** The report and its download ask for reports:export, its state for reports:read. Not said while the permissions are still being read. */
+  const exportDenied = permissions !== undefined && !(can('reports', 'export') && can('reports', 'read'));
   const context = useMemo<DeviceListContext>(
     () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
     [currentOrgId],
@@ -338,6 +342,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
         loading={summaryLoading}
         exporting={exporting}
         canExport={canExport}
+        exportDenied={exportDenied}
         onExport={() => void handleExport()}
         onRefresh={refresh}
       />

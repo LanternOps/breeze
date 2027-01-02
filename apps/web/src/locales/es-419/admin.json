@@ -1740,6 +1740,7 @@
       "filters": "Filtros",
       "clear": "Limpiar",
       "exportLogs": "Exportar registros",
+      "exportNoPermission": "Su rol no tiene el permiso necesario.",
       "empty": "No se encontraron registros de auditoría.",
       "viewDetails": "Ver detalles",
       "errors": {

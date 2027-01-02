@@ -11,9 +11,10 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
-import { fetchWithAuth } from "../../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../../stores/auth";
 import ReadFailed from "../../shared/ReadFailed";
 import { MissingValue, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../../shared/states";
+import { usePermissions } from "@/lib/permissions";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { resolvedFormattingLocale } from "@/lib/i18n/format";
@@ -101,6 +102,10 @@ export default function MonitorsTab({
   // Explicit null = partner-owned policy (#1724); undefined = unknown, so no filtering.
   const isPartnerPolicy = orgId === null;
   const readOnly = useFeatureReadOnly();
+  // What POST /monitor-definitions asks for; the policy itself asks for another permission.
+  // A policy for all organizations takes the new monitor only from a person who has all of them.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const mayCreateMonitor = usePermissions().can("alerts", "write") && (!isPartnerPolicy || canManagePartnerWide);
   const { t } = useTranslation("policies");
   const linkOf = (type: string) => allLinks.find((link) => link.featureType === type);
   const inlineRules = (linkOf("alert_rule")?.inlineSettings as { items?: Array<{ name?: string; conditions?: Array<Record<string, unknown>> }> } | undefined)?.items ?? [];
@@ -352,7 +357,7 @@ export default function MonitorsTab({
             )}
           </label>
           {/* Attaching a new monitor needs the policy's id: not offered on the create page. */}
-          {policyId && (
+          {policyId && mayCreateMonitor && (
             <a data-testid="monitors-tab-create"
               href={`/alerts/monitors/new#policy=${encodeURIComponent(policyId)}`}
               className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-muted">

@@ -69,6 +69,7 @@
       "view": "Anzeigen"
     },
     "export": {
+      "noPermission": "Ihre Rolle hat dafür keine Berechtigung.",
       "selectOrganization": "Organisation auswählen, um einen Compliance-Bericht zu exportieren",
       "generateFailed": "Bericht konnte nicht erstellt werden",
       "queued": "Compliance-Bericht {{reportId}} wurde in die Warteschlange eingereiht. Download wird vorbereitet...",

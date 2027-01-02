@@ -5,10 +5,12 @@ import { FeatureDirtyReporterContext } from './featureEditing';
 import type { FeatureTabProps } from './types';
 
 // With the real useFeatureLink: the error and the unsaved mark come from a request that fails.
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../monitoring/conversion/ConversionLedger', () => ({ default: () => null }));
 vi.mock('../../monitoring/conversion/NeedsConversionPanel', () => ({ default: () => null }));
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth }));
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), useAuthStore: () => undefined, fetchWithAuth }));
 
 const MONITORS = [
   { id: 'mon-a', name: 'Org CPU', kind: 'cpu', severity: 'warning', enabled: true, orgId: 'org-1' },

@@ -69,6 +69,7 @@
       "view": "Ver"
     },
     "export": {
+      "noPermission": "Sua função não tem a permissão necessária.",
       "selectOrganization": "Selecione uma organização para exportar um relatório de conformidade",
       "generateFailed": "Falha ao gerar relatório",
       "queued": "Relatório de conformidade {{reportId}} enfileirado. Preparando download...",
