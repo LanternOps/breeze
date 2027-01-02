@@ -32,8 +32,8 @@ export interface ListData<Row, Q> {
   sorted: Row[] | null;
   /** The list state of the request `error` answers; null without an error. */
   errorState: ListQueryState | null;
-  /** The last quiet re-read failed, so the rows shown may be old. Null when they are not. */
-  stale: { retry(): void; retrying: boolean } | null;
+  /** The last re-read failed, so the rows shown may be old. Null when they are not. */
+  stale: { retry(): unknown; retrying: boolean } | null;
   retry(): void;
 }
 
@@ -322,12 +322,15 @@ export function useListData<Row, Q>({
 
   if (staticPage && source.kind === 'static') {
     const staticLoading = source.loading === true;
-    const staticError = source.error ? toLoadError(source.error) : null;
+    const staleError = source.staleError ? toLoadError(source.staleError) : null;
+    // As from a server source: nothing that was read before stays after a refusal.
+    const refused = isRefusal(staleError);
+    const staticError = source.error ? toLoadError(source.error) : refused ? staleError : null;
     return {
-      rows: staticPage.rows,
-      total: staticPage.total,
+      rows: refused ? [] : staticPage.rows,
+      total: refused ? null : staticPage.total,
       // The first fetch has not answered yet: the loading state, not "empty".
-      loaded: !(staticLoading && source.rows.length === 0),
+      loaded: !refused && !(staticLoading && source.rows.length === 0),
       loading: staticLoading,
       error: staticError,
       query: null,
@@ -336,7 +339,7 @@ export function useListData<Row, Q>({
       matching: staticRows,
       sorted: sortedRows,
       errorState: staticError ? state : null,
-      stale: null,
+      stale: staleError && !refused ? { retry: () => source.onRetry?.(), retrying: staticLoading } : null,
       retry,
     };
   }

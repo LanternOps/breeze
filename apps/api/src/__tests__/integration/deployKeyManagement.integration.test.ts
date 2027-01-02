@@ -309,10 +309,25 @@ describe('list', () => {
        WHERE id = ${old.key.id}::uuid`);
     await insertKeys(500, { status: 'revoked' });
 
-    const listed = okOrThrow(await listDeployKeys(actor)).keys;
+    const { keys: listed, hasMore } = okOrThrow(await listDeployKeys(actor));
     expect(listed).toHaveLength(500);
     expect(listed[0]!.id).toBe(old.key.id);
     expect(listed.slice(1).every((k) => k.status === 'revoked')).toBe(true);
+    expect(hasMore).toBe(true);
+  });
+
+  it('says that there are no more when the keys are exactly as many as the limit', async () => {
+    await insertKeys(500, { status: 'revoked' });
+    const listed = okOrThrow(await listDeployKeys(actor));
+    expect(listed.keys).toHaveLength(500);
+    expect(listed.hasMore).toBe(false);
+  });
+
+  it('counts only the keys of the partner', async () => {
+    const other = await eligiblePartner();
+    okOrThrow(await mintDeployKey({ actor: await actorFor(other.id), key: baseKey, stepUp: null }));
+    await insertKeys(500, { status: 'revoked' });
+    expect(okOrThrow(await listDeployKeys(actor)).hasMore).toBe(false);
   });
 });
 

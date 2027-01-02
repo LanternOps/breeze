@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -343,7 +344,7 @@ describe('RecoveryBootstrapTab', () => {
     expect(screen.getByText('breeze_proxy')).toBeTruthy();
     expect(screen.getByText('snapshots/provider-snap-1')).toBeTruthy();
     expect(screen.getByText('Bootable recovery media')).toBeTruthy();
-    expect(screen.getByText(/helperBinaryDigestVerified:/)).toBeTruthy();
+    expect(screen.getByText(/Checksum checked:/)).toBeTruthy();
     // W04b: the boot-media catalog is the static release ISO list — its
     // rows carry a sha256 (rendered directly), not the old per-artifact
     // bootTemplate* trust metadata.
@@ -807,6 +808,37 @@ describe('RecoveryBootstrapTab', () => {
 
   // #12566: a Preview is a real sign-in with the token. Once the recovery
   // helper holds a session, a Preview cannot help and must not be sent.
+  it('leads from an opened token to its device and its snapshot', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input) === '/backup/bmr/tokens/token-9'
+      ? makeJsonResponse({ id: 'token-9', deviceId: 'd-9', device: { id: 'd-9', hostname: 'srv-09', displayName: 'Files' }, snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T10:00:00Z', expiresAt: '2099-04-01T10:00:00Z' })
+      : base(input, init)));
+    render(<RecoveryBootstrapTab />);
+    await screen.findByRole('option', { name: /Nightly Snapshot/ });
+    fireEvent.change(document.getElementById('recovery-bootstrap-load-id')!, { target: { value: 'token-9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    const link = await screen.findByTestId('recovery-token-snapshot-link');
+    expect(link).toHaveAttribute('href', '#snapshots&snapshot=snapshot-1');
+    expect(link).toHaveTextContent('Nightly Snapshot');
+    expect(document.querySelector('a[href="/devices/d-9"]')).not.toBeNull();
+  });
+
+  it('says what is wrong with a new token in the language of the person', async () => {
+    await loadLocale('de-DE');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    try {
+      render(<RecoveryBootstrapTab />);
+      await screen.findByRole('option', { name: /Nightly Snapshot/ });
+      fireEvent.change(document.getElementById('recovery-bootstrap-snapshot')!, { target: { value: 'snapshot-1' } });
+      fireEvent.change(document.getElementById('recovery-bootstrap-target-config')!, { target: { value: '{no' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Token erstellen' }));
+      expect(await screen.findByText('Die Zielkonfiguration ist kein gültiges JSON.')).toBeInTheDocument();
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+
   describe('Preview gating (#12566)', () => {
     const authenticateCalls = () =>
       fetchMock.mock.calls.filter(([url]) => String(url) === '/backup/bmr/recover/authenticate');
@@ -1207,7 +1239,7 @@ describe('RecoveryBootstrapTab token list', () => {
     pages['/backup/bmr/tokens/token-1'] = () => makeJsonResponse({ id: 'token-1', status: 'revoked' });
     pages['/backup/bmr/boot-media?limit=100'] = () => makeJsonResponse({}, false);
     render(<RecoveryBootstrapTab />);
-    expect(await screen.findByText('Ready Signed')).toBeInTheDocument();
+    expect(await screen.findByText('Ready, signed')).toBeInTheDocument();
     let late!: (r: Response) => void;
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/backup/bmr/media')
@@ -1215,9 +1247,9 @@ describe('RecoveryBootstrapTab token list', () => {
     fireEvent.click(within(screen.getByTestId('recovery-boot-media-error')).getByRole('button', { name: 'Retry' }));
     await press('token-1', 'Revoke');
     await confirmRevoke();
-    await waitFor(() => expect(screen.queryByText('Ready Signed')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Ready, signed')).toBeNull());
     await act(async () => late(makeJsonResponse({ data: [bundle] })));
-    expect(screen.queryByText('Ready Signed')).toBeNull();
+    expect(screen.queryByText('Ready, signed')).toBeNull();
   });
 
   it.each([

@@ -31,7 +31,8 @@ export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false
         ref={ref}
         type="checkbox"
         checked={selection.pageState === 'all'}
-        disabled={disabled}
+        disabled={disabled || selection.pageReason != null}
+        title={selection.pageReason || undefined}
         onChange={() => selection.onTogglePage()}
         data-testid={testId}
         className={boxClass}

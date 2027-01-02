@@ -682,3 +682,22 @@ describe('the wizard on the page', () => {
     await waitFor(() => expect(reads('/c2c/connections')).toBe(2));
   });
 });
+
+describe('the configuration of a job', () => {
+  it('opens from the job', async () => {
+    render(<C2CDashboard />);
+    await openTab('jobs');
+    const link = within(await screen.findByTestId('c2c-jobs-table-table')).getByRole('link', { name: CONFIG.name });
+    fireEvent.click(link);
+    expect(await screen.findByDisplayValue(CONFIG.name)).toBeInTheDocument();
+  });
+
+  it('is plain text for a person who may not change it', async () => {
+    signIn([]);
+    render(<C2CDashboard />);
+    await openTab('jobs');
+    const table = within(await screen.findByTestId('c2c-jobs-table-table'));
+    expect(await table.findByText(CONFIG.name)).toBeInTheDocument();
+    expect(table.queryByRole('link', { name: CONFIG.name })).toBeNull();
+  });
+});

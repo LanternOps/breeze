@@ -28,7 +28,7 @@ import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
-import { SearchBox } from '../shared/filter/SearchBox';
+import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromStatus, MissingValue } from '../shared/states';
 import { EMBEDDED_PAGE_SIZES } from './SignedAgreementsList';
@@ -73,7 +73,7 @@ export default function AgreementRequestsTable({
     if (!res.ok) throw loadErrorFromStatus(res.status, body);
     if (!body) throw new Error('the agreement requests came without a body');
     return body.data ?? [];
-  }, 'agreement-requests');
+  });
   const { rows } = list.source;
   const { reload } = list.read;
   const seenReload = useRef(reloadKey);
@@ -300,7 +300,6 @@ export default function AgreementRequestsTable({
 
   return (
     <>
-      {list.staleNotice}
       <ObjectList<AgreementRequestRow, never>
         listId={lockedContractId ? 'agreement-requests-contract' : lockedOrgId ? 'agreement-requests-org' : 'agreement-requests'}
         hashPrefix={lockedOrgId || lockedContractId ? 'agreements' : undefined}
@@ -316,9 +315,7 @@ export default function AgreementRequestsTable({
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t('agreements.requests.search')} wait={false} testId="agreement-requests-filter-search" />
-          </div>
+          <FilterBar state={bar} fields={[]} search={{ scope: t('agreements.requests.search'), wait: false }} testId="agreement-requests-filter" />
         )}
         states={{
           empty: (
