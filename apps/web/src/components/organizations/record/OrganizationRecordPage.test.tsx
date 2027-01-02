@@ -911,3 +911,37 @@ describe('OrganizationRecordPage — Users tab', () => {
     expect(usersTab()).toBeNull();
   });
 });
+
+describe('OrganizationRecordPage — an archived organization', () => {
+  const show = async (status: string, permissions?: Permission[]) => {
+    seedAuth(PARTNER_TOKEN, permissions);
+    routeFetch({ [`/orgs/organizations/${RECORD_ORG}`]: () => json({ ...ORG_BODY, status, archived: true }) });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    return screen.findByTestId('org-record-archived-banner');
+  };
+  const READ = ['organizations', 'reports'].map((resource) => ({ resource, action: 'read' })) as Permission[];
+
+  it('offers no Restore to a person who can only read, and does not tell them to', async () => {
+    const banner = await show('archived', READ);
+    expect(banner).toHaveTextContent(/^This organization is archived and read only\.$/);
+    expect(screen.queryByTestId('org-record-restore')).toBeNull();
+  });
+
+  it('offers it with organizations:write, the right of the route', async () => {
+    const banner = await show('archived', [...READ, { resource: 'organizations', action: 'write' } as Permission]);
+    expect(banner).toHaveTextContent('Restore it to make changes.');
+    expect(screen.getByTestId('org-record-restore')).toBeInTheDocument();
+  });
+
+  it('says archived while its agents are still being removed, also in the history of reports', async () => {
+    await show('offboarding');
+    expect(screen.getByTestId('org-record-status')).toHaveTextContent(/^Archived$/);
+    expect(await screen.findByTestId('org-report-history')).toHaveTextContent(/archived/i);
+    expect(screen.getByTestId('org-report-history')).not.toHaveTextContent(/offboarding/i);
+  });
+
+  it('still says that it is being deleted for good', async () => {
+    await show('purging');
+    expect(screen.getByTestId('org-record-status')).not.toHaveTextContent(/^Archived$/);
+  });
+});

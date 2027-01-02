@@ -220,3 +220,17 @@ describe('ScimProvisioningPanel: a token is created and the status is still bein
     expect(await screen.findByTestId('portal-scim-token-row')).toBeInTheDocument();
   });
 });
+
+it('the focus goes to the label when the form opens, and back to the button after Cancel', async () => {
+  mockStatus(view());
+  render(<ScimProvisioningPanel orgId={ORG} canEdit />);
+  const create = await screen.findByTestId('portal-scim-create');
+  expect(document.body).toHaveFocus();
+  create.focus();
+  fireEvent.click(create);
+  expect(screen.getByTestId('portal-scim-label')).toHaveFocus();
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  fireEvent.click(cancel);
+  expect(screen.getByTestId('portal-scim-create')).toHaveFocus();
+});

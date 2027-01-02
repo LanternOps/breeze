@@ -491,7 +491,7 @@ export default function PolicyEditor({
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t("policyEditor.sections.general")}
         </h3>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-muted-foreground">
               {t("policyEditor.assistant")}

@@ -378,6 +378,8 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     setModal({ kind, org: { ...record, status: record.status as Organization['status'] } as Organization });
   };
 
+  // While its agents are still being removed the server says `offboarding`; this page says archived, as its banner does.
+  const shownStatus = (status: string) => (archived && status === 'offboarding' ? 'archived' : status);
   const statusLabel = (status: string): string => {
     const key = statusLabelKeys[status as Organization['status']];
     return key ? tSettings(/* i18n-dynamic */ key) : status;
@@ -399,7 +401,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
         activeTab={activeTab}
         onTabChange={place.openTab}
         header={(record, { can }) =>
-          orgHeader(t, record, {
+          orgHeader(t, { ...record, status: shownStatus(record.status) }, {
             summary,
             archived,
             mismatchedScopeOrgName: scopeOrgName,
@@ -410,12 +412,12 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
             onArchive: () => open('archive', record),
             onMerge: isPartnerScope ? () => open('merge', record) : undefined,
             onSendMessage: () => setSendMessageOpen(true),
-            banner: archived && <ArchivedBanner restoring={restoring} onRestore={() => void handleRestore()} />,
+            banner: archived && <ArchivedBanner restoring={restoring} onRestore={can('organizations', 'write') ? () => void handleRestore() : undefined} />,
           })
         }
         body={(record, ctx) => (
           <>
-            {archived && <OrgReportHistory orgId={orgId} orgFetch={orgFetch} statusLabel={statusLabel(record.status)} />}
+            {archived && <OrgReportHistory orgId={orgId} orgFetch={orgFetch} statusLabel={statusLabel(shownStatus(record.status))} />}
             <RecordTabs
               // The server answers a tab's reads differently once the org is archived or restored: the open tab reads again.
               key={archived ? 'archived' : 'live'}
@@ -460,15 +462,16 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   );
 }
 
-function ArchivedBanner({ restoring, onRestore }: { restoring: boolean; onRestore: () => void }) {
+/** `onRestore` only for who may restore: the route asks for `organizations:write`. */
+function ArchivedBanner({ restoring, onRestore }: { restoring: boolean; onRestore?: () => void }) {
   const { t } = useTranslation('organizations');
   return (
     <div
       data-testid="org-record-archived-banner"
       className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm"
     >
-      <span>{t('orgRecord.archived.banner')}</span>
-      <button
+      <span>{onRestore ? t('orgRecord.archived.banner') : t('orgRecord.archived.bannerReadOnly')}</span>
+      {onRestore && <button
         type="button"
         data-testid="org-record-restore"
         // Not `disabled`, which would drop focus; `onRestore` takes no second press.
@@ -477,7 +480,7 @@ function ArchivedBanner({ restoring, onRestore }: { restoring: boolean; onRestor
         className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-accent aria-disabled:opacity-60"
       >
         {t('orgRecord.actions.restore')}
-      </button>
+      </button>}
     </div>
   );
 }

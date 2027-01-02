@@ -679,3 +679,16 @@ describe('role windows are dialogs', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
+
+it('each button of a row says which role it is for', () => {
+  const role = (id: string, name: string, isSystem: boolean, userCount: number): Role => ({
+    id, name, isSystem, userCount, description: null, scope: 'partner', createdAt: '2026-05-21T00:00:00Z', updatedAt: '2026-05-21T00:00:00Z',
+  });
+  const none = () => {};
+  render(<RoleManager roles={[role('r1', 'Dispatcher', false, 2), role('r2', 'Technician', false, 1), role('r3', 'Viewer', true, 2)]} onEditRole={none} onCloneRole={none} onDeleteRole={none} onViewUsers={none} />);
+  const names = (id: string) => within(screen.getByTestId(`roles-list-table-row-${id}`)).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
+  expect(names('r1')).toEqual(['Dispatcher', '2 users: Dispatcher', 'Edit: Dispatcher', 'Actions for Dispatcher']);
+  expect(names('r2')).toEqual(['Technician', '1 user: Technician', 'Edit: Technician', 'Actions for Technician']);
+  // A built-in role is only copied.
+  expect(names('r3').slice(0, 3)).toEqual(['Viewer', '2 users: Viewer', 'Clone: Viewer']);
+});

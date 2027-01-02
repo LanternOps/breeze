@@ -107,3 +107,14 @@ describe('CreateTicketFromChatModal', () => {
     });
   });
 });
+
+it('without a name for the organization there is no line in its place', () => {
+  setup({ draft: null, orgName: null, deviceHostname: null });
+  expect(screen.queryByTestId('create-ticket-from-chat-about')).toBeNull();
+  expect(screen.getByTestId('create-ticket-from-chat-modal')).not.toHaveTextContent('Organization');
+});
+
+it('names the computer alone when only that is known', () => {
+  setup({ draft: null, orgName: null });
+  expect(screen.getByTestId('create-ticket-from-chat-about')).toHaveTextContent(/^WKS-04$/);
+});

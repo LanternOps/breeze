@@ -144,7 +144,8 @@
       }
     },
     "archived": {
-      "banner": "Bu kuruluş arşivlendi ve salt okunur. Değişiklik yapmak için geri yükleyin."
+      "banner": "Bu kuruluş arşivlendi ve salt okunur. Değişiklik yapmak için geri yükleyin.",
+      "bannerReadOnly": "Bu kuruluş arşivlendi ve salt okunur."
     },
     "lifecycle": {
       "inaccessible": "Bu kuruluş {{status}} durumunda, bu nedenle canlı verileri kullanılamıyor. Yine de kuruluşlar listesinde görebilirsiniz.",
