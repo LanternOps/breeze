@@ -80,9 +80,10 @@ type FleetRead =
   | 'policies' | 'activePolicies' | 'policyCompliance' | 'deployments' | 'patchCompliance'
   | 'alerts' | 'automations' | 'maintenance' | 'groups' | 'reports';
 
-/** The permission of each read whose route asks for another one than the page does (`devices:read`). */
-const READ_AREAS: Partial<Record<FleetRead, 'alerts' | 'automations' | 'reports'>> = {
-  alerts: 'alerts', automations: 'automations', reports: 'reports',
+/** What the route of each read asks for: the right to read this. */
+const READ_AREAS: Record<FleetRead, 'devices' | 'alerts' | 'automations' | 'reports'> = {
+  policies: 'devices', activePolicies: 'devices', policyCompliance: 'devices', deployments: 'devices', patchCompliance: 'devices',
+  alerts: 'alerts', automations: 'automations', maintenance: 'devices', groups: 'devices', reports: 'reports',
 };
 
 /** `mayRead`: a read that the person may not do is left out, and is no failure. */
@@ -263,7 +264,7 @@ export default function FleetOrchestrationPage() {
   const { can, permissions } = usePermissions();
   // Until the permissions are known everything is asked for, as for a person who may read all of it.
   const closedReads = permissions
-    ? (Object.keys(READ_AREAS) as FleetRead[]).filter((name) => !can(READ_AREAS[name]!, 'read')).join()
+    ? (Object.keys(READ_AREAS) as FleetRead[]).filter((name) => !can(READ_AREAS[name], 'read')).join()
     : '';
 
   // A monotonic load id: an answer for an organization the switcher has since
@@ -670,7 +671,7 @@ function StatChip({
   return (
     <div
       data-testid={`fleet-stat-${testId}`}
-      className="flex flex-1 min-w-[13rem] items-center gap-2 rounded-md border px-3 py-2"
+      className="flex flex-1 min-w-[13rem] flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2"
     >
       <Icon className={cn('h-4 w-4 shrink-0', accentColors[accent])} />
       {opens && href ? (

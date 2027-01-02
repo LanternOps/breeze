@@ -174,6 +174,15 @@ describe('a person who may not read everything', () => {
     for (const path of ['/automations', '/alerts/summary', '/reports']) expect(asked()).not.toContain(path);
   });
 
+  it('who may read none of it is asked nothing and told of no failure', async () => {
+    person.permissions = [{ resource: 'ai_agents', action: 'read' }];
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ error: 'Permission denied' }, 403));
+    await show();
+    expect(asked()).toEqual([]);
+    for (const id of FIGURES) expect(figure(id), id).toBe('—');
+    expect(screen.queryByText(/Some data may be incomplete/)).toBeNull();
+  });
+
   it('whose permissions arrive after the page: what was refused before is no failure then', async () => {
     person.permissions = undefined;
     serveWhatIsAllowed();
