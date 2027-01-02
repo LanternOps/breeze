@@ -1,2 +1,2 @@
 ## State
-Working: all points read in the code, all still open; tests are being written.
+Working: all seven parts are committed and pushed; checks and review are running.
