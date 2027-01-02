@@ -207,7 +207,7 @@ inEnglish('a tab that is measured while another one is open is found', async ({ 
 });
 
 // React says #418 for every page that the server and the browser draw differently. One difference is made by this stage itself.
-test('only the week of the timesheet may differ from what the server drew', async ({ page }) => {
+inEnglish('only the week of the timesheet may differ from what the server drew', async ({ page }) => {
   const thrownIn = async (path: string, shows: string[], what: 'text' | 'HTML') => {
     const stage = await open(page, { path, shows });
     stage.errors.length = 0;
