@@ -338,7 +338,8 @@
       "logFailedSentence": "Falha ao registrar tempo.",
       "notKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Verifique as entradas antes de tentar novamente.",
       "deleted": "Entrada de tempo excluída",
-      "deleteFailed": "Falha ao excluir entrada de tempo."
+      "deleteFailed": "Falha ao excluir entrada de tempo.",
+      "notSaved": "Nenhuma resposta chegou. A lista foi lida de novo: não foi salvo."
     },
     "billedVsWorked": "{{worked}} h trabalhadas · {{billed}} h faturadas",
     "includedMinutes": "{{hours}} h incluídas no contrato",

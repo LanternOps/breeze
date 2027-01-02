@@ -995,7 +995,7 @@ describe('Log time from the timesheet (F2)', () => {
     answer = async () => { throw new TypeError('Failed to fetch'); };
     render(<TimesheetPage />);
     await fillAndSave();
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+    expect(await screen.findByTestId(`${P}-not-known`)).toHaveTextContent('not known whether this was saved');
     const start = JSON.parse(posts()[0]![1].body).startedAt.slice(0, 10) as string;
     expect(await screen.findByTestId(`timesheet-day-${start}`)).toBeInTheDocument();
     // It may not exist: the day is shown, not marked as logged.
@@ -1132,7 +1132,7 @@ describe('Log time from the timesheet (F2)', () => {
       fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
       fireEvent.change(screen.getByTestId('timesheet-edit-description-te-1'), { target: { value: 'other words' } });
       await fillAndSave();
-      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      await waitFor(() => expect(showToast.mock.calls.length > 0 || screen.queryByTestId(`${P}-not-known`) !== null).toBe(true));
       await act(async () => {});
       expect(screen.getByTestId('timesheet-edit-description-te-1')).toHaveValue('other words');
       expect(window.location.hash).toBe('#week=2026-06-08');

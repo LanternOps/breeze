@@ -338,7 +338,8 @@
       "logFailedSentence": "Impossibile registrare il tempo.",
       "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. Controlla le voci prima di riprovare.",
       "deleted": "Voce di tempo eliminata",
-      "deleteFailed": "Impossibile eliminare la voce di tempo."
+      "deleteFailed": "Impossibile eliminare la voce di tempo.",
+      "notSaved": "Non è arrivata alcuna risposta. L’elenco è stato riletto: non è stato salvato."
     },
     "billedVsWorked": "{{worked}} h lavorate · {{billed}} h fatturate",
     "includedMinutes": "{{hours}} h incluse nel contratto",

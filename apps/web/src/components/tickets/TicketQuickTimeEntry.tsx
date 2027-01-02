@@ -2,19 +2,23 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { TIME_ENTRY_MAX_MINUTES } from '@breeze/shared';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { usePermissions } from '../../lib/permissions';
 import { handleActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged, withApprovalHold } from '../../lib/timerActions';
-import { watchOutcome } from '../../lib/billingWrite';
+import { watchOutcome } from '../../lib/watchOutcome';
+import { readForCheck } from '../../lib/outcomeCheck';
+import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { formatDate, formatTime } from '../../lib/dateTimeFormat';
 import { formatMinutes } from '../../lib/timeFormat';
 import { clockTimeOf, earliestLogDay, entrySpan, localDayOf, longestEntryOf, timesheetDayOf } from '../time/timeEntryDay';
 import TicketChoice, { type ChosenTicket } from './TicketChoice';
 import BillingOutcome, { type BillingOutcomeStamp } from '../time/BillingOutcome';
+import OutcomeNotice from '../shared/OutcomeNotice';
+import { showToast } from '../shared/Toast';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
 import { useUnsavedForm } from '../settings/unsavedForms';
 
@@ -41,6 +45,12 @@ interface Props {
   /** The message after saving, for a host that says more than "Time logged". */
   savedMessage?: (logged: LoggedTime) => string | undefined;
 }
+
+/** The most entries of a ticket that one read answers with, newest start first. */
+const READ_LIMIT = 200;
+
+interface EntryRow { userId: string; startedAt: string; endedAt: string | null; description: string | null; billingStatus?: string }
+type Saved = { startedAt?: string; approvalHold?: unknown };
 
 /** How often an open form looks whether midnight has passed. */
 const DAY_CHECK_MS = 30_000;
@@ -96,6 +106,10 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   const [busy, setBusy] = useState(false);
   // State is a render late: the ref is what makes two quick presses one entry.
   const sending = useRef(false);
+  // After a lost answer: whether the entry is on the ticket.
+  const lostAnswer = useOutcomeCheck();
+  const userId = useAuthStore((s) => s.user?.id);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // What is missing is said after the first press of Save, not while typing.
@@ -213,10 +227,39 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     const rateNumber = parsedRate;
     sending.current = true;
     setBusy(true);
-    const outcome = watchOutcome(messageText());
+    const text = messageText();
+    const outcome = watchOutcome(text);
+    const savedText = (entry: Saved | undefined) =>
+      withApprovalHold(savedMessage?.({ startedAt: entry?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'), entry);
+    const finish = async (entry: Saved | undefined) => {
+      setWorkTypeId(undefined);
+      setMinutes('');
+      setDescription('');
+      setRate('');
+      setRateDirty(false);
+      setBillableOverride(undefined);
+      setChosen(null);
+      setPickedDay(null);
+      setChosenStart(null);
+      setDayLeft(false);
+      setAsked(false);
+      await onLogged({ startedAt: entry?.startedAt ?? start.toISOString() }, mounted.current);
+      // Notify the focus view's feed (and other billing listeners) so the new
+      // time-entry line appears without a manual reload — mirrors the timer
+      // start/stop and parts-mutation paths.
+      broadcastBillingChanged();
+    };
+    /** The entry of this person with the times that were sent. Undefined: the list does not say. */
+    const findEntry = (rows: EntryRow[]): EntryRow | null | undefined => {
+      const at = (time: string | null) => (time ? Date.parse(time) : NaN);
+      const found = rows.find((row) => row.userId === userId && at(row.startedAt) === start.getTime()
+        && at(row.endedAt) === end.getTime() && (row.description ?? '').trim() === description.trim());
+      if (found) return found;
+      return rows.length >= READ_LIMIT && at(rows[rows.length - 1]!.startedAt) >= start.getTime() ? undefined : null;
+    };
     try {
       const saved = await runAction({
-        request: () =>
+        request: outcome.sent(() =>
           fetchWithAuth('/time-entries', {
             method: 'POST',
             body: JSON.stringify({
@@ -230,33 +273,30 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
               ...(workTypeId !== undefined ? { workTypeId } : {}),
               ...(canManageBilling && rateDirty && rateNumber !== undefined ? { hourlyRate: rateNumber } : {}),
             }),
-          }),
+          })),
         errorFallback: t('ticketTimeBilling.toast.logFailed'),
-        successMessage: (answer: { data?: { startedAt?: string; approvalHold?: unknown } }) =>
-          withApprovalHold(savedMessage?.({ startedAt: answer.data?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'), answer.data),
-        parseSuccess: (data) => requireApiAnswer(data) as { data?: { startedAt?: string; approvalHold?: unknown } },
+        successMessage: (answer: { data?: Saved }) => savedText(answer.data),
+        parseSuccess: (data) => requireApiAnswer(data) as { data?: Saved },
         suppressErrorToast: outcome.suppressErrorToast,
       });
-      setWorkTypeId(undefined);
-      setMinutes('');
-      setDescription('');
-      setRate('');
-      setRateDirty(false);
-      setBillableOverride(undefined);
-      setChosen(null);
-      setPickedDay(null);
-      setChosenStart(null);
-      setDayLeft(false);
-      setAsked(false);
-      await onLogged({ startedAt: saved.data?.startedAt ?? start.toISOString() }, mounted.current);
-      // Notify the focus view's feed (and other billing listeners) so the new
-      // time-entry line appears without a manual reload — mirrors the timer
-      // start/stop and parts-mutation paths.
-      broadcastBillingChanged();
+      await finish(saved.data);
     } catch (err) {
-      if (outcome.saidNotKnown()) {
+      if (outcome.isNotKnown()) {
         onNotKnown?.({ startedAt: start.toISOString() });
         broadcastBillingChanged();
+        const answer = await lostAnswer.check(async () => {
+          const { data } = await readForCheck<EntryRow[]>(`/tickets/${ticketId}/time-entries?limit=${READ_LIMIT}`);
+          if (!Array.isArray(data)) throw new Error('Answered without a list');
+          return data;
+        });
+        const entry = answer && typeof answer === 'object' ? findEntry(answer.value) : undefined;
+        if (entry) {
+          const found: Saved = { startedAt: start.toISOString(), approvalHold: entry.billingStatus === 'awaiting_approval' };
+          showToast({ type: 'success', message: text(savedText(found)) });
+          await finish(found);
+        } else if (entry === null) showToast({ type: 'error', message: text(t('ticketTimeBilling.toast.notSaved')) });
+        // The form is gone, or the entries do not say: the person looks.
+        else outcome.saidNotKnown();
         return;
       }
       handleActionError(err, t('ticketTimeBilling.toast.logFailedSentence'));
@@ -267,7 +307,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   };
 
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-1.5" data-testid={testIdPrefix}>
+    <div className="min-w-0 space-y-1.5" data-testid={testIdPrefix}>
+    <fieldset disabled={busy} className="min-w-0 space-y-1.5">
       {chooseTicket && (
         // The search box is the only field in here.
         <div onChange={(e) => setTicketSearch((e.target as HTMLInputElement).value)}>
@@ -418,15 +459,30 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
           {t('ticketTimeBilling.noRateWarning')}
         </p>
       )}
+    </fieldset>
+      {lostAnswer.state && (
+        <OutcomeNotice
+          id={id('not-known')}
+          state={lostAnswer.state}
+          message={t('ticketTimeBilling.toast.notKnown')}
+          onRetry={lostAnswer.retry}
+          returnFocus={() => submitRef.current?.focus()}
+          testId={id('not-known')}
+          retryTestId={id('check-again')}
+        />
+      )}
       <button
+        ref={submitRef}
         type="button"
         onClick={() => void submit()}
-        disabled={busy}
-        className="w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
+        // Not `disabled`, which would drop the focus of whoever pressed it.
+        aria-disabled={busy || undefined}
+        aria-describedby={lostAnswer.state ? id('not-known') : undefined}
+        className="w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         data-testid={id('submit')}
       >
-        {busy ? t('common:states.saving') : t('common:actions.save')}
+        {busy && !lostAnswer.state ? t('common:states.saving') : t('common:actions.save')}
       </button>
-    </fieldset>
+    </div>
   );
 }

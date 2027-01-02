@@ -5,7 +5,7 @@ vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => tr
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ tokens: null }), { getState: () => ({ tokens: null }) }),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ tokens: null, user: { id: 'u-1' } }), { getState: () => ({ tokens: null }) }),
 }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
@@ -364,23 +364,97 @@ describe('Log time: saving', () => {
     expect([value('minutes'), value('description'), value('day')]).toEqual(['30', 'patched', daysAgo(2)]);
   });
 
-  it('no answer: says that it is not known, has the entries read again, and does not repeat', async () => {
-    post = async () => { throw new TypeError('Failed to fetch'); };
+  describe('no answer', () => {
+    const LIST = '/tickets/tk-1/time-entries?limit=200';
+    const row = (over = {}) => ({ id: 'te-5', userId: 'u-1', startedAt: sent().startedAt, endedAt: sent().endedAt, description: 'patched', billingStatus: 'not_billed', ...over });
+    let read: () => Promise<Response>;
+    const reads = () => fetchWithAuth.mock.calls.filter(([u]) => u === LIST).length;
     const reread = vi.fn();
-    window.addEventListener(BILLING_CHANGED_EVENT, reread);
-    const onLogged = vi.fn();
-    const onNotKnown = vi.fn();
-    render(<TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} onLogged={onLogged} onNotKnown={onNotKnown} />);
-    type('minutes', '30');
-    save();
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known whether this was saved') })));
-    window.removeEventListener(BILLING_CHANGED_EVENT, reread);
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(reread).toHaveBeenCalledTimes(1);
-    expect(onNotKnown).toHaveBeenCalledWith({ startedAt: sent().startedAt });
-    expect(onLogged).not.toHaveBeenCalled();
-    expect(value('minutes')).toBe('30');
-    expect(posts()).toHaveLength(1);
+    const hosts = () => ({ onLogged: vi.fn(), onNotKnown: vi.fn() });
+    beforeEach(() => {
+      post = async () => { throw new TypeError('Failed to fetch'); };
+      read = async () => json({ data: [] });
+      const rest = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url === LIST ? read() : rest(url, init)));
+      reread.mockReset();
+      window.addEventListener(BILLING_CHANGED_EVENT, reread);
+    });
+    afterEach(() => window.removeEventListener(BILLING_CHANGED_EVENT, reread));
+    const log = (host: ReturnType<typeof hosts>) => {
+      const view = render(<TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} {...host} />);
+      type('minutes', '30');
+      type('description', 'patched');
+      save();
+      return view;
+    };
+
+    it('the entry is on the ticket: logged, and the form is empty', async () => {
+      read = async () => json({ data: [row({ id: 'te-4', userId: 'u-2' }), row()] });
+      const host = hosts();
+      log(host);
+      await waitFor(() => expect(host.onLogged).toHaveBeenCalledWith({ startedAt: sent().startedAt }, true));
+      expect(showToast.mock.calls).toEqual([[{ type: 'success', message: 'Time logged' }]]);
+      expect(value('minutes')).toBe('');
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('an entry that waits for the customer is said so', async () => {
+      read = async () => json({ data: [row({ billingStatus: 'awaiting_approval' })] });
+      log(hosts());
+      await waitFor(() => expect(showToast.mock.calls.at(-1)?.[0]).toMatchObject({ message: expect.stringContaining('waits for the customer') }));
+    });
+
+    it.each([
+      ['nothing', () => []],
+      ['the entry of another person', () => [row({ userId: 'u-2' })]],
+      ['another entry of this person', () => [row({ startedAt: '2026-01-01T10:00:00.000Z' })]],
+    ])('the ticket has %s: it was not saved, said once, and the form stays', async (_name, rows) => {
+      read = async () => json({ data: rows() });
+      const host = hosts();
+      log(host);
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      expect(showToast.mock.calls).toEqual([[{ type: 'error', message: 'No answer came back. The list was read again: it was not saved.' }]]);
+      expect(host.onNotKnown).toHaveBeenCalledWith({ startedAt: sent().startedAt });
+      expect(reread).toHaveBeenCalledTimes(1);
+      expect(host.onLogged).not.toHaveBeenCalled();
+      expect([value('minutes'), value('description')]).toEqual(['30', 'patched']);
+      await waitFor(() => expect(screen.getByTestId(`${P}-submit`)).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('a list that does not reach back to the day says nothing about the entry', async () => {
+      read = async () => json({ data: Array.from({ length: 200 }, (_, n) => row({ id: `x-${n}`, startedAt: new Date(Date.now() + 60_000).toISOString() })) });
+      log(hosts());
+      await waitFor(() => expect(showToast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringContaining('not known whether this was saved') }]]));
+    });
+
+    it('while the entries cannot be read Save waits with the reason; online reads again', async () => {
+      read = async () => { throw new TypeError('Failed to fetch'); };
+      const host = hosts();
+      log(host);
+      expect(await screen.findByTestId(`${P}-not-known`)).toHaveTextContent('not known whether this was saved');
+      const button = screen.getByTestId(`${P}-submit`);
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleDescription(/not known whether this was saved/);
+      save();
+      expect(posts()).toHaveLength(1);
+      expect(showToast).not.toHaveBeenCalled();
+      expect(value('minutes')).toBe('30');
+      expect(screen.getByTestId(`${P}-check-again`)).toBeEnabled();
+      read = async () => json({ data: [row()] });
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      await waitFor(() => expect(host.onLogged).toHaveBeenCalled());
+      expect(reads()).toBe(2);
+    });
+
+    it('a form that is closed meanwhile says that it is not known', async () => {
+      read = async () => { throw new TypeError('Failed to fetch'); };
+      const view = log(hosts());
+      await screen.findByTestId(`${P}-not-known`);
+      view.unmount();
+      await waitFor(() => expect(showToast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringContaining('not known whether this was saved') }]]));
+    });
   });
 
   it('tells the host when the form is gone by the time the answer comes', async () => {

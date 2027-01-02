@@ -338,7 +338,8 @@
       "logFailedSentence": "Failed to log time.",
       "notKnown": "No answer came back, so it is not known whether this was saved. Check the entries before you try again.",
       "deleted": "Time entry deleted",
-      "deleteFailed": "Failed to delete time entry."
+      "deleteFailed": "Failed to delete time entry.",
+      "notSaved": "No answer came back. The list was read again: it was not saved."
     },
     "billedVsWorked": "{{worked}} h worked · {{billed}} h billed",
     "includedMinutes": "{{hours}} h included in contract",

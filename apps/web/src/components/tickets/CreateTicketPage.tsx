@@ -374,7 +374,7 @@ export default function CreateTicketPage() {
       // No answer came: the list says whether the ticket was made.
       const answer = await checkOutcome(() => readForCheck<Array<CreatedTicket & { subject: string; orgId: string; createdAt: string }>>(
         `/tickets?orgId=${encodeURIComponent(orgId)}&sort=newest&limit=100`));
-      if (answer === 'gone') return;
+      if (answer === 'gone' || answer === 'stopped') return;
       const since = answer?.value.data.filter((row) => row.orgId === orgId && answer.value.since(row.createdAt, pressedAt));
       const asked = subject.trim().slice(0, SUBJECT_MAX);
       const made = asked ? since?.find((row) => row.subject.trim() === asked) : undefined;

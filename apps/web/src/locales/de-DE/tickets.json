@@ -338,7 +338,8 @@
       "logFailedSentence": "Protokollierung der Zeit fehlgeschlagen.",
       "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Prüfen Sie die Einträge, bevor Sie es erneut versuchen.",
       "deleted": "Zeiteintrag gelöscht",
-      "deleteFailed": "Zeiteintrag konnte nicht gelöscht werden."
+      "deleteFailed": "Zeiteintrag konnte nicht gelöscht werden.",
+      "notSaved": "Es kam keine Antwort. Die Liste wurde neu gelesen: Es wurde nicht gespeichert."
     },
     "billedVsWorked": "{{worked}} Std. gearbeitet · {{billed}} Std. abgerechnet",
     "includedMinutes": "{{hours}} Std. im Vertrag enthalten",

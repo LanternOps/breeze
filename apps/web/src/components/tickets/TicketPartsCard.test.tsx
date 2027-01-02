@@ -116,22 +116,104 @@ describe('TicketPartsCard', () => {
     expect(fetchWithAuth.mock.calls.filter((a) => (a[1] as RequestInit)?.method === 'POST')).toHaveLength(1);
   });
 
-  it('no answer to Add part: not known, the parts are read again, the form stays', async () => {
-    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') throw new TypeError('Failed to fetch');
-      return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
-    });
-    render(<TicketPartsCard ticketId="tk-1" />);
-    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
-    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
-    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
-    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '5' } });
+  describe('no answer', () => {
+    const cable = (over = {}) => ({ ...parts[0], id: 'p-9', description: 'Cable', quantity: '1.00', unitPrice: '5.00', costBasis: null, createdAt: new Date().toISOString(), ...over });
+    let after: () => Promise<Response>;
+    let sent: RequestInit[];
+    let pressed: boolean;
     const reads = () => fetchWithAuth.mock.calls.filter((a) => a[0] === '/tickets/tk-1/parts' && !(a[1] as RequestInit)?.method).length;
-    const before = reads();
-    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
-    await waitFor(() => expect(reads()).toBe(before + 1));
-    expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('Cable');
+    beforeEach(() => {
+      showToast.mockReset();
+      sent = []; pressed = false;
+      after = async () => jsonRes(parts);
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method) { pressed = true; sent.push(init); throw new TypeError('Failed to fetch'); }
+        if (url === '/tickets/tk-1/parts') return pressed ? after() : jsonRes(parts);
+        return jsonRes({});
+      });
+    });
+    const add = async () => {
+      const view = render(<TicketPartsCard ticketId="tk-1" />);
+      await screen.findByTestId('ticket-part-p-1');
+      fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+      fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
+      fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+      fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '5' } });
+      fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+      return view;
+    };
+
+    it('the part is on the ticket: added, the form closes and the list shows it', async () => {
+      after = async () => jsonRes([...parts, cable()]);
+      await add();
+      await waitFor(() => expect(screen.queryByTestId('ticket-parts-form')).toBeNull());
+      expect(showToast.mock.calls).toEqual([[{ type: 'success', message: 'Part added' }]]);
+      expect(screen.getByTestId('ticket-part-p-9')).toBeInTheDocument();
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([
+      ['nothing new', []],
+      ['another price', [cable({ unitPrice: '6.00' })]],
+      ['the same part from before that this page had not read', [cable({ createdAt: '2026-01-01T00:00:00.000Z' })]],
+    ])('the ticket has %s: it was not saved, said once; the form stays', async (_name, more) => {
+      after = async () => jsonRes([...parts, ...more]);
+      await add();
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      expect(showToast.mock.calls).toEqual([[{ type: 'error', message: 'No answer came back. The list was read again: it was not saved.' }]]);
+      expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('Cable');
+      await waitFor(() => expect(screen.getByTestId('ticket-parts-form-submit')).not.toHaveAttribute('aria-disabled', 'true'));
+    });
+
+    it.each([
+      ['the new price: updated', '120.00', 'success'],
+      ['the old price: not saved', '99.00', 'error'],
+    ])('a change, and the part has %s', async (_name, unitPrice, type) => {
+      after = async () => jsonRes([{ ...parts[0], unitPrice }]);
+      render(<TicketPartsCard ticketId="tk-1" />);
+      fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+      fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '120' } });
+      fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type })));
+      expect(showToast).toHaveBeenCalledTimes(1);
+    });
+
+    it('while the parts cannot be read Save waits with the reason; Retry reads again', async () => {
+      after = async () => { throw new TypeError('Failed to fetch'); };
+      await add();
+      expect(await screen.findByTestId('ticket-parts-not-known')).toHaveTextContent('not known whether this was saved');
+      const button = screen.getByTestId('ticket-parts-form-submit');
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleDescription(/not known whether this was saved/);
+      fireEvent.click(button);
+      expect(sent).toHaveLength(1);
+      const before = reads();
+      after = async () => jsonRes([...parts, cable()]);
+      fireEvent.click(screen.getByTestId('ticket-parts-check-again'));
+      await waitFor(() => expect(screen.queryByTestId('ticket-parts-form')).toBeNull());
+      expect(reads()).toBe(before + 1);
+    });
+
+    it('Cancel ends the wait, and a new part can be added; the next ticket shows nothing of it', async () => {
+      after = async () => { throw new TypeError('Failed to fetch'); };
+      const view = await add();
+      await screen.findByTestId('ticket-parts-not-known');
+      fireEvent.click(screen.getByTestId('ticket-parts-form-cancel'));
+      await act(async () => {});
+      expect(showToast).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+      expect(screen.queryByTestId('ticket-parts-not-known')).toBeNull();
+      expect(screen.getByTestId('ticket-parts-form-submit')).not.toHaveAttribute('aria-disabled', 'true');
+      fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
+      fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+      fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '5' } });
+      fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+      await screen.findByTestId('ticket-parts-not-known');
+      view.rerender(<TicketPartsCard ticketId="tk-2" />);
+      await waitFor(() => expect(showToast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringContaining('not known whether this was saved') }]]));
+      expect(screen.queryByTestId('ticket-parts-not-known')).toBeNull();
+    });
   });
 
   it('requires confirmation before deleting — first Delete click does not call the API', async () => {

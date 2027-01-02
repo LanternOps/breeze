@@ -338,7 +338,8 @@
       "logFailedSentence": "No se pudo registrar el tiempo.",
       "notKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Revisa las entradas antes de volver a intentarlo.",
       "deleted": "Entrada de tiempo eliminada",
-      "deleteFailed": "No se pudo eliminar la entrada de tiempo."
+      "deleteFailed": "No se pudo eliminar la entrada de tiempo.",
+      "notSaved": "No llegó ninguna respuesta. La lista se leyó de nuevo: no se guardó."
     },
     "billedVsWorked": "{{worked}} h trabajadas · {{billed}} h facturadas",
     "includedMinutes": "{{hours}} h incluidas en el contrato",

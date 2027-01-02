@@ -338,7 +338,8 @@
       "logFailedSentence": "Zaman kaydedilemedi.",
       "notKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Yeniden denemeden önce girişleri kontrol edin.",
       "deleted": "Zaman girişi silindi",
-      "deleteFailed": "Zaman girişi silinemedi."
+      "deleteFailed": "Zaman girişi silinemedi.",
+      "notSaved": "Yanıt gelmedi. Liste yeniden okundu: kaydedilmedi."
     },
     "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
     "includedMinutes": "{{hours}} sa sözleşmeye dahil",
