@@ -2026,8 +2026,10 @@ export default function ApprovalsInbox() {
                     type="button"
                     onClick={() => {
                       if (isDeciding) return;
-                      // This form goes; the button that opened it stays.
-                      document.getElementById(`approval-deny-button-${approval.id}`)?.focus();
+                      // This form goes; the button that opened it stays. With the script
+                      // proposal open that one is in the proposal, under its heading button.
+                      (document.getElementById(`approval-deny-button-${approval.id}`)
+                        ?? document.getElementById(`approval-script-review-${approval.id}`))?.focus();
                       setDenyingId(null);
                     }}
                     aria-disabled={isDeciding}
@@ -2100,63 +2102,66 @@ export default function ApprovalsInbox() {
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
-            <button
-              type="button"
-              id={`approval-deny-button-${approval.id}`}
-              onClick={() => {
-                if (!actionsDisabled) openDenyForm(approval.id);
-              }}
-              aria-disabled={actionsDisabled}
-              aria-label={t('denyNamed', { title })}
-              aria-expanded={denyingId === approval.id}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              data-testid={`approval-deny-${approval.id}`}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-              {t('deny')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!approveDisabled) void decide(approval, 'approve');
-              }}
-              // Not `disabled`: that would drop the focus while it decides, and
-              // after a refusal that asks for a code first.
-              aria-disabled={approveDisabled}
-              aria-busy={isDeciding}
-              aria-label={t('approveNamed', { title })}
-              aria-describedby={rowErrorId}
-              // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
-              // clears 4.5:1 in both themes (this button carries no dark:
-              // override — it is a solid fill, unaffected by page theme).
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              data-testid={`approval-approve-${approval.id}`}
-            >
-              {isDeciding ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Check className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isDeciding ? t('deciding') : t('approve')}
-            </button>
-            {alwaysAllow && (
+          {/* While the script proposal is open its own buttons decide: they ask for the ticks. */}
+          {reviewOpenId !== approval.id && (
+            <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
+              <button
+                type="button"
+                id={`approval-deny-button-${approval.id}`}
+                onClick={() => {
+                  if (!actionsDisabled) openDenyForm(approval.id);
+                }}
+                aria-disabled={actionsDisabled}
+                aria-label={t('denyNamed', { title })}
+                aria-expanded={denyingId === approval.id}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid={`approval-deny-${approval.id}`}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+                {t('deny')}
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  if (approveDisabled) return;
-                  openAlwaysAllow(approval, alwaysAllow.opKey, alwaysAllow.kind, document.getElementById(`approval-title-${approval.id}`));
+                  if (!approveDisabled) void decide(approval, 'approve');
                 }}
+                // Not `disabled`: that would drop the focus while it decides, and
+                // after a refusal that asks for a code first.
                 aria-disabled={approveDisabled}
-                aria-label={t('alwaysAllow.buttonNamed', { title })}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-600 px-3 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
-                data-testid={`approval-always-allow-${approval.id}`}
+                aria-busy={isDeciding}
+                aria-label={t('approveNamed', { title })}
+                aria-describedby={rowErrorId}
+                // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
+                // clears 4.5:1 in both themes (this button carries no dark:
+                // override — it is a solid fill, unaffected by page theme).
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid={`approval-approve-${approval.id}`}
               >
-                <CheckCheck className="h-4 w-4" aria-hidden="true" />
-                {t('alwaysAllow.button')}
+                {isDeciding ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                )}
+                {isDeciding ? t('deciding') : t('approve')}
               </button>
-            )}
-          </div>
+              {alwaysAllow && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (approveDisabled) return;
+                    openAlwaysAllow(approval, alwaysAllow.opKey, alwaysAllow.kind, document.getElementById(`approval-title-${approval.id}`));
+                  }}
+                  aria-disabled={approveDisabled}
+                  aria-label={t('alwaysAllow.buttonNamed', { title })}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-600 px-3 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                  data-testid={`approval-always-allow-${approval.id}`}
+                >
+                  <CheckCheck className="h-4 w-4" aria-hidden="true" />
+                  {t('alwaysAllow.button')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </article>
     );
