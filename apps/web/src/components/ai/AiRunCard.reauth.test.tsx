@@ -324,3 +324,30 @@ describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
     expect(decideIntentApproval).toHaveBeenLastCalledWith('req-a', 'deny', undefined, 'four_eyes');
   });
 });
+
+describe('AiRunCard — an account with nothing to confirm with', () => {
+  it('says only how to get a factor, not to confirm with a password', async () => {
+    authState.user = { mfaEnabled: false, mfaMethod: null, totpEnrolled: false, hasPassword: false };
+    await renderCard();
+    decideIntentApproval.mockRejectedValueOnce(REAUTH_REQUIRED());
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    // The one sentence that is left is read out.
+    const notice = await screen.findByTestId('approval-reauth-unavailable-a');
+    expect(notice.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.queryByTestId('ai-run-card-step-error-a')).toBeNull();
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    expect(screen.queryByTestId('ai-run-card-step-error-a')).toBeNull();
+    expect(decideIntentApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('still says why a refusal of that step failed', async () => {
+    authState.user = { mfaEnabled: false, mfaMethod: null, totpEnrolled: false, hasPassword: false };
+    await renderCard();
+    decideIntentApproval.mockRejectedValueOnce(REAUTH_REQUIRED());
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await screen.findByTestId('approval-reauth-unavailable-a');
+    decideIntentApproval.mockRejectedValueOnce(new ActionError('gone', 410, undefined, { error: 'expired' }));
+    fireEvent.click(screen.getByTestId('ai-run-card-step-deny-a'));
+    expect(await screen.findByTestId('ai-run-card-step-error-a')).toBeInTheDocument();
+  });
+});
