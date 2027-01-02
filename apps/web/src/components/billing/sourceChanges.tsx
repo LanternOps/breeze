@@ -71,3 +71,8 @@ export function comesOffText(t: TFunction, change: SourceChange): string | null 
   if (!change.keepable) return t('billing:invoiceActions.timeChanges.mustComeOff');
   return change.sourceTotal === null ? t('billing:invoiceActions.timeChanges.comesOff') : null;
 }
+
+/** The lines whose tick starts empty: taking them over would raise the price of one, which may be a discount typed on the draft. */
+export const startsUnticked = (lines: readonly SourceChange[]): Set<string> => new Set(lines
+  .filter((l) => l.lineUnitPrice !== null && l.sourceUnitPrice !== null && Number(l.sourceUnitPrice) > Number(l.lineUnitPrice))
+  .map((l) => l.lineId));

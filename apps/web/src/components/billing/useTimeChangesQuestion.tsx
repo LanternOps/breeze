@@ -9,7 +9,7 @@ import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import type { InvoiceReload } from './invoiceTypes';
 import { formatDate } from './shared/format';
-import { comesOffText, fromHours, shownChange, sourceValue, type SourceChange, type SourceChangesAnswer, type TimeChange } from './sourceChanges';
+import { comesOffText, fromHours, shownChange, sourceValue, startsUnticked, type SourceChange, type SourceChangesAnswer, type TimeChange } from './sourceChanges';
 
 interface Question {
   invoiceId: string;
@@ -67,7 +67,7 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasSourceLines, ca
       if (lines === null) showToast({ type: 'warning', message: stableT('invoiceActions.timeChanges.notChecked') });
       if (lines === null && again) return;
       if (!lines?.length) { then(checked ? { kept: [], taken: [] } : undefined); return; }
-      setLeft(new Set());
+      setLeft(startsUnticked(lines));
       setQuestion({ invoiceId, lines, checked, then });
     })();
   }, [hasSourceLines, invoiceId, stableT]);

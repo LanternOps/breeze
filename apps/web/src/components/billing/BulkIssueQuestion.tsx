@@ -7,7 +7,7 @@ import { EntityLink } from '../shared/EntityLink';
 import { invoiceName } from './invoiceListFilter';
 import type { InvoiceSummary } from './invoiceTypes';
 import { formatDate } from './shared/format';
-import { comesOffText, fromHours, shownChange, sourceValue, type ShownSourceChange, type SourceChange, type TimeChange } from './sourceChanges';
+import { comesOffText, fromHours, shownChange, sourceValue, startsUnticked, type ShownSourceChange, type SourceChange, type TimeChange } from './sourceChanges';
 
 /** One draft of GET /invoices/bulk-time-changes: its time or parts were changed after it was created. */
 interface ChangedDraft { invoiceId: string; lines: SourceChange[] }
@@ -71,7 +71,9 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
       const res = await fetchWithAuth(`/invoices/bulk-time-changes?ids=${of.ids.join(',')}`);
       if (res.ok) answer = readAnswer(await res.json());
     } catch { /* said in the question */ }
-    if (mine === seq.current) setHeld({ of, drafts: answer?.drafts ?? 'failed', checked: answer?.checked ?? false, choices: {}, unticked: new Set() });
+    if (mine !== seq.current) return;
+    const unticked = startsUnticked(answer?.drafts.flatMap((d) => d.lines) ?? []);
+    setHeld({ of, drafts: answer?.drafts ?? 'failed', checked: answer?.checked ?? false, choices: {}, unticked });
   }, []);
   useEffect(() => {
     if (asked) void read(asked);

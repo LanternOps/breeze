@@ -582,6 +582,20 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
       expect(posted('/invoices/inv-1/time-changes')).toEqual([]);
     });
 
+    it('a line whose price would go up starts without its tick: a typed discount does not go with one press', async () => {
+      const discounted = { ...rate, lineUnitPrice: '80.00', lineTotal: '120.00', sourceUnitPrice: '100.00', sourceTotal: '150.00' };
+      const hours = { ...rate, lineId: 'line-3', lineQuantity: '1.00', lineTotal: '100.00', sourceUnitPrice: '100.00', sourceTotal: '150.00' };
+      answer(() => changes(discounted, hours));
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      expect(within(await screen.findByTestId('invoice-time-change-line-2')).getByRole('checkbox')).not.toBeChecked();
+      expect(within(screen.getByTestId('invoice-time-change-line-3')).getByRole('checkbox')).toBeChecked();
+      fireEvent.click(screen.getByTestId('invoice-time-changes-take'));
+      await issueNow();
+      await waitFor(() => expect(posted('/invoices/inv-1/issue')).toHaveLength(1));
+      expect(bodyOf('/invoices/inv-1/issue')).toEqual({ sourceChanges: { kept: [shown(discounted)], taken: [shown(hours)] } });
+    });
+
     it('a deleted part has to come off: no way to keep it, and its tick says why', async () => {
       answer(() => changes(writtenOff, gone));
       render(<InvoiceActions detail={detail([timeLine, partLine])} variant="header" />);

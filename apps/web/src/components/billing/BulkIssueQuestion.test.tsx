@@ -52,6 +52,19 @@ describe('BulkIssueQuestion: everything that changed since the drafts were made'
     ]);
   });
 
+  it('a line whose price would go up starts without its tick, and can be ticked', async () => {
+    const discounted = { ...rate, lineId: 'l3', lineUnitPrice: '80.00', lineTotal: '80.00', sourceUnitPrice: '100.00', sourceTotal: '100.00' };
+    fetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ data: [], changes: [{ invoiceId: 'a', changes: [rate, discounted] }] }) });
+    await open();
+    click('invoices-bulk-issue-take-a');
+    expect(screen.getByTestId('invoices-bulk-issue-line-l1')).toBeChecked();
+    expect(screen.getByTestId('invoices-bulk-issue-line-l3')).not.toBeChecked();
+    click('invoices-bulk-issue-confirm');
+    expect(onIssue.mock.calls[0]![1][0].changes).toEqual({ take: [shownRate], keep: [expect.objectContaining({ lineId: 'l3', lineUnitPrice: '80.00' })] });
+    click('invoices-bulk-issue-line-l3');
+    expect(screen.getByTestId('invoices-bulk-issue-line-l3')).toBeChecked();
+  });
+
   it('someone who may not edit can only leave that draft out, and is told why', async () => {
     await open(false);
     const b = screen.getByTestId('invoices-bulk-issue-hours-b');
