@@ -184,6 +184,67 @@ describe('the risk tier of a tool', () => {
     noSave('a');
   });
 
+  it('says that a choice was dropped because the tool changed meanwhile, until the next choice', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    act(() => setTools([tool('a', { revision: 'rev-2', reviewNeeded: true })]));
+    expect(screen.getByTestId('tools-tier-status')).toHaveTextContent('Changed meanwhile, so your choice of risk tier was not kept: hudu__a');
+    expect(tier('a')).toHaveAccessibleDescription('Your choice was not kept: the tool has changed');
+    await user.selectOptions(tier('a'), '3');
+    expect(tier('a')).toHaveAccessibleDescription('Not saved');
+  });
+
+  it('does not put a choice over the tier that a colleague set meanwhile', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    act(() => setTools([tool('a', { tier: 3 })]));
+    expect(tier('a')).toHaveValue('3');
+    noSave('a');
+  });
+
+  it('forgets a choice that was taken back in the list', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    await user.selectOptions(tier('a'), '1');
+    noSave('a');
+    act(() => setTools([tool('a', { tier: 3 })]));
+    expect(tier('a')).toHaveValue('3');
+    noSave('a');
+    expect(screen.getByTestId('tools-tier-status')).toBeEmptyDOMElement();
+  });
+
+  it('keeps a tool with a tier that is not saved out of the bulk actions', async () => {
+    const user = userEvent.setup();
+    show([tool('a'), tool('b')]);
+    await user.click(screen.getByTestId('tool-row-a-select'));
+    await user.selectOptions(tier('a'), '3');
+    const box = screen.getByTestId('tool-row-a-select');
+    expect(box).toBeDisabled();
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAttribute('title', 'Save or discard the risk tier first');
+    await user.click(screen.getByTestId('tools-select-all'));
+    expect(box).not.toBeChecked();
+    expect(screen.getByTestId('tool-row-b-select')).toBeChecked();
+
+    await user.click(screen.getByTestId('tools-enable-reads'));
+    expect(screen.getByTestId('tools-enable-reads-confirm')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('tools-enable-reads-tier-first')).toHaveTextContent('Save or discard the risk tier first: hudu__a');
+  });
+
+  it('the switch of a tool waits while its tier is saved', async () => {
+    const user = userEvent.setup();
+    const request = held();
+    show([tool('a', { enabled: true })]);
+    await user.selectOptions(tier('a'), '2');
+    await user.click(save('a'));
+    expect(screen.getByTestId('tool-row-a-enabled')).toBeDisabled();
+    await request.answer(tool('a', { tier: 2, enabled: true }));
+    expect(screen.getByTestId('tool-row-a-enabled')).toBeEnabled();
+  });
+
   it('offers no Save to a person who may only look', () => {
     show([tool('a')], false);
     expect(tier('a')).toBeDisabled();

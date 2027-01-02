@@ -157,7 +157,9 @@
     "tierFirst": "Önce risk seviyesini kaydedin veya değişiklikten vazgeçin",
     "tierLeave": "Seçtiğiniz bir risk seviyesi kaydedilmedi. Bu sayfadan çıkılsın ve seçim atılsın mı?",
     "enabledFor": "Etkin: {{name}}",
-    "testFor": "Test et: {{name}}"
+    "testFor": "Test et: {{name}}",
+    "tierDropped": "Seçiminiz korunmadı: araç değişti",
+    "tierDroppedStatus": "Bu arada değişti, bu nedenle risk seviyesi seçiminiz korunmadı: {{names}}"
   },
   "test": {
     "title": "{{tool}} test et",

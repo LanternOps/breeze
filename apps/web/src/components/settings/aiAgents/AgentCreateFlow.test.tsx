@@ -966,6 +966,31 @@ describe('AgentCreateFlow — keyboard and screen reader', () => {
     expect(posts()).toHaveLength(2);
   });
 
+  it('puts a problem into the alert anew when Next is pressed again', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await press(user, next());
+    const first = screen.getByTestId('ai-agent-issues');
+    await press(user, next());
+    expect(screen.getByTestId('ai-agent-issues')).not.toBe(first);
+  });
+
+  it('leaves the reading of a refusal to its toast, and describes Create with the list', async () => {
+    mockEndpoints({
+      createStatus: 422,
+      createBody: { error: 'act_prerequisites_not_met', code: 'act_prerequisites_not_met', missing: ['recipient'] },
+    });
+    const user = userEvent.setup();
+    renderFlow();
+    const create = await toReview(user);
+    await press(user, create);
+    const list = await screen.findByTestId('ai-agent-issues');
+    expect(screen.getByTestId('agent-create-flow-problems')).toBeEmptyDOMElement();
+    expect(create).toHaveAccessibleDescription(list.textContent!);
+    expect(create).toHaveFocus();
+  });
+
   it('a double click on the last Next does not create the agent', async () => {
     mockEndpoints();
     const user = userEvent.setup();

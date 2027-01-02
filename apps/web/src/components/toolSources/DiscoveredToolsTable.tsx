@@ -20,8 +20,8 @@ import { useEnableSelected, withTool, type UpdateTools } from './useEnableSelect
 
 const TIERS: ToolTier[] = [1, 2, 3];
 
-/** A tier that somebody chose and has not saved, for the definition of the tool that they saw. */
-interface TierChoice { tier: ToolTier; revision: string }
+/** A tier that somebody chose and has not saved, with the tier and the definition of the tool that they saw. */
+interface TierChoice { tier: ToolTier; from: ToolTier; revision: string }
 
 /**
  * The discovered tools of one source (#5216 W01 PR C): what the assistant may
@@ -56,14 +56,44 @@ export function DiscoveredToolsTable({
   const rootRef = useRef<HTMLDivElement>(null);
   useListFocus(rootRef, t('tools.heading'));
   // The ref holds a second press of the same moment, which still sees the old state.
-  const savingRef = useRef(new Set<string>());
-  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const savingRef = useRef(new Map<string, 'tier' | 'enabled'>());
+  const [saving, setSaving] = useState<ReadonlyMap<string, 'tier' | 'enabled'>>(new Map());
   const [choices, setChoices] = useState<Readonly<Record<string, TierChoice>>>({});
   const [lastChosen, setLastChosen] = useState<string | null>(null);
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const isOpenapi = kind === 'openapi';
-  const { selection, bar, dialog: enableSelectedDialog } = useEnableSelected({ sourceId, tools, updateTools, onChanged });
+  /**
+   * The chosen tier that is not saved, or null. Setting a tier is also the
+   * review of a tool, so for one that needs it the tier it has can be saved too.
+   */
+  const unsavedTier = (tool: ToolSourceToolDto): ToolTier | null => {
+    const choice = choices[tool.id];
+    if (!canChange || !choice || tool.removedAt !== null || choiceIsOld(tool)) return null;
+    return choice.tier !== tool.tier || tool.reviewNeeded ? choice.tier : null;
+  };
+  /** The tool is no longer what it was when its tier was chosen: that choice does not count. */
+  const choiceIsOld = (tool: ToolSourceToolDto): boolean => {
+    const choice = choices[tool.id];
+    return choice !== undefined && (choice.revision !== tool.revision || choice.from !== tool.tier);
+  };
+  const unsaved = tools.filter((tool) => unsavedTier(tool) !== null);
+  useUnsavedGuard(unsaved.length > 0, t('tools.tierLeave'));
+  const dropped = tools.filter(choiceIsOld);
+  const lastUnsaved = unsaved.find((tool) => tool.id === lastChosen);
+  const tierStatus = dropped.length > 0
+    ? t('tools.tierDroppedStatus', { names: dropped.map((tool) => tool.qualifiedName).join(', ') })
+    : lastUnsaved ? t('tools.tierNotSavedStatus', { name: lastUnsaved.qualifiedName }) : '';
+
+  const dropChoice = (id: string) => setChoices(({ [id]: _dropped, ...rest }) => rest);
+
+  const { selection, bar, dialog: enableSelectedDialog } = useEnableSelected({
+    sourceId,
+    // A tool whose row shows a tier that is not saved would be enabled at the other one.
+    tools: unsaved.length > 0 ? tools.filter((tool) => unsavedTier(tool) === null) : tools,
+    updateTools,
+    onChanged,
+  });
   const list = useSortedPages({
     rows: tools,
     testId: 'tools',
@@ -84,26 +114,12 @@ export function DiscoveredToolsTable({
     list.column('tier', t('tools.tier')),
     list.column('enabled', t('tools.enabled')),
   ];
-  const pageState = selection.pageState(list.pageRows);
-
-  /**
-   * The chosen tier that is not saved, or null. Setting a tier is also the
-   * review of a tool, so for one that needs it the tier it has can be saved too,
-   * and a choice made for an older definition no longer counts.
-   */
-  const unsavedTier = (tool: ToolSourceToolDto): ToolTier | null => {
-    const choice = choices[tool.id];
-    if (!canChange || !choice || tool.removedAt !== null || choice.revision !== tool.revision) return null;
-    return choice.tier !== tool.tier || tool.reviewNeeded ? choice.tier : null;
-  };
-  const unsaved = tools.filter((tool) => unsavedTier(tool) !== null);
-  useUnsavedGuard(unsaved.length > 0, t('tools.tierLeave'));
-  const announced = unsaved.find((tool) => tool.id === lastChosen);
-
-  const dropChoice = (id: string) => setChoices(({ [id]: _dropped, ...rest }) => rest);
+  // A page is ticked without the tools whose tier is still to be saved.
+  const tickable = list.pageRows.filter((tool) => unsavedTier(tool) === null);
+  const pageState = selection.pageState(tickable);
 
   const selectBox = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
-    const reason = selection.selectableReason(tool);
+    const reason = selection.selectableReason(tool) ?? (unsavedTier(tool) !== null ? t('tools.tierFirst') : null);
     return (
       <input
         type="checkbox"
@@ -112,7 +128,7 @@ export function DiscoveredToolsTable({
         title={reason ?? undefined}
         disabled={reason !== null}
         checked={selection.isSelected(tool.id)}
-        onChange={(event) => selection.toggleRow(tool, { shiftKey: (event.nativeEvent as MouseEvent).shiftKey, pageRows: list.pageRows })}
+        onChange={(event) => selection.toggleRow(tool, { shiftKey: (event.nativeEvent as MouseEvent).shiftKey, pageRows: tickable })}
       />
     );
   };
@@ -120,8 +136,8 @@ export function DiscoveredToolsTable({
   /** `onSaved` runs before the row is drawn with the answer: what it takes away can still hand on the focus. */
   const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }, onSaved?: (saved: ToolSourceToolDto | undefined) => void) => {
     if (savingRef.current.has(tool.id)) return;
-    savingRef.current.add(tool.id);
-    setSaving(new Set(savingRef.current));
+    savingRef.current.set(tool.id, body.tier !== undefined ? 'tier' : 'enabled');
+    setSaving(new Map(savingRef.current));
     try {
       const saved = await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
         errorFallback: t('toasts.toolUpdateFailed'),
@@ -134,7 +150,7 @@ export function DiscoveredToolsTable({
       handleActionError(err, t('toasts.toolUpdateFailed'));
     } finally {
       savingRef.current.delete(tool.id);
-      setSaving(new Set(savingRef.current));
+      setSaving(new Map(savingRef.current));
     }
   };
 
@@ -165,6 +181,9 @@ export function DiscoveredToolsTable({
   const enableReadsSkippedForReview = tools.filter(
     (tool) => tool.tier === 1 && !tool.enabled && tool.reviewNeeded && !isUnusable(tool),
   ).length;
+
+  // The server enables them at the tier it has, not at the one their row shows.
+  const enableReadsUnsaved = enableReadsEligible.filter((tool) => unsavedTier(tool) !== null);
 
   const flags = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => (
     <div className="flex flex-wrap gap-1">
@@ -199,6 +218,7 @@ export function DiscoveredToolsTable({
   const tierSelect = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
     const unsavedChoice = unsavedTier(tool);
     const isSaving = saving.has(tool.id);
+    const wasDropped = choiceIsOld(tool);
     const selectId = `${baseId}-${surface}-${tool.id}`;
     const noteId = `${selectId}-note`;
     /** The buttons go once the choice is saved or taken back: whoever is on one goes on at the list. */
@@ -224,7 +244,7 @@ export function DiscoveredToolsTable({
           data-testid={`tool-${surface}-${tool.id}-tier`}
           data-focus-first
           aria-label={t('tools.tierFor', { name: tool.qualifiedName })}
-          aria-describedby={unsavedChoice !== null ? noteId : undefined}
+          aria-describedby={unsavedChoice !== null || wasDropped ? noteId : undefined}
           aria-disabled={isSaving || undefined}
           className="h-8 max-w-full rounded-md border bg-background px-1.5 text-sm"
           value={unsavedChoice ?? tool.tier}
@@ -232,8 +252,9 @@ export function DiscoveredToolsTable({
           onChange={(e) => {
             if (isSaving) return;
             const tier = Number(e.target.value) as ToolTier;
+            if (tier === tool.tier && !tool.reviewNeeded) return dropChoice(tool.id);
             setLastChosen(tool.id);
-            setChoices((current) => ({ ...current, [tool.id]: { tier, revision: tool.revision } }));
+            setChoices((current) => ({ ...current, [tool.id]: { tier, from: tool.tier, revision: tool.revision } }));
           }}
         >
           {TIERS.map((tier) => (
@@ -243,6 +264,7 @@ export function DiscoveredToolsTable({
             </option>
           ))}
         </select>
+        {wasDropped && <span id={noteId} className="text-xs text-muted-foreground">{t('tools.tierDropped')}</span>}
         {unsavedChoice !== null && (
           <>
             <span id={noteId} className="text-xs text-muted-foreground">{t('tools.tierNotSaved')}</span>
@@ -285,8 +307,8 @@ export function DiscoveredToolsTable({
         // bare { enabled: true }, which the API now refuses — the tier select
         // is the review (clears reviewNeeded server-side). Turning one OFF is
         // never gated. Mirrors the server contract in patchSourceTool.
-        // Not while it saves: a disabled switch would lose the focus.
-        disabled={!canChange || isUnusable(tool) || tierFirst || (tool.reviewNeeded && !tool.enabled)}
+        // While its own change is saved it only takes no second press: disabled, it would lose the focus.
+        disabled={!canChange || isUnusable(tool) || tierFirst || saving.get(tool.id) === 'tier' || (tool.reviewNeeded && !tool.enabled)}
         title={tierFirst ? t('tools.tierFirst') : undefined}
         onToggle={() => void patch(tool, { enabled: !tool.enabled }, (saved) => {
           // Off and in need of review: the switch cannot be used until the tier is set.
@@ -319,7 +341,7 @@ export function DiscoveredToolsTable({
       aria-label={t('common:list.selection.selectPage')}
       checked={pageState === 'all'}
       ref={(input) => { if (input) input.indeterminate = pageState === 'some'; }}
-      onChange={() => selection.togglePage(list.pageRows)}
+      onChange={() => selection.togglePage(tickable)}
     />
   );
 
@@ -358,7 +380,7 @@ export function DiscoveredToolsTable({
         confirmLabel={t('tools.enableReads')}
         variant="warning"
         isLoading={bulkBusy}
-        confirmDisabled={enableReadsEligible.length === 0}
+        confirmDisabled={enableReadsEligible.length === 0 || enableReadsUnsaved.length > 0}
         confirmTestId="tools-enable-reads-confirm"
         dialogTestId="tools-enable-reads-dialog"
       >
@@ -368,6 +390,11 @@ export function DiscoveredToolsTable({
               <li key={tool.id}>{tool.qualifiedName}</li>
             ))}
           </ul>
+        )}
+        {enableReadsUnsaved.length > 0 && (
+          <p className="mt-3 text-sm text-destructive" data-testid="tools-enable-reads-tier-first">
+            {t('tools.tierFirst')}: <span className="break-all font-mono text-xs">{enableReadsUnsaved.map((tool) => tool.qualifiedName).join(', ')}</span>
+          </p>
         )}
         {enableReadsSkippedForReview > 0 && (
           <p className="mt-3 text-xs text-muted-foreground">
@@ -381,7 +408,7 @@ export function DiscoveredToolsTable({
       {canChange && <p aria-live="polite" className="sr-only">{selection.announcement}</p>}
       {canChange && (
         <p role="status" className="sr-only" data-testid="tools-tier-status">
-          {announced ? t('tools.tierNotSavedStatus', { name: announced.qualifiedName }) : ''}
+          {tierStatus}
         </p>
       )}
 

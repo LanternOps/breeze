@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AI_AGENT_KINDS, SUPPORTED_AGENT_MODES, type AiAgentDto } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
@@ -108,7 +108,12 @@ export default function AgentCreateFlow({
   // reachable from the stepper (an "Edit" link from Review sends them back;
   // returning should not cost three Next clicks — #5048 QA).
   const [maxStepReached, setMaxStepReached] = useState(0);
-  const [issues, setIssues] = useState<string[]>([]);
+  // `attempt` draws the list anew, so that the same problem is read out again.
+  const [problems, setProblems] = useState<{ list: string[]; fromServer: boolean; attempt: number }>({ list: [], fromServer: false, attempt: 0 });
+  const setIssues = useCallback((list: string[], fromServer = false) => {
+    setProblems((last) => ({ list, fromServer, attempt: last.attempt + 1 }));
+  }, []);
+  const issuesId = useId();
   // Where the focus goes once the step is drawn. A new object each time: the
   // same problem twice brings the person back to the field twice.
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -160,15 +165,15 @@ export default function AgentCreateFlow({
   /** The gate for LEAVING step `index` forward — the same checks whether the
    *  operator clicks Next or jumps ahead from the stepper. */
   const validateStep = (index: number): string[] => {
-    const problems: string[] = [];
+    const found: string[] = [];
     if (index === 0 && !draft.name.trim()) {
-      problems.push(t('aiAgentsPage.issues.name'));
+      found.push(t('aiAgentsPage.issues.name'));
       setForceNameError(true);
     }
     if (stepKeys[index] === 'does' && ALERT_SEVERITY_KINDS.has(draft.kind) && draft.severities.length === 0) {
-      problems.push(t('aiAgentsPage.issues.severities'));
+      found.push(t('aiAgentsPage.issues.severities'));
     }
-    return problems;
+    return found;
   };
 
   const goToStep = (target: number) => {
@@ -180,9 +185,9 @@ export default function AgentCreateFlow({
       // becomes the current one, so the issue always names a control that is
       // on screen.
       for (let index = step; index < clamped; index += 1) {
-        const problems = validateStep(index);
-        if (problems.length > 0) {
-          setIssues(problems);
+        const found = validateStep(index);
+        if (found.length > 0) {
+          setIssues(found);
           setStep(index);
           setFocusOn({ place: 'problem' });
           return;
@@ -212,12 +217,12 @@ export default function AgentCreateFlow({
 
   const create = useCallback(async () => {
     if (saving || kindsExhausted) return;
-    const problems: string[] = [];
+    const found: string[] = [];
     if (draft.ownerScope === 'organization' && !orgScope.orgId) {
-      problems.push(t('aiAgentsPage.issues.org'));
+      found.push(t('aiAgentsPage.issues.org'));
     }
-    if (problems.length > 0) {
-      setIssues(problems);
+    if (found.length > 0) {
+      setIssues(found);
       return;
     }
     setIssues([]);
@@ -249,14 +254,27 @@ export default function AgentCreateFlow({
       // whichever step the operator lands on, so an Edit link back to
       // Safety keeps the reason in view.
       const fieldIssues = agentSaveIssuesFromError(err, t, { recipientsSelected: draft.roleIds.length > 0, toolAllowlistCount });
-      if (fieldIssues) setIssues(fieldIssues);
+      if (fieldIssues) setIssues(fieldIssues, true);
     } finally {
       setSaving(false);
     }
     if (created) onCreated(created);
-  }, [draft, orgScope.orgId, saving, kindsExhausted, onCreated, t, catalog, ceilingState, ceiling]);
+  }, [draft, orgScope.orgId, saving, kindsExhausted, onCreated, setIssues, t, catalog, ceilingState, ceiling]);
 
   const orgName = draft.ownerScope === 'organization' ? (orgScope.org?.name ?? null) : null;
+
+  const issueList = problems.list.length > 0 && (
+    <ul
+      key={problems.attempt}
+      id={issuesId}
+      className="list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive"
+      data-testid="ai-agent-issues"
+    >
+      {problems.list.map((issue) => (
+        <li key={issue}>{issue}</li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="agent-create-flow">
@@ -296,19 +314,12 @@ export default function AgentCreateFlow({
           <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold focus:outline-hidden">
             {stepLabel(stepKey)}
           </h3>
-          {/* In the page before there is a problem, so that the problem is read out. */}
+          {/* In the page before there is a problem, so that the problem is read out.
+              A refusal of the server is read out by its toast already. */}
           <div role="alert" className="empty:!mt-0" data-testid="agent-create-flow-problems">
-            {issues.length > 0 && (
-              <ul
-                className="list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive"
-                data-testid="ai-agent-issues"
-              >
-                {issues.map((issue) => (
-                  <li key={issue}>{issue}</li>
-                ))}
-              </ul>
-            )}
+            {!problems.fromServer && issueList}
           </div>
+          {problems.fromServer && issueList}
 
           <div ref={fieldsRef}>
           {stepKey === 'purpose' && (
@@ -395,6 +406,7 @@ export default function AgentCreateFlow({
             // It stands where Next was: the second half of a double click there creates nothing.
             onClick={(event) => { if (event.detail <= 1) void create(); }}
             aria-disabled={saving || kindsExhausted || undefined}
+            aria-describedby={problems.list.length > 0 ? issuesId : undefined}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             data-testid="agent-create-flow-create"
           >

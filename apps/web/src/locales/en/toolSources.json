@@ -157,7 +157,9 @@
     "tierFirst": "Save or discard the risk tier first",
     "tierLeave": "A risk tier you chose is not saved. Leave this page and discard it?",
     "enabledFor": "Enabled: {{name}}",
-    "testFor": "Test: {{name}}"
+    "testFor": "Test: {{name}}",
+    "tierDropped": "Your choice was not kept: the tool has changed",
+    "tierDroppedStatus": "Changed meanwhile, so your choice of risk tier was not kept: {{names}}"
   },
   "test": {
     "title": "Test {{tool}}",

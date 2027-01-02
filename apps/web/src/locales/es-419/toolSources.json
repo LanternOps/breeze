@@ -154,10 +154,12 @@
     "tierSaveFor": "Guardar: nivel de riesgo de {{name}}",
     "tierDiscard": "Descartar",
     "tierDiscardFor": "Descartar: nivel de riesgo de {{name}}",
-    "tierFirst": "Primero guarde o descarte el nivel de riesgo",
+    "tierFirst": "Primero guarda o descarta el nivel de riesgo",
     "tierLeave": "Hay un nivel de riesgo elegido sin guardar. ¿Salir de esta página y descartarlo?",
     "enabledFor": "Habilitada: {{name}}",
-    "testFor": "Probar: {{name}}"
+    "testFor": "Probar: {{name}}",
+    "tierDropped": "No se conservó tu elección: la herramienta cambió",
+    "tierDroppedStatus": "Cambió mientras tanto, por lo que no se conservó tu elección de nivel de riesgo: {{names}}"
   },
   "test": {
     "title": "Probar {{tool}}",

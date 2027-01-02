@@ -152,12 +152,14 @@
     "tierNotSavedStatus": "{{name}}: il livello di rischio non è ancora salvato",
     "tierSave": "Salva",
     "tierSaveFor": "Salva: livello di rischio di {{name}}",
-    "tierDiscard": "Annulla modifica",
-    "tierDiscardFor": "Annulla modifica: livello di rischio di {{name}}",
-    "tierFirst": "Salva o annulla prima la modifica del livello di rischio",
-    "tierLeave": "Un livello di rischio scelto non è salvato. Uscire dalla pagina e annullare la modifica?",
+    "tierDiscard": "Scarta",
+    "tierDiscardFor": "Scarta: livello di rischio di {{name}}",
+    "tierFirst": "Prima salva o scarta il livello di rischio",
+    "tierLeave": "Un livello di rischio scelto non è salvato. Uscire dalla pagina e scartarlo?",
     "enabledFor": "Abilitato: {{name}}",
-    "testFor": "Prova: {{name}}"
+    "testFor": "Prova: {{name}}",
+    "tierDropped": "La tua scelta non è stata mantenuta: lo strumento è cambiato",
+    "tierDroppedStatus": "Modificato nel frattempo, quindi la tua scelta del livello di rischio non è stata mantenuta: {{names}}"
   },
   "test": {
     "title": "Testa {{tool}}",
