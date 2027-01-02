@@ -693,7 +693,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         {keepsHintRoom ? (
           // The line comes and goes with every save, and the document under this
           // head must not jump with it: the sentence about a line with a short name
-          // holds the place, unseen. A longer name can still need a line more.
+          // holds the place, unseen. A longer name or the stale message can still need a line more.
           // `w-0 min-w-full -mr-2`: a row of its own that does not make the buttons' box
           // wider, as in QuoteActions.
           <div className="-mr-2 grid w-0 min-w-full text-xs text-muted-foreground" data-testid="invoice-issue-hint-room">

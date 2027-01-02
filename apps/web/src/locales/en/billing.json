@@ -2236,7 +2236,7 @@
       "title": "Delete draft invoice",
       "contractMessage": "This permanently deletes the draft invoice. It bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the period, correct this draft instead. This cannot be undone.",
       "quoteMessage": "This permanently deletes the draft invoice. It replaced the invoice of an accepted quote. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". To bill them, correct this draft instead. This cannot be undone.",
-      "quoteContractMessage": "This permanently deletes the draft invoice. It replaced the invoice of an accepted quote. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". It also bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the lines and the period, correct this draft instead. This cannot be undone."
+      "quoteContractMessage": "This permanently deletes the draft invoice. It replaced the invoice of an accepted quote. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". This draft also bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the lines and the period, correct this draft instead. This cannot be undone."
     },
     "deleteDraft": "Delete draft",
     "deleteError": "Could not delete the draft.",
