@@ -2218,6 +2218,7 @@
     "removeNamed": "Remove: {{item}}"
   },
   "invoiceActions": {
+    "resendNotKnown": "No answer came back, so it is not known whether this copy was sent, and the invoice does not show it. Ask the customer before you send another one.",
     "composer": {
       "toLabel": "To",
       "toPlaceholder": "billing@customer.com",

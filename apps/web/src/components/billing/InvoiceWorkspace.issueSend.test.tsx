@@ -140,3 +140,30 @@ describe('"Issue & send": what stays after each kind of answer, and what a secon
     await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
   });
 });
+
+describe('a copy of an invoice that was emailed before', () => {
+  const copy = async () => {
+    doc = emailed();
+    render(<InvoiceWorkspace id="inv-1" />);
+    fireEvent.click(await screen.findByTestId('invoice-resend'));
+    fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'typed@example.com' } });
+    fireEvent.change(screen.getByTestId('invoice-send-message'), { target: { value: 'As discussed' } });
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await act(async () => {});
+  };
+
+  it.each([['no answer', lost], ['a gateway answer', () => json(null, 504)]])('%s: the page cannot show it, so the person is sent to the customer, and the text stays', async (_n, answer) => {
+    send = answer;
+    await copy();
+    await waitFor(() => expect(messages()).toEqual(['No answer came back, so it is not known whether this copy was sent, and the invoice does not show it. Ask the customer before you send another one.']));
+    expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
+    expect(posts()).toEqual(['/invoices/inv-1/resend']);
+    await waitFor(() => expect(screen.getByTestId('invoice-send-confirm')).toBeEnabled());
+  });
+
+  it('refused: the reason only', async () => {
+    send = () => json({ error: 'The customer is blocked' }, 409);
+    await copy();
+    await waitFor(() => expect(messages()).toEqual(['The customer is blocked']));
+  });
+});

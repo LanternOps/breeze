@@ -2218,6 +2218,7 @@
     "removeNamed": "Entfernen: {{item}}"
   },
   "invoiceActions": {
+    "resendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob diese Kopie gesendet wurde, und die Rechnung zeigt es nicht an. Fragen Sie den Kunden, bevor Sie eine weitere senden.",
     "composer": {
       "toLabel": "An",
       "toPlaceholder": "buchhaltung@example.com",

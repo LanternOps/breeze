@@ -2218,6 +2218,7 @@
     "removeNamed": "Supprimer : {{item}}"
   },
   "invoiceActions": {
+    "resendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si cette copie a été envoyée, et la facture ne l'indique pas. Demandez au client avant d'en envoyer une autre.",
     "composer": {
       "toLabel": "À",
       "toPlaceholder": "facturation@example.com",

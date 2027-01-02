@@ -2218,6 +2218,7 @@
     "removeNamed": "Kaldır: {{item}}"
   },
   "invoiceActions": {
+    "resendNotKnown": "Yanıt gelmediği için bu kopyanın gönderilip gönderilmediği bilinmiyor ve fatura bunu göstermiyor. Başka bir kopya göndermeden önce müşteriye sorun.",
     "composer": {
       "toLabel": "Kime",
       "toPlaceholder": "muhasebe@example.com",

@@ -2218,6 +2218,7 @@
     "removeNamed": "Remover: {{item}}"
   },
   "invoiceActions": {
+    "resendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se esta cópia foi enviada, e a fatura não mostra isso. Pergunte ao cliente antes de enviar outra.",
     "composer": {
       "toLabel": "Para",
       "toPlaceholder": "financeiro@example.com",

@@ -11,6 +11,7 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { gotNoAnswer } from './shared/lostDraft';
 import { useReadAgain } from './shared/useReadAgain';
 import { usePdfDownload } from './shared/usePdfDownload';
 import { useAfterRemovals, type SendRemovals } from './shared/pendingRemovals';
@@ -397,7 +398,10 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     } catch (err) {
       // Leave the composer open on a failure so the typed recipients and note
       // survive for a retry.
-      const unknown = reportActionError(err, t('invoiceDetail.requestPayment.sendError'));
+      // No read shows another copy, so the page is not named as the place to look.
+      const copyLost = !neverEmailed && gotNoAnswer(err);
+      if (copyLost) showToast({ type: 'warning', message: t('invoiceActions.resendNotKnown') });
+      const unknown = copyLost || reportActionError(err, t('invoiceDetail.requestPayment.sendError'));
       // It was emailed in the meantime, or is being emailed: this message is over.
       const elsewhere = err instanceof ActionError && (err.code === 'ALREADY_EMAILED' || err.code === 'EMAIL_IN_PROGRESS');
       if (elsewhere) setResendOpen(false);
