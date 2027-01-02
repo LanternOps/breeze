@@ -2225,7 +2225,8 @@
     "copyingPaymentLink": "Copying…",
     "deleteConfirm": {
       "message": "This permanently deletes the draft invoice. This cannot be undone.",
-      "title": "Delete draft invoice"
+      "title": "Delete draft invoice",
+      "contractMessage": "This permanently deletes the draft invoice. It bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the period, correct this draft instead. This cannot be undone."
     },
     "deleteDraft": "Delete draft",
     "deleteError": "Could not delete the draft.",

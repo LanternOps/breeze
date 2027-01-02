@@ -2225,7 +2225,8 @@
     "copyingPaymentLink": "Copiando…",
     "deleteConfirm": {
       "message": "Esta ação exclui permanentemente a fatura em rascunho. Não é possível desfazê-la.",
-      "title": "Excluir fatura em rascunho"
+      "title": "Excluir fatura em rascunho",
+      "contractMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela cobra um contrato: o período de faturamento do contrato continua faturado e nenhuma fatura nova é criada para ele. Para faturar o período, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação."
     },
     "deleteDraft": "Excluir rascunho",
     "deleteError": "Não foi possível excluir o rascunho.",

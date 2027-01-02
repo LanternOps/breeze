@@ -2225,7 +2225,8 @@
     "copyingPaymentLink": "Copiando…",
     "deleteConfirm": {
       "message": "Esto elimina permanentemente el borrador de la factura. Esto no se puede deshacer.",
-      "title": "Eliminar borrador de factura"
+      "title": "Eliminar borrador de factura",
+      "contractMessage": "Esto elimina permanentemente el borrador de la factura. El borrador cobra un contrato: el período de facturación del contrato sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer."
     },
     "deleteDraft": "Eliminar borrador",
     "deleteError": "No se pudo eliminar el borrador.",

@@ -2225,7 +2225,8 @@
     "copyingPaymentLink": "Copie en cours…",
     "deleteConfirm": {
       "message": "Cette action supprime définitivement la facture brouillon. Elle est irréversible.",
-      "title": "Supprimer la facture brouillon"
+      "title": "Supprimer la facture brouillon",
+      "contractMessage": "Cette action supprime définitivement la facture brouillon. Elle porte sur un contrat : la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez plutôt ce brouillon. Cette action est irréversible."
     },
     "deleteDraft": "Supprimer le brouillon",
     "deleteError": "Impossible de supprimer le brouillon.",

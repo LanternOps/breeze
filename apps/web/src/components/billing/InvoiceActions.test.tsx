@@ -680,4 +680,16 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     expect(screen.queryByTestId('invoice-time-changes-take')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
+
+  it('deleting the draft of a contract says that its period is not billed again', () => {
+    const contractLine = { ...visibleLine, id: 'line-c', sourceType: 'contract' as const };
+    const { unmount } = render(<InvoiceActions detail={detail([visibleLine, contractLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent("the contract's billing period stays billed and no new invoice is made for it");
+    unmount();
+    render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('This permanently deletes the draft invoice. This cannot be undone.');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('billing period');
+  });
 });

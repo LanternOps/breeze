@@ -740,7 +740,9 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         onConfirm={() => void remove()}
         isLoading={deleting}
         title={t('invoiceActions.deleteConfirm.title')}
-        message={t('invoiceActions.deleteConfirm.message')}
+        // As with a void: the period of a contract is not released with its draft.
+        message={lines.some((l) => l.sourceType === 'contract')
+          ? t('invoiceActions.deleteConfirm.contractMessage') : t('invoiceActions.deleteConfirm.message')}
         confirmLabel={t('invoiceActions.deleteDraft')}
         confirmTestId="invoice-delete-confirm"
       />
