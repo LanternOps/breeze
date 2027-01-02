@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Copy, Headphones, Link2, Plus, RefreshCw, X } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { Dialog } from '@/components/shared/Dialog';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { OrgChoice } from '@/components/shared/OrgChoice';
 import {
@@ -209,6 +211,15 @@ function QuickSupportSessions() {
   const [attributedOrgId, setAttributedOrgId] = useState('');
   const [attributionLabel, setAttributionLabel] = useState('');
   const [creating, setCreating] = useState(false);
+  const formTitleId = useId();
+  const { requestClose: closeForm, discardDialog } = useDiscardGuard({
+    dirty: dialogOpen && attributionLabel.trim() !== '',
+    busy: creating,
+    onClose: () => {
+      setDialogOpen(false);
+      setAttributionLabel('');
+    },
+  });
   const [ending, setEnding] = useState(false);
   // The status is being read once more because End was pressed.
   const [endReading, setEndReading] = useState(false);
@@ -680,80 +691,86 @@ function QuickSupportSessions() {
         }
       />
 
-      {dialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <div className="flex items-start justify-between gap-4">
-              <h2 className="flex items-center gap-2 text-lg font-semibold">
-                <Headphones className="h-5 w-5" />
-                {t('quickSupport.form.title')}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setDialogOpen(false)}
-                aria-label={t('common:actions.close')}
-                className="text-muted-foreground transition hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Dialog
+        open={dialogOpen}
+        onClose={closeForm}
+        title={t('quickSupport.form.title')}
+        labelledBy={formTitleId}
+        maxWidth="md"
+        className="p-6"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <h2 id={formTitleId} className="flex items-center gap-2 text-lg font-semibold">
+            <Headphones className="h-5 w-5" />
+            {t('quickSupport.form.title')}
+          </h2>
+          <button
+            type="button"
+            onClick={closeForm}
+            aria-disabled={creating || undefined}
+            aria-label={t('common:actions.close')}
+            className="text-muted-foreground transition hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-            <div className="mt-4 space-y-4">
-              <div>
-                <OrgChoice
-                  id="quick-support-org"
-                  label={t('quickSupport.form.attributionOrg')}
-                  options={organizations}
-                  first={{ id: '', name: t('quickSupport.form.attributionOrgNone') }}
-                  value={formOrgId}
-                  onChange={setAttributedOrgId}
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                />
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('quickSupport.form.attributionOrgHint')}
-                </p>
-              </div>
+        <div className="mt-4 space-y-4">
+          <div>
+            <OrgChoice
+              id="quick-support-org"
+              label={t('quickSupport.form.attributionOrg')}
+              options={organizations}
+              first={{ id: '', name: t('quickSupport.form.attributionOrgNone') }}
+              value={formOrgId}
+              onChange={setAttributedOrgId}
+              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('quickSupport.form.attributionOrgHint')}
+            </p>
+          </div>
 
-              <div>
-                <label
-                  htmlFor="quick-support-label"
-                  className="block text-sm font-medium"
-                >
-                  {t('quickSupport.form.attributionLabel')}
-                </label>
-                <input
-                  id="quick-support-label"
-                  type="text"
-                  maxLength={200}
-                  value={attributionLabel}
-                  onChange={(e) => setAttributionLabel(e.target.value)}
-                  placeholder={t('quickSupport.form.attributionLabelPlaceholder')}
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDialogOpen(false)}
-                className="rounded-md border px-4 py-2 text-sm transition hover:bg-muted"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="quick-support-create"
-                disabled={creating}
-                onClick={handleCreate}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
-              >
-                {creating ? t('quickSupport.form.submitting') : t('quickSupport.form.submit')}
-              </button>
-            </div>
+          <div>
+            <label
+              htmlFor="quick-support-label"
+              className="block text-sm font-medium"
+            >
+              {t('quickSupport.form.attributionLabel')}
+            </label>
+            <input
+              id="quick-support-label"
+              type="text"
+              maxLength={200}
+              value={attributionLabel}
+              onChange={(e) => setAttributionLabel(e.target.value)}
+              placeholder={t('quickSupport.form.attributionLabelPlaceholder')}
+              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+            />
           </div>
         </div>
-      )}
+
+        <div className="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={closeForm}
+            aria-disabled={creating || undefined}
+            className="rounded-md border px-4 py-2 text-sm transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          >
+            {t('common:actions.cancel')}
+          </button>
+          <button
+            type="button"
+            data-testid="quick-support-create"
+            disabled={creating}
+            onClick={handleCreate}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
+          >
+            {creating ? t('quickSupport.form.submitting') : t('quickSupport.form.submit')}
+          </button>
+        </div>
+      </Dialog>
+      {discardDialog}
 
       {selectedId && (
         <div data-testid="quick-support-detail" className="rounded-lg border bg-card p-6">

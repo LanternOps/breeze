@@ -5,5 +5,4 @@ components/discovery/NetworkTopologyMap.tsx
 components/layout/Header.tsx
 components/layout/Sidebar.tsx
 components/onboarding/OnboardingTour.tsx
-components/remote/QuickSupportPage.tsx
 components/topology/TopologyEntry.tsx

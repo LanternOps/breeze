@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuickSupportPage, { type SupportSessionView } from './QuickSupportPage';
+import { pageAsks } from '@/lib/__tests__/windowAsks';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
@@ -1010,5 +1011,64 @@ describe('QuickSupportPage says who started a session and why it ended', () => {
   it('names the organization as a link', async () => {
     await open({ attributedOrgId: 'org-1' });
     expect(screen.getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+});
+
+describe('the window for a new session', () => {
+  const panel = () => screen.queryByRole('dialog', { name: 'Start a support session' });
+  const label = () => document.querySelector<HTMLInputElement>('#quick-support-label')!;
+  const openIt = async () => {
+    const button = screen.getByTestId('quick-support-new');
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(panel()).toContainElement(document.activeElement as HTMLElement));
+  };
+
+  it('has a name, takes the focus, closes with Escape and gives the focus back', async () => {
+    installFetch();
+    render(<QuickSupportPage />);
+    await openIt();
+    expect(pageAsks()).toBe(false);
+    fireEvent.keyDown(panel()!, { key: 'Escape' });
+    expect(panel()).toBeNull();
+    expect(screen.getByTestId('quick-support-new')).toHaveFocus();
+  });
+
+  it('asks before the typed name is lost, and begins empty after it was given up', async () => {
+    installFetch();
+    render(<QuickSupportPage />);
+    await openIt();
+    fireEvent.change(label(), { target: { value: 'Front desk' } });
+    fireEvent.keyDown(panel()!, { key: 'Escape' });
+    expect(panel()).not.toBeNull();
+    expect(pageAsks()).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-discard-confirm')); });
+    expect(panel()).toBeNull();
+    expect(pageAsks()).toBe(false);
+    await openIt();
+    expect(label()).toHaveValue('');
+  });
+
+  it('stays while the session is being made, also when that is refused', async () => {
+    installFetch();
+    let answer!: (r: Response) => void;
+    const reads = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, opts?: RequestInit) =>
+      (opts?.method === 'POST' ? new Promise<Response>((r) => { answer = r; }) : reads(url, opts)));
+    render(<QuickSupportPage />);
+    await openIt();
+    fireEvent.change(label(), { target: { value: 'Front desk' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('quick-support-create')); });
+    for (const go of [
+      () => fireEvent.keyDown(panel()!, { key: 'Escape' }),
+      () => fireEvent.click(panel()!.parentElement!),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })),
+    ]) {
+      go();
+      expect(panel()).not.toBeNull();
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    }
+    await act(async () => answer(makeResponse({ error: 'no' }, false)));
+    expect(label()).toHaveValue('Front desk');
   });
 });
