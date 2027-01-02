@@ -34,7 +34,7 @@ export type Stage = {
   pending: Set<string>;
   /** How many requests were made so far. */
   asked: () => number;
-  /** Addresses that no made-up answer knows. They got an empty one. */
+  /** Addresses that no made-up answer knows. They got an empty one, and the spec fails for them. */
   unanswered: Set<string>;
   /** What the page threw and nobody caught. */
   errors: string[];

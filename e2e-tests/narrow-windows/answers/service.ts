@@ -159,6 +159,7 @@ const ticketAnswers: Answers = {
       alertLinks: [{ id: id(91), alertId: ID.alert, linkType: 'created_from', alertTitle: `${WORD} ${COMPOUND}`, alertSeverity: 'critical', alertStatus: 'active' }],
     },
   },
+  'POST /tickets/:id/reply-notifications/read': { marked: 0 },
   'GET /tickets/:id/time-entries': { data: timeEntries, total: timeEntries.length },
   'GET /tickets/:id/billing-summary': {
     data: {
