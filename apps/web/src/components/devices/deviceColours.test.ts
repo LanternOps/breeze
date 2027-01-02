@@ -108,6 +108,9 @@ describe('colours of the device pages', () => {
 /** Coloured text on a tint or a card, as these files write it, measured against the theme. */
 const MEASURED = [
   '../backup/DeviceVaultStatus.tsx',
+  'DeviceBootPerformanceTab.tsx',
+  'DeviceChangeHistoryTab.tsx',
+  'DeviceEventLogViewer.tsx',
   'DeviceInfoTab.tsx',
   'DeviceIpHistoryTab.tsx',
   'DeviceManagementTab.tsx',
@@ -115,6 +118,7 @@ const MEASURED = [
   'DevicePlaybookHistory.tsx',
   'DeviceQueuedActions.tsx',
   'RebootScheduledBadge.tsx',
+  'ReinstalledBadge.tsx',
   'filesystem/SnapshotPanels.tsx',
   'list/deviceRowBadges.tsx',
 ];
