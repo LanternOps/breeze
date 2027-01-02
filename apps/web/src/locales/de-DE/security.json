@@ -57,7 +57,7 @@
     "tabRefusedPermission": "„{{tab}}“ kann nicht angezeigt werden: Ihrer Rolle fehlt die Berechtigung {{permission}}. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
     "aiRiskEngine": "KI-Governance",
     "analytics": "Analytik",
-    "approvals": "Zulassungen",
+    "approvals": "Genehmigungen",
     "denials": "Ablehnungen",
     "discovery": "Tool-Erkennung",
     "proposals": "Skriptvorschläge",
@@ -204,7 +204,7 @@
     "tool": "Werkzeug"
   },
   "aiRiskTierOverviewMatrix": {
-    "filterTools": "Filterwerkzeuge...",
+    "filterTools": "Werkzeuge filtern…",
     "guardrailTierMatrix": "Leitplanken-Stufenmatrix",
     "tier": "Stufe {{tier}}",
     "toolCount": "{{count}} Werkzeuge",
@@ -1052,7 +1052,7 @@
     },
     "refresh": "Aktualisieren",
     "refreshing": "Wird aktualisiert",
-    "repeatSignalUsers": "Wiederholen Sie Signalbenutzer",
+    "repeatSignalUsers": "Benutzer mit wiederholten Signalen",
     "retry": "Versuchen Sie es noch einmal",
     "reviewUserRiskScoresEvidenceAnd": "Überprüfen Sie die Risikobewertungen der Benutzer, die zugrunde liegenden Nachweise und Ihre Bewertungsbezeichnungen.",
     "scoreImpact": "{{value}} Schlag",
@@ -2735,7 +2735,7 @@
     "tabs": {
       "dashboard": "Dashboard",
       "baselines": "Baselines",
-      "approvals": "Zulassungen"
+      "approvals": "Genehmigungen"
     }
   },
   "auditBaselinesBaselineFormModal": {
