@@ -2905,6 +2905,11 @@ func (h *Heartbeat) Start() {
 	h.startWake()
 	// #12580: keep the Windows user-helper logon task registered.
 	h.startUserHelperTaskRepair()
+	// #14382: remove downloads that earlier self-updates left behind.
+	go func() {
+		defer observability.Recoverer("heartbeat.sweepLeftoverDownloads")
+		updater.SweepLeftoverDownloads(h.stopChan)
+	}()
 	h.startPamReconciliationRetryLoop()
 	// #8971: deliver the user's PAM declines to the server (outbox drain).
 	go h.runPamWithdrawDrain()
