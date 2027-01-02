@@ -89,6 +89,40 @@ describe('OrgDomainsTab', () => {
     expect(screen.getByTestId('org-domains-panel-row-p0')).toHaveTextContent('d00.example');
   });
 
+  it('on a phone each domain is a card with its state, its switches and all three actions', async () => {
+    baseRoutes([
+      domainView({ id: 'd1', domain: 'contoso.com' }),
+      domainView({ id: 'd2', domain: 'contoso.net', method: null, clearedAt: '2026-11-08T00:00:00.000Z', clearedReason: 'displaced' }),
+    ], { [`PATCH ${DOMAINS}/d1`]: () => json({ data: domainView({ isActive: false }) }) });
+    render(<OrgDomainsTab orgId={ORG} />);
+    const card = await screen.findByTestId('org-domains-card-d1');
+    expect(screen.getByTestId('responsive-table-cards')).toContainElement(card);
+    for (const text of ['contoso.com', 'Declared — mail routing only', 'Last checked', 'Never']) expect(card).toHaveTextContent(text);
+    expect(screen.getByTestId('org-domains-card-d2')).toHaveTextContent(/verified by another organization/i);
+
+    fireEvent.click(within(card).getByRole('checkbox', { name: 'contoso.com is active' }));
+    await waitFor(() => expect(callsTo(fetchWithAuthMock, 'PATCH', `${DOMAINS}/d1`)).toHaveLength(1));
+    fireEvent.click(within(card).getByRole('button', { name: 'Verification for contoso.com' }));
+    expect(screen.getByTestId('org-domains-panel-row-d1')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Move contoso.com' }));
+    expect(await screen.findByTestId('org-domains-move-dialog')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Delete contoso.com' })).toBeInTheDocument();
+  });
+
+  it('on a phone the cards can be put in order', async () => {
+    baseRoutes([domainView({ id: 'd1', domain: 'b.example' }), domainView({ id: 'd2', domain: 'a.example' })]);
+    render(<OrgDomainsTab orgId={ORG} />);
+    fireEvent.change(await screen.findByTestId('org-domains-sort'), { target: { value: 'domain:asc' } });
+    expect(screen.getAllByTestId(/^org-domains-card-d\d$/).map((card) => card.getAttribute('data-testid'))).toEqual(['org-domains-card-d2', 'org-domains-card-d1']);
+  });
+
+  it('keeps the state on one line and the actions in view beside a table that scrolls', async () => {
+    baseRoutes([domainView()]);
+    render(<OrgDomainsTab orgId={ORG} />);
+    expect(await screen.findByTestId('org-domains-state-d1')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTestId('org-domains-delete-d1').closest('td')).toHaveClass('sticky', 'right-0', 'bg-card');
+  });
+
   it('shows an empty state and the add form when the org has no domains', async () => {
     baseRoutes([]);
     render(<OrgDomainsTab orgId={ORG} />);

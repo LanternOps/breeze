@@ -9,6 +9,8 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { ListPager } from '../../shared/list/ListPager';
+import { ListSortSelect } from '../../shared/list/ListSortSelect';
+import { CardActions, CardField, DataCard, ResponsiveTable } from '../../shared/ResponsiveTable';
 import { SortableTh } from '../../shared/SortableTh';
 import { useSortedPages } from '../useSortedPages';
 import { AddDomainForm } from './AddDomainForm';
@@ -23,6 +25,13 @@ type Props = { orgId: string };
 
 type LoadState = { status: 'loading' } | { status: 'forbidden' } | { status: 'error' } | { status: 'ready' };
 type OrgOption = { id: string; name: string };
+
+const COLUMNS = ['domain', 'status', 'checked', 'active', 'autoCreate'] as const;
+/** The edge of the fixed cell says that more columns stand under it, as in the shared list. */
+const STICKY_END = 'sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+
+/** A domain that needs a second line breaks after a dot, not inside a word. */
+const atDots = (domain: string) => domain.split('.').map((part, i) => <Fragment key={i}>{i > 0 && <>.<wbr /></>}{part}</Fragment>);
 
 const toLogin = () => void navigateTo('/login', { replace: true });
 
@@ -207,6 +216,93 @@ export default function OrgDomainsTab({ orgId }: Props) {
     );
   }
 
+  const columnLabel = {
+    domain: t('orgDomains.columns.domain'),
+    status: t('orgDomains.columns.status'),
+    checked: t('orgDomains.columns.lastChecked'),
+    active: t('common:states.active'),
+    autoCreate: t('orgDomains.columns.autoCreateContact'),
+  };
+
+  // The table and the cards of a phone draw the same parts. Both are in the page, so each names its own.
+  const renderState = (row: CustomerDomainView, id: string) => {
+    const cleared = row.state !== 'verified' && row.clearedReason ? clearedLabel(t, row.clearedReason) : null;
+    return (
+      <>
+        <span
+          className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${stateBadgeClass(row.state)}`}
+          data-testid={`${id}-state-${row.id}`}
+        >
+          {stateLabel(t, row)}
+        </span>
+        {row.state === 'verified' && !row.usableForSignIn && (
+          <p className="mt-1 text-xs text-amber-700" data-testid={`${id}-not-current-${row.id}`}>
+            {row.isActive ? t('orgDomains.notCurrent') : t('orgDomains.inactiveSuspended')}
+          </p>
+        )}
+        {cleared && (
+          <p className="mt-1 text-xs text-muted-foreground" data-testid={`${id}-cleared-${row.id}`}>{cleared}</p>
+        )}
+      </>
+    );
+  };
+  const lastChecked = (row: CustomerDomainView) => (row.lastCheckedAt ? formatDateTime(row.lastCheckedAt) : t('orgDomains.neverChecked'));
+  const renderActive = (row: CustomerDomainView, id: string) => (
+    <input
+      type="checkbox"
+      aria-label={t('orgDomains.aria.active', { domain: row.domain })}
+      checked={row.isActive}
+      disabled={savingRow === row.id}
+      onChange={(e) => void patchRow(row, { isActive: e.target.checked }, t('orgDomains.toasts.saved', { domain: row.domain }))}
+      data-testid={`${id}-active-${row.id}`}
+    />
+  );
+  const renderAutoCreate = (row: CustomerDomainView, id: string) => (
+    <input
+      type="checkbox"
+      aria-label={t('orgDomains.aria.autoCreateContact', { domain: row.domain })}
+      checked={row.autoCreateContact}
+      disabled={savingRow === row.id}
+      onChange={(e) => void patchRow(row, { autoCreateContact: e.target.checked }, t('orgDomains.toasts.saved', { domain: row.domain }))}
+      data-testid={`${id}-auto-create-${row.id}`}
+    />
+  );
+  const renderActions = (row: CustomerDomainView, id: string) => (
+    <>
+      <button
+        type="button"
+        aria-expanded={openPanel === row.id}
+        aria-controls={`org-domains-panel-${row.id}`}
+        aria-label={t('orgDomains.aria.verify', { domain: row.domain })}
+        onClick={() => setOpenPanel((cur) => (cur === row.id ? null : row.id))}
+        className="text-primary hover:underline"
+        data-testid={`${id}-verify-${row.id}`}
+      >
+        {row.state === 'verified' ? t('orgDomains.actions.manageVerification') : t('orgDomains.actions.verify')}
+      </button>
+      <button
+        type="button"
+        onClick={() => openMove(row)}
+        disabled={savingRow === row.id}
+        aria-label={t('orgDomains.aria.move', { domain: row.domain })}
+        className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+        data-testid={`${id}-move-${row.id}`}
+      >
+        {t('orgDomains.actions.move')}
+      </button>
+      <button
+        type="button"
+        onClick={() => setDeleting(row)}
+        disabled={savingRow === row.id}
+        aria-label={t('orgDomains.aria.delete', { domain: row.domain })}
+        className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+        data-testid={`${id}-delete-${row.id}`}
+      >
+        {t('common:actions.delete')}
+      </button>
+    </>
+  );
+
   const movingVerified = moving?.state === 'verified';
   const openRow = openPanel ? rows.find((r) => r.id === openPanel) ?? null : null;
 
@@ -236,112 +332,59 @@ export default function OrgDomainsTab({ orgId }: Props) {
         </p>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y text-sm">
-          <thead className="text-left text-xs text-muted-foreground">
-            <tr>
-              <SortableTh {...list.column('domain', t('orgDomains.columns.domain'))} className="px-2 py-2" />
-              <SortableTh {...list.column('status', t('orgDomains.columns.status'))} className="px-2 py-2" />
-              <SortableTh {...list.column('checked', t('orgDomains.columns.lastChecked'))} className="px-2 py-2" />
-              <SortableTh {...list.column('active', t('common:states.active'))} className="px-2 py-2" />
-              <SortableTh {...list.column('autoCreate', t('orgDomains.columns.autoCreateContact'))} className="px-2 py-2" />
-              <th className="sticky right-0 bg-card px-2 py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {list.pageRows.map((row) => {
-              const cleared = row.state !== 'verified' && row.clearedReason ? clearedLabel(t, row.clearedReason) : null;
-              const busy = savingRow === row.id;
-              return (
-                <Fragment key={row.id}>
-                  <tr data-testid={`org-domains-row-${row.id}`}>
-                    <td className="px-2 py-2 font-medium">{row.domain}</td>
-                    <td className="px-2 py-2">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${stateBadgeClass(row.state)}`}
-                        data-testid={`org-domains-state-${row.id}`}
-                      >
-                        {stateLabel(t, row)}
-                      </span>
-                      {row.state === 'verified' && !row.usableForSignIn && (
-                        <p className="mt-1 text-xs text-amber-700" data-testid={`org-domains-not-current-${row.id}`}>
-                          {row.isActive ? t('orgDomains.notCurrent') : t('orgDomains.inactiveSuspended')}
-                        </p>
-                      )}
-                      {cleared && (
-                        <p className="mt-1 text-xs text-muted-foreground" data-testid={`org-domains-cleared-${row.id}`}>{cleared}</p>
-                      )}
-                    </td>
-                    <td className="px-2 py-2 text-muted-foreground">
-                      {row.lastCheckedAt ? formatDateTime(row.lastCheckedAt) : t('orgDomains.neverChecked')}
-                    </td>
-                    <td className="px-2 py-2">
-                      <input
-                        type="checkbox"
-                        aria-label={t('orgDomains.aria.active', { domain: row.domain })}
-                        checked={row.isActive}
-                        disabled={busy}
-                        onChange={(e) => void patchRow(row, { isActive: e.target.checked }, t('orgDomains.toasts.saved', { domain: row.domain }))}
-                        data-testid={`org-domains-active-${row.id}`}
-                      />
-                    </td>
-                    <td className="px-2 py-2">
-                      <input
-                        type="checkbox"
-                        aria-label={t('orgDomains.aria.autoCreateContact', { domain: row.domain })}
-                        checked={row.autoCreateContact}
-                        disabled={busy}
-                        onChange={(e) => void patchRow(row, { autoCreateContact: e.target.checked }, t('orgDomains.toasts.saved', { domain: row.domain }))}
-                        data-testid={`org-domains-auto-create-${row.id}`}
-                      />
-                    </td>
-                    <td className="sticky right-0 whitespace-nowrap bg-card px-2 py-2 text-right">
-                      <div className="inline-flex flex-col items-end gap-x-3 gap-y-1 sm:flex-row">
-                        <button
-                          type="button"
-                          aria-expanded={openPanel === row.id}
-                          aria-controls={`org-domains-panel-${row.id}`}
-                          aria-label={t('orgDomains.aria.verify', { domain: row.domain })}
-                          onClick={() => setOpenPanel((cur) => (cur === row.id ? null : row.id))}
-                          className="text-primary hover:underline"
-                          data-testid={`org-domains-verify-${row.id}`}
-                        >
-                          {row.state === 'verified' ? t('orgDomains.actions.manageVerification') : t('orgDomains.actions.verify')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openMove(row)}
-                          disabled={busy}
-                          aria-label={t('orgDomains.aria.move', { domain: row.domain })}
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-                          data-testid={`org-domains-move-${row.id}`}
-                        >
-                          {t('orgDomains.actions.move')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleting(row)}
-                          disabled={busy}
-                          aria-label={t('orgDomains.aria.delete', { domain: row.domain })}
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-                          data-testid={`org-domains-delete-${row.id}`}
-                        >
-                          {t('common:actions.delete')}
-                        </button>
-                      </div>
+      {rows.length === 0 ? (
+        <p className="py-2 text-sm text-muted-foreground" data-testid="org-domains-empty">{t('orgDomains.empty')}</p>
+      ) : (
+        <ResponsiveTable
+          variant="flat"
+          table={(
+            <table className="min-w-full divide-y text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  {COLUMNS.map((key) => <SortableTh key={key} {...list.column(key, columnLabel[key])} className="px-2 py-2" />)}
+                  <th className={`bg-card px-2 py-2 font-medium ${STICKY_END}`}><span className="sr-only">{t('common:labels.actions')}</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {list.pageRows.map((row) => (
+                  <tr key={row.id} data-testid={`org-domains-row-${row.id}`}>
+                    <td className="min-w-32 px-2 py-2 font-medium [overflow-wrap:anywhere]">{atDots(row.domain)}</td>
+                    <td className="px-2 py-2">{renderState(row, 'org-domains')}</td>
+                    <td className="px-2 py-2 text-muted-foreground">{lastChecked(row)}</td>
+                    <td className="px-2 py-2">{renderActive(row, 'org-domains')}</td>
+                    <td className="px-2 py-2">{renderAutoCreate(row, 'org-domains')}</td>
+                    <td className={`whitespace-nowrap bg-card px-2 py-2 text-right ${STICKY_END}`}>
+                      {/* Below each other, so that they leave the columns their room. */}
+                      <div className="inline-flex flex-col items-end gap-x-3 gap-y-1 2xl:flex-row">{renderActions(row, 'org-domains')}</div>
                     </td>
                   </tr>
-                </Fragment>
-              );
-            })}
-            {rows.length === 0 && (
-              <tr>
-                <td className="px-2 py-3 text-muted-foreground" colSpan={6} data-testid="org-domains-empty">{t('orgDomains.empty')}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+                ))}
+              </tbody>
+            </table>
+          )}
+          cards={(
+            <>
+              {rows.length > 1 && (
+                <ListSortSelect {...list.sortSelect} options={COLUMNS.map((key) => ({ key, label: columnLabel[key] }))} />
+              )}
+              {list.pageRows.map((row) => (
+                <div key={row.id} data-testid={`org-domains-card-${row.id}`}>
+                  <DataCard>
+                    <p className="break-words font-medium">{row.domain}</p>
+                    <div className="mt-1">{renderState(row, 'org-domains-card')}</div>
+                    <div className="mt-3 space-y-2">
+                      <CardField label={columnLabel.checked}>{lastChecked(row)}</CardField>
+                      <CardField label={columnLabel.active}>{renderActive(row, 'org-domains-card')}</CardField>
+                      <CardField label={columnLabel.autoCreate}>{renderAutoCreate(row, 'org-domains-card')}</CardField>
+                    </div>
+                    <CardActions className="flex flex-wrap justify-end gap-x-4">{renderActions(row, 'org-domains-card')}</CardActions>
+                  </DataCard>
+                </div>
+              ))}
+            </>
+          )}
+        />
+      )}
       {list.pager && <ListPager {...list.pager} />}
 
       {/* Rendered outside the scrolling table: inside a table row the panel takes the
