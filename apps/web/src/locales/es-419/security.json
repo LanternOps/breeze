@@ -578,7 +578,6 @@
     "reopen": "Reabrir",
     "reopenDone": "«{{title}}» está abierta de nuevo para {{org}}.",
     "reopensOnReading": "Una recomendación completada se vuelve a abrir cuando una lectura posterior aún muestra el problema. Una descartada sigue así hasta que la reabra.",
-    "next": "Siguiente",
     "loadFailed": "No se pudieron cargar las recomendaciones",
     "urgentCountFailed": "No se pudieron contar las recomendaciones abiertas críticas y altas.",
     "notMeasuredTitle": "Aún no hay datos",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Cuentas de administrador predeterminadas",
       "criticalPatches": "Dispositivos a los que ahora les faltan parches críticos"
     },
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordPolicy": "Política de contraseñas",
     "patchCompliance": "Cumplimiento de parches",
-    "previous": "Anterior",
     "prioritizedRemediationGuidance": "Orientación de remediación priorizada",
     "securityRecommendations": "Recomendaciones de seguridad",
     "total": "Total",

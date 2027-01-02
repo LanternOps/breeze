@@ -578,7 +578,6 @@
     "reopen": "Yeniden aç",
     "reopenDone": "\"{{title}}\", {{org}} için yeniden açık.",
     "reopensOnReading": "Tamamlanan bir öneri, sonraki bir okuma sorunu hâlâ gösterdiğinde yeniden açılır. Kapatılan öneri, siz yeniden açana kadar kapalı kalır.",
-    "next": "Sonraki",
     "loadFailed": "Öneriler yüklenemedi",
     "urgentCountFailed": "Açık kritik ve yüksek öneriler sayılamadı.",
     "notMeasuredTitle": "Henüz veri yok",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Varsayılan yönetici hesapları",
       "criticalPatches": "Şu anda kritik yamaları eksik cihazlar"
     },
-    "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "passwordPolicy": "Şifre Politikası",
     "patchCompliance": "Yama Uyumluluğu",
-    "previous": "Önceki",
     "prioritizedRemediationGuidance": "Öncelikli düzeltme kılavuzu",
     "securityRecommendations": "Güvenlik Önerileri",
     "total": "Toplam",

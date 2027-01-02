@@ -578,7 +578,6 @@
     "reopen": "Riapri",
     "reopenDone": "\"{{title}}\" è di nuovo aperto per {{org}}.",
     "reopensOnReading": "Un consiglio completato si riapre quando una lettura successiva mostra ancora il problema. Uno ignorato resta tale finché non lo riapri.",
-    "next": "Avanti",
     "loadFailed": "Impossibile caricare le raccomandazioni",
     "urgentCountFailed": "Impossibile contare i consigli critici e alti aperti.",
     "notMeasuredTitle": "Ancora nessun dato",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Account amministratore predefiniti",
       "criticalPatches": "Dispositivi a cui ora mancano patch critiche"
     },
-    "pageOf": "Pagina {{page}} di {{totalPages}}",
     "passwordPolicy": "Criterio password",
     "patchCompliance": "Conformità patch",
-    "previous": "Indietro",
     "prioritizedRemediationGuidance": "Indicazioni di remediation con priorità",
     "securityRecommendations": "Raccomandazioni di sicurezza",
     "total": "Totale",

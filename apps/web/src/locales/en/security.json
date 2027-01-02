@@ -578,7 +578,6 @@
     "reopen": "Reopen",
     "reopenDone": "\"{{title}}\" is open again for {{org}}.",
     "reopensOnReading": "A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.",
-    "next": "Next",
     "loadFailed": "The recommendations could not be loaded",
     "urgentCountFailed": "The open critical and high recommendations could not be counted.",
     "notMeasuredTitle": "No data yet",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Default administrator accounts",
       "criticalPatches": "Devices missing critical patches now"
     },
-    "pageOf": "Page {{page}} of {{totalPages}}",
     "passwordPolicy": "Password Policy",
     "patchCompliance": "Patch Compliance",
-    "previous": "Previous",
     "prioritizedRemediationGuidance": "Prioritized remediation guidance",
     "securityRecommendations": "Security Recommendations",
     "total": "Total",

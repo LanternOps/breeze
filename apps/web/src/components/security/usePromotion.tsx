@@ -24,7 +24,7 @@ export interface PromotionRequest {
 export type PromotionState = { state: 'sending' } | { state: 'created'; incidentId: string } | { state: 'exists' } | null;
 
 export interface PromotionActionProps {
-  /** Built when the button is pressed. */
+  /** Built for the name of the control, and again when the button is pressed. */
   request: () => PromotionRequest;
   id: string;
   /** The incident the server already links to this finding. */
@@ -90,6 +90,12 @@ export function usePromotion(prefix: string): {
     if (canPromote && stateOf(request.id) === null) setQuestion(request);
   };
 
+  const targetOf = ({ threat, device }: PromotionRequest) =>
+    t('threatActionDialog.target', {
+      threat: threat || t('threatActionDialog.unknownThreat'),
+      device: device || t('threatActionDialog.unknownDevice'),
+    });
+
   const renderAction = ({ request, id, incidentId }: PromotionActionProps) => {
     const incident = incidentId ?? created.get(id);
     if (incident) {
@@ -98,6 +104,7 @@ export function usePromotion(prefix: string): {
           href={`/incidents/${incident}`}
           data-testid={`${prefix}-promoted-${id}`}
           onClick={(event) => event.stopPropagation()}
+          aria-label={t('securityPromotion.openNamed', { target: targetOf(request()) })}
           className="text-xs font-medium text-primary hover:underline"
         >
           {t('securityPromotion.open')}
@@ -123,9 +130,10 @@ export function usePromotion(prefix: string): {
         }}
         // Not `disabled`: the question returns the focus here.
         aria-disabled={busy}
+        aria-label={t('securityPromotion.promoteNamed', { target: targetOf(request()) })}
         className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
         {t('securityOtherEdr.promoteToIncident')}
       </button>
     );
@@ -147,10 +155,7 @@ export function usePromotion(prefix: string): {
       dialogTestId="promotion-dialog"
     >
       <p className="wrap-break-word text-sm">
-        {t('threatActionDialog.target', {
-          threat: question.threat || t('threatActionDialog.unknownThreat'),
-          device: question.device || t('threatActionDialog.unknownDevice'),
-        })}
+        {targetOf(question)}
       </p>
     </ConfirmDialog>
   );

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -39,7 +39,8 @@ beforeEach(() => {
   fetchWithAuth.mockImplementation(async (url: string) => (isList(url) ? pageOf(pageAsked(url)) : answer({ data: [] })));
 });
 
-const range = () => screen.getByTestId('recommendations-range');
+/** The region of the pager that reads the range out. */
+const range = () => within(screen.getByRole('navigation', { name: 'Pagination' })).getByRole('status');
 const button = (name: string) => screen.getByRole('button', { name });
 
 describe('RecommendationsPage by keyboard', () => {
@@ -48,30 +49,30 @@ describe('RecommendationsPage by keyboard', () => {
     render(<RecommendationsPage />);
     await screen.findByText('Recommendation 1');
     const status = range();
-    expect(status).toHaveAttribute('role', 'status');
     expect(status).toHaveTextContent('1–50 of 120');
-    expect(button('Previous')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Previous page')).toHaveAttribute('aria-disabled', 'true');
 
-    button('Previous').focus();
-    await user.tab();
-    expect(button('Next')).toHaveFocus();
+    button('Previous page').focus();
+    // The numbers of the three pages are between them.
+    for (let i = 0; i < 4; i += 1) await user.tab();
+    expect(button('Next page')).toHaveFocus();
     await user.keyboard('{Enter}');
     await screen.findByText('Recommendation 51');
     expect(range()).toBe(status);
     expect(status).toHaveTextContent('51–100 of 120');
-    expect(button('Next')).toHaveFocus();
+    expect(button('Next page')).toHaveFocus();
 
     await user.keyboard('{Enter}');
     await screen.findByText('Recommendation 120');
     expect(status).toHaveTextContent('101–120 of 120');
-    expect(button('Next')).toHaveFocus();
-    expect(button('Next')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Next page')).toHaveFocus();
+    expect(button('Next page')).toHaveAttribute('aria-disabled', 'true');
     await user.keyboard('{Enter}');
     expect(reads(3)).toBe(1);
     expect(reads(4)).toBe(0);
   });
 
-  it('a second press while a page is read does nothing, and no range is claimed for it yet', async () => {
+  it('a second press while a page is read does nothing, and the range is read out once', async () => {
     let arrive!: (response: Response) => void;
     fetchWithAuth.mockImplementation((url: string) => {
       if (!isList(url)) return Promise.resolve(answer({ data: [] }));
@@ -80,16 +81,19 @@ describe('RecommendationsPage by keyboard', () => {
     const user = userEvent.setup();
     render(<RecommendationsPage />);
     await screen.findByText('Recommendation 1');
-    button('Next').focus();
+    button('Next page').focus();
+    const said: string[] = [];
+    const watch = new MutationObserver(() => said.push(range().textContent ?? ''));
+    watch.observe(range(), { childList: true, subtree: true, characterData: true });
     await user.keyboard('{Enter}');
     await waitFor(() => expect(reads(2)).toBe(1));
     await user.keyboard('{Enter}');
     expect(reads(3)).toBe(0);
-    expect(range()).toBeEmptyDOMElement();
     await act(async () => arrive(pageOf(2)));
     await screen.findByText('Recommendation 51');
-    expect(range()).toHaveTextContent('51–100 of 120');
-    expect(button('Next')).toHaveFocus();
+    expect(said).toEqual(['51–100 of 120']);
+    watch.disconnect();
+    expect(button('Next page')).toHaveFocus();
   });
 
   it('a page that cannot be read leaves the focus and the way back, and claims no range', async () => {
@@ -98,13 +102,16 @@ describe('RecommendationsPage by keyboard', () => {
     const user = userEvent.setup();
     render(<RecommendationsPage />);
     await screen.findByText('Recommendation 1');
-    button('Next').focus();
+    button('Next page').focus();
     await user.keyboard('{Enter}');
     await screen.findByTestId('recommendations-error');
-    expect(button('Next')).toHaveFocus();
-    expect(range()).toBeEmptyDOMElement();
+    expect(button('Next page')).toHaveFocus();
+    expect(range().textContent).toBe('Page 2');
     await user.tab({ shift: true });
-    expect(button('Previous')).toHaveFocus();
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expect(button('Previous page')).toHaveFocus();
     await user.keyboard('{Enter}');
     await screen.findByText('Recommendation 1');
     expect(range()).toHaveTextContent('1–50 of 120');

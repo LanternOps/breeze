@@ -578,7 +578,6 @@
     "reopen": "Rouvrir",
     "reopenDone": "« {{title}} » est de nouveau ouverte pour {{org}}.",
     "reopensOnReading": "Une recommandation terminée se rouvre lorsqu’un relevé ultérieur montre encore le problème. Une recommandation ignorée le reste jusqu’à ce que vous la rouvriez.",
-    "next": "Suivant",
     "loadFailed": "Impossible de charger les recommandations",
     "urgentCountFailed": "Les recommandations critiques et élevées ouvertes n’ont pas pu être comptées.",
     "notMeasuredTitle": "Pas encore de données",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Comptes administrateur par défaut",
       "criticalPatches": "Appareils auxquels il manque actuellement des correctifs critiques"
     },
-    "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordPolicy": "Politique des mots de passe",
     "patchCompliance": "Conformité aux correctifs",
-    "previous": "Précédent",
     "prioritizedRemediationGuidance": "Directives prioritaires pour la remédiation",
     "securityRecommendations": "Recommandations de sécurité",
     "total": "Total",
