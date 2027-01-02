@@ -321,6 +321,15 @@ describe('DiscoveredToolsTable — openapi columns (#5217)', () => {
       for (const cell of [enabled, enabledHead]) expect(cell).toHaveClass('sticky', 'right-24', 'bg-card');
       expect(within(row).getByText('hudu__get_asset')).toHaveClass('break-all');
     });
+
+    it('scrolls a button beside the tier out from under the columns that stay, when it gets the focus', async () => {
+      const user = userEvent.setup();
+      renderTable([tool({ reviewNeeded: true })]);
+      expect(screen.getByTestId('tool-row-t-1-tier-confirm')).toHaveClass('scroll-mr-48');
+      await user.selectOptions(screen.getByTestId('tool-row-t-1-tier'), '2');
+      expect(screen.getByTestId('tool-row-t-1-tier-save')).toHaveClass('scroll-mr-48');
+      expect(screen.getByTestId('tool-row-t-1-tier-discard')).toHaveClass('scroll-mr-48');
+    });
   });
 
   describe('sorting and pages', () => {
