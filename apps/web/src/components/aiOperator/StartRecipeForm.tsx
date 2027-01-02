@@ -99,14 +99,13 @@ const START_PERMISSIONS = [
 ] as const;
 
 /**
- * Whether the viewer may start an identity recipe, from the preview to the start.
- * The recipes act on accounts of the whole organization: a person who is limited
- * to some of its sites is refused (`SITE_RESTRICTED`) with every permission.
+ * Whether the role of the viewer may start an identity recipe, from the preview to the start.
+ * A person who is limited to some sites is refused with every permission (`SITE_RESTRICTED`):
+ * the form says so in place of its fields, and the library card in place of its button.
  */
 export function useMayStartIdentityRecipe(): boolean {
   const { can } = usePermissions();
-  const siteLimited = useSiteLimit() === 'limited';
-  return !siteLimited && START_PERMISSIONS.every(({ resource, action }) => can(resource, action));
+  return START_PERMISSIONS.every(({ resource, action }) => can(resource, action));
 }
 
 /** One line in place of the start: which permission is missing, or the limit to some sites. Nothing while neither is known. */
@@ -1109,7 +1108,7 @@ export default function StartRecipeForm(props: StartRecipeFormProps) {
   // sites can become known only after it opened: then it goes, for nothing in it can be sent.
   const [wasOffered, setWasOffered] = useState(mayStart);
   if (mayStart && !wasOffered) setWasOffered(true);
-  if (!mayStart && (siteLimited || !wasOffered)) {
+  if (siteLimited || (!mayStart && !wasOffered)) {
     // Nothing offers the start then, but a link opens it. Until the permissions are known, nothing is said about them.
     return permissions === undefined ? null : (
       <div className="flex items-start justify-between gap-2 rounded-lg border bg-card p-4 text-sm shadow-xs">
