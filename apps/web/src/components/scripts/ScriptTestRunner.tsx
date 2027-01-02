@@ -1,13 +1,13 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useId, useMemo, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Play, Loader2, CheckCircle, XCircle, AlertTriangle, Clock, Terminal, AlertOctagon, ExternalLink, RefreshCw } from 'lucide-react';
+import { Play, Loader2, CheckCircle, XCircle, AlertTriangle, Clock, Terminal, AlertOctagon, ExternalLink, RefreshCw, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError } from '@/lib/runAction';
 import { requestScriptRun } from '@/lib/scriptExecute';
 import { toastUnknownScriptOutcome } from '../devices/scriptOutcomeToast';
 import { navigateTo } from '@/lib/navigation';
-import { asList } from '@/lib/asList';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import { deviceScriptsHref } from '@/lib/deviceScriptsLink';
 import { RunContextSelect, RunContextChip, type RunContextChoice, type RunContextValue } from '../common/RunContext';
 import ReadFailed from '../shared/ReadFailed';
@@ -18,21 +18,10 @@ import { OutputSection, CustomFieldWriteSummarySection } from './ExecutionDetail
 import type { ScriptCustomFieldWriteResult } from './scriptRun';
 import type { OSType } from './ScriptList';
 import { runtimeParameters, type ScriptParameter } from './ScriptFormSchema';
-import type { ExecutionStatus } from '@breeze/shared';
-
-export type TestDevice = {
-  id: string;
-  hostname: string;
-  os: OSType;
-  status: 'online' | 'offline' | 'maintenance';
-  /**
-   * #4888 — decides whether a `runAs: 'user'` test run can pin a specific
-   * Windows session. Only an on-demand helper has per-session targeting; an
-   * always-on helper (or a null mode) runs in whichever interactive session it
-   * owns, and the API rejects a `targetSessionId` it cannot honour.
-   */
-  helperLifecycleMode: 'always-on' | 'on-demand' | null;
-};
+import type { DeviceOption, ExecutionStatus } from '@breeze/shared';
+import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { deviceOrgName, useDeviceOrgNamer } from '../filters/deviceOrganization';
 
 // Reuses the shared execution-status union (not a private copy) so a widened
 // DB enum value is a compile error here too, not a silent missing switch case
@@ -89,14 +78,6 @@ type ScriptTestRunnerProps = {
 const POLL_INTERVAL_MS = 2000;
 const TERMINAL_STATUSES: TestRunStatus[] = ['completed', 'failed', 'timeout', 'cancelled'];
 
-// GET /devices caps page size at DEVICES_LIST_HARD_MAX (1000) and defaults to
-// 500, so an unparameterised fetch silently truncates any fleet over 500 —
-// devices past the cut simply cannot be picked. We ask for the hard max AND
-// filter server-side by osType (one request per target OS), so the cap applies
-// per-OS to an already-compatible set rather than fleet-wide to a set we then
-// throw most of away.
-const DEVICE_PAGE_LIMIT = 1000;
-
 const storageKey = (scriptId: string) => `breeze:script-test-device:${scriptId}`;
 
 export default function ScriptTestRunner({
@@ -111,24 +92,13 @@ export default function ScriptTestRunner({
   scriptRunAs,
 }: ScriptTestRunnerProps) {
   const { t } = useTranslation('scripts');
-  // One state object, not three correlated ones, and it carries the `key` (the
-  // OS targets) it was fetched for. The pin reconcile below must only act on a
-  // fleet list that is settled AND belongs to the CURRENT targets: on the render
-  // where `osTypes` changes, separate state would still read as 'loaded' from
-  // the previous fetch, and the reconcile would clear the pin against a device
-  // list that no longer applies.
-  type FleetState = {
-    key: string;
-    status: 'loading' | 'loaded' | 'error';
-    devices: TestDevice[];
-    /** A full page means the fleet exceeded the cap — this is NOT the complete set. */
-    truncated: boolean;
-  };
-  const [fleet, setFleet] = useState<FleetState>({
-    key: '', status: 'loading', devices: [], truncated: false,
-  });
-  const devices = fleet.devices;
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  /** The chosen device as the list last gave it: it stays named whatever the list shows now. */
+  const [chosen, setChosen] = useState<DeviceOption | null>(null);
+  /** The device this script was tested on last, until the list has confirmed it. */
+  const [rememberedId, setRememberedId] = useState('');
+  const selectedDeviceId = chosen?.id ?? '';
+  const [search, setSearch] = useState('');
+  const [listOpen, setListOpen] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'saving' | 'starting' | 'polling'>('idle');
   const [execution, setExecution] = useState<TestRunExecution | null>(null);
   const [executionDeviceId, setExecutionDeviceId] = useState<string>('');
@@ -156,125 +126,59 @@ export default function ScriptTestRunner({
     setNotKnown(null);
   }, [scriptId, selectedDeviceId, runAs, targetSessionId, isDirty]);
 
-  // Stable key for the OS target list — `osTypes` is a prop array whose identity
-  // changes every render, so it can't be an effect dep directly.
-  const osTypesKey = useMemo(() => [...(osTypes ?? [])].sort().join(','), [osTypes]);
+  // The endpoint takes one system. For a script of several, the others are left out here, as in the run dialog.
+  const osTypesKey = [...osTypes].sort().join(',');
+  const askedId = selectedDeviceId || rememberedId;
+  // A script that was never saved runs nowhere, so its list is not read.
+  const listEnabled = !!scriptId && osTypes.length > 0;
+  const fetchedDevices = useDeviceOptions({
+    search,
+    osType: osTypes.length === 1 ? osTypes[0] : undefined,
+    includeIds: askedId ? [askedId] : [],
+    enabled: listEnabled,
+  });
+  const deviceList = useMemo(() => {
+    const targets = osTypesKey.split(',');
+    return { ...fetchedDevices, options: fetchedDevices.options.filter((device) => targets.includes(device.osType)) };
+  }, [fetchedDevices, osTypesKey]);
 
   useEffect(() => {
-    // The runner is disabled for never-saved scripts — don't fetch the fleet
-    // list for /scripts/new.
-    if (!scriptId) return;
-    const key = osTypesKey;
-    const targets = key ? key.split(',') : [];
-    if (targets.length === 0) {
-      // No OS targets means nothing can be compatible. That's a settled answer,
-      // not a failure — mark it loaded so the pin reconcile can act on it.
-      setFleet({ key, status: 'loaded', devices: [], truncated: false });
-      return;
+    setChosen(null);
+    setRememberedId(scriptId ? localStorage.getItem(storageKey(scriptId)) ?? '' : '');
+  }, [scriptId]);
+
+  const choose = (device: DeviceOption | null) => {
+    setChosen(device);
+    setRememberedId('');
+    if (scriptId) {
+      if (device) localStorage.setItem(storageKey(scriptId), device.id);
+      else localStorage.removeItem(storageKey(scriptId));
     }
-    let cancelled = false;
-    // Park the previous result immediately: it was fetched for different OS
-    // targets and must not be reconciled against the new ones.
-    setFleet(prev => ({ ...prev, key, status: 'loading' }));
-    (async () => {
-      try {
-        const responses = await Promise.all(targets.map(osType =>
-          fetchWithAuth(`/devices?osType=${encodeURIComponent(osType)}&limit=${DEVICE_PAGE_LIMIT}`)
-        ));
-        if (cancelled) return;
-        // Any failed page means we'd be rendering a silently partial fleet.
-        // Surface it rather than showing an empty picker the operator would
-        // read as "no compatible devices".
-        if (responses.some(r => !r.ok)) {
-          setFleet(prev => ({ ...prev, key, status: 'error' }));
-          return;
-        }
-        const pages = await Promise.all(responses.map(r => r.json()));
-        if (cancelled) return;
-        // GET /devices emits `osType`; normalise so the OS filter below works
-        // (other consumers do the same, see ScriptsPage's device mapping).
-        const byId = new Map<string, TestDevice>();
-        let truncated = false;
-        for (const page of pages) {
-          const rows = asList<Record<string, unknown>>(page, 'devices');
-          if (rows.length >= DEVICE_PAGE_LIMIT) truncated = true;
-          for (const d of rows) {
-            const id = String(d.id);
-            if (byId.has(id)) continue;
-            byId.set(id, {
-              id,
-              hostname: String(d.hostname ?? ''),
-              os: (d.osType ?? d.os ?? '') as TestDevice['os'],
-              status: (d.status ?? 'offline') as TestDevice['status'],
-              helperLifecycleMode: (d.helperLifecycleMode ?? null) as TestDevice['helperLifecycleMode'],
-            });
-          }
-        }
-        setFleet({ key, status: 'loaded', devices: [...byId.values()], truncated });
-      } catch {
-        if (!cancelled) setFleet(prev => ({ ...prev, key, status: 'error' }));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [scriptId, osTypesKey]);
+    onTestDeviceChange?.(device?.id ?? null);
+  };
 
-  const compatibleDevices = useMemo(() => {
-    const matching = devices.filter(device => osTypes?.includes(device.os));
-    // Online first, then by hostname, so the sensible pick is on top.
-    return [...matching].sort((a, b) => {
-      if ((a.status === 'online') !== (b.status === 'online')) {
-        return a.status === 'online' ? -1 : 1;
-      }
-      return a.hostname.localeCompare(b.hostname);
-    });
-  }, [devices, osTypes]);
-
-  // Restore the per-script pinned device once devices are known.
+  // What the list says about the device that is asked for by its id: the one of
+  // last time is chosen again, and a chosen one that the script no longer runs
+  // on, or that is gone, is let go: Run must not post a device that is not
+  // offered. A list that is loading or failed says nothing about it.
   useEffect(() => {
-    if (!scriptId || compatibleDevices.length === 0) return;
-    const stored = localStorage.getItem(storageKey(scriptId));
-    if (stored && compatibleDevices.some(d => d.id === stored)) {
-      setSelectedDeviceId(stored);
-      onTestDeviceChange?.(stored);
+    if (!askedId) return;
+    const found = fetchedDevices.options.find((device) => device.id === askedId);
+    const fits = found !== undefined && osTypesKey.split(',').includes(found.osType);
+    if (!chosen) {
+      if (!fits) return;
+      setChosen(found);
+      onTestDeviceChange?.(found.id);
+    } else if (fits) {
+      if (found !== chosen) setChosen(found);
+    } else if (found || !listEnabled || fetchedDevices.state === 'truncated' || fetchedDevices.state === 'empty') {
+      choose(null);
     }
-    // Restore once per script (deliberately not keyed on onTestDeviceChange's
-    // identity — re-running would fight the user's manual selection).
-  }, [scriptId, compatibleDevices.length]);
-
-  // Drop a pinned device that the current OS targets no longer allow. Without
-  // this the <select> renders as unselected (no matching <option>) while the Run
-  // button stays enabled and would still POST the hidden device id.
-  useEffect(() => {
-    if (!selectedDeviceId) return;
-    // Only act on a settled, complete view of the fleet that was fetched for the
-    // CURRENT OS targets. While loading, after a failed fetch, or on the render
-    // where the targets just changed, "not in the list" carries no information
-    // about the pin — clearing on that would fight the restore effect above and
-    // would silently discard the operator's pin whenever the network hiccuped.
-    if (fleet.key !== osTypesKey || fleet.status !== 'loaded') return;
-    // Same reasoning for a truncated page: the pin may simply be past the cap.
-    // Leaving a stale pin selected is the lesser harm — it stays visible in the
-    // <select>, whereas deleting it destroys the operator's choice for good.
-    if (fleet.truncated) return;
-    if (compatibleDevices.some(d => d.id === selectedDeviceId)) return;
-    setSelectedDeviceId('');
-    if (scriptId) localStorage.removeItem(storageKey(scriptId));
-    onTestDeviceChange?.(null);
-    // onTestDeviceChange is deliberately not a dep — callers pass an inline
-    // closure, and re-running on its identity would re-check needlessly.
-  }, [fleet, osTypesKey, compatibleDevices, selectedDeviceId, scriptId]);
+    // onTestDeviceChange is deliberately not a dep: callers pass an inline closure.
+  }, [askedId, chosen, fetchedDevices.options, fetchedDevices.state, listEnabled, osTypesKey]);
 
   // Cancel any in-flight poll loop on unmount.
   useEffect(() => () => { pollTokenRef.current += 1; }, []);
-
-  const handleDeviceSelect = (deviceId: string) => {
-    setSelectedDeviceId(deviceId);
-    if (scriptId) {
-      if (deviceId) localStorage.setItem(storageKey(scriptId), deviceId);
-      else localStorage.removeItem(storageKey(scriptId));
-    }
-    onTestDeviceChange?.(deviceId || null);
-  };
 
   // Runtime parameters only (#3409 PR3/PR4c-2). A BOUND parameter is resolved
   // per target device by the server, so a `required` one with no default is not
@@ -308,9 +212,11 @@ export default function ScriptTestRunner({
   // ON-DEMAND helper (an always-on helper owns whichever session it was started
   // in). Anything else and the picker stays hidden and `targetSessionId` stays
   // null, rather than rendering a control whose value the server would reject.
-  const pinnedDevice = compatibleDevices.find(d => d.id === selectedDeviceId);
-  const showSessionTarget =
-    (runAs ?? scriptRunAs) === 'user' && !!selectedDeviceId && pinnedDevice?.helperLifecycleMode === 'on-demand';
+  // The list does not say which helper a device has, so the device itself is
+  // asked, and only for a run as the user.
+  const [helper, setHelper] = useState<{ deviceId: string; onDemand: boolean } | null>(null);
+  const asksHelper = (runAs ?? scriptRunAs) === 'user' && !!selectedDeviceId;
+  const showSessionTarget = asksHelper && helper?.deviceId === selectedDeviceId && helper.onDemand;
   // Listing a device's live sessions needs devices.execute or remote.access on
   // the API; without either the picker offers "any active session" alone.
   const { can } = usePermissions();
@@ -324,22 +230,25 @@ export default function ScriptTestRunner({
 
   const readSessions = useCallback(async () => {
     const mine = ++sessionReadSeq.current;
-    if (!showSessionTarget || !selectedDeviceId || !canListLiveSessions) {
-      setLiveSessions([]);
-      setSessionsUnread(false);
-      return;
-    }
-    let sessions: LiveSession[] | null = null;
+    setLiveSessions([]);
+    setSessionsUnread(false);
+    if (!asksHelper) return;
     try {
-      sessions = scriptTargetSessions(await fetchLiveSessions(selectedDeviceId));
+      const response = await fetchWithAuth(`/devices/${selectedDeviceId}`);
+      if (!response.ok) throw new Error(`GET /devices/:id ${response.status}`);
+      const device = await response.json() as { helperLifecycleMode?: string | null };
+      if (mine !== sessionReadSeq.current) return;
+      const onDemand = device.helperLifecycleMode === 'on-demand';
+      setHelper({ deviceId: selectedDeviceId, onDemand });
+      if (!onDemand || !canListLiveSessions) return;
+      const sessions = scriptTargetSessions(await fetchLiveSessions(selectedDeviceId));
+      if (mine === sessionReadSeq.current) setLiveSessions(sessions);
     } catch {
-      // A probe failure is not a run failure: "any active session" can still be
-      // chosen, and the line below the controls says why there is nothing else.
+      // No run failure: the run goes to any active session, and the line below
+      // the controls says why there is nothing else to choose.
+      if (mine === sessionReadSeq.current) setSessionsUnread(true);
     }
-    if (mine !== sessionReadSeq.current) return;
-    setLiveSessions(sessions ?? []);
-    setSessionsUnread(sessions === null);
-  }, [showSessionTarget, selectedDeviceId, canListLiveSessions]);
+  }, [asksHelper, selectedDeviceId, canListLiveSessions]);
   useEffect(() => {
     void readSessions();
     return () => { sessionReadSeq.current += 1; };
@@ -423,6 +332,7 @@ export default function ScriptTestRunner({
 
   const handleRun = async () => {
     if (!scriptId || !selectedDeviceId || phase !== 'idle' || notKnown) return;
+    setListOpen(false);
     setRunError(null);
     setRetryExecutionId(null);
 
@@ -481,8 +391,24 @@ export default function ScriptTestRunner({
     }
   };
 
-  const selectedDevice = pinnedDevice;
   const busy = phase !== 'idle';
+  const orgName = useDeviceOrgNamer(fetchedDevices.options);
+  const deviceOff = !scriptId || busy;
+  const showList = listOpen && !deviceOff;
+  const deviceButton = useRef<HTMLButtonElement>(null);
+  const deviceLabelId = useId();
+  const deviceButtonId = useId();
+  const devicePanelId = useId();
+  // An arrow key chooses the next device at once: the list stays open for the one after it.
+  const byArrow = useRef(false);
+  const closeList = () => { setListOpen(false); setSearch(''); deviceButton.current?.focus(); };
+  const deviceText = chosen
+    ? `${deviceLabelWithHostname(chosen.displayName, chosen.hostname, '', deviceOrgName(chosen, orgName))}${chosen.status === 'online' ? '' : ` (${t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${chosen.status}`, { defaultValue: chosen.status })})`}`
+    : deviceList.state === 'error'
+      ? t('testRunner.devicesLoadFailed')
+      : !search && scriptId && (!listEnabled || deviceList.state === 'empty')
+        ? t('testRunner.noDevices')
+        : t('testRunner.devicePlaceholder');
   const running = execution && !TERMINAL_STATUSES.includes(execution.status);
 
   const statusChip = () => {
@@ -536,31 +462,39 @@ export default function ScriptTestRunner({
           <Terminal className="h-4 w-4 text-muted-foreground" />
           {t('testRunner.title')}
         </span>
-        <label htmlFor="test-device-select" className="sr-only">
-          {t('testRunner.deviceSelectLabel')}
-        </label>
-        <select
-          id="test-device-select"
-          value={selectedDeviceId}
-          onChange={event => handleDeviceSelect(event.target.value)}
-          disabled={!scriptId || busy}
-          data-testid="test-device-select"
-          className="h-9 min-w-48 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none"
-        >
-          <option value="">
-            {fleet.status === 'error'
-              ? t('testRunner.devicesLoadFailed')
-              : compatibleDevices.length === 0
-                ? t('testRunner.noDevices')
-                : t('testRunner.devicePlaceholder')}
-          </option>
-          {compatibleDevices.map(device => (
-            <option key={device.id} value={device.id}>
-              {device.hostname}
-              {device.status !== 'online' ? ` (${t(/* i18n-dynamic */ `testRunner.deviceStatus.${device.status}`)})` : ''}
-            </option>
-          ))}
-        </select>
+        <span id={deviceLabelId} className="sr-only">{t('testRunner.deviceSelectLabel')}</span>
+        <div className="flex min-w-0 max-w-full gap-1">
+          <button
+            ref={deviceButton}
+            id={deviceButtonId}
+            type="button"
+            aria-labelledby={`${deviceLabelId} ${deviceButtonId}`}
+            aria-expanded={showList}
+            aria-controls={showList ? devicePanelId : undefined}
+            onClick={() => (showList ? closeList() : setListOpen(true))}
+            disabled={deviceOff}
+            data-testid="test-device-select"
+            data-device-id={selectedDeviceId}
+            className="inline-flex min-h-9 min-w-48 items-center justify-between gap-2 rounded-md border bg-background px-3 py-1.5 text-left text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="min-w-0 wrap-anywhere">{deviceText}</span>
+            <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', showList && 'rotate-180')} aria-hidden="true" />
+          </button>
+          {chosen && (
+            <button
+              type="button"
+              aria-label={t('testRunner.clearDevice')}
+              title={t('testRunner.clearDevice')}
+              // The button goes with the choice: the focus stays at the device.
+              onClick={() => { choose(null); deviceButton.current?.focus(); }}
+              disabled={deviceOff}
+              data-testid="test-device-clear"
+              className="inline-flex w-9 shrink-0 items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
         {/* #4888 — the Test Run used to launch with whatever the form's
             advanced-settings default happened to be, with nothing on screen
             saying which. "Script default" stays selected until the author
@@ -644,6 +578,43 @@ export default function ScriptTestRunner({
         )}
       </div>
 
+      {showList && (
+        <div
+          id={devicePanelId}
+          role="group"
+          aria-labelledby={deviceLabelId}
+          data-testid="test-device-panel"
+          className="border-t p-3"
+          onPointerDown={() => { byArrow.current = false; }}
+          onKeyDown={(event) => {
+            byArrow.current = event.key.startsWith('Arrow');
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              closeList();
+              return;
+            }
+            // Enter in a field here would save the script.
+            if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
+            event.preventDefault();
+            if (event.target.type === 'radio') closeList();
+          }}
+        >
+          <DeviceOptionPicker
+            result={deviceList}
+            selectedIds={askedId ? [askedId] : []}
+            onSelectedIdsChange={([id]) => {
+              const device = deviceList.options.find((option) => option.id === id);
+              if (!device) return;
+              choose(device);
+              if (!byArrow.current) closeList();
+            }}
+            search={search}
+            onSearchChange={setSearch}
+            selectionMode="single"
+            showUnresolved={false}
+          />
+        </div>
+      )}
       {!scriptId && (
         <p className="border-t px-3 py-2 text-xs text-muted-foreground">
           {t('testRunner.saveFirst')}
@@ -659,7 +630,7 @@ export default function ScriptTestRunner({
           result is showing below, the device's now-stale online/offline
           status (it can, and often does, go back offline right after the
           run) is no longer relevant to what's on screen. */}
-      {scriptId && selectedDevice && selectedDevice.status !== 'online' && !busy &&
+      {scriptId && chosen && chosen.status !== 'online' && !busy &&
         !(execution && TERMINAL_STATUSES.includes(execution.status)) && (
         <p className="flex items-center gap-1.5 border-t px-3 py-2 text-xs text-warning">
           <Clock className="h-3 w-3" />

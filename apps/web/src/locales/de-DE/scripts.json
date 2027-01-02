@@ -1388,12 +1388,9 @@
   "testRunner": {
     "title": "Testlauf",
     "devicePlaceholder": "Testgerät auswählen…",
+    "clearDevice": "Testgerät entfernen",
     "noDevices": "Keine kompatiblen Geräte",
     "devicesLoadFailed": "Geräte konnten nicht geladen werden",
-    "deviceStatus": {
-      "offline": "offline",
-      "maintenance": "Wartung"
-    },
     "run": "Testlauf starten",
     "saveAndRun": "Speichern & Testlauf",
     "saveFirst": "Speichern Sie das Skript einmal, um Testläufe zu aktivieren.",

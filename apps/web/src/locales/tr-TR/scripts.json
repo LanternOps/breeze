@@ -1388,11 +1388,8 @@
   "testRunner": {
     "title": "Test çalıştırması",
     "devicePlaceholder": "Bir test cihazı seçin…",
+    "clearDevice": "Test cihazını kaldır",
     "noDevices": "Uyumlu cihaz yok",
-    "deviceStatus": {
-      "offline": "çevrimdışı",
-      "maintenance": "bakımda"
-    },
     "run": "Test Çalıştır",
     "saveAndRun": "Kaydet ve Test Çalıştır",
     "saveFirst": "Test çalıştırmalarını etkinleştirmek için betiği bir kez kaydedin.",

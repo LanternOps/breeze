@@ -61,7 +61,12 @@ vi.mock('@/lib/authScope', async () => {
 
 vi.mock('@/stores/orgStore', async () => {
   const actual = await vi.importActual<typeof import('@/stores/orgStore')>('@/stores/orgStore');
-  return { ...actual, useOrgStore: orgStoreMock };
+  // The real store answers a selector with the part it asks for; so does this one.
+  const useOrgStore = (selector?: (state: ReturnType<typeof orgStoreMock>) => unknown) => {
+    const state = orgStoreMock();
+    return selector ? selector(state) : state;
+  };
+  return { ...actual, useOrgStore };
 });
 
 // The variable picker fetches GET /tenant-variables on mount (#3409 PR2).
@@ -1010,6 +1015,7 @@ describe('ScriptForm opens the collapsed section holding the first error (#12669
         data: String(url).startsWith('/devices')
           ? [{ id: DEVICE_ID, hostname: 'test-box', osType: 'windows', status: 'online' }]
           : [],
+        page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
       }), { status: 200 })
     );
   });
@@ -1066,8 +1072,8 @@ describe('ScriptForm opens the collapsed section holding the first error (#12669
   it('test run save: still fails, and now opens the section and focuses the field', async () => {
     const onSubmit = vi.fn();
     render(<ScriptForm scriptId={SCRIPT_ID} onSubmit={onSubmit} defaultValues={draft} />);
-    await screen.findByText('test-box');
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    fireEvent.click(screen.getByTestId('test-device-select'));
+    fireEvent.click(await screen.findByRole('radio', { name: /test-box/ }));
     const timeout = collapseWithBadTimeout();
 
     fireEvent.click(screen.getByTestId('test-run-button'));

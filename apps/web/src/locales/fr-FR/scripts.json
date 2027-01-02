@@ -1388,12 +1388,9 @@
   "testRunner": {
     "title": "Exécution de test",
     "devicePlaceholder": "Sélectionner un appareil de test…",
+    "clearDevice": "Retirer l’appareil de test",
     "noDevices": "Aucun appareil compatible",
     "devicesLoadFailed": "Impossible de charger les appareils",
-    "deviceStatus": {
-      "offline": "hors ligne",
-      "maintenance": "en maintenance"
-    },
     "run": "Lancer le test",
     "saveAndRun": "Enregistrer et tester",
     "saveFirst": "Enregistrez le script une première fois pour activer les exécutions de test.",

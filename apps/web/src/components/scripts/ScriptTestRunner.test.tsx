@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useOrgStore } from '../../stores/orgStore';
 import ScriptTestRunner from './ScriptTestRunner';
 
 const { fetchWithAuthMock, showToastMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn(), showToastMock: vi.fn() }));
@@ -30,11 +31,35 @@ function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 
+type Row = { id: string; hostname: string; osType: string; status: string };
+/** What the API says about devices: the list to choose from, with its filters, or one device by its id. */
+function devicesAnswer(url: string, rows: object[]) {
+  const { pathname, searchParams } = new URL(url, 'http://x');
+  const all = rows as Row[];
+  if (pathname !== '/devices/options') return jsonResponse(all.find((row) => pathname === `/devices/${row.id}`) ?? {});
+  const held = searchParams.get('includeIds')?.split(',') ?? [];
+  const wanted = all.filter((row) => held.includes(row.id)
+    || ((!searchParams.has('osType') || row.osType === searchParams.get('osType'))
+      && row.hostname.toLowerCase().includes((searchParams.get('search') ?? '').toLowerCase())));
+  return jsonResponse({
+    data: wanted.map((row) => ({ displayName: null, siteId: null, siteName: null, ...row })),
+    page: { nextCursor: null, returned: wanted.length, total: wanted.length, hasMore: false, observedAt: '' },
+  });
+}
+
+const deviceButton = () => screen.getByTestId('test-device-select');
+const chosenId = () => deviceButton().getAttribute('data-device-id');
+const openList = () => { if (deviceButton().getAttribute('aria-expanded') !== 'true') fireEvent.click(deviceButton()); };
+const pick = async (name: string) => {
+  openList();
+  fireEvent.click(await screen.findByRole('radio', { name: new RegExp(name) }));
+};
+
 describe('ScriptTestRunner', () => {
   beforeEach(() => {
     localStorage.clear();
     fetchWithAuthMock.mockImplementation(async (url: string) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       return jsonResponse({}, 404);
     });
   });
@@ -54,15 +79,14 @@ describe('ScriptTestRunner', () => {
     [{ admission: 'excluded' }, 'The server left this device out of the run'],
   ])('a refused test run says why: %o', async (judged, text) => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({ requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', status: 'rejected', targets: [{ requestedDeviceId: DEVICE_ID, ...judged }] }, 201);
       }
       return jsonResponse({}, 404);
     });
     render(<ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />);
-    await screen.findByRole('option', { name: /test-box/ });
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
@@ -71,14 +95,13 @@ describe('ScriptTestRunner', () => {
     const runs = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).endsWith('/execute')).length;
     const start = async (isDirty = false) => {
       fetchWithAuthMock.mockImplementation(async (url: string) => {
-        if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice, { ...onlineDevice, id: 'other', hostname: 'other-box' }] });
+        if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice, { ...onlineDevice, id: 'other', hostname: 'other-box' }]);
         if (url === `/scripts/${SCRIPT_ID}/execute`) throw new TypeError('Failed to fetch');
         return jsonResponse({}, 404);
       });
       const props = { scriptId: SCRIPT_ID, osTypes: ['windows' as const], onSaveChanges: async () => true };
       const view = render(<ScriptTestRunner {...props} isDirty={isDirty} />);
-      await screen.findByText('test-box');
-      fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+      await pick('test-box');
       fireEvent.click(screen.getByTestId('test-run-button'));
       return (dirty: boolean) => view.rerender(<ScriptTestRunner {...props} isDirty={dirty} />);
     };
@@ -96,7 +119,7 @@ describe('ScriptTestRunner', () => {
     it('offers Run again for another device', async () => {
       await start();
       await screen.findByTestId('test-run-not-known');
-      fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: 'other' } });
+      await pick('other-box');
       expect(screen.getByTestId('test-run-button')).toBeEnabled();
       expect(screen.queryByTestId('test-run-not-known')).toBeNull();
     });
@@ -109,12 +132,13 @@ describe('ScriptTestRunner', () => {
     });
   });
 
-  it('gives the test device select a real accessible name (#7156)', async () => {
+  it('gives the test device a real accessible name, with the chosen device (#7156)', async () => {
     render(
-      <ScriptTestRunner osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
+      <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
-
-    expect(await screen.findByRole('combobox', { name: 'Test device' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test device Select a test device…' })).toHaveAttribute('aria-expanded', 'false');
+    await pick('test-box');
+    expect(screen.getByRole('button', { name: 'Test device test-box' })).toHaveFocus();
   });
 
   it('disables test runs and explains why when the script was never saved', async () => {
@@ -127,28 +151,26 @@ describe('ScriptTestRunner', () => {
     expect(screen.getByTestId('test-device-select')).toBeDisabled();
   });
 
-  it('filters the device list to the script OS targets', async () => {
-    fetchWithAuthMock.mockImplementation(async (url: string) => {
-      if (url.startsWith('/devices')) {
-        return jsonResponse({ data: [
-          onlineDevice,
-          { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', hostname: 'mac-box', osType: 'macos', status: 'online' },
-        ] });
-      }
-      return jsonResponse({}, 404);
-    });
-    render(
-      <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
-    );
-
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    expect(screen.queryByText('mac-box')).toBeNull();
+  it('offers only devices of the systems that the script is for', async () => {
+    const macBox = { ...onlineDevice, id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', hostname: 'mac-box', osType: 'macos' };
+    fetchWithAuthMock.mockImplementation(async (url: string) => devicesAnswer(url, [onlineDevice, macBox]));
+    const props = { scriptId: SCRIPT_ID, isDirty: false, onSaveChanges: async () => true };
+    const view = render(<ScriptTestRunner {...props} osTypes={['windows']} />);
+    openList();
+    expect(await screen.findByRole('radio', { name: /test-box/ })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /mac-box/ })).toBeNull();
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url)).every((url) => url.includes('osType=windows'))).toBe(true);
+    // The endpoint takes one system, so the others are left out of a list for two.
+    view.rerender(<ScriptTestRunner {...props} osTypes={['linux', 'windows']} />);
+    await waitFor(() => expect(String(fetchWithAuthMock.mock.calls.at(-1)![0])).not.toContain('osType'));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /test-box/ })).toBeEnabled());
+    expect(screen.queryByRole('radio', { name: /mac-box/ })).toBeNull();
   });
 
   it('runs on the selected device and renders the execution output when it completes', async () => {
     let polls = 0;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
           requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -180,8 +202,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
 
     await waitFor(() => expect(onExecutionChange).toHaveBeenCalledWith(EXECUTION_ID));
@@ -203,7 +224,7 @@ describe('ScriptTestRunner', () => {
   // not_script_writable (the default for every new field) was invisible.
   it('surfaces the custom-field write-back outcome, including rejections', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
           requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -234,8 +255,7 @@ describe('ScriptTestRunner', () => {
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
 
     const rejected = await screen.findByTestId('exec-custom-fields-rejected', {}, { timeout: 5000 });
@@ -247,7 +267,7 @@ describe('ScriptTestRunner', () => {
 
   it('renders no custom-field section for a run that wrote nothing', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
           requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -267,8 +287,7 @@ describe('ScriptTestRunner', () => {
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
 
     await screen.findByText('plain', {}, { timeout: 5000 });
@@ -277,7 +296,7 @@ describe('ScriptTestRunner', () => {
 
   it('shows a typed rejection inline and never polls an execution', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
           requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -303,8 +322,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
 
     expect(await screen.findByText('Skipped: device is in a maintenance window')).toBeInTheDocument();
@@ -323,8 +341,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     expect(screen.getByTestId('test-run-button')).toHaveTextContent(/save/i);
     fireEvent.click(screen.getByTestId('test-run-button'));
 
@@ -345,8 +362,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     expect(screen.getByTestId('test-run-button')).toBeDisabled();
     expect(screen.getByText(/target/)).toBeInTheDocument();
   });
@@ -368,8 +384,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     expect(screen.getByTestId('test-run-button')).toBeEnabled();
     expect(screen.queryByText(/Required parameters without defaults/i)).toBeNull();
   });
@@ -387,8 +402,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     expect(screen.getByTestId('test-run-button')).toBeEnabled();
   });
 
@@ -397,7 +411,7 @@ describe('ScriptTestRunner', () => {
   // ignored and reported back in `ignoredParameters`.
   it('never submits a bound parameter as a runtime value', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({ requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'queued', targets: [{ requestedDeviceId: DEVICE_ID, admission: 'admitted', executionId: EXECUTION_ID }] }, 201);
       }
@@ -421,8 +435,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
 
     await waitFor(() => expect(
@@ -435,7 +448,7 @@ describe('ScriptTestRunner', () => {
 
   it('treats a cancelled execution as terminal and shows its status', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({ requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'queued', targets: [{ requestedDeviceId: DEVICE_ID, admission: 'admitted', executionId: EXECUTION_ID }] }, 201);
       }
@@ -448,8 +461,7 @@ describe('ScriptTestRunner', () => {
     render(
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
 
     await waitFor(
@@ -462,7 +474,7 @@ describe('ScriptTestRunner', () => {
 
   it('stops polling on a permanent 404 instead of retrying to the deadline', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({ requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'queued', targets: [{ requestedDeviceId: DEVICE_ID, admission: 'admitted', executionId: EXECUTION_ID }] }, 201);
       }
@@ -473,8 +485,7 @@ describe('ScriptTestRunner', () => {
     render(
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
 
     await waitFor(
@@ -507,7 +518,7 @@ describe('ScriptTestRunner', () => {
     );
 
     await waitFor(() => expect(onTestDeviceChange).toHaveBeenCalledWith(DEVICE_ID));
-    expect((screen.getByTestId('test-device-select') as HTMLSelectElement).value).toBe(DEVICE_ID);
+    expect(chosenId()).toBe(DEVICE_ID);
   });
 
   it('terminalises the run on a permanent poll failure and re-polls the same execution on retry', async () => {
@@ -515,7 +526,7 @@ describe('ScriptTestRunner', () => {
     let polls = 0;
     let pollGone = true;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({ requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'queued', targets: [{ requestedDeviceId: DEVICE_ID, admission: 'admitted', executionId: EXECUTION_ID }] }, 201);
       }
@@ -531,7 +542,8 @@ describe('ScriptTestRunner', () => {
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
     await flush();
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    openList();
+    fireEvent.click(screen.getByRole('radio', { name: /test-box/ }));
     fireEvent.click(screen.getByTestId('test-run-button'));
     await flush(4000);
 
@@ -557,7 +569,7 @@ describe('ScriptTestRunner', () => {
     vi.useFakeTimers();
     let polls = 0;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({ requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'queued', targets: [{ requestedDeviceId: DEVICE_ID, admission: 'admitted', executionId: EXECUTION_ID }] }, 201);
       }
@@ -573,7 +585,8 @@ describe('ScriptTestRunner', () => {
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
     await flush();
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    openList();
+    fireEvent.click(screen.getByRole('radio', { name: /test-box/ }));
     fireEvent.click(screen.getByTestId('test-run-button'));
     await flush(10000);
 
@@ -585,7 +598,7 @@ describe('ScriptTestRunner', () => {
   it('terminalises the run when the poll deadline expires', async () => {
     vi.useFakeTimers();
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [onlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({ requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'queued', targets: [{ requestedDeviceId: DEVICE_ID, admission: 'admitted', executionId: EXECUTION_ID }] }, 201);
       }
@@ -605,7 +618,8 @@ describe('ScriptTestRunner', () => {
       />
     );
     await flush();
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    openList();
+    fireEvent.click(screen.getByRole('radio', { name: /test-box/ }));
     fireEvent.click(screen.getByTestId('test-run-button'));
     // Deadline is timeoutSeconds + 120s of slack.
     await flush(130_000);
@@ -630,8 +644,7 @@ describe('ScriptTestRunner', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     expect(screen.getByTestId('test-run-button')).not.toBeDisabled();
     expect(localStorage.getItem(`breeze:script-test-device:${SCRIPT_ID}`)).toBe(DEVICE_ID);
 
@@ -651,33 +664,10 @@ describe('ScriptTestRunner', () => {
     await waitFor(() =>
       expect(localStorage.getItem(`breeze:script-test-device:${SCRIPT_ID}`)).toBeNull()
     );
-    expect((screen.getByTestId('test-device-select') as HTMLSelectElement).value).toBe('');
+    expect(chosenId()).toBe('');
     // Run must be blocked, not silently targeting the now-hidden device.
     expect(screen.getByTestId('test-run-button')).toBeDisabled();
     expect(onTestDeviceChange).toHaveBeenLastCalledWith(null);
-  });
-
-  it('asks for the fleet per OS target and at the API page-size cap', async () => {
-    render(
-      <ScriptTestRunner
-        scriptId={SCRIPT_ID}
-        osTypes={['windows', 'macos']}
-        isDirty={false}
-        onSaveChanges={async () => true}
-      />
-    );
-
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-
-    const deviceUrls = fetchWithAuthMock.mock.calls
-      .map(([url]) => url as string)
-      .filter(url => url.startsWith('/devices'));
-    // One server-filtered request per OS target — an unparameterised '/devices'
-    // would default to 500 rows and silently hide the rest of the fleet.
-    expect(deviceUrls).toHaveLength(2);
-    expect(deviceUrls.some(u => u.includes('osType=windows'))).toBe(true);
-    expect(deviceUrls.some(u => u.includes('osType=macos'))).toBe(true);
-    expect(deviceUrls.every(u => u.includes('limit=1000'))).toBe(true);
   });
 
   it('says the device list failed to load instead of showing an empty picker', async () => {
@@ -696,80 +686,45 @@ describe('ScriptTestRunner', () => {
     expect(screen.queryByText(/no compatible devices/i)).toBeNull();
   });
 
-  it('keeps a pinned device when the fetch fails rather than discarding the pin', async () => {
-    const onTestDeviceChange = vi.fn();
+  it('keeps the device of last time when the list cannot be read', async () => {
     localStorage.setItem(`breeze:script-test-device:${SCRIPT_ID}`, DEVICE_ID);
-    const { rerender } = render(
-      <ScriptTestRunner
-        scriptId={SCRIPT_ID}
-        osTypes={['windows']}
-        isDirty={false}
-        onSaveChanges={async () => true}
-        onTestDeviceChange={onTestDeviceChange}
-      />
-    );
-    await waitFor(() =>
-      expect((screen.getByTestId('test-device-select') as HTMLSelectElement).value).toBe(DEVICE_ID)
-    );
-
-    // The fleet fetch now fails, and the OS targets moved off windows so the
-    // stale cached device no longer looks compatible either. That combination is
-    // exactly when "not in the list" carries no information about the pin — the
-    // reconcile must not fire on an unsettled fetch.
     fetchWithAuthMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
-    rerender(
+    const onTestDeviceChange = vi.fn();
+    render(
       <ScriptTestRunner
-        scriptId={SCRIPT_ID}
-        osTypes={['linux']}
-        isDirty={false}
-        onSaveChanges={async () => true}
-        onTestDeviceChange={onTestDeviceChange}
+        scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false}
+        onSaveChanges={async () => true} onTestDeviceChange={onTestDeviceChange}
       />
     );
-    await waitFor(() => expect(screen.getByText(/couldn't load devices/i)).toBeInTheDocument());
-
+    await screen.findByText(/couldn't load devices/i);
+    expect(screen.getByTestId('test-run-button')).toBeDisabled();
     expect(localStorage.getItem(`breeze:script-test-device:${SCRIPT_ID}`)).toBe(DEVICE_ID);
-    expect(onTestDeviceChange).not.toHaveBeenCalledWith(null);
+    expect(onTestDeviceChange).not.toHaveBeenCalled();
   });
 
-  it('keeps a pinned device when the fleet page came back truncated', async () => {
-    const onTestDeviceChange = vi.fn();
-    localStorage.setItem(`breeze:script-test-device:${SCRIPT_ID}`, DEVICE_ID);
-    const { rerender } = render(
-      <ScriptTestRunner
-        scriptId={SCRIPT_ID}
-        osTypes={['windows']}
-        isDirty={false}
-        onSaveChanges={async () => true}
-        onTestDeviceChange={onTestDeviceChange}
-      />
-    );
-    await waitFor(() =>
-      expect((screen.getByTestId('test-device-select') as HTMLSelectElement).value).toBe(DEVICE_ID)
-    );
-
-    // A full page means the pinned device may simply be past the cap. Deleting
-    // the pin on that basis destroys the operator's choice permanently.
-    const cappedPage = Array.from({ length: 1000 }, (_, i) => ({
-      id: `filler-${i}`, hostname: `filler-${i}`, osType: 'windows', status: 'online',
-    }));
-    fetchWithAuthMock.mockImplementation(async (url: string) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: cappedPage });
-      return jsonResponse({}, 404);
-    });
-    rerender(
-      <ScriptTestRunner
-        scriptId={SCRIPT_ID}
-        osTypes={['windows', 'linux']}
-        isDirty={false}
-        onSaveChanges={async () => true}
-        onTestDeviceChange={onTestDeviceChange}
-      />
-    );
-    await waitFor(() => expect(screen.getByText('filler-0')).toBeInTheDocument());
-
+  it('keeps a chosen device when a later read fails', async () => {
+    const props = { scriptId: SCRIPT_ID, isDirty: false, onSaveChanges: async () => true };
+    const view = render(<ScriptTestRunner {...props} osTypes={['windows']} />);
+    await pick('test-box');
+    fetchWithAuthMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
+    const before = fetchWithAuthMock.mock.calls.length;
+    view.rerender(<ScriptTestRunner {...props} osTypes={['windows', 'linux']} />);
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.length).toBeGreaterThan(before));
+    openList();
+    await screen.findByRole('alert');
+    expect(chosenId()).toBe(DEVICE_ID);
+    expect(deviceButton()).toHaveTextContent('test-box');
     expect(localStorage.getItem(`breeze:script-test-device:${SCRIPT_ID}`)).toBe(DEVICE_ID);
-    expect(onTestDeviceChange).not.toHaveBeenCalledWith(null);
+  });
+
+  it('lets a device go that is no longer there', async () => {
+    const props = { scriptId: SCRIPT_ID, isDirty: false, onSaveChanges: async () => true };
+    const view = render(<ScriptTestRunner {...props} osTypes={['windows']} />);
+    await pick('test-box');
+    fetchWithAuthMock.mockImplementation(async (url: string) => devicesAnswer(url, []));
+    view.rerender(<ScriptTestRunner {...props} osTypes={['windows', 'linux']} />);
+    await waitFor(() => expect(chosenId()).toBe(''));
+    expect(screen.getByTestId('test-run-button')).toBeDisabled();
   });
 });
 
@@ -786,10 +741,10 @@ describe('ScriptTestRunner post-run actions (#4885 / #4886)', () => {
 
   async function runToCompletion(execute: () => void) {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [
+      if (url.startsWith('/devices')) return devicesAnswer(url, [
         onlineDevice,
         { ...onlineDevice, id: 'second-device', hostname: 'second-box' },
-      ] });
+      ]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         execute();
         return jsonResponse({
@@ -814,8 +769,7 @@ describe('ScriptTestRunner post-run actions (#4885 / #4886)', () => {
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
 
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
     await waitFor(() => expect(screen.getByText('hello from test-box')).toBeInTheDocument(), { timeout: 5000 });
   }
@@ -848,9 +802,9 @@ describe('ScriptTestRunner post-run actions (#4885 / #4886)', () => {
   it('keeps the completed execution link on its original device after changing the next target', async () => {
     await runToCompletion(() => {});
 
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: 'second-device' } });
+    await pick('second-box');
 
-    expect(screen.getByTestId('test-device-select')).toHaveValue('second-device');
+    expect(chosenId()).toBe('second-device');
     expect(screen.getByTestId('test-view-on-device')).toHaveAttribute(
       'href', `/devices/${DEVICE_ID}#scripts/${EXECUTION_ID}`
     );
@@ -898,7 +852,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
           { sessionId: 3, username: 'fabrikam\\tech', state: 'active', sessionType: 'console', helperConnected: true, idleMinutes: 0 },
         ] } });
       }
-      if (url.startsWith('/devices')) return jsonResponse({ data: [device] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [device]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
           requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -914,8 +868,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
   }
 
   async function selectDeviceAndRun() {
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.click(screen.getByTestId('test-run-button'));
   }
 
@@ -948,8 +901,6 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="user"
       />
     );
-
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
     expect(screen.getByTestId('test-run-context')).toHaveTextContent(/script default \(logged-in user\)/i);
   });
 
@@ -961,7 +912,6 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="system"
       />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
     fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: 'user' } });
     await selectDeviceAndRun();
 
@@ -977,8 +927,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="system"
       />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     // Hidden until the context is actually `user` — the API rejects a session
     // id on any other run, so offering one would be a control that 400s.
     expect(screen.queryByTestId('test-run-session-target')).toBeNull();
@@ -1000,8 +949,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="user"
       />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
     expect(screen.getByTestId('test-run-context')).toHaveValue('');
     fireEvent.change(screen.getByTestId('test-run-session-target'), { target: { value: '3' } });
@@ -1017,7 +965,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
     const answer = fetchWithAuthMock.getMockImplementation()!;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) =>
       (url.startsWith('/devices') && !url.endsWith('/sessions/live')
-        ? jsonResponse({ data: [ON_DEMAND_DEVICE, { ...ON_DEMAND_DEVICE, id: OTHER_ID, hostname: 'other-box' }] })
+        ? devicesAnswer(url, [ON_DEMAND_DEVICE, { ...ON_DEMAND_DEVICE, id: OTHER_ID, hostname: 'other-box' }])
         : answer(url, init)));
     render(
       <ScriptTestRunner
@@ -1025,13 +973,12 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="user"
       />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     if (choice) fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: choice } });
     await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
     fireEvent.change(screen.getByTestId('test-run-session-target'), { target: { value: '3' } });
 
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: OTHER_ID } });
+    await pick('other-box');
     await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
     expect(screen.getByTestId('test-run-session-target')).toHaveValue('');
     fireEvent.click(screen.getByTestId('test-run-button'));
@@ -1054,8 +1001,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="user"
       />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     const notice = await screen.findByTestId('test-run-sessions-unread');
     expect(notice).toHaveTextContent('The sessions of this device could not be loaded, so none of them can be chosen.');
     down = false;
@@ -1082,8 +1028,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="system"
       />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: 'user' } });
     await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
     const values = Array.from((screen.getByTestId('test-run-session-target') as HTMLSelectElement).options).map((o) => o.value);
@@ -1099,8 +1044,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
           onSaveChanges={async () => true} scriptRunAs="system"
         />
       );
-      await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-      fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+      await pick('test-box');
       fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: 'user' } });
       await waitFor(() => expect(screen.getByTestId('test-run-session-target')).toBeInTheDocument());
       return view;
@@ -1126,8 +1070,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
         onSaveChanges={async () => true} scriptRunAs="system"
       />
     );
-    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: 'user' } });
 
     expect(screen.queryByTestId('test-run-session-target')).toBeNull();
@@ -1148,7 +1091,8 @@ describe('ScriptTestRunner — run context (#4888)', () => {
       />
     );
     await flush();
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    openList();
+    fireEvent.click(screen.getByRole('radio', { name: /test-box/ }));
     fireEvent.click(screen.getByTestId('test-run-button'));
     await flush(2500);
 
@@ -1165,7 +1109,8 @@ describe('ScriptTestRunner — run context (#4888)', () => {
       />
     );
     await flush();
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    openList();
+    fireEvent.click(screen.getByRole('radio', { name: /test-box/ }));
     fireEvent.click(screen.getByTestId('test-run-button'));
     await flush(2500);
 
@@ -1180,7 +1125,7 @@ describe('ScriptTestRunner offline notice (sweep E5)', () => {
     const offlineDevice = { ...onlineDevice, status: 'offline' };
     let polls = 0;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/devices')) return jsonResponse({ data: [offlineDevice] });
+      if (url.startsWith('/devices')) return devicesAnswer(url, [offlineDevice]);
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
           requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -1199,8 +1144,7 @@ describe('ScriptTestRunner offline notice (sweep E5)', () => {
       <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
     );
 
-    await waitFor(() => expect(screen.getByText(/test-box/)).toBeInTheDocument());
-    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await pick('test-box');
     // Pre-run: the device really is offline, so the notice is accurate here.
     expect(screen.getByText(/is offline/i)).toBeInTheDocument();
 
@@ -1214,4 +1158,90 @@ describe('ScriptTestRunner offline notice (sweep E5)', () => {
     // notice next to a result that already arrived.
     expect(screen.queryByText(/is offline/i)).toBeNull();
   }, 10000);
+});
+
+describe('ScriptTestRunner: choosing among many devices', () => {
+  const NORTH = 'Association of Independent Municipal Waterworks, Northern Region';
+  const SOUTH = 'Association of Independent Municipal Waterworks, Southern Region';
+  const desk = (id: string, orgId: string) => ({ id, orgId, hostname: 'FRONTDESK-01', osType: 'windows', status: 'online', siteId: 's', siteName: 'Archive' });
+  const start = useOrgStore.getState();
+  beforeEach(() => {
+    localStorage.clear();
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [{ id: 'n', name: NORTH }, { id: 's', name: SOUTH }] } as never);
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      (url.startsWith('/devices') ? devicesAnswer(url, [desk('d-n', 'n'), desk('d-s', 's'), onlineDevice]) : jsonResponse({}, 404)));
+  });
+  afterEach(() => { vi.clearAllMocks(); useOrgStore.setState(start, true); });
+  const show = (onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault())) => {
+    render(
+      <form onSubmit={onSubmit}>
+        <ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />
+        <button type="submit">Save</button>
+      </form>
+    );
+    return onSubmit;
+  };
+  const search = (text: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
+
+  it('tells devices of the same name apart, and names the customer of the chosen one', async () => {
+    show();
+    openList();
+    fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`${SOUTH} · Archive`) }));
+    expect(screen.queryByTestId('test-device-panel')).toBeNull();
+    expect(chosenId()).toBe('d-s');
+    expect(deviceButton()).toHaveTextContent(`FRONTDESK-01 (${SOUTH})`);
+  });
+
+  it('searches on the server, and the chosen device stays named and chosen meanwhile', async () => {
+    show();
+    await pick(NORTH);
+    openList();
+    search('test');
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => /search=test/.test(url) && /includeIds=d-n/.test(url))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('radio', { name: new RegExp(SOUTH) })).toBeNull());
+    expect(deviceButton()).toHaveTextContent(`FRONTDESK-01 (${NORTH})`);
+    expect(screen.getByRole('radio', { name: new RegExp(NORTH) })).toBeChecked();
+    expect(screen.getByTestId('test-run-button')).toBeEnabled();
+  });
+
+  it('offers to read more devices', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      const second = url.includes('cursor=');
+      const body = await devicesAnswer('/devices/options', [second ? desk('d-s', 's') : desk('d-n', 'n')]).json();
+      return jsonResponse({ ...body, page: { ...body.page, total: 2, hasMore: !second, nextCursor: second ? null : 'next' } });
+    });
+    show();
+    openList();
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await pick(SOUTH);
+    expect(chosenId()).toBe('d-s');
+  });
+
+  it('is used with the keyboard, and Enter in it saves no script', async () => {
+    const onSubmit = show();
+    openList();
+    const row = await screen.findByRole('radio', { name: new RegExp(NORTH) });
+    expect(fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' })).toBe(false);
+    // An arrow key chooses at once: the list stays for the next one.
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(SOUTH) }));
+    expect(screen.getByTestId('test-device-panel')).toBeInTheDocument();
+    expect(fireEvent.keyDown(screen.getByRole('radio', { name: new RegExp(SOUTH) }), { key: 'Enter' })).toBe(false);
+    expect(screen.queryByTestId('test-device-panel')).toBeNull();
+    expect(deviceButton()).toHaveFocus();
+    openList();
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+    expect(screen.queryByTestId('test-device-panel')).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('can be left without a device again', async () => {
+    show();
+    await pick(NORTH);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the test device' }));
+    expect(chosenId()).toBe('');
+    expect(deviceButton()).toHaveFocus();
+    expect(screen.getByTestId('test-run-button')).toBeDisabled();
+    expect(localStorage.getItem(`breeze:script-test-device:${SCRIPT_ID}`)).toBeNull();
+  });
 });

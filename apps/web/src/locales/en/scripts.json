@@ -1389,12 +1389,9 @@
     "title": "Test run",
     "deviceSelectLabel": "Test device",
     "devicePlaceholder": "Select a test device…",
+    "clearDevice": "Clear the test device",
     "noDevices": "No compatible devices",
     "devicesLoadFailed": "Couldn't load devices",
-    "deviceStatus": {
-      "offline": "offline",
-      "maintenance": "maintenance"
-    },
     "run": "Test Run",
     "saveAndRun": "Save & Test Run",
     "saveFirst": "Save the script once to enable test runs.",

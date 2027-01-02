@@ -1388,12 +1388,9 @@
   "testRunner": {
     "title": "Execução de teste",
     "devicePlaceholder": "Selecionar dispositivo de teste…",
+    "clearDevice": "Remover o dispositivo de teste",
     "noDevices": "Nenhum dispositivo compatível",
     "devicesLoadFailed": "Não foi possível carregar os dispositivos",
-    "deviceStatus": {
-      "offline": "desconectado",
-      "maintenance": "manutenção"
-    },
     "run": "Executar teste",
     "saveAndRun": "Salvar e testar",
     "saveFirst": "Salve o script uma vez para habilitar execuções de teste.",
