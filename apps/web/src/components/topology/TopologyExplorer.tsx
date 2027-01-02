@@ -257,7 +257,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   };
   // One part holds as many as this one does: more than that does not come with one press.
   const frontierLabel = ({ label, memberCount }: { label: string; memberCount: number }) => label !== MORE_DEVICES ? `${label} (${memberCount})`
-    : t(memberCount > (graph?.counts.visibleNodes ?? 0) ? 'showMoreOthers' : 'showOthers', { others: formatNumber(memberCount) });
+    : memberCount > (graph?.counts.visibleNodes ?? 0) ? t('showMoreOthers', { others: formatNumber(memberCount) }) : t('showOthers', { others: formatNumber(memberCount) });
   const nodeLabel = (id: string | null) => render?.nodes.find((node) => node.id === id)?.label ?? '';
   /** The site's notes (TopologySiteNotes): what the map cannot draw, and what would make it more precise. */
   const notes = !graph || !render ? [] : [

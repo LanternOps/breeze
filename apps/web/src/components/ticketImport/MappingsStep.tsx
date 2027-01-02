@@ -361,7 +361,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
           {/* min-w-0: a fieldset is else as wide as its longest name, past the edge of a phone. */}
           <fieldset disabled={!editable || saving} className="min-w-0">
           {shownOrgs.length === 0 && foundOrgs !== null && (
-            <p role="status" className="text-sm text-muted-foreground">{t(orgSearch.trim() === '' ? 'mappings.allMapped' : 'mappings.noOrgMatch')}</p>
+            <p role="status" className="text-sm text-muted-foreground">{orgSearch.trim() === '' ? t('mappings.allMapped') : t('mappings.noOrgMatch')}</p>
           )}
           {/* An open list needs room inside the box that scrolls, also when that holds one row, and is no wider than it. */}
           <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1 has-[[aria-expanded=true]]:min-h-96 [&_[data-testid$=-popover]]:max-w-full" data-testid="ticket-import-mappings-org-rows">
