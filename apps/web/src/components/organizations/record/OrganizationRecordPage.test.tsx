@@ -371,7 +371,7 @@ describe('OrganizationRecordPage — happy path', () => {
     });
     // The Devices page's pickers and dialogs read in the record's org too (#14310).
     await waitFor(() => {
-      for (const path of ['/orgs/sites?', '/device-groups?orgId=', '/agent-versions/effective?']) {
+      for (const path of ['/orgs/sites?', '/device-groups?ownerScope=all', '/agent-versions/effective?']) {
         expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
       }
     });
