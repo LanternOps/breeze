@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Globe, Library, Building2 } from 'lucide-react';
-import { getRouteScope, isScopeInHeadingRoute, isSingleDocumentRoute } from '../../lib/routeScope';
+import { getRouteScope, isCatalogRecordRoute, isScopeInHeadingRoute, isSingleDocumentRoute } from '../../lib/routeScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useTranslation } from 'react-i18next';
@@ -42,6 +42,8 @@ export default function ContextScopeLine() {
   if (isSingleDocumentRoute(pathname)) return null;
   // The devices list states its scope in its own heading (#9035).
   if (isScopeInHeadingRoute(pathname)) return null;
+  // One script can belong to one organization, and its page says so.
+  if (isCatalogRecordRoute(pathname)) return null;
   const kind = getRouteScope(pathname);
   // The organization record names its own org in its header (and chips a
   // switcher pointing elsewhere), so a scope line here adds nothing — and

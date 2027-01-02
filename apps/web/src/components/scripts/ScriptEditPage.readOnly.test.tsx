@@ -40,7 +40,7 @@ const stored = {
 const grant = (action: string, resource = 'scripts') => ({ resource, action });
 const VIEWER = [grant('read'), grant('read', 'devices')];
 const TECHNICIAN = [...VIEWER, grant('execute')];
-const WRITER = [...TECHNICIAN, grant('write')];
+const WRITER = [...TECHNICIAN, grant('write'), grant('read', 'variables')];
 const signIn = (permissions: object[] | undefined, more: object = {}) =>
   useAuthStore.setState({ user: { id: 'u1', permissions, canManagePartnerWide: true, ...more } } as never);
 const session = (scope: string) => { claims.current = { status: 'resolved', claims: { scope, partnerId: 'p1', orgId: scope === 'organization' ? 'o1' : null } }; };
@@ -240,6 +240,24 @@ describe('a right given after the person signed in', () => {
     await act(async () => answer());
     expect(note()).toBeNull();
     expect(save()).toBeInTheDocument();
+    expect(readAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a script of one organization', {}],
+    ['a built-in script, which no right opens', { orgId: null, partnerId: null, isSystem: true }],
+  ])('to read the variables: the account is read again, and only then they are asked for (%s)', async (_what, owner) => {
+    script = { ...stored, ...owner };
+    const asked = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/tenant-variables')).length;
+    signIn([...TECHNICIAN, grant('write')]);
+    let answer = () => {};
+    readAccount.mockImplementation(() => new Promise<void>((resolve) => { answer = () => { signIn(WRITER); resolve(); }; }));
+    await show();
+    expect(screen.getByTestId('script-variables-unread')).toBeInTheDocument();
+    expect(asked()).toBe(0);
+    await act(async () => answer());
+    expect(asked()).toBe(1);
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
     expect(readAccount).toHaveBeenCalledTimes(1);
   });
 

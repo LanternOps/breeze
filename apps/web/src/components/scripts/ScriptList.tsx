@@ -126,7 +126,7 @@ function formatLastRun(dateString: string | null | undefined, t: ScriptsT, timez
 /** False for a row that says nothing of its owner. */
 const hasOwner = (s: Script) => s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined;
 
-const DEFAULT_COLUMNS = ['name', 'organization', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
+const DEFAULT_COLUMNS = ['name', 'organization', 'status', 'language', 'category', 'origin', 'os', 'lastRun'];
 
 export default function ScriptList({
   scripts,
@@ -226,6 +226,22 @@ export default function ScriptList({
           />
         ),
       },
+      // Early: what does not fit in the window lies under the actions at the end.
+      {
+        id: 'status',
+        label: t('common:labels.status'),
+        sortKey: 'status',
+        card: 'field',
+        exportValue: (s) => s.status ?? 'active',
+        cell: (s) => {
+          const cfg = statusConfig[s.status ?? 'active'];
+          return (
+            <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', cfg.color)}>
+              {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
+            </span>
+          );
+        },
+      },
       {
         id: 'language',
         label: t('scriptList.headers.language'),
@@ -319,21 +335,6 @@ export default function ScriptList({
               : formatLastRun(null, t)}
           </span>
         ),
-      },
-      {
-        id: 'status',
-        label: t('common:labels.status'),
-        sortKey: 'status',
-        card: 'field',
-        exportValue: (s) => s.status ?? 'active',
-        cell: (s) => {
-          const cfg = statusConfig[s.status ?? 'active'];
-          return (
-            <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', cfg.color)}>
-              {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
-            </span>
-          );
-        },
       },
     ],
     // `t` changes with the language, so the labels are rebuilt then.

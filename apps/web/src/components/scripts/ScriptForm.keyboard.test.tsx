@@ -39,6 +39,7 @@ vi.mock('@/stores/auth', async () => {
 
 import ScriptForm from './ScriptForm';
 import { useScriptAiStore } from '@/stores/scriptAiStore';
+import { useAuthStore } from '@/stores/auth';
 
 const values = { name: 'Draft', category: 'Custom', language: 'bash' as const, osTypes: ['linux' as const], content: 'exit 0' };
 const CONTENT_ERROR = 'Script content is required';
@@ -52,6 +53,7 @@ beforeEach(() => {
     if (!this.closest('[inert]')) nativeFocus.call(this, options);
   });
   editor.loads = true;
+  useAuthStore.setState({ user: { id: 'u-1', permissions: [{ resource: '*', action: '*' }] } } as never);
   useScriptAiStore.setState({ panelOpen: false });
   fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
 });

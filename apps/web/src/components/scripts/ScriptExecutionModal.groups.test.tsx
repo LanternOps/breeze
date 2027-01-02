@@ -111,9 +111,9 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
 
     fireEvent.click(screen.getByText('Execute'));
     const confirm = await screen.findByTestId('group-confirm-text');
-    expect(confirm.textContent).toContain('2 device group(s)');
+    expect(confirm.textContent).toContain('2 device groups');
     // d-2 sits in both groups: 3 unique devices, never 4.
-    expect(confirm.textContent).toContain('3 unique device(s)');
+    expect(confirm.textContent).toContain('3 unique devices');
 
     fireEvent.click(screen.getByText('Confirm Execute'));
     await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));

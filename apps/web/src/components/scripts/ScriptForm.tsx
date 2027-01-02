@@ -8,6 +8,7 @@ import type { EditorProps } from '@monaco-editor/react';
 import { SCRIPT_BUILTIN_PARAMETER_KEYS, SCRIPT_PARAMETER_SOURCES, scriptSecretEnvName } from '@breeze/shared';
 import ScriptAiPanel from './ScriptAiPanel';
 import ScriptTestRunner from './ScriptTestRunner';
+import { usePermissionsUnread } from './useScriptLock';
 import CollapsibleSection from './CollapsibleSection';
 import ScriptSecurityReview from './ScriptSecurityReview';
 import ScriptVariablePicker from './ScriptVariablePicker';
@@ -22,6 +23,7 @@ import type { ScriptFormBridge } from '@/stores/scriptAiStore';
 import type { OSType } from './ScriptList';
 import { useOrgStore } from '@/stores/orgStore';
 import { useAuthStore } from '@/stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import { useJwtClaims } from '@/lib/authScope';
 import {
   scriptSchema, languageOptions, categoryOptions,
@@ -534,7 +536,11 @@ export default function ScriptForm({
   // part of `scriptSchema`/zodResolver, which would block the save: a key may
   // legitimately be created after the script that references it, and dispatch
   // already fails those devices loudly.
-  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead();
+  const { permissions, can } = usePermissions();
+  const rightsUnread = usePermissionsUnread(permissions === undefined);
+  // Without the right the request is always refused. When the rights could not be read, the API decides.
+  const mayReadVariables = permissions ? can('variables', 'read') : rightsUnread || undefined;
+  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead(mayReadVariables);
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
@@ -929,7 +935,7 @@ export default function ScriptForm({
                 aria-describedby={errors.osTypes ? 'script-os-error' : undefined}
                 onClick={() => handleOsToggle(os)}
                 className={cn(
-                  'rounded-md border px-3 py-2 text-sm font-medium transition',
+                  'rounded-md border px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
                   watchOsTypes?.includes(os)
                     ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-input bg-background hover:bg-muted'
@@ -1142,7 +1148,7 @@ export default function ScriptForm({
             <div key={field.id} data-focus-row={field.id} role="group" aria-label={t('scriptForm.parameters.rowLabel', { index: index + 1 })} className="rounded-md border bg-muted/20 p-4">
               <div className="flex items-start gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground mt-2">{index + 1}</span>
-                <div className="flex-1 grid gap-4 sm:grid-cols-2 md:grid-cols-4">
+                <div className="flex-1 min-w-0 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
                   <div className="space-y-1">
                     <label htmlFor={fieldId('name')} className="text-xs font-medium text-muted-foreground">{t('common:labels.name')}</label>
                     <input id={fieldId('name')} {...errorOf('name')} placeholder={t('scriptForm.placeholders.parameterName')} className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...register(`parameters.${index}.name`)} />
@@ -1298,7 +1304,7 @@ export default function ScriptForm({
                     </p>
                   )}
                 </div>
-                {!locked && <button type="button" data-focus-first="" onClick={() => remove(index)} className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
+                {!locked && <button type="button" data-focus-first="" onClick={() => remove(index)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
                   <Trash2 className="h-4 w-4" />
                 </button>}
               </div>
@@ -1365,7 +1371,7 @@ export default function ScriptForm({
           )}
           {severityFields.map((field, index) => (
             <div key={field.id} data-focus-row={field.id} className="flex items-start gap-3 rounded-md border bg-muted/20 p-3">
-              <div className="grid flex-1 gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label htmlFor={`script-exit-${index}-code`} className="text-xs font-medium text-muted-foreground">{t('scriptForm.fields.exitCode')}</label>
                   <input
@@ -1404,7 +1410,7 @@ export default function ScriptForm({
                 type="button"
                 data-focus-first=""
                 onClick={() => removeSeverity(index)}
-                className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive"
                 title={t('scriptForm.actions.removeMapping')}
                 aria-label={t('scriptForm.actions.removeMappingNamed', { code: watchSeverity?.[index]?.exitCode || index + 1 })}
               >

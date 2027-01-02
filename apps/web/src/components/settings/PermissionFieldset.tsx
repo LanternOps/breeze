@@ -77,7 +77,7 @@ export default function PermissionFieldset({ allowed, note = true, className = '
   return (
     <>
       {note && <ReadOnlyNote allowed={allowed} />}
-      <fieldset disabled={!allowed} className={`m-0 min-w-0 border-0 p-0 ${lockedFields(allowed)} ${className}`}>{children}</fieldset>
+      <fieldset disabled={!allowed} className={`min-w-0 border-0 p-0 ${lockedFields(allowed)} ${className}`}>{children}</fieldset>
     </>
   );
 }

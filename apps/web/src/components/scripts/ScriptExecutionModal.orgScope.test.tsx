@@ -143,7 +143,7 @@ describe('ScriptExecutionModal offline confirm copy (#9934)', () => {
     fireEvent.click(screen.getByText('Execute'));
     const confirm = await screen.findByTestId('device-confirm-text');
     expect(confirm.textContent).not.toMatch(/immediately/i);
-    expect(confirm.textContent).toMatch(/1 offline device\(s\) run when they come back online/);
+    expect(confirm.textContent).toMatch(/1 offline device runs when it comes back online/);
   });
 
   it('counts only the offline targets in a mixed selection', async () => {
@@ -154,8 +154,8 @@ describe('ScriptExecutionModal offline confirm copy (#9934)', () => {
     ]);
     fireEvent.click(screen.getByText('Execute'));
     const confirm = await screen.findByTestId('device-confirm-text');
-    expect(confirm.textContent).toContain('3 device(s)');
-    expect(confirm.textContent).toMatch(/2 offline device\(s\) run when they come back online/);
+    expect(confirm.textContent).toContain('3 devices');
+    expect(confirm.textContent).toMatch(/2 offline devices run when they come back online/);
   });
 
   it('says offline group members run when they come back online in group mode', async () => {
@@ -189,7 +189,7 @@ describe('ScriptExecutionModal offline confirm copy (#9934)', () => {
     fireEvent.click(screen.getByText('Execute'));
     const confirm = await screen.findByTestId('group-confirm-text');
     expect(confirm.textContent).not.toMatch(/immediately/i);
-    expect(confirm.textContent).toMatch(/1 offline device\(s\) run when they come back online/);
+    expect(confirm.textContent).toMatch(/1 offline device runs when it comes back online/);
   });
 
   it('keeps the immediate-start copy when every target is online', async () => {
