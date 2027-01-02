@@ -5,6 +5,7 @@ import { Loader2, Play, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
+import { extractApiError } from "@/lib/apiError";
 import { ActionError, runAction } from "@/lib/runAction";
 import { useHashState } from "@/lib/useHashState";
 import { showToast } from "../shared/Toast";
@@ -126,12 +127,8 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
             completedCount++;
             itemMap.set(deviceId, "success");
           } catch (err) {
-            // Status 0 is no answer, and the fallback text is no reason.
-            if (
-              err instanceof ActionError &&
-              ![0, 401, 403].includes(err.status) &&
-              err.message !== t("securitySecurityScanManager.scanRequestFailed")
-            ) reason ??= err.message;
+            // The body holds what the server said: nothing without an answer.
+            if (err instanceof ActionError && err.status !== 403 && extractApiError(err.body, "")) reason ??= err.message;
             failedCount++;
             itemMap.set(deviceId, "failed");
           }
