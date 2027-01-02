@@ -411,6 +411,38 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
 
 });
 
+describe('DevicesPage: a side read that does not answer', () => {
+  /** Ends only with the signal it is given, as a request on a dead line does. */
+  const never = (init?: { signal?: AbortSignal }) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+  });
+  const without = (path: string) => vi.mocked(fetchWithAuth).mockImplementation(((url: string, init?: { signal?: AbortSignal }) => {
+    if (url.split('?')[0] === path) return never(init);
+    return Promise.resolve(jsonResponse({ data: url === '/orgs' ? [{ id: 'org-1', name: 'Org One' }] : [] }));
+  }) as never);
+
+  it('the versions only colour a column: the list does not wait for them', async () => {
+    without('/agent-versions/effective');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+  });
+
+  it.each(['/orgs', '/orgs/sites', '/device-groups'])('%s: the page ends its loading and offers the read again', async (path) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      without(path);
+      render(<DevicesPage />);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('DevicesPage: the choices of the filter bar that cannot be read', () => {
   type Answer = () => Promise<Response>;
   const ok: Record<string, Answer> = {

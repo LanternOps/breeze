@@ -3245,6 +3245,8 @@
       "context": "Implementación en grupos de todo el socio, en todas las organizaciones",
       "packageNote": "Una implementación de flota instala un paquete que pertenece a su cuenta de socio. Los paquetes de una sola organización no se muestran aquí.",
       "targetsNote": "Elija grupos de dispositivos de todo el socio. Cada organización con dispositivos en ellos recibe su propia implementación. Una solicitud alcanza como máximo {{max}} dispositivos.",
+      "targetsOverLimit_one": "Los grupos elegidos suman {{formatted}} dispositivo; una solicitud llega como máximo a {{max}}. Elija menos grupos o grupos más pequeños.",
+      "targetsOverLimit_other": "Los grupos elegidos suman {{formatted}} dispositivos; una solicitud llega como máximo a {{max}}. Elija menos grupos o grupos más pequeños.",
       "policyHint": {
         "text": "¿Necesita que el software siga instalado, también en los dispositivos que se agreguen después? Use una política de software.",
         "link": "Abrir políticas de software"

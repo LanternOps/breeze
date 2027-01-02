@@ -98,6 +98,36 @@ export type BulkSiteMoveSummary = {
   failed: BulkSiteMoveFailureGroup[];
 };
 
+/** The devices that did not end up at the target. */
+export const refusedSiteMoves = (response: BulkSiteMoveResponse): string[] =>
+  response.results.filter((r) => r.outcome !== 'moved' && r.outcome !== 'already_there').map((r) => r.id);
+
+/**
+ * The site a device turned out to be in when its move was refused as a `conflict`. Its row can be
+ * on a page that is not read again, and a second move from the old site would be refused the same way.
+ */
+export function createSiteMemory() {
+  const seen = new Map<string, { was: string; now: string }>();
+  return {
+    note(response: BulkSiteMoveResponse, devices: readonly MovableDevice[]): void {
+      const byId = new Map(devices.map((d) => [d.id, d]));
+      for (const { id, outcome, currentSiteId } of response.results) {
+        const sent = byId.get(id)?.siteId;
+        const before = seen.get(id);
+        // Sent with the remembered site already: the row still shows the one before.
+        const was = before && before.now === sent ? before.was : sent;
+        if (outcome === 'conflict' && currentSiteId && was) seen.set(id, { was, now: currentSiteId });
+        else seen.delete(id);
+      }
+    },
+    /** The device with that site, unless its row was read again since. */
+    current<D extends MovableDevice>(device: D): D {
+      const known = seen.get(device.id);
+      return known && known.was === device.siteId ? { ...device, siteId: known.now } : device;
+    },
+  };
+}
+
 /**
  * Success when every device is at the target (moved, or already there); warning when some moved
  * and some did not ("Moved N of M", spec §4.4: a partial result is a warning, not a success);

@@ -6,7 +6,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ActionError } from '../../lib/runAction';
-import { moveDevicesToSite, summarizeBulkSiteMove } from './bulkSiteMove';
+import { createSiteMemory, moveDevicesToSite, summarizeBulkSiteMove } from './bulkSiteMove';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -136,5 +136,19 @@ describe('summarizeBulkSiteMove — the 200 body decides the tone, never the sta
       summary: { moved: 0, total: 1 },
     }, devices);
     expect(s).toEqual({ tone: 'error', moved: 0, total: 1, failed: [{ outcome: 'error', names: ['FRONTDESK-01'] }] });
+  });
+});
+
+describe('createSiteMemory', () => {
+  const conflict = (currentSiteId: string) => ({ results: [{ id: 'd-1', outcome: 'conflict', currentSiteId }] }) as never;
+  const row = { id: 'd-1', siteId: 'a', displayName: 'ws-01' } as never as Parameters<ReturnType<typeof createSiteMemory>['current']>[0];
+
+  it('knows the site after a second conflict too, while the row still shows the first one', () => {
+    const memory = createSiteMemory();
+    memory.note(conflict('b'), [row]);
+    const second = memory.current(row);
+    expect(second.siteId).toBe('b');
+    memory.note(conflict('c'), [second]);
+    expect(memory.current(row).siteId).toBe('c');
   });
 });

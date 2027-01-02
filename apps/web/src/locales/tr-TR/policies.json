@@ -3245,6 +3245,8 @@
       "context": "Tüm kuruluşlarda iş ortağı genelindeki gruplara dağıtım",
       "packageNote": "Filo dağıtımı, iş ortağı hesabınıza ait bir paketi kurar. Yalnızca tek bir kuruluşa ait paketler burada listelenmez.",
       "targetsNote": "İş ortağı genelindeki cihaz gruplarını seçin. Bu gruplarda cihazı olan her kuruluş kendi dağıtımını alır. Bir istek en fazla {{max}} cihaza ulaşır.",
+      "targetsOverLimit_one": "Seçilen gruplarda toplam {{formatted}} cihaz var; bir istek en fazla {{max}} cihaza ulaşır. Daha az veya daha küçük grup seçin.",
+      "targetsOverLimit_other": "Seçilen gruplarda toplam {{formatted}} cihaz var; bir istek en fazla {{max}} cihaza ulaşır. Daha az veya daha küçük grup seçin.",
       "policyHint": {
         "text": "Yazılımın sonradan eklenen cihazlarda da kurulu kalması mı gerekiyor? Bunun yerine bir yazılım ilkesi kullanın.",
         "link": "Yazılım ilkelerini aç"
