@@ -18,7 +18,7 @@ colors:
   destructive: "hsl(4 76% 44%)"
   destructive-foreground: "hsl(0 0% 100%)"
   destructive-ink: "hsl(4 76% 38%)"
-  success: "hsl(152 56% 37%)"
+  success: "hsl(152 56% 33%)"
   success-foreground: "hsl(0 0% 100%)"
   success-ink: "hsl(152 60% 26%)"
   warning: "hsl(36 88% 50%)"
@@ -172,7 +172,7 @@ components:
     rounded: "{rounded.full}"
     padding: "2px 8px"
   chip-success:
-    backgroundColor: "hsl(152 56% 37% / 0.15)"
+    backgroundColor: "hsl(152 56% 33% / 0.15)"
     textColor: "{colors.success-ink}"
     typography: "{typography.label}"
     rounded: "{rounded.full}"
@@ -283,7 +283,7 @@ One cool slate family for every neutral, one slate-blue ink for action, four sta
 
 ### Status
 - **Alarm Red** (`destructive`; dark `hsl(4 80% 64%)`): breach, destructive actions, errors. Darkened under #7511 so red text on a plain card and the label on a red fill both clear AA; `globals.destructiveContrast.test.ts` holds that line.
-- **Healthy Green** (`success`; dark `hsl(152 52% 44%)`): healthy or done: online, passed, paid, resolved. In dark mode its fill carries a dark label (`hsl(152 50% 8%)`).
+- **Healthy Green** (`success`; dark `hsl(152 52% 44%)`): healthy or done: online, passed, paid, resolved. White on its light fill is 4.7:1; in dark mode the fill carries a dark label (`hsl(152 50% 8%)`, 5.9:1). `globals.successContrast.test.ts` holds both, and its distance to Idle Grey (2.3:1 in light, 2.7:1 in dark). `muted-foreground` is as light as this green in the light theme, so a dot that means offline beside it takes Idle Grey, never `muted-foreground`.
 - **Caution Amber** (`warning`; dark `hsl(40 90% 52%)`): waiting or at risk, as a fill or tint only. The fill carries a dark brown label (`warning-foreground`). As text on a light card it is 2.3:1.
 - **Burnt Amber** (`warning-strong`; dark equals `warning`): the non-text warning indicator in light mode: thin rings, outlines, dots, icons, and count text (about 4.4–4.6:1). It marks the unsaved-edit ring.
 - **Info Sky** (`info`; dark `hsl(205 80% 62%)`): informational and "updating / awaiting" states, deliberately a different hue from the primary.
@@ -311,7 +311,7 @@ Small status-coloured text on the card or on the hue's own 10–20% tint: chip l
 
 **The Status-Is-Status Rule.** (confirmed 2026-11-09, proven on the ticket workspace) Status hues mean state and nothing else. Red is breach, destructive, or error; amber is waiting or at risk (pending, held for approval, SLA at risk); green is healthy or done. Priority, type, category, and every other attribute that is not a state stay neutral, and an ordinal like priority ranks by ink weight and fill (solid foreground, outline, plain, faint), never by hue. A state the technician parked on purpose (On hold, Closed) is neutral too. The 2px domain strip is the one place a status hue names something other than a state (see Layout).
 
-**The Ink Rule.** (confirmed 2026-11-09) Status-coloured text uses the matching ink token: `text-success-ink`, `text-warning-ink`, `text-destructive-ink`, `text-primary-ink`. Bare `text-warning` (2.3:1 on a card, 2.0:1 on its own tint) and `text-success` (3.8:1 and 3.2:1) are never text. `text-destructive` clears AA on a plain card (5.6:1) but not on its own 15% tint (4.4:1), so chips take the ink. `components/tickets/ticketChipContrast.test.tsx` measures every ticket chip against the real tokens, including under selected and hovered queue rows. `components/devices/deviceColours.test.ts` reads every source file of the device pages and fails on a palette text or pale fill without its `dark:` partner and on bare `text-warning` / `text-success` as text; the files that still have one are its exact list `NOT_CLEAN_YET`, from which a cleaned file is taken out and to which none is added.
+**The Ink Rule.** (confirmed 2026-11-09) Status-coloured text uses the matching ink token: `text-success-ink`, `text-warning-ink`, `text-destructive-ink`, `text-primary-ink`. Bare `text-warning` (2.3:1 on a card, 2.0:1 on its own tint) and `text-success` (4.6:1, but 3.8:1 on its own tint) are never text. `text-destructive` clears AA on a plain card (5.6:1) but not on its own 15% tint (4.4:1), so chips take the ink. `components/tickets/ticketChipContrast.test.tsx` measures every ticket chip against the real tokens, including under selected and hovered queue rows. `components/devices/deviceColours.test.ts` reads every source file of the device pages and fails on a palette text or pale fill without its `dark:` partner and on bare `text-warning` / `text-success` as text; the files that still have one are its exact list `NOT_CLEAN_YET`, from which a cleaned file is taken out and to which none is added. `styles/fixedColours.test.ts` holds the same rule for the other folders, one line for each, and measures coloured text on its own tint; its list `LEFT` names the files that still break it and why. Neither test sees a palette text with a `dark:` partner, a strong palette fill (`bg-green-600`), a border, or an icon's contrast: those stay a matter of review.
 
 **The Strong Amber Rule.** In light mode a thin warning affordance (ring, outline, dot, icon, count) uses `warning-strong`, never `warning`, which sits below even the 3:1 non-text minimum on a card.
 
@@ -326,7 +326,7 @@ Small status-coloured text on the card or on the hue's own 10–20% tint: chip l
 - `text-muted-foreground` on `bg-muted`: 113 class strings at 4.2:1, including the `ScopeBadge` default tone and the expired/cancelled approval chips. The ticket workspace sets neutral chip text from `foreground` at 70% in light (`NEUTRAL_CHIP_TEXT`, `components/tickets/ticketConfig.ts`, 5.7:1); it is a local constant, not yet a token.
 - `ScopeBadge`'s partner-wide tone is `text-primary` on `bg-primary/10`, about 4.1:1 in dark; `primary-ink` fixes it.
 - `info` has no ink twin; `text-info` on a 15% info tint is 4.2:1.
-- Palette leaks inside shared primitives: `EmptyState` (`dark:border-zinc-600`), `OverflowTabs` tab dot (`bg-green-500`).
+- Palette leak inside a shared primitive: `OverflowTabs` tab dot (`bg-green-500`).
 - Chart series use Tailwind-500 hex literals; `--chart-4` is referenced (`components/backup/backupDashboardHelpers.ts`) but never defined; there is no categorical chart palette token.
 - `components/auth/AuthPanelBranding.tsx` duplicates the primary as a literal (`bg-[hsl(225,62%,48%)]`).
 - The `globals.css` comments call the neutrals "warm" (`:root` and `.dark` blocks). The values are cool slate (220–224°); the comments are stale. The `statusPillRoles.ts` comment still gives red as L56%; it has been L44% since #7511.
@@ -521,7 +521,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 
 ### Don't:
 - **Don't** use raw Tailwind palette classes (`bg-amber-50`, `bg-green-100 text-green-800`, `text-gray-500`) for status or neutrals. The roughly 6,400 existing uses are documented debt, not precedent.
-- **Don't** set `text-warning` (2.3:1) or `text-success` (3.8:1) as text. Existing code still has 263 and 198 of them.
+- **Don't** set `text-warning` (2.3:1) or `text-success` (3.8:1 on its own tint) as text. Existing code still has 263 and 198 of them.
 - **Don't** set text below 12px: no `text-[10px]`, `text-[11px]`, or `chart-legend-xs` in new code. Existing code still has 207 arbitrary sub-12px sizes and 74 `chart-legend-xs` uses.
 - **Don't** dim a modal with black (`bg-black/50`, `bg-black/40`). The one veil is `bg-background/80`; 45 black backdrops remain as debt.
 - **Don't** use `hover:opacity-90` on a button. It fades the label along with the fill.
