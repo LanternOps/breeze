@@ -320,9 +320,9 @@ export default function DeviceAlertHistory({
   return (
     <div ref={listRef} className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-          <h2 className="text-lg font-semibold">
+        <div className="flex shrink-0 items-center gap-2 max-sm:shrink">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <h2 className="text-lg font-semibold sm:whitespace-nowrap">
             {t("deviceAlertHistory.alertHistory")}
           </h2>
         </div>

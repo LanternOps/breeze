@@ -67,6 +67,14 @@ const renderIt = async () => {
 const btn = (kind: string, id: string) => screen.queryByTestId(`device-alert-${kind}-${id}`);
 
 describe('DeviceAlertHistory — severity and the tab', () => {
+  it('keeps its heading in one line and its sign whole beside the filters', async () => {
+    await renderIt();
+    const heading = screen.getByRole('heading', { name: 'Alert History' });
+    expect(heading).toHaveClass('sm:whitespace-nowrap');
+    expect(heading.parentElement).toHaveClass('shrink-0');
+    expect(heading.parentElement!.querySelector('svg')).toHaveClass('shrink-0');
+  });
+
   it('shows the severity as the Alerts page does, and tells the tab after an action', async () => {
     h.granted.add('alerts:acknowledge');
     rows = [{ ...row('a1', 'active'), severity: 'high' }];
