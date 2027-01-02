@@ -669,6 +669,20 @@ describe('The rules on a small screen', () => {
     expect(part).toHaveAttribute('tabindex', '0');
     expect(part).toHaveClass('overflow-x-auto');
   });
+
+  // jsdom has no layout: the classes stand for it.
+  it('a long line of a rule scrolls in its own box and asks the table for no width', async () => {
+    vi.clearAllMocks();
+    current = setDetail();
+    routeFetch();
+    renderEditor();
+    await settle();
+    fireEvent.click(screen.getByTestId('rule-view-r1'));
+    expect(screen.getByTestId('rule-source-r1')).toHaveClass('w-0', 'min-w-full', 'overflow-auto');
+    // The keyboard scrolls it, which not every browser offers by itself.
+    expect(screen.getByRole('group', { name: 'bad_rule' })).toBe(screen.getByTestId('rule-source-r1'));
+    expect(screen.getByTestId('rule-source-r1')).toHaveAttribute('tabindex', '0');
+  });
 });
 
 describe('The focus after the form of the name', () => {
@@ -676,8 +690,8 @@ describe('The focus after the form of the name', () => {
   const openForm = async () => {
     renderEditor();
     await settle();
+    pencil().focus();
     fireEvent.click(pencil());
-    screen.getByTestId('rule-set-name-input').focus();
   };
 
   beforeEach(() => {
@@ -685,6 +699,31 @@ describe('The focus after the form of the name', () => {
     current = setDetail();
     mutationResponse = json(200, { data: setDetail({ name: 'New name' }) });
     routeFetch();
+  });
+
+  it('is in the field for the name when the form opens, and stays where the person goes', async () => {
+    await openForm();
+    expect(screen.getByTestId('rule-set-name-input')).toHaveFocus();
+    screen.getByTestId('rule-set-description-input').focus();
+    fireEvent.change(screen.getByTestId('rule-set-description-input'), { target: { value: 'Text' } });
+    expect(screen.getByTestId('rule-set-description-input')).toHaveFocus();
+  });
+
+  it('stays where the person went when the form opens late, after the set was read again', async () => {
+    await openForm();
+    fireEvent.change(screen.getByTestId('rule-set-name-input'), { target: { value: 'New name' } });
+    let answer!: (r: Response) => void;
+    fetchWithAuth.mockImplementation(async (_url: string, init?: RequestInit) => (init?.method === 'PATCH'
+      ? mutationResponse : new Promise<Response>((resolve) => { answer = resolve; })));
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    fireEvent.click(pencil());
+    expect(screen.queryByTestId('rule-set-name-input')).toBeNull();
+    screen.getByTestId('rule-view-r1').focus();
+    answer(json(200, { data: setDetail({ name: 'New name' }) }));
+    await settle();
+    expect(screen.getByTestId('rule-set-name-input')).toBeInTheDocument();
+    expect(screen.getByTestId('rule-view-r1')).toHaveFocus();
   });
 
   it('is on the pencil after Cancel, and after Save with nothing changed', async () => {

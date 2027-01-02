@@ -447,3 +447,48 @@ it('the focus goes to the label when its form opens, and back to the button afte
   fireEvent.click(cancel);
   await waitFor(() => expect(screen.getByTestId('gmail-handling-edit')).toHaveFocus());
 });
+
+describe('the focus after the question about a disconnect', () => {
+  const SECOND = { ...GROW, id: 'g2', mailboxAddress: 'second@client.example' };
+  const buttons = () => screen.getAllByTestId('gmail-disconnect');
+  // `focused`: not every browser focuses a pressed button.
+  const ask = async (focused: boolean, rows: unknown[]) => {
+    grantedActions.add('ticket_mailbox:read').add('ticket_mailbox:admin');
+    account.canManagePartnerWide = true;
+    fetchAllOrganizationsFrom.mockResolvedValue([]);
+    fetchWithAuth.mockReset().mockResolvedValueOnce(jsonRes({ connections: rows }));
+    render(<GmailMailboxCard />);
+    await screen.findAllByTestId('gmail-disconnect');
+    if (focused) buttons()[0]!.focus();
+    fireEvent.pointerDown(buttons()[0]!);
+    fireEvent.click(buttons()[0]!);
+  };
+  // Past the moment in which the list looks for a lost focus.
+  const later = () => act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+
+  it.each([true, false])('closed: on the button that asked (focused by the press: %s)', async (focused) => {
+    await ask(focused, [GROW, SECOND]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await later();
+    expect(buttons()[0]).toHaveFocus();
+  });
+
+  it.each([['the only one', [GROW]], ['one of two', [GROW, SECOND]]])('confirmed for %s: on the heading of the card, also after the list was read', async (_name, rows) => {
+    await ask(true, rows);
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true })).mockResolvedValue(jsonRes({ connections: rows.slice(1) }));
+    fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('gmail-disconnect-dialog')).toBeNull());
+    await later();
+    expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
+  });
+
+  it('refused and then closed: on the button that asked', async () => {
+    await ask(true, [GROW, SECOND]);
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ error: 'x' }, false, 500));
+    fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+    await waitFor(() => expect(buttons()[0]).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await later();
+    expect(buttons()[0]).toHaveFocus();
+  });
+});

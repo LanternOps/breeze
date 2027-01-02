@@ -826,8 +826,6 @@
       "devices_other": "{{count}} dispositivos",
       "sites_one": "{{count}} sitio",
       "sites_other": "{{count}} sitios",
-      "archivedBadge": "Archivada",
-      "archivingBadge": "Archivando…",
       "keptIndefinitely": "Se conserva indefinidamente",
       "purgeToday": "Se elimina hoy",
       "purgeCountdown_one": "Se elimina en {{count}} día",

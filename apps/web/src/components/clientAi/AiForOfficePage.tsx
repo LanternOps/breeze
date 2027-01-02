@@ -41,18 +41,24 @@ const TAB_ICONS: Record<SimpleTab, ReactNode> = {
   templates: <FileText className="h-4 w-4" aria-hidden="true" />,
 };
 
+const SERVER_OFF = "client_ai_not_configured";
+/** What a server says that sends no code yet. */
+const OFF_WITHOUT_CODE = "Breeze AI for Office is not enabled";
+
 /**
  * Whether AI for Office is on. Every route of the admin group answers the same
  * 404 while it is off, before it looks at permissions, so one read speaks for
  * all tabs: the add-in files, which ask no database. Any other failure is not
- * an "off": the open tab says what is wrong.
+ * an "off": the open tab says what is wrong. Nor is a 404 of another kind: during
+ * an upgrade the server can be older than this page and not know the address yet.
  */
 async function readSwitch(url: string, signal: AbortSignal): Promise<"on" | "partnerOff" | "serverOff"> {
   const res = await fetchWithAuth(url, { signal });
   if (res.status === 401) void navigateTo("/login", { replace: true });
   if (res.status !== 404) return "on";
-  const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
-  return body?.code === PARTNER_OFF ? "partnerOff" : "serverOff";
+  const body = (await res.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
+  if (body?.code === PARTNER_OFF) return "partnerOff";
+  return body?.code === SERVER_OFF || (body?.code === undefined && body?.error === OFF_WITHOUT_CODE) ? "serverOff" : "on";
 }
 
 /** `session`: the open session, as the address spells it. The sessions tab reads it from there itself. */

@@ -106,12 +106,14 @@ export function useBoardColumns(input: BoardColumnsInput): ListColumn<BoardRow>[
 
   return useMemo(() => {
     const psaProvider = connectors?.find((c) => c.system === 'psa')?.provider;
+    // While its agents are still being removed the server says `offboarding`; the list says archived, as the record does.
+    const shownStatus = (org: Organization) => (org.archived === true ? 'archived' : (org.status as StoreOrganization['status']));
     const statusText = (org: Organization) => {
-      const key = org.archived === true && org.status !== 'offboarding' ? 'archived' : (org.status as StoreOrganization['status']);
+      const key = shownStatus(org);
       return statusLabelKeys[key] ? t(/* i18n-dynamic */ `settings:${statusLabelKeys[key]}`) : org.status;
     };
     const statusPill = (org: Organization) => (
-      <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-xs font-medium leading-none ${statusColors[org.status as StoreOrganization['status']] ?? FALLBACK_STATUS_CLASS}`}>
+      <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-xs font-medium leading-none ${statusColors[shownStatus(org)] ?? FALLBACK_STATUS_CLASS}`}>
         {statusText(org)}
       </span>
     );
@@ -135,11 +137,9 @@ export function useBoardColumns(input: BoardColumnsInput): ListColumn<BoardRow>[
             <>
               <span
                 data-testid="org-board-archived-badge"
-                className={`inline-flex items-center rounded-full border px-1.5 py-0.5 font-medium leading-none ${
-                  org.status === 'offboarding' ? statusColors.offboarding : statusColors.archived
-                }`}
+                className={`inline-flex items-center rounded-full border px-1.5 py-0.5 font-medium leading-none ${statusColors.archived}`}
               >
-                {org.status === 'offboarding' ? t('organizations:orgBoard.meta.archivingBadge') : t('organizations:orgBoard.meta.archivedBadge')}
+                {statusText(org)}
               </span>
               <span data-testid="org-board-archived-purge">{purgeLine(org)}</span>
             </>

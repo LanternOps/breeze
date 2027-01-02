@@ -889,7 +889,7 @@ export default function PolicyEditor({
                       }
                       aria-label={t("policyEditor.ruleName")}
                       placeholder={t("policyEditor.ruleName")}
-                      className="rounded-md border bg-background px-3 py-2 text-sm"
+                      className="min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
                       disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-name-${idx}`}
                     />
@@ -901,7 +901,7 @@ export default function PolicyEditor({
                       }
                       aria-label={t("policyEditor.rulePattern")}
                       placeholder={t("policyEditor.regexPlaceholder")}
-                      className="rounded-md border bg-background px-3 py-2 font-mono text-sm"
+                      className="min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
                       disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-pattern-${idx}`}
                     />

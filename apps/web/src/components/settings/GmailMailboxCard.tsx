@@ -9,6 +9,7 @@ import { orgScopeStamp } from '../../lib/orgScopeStamp';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { useListFocus } from '../shared/list/useListFocus';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
@@ -454,9 +455,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   // A form that closed or a mailbox that is gone takes the focused button along.
   const cardRef = useRef<HTMLElement>(null);
   useListFocus(cardRef, t('gmailMailbox.title'));
+  const notePressed = useDialogReturnFocus(disconnecting !== null, disconnecting !== null);
 
   return (
-    <section ref={cardRef} data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
+    <section ref={cardRef} onClickCapture={notePressed} data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
       <h3 className="text-base font-semibold">{t('gmailMailbox.title')}</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {t('gmailMailbox.description')}
