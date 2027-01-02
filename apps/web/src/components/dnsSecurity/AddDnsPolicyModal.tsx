@@ -43,6 +43,8 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   // says it, and of several integrations the person chooses: the first could be another customer's.
   const oneOrganization = useOrgScope().scope === 'org';
   const organizations = useOrgStore((s) => s.organizations);
+  // Their names come from another read: no choice before it has ended.
+  const namesPending = useOrgStore((s) => !s.organizationsLoaded && s.organizationsFailure === null) && !oneOrganization;
   const starting = oneOrganization || integrations?.length === 1 ? integrations?.[0]?.id : undefined;
   // One that a later read no longer holds is not chosen any more.
   const integrationId = integrations?.find((it) => it.id === chosenId)?.id ?? starting ?? '';
@@ -149,7 +151,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
                 testId="dns-policy-integrations-failed"
                 retryTestId="dns-policy-integrations-retry"
               />
-            ) : integrations === null ? (
+            ) : integrations === null || (namesPending && integrations.length > 0) ? (
               <p className="text-xs text-muted-foreground" data-state-loading="">{t('dnsSecurityAddDnsPolicyModal.loadingIntegrations')}</p>
             ) : integrations.length === 0 ? (
               <p className="text-xs text-destructive">
@@ -251,7 +253,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
             </button>
             <button
               type="submit"
-              disabled={submitting || !name.trim() || !integrationId}
+              disabled={submitting || !name.trim() || !integrationId || namesPending}
               className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {submitting

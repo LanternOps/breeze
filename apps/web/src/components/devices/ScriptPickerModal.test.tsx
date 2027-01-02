@@ -1161,7 +1161,7 @@ describe('ScriptPickerModal: Schedule… (#15666)', () => {
     it('says how many other devices have a system that is not known', async () => {
       await open({ devices: chosen(1, [{ id: 'x', name: 'x' }]) }, MIXED);
       fireEvent.click(rowSchedule('p1'));
-      expect(question()).toHaveTextContent('The system of 1 other device is not known here.');
+      expect(question()).toHaveTextContent('The system of 1 other device is not known here. It stays in the schedule and can fail as well.');
     });
 
     it('running asks nothing of it', async () => {
@@ -1183,6 +1183,13 @@ describe('ScriptPickerModal: Schedule… (#15666)', () => {
       fireEvent.click(screen.getByTestId('script-picker-schedule'));
       expect(question()).toBeNull();
       expect(onSchedule).toHaveBeenCalledTimes(1);
+    });
+
+    it('the sentence describes only the scripts it is about', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse([...SCRIPTS_DATA, { ...SCRIPTS_DATA[0], id: 'every', name: 'Everywhere', osTypes: ['windows', 'macos', 'linux'] }]));
+      await open({}, MIXED);
+      expect(rowSchedule('p1')).toHaveAccessibleDescription(NOTICE);
+      expect(rowSchedule('every')).not.toHaveAccessibleDescription();
     });
 
     it('the sentence is not there where every system is supported, or nothing can be scheduled', async () => {

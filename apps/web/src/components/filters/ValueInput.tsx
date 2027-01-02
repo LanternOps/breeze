@@ -47,7 +47,7 @@ export function ValueInput({
             value={software.name}
             maxLength={500}
             onChange={e => onChange({ ...software, name: e.target.value })}
-            placeholder={t('filters.value.softwareExample')}
+            placeholder={t('filters.value.softwareFullNameExample')}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </label>

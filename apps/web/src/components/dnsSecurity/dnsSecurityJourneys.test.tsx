@@ -445,6 +445,18 @@ describe('New policy, with all organizations in view', () => {
     expect(await show()).toHaveDisplayValue('Contoso · Main Umbrella (Cisco Umbrella)');
   });
 
+  it('offers nothing before the names of the organizations are there', async () => {
+    all([]);
+    useOrgStore.setState({ organizationsLoaded: false, organizationsFailure: null });
+    render(<AddDnsPolicyModal onClose={() => {}} onCreated={() => {}} />);
+    await settle();
+    expect(screen.queryByLabelText('Integration')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Policy name'), { target: { value: 'My list' } });
+    expect(create()).toBeDisabled();
+    act(() => all());
+    expect(await screen.findByLabelText('Integration')).toHaveDisplayValue('Contoso · Main Umbrella (Cisco Umbrella)');
+  });
+
   it('says when the organization is not known', async () => {
     all([]);
     expect(await show()).toHaveDisplayValue('Unknown · Main Umbrella (Cisco Umbrella)');

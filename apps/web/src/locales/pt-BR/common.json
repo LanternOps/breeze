@@ -680,6 +680,7 @@
       "macExample": "ex.: AA:BB:CC",
       "hostnameExample": "ex.: srv-web-01",
       "softwareExample": "ex.: Chrome",
+      "softwareFullNameExample": "ex.: Google Chrome",
       "enterValue": "Digite um valor",
       "selectValue": "Selecione um valor",
       "unknownGroup": "Grupo desconhecido",

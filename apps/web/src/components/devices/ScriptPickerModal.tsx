@@ -161,6 +161,7 @@ export default function ScriptPickerModal({
     (SystemCheck & { script: Script; runAs: ScriptRunAsSelection; parameters?: Record<string, unknown> }) | null
   >(null);
   const systemTextId = useId();
+  const systemNoticeId = useId();
   useEffect(() => {
     setSchedulePressed(false);
     setSystemQuestion(null);
@@ -458,8 +459,8 @@ export default function ScriptPickerModal({
       {schedule?.note && <p>{schedule.note}</p>}
       <div id={scheduleBlockId}>
         {stepBlock && <p>{t(/* i18n-dynamic */ `scriptSchedule:block.${stepBlock}`)}</p>}
-        {systemNotice && <p>{t('scriptSchedule:osMismatch.notice')}</p>}
       </div>
+      {systemNotice && <p id={systemNoticeId}>{t('scriptSchedule:osMismatch.notice')}</p>}
       {/* Always there, so that a text is read out when it appears. */}
       <div role="status">{pressAnswer && <p className="text-foreground">{pressAnswer}</p>}</div>
     </div>
@@ -711,7 +712,9 @@ export default function ScriptPickerModal({
                           scriptName={script.name}
                           block={block}
                           busy={scheduling}
-                          describedBy={block === null || block === stepBlock ? scheduleBlockId : undefined}
+                          describedBy={block === null && systemsFor(script).unnamed
+                            ? systemNoticeId
+                            : block === null || block === stepBlock ? scheduleBlockId : undefined}
                           onPress={(event) => handleSelect(script, event, 'schedule')}
                         />
                       </div>
@@ -825,7 +828,7 @@ export default function ScriptPickerModal({
                 testId="script-picker-schedule"
                 block={stepBlock}
                 busy={scheduling}
-                describedBy={scheduleBlockId}
+                describedBy={systemNotice ? systemNoticeId : scheduleBlockId}
                 onPress={handleSchedule}
               />
             )}

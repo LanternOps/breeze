@@ -142,6 +142,7 @@ describe('the name of the program', () => {
   it('offers the full names in the inventory that contain what is typed', async () => {
     render(<Editor />);
     expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(box()).toHaveAttribute('placeholder', 'e.g., Google Chrome');
     await type('Chrome');
     expect(fetchWithAuth).toHaveBeenCalledExactlyOnceWith('/software-inventory/names?q=Chrome', expect.anything());
     expect(offered()).toEqual(['Google Chrome', 'Chrome Remote Desktop']);
