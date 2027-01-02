@@ -5,7 +5,7 @@
  * topology:read. Everybody else reads the same values.
  */
 import '@/lib/i18n';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (original) => ({ ...(await original<object>()), fetchWithAuth: vi.fn() }));
@@ -204,5 +204,36 @@ describe('the settings', () => {
     await open('#overview/settings/monitoring');
     await screen.findByTestId('network-settings-monitoring-status');
     expect(screen.queryByTestId('network-settings-check-add') !== null).toBe(offered);
+  });
+});
+
+describe('the Topology tab, which reads with topology:read', () => {
+  const tab = () => screen.queryByTestId('network-detail-tab-topology');
+
+  it('is listed and opens for a person who has it', async () => {
+    signIn(READER);
+    await open('#topology');
+    expect(tab()).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('stub-map')).toBeInTheDocument();
+  });
+
+  it('is not listed without it, and its address shows the overview, from which the settings open', async () => {
+    signIn(['devices:read']);
+    await open('#topology');
+    expect(tab()).toBeNull();
+    expect(screen.queryByTestId('stub-map')).toBeNull();
+    expect(screen.getByTestId('network-detail-overview')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('network-detail-settings'));
+    expect(window.location.hash).toBe('#overview/settings/identity');
+    expect(screen.getByTestId('network-settings-panel-identity')).toBeInTheDocument();
+  });
+
+  it('comes with the permissions, and its address opens it then', async () => {
+    signIn(undefined);
+    await open('#topology');
+    expect(tab()).toBeNull();
+    act(() => signIn(READER));
+    expect(screen.getByTestId('stub-map')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#topology');
   });
 });

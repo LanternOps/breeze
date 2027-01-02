@@ -18,7 +18,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }) }));
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }), hasPermission: () => true }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 

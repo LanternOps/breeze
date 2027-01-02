@@ -6,6 +6,7 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { ClipboardList, GitCompare, History, Network, Plus, Radar, Server, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import AccessDenied from '../shared/AccessDenied';
 import type { TFunction } from 'i18next';
 import DiscoveryProfileList, { type DiscoveryProfile, type DiscoveryProfileStatus } from './DiscoveryProfileList';
 import { parseSimpleCron } from '@/lib/simpleCron';
@@ -603,9 +604,13 @@ export default function DiscoveryPage() {
     });
   }, []);
 
-  const { can } = usePermissions();
+  const { permissions, can } = usePermissions();
   const canManageProfiles = can('devices', 'write');
   const canScan = can('devices', 'execute');
+  // The map and every read of a site's topology ask for it; the other tabs for devices:read.
+  const mayReadTopology = can('topology', 'read');
+  // A link to the map: no panel then, for there is no tab that names it.
+  const mapWithheld = activeTab === 'topology' && !mayReadTopology;
 
   const newProfileReasonId = useId();
 
@@ -668,7 +673,7 @@ export default function DiscoveryPage() {
       ) : (
         <>
       <OverflowTabs
-        tabs={DISCOVERY_TABS.map((id) => {
+        tabs={DISCOVERY_TABS.filter((id) => id !== 'topology' || mayReadTopology).map((id) => {
           const Icon = TAB_ICONS[id];
           return { id, label: tabLabels[id], icon: <Icon className="h-4 w-4" />, feature: id === 'topology' ? 'topology_map' as const : undefined };
         })}
@@ -679,8 +684,12 @@ export default function DiscoveryPage() {
         mobileMode="scroll"
       />
 
-      <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}>
-      {allOrgsMode && activeTab !== 'assets' ? (
+      <div {...(mapWithheld ? {} : { role: 'tabpanel', id: overflowPanelId(activeTab, TAB_PREFIX), 'aria-labelledby': overflowTabId(activeTab, TAB_PREFIX) })}>
+      {mapWithheld ? (
+        permissions === undefined
+          ? <p role="status" data-testid="discovery-topology-loading" className="text-sm text-muted-foreground">{t('networkTopologyMap.loading')}</p>
+          : <AccessDenied />
+      ) : allOrgsMode && activeTab !== 'assets' ? (
         <OrgRequiredState description={t('networkAssets:pages.chooseOrgForTab')} />
       ) : (
       <>

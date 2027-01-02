@@ -54,7 +54,8 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
   // As every route behind the settings asks. "Settings" itself is there for everybody, to read.
-  const mayChange = usePermissions().can('devices', 'write');
+  const { can } = usePermissions();
+  const mayChange = can('devices', 'write');
   const [approvalBusy, setApprovalBusy] = useState(false);
   const {
     asset,
@@ -85,11 +86,13 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
   // post-mount (#2421). `parse` returning null is honoured by useHashState —
   // only `undefined` falls back to the default — so a tab-only hash is what
   // CLOSES the modal, which is what makes browser Back close it too.
-  const [activeTab, setActiveTab] = useHashState<Tab>('overview', (h) => parseDetailHash(h).tab);
+  const [hashTab, setActiveTab] = useHashState<Tab>('overview', (h) => parseDetailHash(h).tab);
   const [settingsSection, setSettingsSection] = useHashState<SettingsSection | null>(
     null,
     (h) => parseDetailHash(h).settings,
   );
+  // The tab that the record shows: an address of the map, without the right to it, shows the overview.
+  const activeTab: Tab = hashTab === 'topology' && !can('topology', 'read') ? 'overview' : hashTab;
 
   // What the history charts keep behind `&` goes along to every address of this
   // page. The map's tab has an address form of its own, so there it waits here.
@@ -320,6 +323,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
           id: 'topology',
           label: t('topology:title'),
           icon: <Network aria-hidden="true" className="h-4 w-4" />,
+          permission: [{ resource: 'topology', action: 'read' }],
           render: () => (
             <div data-testid="network-detail-topology">
               <TopologyEntry siteId={extras.siteId!} assetId={asset.id} />

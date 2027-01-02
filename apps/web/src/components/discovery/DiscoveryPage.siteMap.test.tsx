@@ -48,7 +48,7 @@ vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'organization', orgId: 'org-1', partnerId: null })
 }));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => false })
+  usePermissions: () => ({ permissions: [], can: (resource: string) => resource === 'topology' })
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
