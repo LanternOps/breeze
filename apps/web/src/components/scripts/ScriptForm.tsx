@@ -90,7 +90,6 @@ function TenantVariableBindingField({
   const warnId = useId();
   const inputId = useId();
   const errorId = useId();
-  const fieldRef = useRef<HTMLDivElement>(null);
   const secretMode = mode === 'secret';
   const matched = variables.find(v => v.key === value);
   // Only a KNOWN variable can be judged: an unknown key is a legitimate
@@ -106,7 +105,7 @@ function TenantVariableBindingField({
       <label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">
         {t('scriptForm.parameterBinding.variableLabel')}
       </label>
-      <div ref={fieldRef} className="flex items-stretch gap-2">
+      <div className="flex items-stretch gap-2">
         <input
           {...registration}
           placeholder={t('scriptForm.parameterBinding.variablePlaceholder')}
@@ -120,12 +119,7 @@ function TenantVariableBindingField({
         />
         {!locked && <TenantVariableMenu
           variables={variables}
-          onSelect={key => {
-            // The menu goes with the choice. Without this the list of parameters would find the focus lost,
-            // and take it to the button that removes this one.
-            fieldRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
-            onPick(key);
-          }}
+          onSelect={onPick}
           // The parameter stores the bare KEY, so the row's secondary line is
           // the key itself — showing `{{var.key}}` here would advertise a shape
           // this field must not contain.

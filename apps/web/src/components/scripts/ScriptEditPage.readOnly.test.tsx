@@ -9,13 +9,14 @@ import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import ScriptEditPage from './ScriptEditPage';
 
-const { fetchWithAuth, editor, claims } = vi.hoisted(() => ({
+const { fetchWithAuth, readAccount, editor, claims } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
+  readAccount: vi.fn(),
   editor: { options: {} as Record<string, unknown> },
   claims: { current: { status: 'resolved', claims: { scope: 'partner', partnerId: 'p1', orgId: null } } as object },
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<object>()), fetchWithAuth }));
+vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<object>()), fetchWithAuth, fetchAndApplyPreferences: readAccount }));
 vi.mock('@/lib/authScope', async (orig) => ({ ...(await orig<object>()), useJwtClaims: () => claims.current }));
 vi.mock('@/lib/monacoLoader', () => ({ configureMonacoLoader: async () => undefined }));
 vi.mock('./ScriptAiPanel', () => ({ default: () => <div data-testid="ai-panel" /> }));
@@ -66,6 +67,7 @@ beforeEach(() => {
   useScriptAiStore.setState({ panelOpen: false });
   useOrgStore.setState({ organizations: [{ id: 'o1', name: 'One' }, { id: 'o2', name: 'Two' }], currentOrgId: 'o1' } as never);
   vi.mocked(navigateTo).mockReset();
+  readAccount.mockReset().mockResolvedValue(undefined);
   fetchWithAuth.mockReset().mockImplementation(async (url: string) => new Response(JSON.stringify(
     url === '/scripts/s1' ? script : { data: [], versions: [], pagination: { total: 0 } },
   )));
@@ -223,6 +225,45 @@ describe('a script that belongs to somebody else', () => {
   });
 });
 
+describe('a right given after the person signed in', () => {
+  it.each([
+    ['to edit scripts', () => signIn(TECHNICIAN), () => signIn(WRITER), {}],
+    ['for all organizations', () => signIn(WRITER, { canManagePartnerWide: false }), () => signIn(WRITER), { orgId: null }],
+  ])('%s: the account is read again, and the form opens', async (_right, before, after, owner) => {
+    before();
+    script = { ...stored, ...owner };
+    let answer = () => {};
+    readAccount.mockImplementation(() => new Promise<void>((resolve) => { answer = () => { after(); resolve(); }; }));
+    await show();
+    expect(note()).toBeInTheDocument();
+    expect(readAccount).toHaveBeenCalledTimes(1);
+    await act(async () => answer());
+    expect(note()).toBeNull();
+    expect(save()).toBeInTheDocument();
+    expect(readAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('that is not there is asked for once, whatever the answer', async () => {
+    signIn(TECHNICIAN);
+    await show();
+    act(() => signIn(WRITER));
+    expect(note()).toBeNull();
+    act(() => signIn(TECHNICIAN));
+    expect(note()).toBeInTheDocument();
+    expect(readAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a script that can be changed', {}],
+    ['a built-in script, which no right opens', { orgId: null, partnerId: null, isSystem: true }],
+  ])('%s: nothing is read again', async (_what, owner) => {
+    signIn(WRITER);
+    script = { ...stored, ...owner };
+    await show();
+    expect(readAccount).not.toHaveBeenCalled();
+  });
+});
+
 describe('a script that the person may change', () => {
   it('has every control, and the keys', async () => {
     signIn(WRITER);
@@ -267,6 +308,8 @@ describe('a script that the person may change', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
       expect(note()).toBeNull();
       expect(save()).toBeInTheDocument();
+      // The test run is left to the API as well.
+      expect(screen.getByTestId('script-test-runner')).toBeInTheDocument();
       view.unmount();
 
       script = { ...stored, orgId: null, partnerId: null, isSystem: true };

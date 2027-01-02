@@ -109,7 +109,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   }, [leaving]);
   // The name as it is stored: a save before a test run stays on this page.
   const [storedName, setStoredName] = useState<string>();
-  const { can } = usePermissions(); // UX gates; the API enforces them
+  const { can, permissions } = usePermissions(); // UX gates; the API enforces them
 
   // While it is not known, the fields stay as they are and nothing is offered: see `useMayChange`.
   const lock = useScriptLock(scriptScope);
@@ -532,7 +532,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         scriptId={scriptId}
         readOnly={lock ? scriptLockText(t, lock) : undefined}
         mayWrite={lock === null}
-        mayRun={can('scripts', 'execute')}
+        // Permissions that could not be read leave it to the API, as Save: see `useScriptLock`.
+        mayRun={can('scripts', 'execute') || (permissions === undefined && lock !== undefined)}
       />
 
       {running && (
