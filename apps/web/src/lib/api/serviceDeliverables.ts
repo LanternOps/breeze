@@ -19,7 +19,7 @@ import type {
   WaiveOccurrenceInput,
 } from '@breeze/shared';
 
-import { extractApiError } from '../apiError';
+import { failedAnswerText, unreadableAnswerText } from '../failedAnswerText';
 import { ActionError } from '../runAction';
 
 /** Any `fetchWithAuth`-shaped function — the ambient one or an org-pinned
@@ -152,7 +152,7 @@ async function unwrapEnvelope(res: Response): Promise<{ data: unknown; applied?:
       body && typeof body === 'object' && typeof (body as { code?: unknown }).code === 'string'
         ? (body as { code: string }).code
         : undefined;
-    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status, code, body);
+    throw new ActionError(failedAnswerText(res.status, body), res.status, code, body);
   }
   if (res.status === 204) return undefined;
   // A 2xx that is not the `{ data }` envelope (an HTML error page from a proxy,
@@ -162,10 +162,10 @@ async function unwrapEnvelope(res: Response): Promise<{ data: unknown; applied?:
   try {
     json = await res.json();
   } catch {
-    throw new ActionError(`Malformed response body (${res.status})`, res.status);
+    throw new ActionError(unreadableAnswerText(), res.status);
   }
   if (!json || typeof json !== 'object' || Array.isArray(json) || !('data' in json)) {
-    throw new ActionError(`Unexpected response shape (${res.status}): missing data envelope`, res.status, undefined, json);
+    throw new ActionError(unreadableAnswerText(), res.status, undefined, json);
   }
   return json as { data: unknown; applied?: unknown };
 }

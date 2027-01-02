@@ -14,7 +14,7 @@
 
 import type { ToolSourceDto, ToolSourceKind, ToolSourceToolDto, ToolTier } from '@breeze/shared';
 import { unwrapData, type Fetcher } from '../../lib/api/serviceDeliverables';
-import { extractApiError } from '../../lib/apiError';
+import { failedAnswerText, unreadableAnswerText } from '../../lib/failedAnswerText';
 import { ActionError } from '../../lib/runAction';
 
 export type { Fetcher };
@@ -132,7 +132,7 @@ export async function deleteToolSource(f: Fetcher, id: string): Promise<void> {
     body && typeof body === 'object' && typeof (body as { code?: unknown }).code === 'string'
       ? (body as { code: string }).code
       : undefined;
-  throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status, code, body);
+  throw new ActionError(failedAnswerText(res.status, body), res.status, code, body);
 }
 
 export async function discoverToolSource(f: Fetcher, id: string): Promise<DiscoveryWarning> {
@@ -213,7 +213,7 @@ export async function testSourceTool(
   try {
     body = await res.json();
   } catch {
-    throw new ActionError(`Malformed response body (${res.status})`, res.status);
+    throw new ActionError(unreadableAnswerText(), res.status);
   }
   const envelope = (body ?? {}) as { success?: unknown; data?: unknown; error?: unknown; code?: unknown };
   const result = envelope.data as ToolTestResult | undefined;
@@ -226,7 +226,7 @@ export async function testSourceTool(
     );
   }
   if (!result || typeof result.result !== 'string') {
-    throw new ActionError(`Unexpected response shape (${res.status}): missing data envelope`, res.status, undefined, body);
+    throw new ActionError(unreadableAnswerText(), res.status, undefined, body);
   }
   if (envelope.success === false || result.isError) {
     throw new ActionError(

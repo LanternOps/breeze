@@ -13,7 +13,7 @@ import type {
   FlowDetailDto,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
-import { extractApiError } from '../../../lib/apiError';
+import { failedAnswerText, unreadableAnswerText } from '../../../lib/failedAnswerText';
 import { ActionError, runAction } from '../../../lib/runAction';
 import { i18n } from '../../../lib/i18n';
 
@@ -31,7 +31,7 @@ async function readJson<T>(res: Response): Promise<T> {
     }
     const code = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
     throw new ActionError(
-      extractApiError(body, `Request failed (${res.status})`),
+      failedAnswerText(res.status, body),
       res.status,
       typeof code === 'string' ? code : undefined,
       body,
@@ -40,7 +40,7 @@ async function readJson<T>(res: Response): Promise<T> {
   try {
     return (await res.json()) as T;
   } catch {
-    throw new ActionError(`Malformed response body (${res.status})`, res.status);
+    throw new ActionError(unreadableAnswerText(), res.status);
   }
 }
 
@@ -51,7 +51,7 @@ export async function previewConversion(automationId: string): Promise<FlowConve
     await fetchWithAuth(`${BASE}/preview/${encodeURIComponent(automationId)}`),
   );
   if (!body || typeof body !== 'object' || typeof body.fidelity !== 'string' || !Array.isArray(body.findings)) {
-    throw new ActionError('Unexpected response shape: missing preview', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return body;
 }
@@ -76,7 +76,7 @@ export async function listConversions(
     await fetchWithAuth(query ? `${BASE}?${query}` : BASE),
   );
   if (!Array.isArray(body?.conversions)) {
-    throw new ActionError('Unexpected response shape: missing conversions', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return {
     conversions: body.conversions,
@@ -87,7 +87,7 @@ export async function listConversions(
 export async function getConversion(id: string): Promise<FlowConversionDto> {
   const body = await readJson<FlowConversionDto | null>(await fetchWithAuth(`${BASE}/${encodeURIComponent(id)}`));
   if (!body || typeof body !== 'object' || typeof body.id !== 'string') {
-    throw new ActionError('Unexpected response shape: missing conversion', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return body;
 }

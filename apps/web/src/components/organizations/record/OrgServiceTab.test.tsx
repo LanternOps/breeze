@@ -254,8 +254,8 @@ describe('OrgServiceTab', () => {
       }) as unknown as OrgFetch;
       render(<OrgServiceTab orgId={ORG_ID} orgFetch={orgFetch} />);
       const error = await screen.findByTestId('org-service-error');
-      // unwrapData's own fallback for a body-less failure; still the real status.
-      expect(error.textContent).toBe('Request failed (502)');
+      // unwrapData's own sentence for a failure without a body.
+      expect(error.textContent).toBe('Server error — please try again later.');
     } finally {
       errSpy.mockRestore();
     }

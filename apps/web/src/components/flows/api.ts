@@ -26,7 +26,7 @@ import type {
   FlowWebhookSecretRevealDto,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
-import { extractApiError } from '../../lib/apiError';
+import { failedAnswerText, unreadableAnswerText } from '../../lib/failedAnswerText';
 import { ActionError, runAction } from '../../lib/runAction';
 import { i18n } from '../../lib/i18n';
 
@@ -64,12 +64,12 @@ async function readJson<T>(res: Response): Promise<T> {
     } catch {
       body = undefined;
     }
-    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status, undefined, body);
+    throw new ActionError(failedAnswerText(res.status, body), res.status, undefined, body);
   }
   try {
     return (await res.json()) as T;
   } catch {
-    throw new ActionError(`Malformed response body (${res.status})`, res.status);
+    throw new ActionError(unreadableAnswerText(), res.status);
   }
 }
 
@@ -86,7 +86,7 @@ export async function listFlows(
     await fetchWithAuth(query ? `${BASE}?${query}` : BASE),
   );
   if (!Array.isArray(body?.flows)) {
-    throw new ActionError('Unexpected response shape: missing flows', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return { flows: body.flows, total: typeof body.total === 'number' ? body.total : body.flows.length };
 }
@@ -98,7 +98,7 @@ export async function getFlow(
     await fetchWithAuth(`${BASE}/${encodeURIComponent(id)}`),
   );
   if (!body?.flow || !body.validation) {
-    throw new ActionError('Unexpected response shape: missing flow', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return { flow: body.flow, validation: body.validation };
 }
@@ -143,7 +143,7 @@ export async function listFlowRuns(flowId: string, params: ListFlowRunsParams = 
     await (params.allOrgs ? fetchWithAuth(url, { orgIdOverride: null }) : fetchWithAuth(url)),
   );
   if (!Array.isArray(body?.runs)) {
-    throw new ActionError('Unexpected response shape: missing runs', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return {
     runs: body.runs,
@@ -160,7 +160,7 @@ export async function getFlowRun(runId: string): Promise<FlowRunDetailDto> {
     await fetchWithAuth(`${BASE}/runs/${encodeURIComponent(runId)}`),
   );
   if (!body || typeof body !== 'object' || typeof body.id !== 'string') {
-    throw new ActionError('Unexpected response shape: missing run', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return body;
 }
@@ -171,7 +171,7 @@ export async function getFlowRunStep(runId: string, stepRowId: string): Promise<
     await fetchWithAuth(`${BASE}/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepRowId)}`),
   );
   if (!body || typeof body !== 'object' || typeof body.id !== 'string') {
-    throw new ActionError('Unexpected response shape: missing step', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return body;
 }
@@ -436,11 +436,11 @@ export async function validateFlowDraftDocument(body: ValidateFlowDraftBody): Pr
   }
   if (!res.ok) {
     const token = errorToken(undefined, parsed);
-    throw new ActionError(extractApiError(parsed, `Request failed (${res.status})`), res.status, token, parsed);
+    throw new ActionError(failedAnswerText(res.status, parsed), res.status, token, parsed);
   }
   const validation = parsed && typeof parsed === 'object' ? (parsed as { validation?: FlowValidationResult }).validation : undefined;
   if (!validation || !Array.isArray(validation.issues)) {
-    throw new ActionError('Unexpected response shape: missing validation', res.status);
+    throw new ActionError(unreadableAnswerText(), res.status);
   }
   return validation;
 }
@@ -466,7 +466,7 @@ export async function listWebhookDeliveries(
     await fetchWithAuth(query ? `${path}?${query}` : path),
   );
   if (!Array.isArray(body?.deliveries)) {
-    throw new ActionError('Unexpected response shape: missing deliveries', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   // A restricted reader (site- or device-limited) gets the delivery id and the
   // org-resolver value nulled; the flag says they are hidden, not absent.
@@ -480,7 +480,7 @@ export async function getFlowLimits(orgId?: string): Promise<FlowLimitsViewDto> 
   // or a partner admin with an org selected could never read the partner default.
   const body = await readJson<FlowLimitsViewDto | null>(await fetchWithAuth(path, { orgIdOverride: null }));
   if (!body || typeof body !== 'object' || !body.limits) {
-    throw new ActionError('Unexpected response shape: missing limits', 200);
+    throw new ActionError(unreadableAnswerText(), 200);
   }
   return body;
 }

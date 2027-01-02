@@ -235,7 +235,8 @@ describe('OrgKeyDatesCard', () => {
       const orgFetch = vi.fn(async () => json({ error: 'boom' }, 500)) as unknown as OrgFetch;
       render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={orgFetch} />);
       const error = await screen.findByTestId('org-key-dates-error');
-      expect(error.textContent).toBe('boom');
+      expect(error).toHaveTextContent('Could not load key dates.');
+      expect(error).toHaveTextContent('boom');
       expect(screen.getByTestId('org-key-dates').textContent).not.toContain('No key dates recorded.');
       expect(errSpy).toHaveBeenCalled();
     } finally {
@@ -249,10 +250,45 @@ describe('OrgKeyDatesCard', () => {
       const orgFetch = vi.fn(async () => json({ data: { nope: true } })) as unknown as OrgFetch;
       render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={orgFetch} />);
       const error = await screen.findByTestId('org-key-dates-error');
-      expect(error.textContent).toBe('Could not load key dates.');
+      expect(error).toHaveTextContent('Could not load key dates.');
     } finally {
       errSpy.mockRestore();
     }
+  });
+
+  const PAGE = '<!doctype html><title>x</title>';
+  it.each([
+    ['500 without a text', () => new Response(PAGE, { status: 500 })],
+    ['500 with the text of a fault', () => json({ error: 'Internal Server Error' }, 500)],
+    ['200 that is not JSON', () => new Response(PAGE, { status: 200 })],
+    ['no answer', () => { throw new DOMException('The operation timed out', 'TimeoutError'); }],
+  ])('%s: the sentence of the card, and Try again repairs it with the focus in the card', async (_name, fault) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { orgFetch } = fetchFor([keyDate()]);
+      vi.mocked(orgFetch).mockImplementationOnce(async () => fault());
+      vi.mocked(orgFetch).mockImplementationOnce(async () => fault());
+      render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={orgFetch} />);
+      const error = await screen.findByTestId('org-key-dates-error');
+      expect(error).toHaveTextContent('Could not load key dates.');
+      expect(error).not.toHaveTextContent(/Request failed|Malformed|Internal Server Error|\b[25]00\b/);
+
+      // Fails again: the notice is back, with the focus on its button.
+      await userEvent.click(screen.getByTestId('org-key-dates-error-retry'));
+      await waitFor(() => expect(screen.getByTestId('org-key-dates-error-retry')).toHaveFocus());
+      await userEvent.keyboard('{Enter}');
+      await screen.findByTestId('key-date-row-kd-1');
+      expect(screen.queryByTestId('org-key-dates-error')).toBeNull();
+      await waitFor(() => expect(screen.getByRole('group', { name: 'Key dates' })).toHaveFocus());
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('a refused list offers no second try', async () => {
+    render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={vi.fn(async () => json({ error: 'no' }, 403)) as unknown as OrgFetch} />);
+    await screen.findByTestId('org-key-dates-denied');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });
 
