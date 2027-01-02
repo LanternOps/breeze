@@ -962,13 +962,20 @@ describe('AgentCreateFlow — keyboard and screen reader', () => {
     await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
     await user.click(screen.getByTestId(kind ? `ai-agent-kind-card-${kind}` : 'ai-agent-mode-act'));
     expect(next()).toBeEnabled();
+    expect(screen.getByTestId('ai-agent-act-ack')).toBeValid();
     for (const _again of [1, 2]) {
       await press(user, next());
       expect(screen.getByTestId('agent-create-flow-problems')).toHaveTextContent(ACK);
+      expect(screen.getByTestId('ai-agent-act-ack')).toBeInvalid();
       expect(screen.getByTestId('ai-agent-act-ack')).toHaveFocus();
     }
     expect(screen.queryByTestId('agent-step-does')).toBeNull();
 
+    await user.keyboard(' ');
+    expect(screen.getByTestId('ai-agent-act-ack')).toBeValid();
+    // Taken back before the next "Next": nobody asked for it again yet, and the words are gone too.
+    await user.keyboard(' ');
+    expect(screen.getByTestId('ai-agent-act-ack')).toBeValid();
     await user.keyboard(' ');
     await press(user, next());
     expect(heading('What it does')).toHaveFocus();

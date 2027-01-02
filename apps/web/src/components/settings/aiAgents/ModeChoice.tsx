@@ -34,6 +34,8 @@ export interface ModeChoiceProps {
   enteringActMode: boolean;
   actAck: boolean;
   onActAckChange: (checked: boolean) => void;
+  /** A step forward was refused for want of the acknowledgement: marks the box until it is given. */
+  ackMissing?: boolean;
   /** Riley bug (#4187 UI critique): whether leaving act will omit this
    *  draft's supervisedActionKeys from the save payload — a derived flag
    *  the caller computes from its OWN draft shape (ownerScope/mode/keys), so
@@ -52,6 +54,7 @@ export default function ModeChoice({
   enteringActMode,
   actAck,
   onActAckChange,
+  ackMissing,
   actKeysWillBeOmitted,
 }: ModeChoiceProps) {
   const { t } = useTranslation('settings');
@@ -268,6 +271,7 @@ export default function ModeChoice({
                 type="checkbox"
                 checked={actAck}
                 onChange={(e) => onActAckChange(e.target.checked)}
+                aria-invalid={ackMissing && !actAck ? true : undefined}
                 data-testid="ai-agent-act-ack"
               />
               <span>{t('aiAgentsPage.designerNote.ack')}</span>
@@ -314,6 +318,7 @@ export default function ModeChoice({
                 type="checkbox"
                 checked={actAck}
                 onChange={(e) => onActAckChange(e.target.checked)}
+                aria-invalid={ackMissing && !actAck ? true : undefined}
                 data-testid="ai-agent-act-ack"
               />
               <span>{t('aiAgentsPage.actWarning.ack')}</span>

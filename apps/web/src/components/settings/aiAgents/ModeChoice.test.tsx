@@ -52,6 +52,18 @@ describe('ModeChoice (Task 13, #5051 — extracted from AiAgentForm)', () => {
     expect(screen.getByTestId('ai-agent-act-ack')).not.toBeChecked();
   });
 
+  it.each(['triage', 'designer'] as const)('marks the acknowledgement of a %s agent as missing only when asked to, and not once it is given', (kind) => {
+    const box = (props: { ackMissing?: boolean; actAck: boolean }) => (
+      <ModeChoice mode="act" onChange={vi.fn()} kind={kind} actSupported enteringActMode onActAckChange={vi.fn()} actKeysWillBeOmitted={false} {...props} />
+    );
+    const { rerender } = render(box({ actAck: false }));
+    expect(screen.getByTestId('ai-agent-act-ack')).not.toHaveAttribute('aria-invalid');
+    rerender(box({ actAck: false, ackMissing: true }));
+    expect(screen.getByTestId('ai-agent-act-ack')).toHaveAttribute('aria-invalid', 'true');
+    rerender(box({ actAck: true, ackMissing: true }));
+    expect(screen.getByTestId('ai-agent-act-ack')).not.toHaveAttribute('aria-invalid');
+  });
+
   it('resets the acknowledgement (onActAckChange(false)) when leaving act mode', () => {
     const { onActAckChange, onChange } = setup({ mode: 'act', actAck: true });
     fireEvent.click(screen.getByTestId('ai-agent-mode-shadow'));
