@@ -302,6 +302,18 @@ describe('PatchTab', () => {
     expect(document.body).not.toHaveTextContent(/No ring/);
   });
 
+  it('says that access is missing also when the token comes after the page, whatever the first question brings', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const { rerender } = render(<PatchTab {...baseProps} />);
+    asPersonOf('organization', 'read');
+    rerender(<PatchTab {...baseProps} policyId="policy-2" />);
+    expect(await screen.findByTestId('patch-rings-denied')).toBeInTheDocument();
+    answer({ ok: false, status: 503, json: vi.fn() } as unknown as Response);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.getByTestId('patch-rings-denied')).toBeInTheDocument();
+  });
+
   it('asks for the rings as a person of the partner who may read devices', async () => {
     asPersonOf('partner', 'read');
     render(<PatchTab {...baseProps} />);

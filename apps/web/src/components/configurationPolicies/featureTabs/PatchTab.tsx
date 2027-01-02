@@ -306,8 +306,8 @@ export default function PatchTab({
     // A stale list must not mark a linked (or just-created) ring unavailable.
     setRingsLoaded(false);
     setRingsDenied(!mayReadRings);
+    setRingsLoading(mayReadRings);
     if (!mayReadRings) return;
-    setRingsLoading(true);
     try {
       const response = await fetchWithAuth("/update-rings");
       // fetchWithAuth doesn't throw on 4xx/5xx — without this the picker would
