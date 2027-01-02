@@ -10,6 +10,7 @@
 // headings) render in the request's locale via `tServer` (./server.ts).
 import i18next, { type Resource } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { createElement, startTransition, useEffect } from 'react';
 import * as Sentry from '@sentry/astro';
 import {
   readResolvedLocalePreference,
@@ -85,20 +86,25 @@ export function syncDocumentLocaleMetadata(targetDocument: Document = document):
  * locale, and React aborts hydration with "server rendered text didn't match"
  * and re-renders every island from scratch.
  *
- * React schedules hydration at normal priority, so a callback queued at IDLE
- * priority is guaranteed to run after that commit has flushed. `timeout` keeps
- * the switch bounded on a page that never goes idle; `setTimeout` is the
- * fallback where `requestIdleCallback` is unavailable (Safari < 17, jsdom).
+ * Neither an idle callback nor a timeout is late enough: the browser finds idle
+ * time between two slices of React's work, before the commit. So React itself
+ * says when: it takes up its roots in the order they were scheduled, and a root
+ * of our own, scheduled last and at the same priority, commits after the islands.
  */
 function afterHydrationCommit(task: () => void): void {
-  if (typeof requestIdleCallback === 'function') {
-    requestIdleCallback(() => task(), { timeout: HYDRATION_COMMIT_TIMEOUT_MS });
-    return;
-  }
-  setTimeout(task, 0);
+  import('react-dom/client').then(({ createRoot }) => {
+    const root = createRoot(document.createElement('div'));
+    function LastInLine() {
+      useEffect(() => {
+        task();
+        // A root cannot be taken down inside its own commit.
+        setTimeout(() => root.unmount(), 0);
+      }, []);
+      return null;
+    }
+    startTransition(() => root.render(createElement(LastInLine)));
+  }).catch(() => setTimeout(task, 0));
 }
-
-const HYDRATION_COMMIT_TIMEOUT_MS = 500;
 
 function scheduleAfterAstroHydration(task: () => void): void {
   const pendingSelector = 'astro-island[ssr][client="load"], astro-island[ssr][client="idle"]';
