@@ -130,7 +130,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
       </div>
 
       {/* Built-in option — selecting this falls the Connect Desktop button
-          back to Breeze's bundled WebRTC desktop session. Always present so
+          back to Breeze Viewer, which comes with Breeze. Always present so
           users can return to the default once they've added providers. */}
       <div
         data-list-row

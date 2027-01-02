@@ -1242,9 +1242,9 @@
   },
   "partnerRemoteAccess": {
     "title": "Uzaktan Araç Sağlayıcıları",
-    "description": "Kullanıcılar bir cihazda <connect>Masaüstüne Bağlan</connect> seçeneğine tıkladığında başlatılacak üçüncü taraf uzak masaüstü araçlarını (RustDesk, TeamViewer, AnyDesk, vb.) yapılandırın. Her cihazın, yapılandırılmış anahtarın altındaki özel alanlarında eşleşen cihaz başına tanımlayıcı ayarına ihtiyacı vardır. Varsayılan sağlayıcı olmadan yerleşik WebRTC masaüstü oturumu kullanılır.",
+    "description": "Kullanıcılar bir cihazda <connect>Masaüstüne Bağlan</connect> seçeneğine tıkladığında başlatılacak üçüncü taraf uzak masaüstü araçlarını (RustDesk, TeamViewer, AnyDesk, vb.) yapılandırın. Her cihazın, yapılandırılmış anahtarın altındaki özel alanlarında eşleşen cihaz başına tanımlayıcı ayarına ihtiyacı vardır. Varsayılan sağlayıcı olmadan Breeze Viewer kullanılır.",
     "addProvider": "Sağlayıcı ekle",
-    "builtIn": "Yerleşik (Breeze WebRTC masaüstü oturumu)",
+    "builtIn": "Yerleşik (Breeze Viewer)",
     "builtInDescription": "Varsayılan. “Masaüstünü Bağlayın”, Breeze Viewer uygulamasını açar ve cihaza bağlar. Üçüncü taraf bir araç kullanılmaz.",
     "empty": "Ek uzaktan araç sağlayıcısı yapılandırılmadı. RustDesk, ScreenConnect, TeamViewer vb. entegre etmek için <add>Sağlayıcı ekle</add> seçeneğini tıklayın.",
     "default": "Varsayılan",

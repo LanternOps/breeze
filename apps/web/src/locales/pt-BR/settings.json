@@ -1242,9 +1242,9 @@
   },
   "partnerRemoteAccess": {
     "title": "Provedores de ferramentas remotas",
-    "description": "Configure ferramentas de desktop remoto de terceiros (RustDesk, TeamViewer, AnyDesk etc.) para serem iniciadas quando os usuários clicarem em <connect>Conectar desktop</connect> em um dispositivo. Cada dispositivo precisa do identificador correspondente definido nos campos personalizados sob a chave configurada. Sem um provedor padrão, é usada a sessão de desktop WebRTC integrada.",
+    "description": "Configure ferramentas de desktop remoto de terceiros (RustDesk, TeamViewer, AnyDesk etc.) para serem iniciadas quando os usuários clicarem em <connect>Conectar desktop</connect> em um dispositivo. Cada dispositivo precisa do identificador correspondente definido nos campos personalizados sob a chave configurada. Sem um provedor padrão, é usado o Breeze Viewer.",
     "addProvider": "Adicionar provedor",
-    "builtIn": "Integrado (sessão de desktop Breeze WebRTC)",
+    "builtIn": "Integrado (Breeze Viewer)",
     "builtInDescription": "O padrão. “Conectar à Área de Trabalho” abre o aplicativo Breeze Viewer e o conecta ao dispositivo. Nenhuma ferramenta de terceiros é usada.",
     "empty": "Nenhum provedor adicional de ferramenta remota configurado. Clique em <add>Adicionar provedor</add> para integrar RustDesk, ScreenConnect, TeamViewer etc.",
     "default": "Padrão",

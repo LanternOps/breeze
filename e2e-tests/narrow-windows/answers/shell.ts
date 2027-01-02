@@ -35,7 +35,7 @@ export const shellAnswers: Answers = {
   'GET /config': {
     features: {
       billing: true, support: true, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: true,
-      flows: true, preAssignmentEnrollment: true, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false,
+      flows: true, preAssignmentEnrollment: true, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false, mcpOAuth: false,
     },
     cfAccessLogin: { enabled: false }, registration: { enabled: false }, softwarePackages: { uploadsEnabled: true }, previewFeatures: [],
   },

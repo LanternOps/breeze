@@ -28,7 +28,7 @@ export interface ConfigPolicyReach {
    */
   partial?: true;
   /** What the features that run something reach, when a device group is reviewed or refused. */
-  execution?: { direct: number; throughChildren: number; groups: Array<{ id: string; name: string }> };
+  execution?: { direct: number; throughChildren: number; groups: Array<{ id: string; name: string; filtered?: true }> };
 }
 
 /** The dry run's device delta (`200 { dryRun: true, delta }`). */
@@ -97,7 +97,9 @@ export function parseReach(raw: unknown): ConfigPolicyReach | null {
 function parseExecutionReach(raw: unknown): ConfigPolicyReach['execution'] {
   if (!isRecord(raw) || !isCount(raw.direct) || !isCount(raw.throughChildren) || !Array.isArray(raw.groups)) return undefined;
   const groups = raw.groups.flatMap((group: unknown) =>
-    isRecord(group) && typeof group.id === 'string' && typeof group.name === 'string' ? [{ id: group.id, name: group.name }] : []);
+    isRecord(group) && typeof group.id === 'string' && typeof group.name === 'string'
+      ? [{ id: group.id, name: group.name, ...(group.filtered === true ? { filtered: true as const } : {}) }]
+      : []);
   return { direct: raw.direct, throughChildren: raw.throughChildren, groups };
 }
 

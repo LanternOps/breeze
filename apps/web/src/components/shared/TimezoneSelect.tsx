@@ -75,12 +75,14 @@ function searchable(timezone: string): string {
 }
 
 // A zone that was renamed is listed under its name of today and still found by
-// the former one.
-const formerNames = new Map(Object.entries(CURRENT_ZONE_NAMES).map(([former, current]) => [current, former]));
+// each former one.
+const formerNames = new Map<string, string[]>();
+for (const [former, current] of Object.entries(CURRENT_ZONE_NAMES)) {
+  formerNames.set(current, [...(formerNames.get(current) ?? []), former]);
+}
 
 function searchableNames(timezone: string): string[] {
-  const former = formerNames.get(timezone);
-  return former ? [searchable(timezone), searchable(former)] : [searchable(timezone)];
+  return [timezone, ...(formerNames.get(timezone) ?? [])].map(searchable);
 }
 
 export default function TimezoneSelect({ value: stored, onChange, label, id, testId }: Props) {
