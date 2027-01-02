@@ -160,7 +160,7 @@ function PolicyForm({ groups, onClose, onApplied, submitting, setSubmitting }: D
           context="policy"
           groupName={group.name}
           verdict={verdicts.verdictFor(group.id)}
-          reviewable={group.ownerScope !== "partner"}
+          partnerWide={group.ownerScope === "partner"}
           className="mt-2"
         />
       ))}

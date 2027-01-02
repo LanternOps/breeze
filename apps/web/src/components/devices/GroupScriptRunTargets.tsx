@@ -28,7 +28,7 @@ export function GroupScriptRunTargets({ groups, preview }: { groups: ScriptRunGr
                   {t("deviceGroupsPage.deviceCount", { count: counted?.count ?? 0 })}
                 </span>
               </div>
-              <GroupExecutionNotice verdict={counted} reviewable={!group.partnerWide} className="mt-1" />
+              <GroupExecutionNotice verdict={counted} partnerWide={group.partnerWide} className="mt-1" />
               {counted?.refused && counted.execution.memberCount > 0 && (
                 <p className="text-xs text-warning-ink">
                   {t("deviceGroupsPage.scriptRun.groupDevicesLeftOut", { count: counted.execution.memberCount })}

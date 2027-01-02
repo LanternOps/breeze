@@ -8,9 +8,16 @@ import { GroupExecutionNotice, admissionChangesPolicy } from './GroupExecutionNo
 import { parseListHash } from '../shared/list/useListHashState';
 const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 import { referencedGroupId } from '../devices/deviceGroupMenuData';
-import { readAdmissionStateFromHash } from '../devices/admissions/admissionHash';
+import { readAdmissionStateFromHash, reviewListHref } from '../devices/admissions/admissionHash';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const auth = vi.hoisted(() => ({ tokens: null as { accessToken: string } | null }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: typeof auth) => unknown) => selector(auth),
+}));
+const signedInAs = (scope: 'partner' | 'organization' | 'system') => {
+  auth.tokens = { accessToken: `x.${btoa(JSON.stringify({ scope }))}.y` };
+};
 
 const refused = (execution: Partial<GroupExecutionVerdict['execution']>, policyEffect?: GroupExecutionVerdict['policyEffect']) => ({
   groupId: 'g-1',
@@ -180,10 +187,31 @@ describe('GroupExecutionNotice', () => {
       expect(text()).toBe('Scripts and automations from this policy run on 0 devices until members are admitted.');
     });
 
-    it('hides the Review link when the group cannot be reviewed here', () => {
-      render(<GroupExecutionNotice reviewable={false} verdict={admissions(120, 13)} />);
+    it.each(['partner', 'system'] as const)('links a partner-wide group to its review list for a %s session', (scope) => {
+      signedInAs(scope);
+      render(<GroupExecutionNotice partnerWide verdict={admissions(0, 13)} />);
+      expect(text()).toBe('Runs on 0 devices until members are admitted. Review.');
+      expect(screen.getByTestId('group-execution-review-link').getAttribute('href')).toBe(reviewListHref('g-1', 'proposed'));
+    });
+
+    it('has no link on a partner-wide group for a person of one organization, who cannot open its review list', () => {
+      signedInAs('organization');
+      render(<GroupExecutionNotice partnerWide verdict={admissions(120, 13)} />);
       expect(text()).toBe('Runs on 120 admitted devices. 13 proposals are not admitted.');
       expect(screen.queryByTestId('group-execution-review-link')).toBeNull();
+    });
+
+    it('has no link on a partner-wide group until it is known who is signed in', () => {
+      auth.tokens = null;
+      render(<GroupExecutionNotice partnerWide verdict={admissions(0, 4)} />);
+      expect(text()).toBe('Runs on 0 devices until members are admitted.');
+      expect(screen.queryByTestId('group-execution-review-link')).toBeNull();
+    });
+
+    it('links an organization group for a person of that organization', () => {
+      signedInAs('organization');
+      render(<GroupExecutionNotice verdict={admissions(0, 4)} />);
+      expect(screen.getByTestId('group-execution-review-link')).toBeTruthy();
     });
   });
 
