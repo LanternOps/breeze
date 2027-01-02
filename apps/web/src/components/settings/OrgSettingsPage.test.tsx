@@ -298,6 +298,14 @@ describe('OrgSettingsPage general tab — name editing', () => {
     // (min-w-0) or they push the sibling Save button out of the tile.
     expect(input.className).toContain('min-w-0');
     expect(select.className).toContain('min-w-0');
+  it('keeps the tiles of General inside a phone: a long value does not widen their column', async () => {
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      Promise.resolve(makeJsonResponse(url.endsWith('/effective-settings') ? { locked: [] } : orgDetails)));
+    render(<OrgSettingsPage orgId="org-1" />);
+    // Without a column of its own a grid is as wide as its widest word.
+    expect((await screen.findByTestId('org-name-input')).closest('dl')).toHaveClass('grid-cols-[minmax(0,1fr)]', 'sm:grid-cols-2');
+  });
+
   });
 
   it('PATCHes the new name when the user edits and saves', async () => {

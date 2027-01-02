@@ -991,7 +991,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                   {t('orgSettingsPage.overview.description')}
                 </p>
               </div>
-              <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+              <dl className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 text-sm sm:grid-cols-2">
                 <div className="rounded-md border bg-muted/40 p-4">
                   <dt className="text-xs uppercase text-muted-foreground">{t('orgSettingsPage.overview.organizationName')}</dt>
                   <dd className="mt-2 flex items-center gap-2">
