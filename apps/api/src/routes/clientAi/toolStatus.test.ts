@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { failPendingForSession, requestClientToolExecution } from '../../services/clientAiToolBridge';
 import type { ActiveSession } from '../../services/streamingSessionManager';
+import { STOPPED_RESULT } from './stoppedChange';
 import { toolStatusOf, withToolStatus, type ToolExecutionRow } from './toolStatus';
 
 const execution = (over: Partial<ToolExecutionRow> = {}): ToolExecutionRow => ({
@@ -40,12 +41,12 @@ describe('toolStatusOf', () => {
     expect(toolStatusOf(execution({ status: 'failed', errorMessage, toolName: 'read_range' }))).toBe('failed');
   });
 
-  it('a change closed by a stop reads as failed: it was not applied, and nobody rejected it', async () => {
+  it('a change closed by a stop has no known outcome: it may already be in the document', async () => {
     const session = { breezeSessionId: 's-stop', eventBus: { publish: vi.fn() } } as unknown as ActiveSession;
     const pending = requestClientToolExecution(session, 'tu-stop', 'write_range', {}, true);
-    failPendingForSession('s-stop', 'stopped');
+    failPendingForSession('s-stop', STOPPED_RESULT);
     const { output } = await pending;
-    expect(toolStatusOf(execution({ status: 'failed', errorMessage: (output as { error: string }).error }))).toBe('failed');
+    expect(toolStatusOf(execution({ status: 'failed', errorMessage: (output as { error: string }).error }))).toBeNull();
   });
 });
 

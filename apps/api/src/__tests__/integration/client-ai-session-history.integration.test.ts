@@ -17,16 +17,17 @@ import {
 } from '../../db/schema';
 import { CLIENT_AI_REDIS_KEYS } from '../../routes/clientAi/schemas';
 import { clientAiSessionRoutes } from '../../routes/clientAi/sessions';
+import { stoppedChangeNote, STOPPED_RESULT } from '../../routes/clientAi/stoppedChange';
 import { loadToolExecutions } from '../../routes/clientAi/toolStatus';
 import { makeClientToolHandler } from '../../services/clientAiTools';
-import { resolveClientToolResult } from '../../services/clientAiToolBridge';
+import { failPendingForSession, resolveClientToolResult } from '../../services/clientAiToolBridge';
 import { SessionEventBus } from '../../services/sessionEventBus';
 import { streamingSessionManager, type ActiveSession } from '../../services/streamingSessionManager';
 import { createOrganization, createPartner } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
 
 type Row = { role: string; toolUseId: string | null; toolStatus: string | null };
-type History = { running: boolean | null; messages: Row[] };
+type History = { running: boolean | null; turnId?: string; messages: Row[] };
 
 /** A new organization with AI for Office on. */
 async function officeOrg(): Promise<string> {
@@ -67,7 +68,7 @@ async function stop(p: Person, sessionId = p.sessionId): Promise<{ status: numbe
 }
 
 /** One tool call through the real handler, answered as the add-in answers it. */
-async function toolCall(p: Person, id: string, answer: 'success' | 'rejected' | 'error') {
+async function toolCall(p: Person, id: string, answer: 'success' | 'rejected' | 'error' | 'stop') {
   const eventBus = new SessionEventBus();
   const session = {
     breezeSessionId: p.sessionId, orgId: p.orgId, eventBus, toolUseIdQueue: [], auditSnapshot: {},
@@ -81,7 +82,8 @@ async function toolCall(p: Person, id: string, answer: 'success' | 'rejected' | 
     { address: 'A1', values: [['x']] }, { _meta: { 'claudecode/toolUseId': id } },
   );
   await vi.waitFor(() => {
-    expect(resolveClientToolResult(p.sessionId, id, { status: answer, output: { error: 'sheet is protected' } })).toBe(true);
+    if (answer === 'stop') expect(failPendingForSession(p.sessionId, STOPPED_RESULT)).toBe(1);
+    else expect(resolveClientToolResult(p.sessionId, id, { status: answer, output: { error: 'sheet is protected' } })).toBe(true);
   });
   await done;
 }
@@ -104,6 +106,19 @@ describe('toolStatus', () => {
     expect(byId('tu-done')).toEqual([['tool_result', 'completed'], ['tool_use', 'completed']]);
     expect(byId('tu-no')).toEqual([['tool_result', 'rejected'], ['tool_use', 'rejected']]);
     expect(byId('tu-broken')).toEqual([['tool_result', 'failed'], ['tool_use', 'failed']]);
+  });
+
+  it('a change that was open at Stop: no known outcome on either row, and a note for the next question only', async () => {
+    const scope = { scope: 'organization' as const, orgId: me.orgId, accessibleOrgIds: [me.orgId] };
+    const note = () => withDbAccessContext(scope, () => stoppedChangeNote(me.sessionId));
+    await getTestDb().insert(aiMessages).values({ sessionId: me.sessionId, role: 'user', content: 'fill it' });
+    expect(await note()).toBeNull();
+    await toolCall(me, 'tu-stopped', 'stop');
+    expect((await history(me)).body.messages.map((r) => r.toolStatus)).toEqual([null, null, null]);
+    expect(await note()).toContain('write_range');
+    await getTestDb().insert(aiMessages).values({ sessionId: me.sessionId, role: 'user', content: 'go on' });
+    await getTestDb().insert(aiMessages).values({ sessionId: me.sessionId, role: 'assistant', content: 'Done.' });
+    expect(await note()).toBeNull();
   });
 
   it('a request without a stored result, and a plain message, have none', async () => {
@@ -131,9 +146,9 @@ describe('running', () => {
   });
 
   it('true when this process holds the turn', async () => {
-    const get = vi.spyOn(streamingSessionManager, 'get').mockReturnValue({ state: 'processing' } as ActiveSession);
+    const get = vi.spyOn(streamingSessionManager, 'get').mockReturnValue({ state: 'processing', budgetReservationId: 'res-1' } as ActiveSession);
     try {
-      expect((await history(me)).body.running).toBe(true);
+      expect((await history(me)).body).toMatchObject({ running: true, turnId: 'res-1' });
     } finally {
       get.mockRestore();
     }

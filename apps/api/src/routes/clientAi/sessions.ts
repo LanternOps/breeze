@@ -81,6 +81,7 @@ import {
   clientToolResultSchema,
   createClientSessionSchema,
   flagSessionSchema,
+  stopSessionSchema,
   sendClientMessageSchema,
   type ClientAiAuthContext,
 } from './schemas';
@@ -89,9 +90,11 @@ import {
   isClientTurnStopped,
   readTurnRunning,
   runningClientSession,
+  runningTurnId,
   stopClientTurn,
 } from './sessionTurn';
 import { CLIENT_AI_SSE_PING_INTERVAL_MS, toClientSseEvent } from './sse';
+import { stoppedChangeNote } from './stoppedChange';
 import { loadToolExecutions, withToolStatus } from './toolStatus';
 import { aiProcessPin } from '../../middleware/aiProcessPin';
 
@@ -469,6 +472,7 @@ clientAiSessionRoutes.get('/:id', async (c) => {
 
   // Read before the messages, so that `false` never comes with an answer missing.
   const running = await readTurnRunning(session);
+  const turnId = runningTurnId(sessionId);
 
   // Messages were persisted in redacted form (spec §6) — return them as-is.
   const messages = await db
@@ -507,6 +511,8 @@ clientAiSessionRoutes.get('/:id', async (c) => {
     messages: withToolStatus(messages, toolExecutions),
     // true / false, or null when this process cannot know (sessionTurn.ts).
     running,
+    // Which answer runs, for POST /:id/stop.
+    ...(running ? { turnId } : {}),
     // The org's CURRENT write-approval policy (not the one in force when the
     // session was created): a pane that resumes this session, or re-reads it
     // after a reconnect, switches Auto-apply off unless this is 'allow_auto'.
@@ -526,6 +532,9 @@ clientAiSessionRoutes.get('/:id', async (c) => {
 clientAiSessionRoutes.post('/:id/stop', async (c) => {
   const auth = c.get('clientAiAuth');
   const sessionId = c.req.param('id')!;
+  const body = stopSessionSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'Invalid request body' }, 400);
+  const { turnId } = body.data;
 
   // Registered in selfManagedDbContextRoutes, as POST /:id/messages is: this
   // read is the only database work here, in a short context of its own.
@@ -536,6 +545,8 @@ clientAiSessionRoutes.post('/:id/stop', async (c) => {
   const notRunning = () => c.json({ stopped: false, reason: 'not_running' });
   const active = runningClientSession(sessionId);
   if (!active) return notRunning();
+  // A stop that was held up on its way: the answer it was meant for is over.
+  if (turnId !== undefined && active.budgetReservationId !== turnId) return notRunning();
 
   // Only the first press of a turn counts: a second one is never refused.
   if (!isClientTurnStopped(active)) {
@@ -921,7 +932,9 @@ clientAiSessionRoutes.post(
 
     // ── Phase 3: persist + dispatch (short context) ───────────────────────
     const saved = await inRequestDb(async (): Promise<'dispatched' | 'stopped' | 'failed'> => {
+      let stoppedChange: string | null;
       try {
+        stoppedChange = await stoppedChangeNote(sessionId);
         await db.insert(aiMessages).values({
           sessionId,
           role: 'user',
@@ -954,7 +967,7 @@ clientAiSessionRoutes.post(
         activeSession.eventBus.publish({ type: 'done', stopped: true });
         activeSession.state = 'idle';
       } else {
-        activeSession.inputController.pushMessage(modelContent);
+        activeSession.inputController.pushMessage(stoppedChange ? `${modelContent}\n\n${stoppedChange}` : modelContent);
         streamingSessionManager.startTurnTimeout(activeSession);
       }
 
@@ -975,7 +988,8 @@ clientAiSessionRoutes.post(
     // The turn streams over GET /:id/events — see sse.ts for the event names.
     // The org's current write approval rides along so an open pane switches
     // Auto-apply off as soon as the policy is no longer 'allow_auto'.
-    return c.json({ accepted: true, writeApproval: policy.writeApproval }, 202);
+    // `turnId` names this answer for POST /:id/stop.
+    return c.json({ accepted: true, writeApproval: policy.writeApproval, turnId: turnBudget.reservationId }, 202);
   },
 );
 

@@ -145,6 +145,9 @@ export const flagSessionSchema = z
   .object({ reason: z.string().max(1000).optional() })
   .optional();
 
+/** `turnId`: the answer the person meant, as POST /messages or GET /:id named it. Absent: whichever runs. */
+export const stopSessionSchema = z.object({ turnId: z.string().max(100).optional() });
+
 export const templateBodySchema = z
   .object({
     name: z.string().min(1).max(200),

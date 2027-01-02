@@ -9,6 +9,7 @@ import { noTurnInFlight } from '../../services/aiSessionExpiry';
 import { captureException } from '../../services/sentry';
 import { failPendingForSession } from '../../services/clientAiToolBridge';
 import { streamingSessionManager, type ActiveSession } from '../../services/streamingSessionManager';
+import { STOPPED_RESULT } from './stoppedChange';
 
 /**
  * Is an answer being made? `true` and `false` are known, `null` is not.
@@ -40,6 +41,14 @@ export async function readTurnRunning(session: { id: string; orgId: string }): P
 export function runningClientSession(sessionId: string): ActiveSession | undefined {
   const active = streamingSessionManager.get(sessionId);
   return active?.state === 'processing' ? active : undefined;
+}
+
+/**
+ * The name of the turn that runs here, for a stop that must not end a later one:
+ * every turn has a budget reservation of its own.
+ */
+export function runningTurnId(sessionId: string): string | undefined {
+  return runningClientSession(sessionId)?.budgetReservationId;
 }
 
 /** How long a stop waits for the assistant to confirm. The request holds no database connection meanwhile. */
@@ -86,7 +95,7 @@ export async function stopClientTurn(
   const stop = stops.get(active) ?? holdStop(active);
   if (stop.ended) return { outcome: 'not_running', closedToolRequests: 0 };
 
-  const closedToolRequests = failPendingForSession(sessionId, 'stopped');
+  const closedToolRequests = failPendingForSession(sessionId, STOPPED_RESULT);
   stop.interrupt ??= streamingSessionManager.interrupt(sessionId)
     .then(({ interrupted }) => interrupted)
     .finally(() => { stop.interrupt = null; });
@@ -144,7 +153,7 @@ function holdStop(active: ActiveSession): ActiveStop {
     for await (const event of events) {
       if (stops.get(active) !== stop) return;
       if (event.type === 'done') stop.ended = true;
-      else if (event.type === 'tool_request') failPendingForSession(active.breezeSessionId, 'stopped');
+      else if (event.type === 'tool_request') failPendingForSession(active.breezeSessionId, STOPPED_RESULT);
       else if (event.type === 'message_start') {
         // Not through the manager: it refuses a session it already counts as idle.
         await active.query.interrupt().catch((err: unknown) => captureException(err));

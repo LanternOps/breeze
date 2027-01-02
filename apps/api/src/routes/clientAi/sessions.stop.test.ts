@@ -100,6 +100,7 @@ import { clientAiSessionRoutes } from './sessions';
 import { SessionEventBus } from '../../services/sessionEventBus';
 import type { ActiveSession } from '../../services/streamingSessionManager';
 import { beginClientTurn } from './sessionTurn';
+import { STOPPED_RESULT } from './stoppedChange';
 import { makeResolvedModel } from '../../services/aiModels/__fixtures__/resolvedModel';
 import { defaultClientAiPolicy } from '../../services/clientAiPolicy';
 
@@ -153,6 +154,8 @@ function makeLive(state = 'processing'): Live {
 const asActive = (live: Live) => live as unknown as ActiveSession;
 const stop = (id = SESSION_ID) =>
   buildApp().request(`/client-ai/sessions/${id}/stop`, { method: 'POST', headers: AUTHED });
+const stopTurn = (body: unknown) =>
+  buildApp().request(`/client-ai/sessions/${SESSION_ID}/stop`, { method: 'POST', headers: AUTHED, body: JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
 describe('POST /client-ai/sessions/:id/stop', () => {
@@ -185,7 +188,7 @@ describe('POST /client-ai/sessions/:id/stop', () => {
     const res = await stop();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ stopped: true });
-    expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, 'stopped');
+    expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, STOPPED_RESULT);
     expect(managerMock.interrupt).toHaveBeenCalledWith(SESSION_ID);
     expect(failPendingMock.mock.invocationCallOrder[0]!)
       .toBeLessThan(managerMock.interrupt.mock.invocationCallOrder[0]!);
@@ -195,6 +198,25 @@ describe('POST /client-ai/sessions/:id/stop', () => {
       action: 'ai.client_session.stop', resourceId: SESSION_ID, actorId: CLIENT_USER_ID, result: 'success',
       details: expect.objectContaining({ principalType: 'portal_user', closedToolRequests: 1 }),
     }));
+  });
+
+  it('a late Stop that names an earlier turn leaves the one that runs alone', async () => {
+    managerMock.get.mockReturnValue(makeLive());
+    const late = await stopTurn({ turnId: 'res-0' });
+    expect(late.status).toBe(200);
+    expect(await late.json()).toEqual({ stopped: false, reason: 'not_running' });
+    expect(managerMock.interrupt).not.toHaveBeenCalled();
+    expect(failPendingMock).not.toHaveBeenCalled();
+    expect(rateLimiterMock).not.toHaveBeenCalled();
+
+    expect(await (await stopTurn({ turnId: 'res-1' })).json()).toEqual({ stopped: true });
+  });
+
+  it('a pane that does not know the turn sends an empty object; anything else than a text is refused', async () => {
+    managerMock.get.mockReturnValue(makeLive());
+    expect((await stopTurn({ turnId: 7 })).status).toBe(400);
+    expect(managerMock.interrupt).not.toHaveBeenCalled();
+    expect(await (await stopTurn({})).json()).toEqual({ stopped: true });
   });
 
   it('reads the session in one short context of its own and does the rest outside of it', async () => {
@@ -366,7 +388,7 @@ describe('POST /client-ai/sessions/:id/stop', () => {
     failPendingMock.mockClear();
     live.eventBus.publish({ type: 'tool_request', toolUseId: 'late', toolName: 'write_range', input: {}, mutating: true });
     await tick();
-    expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, 'stopped');
+    expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, STOPPED_RESULT);
 
     // Still closed after the turn has told its end: the call may be slower than that.
     live.userInterrupted = false;
@@ -374,7 +396,7 @@ describe('POST /client-ai/sessions/:id/stop', () => {
     failPendingMock.mockClear();
     live.eventBus.publish({ type: 'tool_request', toolUseId: 'later', toolName: 'write_range', input: {}, mutating: true });
     await tick();
-    expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, 'stopped');
+    expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, STOPPED_RESULT);
 
     // The next message starts a turn of its own: its changes are left alone.
     beginClientTurn(asActive(live));

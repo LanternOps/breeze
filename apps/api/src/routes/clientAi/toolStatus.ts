@@ -15,6 +15,7 @@
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { aiMessages, aiToolExecutions } from '../../db/schema';
+import { STOPPED_RESULT } from './stoppedChange';
 
 export type ClientToolStatus = 'completed' | 'rejected' | 'timed_out' | 'failed';
 
@@ -70,6 +71,8 @@ export function toolStatusOf(row: ToolExecutionRow): ClientToolStatus | null {
     case 'rejected':
       return row.status;
     case 'failed':
+      // Closed by Stop: the change may have been made all the same.
+      if (row.errorMessage === STOPPED_RESULT) return null;
       return isBridgeTimeout(row) ? 'timed_out' : 'failed';
     default:
       return null;

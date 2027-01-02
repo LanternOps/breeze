@@ -126,6 +126,7 @@ vi.mock('../../services/aiModels/sessionModel', () => ({
   resolveSessionTurn: (...args: unknown[]) => resolveSessionTurnMock(...args),
 }));
 import { clientAiSessionRoutes } from './sessions';
+import { STOPPED_RESULT } from './stoppedChange';
 import { makeResolvedModel } from '../../services/aiModels/__fixtures__/resolvedModel';
 import { turnBindingFrom } from '../../services/aiModels/turnBinding';
 import { defaultClientAiPolicy } from '../../services/clientAiPolicy';
@@ -213,6 +214,42 @@ describe('POST /client-ai/sessions/:id/messages', () => {
     managerMock.get.mockReturnValue(undefined);
   });
 
+  describe('after a stop that closed a change', () => {
+    // Newest first, as the route reads them.
+    const closed = { role: 'tool_result', toolName: 'write_range', toolOutput: { error: STOPPED_RESULT } };
+    const row = (role: string, over = {}) => ({ role, toolName: null, toolOutput: null, ...over });
+    const sentAfter = async (rows: unknown[]) => {
+      let reads = 0;
+      dbSelectMock.mockImplementation(() => (reads++ === 0 ? selectChain([SESSION_ROW]) : selectChain(rows)));
+      const stored: Array<Record<string, unknown>> = [];
+      dbInsertMock.mockImplementation(() => ({ values: vi.fn(async (v: Record<string, unknown>) => { stored.push(v); }) }));
+      expect((await postMessage({ content: 'go on' })).status).toBe(202);
+      const push = (activeSession.inputController as { pushMessage: ReturnType<typeof vi.fn> }).pushMessage;
+      return { sent: push.mock.calls[0]![0] as string, stored };
+    };
+
+    it('the next question tells the assistant that the change may be in the document; the history keeps the words of the person', async () => {
+      const { sent, stored } = await sentAfter([row('assistant'), closed, row('tool_use', { toolName: 'write_range' }), row('user')]);
+      expect(sent).toMatch(/^go on\n\n/);
+      expect(sent).toContain('write_range');
+      expect(sent).toContain('may already be in the document');
+      expect(stored).toContainEqual(expect.objectContaining({ role: 'user', content: 'go on' }));
+    });
+
+    it('also when a question in between never reached the assistant', async () => {
+      expect((await sentAfter([row('user'), closed, row('user')])).sent).toContain('may already be in the document');
+    });
+
+    it.each([
+      ['it was told with an earlier question', [row('assistant'), row('user'), closed, row('user')]],
+      ['only a read was open', [{ ...closed, toolName: 'read_range' }, row('user')]],
+      ['the change failed by itself', [{ ...closed, toolOutput: { error: 'sheet is protected' } }, row('user')]],
+      ['the chat is new', []],
+    ])('nothing is added when %s', async (_why, rows) => {
+      expect((await sentAfter(rows)).sent).toBe('go on');
+    });
+  });
+
   it('404s for an inaccessible session', async () => {
     dbSelectMock.mockImplementation(() => selectChain([]));
     expect((await postMessage({ content: 'hi' })).status).toBe(404);
@@ -275,14 +312,14 @@ describe('POST /client-ai/sessions/:id/messages', () => {
     dbInsertMock.mockImplementation(() => ({ values: vi.fn(() => Promise.resolve()) }));
     policyState.policy = { ...policyState.policy, writeApproval: 'allow_auto' };
     const first = await postMessage({ content: 'first' });
-    expect(await first.json()).toEqual({ accepted: true, writeApproval: 'allow_auto' });
+    expect(await first.json()).toEqual({ accepted: true, writeApproval: 'allow_auto', turnId: 'res-default' });
     expect((activeSession as { clientWriteApproval?: string }).clientWriteApproval).toBe('allow_auto');
 
     // The organization switches to Ask while the conversation is open.
     policyState.policy = { ...policyState.policy, writeApproval: 'ask' };
     activeSession.state = 'idle';
     const second = await postMessage({ content: 'second' });
-    expect(await second.json()).toEqual({ accepted: true, writeApproval: 'ask' });
+    expect(await second.json()).toEqual({ accepted: true, writeApproval: 'ask', turnId: 'res-default' });
     expect((activeSession as { clientWriteApproval?: string }).clientWriteApproval).toBe('ask');
   });
 
@@ -300,7 +337,7 @@ describe('POST /client-ai/sessions/:id/messages', () => {
 
     const res = await postMessage({ content: 'sum column B please' });
     expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ accepted: true, writeApproval: 'ask' });
+    expect(await res.json()).toEqual({ accepted: true, writeApproval: 'ask', turnId: 'res-default' });
 
     expect(valuesSpy).toHaveBeenCalledWith(expect.objectContaining({
       sessionId: SESSION_ID, role: 'user', content: 'sum column B please',
