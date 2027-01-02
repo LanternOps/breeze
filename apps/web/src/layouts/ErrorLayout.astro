@@ -1,6 +1,7 @@
 ---
 import '../styles/globals.css';
 import { tServer } from '../lib/i18n/server';
+import NamedScripts from './NamedScripts.astro';
 
 interface Props {
   title?: string;
@@ -28,6 +29,7 @@ const metaDescription = tServer(Astro.locals.locale, 'layout.metaDescription');
     <script is:inline src="/theme-bootstrap.js"></script>
     {titleKey && <meta name="breeze-title-key" content={titleKey} />}
     <title>{pageTitle} | Breeze RMM</title>
+    <NamedScripts />
   </head>
   <body class="min-h-screen bg-background antialiased">
     <main class="flex min-h-screen flex-col items-center justify-center px-4 py-12 text-center">

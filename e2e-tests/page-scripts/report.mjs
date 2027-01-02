@@ -2,7 +2,8 @@
 //   node page-scripts/report.mjs <out.json>
 import { readFileSync } from 'node:fs';
 
-const rows = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const all = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const rows = all.filter((row) => !row.failed), failed = all.filter((row) => row.failed);
 const unique = (key) => [...new Set(rows.map((row) => row[key]))];
 const middle = (list) => { const sorted = [...list].sort((a, b) => a - b), at = (sorted.length - 1) / 2; return (sorted[Math.floor(at)] + sorted[Math.ceil(at)]) / 2; };
 for (const line of unique('line')) for (const visit of ['first', 'second']) {
@@ -19,3 +20,4 @@ for (const line of unique('line')) for (const visit of ['first', 'second']) {
 }
 const faults = rows.filter(({ errors, unanswered }) => errors.length + unanswered.length > 0);
 console.log(`\n${rows.length} visits, ${faults.length} with an error in the page or a question without an answer.`);
+for (const { build, line, page, run, failed: why } of failed) console.log(`NOT IN THE NUMBERS: ${build}, ${line}, ${page} #${run}: ${why}`);

@@ -37,7 +37,8 @@ const FILES: Record<string, string> = {
   'node_modules/lib/index.js': `export const lib = ['LIB'];`,
   'node_modules/lib/package.json': `{"name":"lib","main":"index.js","type":"module","sideEffects":false}`,
   'node_modules/@astrojs/react/dist/client.js': `export default () => ['CLIENT'];`,
-  'node_modules/astro/components/ClientRouter.astro.js': `globalThis.router = ['ROUTER'];`,
+  'node_modules/astro/components/ClientRouter.astro.js': `import { route } from './route.js'; globalThis.router = [route, 'ROUTER'];`,
+  'node_modules/astro/components/route.js': `export const route = ['ROUTE'];`,
 };
 
 const builder = createRequire(realpathSync(join(process.cwd(), 'node_modules/vitest/package.json'))).resolve('vite');
@@ -71,7 +72,7 @@ async function build(islands = ['Bar', 'Menu', 'Brand', 'Login', 'Verify', 'One'
   });
   return made.output.filter((file: Chunk) => file.type === 'chunk');
 }
-const MARKS = ['BAR', 'MENU', 'USED', 'UNUSED', 'BRAND', 'LOGIN', 'VERIFY', 'ONE', 'TWO', 'ICON', 'OTHER', 'STORE', 'FIELD', 'SMALL', 'SMALLER', 'BIG', 'LIB', 'CLIENT'];
+const MARKS = ['BAR', 'MENU', 'USED', 'UNUSED', 'BRAND', 'LOGIN', 'VERIFY', 'ONE', 'TWO', 'ICON', 'OTHER', 'STORE', 'FIELD', 'SMALL', 'SMALLER', 'BIG', 'LIB', 'CLIENT', 'ROUTE'];
 const holding = (chunks: Chunk[], mark: string) => chunks.find((chunk) => chunk.code.includes(`"${mark}"`))!;
 const nameOf = (chunk: Chunk) => chunk.fileName.replace(/^assets\/(.+)-[\w-]{8}\.js$/, '$1');
 const where = (chunks: Chunk[]) => Object.fromEntries(MARKS.map((mark) => [mark, nameOf(holding(chunks, mark))]));
@@ -79,9 +80,18 @@ const where = (chunks: Chunk[]) => Object.fromEntries(MARKS.map((mark) => [mark,
 describe('the scripts of the frame', () => {
   it('puts what every page needs into a few scripts, and not what an index lists beside it', async () => {
     expect(where(await build())).toMatchObject({
-      BAR: 'frame', MENU: 'frame', USED: 'frame', LIB: 'frame-packages', STORE: 'start', CLIENT: 'start-packages',
+      BAR: 'frame', MENU: 'frame', USED: 'frame', LIB: 'frame-packages', STORE: 'start',
       OTHER: 'One', UNUSED: 'One', ONE: 'One', TWO: 'Two',
     });
+  });
+
+  it('leaves the router out of what draws the islands, as the error page does', async () => {
+    const chunks = await build();
+    expect(where(chunks).ROUTE).toBe('router');
+    expect(holding(chunks, 'ROUTER').code).not.toContain('"CLIENT"');
+    const brought = (chunk: Chunk): string[] => [chunk.code, ...chunk.imports.flatMap((name) => brought(chunks.find(({ fileName }) => fileName === name)!))];
+    expect(brought(holding(chunks, 'CLIENT')).join()).not.toMatch(/"ROUTER?"/);
+    expect(brought(holding(chunks, 'VERIFY')).join()).not.toMatch(/"ROUTER?"/);
   });
 
   it('keeps apart what a page without the frame needs of it', async () => {
@@ -107,8 +117,8 @@ describe('what the plugin reads', () => {
   it('knows the islands of a page by where they stand, not by their import alone', () => {
     expect(islandsOf([
       `import A from '../components/a/A';`, `import B from '@/components/B';`, `import C from "../../components/C.tsx"`, `import { D } from '../components/D';`,
-      `import E from '../lib/E';`, `import F from '../components/F';`, '---', '<A client:load />', '<B', '  title="x"', '  client:only="react" />', '<C client:idle />', '<F />',
-    ].join('\n'))).toEqual(['components/a/A', 'components/B', 'components/C']);
+      `import E from '../lib/E';`, `import G, { g } from '../components/G';`, '<G client:load />', `import F from '../components/F';`, '---', '<A client:load />', '<B', '  title="x"', '  client:only="react" />', '<C client:idle />', '<F />',
+    ].join('\n'))).toEqual(['components/a/A', 'components/B', 'components/C', 'components/G']);
   });
 
   it('finds scripts that import each other', () => {

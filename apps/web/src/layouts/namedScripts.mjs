@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { islandsOfPage } from './frameScripts.mjs';
+import { filesOf, islandsOfPage } from './frameScripts.mjs';
 
 const MODULE = 'virtual:breeze-named-scripts';
 // The pages are built before the browser scripts have their names, so the names are put in at the end, as Astro does it
@@ -23,13 +23,14 @@ export function wholeChain(names, importsOf) {
  * @param root the folder of the application
  */
 export const namedScripts = ({ root }) => {
-  /** @type {Map<string, { name: string, imports: string[], island?: string, always: boolean }>} */
+  /** @type {Map<string, { name: string, imports: string[], island?: string, renderer: boolean, router: boolean }>} */
   const scripts = new Map();
   let routes = [], serverDir;
   const scriptsOf = (route) => {
-    const islands = new Set(islandsOfPage(join(root, route.entrypoint)));
-    if (islands.size === 0) return [];
-    const start = [...scripts.values()].filter((script) => script.always || islands.has(script.island)).map(({ name }) => name);
+    const page = join(root, route.entrypoint), islands = new Set(islandsOfPage(page));
+    // The error page and the one that only leads on have no router.
+    const hasRouter = [...filesOf(page)].some((file) => readFileSync(file, 'utf8').includes('<ClientRouter'));
+    const start = [...scripts.values()].filter((script) => (hasRouter && script.router) || (islands.size > 0 && script.renderer) || islands.has(script.island)).map(({ name }) => name);
     return wholeChain(start, (name) => scripts.get(name)?.imports ?? []);
   };
   return {
@@ -48,7 +49,7 @@ export const namedScripts = ({ root }) => {
               const from = chunk.facadeModuleId?.split('?')[0].replaceAll('\\', '/') ?? '';
               scripts.set(chunk.fileName, {
                 name: chunk.fileName, imports: chunk.imports, island: chunk.isEntry ? ISLAND.exec(from)?.[1] : undefined,
-                always: chunk.isEntry && /\/@astrojs\/react\/dist\/client/.test(from),
+                renderer: chunk.isEntry && /\/@astrojs\/react\/dist\/client/.test(from), router: chunk.isEntry && from.endsWith('/ClientRouter.astro'),
               });
             }
           },

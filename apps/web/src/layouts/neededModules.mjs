@@ -45,7 +45,11 @@ function readNames({ code, importedIds }, parse) {
       else own.add(text(one.exported));
     }
     if (node.declaration?.id) own.add(node.declaration.id.name);
-    for (const one of node.declaration?.declarations ?? []) if (one.id.type === 'Identifier') own.add(one.id.name);
+    for (const one of node.declaration?.declarations ?? []) {
+      // `export const { a } = …` is not read, so the module counts as a whole.
+      if (one.id.type !== 'Identifier') return { known: false };
+      own.add(one.id.name);
+    }
   }
   return { known: true, own, handedOn, stars, needs };
 }

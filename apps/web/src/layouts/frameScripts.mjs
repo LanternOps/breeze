@@ -13,13 +13,13 @@ const isReact = (id) => /\/node_modules\/(?:react|react-dom|scheduler)\//.test(p
 
 /** The components that an .astro file puts on the page as islands, as paths below `src/`. */
 export function islandsOf(source) {
-  return [...source.matchAll(/^import (\w+) from ['"](?:(?:\.\.\/)+|@\/)(components\/[^'"]+)['"];?$/gm)]
+  return [...source.matchAll(/^import (\w+)(?:, \{[^}]*\})? from ['"](?:(?:\.\.\/)+|@\/)(components\/[^'"]+)['"];?$/gm)]
     .filter(([, name]) => new RegExp(`<${name}\\b[^>]*\\sclient:`).test(source))
     .map(([, , path]) => path.replace(/\.tsx$/, ''));
 }
 
 /** An .astro file and the .astro files that it uses, its layout among them. */
-function filesOf(file, found = new Set()) {
+export function filesOf(file, found = new Set()) {
   if (found.has(file) || !existsSync(file)) return found;
   found.add(file);
   for (const [, path] of readFileSync(file, 'utf8').matchAll(/^import \w+ from ['"](\.[^'"]+\.astro)['"]/gm)) filesOf(resolve(dirname(file), path), found);
@@ -80,23 +80,28 @@ export const frameScripts = ({ src, frame, entrance }) => {
       const neededBy = moduleWalker(infoOf, (code) => this.parse(code));
       const ids = [...this.getModuleIds()];
       const entries = ids.filter((id) => infoOf(id)?.isEntry);
-      // What draws the islands and what changes the page stand on every page.
-      const always = entries.filter((id) => /\/@astrojs\/react\/dist\/client|\/ClientRouter\.astro$/.test(pathOf(id)));
+      const renderer = entries.filter((id) => /\/@astrojs\/react\/dist\/client/.test(pathOf(id)));
+      const router = entries.filter((id) => /\/ClientRouter\.astro$/.test(pathOf(id)));
+      if (renderer.length === 0 || router.length === 0) this.error('The build does not know what draws the islands, or what changes the page.');
       const needed = (files) => {
         const paths = [...new Set(files.flatMap((file) => islandsOfPage(file)))];
         const found = entries.filter((id) => paths.some((path) => pathOf(id) === `${src}${path}.tsx`));
-        if (paths.length === 0 || found.length !== paths.length || always.length < 2) {
-          this.error(`${files.length > 1 ? 'The pages without a frame' : files[0].slice(src.length)}: the build knows ${found.length} of ${paths.length} islands, and ${always.length} of the 2 scripts of every page.`);
+        if (paths.length === 0 || found.length !== paths.length) {
+          this.error(`${files.length > 1 ? 'The pages without a frame' : files[0].slice(src.length)}: the build knows ${found.length} of ${paths.length} islands.`);
         }
-        return neededBy([...always, ...found]);
+        return neededBy([...renderer, ...found]);
       };
 
       const layout = resolve(src, frame);
       const pages = readdirSync(`${src}pages`, { recursive: true }).filter((name) => name.endsWith('.astro')).map((name) => join(src, 'pages', name));
       const alone = pages.filter((page) => !filesOf(page).has(layout) && islandsOfPage(page).length > 0);
       const byEntrance = needed([resolve(src, entrance)]), byAlone = needed(alone);
+      // The router works as soon as it is loaded, and the error page leaves it out. So it stands apart from what the
+      // renderer needs, and the script that starts it stays as it is.
+      const byRenderer = neededBy(renderer);
+      for (const id of neededBy(router)) if (isScript(id) && !byRenderer.has(id) && !router.includes(id)) scriptOf.set(id, 'router');
       for (const id of needed([layout])) {
-        if (!isScript(id)) continue;
+        if (!isScript(id) || scriptOf.has(id)) continue;
         if (isReact(id)) scriptOf.set(id, 'react');
         else if (/\/src\/locales\//.test(pathOf(id))) scriptOf.set(id, 'words');
         else scriptOf.set(id, `${byEntrance.has(id) ? 'start' : byAlone.has(id) ? 'alone' : 'frame'}${isPackage(id) ? '-packages' : ''}`);

@@ -1,11 +1,15 @@
 // How many scripts each page loads before somebody does anything, read from the built files and not from a browser.
 //   node page-scripts/count.mjs [dist folder]
+//   node page-scripts/count.mjs --check [dist folder]    the numbers in limits.json may only go down
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ADDRESSES } from './addresses.mjs';
 import { closure, entriesOf, preloadsOf, readGraph, summary } from './graph.mjs';
+import { overLimits } from './limits.mjs';
 import { startWeb } from './server.mjs';
 
-const dist = resolve(process.argv[2] ?? new URL('../../apps/web/dist', import.meta.url).pathname);
+const check = process.argv[2] === '--check';
+const dist = resolve(process.argv[check ? 3 : 2] ?? new URL('../../apps/web/dist', import.meta.url).pathname);
 const graph = readGraph(dist);
 const web = await startWeb(dist, 14391);
 const pages = {};
@@ -16,6 +20,17 @@ try {
     pages[name] = { depth, preloads: preloadsOf(html), islands: (html.match(/<astro-island/g) ?? []).length };
   }
 } finally { web.stop(); }
+
+if (check) {
+  const found = Object.fromEntries(Object.entries(pages).map(([name, { depth, preloads }]) => {
+    const { scripts, gzipKB } = summary(graph, depth.keys());
+    return [name, { scripts, gzipKB, unnamed: [...depth.keys()].filter((script) => !preloads.includes(script)).length }];
+  }));
+  const faults = overLimits(found, JSON.parse(readFileSync(new URL('limits.json', import.meta.url), 'utf8')));
+  console.table(found);
+  for (const fault of faults) console.error(fault);
+  process.exit(faults.length > 0 ? 1 : 0);
+}
 
 console.table(Object.fromEntries(Object.entries(pages).map(([name, { depth, preloads, islands }]) => [name, {
   islands, ...summary(graph, depth.keys()), chain: Math.max(...depth.values()), named: preloads.length,

@@ -26,10 +26,10 @@ export type Api = (method: string, url: string) => Promise<{ status: number; bod
 
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.json': 'application/json' };
 
-/** One way of the line: every piece arrives after half the way there and back, in order, and no faster than the line is. */
-function oneWay(from: Socket, to: Socket, line: Line): void {
+/** One way of the line: every piece arrives after half the way there and back, in order, and all connections together are no faster than the line is. */
+function oneWay(from: Socket, to: Socket, line: Line, way: { free: number }): void {
   const waiting: { at: number; piece?: Buffer }[] = [];
-  let free = 0, timer: NodeJS.Timeout | undefined;
+  let timer: NodeJS.Timeout | undefined;
   const pass = () => {
     timer = undefined;
     while (waiting[0] && waiting[0].at <= performance.now()) {
@@ -40,8 +40,8 @@ function oneWay(from: Socket, to: Socket, line: Line): void {
     if (waiting[0]) timer = setTimeout(pass, Math.max(1, waiting[0].at - performance.now()));
   };
   const send = (piece?: Buffer) => {
-    free = Math.max(free, performance.now()) + ((piece?.length ?? 0) * 8) / (line.mbit * 1000);
-    waiting.push({ at: free + line.rtt / 2, piece });
+    way.free = Math.max(way.free, performance.now()) + ((piece?.length ?? 0) * 8) / (line.mbit * 1000);
+    waiting.push({ at: way.free + line.rtt / 2, piece });
     timer ??= setTimeout(pass, 1);
   };
   // In small pieces, or a large one would arrive at once instead of bit by bit.
@@ -115,11 +115,12 @@ export async function startFront(dist: string, webPort: number, trials: Trial[] 
   const innerPort = await listen(inner as unknown as Server);
   const relays = new Map<string, { server: Server; port: number }>();
   for (const line of LINES.filter(({ mbit }) => mbit !== Infinity)) {
+    const up = { free: 0 }, down = { free: 0 };
     const server = createServer((browser) => {
       const there = connect(innerPort, '127.0.0.1');
       for (const socket of [browser, there]) socket.setNoDelay(true);
-      oneWay(browser, there, line);
-      oneWay(there, browser, line);
+      oneWay(browser, there, line, up);
+      oneWay(there, browser, line, down);
     });
     relays.set(line.name, { server, port: await listen(server) });
   }

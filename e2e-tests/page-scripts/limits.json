@@ -1,0 +1,9 @@
+{
+  "sign-in": { "scripts": 20, "gzipKB": 935 },
+  "dashboard": { "scripts": 137, "gzipKB": 1235 },
+  "settings": { "scripts": 31, "gzipKB": 1080 },
+  "tickets": { "scripts": 190, "gzipKB": 1395 },
+  "devices": { "scripts": 167, "gzipKB": 1365 },
+  "device": { "scripts": 321, "gzipKB": 1860 },
+  "quote": { "scripts": 87, "gzipKB": 1368 }
+}
