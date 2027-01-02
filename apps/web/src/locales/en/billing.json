@@ -2275,19 +2275,32 @@
     "staleHint": "On hold until this invoice can be read again: it may already have been issued or sent, or it may have changed.",
     "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again.",
     "timeChanges": {
-      "title": "Time entries changed since this draft was created",
-      "intro": "These lines bill other hours than the timesheet shows now. The timesheet was corrected, or the quantity was edited here. Tick the lines that take the hours of the timesheet.",
+      "title": "Time or parts changed since this draft was created",
+      "intro": "These lines bill something else than the timesheet or the part says now: it was changed later, or the line was edited here. Tick the lines to update.",
       "line": "Line",
       "onInvoice": "On the invoice",
-      "onTimesheet": "On the timesheet",
+      "onTimesheet": "On the timesheet or part now",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Use the timesheet hours",
-      "keep": "Keep the invoice hours",
-      "takenOver_one": "{{count}} line now bills the hours of the timesheet",
-      "takenOver": "{{count}} lines now bill the hours of the timesheet",
-      "error": "Could not take the hours over",
-      "changedAgain": "A time entry changed again. These are the hours now.",
-      "notChecked": "Could not check whether time entries changed since this draft was created."
+      "takeOver": "Update the ticked lines",
+      "keep": "Keep the invoice as it is",
+      "takenOver_one": "{{count}} line updated",
+      "takenOver": "{{count}} lines updated",
+      "error": "Could not update the lines",
+      "changedAgain": "Time or parts changed again. Check what is different now.",
+      "notChecked": "Could not check whether time or parts changed since this draft was created.",
+      "price": "Price: {{price}}",
+      "notBillable": "Not billed any more",
+      "noRate": "Has no hourly rate any more",
+      "gone": "Deleted, or moved to another organization",
+      "comesOff": "Updating removes this line.",
+      "mustComeOff": "Updating removes this line. The invoice cannot be issued with it.",
+      "needsEditor": "Someone who may edit invoices has to remove these lines first.",
+      "nothingLeft": "Nothing would be left on this invoice. Delete the draft instead."
+    },
+    "refused": {
+      "title": "The invoice was not issued",
+      "alreadyBilled": "Work on this draft was already billed on another invoice, or a contract covers it. Remove those lines from the draft, then issue it again.",
+      "notFound": "Work on this draft was deleted or moved to another organization. Remove those lines from the draft, then issue it again."
     }
   },
   "invoiceDetail": {
@@ -2576,19 +2589,19 @@
       "confirm": "Issue invoices",
       "notIssuedNamed": "Not issued: {{names}}",
       "hours": {
-        "title_one": "The hours of {{count}} draft were corrected since it was created",
-        "title_other": "The hours of {{count}} drafts were corrected since they were created",
-        "intro": "Choose for each draft which hours it bills. A draft without a choice is left out and stays a draft.",
+        "title_one": "Time or parts of {{count}} draft changed since it was created",
+        "title_other": "Time or parts of {{count}} drafts changed since they were created",
+        "intro": "Choose for each draft what it bills. A draft without a choice is left out and stays a draft.",
         "forAll": "For all of them:",
-        "choiceFor": "Hours for {{name}}",
+        "choiceFor": "Choice for {{name}}",
         "leaveOut": "Leave out, do not issue now",
-        "tickHint": "Ticked lines take the hours of the timesheet. The others keep the hours of the invoice.",
-        "checking": "Checking whether time entries changed since these drafts were created…",
+        "tickHint": "Ticked lines are updated. The others stay as they are on the invoice.",
+        "checking": "Checking whether time or parts changed since these drafts were created…",
         "leftOut_one": "{{count}} draft is left out and not issued.",
         "leftOut_other": "{{count}} drafts are left out and not issued.",
-        "notChecked": "Could not check whether time entries changed since these drafts were created. Nothing can be issued before that check.",
-        "takenNotIssued": "These drafts now bill the hours of the timesheet, but could not be issued: {{names}}",
-        "leftOutNamed": "Left out and not issued, because the hours were corrected: {{names}}"
+        "notChecked": "Could not check whether time or parts changed since these drafts were created. Nothing can be issued before that check.",
+        "takenNotIssued": "These drafts were updated, but could not be issued: {{names}}",
+        "leftOutNamed": "Left out and not issued, because time or parts changed: {{names}}"
       }
     },
     "bulkVoid": {

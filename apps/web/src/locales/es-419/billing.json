@@ -2275,19 +2275,32 @@
     "staleHint": "En espera hasta que se pueda volver a leer esta factura: es posible que ya se haya emitido o enviado, o que haya cambiado.",
     "sentMeanwhile": "Esta factura se envió mientras tanto, así que se cerró el mensaje y no se volvió a enviar nada.",
     "timeChanges": {
-      "title": "Hay registros de tiempo que cambiaron desde que se creó este borrador",
-      "intro": "Estas líneas facturan horas distintas de las que muestra ahora la hoja de horas. La hoja de horas se corrigió, o la cantidad se editó aquí. Marca las líneas que toman las horas de la hoja de horas.",
+      "title": "Hay tiempo o piezas que cambiaron desde que se creó este borrador",
+      "intro": "Estas líneas facturan algo distinto de lo que indica ahora la hoja de horas o la pieza: se cambió después, o la línea se editó aquí. Marca las líneas que se deben actualizar.",
       "line": "Línea",
       "onInvoice": "En la factura",
-      "onTimesheet": "En la hoja de horas",
+      "onTimesheet": "Ahora en la hoja de horas o la pieza",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Usar las horas de la hoja de horas",
-      "keep": "Mantener las horas de la factura",
-      "takenOver_one": "{{count}} línea factura ahora las horas de la hoja de horas",
-      "takenOver": "{{count}} líneas facturan ahora las horas de la hoja de horas",
-      "error": "No se pudieron tomar las horas",
-      "changedAgain": "Un registro de tiempo volvió a cambiar. Estas son las horas actuales.",
-      "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se creó este borrador."
+      "takeOver": "Actualizar las líneas marcadas",
+      "keep": "Dejar la factura como está",
+      "takenOver_one": "{{count}} línea actualizada",
+      "takenOver": "{{count}} líneas actualizadas",
+      "error": "No se pudieron actualizar las líneas",
+      "changedAgain": "El tiempo o las piezas volvieron a cambiar. Revisa qué es distinto ahora.",
+      "notChecked": "No se pudo comprobar si el tiempo o las piezas cambiaron desde que se creó este borrador.",
+      "price": "Precio: {{price}}",
+      "notBillable": "Ya no se factura",
+      "noRate": "Ya no tiene tarifa por hora",
+      "gone": "Se eliminó o se movió a otra organización",
+      "comesOff": "Al actualizar se quita esta línea.",
+      "mustComeOff": "Al actualizar se quita esta línea. La factura no se puede emitir con ella.",
+      "needsEditor": "Alguien que pueda editar facturas tiene que quitar primero estas líneas.",
+      "nothingLeft": "No quedaría nada en esta factura. Elimina el borrador en su lugar."
+    },
+    "refused": {
+      "title": "La factura no se emitió",
+      "alreadyBilled": "Hay trabajo de este borrador que ya se facturó en otra factura o que cubre un contrato. Quita esas líneas del borrador y vuelve a emitirlo.",
+      "notFound": "Hay trabajo de este borrador que se eliminó o se movió a otra organización. Quita esas líneas del borrador y vuelve a emitirlo."
     }
   },
   "invoiceDetail": {
@@ -2576,19 +2589,19 @@
       "confirm": "Emitir facturas",
       "notIssuedNamed": "No se emitieron: {{names}}",
       "hours": {
-        "title_one": "Las horas de {{count}} borrador se corrigieron desde que se creó",
-        "title_other": "Las horas de {{count}} borradores se corrigieron desde que se crearon",
-        "intro": "Elige para cada borrador qué horas factura. Un borrador sin elección se deja fuera y sigue siendo un borrador.",
+        "title_one": "El tiempo o las piezas de {{count}} borrador cambiaron desde que se creó",
+        "title_other": "El tiempo o las piezas de {{count}} borradores cambiaron desde que se crearon",
+        "intro": "Elige para cada borrador qué factura. Un borrador sin elección se deja fuera y sigue siendo un borrador.",
         "forAll": "Para todos:",
-        "choiceFor": "Horas para {{name}}",
+        "choiceFor": "Elección para {{name}}",
         "leaveOut": "Dejar fuera, no emitir ahora",
-        "tickHint": "Las líneas marcadas toman las horas de la hoja de horas. Las demás mantienen las horas de la factura.",
-        "checking": "Comprobando si los registros de tiempo cambiaron desde que se crearon estos borradores…",
+        "tickHint": "Las líneas marcadas se actualizan. Las demás quedan como están en la factura.",
+        "checking": "Comprobando si el tiempo o las piezas cambiaron desde que se crearon estos borradores…",
         "leftOut_one": "{{count}} borrador se deja fuera y no se emite.",
         "leftOut_other": "{{count}} borradores se dejan fuera y no se emiten.",
-        "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se crearon estos borradores. No se puede emitir nada antes de esa comprobación.",
-        "takenNotIssued": "Estos borradores ahora facturan las horas de la hoja de horas, pero no se pudieron emitir: {{names}}",
-        "leftOutNamed": "Se dejaron fuera y no se emitieron porque las horas se corrigieron: {{names}}"
+        "notChecked": "No se pudo comprobar si el tiempo o las piezas cambiaron desde que se crearon estos borradores. No se puede emitir nada antes de esa comprobación.",
+        "takenNotIssued": "Estos borradores se actualizaron, pero no se pudieron emitir: {{names}}",
+        "leftOutNamed": "Se dejaron fuera y no se emitieron porque cambiaron el tiempo o las piezas: {{names}}"
       }
     },
     "bulkVoid": {

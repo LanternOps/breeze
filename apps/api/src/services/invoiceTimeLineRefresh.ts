@@ -22,7 +22,7 @@
  * partner-local `work_date` (`toPartnerLocalDate`).
  */
 import type { BillingStatus } from '@breeze/shared';
-import { timeEntryToLineSpec } from './invoiceAssembly';
+import { ticketPartToLineSpec, timeEntryToLineSpec } from './invoiceAssembly';
 import { computeLineTotal } from './invoiceMath';
 
 /** The invoice_lines columns a refresh reads. */
@@ -204,6 +204,146 @@ export const asShown = (change: InvoiceTimeChange, shown: Partial<ShownTimeChang
 export const sameTimeChanges = (changes: readonly InvoiceTimeChange[], shown: readonly ShownTimeChange[]): boolean =>
   changes.length === shown.length
   && changes.every((change) => shown.some((line) => line.lineId === change.lineId && asShown(change, line)));
+
+/** The ticket_parts columns that the comparison reads. */
+export interface RefreshPart {
+  id: string;
+  orgId: string;
+  ticketId: string | null;
+  catalogItemId: string | null;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  costBasis: string | null;
+  isBillable: boolean;
+  billingStatus: BillingStatus;
+  currencyCode: string | null;
+}
+
+/** An invoice line that bills a time entry or a part, as the comparison reads it. */
+export interface SourceLine {
+  id: string;
+  sourceType: string;
+  sourceId: string | null;
+  description: string | null;
+  quantity: string;
+  unitPrice: string;
+  lineTotal: string;
+  workDate: string | null;
+  customerVisible: boolean;
+}
+
+/**
+ * - `changed`: the hours, the quantity or the price are others now.
+ * - `not_billable`: the work was written off, or a contract covers it.
+ * - `no_rate`: the entry is billable and has no rate any more.
+ * - `gone`: the entry or part was deleted, or belongs to another customer.
+ */
+export type SourceChangeKind = 'changed' | 'not_billable' | 'no_rate' | 'gone';
+
+/** A line of a draft whose time entry or part says something else now. */
+export interface InvoiceSourceChange {
+  lineId: string;
+  sourceType: 'time_entry' | 'part';
+  kind: SourceChangeKind;
+  /** False when issuing would refuse the line as it is: it can only come off. */
+  keepable: boolean;
+  description: string | null;
+  workDate: string | null;
+  /** What the invoice bills today. */
+  lineQuantity: string;
+  lineUnitPrice: string;
+  lineTotal: string;
+  /** What the timesheet or the part says. All three null: taking it over removes the line. */
+  sourceQuantity: string | null;
+  sourceUnitPrice: string | null;
+  sourceTotal: string | null;
+}
+
+type SourceVerdict =
+  | { kind: 'changed'; quantity: string; unitPrice: string; lineTotal: string }
+  | { kind: Exclude<SourceChangeKind, 'changed'>; keepable: boolean };
+
+/**
+ * What one source says about its line; null when there is nothing to ask. A
+ * source that waits for an approval, was billed by another invoice, still runs
+ * or has another currency is not asked about: issuing refuses it with words of
+ * its own. Work held for a block of hours is refused there too.
+ */
+function sourceVerdict(
+  line: SourceLine, source: RefreshEntry | RefreshPart | undefined, ctx: { orgId: string; currencyCode: string },
+): SourceVerdict | null {
+  if (!source || source.orgId !== ctx.orgId) return { kind: 'gone', keepable: false };
+  if (source.billingStatus === 'contract' || source.billingStatus === 'no_charge') return { kind: 'not_billable', keepable: false };
+  if (source.billingStatus !== 'not_billed') return null;
+  if (!source.isBillable) return { kind: 'not_billable', keepable: true };
+  if (source.currencyCode !== ctx.currencyCode) return null;
+  let spec: { quantity: string; unitPrice: string; lineTotal: string };
+  if ('unitPrice' in source) {
+    spec = ticketPartToLineSpec(source, ctx.currencyCode);
+  } else {
+    if (source.endedAt === null) return null;
+    if (source.hourlyRate == null) return { kind: 'no_rate', keepable: true };
+    spec = timeEntryToLineSpec(source, ctx.currencyCode);
+  }
+  if (Number(spec.quantity) === Number(line.quantity) && Number(spec.unitPrice) === Number(line.unitPrice)) return null;
+  return { kind: 'changed', quantity: spec.quantity, unitPrice: spec.unitPrice, lineTotal: spec.lineTotal };
+}
+
+/**
+ * The lines to ask about before a draft is issued, in the order of `lines`:
+ * every customer-visible one that bills something else than its source says,
+ * and the hidden ones that issuing would refuse. A quantity or price that was
+ * typed on the invoice is among them, because the invoice does not record who
+ * changed it.
+ */
+export function invoiceSourceChanges(
+  lines: readonly SourceLine[],
+  sources: { entries: ReadonlyMap<string, RefreshEntry>; parts: ReadonlyMap<string, RefreshPart> },
+  ctx: { orgId: string; currencyCode: string },
+): InvoiceSourceChange[] {
+  return lines.flatMap((line): InvoiceSourceChange[] => {
+    const { sourceType } = line;
+    if (sourceType !== 'time_entry' && sourceType !== 'part') return [];
+    // Issuing looks for the source of such a line only when it names one.
+    if (!line.sourceId) return [];
+    const verdict = sourceVerdict(line, (sourceType === 'part' ? sources.parts : sources.entries).get(line.sourceId), ctx);
+    if (!verdict) return [];
+    const keepable = verdict.kind === 'changed' || verdict.keepable;
+    if (!line.customerVisible && keepable) return [];
+    const taken = verdict.kind === 'changed' ? verdict : null;
+    return [{
+      lineId: line.id, sourceType, kind: verdict.kind, keepable, description: line.description, workDate: line.workDate,
+      lineQuantity: line.quantity, lineUnitPrice: line.unitPrice, lineTotal: line.lineTotal,
+      sourceQuantity: taken?.quantity ?? null, sourceUnitPrice: taken?.unitPrice ?? null, sourceTotal: taken?.lineTotal ?? null,
+    }];
+  });
+}
+
+const SHOWN_AMOUNTS = ['lineQuantity', 'lineUnitPrice', 'lineTotal', 'sourceQuantity', 'sourceUnitPrice', 'sourceTotal'] as const;
+/** A change as a person was shown it. */
+export type ShownSourceChange = Pick<InvoiceSourceChange, 'lineId' | 'kind' | (typeof SHOWN_AMOUNTS)[number]>;
+/** What a person answered: lines that stay as they are, and lines that took over what their source says. */
+export interface SourceChangesAnswer { kept: readonly ShownSourceChange[]; taken: readonly ShownSourceChange[] }
+
+const sameAmount = (a: string | null, b: string | null): boolean => (a === null || b === null ? a === b : Number(a) === Number(b));
+
+/** Is this change still exactly what was shown? */
+export const sameSourceChange = (change: InvoiceSourceChange, shown: ShownSourceChange): boolean =>
+  change.lineId === shown.lineId && change.kind === shown.kind && SHOWN_AMOUNTS.every((field) => sameAmount(change[field], shown[field]));
+
+/** Are the changes exactly the ones that were shown, none more and none fewer? */
+export const sameSourceChanges = (changes: readonly InvoiceSourceChange[], shown: readonly ShownSourceChange[]): boolean =>
+  changes.length === shown.length && changes.every((change) => shown.some((s) => sameSourceChange(change, s)));
+
+/** Does the draft bill what the person took over: each line at the amounts that were shown, or not at all? */
+export const tookOverAsShown = (
+  lines: ReadonlyArray<Pick<SourceLine, 'id' | 'quantity' | 'unitPrice' | 'lineTotal'>>, taken: readonly ShownSourceChange[],
+): boolean => taken.every((shown) => {
+  const line = lines.find((l) => l.id === shown.lineId);
+  if (!line) return shown.sourceTotal === null;
+  return sameAmount(line.quantity, shown.sourceQuantity) && sameAmount(line.unitPrice, shown.sourceUnitPrice) && sameAmount(line.lineTotal, shown.sourceTotal);
+});
 
 export interface TimeLineRefreshSummary { refreshed: number; unchanged: number; skipped: number; quantityDrifted: number }
 

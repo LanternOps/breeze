@@ -172,7 +172,7 @@ describe('InvoicesPage bulk actions', () => {
       const draft = screen.getByTestId(`invoices-bulk-issue-hours-${I1}`);
       expect(draft).toHaveTextContent('Work a');
       expect(draft).toHaveTextContent('On the invoice: 2 h ($200.00)');
-      expect(draft).toHaveTextContent('On the timesheet: 1.5 h ($150.00)');
+      expect(draft).toHaveTextContent('On the timesheet or part now: 1.5 h ($150.00)');
       expect(screen.queryByTestId(`invoices-bulk-issue-hours-${I2}`)).toBeNull();
       expect(screen.getByTestId(`invoices-bulk-issue-leaveOut-${I1}`)).toBeChecked();
       expect(question).toHaveTextContent('1 draft is left out and not issued.');
@@ -239,7 +239,7 @@ describe('InvoicesPage bulk actions', () => {
       hoursAnswer = failed as () => Promise<Response>;
       await open();
       const notice = await screen.findByTestId('invoices-bulk-issue-hours-failed');
-      expect(notice).toHaveTextContent('Could not check whether time entries changed');
+      expect(notice).toHaveTextContent('Could not check whether time or parts changed');
       expect(notice).not.toHaveTextContent(/can issue now/i);
       expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(confirmButton());
@@ -284,7 +284,7 @@ describe('InvoicesPage bulk actions', () => {
       answer(issued({ total: 2, skipped: 1, hoursTakenNotIssued: [I1], notIssued: [I1] }));
       fireEvent.click(confirmButton());
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'warning', message: expect.stringMatching(/bill the hours of the timesheet, but could not be issued.*11111111/i),
+        type: 'warning', message: expect.stringMatching(/were updated, but could not be issued.*11111111/i),
       })));
       // Named once, and still ticked.
       expect(showToast.mock.calls.filter(([toast]) => String(toast.message).includes('11111111'))).toHaveLength(1);

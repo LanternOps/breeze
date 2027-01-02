@@ -2275,19 +2275,32 @@
     "staleHint": "Angehalten, bis diese Rechnung erneut gelesen werden kann: Sie wurde möglicherweise bereits ausgestellt, gesendet oder geändert.",
     "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet.",
     "timeChanges": {
-      "title": "Zeiteinträge wurden seit der Erstellung dieses Entwurfs geändert",
-      "intro": "Diese Zeilen berechnen andere Stunden, als die Zeiterfassung jetzt zeigt. Die Zeiterfassung wurde korrigiert oder die Menge hier geändert. Haken Sie die Zeilen an, die die Stunden der Zeiterfassung übernehmen.",
+      "title": "Zeiten oder Teile wurden seit der Erstellung dieses Entwurfs geändert",
+      "intro": "Diese Zeilen berechnen etwas anderes, als die Zeiterfassung oder das Teil jetzt angibt: Dort wurde später etwas geändert, oder die Zeile wurde hier bearbeitet. Haken Sie die Zeilen an, die aktualisiert werden sollen.",
       "line": "Zeile",
       "onInvoice": "Auf der Rechnung",
-      "onTimesheet": "In der Zeiterfassung",
+      "onTimesheet": "Jetzt in der Zeiterfassung oder am Teil",
       "hours": "{{hours}} Std. ({{amount}})",
-      "takeOver": "Stunden der Zeiterfassung übernehmen",
-      "keep": "Stunden der Rechnung behalten",
-      "takenOver_one": "{{count}} Zeile berechnet jetzt die Stunden der Zeiterfassung",
-      "takenOver": "{{count}} Zeilen berechnen jetzt die Stunden der Zeiterfassung",
-      "error": "Die Stunden konnten nicht übernommen werden",
-      "changedAgain": "Ein Zeiteintrag wurde erneut geändert. Das sind die Stunden jetzt.",
-      "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieses Entwurfs geändert wurden."
+      "takeOver": "Angehakte Zeilen aktualisieren",
+      "keep": "Rechnung unverändert lassen",
+      "takenOver_one": "{{count}} Zeile aktualisiert",
+      "takenOver": "{{count}} Zeilen aktualisiert",
+      "error": "Die Zeilen konnten nicht aktualisiert werden",
+      "changedAgain": "Zeiten oder Teile wurden erneut geändert. Prüfen Sie, was jetzt abweicht.",
+      "notChecked": "Es konnte nicht geprüft werden, ob Zeiten oder Teile seit der Erstellung dieses Entwurfs geändert wurden.",
+      "price": "Preis: {{price}}",
+      "notBillable": "Wird nicht mehr abgerechnet",
+      "noRate": "Hat keinen Stundensatz mehr",
+      "gone": "Gelöscht oder zu einer anderen Organisation verschoben",
+      "comesOff": "Beim Aktualisieren wird diese Zeile entfernt.",
+      "mustComeOff": "Beim Aktualisieren wird diese Zeile entfernt. Mit ihr kann die Rechnung nicht ausgestellt werden.",
+      "needsEditor": "Jemand mit dem Recht, Rechnungen zu bearbeiten, muss diese Zeilen zuerst entfernen.",
+      "nothingLeft": "Auf dieser Rechnung bliebe nichts übrig. Löschen Sie stattdessen den Entwurf."
+    },
+    "refused": {
+      "title": "Die Rechnung wurde nicht ausgestellt",
+      "alreadyBilled": "Arbeit auf diesem Entwurf wurde bereits auf einer anderen Rechnung abgerechnet oder ist durch einen Vertrag abgedeckt. Entfernen Sie diese Zeilen aus dem Entwurf und stellen Sie ihn dann erneut aus.",
+      "notFound": "Arbeit auf diesem Entwurf wurde gelöscht oder zu einer anderen Organisation verschoben. Entfernen Sie diese Zeilen aus dem Entwurf und stellen Sie ihn dann erneut aus."
     }
   },
   "invoiceDetail": {
@@ -2576,19 +2589,19 @@
       "confirm": "Rechnungen ausstellen",
       "notIssuedNamed": "Nicht ausgestellt: {{names}}",
       "hours": {
-        "title_one": "Die Stunden von {{count}} Entwurf wurden seit der Erstellung korrigiert",
-        "title_other": "Die Stunden von {{count}} Entwürfen wurden seit der Erstellung korrigiert",
-        "intro": "Wählen Sie für jeden Entwurf, welche Stunden er berechnet. Ein Entwurf ohne Auswahl wird ausgelassen und bleibt ein Entwurf.",
+        "title_one": "Zeiten oder Teile von {{count}} Entwurf wurden seit der Erstellung geändert",
+        "title_other": "Zeiten oder Teile von {{count}} Entwürfen wurden seit der Erstellung geändert",
+        "intro": "Wählen Sie für jeden Entwurf, was er berechnet. Ein Entwurf ohne Auswahl wird ausgelassen und bleibt ein Entwurf.",
         "forAll": "Für alle:",
-        "choiceFor": "Stunden für {{name}}",
+        "choiceFor": "Auswahl für {{name}}",
         "leaveOut": "Auslassen, jetzt nicht ausstellen",
-        "tickHint": "Angehakte Zeilen übernehmen die Stunden der Zeiterfassung. Die anderen behalten die Stunden der Rechnung.",
-        "checking": "Es wird geprüft, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden …",
+        "tickHint": "Angehakte Zeilen werden aktualisiert. Die anderen bleiben, wie sie auf der Rechnung stehen.",
+        "checking": "Es wird geprüft, ob Zeiten oder Teile seit der Erstellung dieser Entwürfe geändert wurden …",
         "leftOut_one": "{{count}} Entwurf wird ausgelassen und nicht ausgestellt.",
         "leftOut_other": "{{count}} Entwürfe werden ausgelassen und nicht ausgestellt.",
-        "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Ohne diese Prüfung kann nichts ausgestellt werden.",
-        "takenNotIssued": "Diese Entwürfe berechnen jetzt die Stunden der Zeiterfassung, konnten aber nicht ausgestellt werden: {{names}}",
-        "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil die Stunden korrigiert wurden: {{names}}"
+        "notChecked": "Es konnte nicht geprüft werden, ob Zeiten oder Teile seit der Erstellung dieser Entwürfe geändert wurden. Ohne diese Prüfung kann nichts ausgestellt werden.",
+        "takenNotIssued": "Diese Entwürfe wurden aktualisiert, konnten aber nicht ausgestellt werden: {{names}}",
+        "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil Zeiten oder Teile geändert wurden: {{names}}"
       }
     },
     "bulkVoid": {

@@ -2275,19 +2275,32 @@
     "staleHint": "Bu fatura yeniden okunana kadar beklemede: zaten düzenlenmiş veya gönderilmiş ya da değişmiş olabilir.",
     "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
     "timeChanges": {
-      "title": "Bu taslak oluşturulduktan sonra zaman kayıtları değişti",
-      "intro": "Bu satırlar, zaman çizelgesinin şimdi gösterdiğinden farklı saat faturalıyor. Zaman çizelgesi düzeltildi ya da miktar burada değiştirildi. Zaman çizelgesindeki saatleri alacak satırları işaretleyin.",
+      "title": "Bu taslak oluşturulduktan sonra süreler veya parçalar değişti",
+      "intro": "Bu satırlar, zaman çizelgesinin veya parçanın şimdi gösterdiğinden farklı bir şey faturalıyor: orada sonradan değişiklik yapıldı ya da satır burada düzenlendi. Güncellenecek satırları işaretleyin.",
       "line": "Satır",
       "onInvoice": "Faturada",
-      "onTimesheet": "Zaman çizelgesinde",
+      "onTimesheet": "Şimdi zaman çizelgesinde veya parçada",
       "hours": "{{hours}} sa ({{amount}})",
-      "takeOver": "Zaman çizelgesindeki saatleri kullan",
-      "keep": "Faturadaki saatleri koru",
-      "takenOver_one": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
-      "takenOver": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
-      "error": "Saatler alınamadı",
-      "changedAgain": "Bir zaman kaydı yine değişti. Şu anki saatler bunlar.",
-      "notChecked": "Bu taslak oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi."
+      "takeOver": "İşaretli satırları güncelle",
+      "keep": "Faturayı olduğu gibi bırak",
+      "takenOver_one": "{{count}} satır güncellendi",
+      "takenOver": "{{count}} satır güncellendi",
+      "error": "Satırlar güncellenemedi",
+      "changedAgain": "Süreler veya parçalar yine değişti. Şimdi neyin farklı olduğunu kontrol edin.",
+      "notChecked": "Bu taslak oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol edilemedi.",
+      "price": "Fiyat: {{price}}",
+      "notBillable": "Artık faturalanmıyor",
+      "noRate": "Artık saatlik ücreti yok",
+      "gone": "Silindi veya başka bir kuruluşa taşındı",
+      "comesOff": "Güncelleme bu satırı kaldırır.",
+      "mustComeOff": "Güncelleme bu satırı kaldırır. Fatura bu satırla düzenlenemez.",
+      "needsEditor": "Önce faturaları düzenleyebilen birinin bu satırları kaldırması gerekir.",
+      "nothingLeft": "Bu faturada hiçbir şey kalmaz. Bunun yerine taslağı silin."
+    },
+    "refused": {
+      "title": "Fatura düzenlenmedi",
+      "alreadyBilled": "Bu taslaktaki işin bir kısmı başka bir faturada zaten faturalandı ya da bir sözleşme kapsamında. Bu satırları taslaktan kaldırın, ardından yeniden düzenleyin.",
+      "notFound": "Bu taslaktaki işin bir kısmı silindi veya başka bir kuruluşa taşındı. Bu satırları taslaktan kaldırın, ardından yeniden düzenleyin."
     }
   },
   "invoiceDetail": {
@@ -2576,19 +2589,19 @@
       "confirm": "Faturaları kes",
       "notIssuedNamed": "Düzenlenmedi: {{names}}",
       "hours": {
-        "title_one": "{{count}} taslağın saatleri, taslak oluşturulduktan sonra düzeltildi",
-        "title_other": "{{count}} taslağın saatleri, taslaklar oluşturulduktan sonra düzeltildi",
-        "intro": "Her taslak için hangi saatlerin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
+        "title_one": "{{count}} taslağın süreleri veya parçaları, taslak oluşturulduktan sonra değişti",
+        "title_other": "{{count}} taslağın süreleri veya parçaları, taslaklar oluşturulduktan sonra değişti",
+        "intro": "Her taslak için neyin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
         "forAll": "Tümü için:",
-        "choiceFor": "{{name}} için saatler",
+        "choiceFor": "{{name}} için seçim",
         "leaveOut": "Dışarıda bırak, şimdi düzenleme",
-        "tickHint": "İşaretli satırlar zaman çizelgesindeki saatleri alır. Diğerleri faturadaki saatleri korur.",
-        "checking": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol ediliyor…",
+        "tickHint": "İşaretli satırlar güncellenir. Diğerleri faturada olduğu gibi kalır.",
+        "checking": "Bu taslaklar oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol ediliyor…",
         "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
         "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
-        "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
-        "takenNotIssued": "Bu taslaklar artık zaman çizelgesindeki saatleri faturalıyor, ancak düzenlenemedi: {{names}}",
-        "leftOutNamed": "Saatler düzeltildiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
+        "notChecked": "Bu taslaklar oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
+        "takenNotIssued": "Bu taslaklar güncellendi, ancak düzenlenemedi: {{names}}",
+        "leftOutNamed": "Süreler veya parçalar değiştiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
       }
     },
     "bulkVoid": {

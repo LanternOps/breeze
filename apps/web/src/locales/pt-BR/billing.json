@@ -2275,19 +2275,32 @@
     "staleHint": "Em espera até que esta fatura possa ser lida novamente: ela pode já ter sido emitida ou enviada, ou pode ter mudado.",
     "sentMeanwhile": "Esta fatura foi enviada nesse meio-tempo. A mensagem foi fechada e nada foi enviado de novo.",
     "timeChanges": {
-      "title": "Há apontamentos de tempo que mudaram desde a criação deste rascunho",
-      "intro": "Estas linhas faturam horas diferentes das que a folha de horas mostra agora. A folha de horas foi corrigida, ou a quantidade foi editada aqui. Marque as linhas que assumem as horas da folha de horas.",
+      "title": "Há tempo ou peças que mudaram desde a criação deste rascunho",
+      "intro": "Estas linhas faturam algo diferente do que a folha de horas ou a peça mostra agora: houve uma mudança depois, ou a linha foi editada aqui. Marque as linhas a atualizar.",
       "line": "Linha",
       "onInvoice": "Na fatura",
-      "onTimesheet": "Na folha de horas",
+      "onTimesheet": "Agora na folha de horas ou na peça",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Usar as horas da folha de horas",
-      "keep": "Manter as horas da fatura",
-      "takenOver_one": "{{count}} linha agora fatura as horas da folha de horas",
-      "takenOver": "{{count}} linhas agora faturam as horas da folha de horas",
-      "error": "Não foi possível assumir as horas",
-      "changedAgain": "Um apontamento de tempo mudou de novo. Estas são as horas agora.",
-      "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação deste rascunho."
+      "takeOver": "Atualizar as linhas marcadas",
+      "keep": "Manter a fatura como está",
+      "takenOver_one": "{{count}} linha atualizada",
+      "takenOver": "{{count}} linhas atualizadas",
+      "error": "Não foi possível atualizar as linhas",
+      "changedAgain": "O tempo ou as peças mudaram de novo. Confira o que está diferente agora.",
+      "notChecked": "Não foi possível verificar se o tempo ou as peças mudaram desde a criação deste rascunho.",
+      "price": "Preço: {{price}}",
+      "notBillable": "Não é mais faturado",
+      "noRate": "Não tem mais valor por hora",
+      "gone": "Excluído ou movido para outra organização",
+      "comesOff": "A atualização remove esta linha.",
+      "mustComeOff": "A atualização remove esta linha. A fatura não pode ser emitida com ela.",
+      "needsEditor": "Alguém que possa editar faturas precisa remover estas linhas primeiro.",
+      "nothingLeft": "Não sobraria nada nesta fatura. Exclua o rascunho."
+    },
+    "refused": {
+      "title": "A fatura não foi emitida",
+      "alreadyBilled": "Parte do trabalho deste rascunho já foi faturada em outra fatura ou é coberta por um contrato. Remova essas linhas do rascunho e emita-o de novo.",
+      "notFound": "Parte do trabalho deste rascunho foi excluída ou movida para outra organização. Remova essas linhas do rascunho e emita-o de novo."
     }
   },
   "invoiceDetail": {
@@ -2576,19 +2589,19 @@
       "confirm": "Emitir faturas",
       "notIssuedNamed": "Não emitidas: {{names}}",
       "hours": {
-        "title_one": "As horas de {{count}} rascunho foram corrigidas desde a criação",
-        "title_other": "As horas de {{count}} rascunhos foram corrigidas desde a criação",
-        "intro": "Escolha para cada rascunho quais horas ele fatura. Um rascunho sem escolha fica de fora e continua sendo um rascunho.",
+        "title_one": "O tempo ou as peças de {{count}} rascunho mudaram desde a criação",
+        "title_other": "O tempo ou as peças de {{count}} rascunhos mudaram desde a criação",
+        "intro": "Escolha para cada rascunho o que ele fatura. Um rascunho sem escolha fica de fora e continua sendo um rascunho.",
         "forAll": "Para todos:",
-        "choiceFor": "Horas de {{name}}",
+        "choiceFor": "Escolha para {{name}}",
         "leaveOut": "Deixar de fora, não emitir agora",
-        "tickHint": "As linhas marcadas assumem as horas da folha de horas. As outras mantêm as horas da fatura.",
-        "checking": "Verificando se apontamentos de tempo mudaram desde a criação destes rascunhos…",
+        "tickHint": "As linhas marcadas são atualizadas. As outras ficam como estão na fatura.",
+        "checking": "Verificando se o tempo ou as peças mudaram desde a criação destes rascunhos…",
         "leftOut_one": "{{count}} rascunho fica de fora e não é emitido.",
         "leftOut_other": "{{count}} rascunhos ficam de fora e não são emitidos.",
-        "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação destes rascunhos. Nada pode ser emitido antes dessa verificação.",
-        "takenNotIssued": "Estes rascunhos agora faturam as horas da folha de horas, mas não puderam ser emitidos: {{names}}",
-        "leftOutNamed": "Deixados de fora e não emitidos, porque as horas foram corrigidas: {{names}}"
+        "notChecked": "Não foi possível verificar se o tempo ou as peças mudaram desde a criação destes rascunhos. Nada pode ser emitido antes dessa verificação.",
+        "takenNotIssued": "Estes rascunhos foram atualizados, mas não puderam ser emitidos: {{names}}",
+        "leftOutNamed": "Deixados de fora e não emitidos, porque o tempo ou as peças mudaram: {{names}}"
       }
     },
     "bulkVoid": {
