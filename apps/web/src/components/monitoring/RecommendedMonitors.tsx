@@ -71,7 +71,7 @@ export default function RecommendedMonitors<Row extends Recommendation>({
     <>
     {ready && candidates.length > 0 && <section className="space-y-3 rounded-lg border bg-card p-4 shadow-sm" data-testid="library-recommended">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
             <Sparkles className="h-4 w-4 text-primary" aria-hidden />
             {t('monitoring:list.recommended.title')}

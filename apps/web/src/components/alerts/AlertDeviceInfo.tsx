@@ -72,17 +72,17 @@ export default function AlertDeviceInfo(props: AlertDeviceInfoProps) {
         <p className="text-xs text-muted-foreground">{isDeviceAlert(props) ? t('alertDetails.device') : t('subject.label')}</p>
         {isDeviceAlert(props) ? <a
           href={`/devices/${deviceId}`}
-          className="flex items-center gap-1 text-sm font-medium hover:underline"
+          className="flex items-center gap-1 text-sm font-medium [overflow-wrap:anywhere] hover:underline"
         >
           {deviceName}
-          <ExternalLink className="h-3 w-3" />
+          <ExternalLink className="h-3 w-3 shrink-0" />
         </a> : <AlertSubjectChip {...props} />}
       </div>
       {/* A monitor writes its rule itself, under its own name: the monitor below stands for both. */}
       {ruleName && !monitorId && (
         <div>
           <p className="text-xs text-muted-foreground">{t('alertDetails.alertRule')}</p>
-          <p className="text-sm font-medium">{ruleName}</p>
+          <p className="text-sm font-medium [overflow-wrap:anywhere]">{ruleName}</p>
           <AlertRuleHome ruleId={ruleId} />
         </div>
       )}
@@ -92,10 +92,10 @@ export default function AlertDeviceInfo(props: AlertDeviceInfoProps) {
           <p className="text-xs text-muted-foreground">{t('monitoring:managed.monitorLabel')}</p>
           <a
             href={`/alerts/monitors/${monitorId}`}
-            className="flex items-center gap-1 text-sm font-medium hover:underline"
+            className="flex items-center gap-1 text-sm font-medium [overflow-wrap:anywhere] hover:underline"
           >
             {ruleName || t('monitoring:managed.open')}
-            <ExternalLink className="h-3 w-3" />
+            <ExternalLink className="h-3 w-3 shrink-0" />
           </a>
         </div>
       )}
