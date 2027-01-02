@@ -21,6 +21,7 @@ import {
   type InvoiceLine,
   type TimeLineRefreshResult,
   formatMoney,
+  quantityText,
   lineTitle,
   lineWorkedVsBilledNote,
   computeInvoiceProfit,
@@ -1455,7 +1456,7 @@ function LineRow({
       {children.map((ch) => (
         <tr key={ch.id} className="border-t bg-muted/20 text-xs text-muted-foreground" data-testid={`invoice-line-child-${ch.id}`}>
           <td className="px-3 py-1.5 pl-8"><span aria-hidden="true">↳ </span>{lineTitle(ch)}{!ch.customerVisible ? t('invoiceEditor.hiddenSuffix') : ''}</td>
-          <td className="px-3 py-1.5 text-right">{ch.quantity}</td>
+          <td className="px-3 py-1.5 text-right">{quantityText(ch.quantity)}</td>
           <td className="px-3 py-1.5 text-right">{formatMoney(ch.unitPrice, currency)}</td>
           <td colSpan={4} />
         </tr>

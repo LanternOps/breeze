@@ -128,6 +128,17 @@ describe('InvoiceDetail: the void window after a refusal', () => {
   });
 });
 
+describe('InvoiceDetail: the quantity of a line', () => {
+  it('is written as the price is, in the language of the reader', async () => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    try {
+      render(<InvoiceDetail detail={{ ...issued, lines: [lines[0]!, { ...lines[0]!, id: 'l3', quantity: '1.50' }] }} onChanged={vi.fn()} />);
+      const quantities = (await screen.findAllByRole('row')).slice(1, 3).map((row) => row.querySelectorAll('td')[1]!.textContent);
+      expect(quantities).toEqual(['Qty1', 'Qty1,5']); // the label is for a phone
+    } finally { localStorage.removeItem('breeze.locale'); }
+  });
+});
+
 describe('InvoiceDetail: a payment amount the server would refuse', () => {
   it.each(['0', '-5', '0.00', '10.005'])('refuses %s in the form', async (amount) => {
     render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);

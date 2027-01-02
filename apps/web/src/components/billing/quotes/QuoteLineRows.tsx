@@ -24,6 +24,7 @@ import {
   type QuoteLineRecurrence,
   formatMoney,
   formatQuantity,
+  quantityText,
   lineTaxAmount,
   lineTitle,
   lineBlurb,
@@ -693,7 +694,7 @@ export function ReadonlyLineRow({ line: l, quoteId, currency, taxRate, isFirst, 
             </div>
           </div>
         </td>
-        <td className="px-1.5 py-2 text-right tabular-nums">{formatQuantity(l.quantity)}</td>
+        <td className="px-1.5 py-2 text-right tabular-nums">{quantityText(l.quantity)}</td>
         <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">
           {formatMoney(l.unitPrice, currency)}{suffix && <span className="text-xs text-muted-foreground">{suffix}</span>}
         </td>

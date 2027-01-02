@@ -64,6 +64,17 @@ describe('TicketPartsCard', () => {
     expect(row.textContent).toContain('£78.00');
   });
 
+  it('writes the quantity as the price, in the language of the reader', async () => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    try {
+      fetchWithAuth.mockImplementation(async () => jsonRes([{ ...parts[0], quantity: '1.50' }]));
+      render(<TicketPartsCard ticketId="tk-1" />);
+      expect(await screen.findByTestId('ticket-part-p-1')).toHaveTextContent('1,5 ×');
+      fireEvent.click(screen.getByTestId('ticket-part-delete-p-1'));
+      expect(await screen.findByTestId('ticket-part-delete-dialog')).toHaveTextContent(/1,5/);
+    } finally { localStorage.removeItem('breeze.locale'); }
+  });
+
   it('adds a part', async () => {
     render(<TicketPartsCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));

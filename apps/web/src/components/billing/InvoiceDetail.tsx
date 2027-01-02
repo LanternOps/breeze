@@ -29,6 +29,7 @@ import {
   STATUS_ROLES,
   formatDate,
   formatMoney,
+  quantityText,
   lineTaxAmount,
   pctFromFraction,
   sellerLines,
@@ -618,7 +619,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               );
             }}
             columns={[
-              { key: 'qty', header: t('invoiceDetail.lines.qty'), align: 'right' as const, cell: (l: InvoiceLine) => l.quantity },
+              { key: 'qty', header: t('invoiceDetail.lines.qty'), align: 'right' as const, cell: (l: InvoiceLine) => quantityText(l.quantity) },
               { key: 'price', header: t('invoiceDetail.lines.price'), align: 'right' as const, cell: (l: InvoiceLine) => formatMoney(l.unitPrice, currency) },
               ...(internalView ? [
                 { key: 'cost', header: t('invoiceDetail.lines.cost'), align: 'right' as const, cell: (l: InvoiceLine) => (l.costBasis == null ? '—' : formatMoney(l.costBasis, currency)) },

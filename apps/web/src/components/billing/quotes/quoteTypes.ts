@@ -467,7 +467,7 @@ export function statusLabel(quote: { status: QuoteStatus; sentAt: string | null 
 // Money/date formatters live in ../shared/format (the canonical copies, shared
 // with invoices + contracts); re-exported here so existing './quoteTypes' import
 // sites are unaffected.
-export { formatMoney, formatDate, sumByCurrency, amountsByCode, formatByCurrency } from '../shared/format';
+export { formatMoney, quantityText, formatDate, sumByCurrency, amountsByCode, formatByCurrency } from '../shared/format';
 
 /** Convert a stored tax-rate FRACTION (e.g. '0.07') to a percent string for an
  *  input ('7'), rounding to 3 decimals to match the numeric(6,3)-on-fraction
@@ -526,7 +526,8 @@ export function stripHtml(html: string): string {
  *  numeric(12,2) strings ('3.00'), which reads as a pricing artifact on a money
  *  document ("3.00 laptops"). Whole quantities render bare ('3'); genuinely
  *  fractional ones keep their significant decimals ('2.5'). Non-numeric input
- *  (defensive: fixtures/legacy payloads) passes through untouched. */
+ *  (defensive: fixtures/legacy payloads) passes through untouched. For a field, a
+ *  file or a plural; text on the page takes `quantityText`, in the reader's language. */
 export function formatQuantity(quantity: string | number): string {
   const n = Number(quantity);
   return Number.isFinite(n) ? String(n) : String(quantity);

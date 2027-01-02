@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import AllowanceCell from './AllowanceCell';
 import type { ContractEstimateLine, ContractLine } from '../../lib/api/contracts';
@@ -32,5 +32,17 @@ describe('AllowanceCell unresolved scopes (#4693)', () => {
   it('says the quantity is missing instead of rendering 0 for a manual line', () => {
     render(<AllowanceCell line={{ ...line(null), lineType: 'manual' }} estimate={estimate('manual_quantity_missing')} />);
     expect(screen.getByTestId('allowance-manual-quantity-missing')).toHaveTextContent('quantity missing');
+  });
+});
+
+describe('AllowanceCell: quantities in the language of the reader', () => {
+  afterEach(() => localStorage.removeItem('breeze.locale'));
+  it.each([
+    ['a manual quantity', { lineType: 'manual', manualQuantity: '2.50' } as const, '2,5'],
+    ['the hours of a block', { lineType: 'hour_block', includedQuantity: '7.50' } as const, '7,5 hours per period'],
+  ])('writes %s with a comma in German', (_name, over, text) => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    const { container } = render(<AllowanceCell line={{ ...line(null), ...over }} />);
+    expect(container).toHaveTextContent(text);
   });
 });
