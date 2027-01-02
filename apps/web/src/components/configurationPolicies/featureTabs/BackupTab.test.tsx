@@ -396,6 +396,12 @@ describe('BackupTab', () => {
     expect(screen.getByTestId('backup-destination-test-result')).toBe(result);
   });
 
+  it('no switch is squeezed beside a long text', async () => {
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   it.each(['passes', 'fails to arrive'])('ignores a test of the older details that %s after they were changed', async (end) => {
     const fallback = fetchMock.getMockImplementation()!;
     let answer!: () => Promise<void>;

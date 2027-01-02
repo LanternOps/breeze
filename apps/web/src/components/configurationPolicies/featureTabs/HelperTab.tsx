@@ -206,7 +206,7 @@ export default function HelperTab({
             )}
             data-testid="helper-deploy"
             onClick={() => update("enabled", !settings.enabled)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -240,7 +240,7 @@ export default function HelperTab({
                 enabled: !settings.endpointMessaging.enabled,
               })
             }
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.endpointMessaging.enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -367,7 +367,7 @@ export default function HelperTab({
                 disabled={!settings.enabled}
                 data-testid="helper-assistant-enabled"
                 onClick={() => update("assistantEnabled", !settings.assistantEnabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.assistantEnabled ? "translate-x-5" : "translate-x-1"}`}
@@ -393,7 +393,7 @@ export default function HelperTab({
                 disabled={!settings.enabled}
                 data-testid="helper-first-run-notice"
                 onClick={() => update("firstRunNotice", !settings.firstRunNotice)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-emerald-500/80" : "bg-muted"}`}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-emerald-500/80" : "bg-muted"}`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.firstRunNotice ? "translate-x-5" : "translate-x-1"}`}

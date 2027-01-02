@@ -23,6 +23,11 @@ describe('MaintenanceTab — suppression toggles (#7212)', () => {
     <MaintenanceTab policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />,
   );
 
+  it('no switch is squeezed beside a long text', () => {
+    renderTab();
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   it('describes Suppress alerts as preventing alert creation, not muting notifications', () => {
     renderTab();
     expect(screen.queryByText(/mute alert notifications/i)).toBeNull();

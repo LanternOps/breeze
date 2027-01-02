@@ -157,6 +157,15 @@ describe('SecurityTab inheritance (#5080)', () => {
 });
 
 describe('SecurityTab scan settings (#6263 W01)', () => {
+  it('each switch says what it switches and is not squeezed beside a long text', () => {
+    render(<SecurityTab {...baseProps} />);
+    const control = screen.getByRole('switch', { name: 'Auto-quarantine' });
+    const before = control.getAttribute('aria-checked');
+    fireEvent.click(control);
+    expect(control).not.toHaveAttribute('aria-checked', before!);
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   beforeEach(() => {
     saveMock.mockClear();
     removeMock.mockClear();

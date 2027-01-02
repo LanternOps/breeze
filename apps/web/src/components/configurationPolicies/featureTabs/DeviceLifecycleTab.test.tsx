@@ -53,6 +53,11 @@ function savedSettings(call: unknown[]): Record<string, unknown> | undefined {
 }
 
 describe('DeviceLifecycleTab', () => {
+  it('no switch is squeezed beside a long text', () => {
+    render(<DeviceLifecycleTab {...baseProps} />);
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   beforeEach(() => {
     saveMock.mockClear();
     removeMock.mockClear();
