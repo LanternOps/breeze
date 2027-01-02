@@ -26,6 +26,7 @@ import { CardField, DataCard, ResponsiveTable } from "../shared/ResponsiveTable"
 import { SortableTh } from "../shared/SortableTh";
 import { useListFocus } from "../shared/list/useListFocus";
 import { useSortedPages } from "../settings/useSortedPages";
+import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
 import { useJwtClaims, loginPathWithNext } from "../../lib/authScope";
 import { type Organization, useOrgStore } from "../../stores/orgStore";
@@ -74,12 +75,20 @@ type SiteRow = {
 };
 
 type SaveState = {
-  status: "idle" | "saving" | "saved" | "error";
+  status: "idle" | "saving" | "saved" | "warning" | "error";
   message?: string;
 };
 type SyncState = {
   status: "idle" | "syncing" | "done" | "warning" | "error";
   message?: string;
+};
+
+const SAVE_MESSAGE_CLASS: Record<SaveState["status"], string> = {
+  idle: "text-success-ink",
+  saving: "text-success-ink",
+  saved: "text-success-ink",
+  warning: "text-warning-ink",
+  error: "text-destructive-ink",
 };
 
 const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
@@ -89,9 +98,6 @@ const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
   warning: "text-warning-ink",
   error: "text-destructive-ink",
 };
-
-/** What a save or a sync has to say stands beside its button, and a toast would say it again. */
-const SAID_IN_ITS_REGION = () => true;
 
 const UNAUTHORIZED = () =>
   void navigateTo(loginPathWithNext(), { replace: true });
@@ -214,7 +220,15 @@ export default function SecurityIntegration() {
   const statusSeq = useRef(0);
   const sitesSeq = useRef(0);
   const orgsSeq = useRef(0);
-  useEffect(() => () => syncAbortRef.current?.abort(), []);
+  // What a save or a sync has to say stands beside its button; only a person who left the panel is told by a toast.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      syncAbortRef.current?.abort();
+    };
+  }, []);
 
   const unmappedCount = useMemo(
     () => sites.filter((row) => !row.mappedOrgId).length,
@@ -369,15 +383,17 @@ export default function SecurityIntegration() {
         errorFallback: t(
           "securityIntegration.failedToSaveTheSentinelOneIntegration",
         ),
-        suppressErrorToast: SAID_IN_ITS_REGION,
+        suppressErrorToast: () => shown.current,
         onUnauthorized: UNAUTHORIZED,
       });
       if (syncBeforeRef.current && result?.data?.updatedAt)
         syncBeforeRef.current.updatedAt = result.data.updatedAt;
-      setSaveState({
-        status: "saved",
-        message: result?.warning ?? t("securityIntegration.integrationSaved"),
-      });
+      const message = result?.warning ?? t("securityIntegration.integrationSaved");
+      setSaveState({ status: result?.warning ? "warning" : "saved", message });
+      if (!shown.current) {
+        showToast({ type: result?.warning ? "warning" : "success", message });
+        return;
+      }
       setKept({ name, managementUrl });
       setApiToken("");
       setShowToken(false);
@@ -422,9 +438,13 @@ export default function SecurityIntegration() {
         errorFallback: t(
           "securityIntegration.failedToScheduleASentinelOneSync",
         ),
-        suppressErrorToast: SAID_IN_ITS_REGION,
+        suppressErrorToast: () => shown.current,
         onUnauthorized: UNAUTHORIZED,
       });
+      if (!shown.current) {
+        showToast({ type: "success", message: t("securityIntegration.syncTriggered") });
+        return;
+      }
       const waiting = () =>
         setSyncState({
           status: "syncing",
@@ -607,10 +627,22 @@ export default function SecurityIntegration() {
     />
   );
 
+  const saveMessage = (
+    <span
+      role="status"
+      className={`text-sm empty:sr-only ${SAVE_MESSAGE_CLASS[saveState.status]}`}
+      data-testid="s1-save-message"
+    >
+      {saveState.message}
+    </span>
+  );
+
   if (!read) {
     return (
       <StateRegion label={t("securityIntegration.sentineloneIntegration")} className="space-y-6">
         {header}
+        {/* The first save went through and the read after it did not. */}
+        {saveState.message && <p>{saveMessage}</p>}
         {loadError && !loading ? (
           <LoadErrorState
             error={loadError}
@@ -865,13 +897,7 @@ export default function SecurityIntegration() {
               </button>
             )}
             {/* There before its text, or a screen reader may miss it. */}
-            <span
-              role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
-              data-testid="s1-save-message"
-            >
-              {saveState.message}
-            </span>
+            {saveMessage}
             <span
               role="status"
               className={`min-w-0 break-words text-sm empty:sr-only ${SYNC_MESSAGE_CLASS[syncState.status]}`}

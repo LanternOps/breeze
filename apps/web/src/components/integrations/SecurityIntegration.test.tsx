@@ -622,7 +622,49 @@ describe("SecurityIntegration", () => {
     render(<SecurityIntegration />);
     fireEvent.click(await screen.findByTestId("s1-save"));
     await waitFor(() => expect(screen.getByTestId("s1-save-message")).toHaveTextContent("Saved, but no sync could be queued"));
+    expect(screen.getByTestId("s1-save-message")).toHaveClass("text-warning-ink");
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("still says that it was saved when the read after the first save fails", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: null });
+    const base = fetchWithAuth.getMockImplementation()!;
+    let saved = false;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/s1/integration" && init?.method === "POST") saved = true;
+      else if (url === "/s1/integration" && saved) return jsonResponse({ error: "busy" }, 503);
+      return base(url, init);
+    });
+    render(<SecurityIntegration />);
+    fireEvent.change(await screen.findByTestId("s1-name"), { target: { value: "My Tenant" } });
+    fireEvent.change(screen.getByTestId("s1-management-url"), { target: { value: "https://console.example.com" } });
+    fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "tok-123" } });
+    fireEvent.click(screen.getByTestId("s1-save"));
+    await screen.findByTestId("s1-load-error");
+    expect(screen.getByTestId("s1-save-message")).toHaveTextContent("Integration saved");
+  });
+
+  it.each([
+    ["s1-save", "/s1/integration", 200, { warning: "Saved, but no sync could be queued" }, "warning", "Saved, but no sync could be queued"],
+    ["s1-save", "/s1/integration", 200, {}, "success", "Integration saved"],
+    ["s1-save", "/s1/integration", 500, { error: "Not saved" }, "error", "Not saved"],
+    ["s1-sync", "/s1/sync", 200, {}, "success", "Sync triggered"],
+    ["s1-sync", "/s1/sync", 429, { error: "Too many syncs" }, "error", "Too many syncs"],
+  ])("says the answer to %s (%s, %i) as a toast when the person has left the panel", async (button, path, status, body, type, message) => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    const waiting = held<Response>();
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      url === path && init?.method === "POST" ? waiting.promise : base(url, init));
+    const { unmount } = render(<SecurityIntegration />);
+    fireEvent.click(await screen.findByTestId(button));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })));
+    unmount();
+    await act(async () => waiting.answer(jsonResponse(body, status)));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type, message })));
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 
   it("says a failed save once, beside the form", async () => {
