@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
 import { ActionError } from '@/lib/runAction';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { decideRemediations, deviceLabel, requestReason, type DecisionOutcome, type Remediation } from './cisRemediation';
 
@@ -30,8 +31,10 @@ interface CisRemediationDecisionProps {
 export default function CisRemediationDecision({ decision, onClose, onAnswered }: CisRemediationDecisionProps) {
   const { t } = useTranslation('security');
   const { remediations, approved } = decision;
+  const uid = useId();
   const [note, setNote] = useState('');
   const [deciding, setDeciding] = useState(false);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: note.trim() !== '', busy: deciding, onClose });
   const single = remediations.length === 1 ? remediations[0]! : null;
 
   const say = ({ done, refused }: DecisionOutcome) => {
@@ -126,52 +129,76 @@ export default function CisRemediationDecision({ decision, onClose, onAnswered }
   }
 
   return (
-    <ConfirmDialog
+    <>
+    <Dialog
       open
-      onClose={onClose}
-      onConfirm={() => void decide()}
-      variant={approved ? 'warning' : 'destructive'}
-      isLoading={deciding}
-      scrollBody={!single}
-      confirmTestId="cis-remediation-decision-confirm"
+      onClose={requestClose}
       title={title}
-      message={message}
-      confirmLabel={approved ? t('cisHardeningCisRemediationsTab.decision.approve') : t('cisHardeningCisRemediationsTab.decision.reject')}
+      labelledBy={`${uid}-title`}
+      describedBy={`${uid}-message`}
+      maxWidth="md"
+      className={!single ? 'flex max-h-full flex-col p-6' : 'p-6'}
     >
-      {!single && (
-        <div className="mb-3 text-sm">
-          <p className="font-medium">{t('cisHardeningCisRemediationsTab.bulk.checks')}</p>
-          <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto" data-testid="cis-remediation-decision-checks">
-            {checks.map(({ checkId, onDevices }) => (
-              <li key={checkId}>
-                <code className="font-mono text-xs">{checkId}</code>{' '}
-                <span className="text-muted-foreground">
-                  {t('cisHardeningCisRemediationsTab.bulk.onDevices', { count: onDevices, formatted: formatNumber(onDevices) })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {reasons.length > 0 && (
-        <div className="mb-3 max-h-32 overflow-y-auto wrap-break-word text-sm" data-testid="cis-remediation-decision-reason">
-          <span className="font-medium">{t('cisHardeningCisRemediationsTab.detail.reason')}:</span>{' '}
-          {reasons.length === 1 ? reasons[0] : reasons.map((reason) => <p key={reason}>{reason}</p>)}
-        </div>
-      )}
-      <label className="block text-sm font-medium" htmlFor="cis-remediation-decision-note">
-        {t('cisHardeningCisRemediationsTab.decision.noteLabel')}
-      </label>
-      <textarea
-        id="cis-remediation-decision-note"
-        data-testid="cis-remediation-decision-note"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        readOnly={deciding}
-        maxLength={1000}
-        rows={3}
-        className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-      />
-    </ConfirmDialog>
+      <div {...(!single ? { className: 'min-h-0 overflow-y-auto', tabIndex: 0, role: 'group', 'aria-label': title } : {})}>
+        <h2 id={`${uid}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">{title}</h2>
+        <p id={`${uid}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{message}</p>
+        {!single && (
+          <div className="mb-3 text-sm">
+            <p className="font-medium">{t('cisHardeningCisRemediationsTab.bulk.checks')}</p>
+            <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto" data-testid="cis-remediation-decision-checks">
+              {checks.map(({ checkId, onDevices }) => (
+                <li key={checkId}>
+                  <code className="font-mono text-xs">{checkId}</code>{' '}
+                  <span className="text-muted-foreground">
+                    {t('cisHardeningCisRemediationsTab.bulk.onDevices', { count: onDevices, formatted: formatNumber(onDevices) })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {reasons.length > 0 && (
+          <div className="mb-3 max-h-32 overflow-y-auto wrap-break-word text-sm" data-testid="cis-remediation-decision-reason">
+            <span className="font-medium">{t('cisHardeningCisRemediationsTab.detail.reason')}:</span>{' '}
+            {reasons.length === 1 ? reasons[0] : reasons.map((reason) => <p key={reason}>{reason}</p>)}
+          </div>
+        )}
+        <label className="block text-sm font-medium" htmlFor="cis-remediation-decision-note">
+          {t('cisHardeningCisRemediationsTab.decision.noteLabel')}
+        </label>
+        <textarea
+          id="cis-remediation-decision-note"
+          data-testid="cis-remediation-decision-note"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          readOnly={deciding}
+          maxLength={1000}
+          rows={3}
+          className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+        />
+      </div>
+      <div className="mt-6 flex shrink-0 justify-end gap-3">
+        <button
+          type="button"
+          onClick={requestClose}
+          aria-disabled={deciding}
+          className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
+          {t('common:actions.cancel')}
+        </button>
+        <button
+          type="button"
+          onClick={deciding ? undefined : () => void decide()}
+          aria-disabled={deciding}
+          aria-busy={deciding}
+          data-testid="cis-remediation-decision-confirm"
+          className={`rounded-md px-4 py-2 text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${!approved ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}
+        >
+          {deciding ? t('common:states.processing') : approved ? t('cisHardeningCisRemediationsTab.decision.approve') : t('cisHardeningCisRemediationsTab.decision.reject')}
+        </button>
+      </div>
+    </Dialog>
+    {discardDialog}
+    </>
   );
 }

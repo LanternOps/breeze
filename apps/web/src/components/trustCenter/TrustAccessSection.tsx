@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TRUST_NDA_MAX_CHARS } from '@breeze/shared';
+import { useUnsavedGuard } from '@/components/settings/partnerSettings/useUnsavedGuard';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { getTrustPage, updateTrustPage, type TrustPageDraft, type TrustSectionProps } from '@/lib/api/trustPage';
 import {
@@ -43,6 +44,7 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   // #9256: only an explicit `false` (server has no email transport) changes the toast copy.
   const emailConfigured = useEmailConfigured();
   const { t: tc } = useTranslation('trustCenter');
+  const { t: ts } = useTranslation('settings');
   const draft = useTrustDraft(sameAccess, () => ({ values: accessOf(page), revision: page.publicationRevision }));
   useEffect(() => { draft.merge(accessOf(page), page.publicationRevision); }, [draft, page]);
   const current = draft.get()!;
@@ -137,6 +139,8 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
     else if (verb === 'resend') void resend(request);
     else openConfirm(verb, request);
   };
+  // Closing keeps the note for the same request and asks nothing; leaving the page loses it.
+  useUnsavedGuard(confirming?.kind === 'deny' && note.trim() !== '', `${ts('discardChanges.title')} ${ts('discardChanges.message')}`);
   const confirm = () => {
     if (!confirming) return;
     const { kind, request } = confirming;

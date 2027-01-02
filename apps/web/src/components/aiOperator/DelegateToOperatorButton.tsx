@@ -5,18 +5,19 @@
  * machine, and the gate defaults closed (see featuresStore.ts). It also renders
  * nothing without ai_agents.write, which the API requires for it (#14340).
  *
- * Opens a ConfirmDialog collecting a required service name, then POSTs a
+ * Opens a dialog collecting a required service name, then POSTs a
  * fixed `service_recovery` recipe task and navigates to the new task's
  * detail page. The recipe is not selectable in this slice.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bot } from 'lucide-react';
 import '@/lib/i18n';
 import { fetchForOrg } from '@/lib/orgFetch';
 import { navigateTo } from '@/lib/navigation';
 import { useAiOperatorTasksGate } from '../../stores/featuresStore';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { randomUuid } from '@/lib/randomUuid';
@@ -50,8 +51,10 @@ export function DelegateToOperatorButton({
   const { enabled, loaded } = useAiOperatorTasksGate();
   const { can } = usePermissions();
 
+  const uid = useId();
   const [open, setOpen] = useState(false);
   const [serviceName, setServiceName] = useState(defaultServiceName ?? '');
+  const [openedWith, setOpenedWith] = useState(serviceName);
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -65,6 +68,7 @@ export function DelegateToOperatorButton({
     if (open) {
       idempotencyKeyRef.current = `delegate-${randomUuid()}`;
       setServiceName(defaultServiceName ?? '');
+      setOpenedWith(defaultServiceName ?? '');
       setTouched(false);
     }
     // defaultServiceName intentionally excluded: only re-read when the dialog
@@ -78,10 +82,11 @@ export function DelegateToOperatorButton({
 
   const handleOpen = useCallback(() => setOpen(true), []);
 
-  const handleClose = useCallback(() => {
-    if (submitting) return;
-    setOpen(false);
-  }, [submitting]);
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: open && serviceName !== openedWith,
+    busy: submitting,
+    onClose: () => setOpen(false),
+  });
 
   const handleConfirm = useCallback(() => {
     if (trimmedServiceName.length === 0) {
@@ -113,6 +118,7 @@ export function DelegateToOperatorButton({
           errorFallback: t('delegate.failed'),
           successMessage: t('delegate.queued'),
         });
+        release();
         setOpen(false);
         await navigateTo(`/operator/tasks/${result.taskId}`);
       } catch (err) {
@@ -125,7 +131,7 @@ export function DelegateToOperatorButton({
         setSubmitting(false);
       }
     })();
-  }, [trimmedServiceName, orgId, deviceId, source, t]);
+  }, [trimmedServiceName, orgId, deviceId, source, t, release]);
 
   // Below every hook: the flags and the permissions can arrive after the first render.
   if (!loaded || !enabled || !can('ai_agents', 'write')) return null;
@@ -142,60 +148,82 @@ export function DelegateToOperatorButton({
         {t('delegate.button')}
       </button>
 
-      <ConfirmDialog
+      <Dialog
         open={open}
-        onClose={handleClose}
-        onConfirm={handleConfirm}
+        onClose={requestClose}
         title={t('delegate.dialogTitle')}
-        message={t('delegate.dialogMessage')}
-        confirmLabel={t('delegate.confirmLabel')}
-        variant="warning"
-        isLoading={submitting}
-        confirmDisabled={trimmedServiceName.length === 0}
-        confirmTestId="delegate-to-operator-confirm"
+        labelledBy={`${uid}-title`}
+        describedBy={`${uid}-message`}
+        maxWidth="md"
+        className="p-6"
       >
-        <div className="space-y-3">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            {orgLabel !== undefined && (
+        <div>
+          <h2 id={`${uid}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">{t('delegate.dialogTitle')}</h2>
+          <p id={`${uid}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('delegate.dialogMessage')}</p>
+          <div className="space-y-3">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+              {orgLabel !== undefined && (
+                <div>
+                  <dt className="text-xs uppercase text-muted-foreground">{t('delegate.orgLabel')}</dt>
+                  <dd>{orgLabel}</dd>
+                </div>
+              )}
               <div>
-                <dt className="text-xs uppercase text-muted-foreground">{t('delegate.orgLabel')}</dt>
-                <dd>{orgLabel}</dd>
+                <dt className="text-xs uppercase text-muted-foreground">{t('delegate.deviceLabel')}</dt>
+                <dd>{deviceLabel}</dd>
               </div>
-            )}
-            <div>
-              <dt className="text-xs uppercase text-muted-foreground">{t('delegate.deviceLabel')}</dt>
-              <dd>{deviceLabel}</dd>
+            </dl>
+
+            <div className="space-y-1">
+              <label htmlFor="delegate-to-operator-service-input" className="text-sm font-medium text-foreground">
+                {t('delegate.serviceNameLabel')}
+              </label>
+              <input
+                id="delegate-to-operator-service-input"
+                data-testid="delegate-to-operator-service"
+                type="text"
+                required
+                maxLength={SERVICE_NAME_MAX_LENGTH}
+                value={serviceName}
+                onChange={(e) => setServiceName(e.target.value)}
+                onBlur={() => setTouched(true)}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                placeholder={t('delegate.serviceNamePlaceholder')}
+              />
+              {showError && (
+                <p data-testid="delegate-to-operator-error" className="text-sm text-destructive">
+                  {t('delegate.serviceNameError')}
+                </p>
+              )}
             </div>
-          </dl>
 
-          <div className="space-y-1">
-            <label htmlFor="delegate-to-operator-service-input" className="text-sm font-medium text-foreground">
-              {t('delegate.serviceNameLabel')}
-            </label>
-            <input
-              id="delegate-to-operator-service-input"
-              data-testid="delegate-to-operator-service"
-              type="text"
-              required
-              maxLength={SERVICE_NAME_MAX_LENGTH}
-              value={serviceName}
-              onChange={(e) => setServiceName(e.target.value)}
-              onBlur={() => setTouched(true)}
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              placeholder={t('delegate.serviceNamePlaceholder')}
-            />
-            {showError && (
-              <p data-testid="delegate-to-operator-error" className="text-sm text-destructive">
-                {t('delegate.serviceNameError')}
-              </p>
-            )}
+            <p className="text-sm text-muted-foreground">
+              {t('delegate.workflowLabel')}: {t('delegate.workflowName')}
+            </p>
           </div>
-
-          <p className="text-sm text-muted-foreground">
-            {t('delegate.workflowLabel')}: {t('delegate.workflowName')}
-          </p>
         </div>
-      </ConfirmDialog>
+        <div className="mt-6 flex shrink-0 justify-end gap-3">
+          <button
+            type="button"
+            onClick={requestClose}
+            aria-disabled={submitting}
+            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          >
+            {t('common:actions.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={submitting || trimmedServiceName.length === 0 ? undefined : handleConfirm}
+            aria-disabled={submitting || trimmedServiceName.length === 0}
+            aria-busy={submitting}
+            data-testid="delegate-to-operator-confirm"
+            className="rounded-md px-4 py-2 text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            {submitting ? t('common:states.processing') : t('delegate.confirmLabel')}
+          </button>
+        </div>
+      </Dialog>
+      {discardDialog}
     </>
   );
 }
