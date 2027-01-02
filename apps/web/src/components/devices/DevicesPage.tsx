@@ -2244,10 +2244,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               className="flex items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted sm:px-4"
             >
               {/* #9037: at phone width the full label wrapped to four lines. #14316: below
-                  xl it squeezed the title, so the short label runs up to xl. */}
+                  2xl it squeezed the title, so the short label runs up to 2xl. */}
               <Upload className="h-4 w-4 sm:hidden" aria-hidden="true" />
-              <span className="xl:hidden">{t('devicesPage.importFromRmmShort')}</span>
-              <span className="hidden xl:inline">{t('devicesPage.importFromRmm')}</span>
+              <span className="2xl:hidden">{t('devicesPage.importFromRmmShort')}</span>
+              <span className="hidden 2xl:inline">{t('devicesPage.importFromRmm')}</span>
             </button>
             )}
             <AddAssetMenu
