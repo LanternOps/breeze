@@ -174,7 +174,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
       if (!opened.ready || !now.ready || orgScopeKey(opened) === orgScopeKey(now)) return;
       if (parseAuditHash(window.location.hash).page > 1) goToPage(1);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read when the tab closes; `change` goes by refs
+    // Read when the tab closes: `change` goes by refs.
   }, []);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
