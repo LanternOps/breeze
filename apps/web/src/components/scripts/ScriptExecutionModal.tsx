@@ -163,6 +163,12 @@ export default function ScriptExecutionModal({
   const [targetMode, setTargetMode] = useState<'devices' | 'groups'>('devices');
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [groupSummary, setGroupSummary] = useState<GroupSelectionSummary | null>(null);
+  /** Names stay known while the picker reads its list again: the question must not call a chosen group unknown. */
+  const seenGroups = useRef(new Map<string, GroupSelectionSummary['groups'][number]>());
+  const handleGroupSummary = useCallback((summary: GroupSelectionSummary) => {
+    for (const group of summary.groups) seenGroups.current.set(group.id, group);
+    setGroupSummary(summary);
+  }, []);
   const groupMode = targetMode === 'groups';
   const [errorMessage, setErrorMessage] = useState<string>();
   /** Presses on Execute: the same reason twice is a new text, which is read again. */
@@ -527,7 +533,7 @@ export default function ScriptExecutionModal({
   const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
   // One that a later list no longer holds is still sent, so it is not left out.
-  const chosenGroups = selectedGroupIds.map((id) => groupSummary?.groups.find((group) => group.id === id)
+  const chosenGroups = selectedGroupIds.map((id) => seenGroups.current.get(id)
     ?? { id, name: t('scriptExecutionModal.groups.unknownGroup'), ownerLabel: null });
   /** When the runs start. `offline`: on how many devices not at once; null when that is not known. */
   const startsText = (offline: number | null) => {
@@ -932,7 +938,7 @@ export default function ScriptExecutionModal({
                   scriptOsTypes={script.osTypes}
                   selectedIds={selectedGroupIds}
                   onSelectedIdsChange={(ids) => { setSelectedGroupIds(ids); setShowConfirm(false); }}
-                  onSummaryChange={setGroupSummary}
+                  onSummaryChange={handleGroupSummary}
                   orgId={orgId}
                 />
                 {overGroupCap && groupDeviceCount !== null && (
@@ -1122,8 +1128,8 @@ export default function ScriptExecutionModal({
           </div>
           </fieldset>
 
-          {/* The question before a run, and then what became of it. Always there, so that a text is read out when it appears. */}
-          <div ref={saidRef} role="status" className="space-y-3 [&:not(:empty)]:mt-6">
+          {/* The question before a run, and then what became of it. Always there, so that a text is read out when it appears: only the new part, when more names are shown. */}
+          <div ref={saidRef} role="status" aria-atomic="false" className="space-y-3 [&:not(:empty)]:mt-6">
             {showConfirm && executionState === 'idle' && (
               <div id={questionId} className="rounded-md border border-warning/30 bg-warning/10 px-4 py-3">
                 <p className="text-sm font-medium text-warning-ink">

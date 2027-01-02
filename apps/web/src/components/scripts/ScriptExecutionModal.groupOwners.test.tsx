@@ -165,6 +165,22 @@ describe('the groups of a run say whose they are', () => {
     expect(names()).toEqual(['Kiosks · Unknown organization']);
     inHeader(null);
     await waitFor(() => expect(names()).toEqual(['Kiosks · Contoso']));
+    // The names that are shown after a press are read out alone, not the whole question again.
+    expect(screen.getByTestId('group-confirm-text').closest('[role="status"]')).toHaveAttribute('aria-atomic', 'false');
+  });
+
+  it('a chosen group keeps its name while the list is read again', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('group-checkbox-k-contoso'));
+    await screen.findByTestId('group-summary');
+    fireEvent.click(screen.getByTestId('run-target-mode-devices'));
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => (String(url).startsWith('/device-groups?') || url === '/device-groups' ? new Promise(() => {}) : before(url, init)));
+    fireEvent.click(screen.getByTestId('run-target-mode-groups'));
+    expect(screen.queryByTestId('group-checkbox-k-contoso')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    await screen.findByTestId('group-confirm-text');
+    expect(names()).toEqual(['Kiosks · Contoso']);
   });
 });
 

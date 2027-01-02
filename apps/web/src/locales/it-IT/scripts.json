@@ -811,8 +811,8 @@
       "submitting_one": "Invio a {{count}} dispositivo...",
       "submitting_other": "Invio a {{count}} dispositivi...",
       "submitted": "Inviato a {{count}} dispositivi",
-      "admitted_one": "{{admitted}} dispositivo su {{count}} ammesso alla coda",
-      "admitted_other": "{{admitted}} dispositivi su {{count}} ammessi alla coda",
+      "admitted_one": "Ammessi alla coda: {{admitted}} su {{count}}",
+      "admitted_other": "Ammessi alla coda: {{admitted}} su {{count}}",
       "submittingTarget": "Invio in corso"
     },
     "admission": {

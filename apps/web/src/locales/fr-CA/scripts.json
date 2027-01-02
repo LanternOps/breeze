@@ -811,8 +811,8 @@
       "submitting_one": "Envoi à {{count}} appareil...",
       "submitting_other": "Envoi à {{count}} appareils...",
       "submitted": "Envoyé à {{count}} appareils",
-      "admitted_one": "{{admitted}} appareil sur {{count}} admis dans la file d’attente",
-      "admitted_other": "{{admitted}} appareils sur {{count}} admis dans la file d’attente",
+      "admitted_one": "Admis dans la file d’attente : {{admitted}} sur {{count}}",
+      "admitted_other": "Admis dans la file d’attente : {{admitted}} sur {{count}}",
       "submittingTarget": "Envoi en cours"
     },
     "admission": {
