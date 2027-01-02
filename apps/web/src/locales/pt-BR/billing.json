@@ -1633,7 +1633,9 @@
         "error": "Não foi possível registrar a recusa."
       },
       "staleHint": "Em espera até que esta cotação possa ser lida novamente: o cliente ou o status pode ter mudado, ou ela pode já ter sido enviada.",
-      "sentMeanwhile": "Esta cotação já está sendo enviada ou já foi enviada. A mensagem foi fechada e nada foi enviado de novo."
+      "sentMeanwhile": "Esta cotação já está sendo enviada ou já foi enviada. A mensagem foi fechada e nada foi enviado de novo.",
+      "stoppedSaveFailed": "Uma alteração não pôde ser salva, então nada mais foi feito. Verifique-a e tente novamente.",
+      "stoppedStillSaving": "Suas alterações ainda estão sendo salvas, então nada mais foi feito. Tente novamente quando tudo estiver salvo."
     },
     "detail": {
       "addContentInEditor": "Adicionar conteúdo no Editor",

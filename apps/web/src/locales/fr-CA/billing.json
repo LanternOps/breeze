@@ -1633,7 +1633,9 @@
         "error": "Impossible de consigner le refus."
       },
       "staleHint": "En attente jusqu'à ce que ce devis puisse être relu : le client ou le statut a peut-être changé, ou il a peut-être déjà été envoyé.",
-      "sentMeanwhile": "Ce devis est déjà en cours d'envoi ou a été envoyé. Le message a été fermé et rien n'a été envoyé de nouveau."
+      "sentMeanwhile": "Ce devis est déjà en cours d'envoi ou a été envoyé. Le message a été fermé et rien n'a été envoyé de nouveau.",
+      "stoppedSaveFailed": "Une modification n’a pas pu être enregistrée, rien d’autre n’a donc été fait. Vérifiez-la et réessayez.",
+      "stoppedStillSaving": "Vos modifications sont encore en cours d’enregistrement, rien d’autre n’a donc été fait. Réessayez une fois tout enregistré."
     },
     "detail": {
       "addContentInEditor": "Ajouter du contenu dans l'Éditeur",

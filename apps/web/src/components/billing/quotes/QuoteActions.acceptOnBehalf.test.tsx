@@ -448,14 +448,24 @@ describe('Accept on behalf and work that is not saved', () => {
     ['a field could not be saved', { unsavedFieldLabel: 'Terms' }, 'quote-send-unsaved-hint', /Terms/],
   ] as const;
 
-  it.each(cases)('is held back while %s, and says why', (_when, props, hint, words) => {
+  it.each(cases.slice(1))('is held back while %s, and says why', (_when, props, hint, words) => {
     render(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} {...props} />);
     expect(screen.getByTestId('quote-accept-on-behalf')).toBeDisabled();
     expect(screen.getByTestId('quote-accept-on-behalf')).toHaveAccessibleDescription(words);
     expect(screen.getByTestId(hint)).toBeVisible();
   });
 
-  it.each(cases)('names itself in the hint for a person who may not send, while %s', (_when, props, hint) => {
+  it('waits for a save by itself, and promises nothing to a person who may not send', () => {
+    perms.granted = ['quotes:read', 'quotes:accept'];
+    const view = render(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} savePending />);
+    expect(screen.queryByTestId('quote-send-saving-hint')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
+    expect(screen.queryByTestId('accept-on-behalf-submit')).not.toBeInTheDocument();
+    view.rerender(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} />);
+    expect(screen.getByTestId('accept-on-behalf-submit')).toBeInTheDocument();
+  });
+
+  it.each(cases.slice(1))('names itself in the hint for a person who may not send, while %s', (_when, props, hint) => {
     perms.granted = ['quotes:read', 'quotes:accept'];
     render(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} {...props} />);
     expect(screen.getByTestId(hint)).toHaveTextContent('Accept on behalf');

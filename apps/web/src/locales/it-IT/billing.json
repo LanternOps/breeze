@@ -1633,7 +1633,9 @@
         "error": "Impossibile registrare il rifiuto."
       },
       "staleHint": "In sospeso finché non sarà possibile rileggere questo preventivo: il cliente o lo stato potrebbero essere cambiati, oppure potrebbe essere già stato inviato.",
-      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
+      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla.",
+      "stoppedSaveFailed": "Una modifica non è stata salvata, quindi non è stato fatto altro. Controllala e riprova.",
+      "stoppedStillSaving": "Le modifiche sono ancora in fase di salvataggio, quindi non è stato fatto altro. Riprova quando tutto è salvato."
     },
     "detail": {
       "addContentInEditor": "Aggiungi contenuto nell'Editor",

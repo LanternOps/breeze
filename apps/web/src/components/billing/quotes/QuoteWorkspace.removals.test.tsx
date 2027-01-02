@@ -167,3 +167,44 @@ describe('the Preview while a removal waits for Undo', () => {
     expect(screen.queryByTestId('preview-removal-waiting')).toBeNull();
   });
 });
+
+describe('Clone and Accept on behalf while a removal waits for Undo', () => {
+  const CLONE = ['Clone', async () => {
+    fireEvent.click(screen.getByTestId('quote-actions-menu'));
+    fireEvent.click(screen.getByTestId('quote-clone'));
+  }, 'quote-clone-confirm'] as const;
+  const ACCEPT = ['Accept on behalf', async () => {
+    fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
+  }, 'accept-on-behalf-submit'] as const;
+
+  it.each([CLONE, ACCEPT])('one press on %s sends the removal and opens the window when it is gone', async (_what, press, window) => {
+    await openAndRemove();
+    let answer!: (r: Response) => void;
+    holdDelete = new Promise((resolve) => { answer = resolve; });
+    await press();
+    await settle();
+    expect(lineDeletes()).toHaveLength(1);
+    expect(screen.queryByTestId(window)).toBeNull();
+    await act(async () => answer(json({ data: {} })));
+    await settle(400);
+    expect(screen.getByTestId(window)).toBeInTheDocument();
+  });
+
+  it.each([CLONE, ACCEPT])('%s opens nothing when the removal was refused, and says so', async (_what, press, window) => {
+    await openAndRemove();
+    holdDelete = Promise.resolve(json({ error: 'no' }, 500));
+    await press();
+    await settle(400);
+    expect(screen.queryByTestId(window)).toBeNull();
+    expect(showToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringContaining('nothing else was done') });
+  });
+
+  it('Accept on behalf opens nothing when the removal took the last item', async () => {
+    stored = [line('l-1', 0)];
+    await openAndRemove();
+    await ACCEPT[1]();
+    await settle(400);
+    expect(screen.queryByTestId('accept-on-behalf-submit')).toBeNull();
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'Add at least one item before accepting.' });
+  });
+});

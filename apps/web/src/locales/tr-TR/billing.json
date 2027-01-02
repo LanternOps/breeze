@@ -1633,7 +1633,9 @@
         "error": "Ret kaydedilemedi."
       },
       "staleHint": "Bu teklif yeniden okunana kadar beklemede: müşterisi veya durumu değişmiş ya da zaten gönderilmiş olabilir.",
-      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
+      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
+      "stoppedSaveFailed": "Bir değişiklik kaydedilemediği için başka işlem yapılmadı. Değişikliği kontrol edip tekrar deneyin.",
+      "stoppedStillSaving": "Değişiklikleriniz hâlâ kaydediliyor, bu yüzden başka işlem yapılmadı. Her şey kaydedildiğinde tekrar deneyin."
     },
     "detail": {
       "addContentInEditor": "Editör'e içerik ekleyin",
