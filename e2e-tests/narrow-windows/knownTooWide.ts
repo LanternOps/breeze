@@ -37,8 +37,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     '/devices/groups': 77,
     [`/devices/unassigned#${ID.device}`]: { dialog: 133 },
     '/integrations': 98,
-    '/organizations': 85,
-    [`/organizations/${ID.org}#trust`]: 135,
     '/profile': 219,
     [`/scripts/${ID.script}`]: { px: 105, headCut: true },
     '/security': 214,
