@@ -229,12 +229,20 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
   // Run script, as on the Devices page: a removed device among the ticked ones is skipped, after a question.
   const [scriptBusy, setScriptBusy] = useState(false);
   const scriptScope = JSON.stringify([softwareName, vendorOrNull, currentOrgId, siteId ?? null]);
+  // Scripts are offered for the one organization of the devices, as on the Devices page:
+  // `null` when they have several, `undefined` when it is not known.
+  const [scriptOrgId, setScriptOrgId] = useState<string | null>();
   const scriptRun = useScriptRun({
     scopeKey: scriptScope,
+    orgId: scriptOrgId,
     busy: scriptBusy,
     setBusy: setScriptBusy,
   });
-  const { open: openScriptRun } = scriptRun;
+  const openScriptRun = (targets: ScriptTarget[]) => {
+    const [orgId, ...others] = new Set(targets.map((target) => target.orgId));
+    setScriptOrgId(targets.some((target) => !target.orgId) ? undefined : others.length > 0 ? null : orgId);
+    scriptRun.open(targets);
+  };
   const removedSkip = useRemovedDeviceSkip<DeviceRow>({
     scopeKey: scriptScope,
     onProceed: (_action, rows) => openScriptRun(rows.map(toScriptTarget)),
