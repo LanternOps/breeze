@@ -2541,6 +2541,7 @@
       "upToDevices_other": "Şu anda en fazla {{count}} cihaz",
       "startsWhenWindowOpens": "Bir pencere seçin; dağıtım pencere açıldığında başlar.",
       "windowStartNote": "Pencere zaten açıksa dağıtım oluşturulduktan kısa süre sonra başlar. Sonraki tekrarlarda değil, burada gösterilen sürede çalışır.",
+      "offlineDevicesNote": "O sırada kapalı olan cihazlar, yeniden çevrimiçi olduklarında, en fazla 7 gün sonra yükler.",
       "chooseWindow": "Bakım penceresi seçin",
       "windowOption": "{{name}}: {{start}} ile {{end}} arası",
       "loadingWindows": "Bakım pencereleri yükleniyor…",

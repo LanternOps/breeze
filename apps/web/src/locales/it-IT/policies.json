@@ -2541,6 +2541,7 @@
       "upToDevices_other": "Fino a {{count}} dispositivi al momento",
       "startsWhenWindowOpens": "Scegli una finestra; la distribuzione inizia quando si apre.",
       "windowStartNote": "Se la finestra è già aperta, la distribuzione inizia poco dopo la creazione. Viene eseguita nel periodo indicato qui, non nelle ripetizioni successive.",
+      "offlineDevicesNote": "I dispositivi spenti in quel momento eseguono l’installazione quando tornano online, fino a 7 giorni dopo.",
       "chooseWindow": "Scegli una finestra di manutenzione",
       "windowOption": "{{name}}: da {{start}} a {{end}}",
       "loadingWindows": "Caricamento delle finestre di manutenzione…",
