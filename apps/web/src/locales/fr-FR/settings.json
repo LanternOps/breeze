@@ -6990,7 +6990,8 @@
     "lastTestSucceeded": "Dernier test réussi",
     "lastTestFailed": "Dernier test échoué",
     "configured": "Configuré",
-    "notConfigured": "Non configuré"
+    "notConfigured": "Non configuré",
+    "belowCost": "{{summary}} — vente à perte"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Coût en {{currency}} — marge indisponible",

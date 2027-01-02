@@ -3578,5 +3578,12 @@
     "confirm": "Crea incidente",
     "created": "L’incidente di sicurezza è stato creato.",
     "open": "Apri incidente"
+  },
+  "vulnExplanations": {
+    "risk": "Punteggio di priorità Breeze (0–100): il punteggio CVSS riportato su 100, più un aumento per la probabilità di sfruttamento (EPSS). Le CVE con sfruttamento noto (KEV) non scendono mai sotto 85. Più è alto, prima va corretta.",
+    "cvss": "Punteggio di gravità standard del settore (0–10): indica quanto sarebbe dannoso uno sfruttamento, non quanto è probabile.",
+    "epss": "Probabilità di sfruttamento nei prossimi 30 giorni (EPSS di FIRST.org).",
+    "kev": "Presente nel catalogo Known Exploited Vulnerabilities della CISA: sfruttata attivamente in attacchi reali.",
+    "patch": "Pronta: una patch gestita è in attesa sul dispositivo ed è approvata; Correggi la installa. Aggiorna all’ultima versione: il fornitore ha una soluzione, ma nessuna patch gestita approvata è in attesa; aggiorna direttamente il software. —: non si conosce ancora una soluzione."
   }
 }

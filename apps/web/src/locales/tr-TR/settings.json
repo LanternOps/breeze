@@ -6990,7 +6990,8 @@
     "lastTestSucceeded": "Son test başarılı oldu",
     "lastTestFailed": "Son test başarısız oldu",
     "configured": "Yapılandırıldı",
-    "notConfigured": "Yapılandırılmadı"
+    "notConfigured": "Yapılandırılmadı",
+    "belowCost": "{{summary}} — maliyetin altında satış"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",

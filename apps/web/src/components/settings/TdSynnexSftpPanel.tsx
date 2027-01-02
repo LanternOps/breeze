@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import PermissionFieldset, { useMayChange } from './PermissionFieldset';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
@@ -114,6 +115,8 @@ function toNumber(value: string | number | null | undefined): number | null {
 
 function TdSynnexSftpPanel() {
   const { t } = useTranslation('settings');
+  // The callbacks below word their toasts in the language of the moment without being made anew with it.
+  const stableT = useStableT(t);
   const mayConnect = useMayChange('catalog', 'write', { partnerWide: true });
   const [status, setStatus] = useState<SftpStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
@@ -162,7 +165,7 @@ function TdSynnexSftpPanel() {
       console.error('[td-synnex-sftp] status load failed', err);
       // The server's own reason, or nothing: the title already says what failed.
       const message = err instanceof Error ? err.message : '';
-      if (quiet) showToast({ message: message || t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'), type: 'error' });
+      if (quiet) showToast({ message: message || stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'), type: 'error' });
       else setLoadError(message);
     } finally {
       setLoading(false);
@@ -195,10 +198,10 @@ function TdSynnexSftpPanel() {
       // A null body means the response wasn't valid JSON — treat that as a
       // failure rather than silently rendering an empty result set.
       if (body === null) {
-        throw new Error(t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailedInvalidResponse'));
+        throw new Error(stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailedInvalidResponse'));
       }
       if (isApiFailure(body, res.status)) {
-        throw new Error(extractApiError(body, t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed')));
+        throw new Error(extractApiError(body, stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed')));
       }
       const rows = body.data ?? [];
       // Nothing found: a sync may have loaded the file since the page was opened.
@@ -214,7 +217,7 @@ function TdSynnexSftpPanel() {
       setHasMore(false);
       setSearchedTerm(null);
       showToast({
-        message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed'),
+        message: err instanceof Error ? err.message : stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed'),
         type: 'error',
       });
     } finally {
@@ -253,14 +256,14 @@ function TdSynnexSftpPanel() {
             ...(password && password !== MASKED ? { password } : {}),
           }),
         }),
-        errorFallback: t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToSave'),
-        successMessage: t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsSaved'),
+        errorFallback: stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToSave'),
+        successMessage: stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsSaved'),
         onUnauthorized: UNAUTHORIZED,
       });
       setStatus(result.data);
       fillForm(result.data);
     } catch (err) {
-      handleActionError(err, 'TD SYNNEX price file settings failed to save.');
+      handleActionError(err, stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToSave'));
     } finally {
       setSaving(false);
     }
@@ -271,7 +274,7 @@ function TdSynnexSftpPanel() {
     try {
       const result = await runAction<{ data: SftpTestResult }>({
         request: () => fetchWithAuth('/catalog/distributors/td-synnex-sftp/test', { method: 'POST' }),
-        errorFallback: t('tdSynnexSftpPanel.tDSYNNEXPriceFileConnectionTestFailed'),
+        errorFallback: stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileConnectionTestFailed'),
         onUnauthorized: UNAUTHORIZED,
       });
       const outcome = result.data;
@@ -280,7 +283,7 @@ function TdSynnexSftpPanel() {
         // The route answers HTTP 200 with { data: { success: false } }, which
         // runAction's top-level failure check cannot see — toast it here.
         showToast({
-          message: outcome.error || t('tdSynnexSftpPanel.tDSYNNEXPriceFileConnectionTestFailed'),
+          message: outcome.error || stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileConnectionTestFailed'),
           type: 'error',
         });
       } else {
@@ -288,13 +291,13 @@ function TdSynnexSftpPanel() {
         // is generated. That is a successful connection, not a failure.
         showToast({
           message: outcome.fileFound
-            ? t('tdSynnexSftpPanel.connectedAndTheNightlyFileWasFound')
-            : t('tdSynnexSftpPanel.connectedButTheNightlyFileIsNotOnTheServerYet'),
+            ? stableT('tdSynnexSftpPanel.connectedAndTheNightlyFileWasFound')
+            : stableT('tdSynnexSftpPanel.connectedButTheNightlyFileIsNotOnTheServerYet'),
           type: 'success',
         });
       }
     } catch (err) {
-      handleActionError(err, 'TD SYNNEX price file connection test failed.');
+      handleActionError(err, stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileConnectionTestFailed'));
     } finally {
       setTesting(false);
       // Refresh lastTestStatus / lastTestAt / lastTestError, which the test route
@@ -311,17 +314,17 @@ function TdSynnexSftpPanel() {
           method: 'POST',
           body: JSON.stringify({ fingerprint }),
         }),
-        errorFallback: t('tdSynnexSftpPanel.serverKeyCouldNotBeAccepted'),
-        successMessage: t('tdSynnexSftpPanel.serverKeyAccepted'),
+        errorFallback: stableT('tdSynnexSftpPanel.serverKeyCouldNotBeAccepted'),
+        successMessage: stableT('tdSynnexSftpPanel.serverKeyAccepted'),
         onUnauthorized: UNAUTHORIZED,
       });
       setStatus(result.data);
     } catch (err) {
-      handleActionError(err, 'TD SYNNEX server key could not be accepted.');
+      handleActionError(err, stableT('tdSynnexSftpPanel.serverKeyCouldNotBeAccepted'));
     } finally {
       setAcceptingHostKey(false);
     }
-  }, [t]);
+  }, []);
 
   const syncNow = useCallback(async () => {
     setSyncing(true);
@@ -329,12 +332,12 @@ function TdSynnexSftpPanel() {
       // Enqueues a background job — the toast must say "queued", never "synced".
       await runAction<{ data: { queued: boolean; jobId: string } }>({
         request: () => fetchWithAuth('/catalog/distributors/td-synnex-sftp/sync', { method: 'POST' }),
-        errorFallback: t('tdSynnexSftpPanel.tDSYNNEXPriceFileSyncCouldNotBeQueued'),
-        successMessage: t('tdSynnexSftpPanel.tDSYNNEXPriceFileSyncQueued'),
+        errorFallback: stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSyncCouldNotBeQueued'),
+        successMessage: stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSyncQueued'),
         onUnauthorized: UNAUTHORIZED,
       });
     } catch (err) {
-      handleActionError(err, 'TD SYNNEX price file sync could not be queued.');
+      handleActionError(err, stableT('tdSynnexSftpPanel.tDSYNNEXPriceFileSyncCouldNotBeQueued'));
     } finally {
       setSyncing(false);
     }

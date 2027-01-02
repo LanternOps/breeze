@@ -3578,5 +3578,12 @@
     "confirm": "Créer l’incident",
     "created": "L’incident de sécurité a été créé.",
     "open": "Ouvrir l’incident"
+  },
+  "vulnExplanations": {
+    "risk": "Score de priorité Breeze (0–100) : le score CVSS ramené sur 100, plus un supplément selon la probabilité d’exploitation (EPSS). Les CVE dont l’exploitation est connue (KEV) ne descendent jamais sous 85. Plus le score est élevé, plus il faut corriger tôt.",
+    "cvss": "Score de gravité standard du secteur (0–10) : il indique les dégâts qu’une exploitation causerait, pas sa probabilité.",
+    "epss": "Probabilité d’exploitation dans les 30 prochains jours (EPSS de FIRST.org).",
+    "kev": "Figure au catalogue Known Exploited Vulnerabilities de la CISA : activement exploitée dans des attaques réelles.",
+    "patch": "Prêt : un correctif géré est en attente sur l’appareil et approuvé ; Corriger l’installe. Mettre à jour vers la dernière version : l’éditeur propose une solution, mais aucun correctif géré approuvé n’est en attente ; mettez le logiciel à jour directement. — : aucune solution n’est encore connue."
   }
 }

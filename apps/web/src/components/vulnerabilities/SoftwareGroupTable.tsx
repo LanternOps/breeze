@@ -6,7 +6,7 @@ import '@/lib/i18n';
 import HelpTooltip from '../shared/HelpTooltip';
 import { SeverityBadge } from './SeverityBadge';
 import { KevBadge } from './KevBadge';
-import { PATCH_EXPLANATION, RISK_EXPLANATION } from './vulnExplanations';
+import { patchExplanation, riskExplanation } from './vulnExplanations';
 import { groupPatchState } from './patchState';
 import { VulnEmptyState, type VulnEmptyVariant } from './VulnEmptyState';
 import { DEFAULT_DENSITY, densityTableClasses, readDensity, subscribeDensity, type Density } from '../../lib/density';
@@ -106,14 +106,14 @@ export function SoftwareGroupTable({
                 {t('softwareGroupTable.table.risk')}
                 {/* side="bottom": an upward bubble would clip against the
                     ResponsiveTable overflow-x-auto wrapper's top edge. */}
-                <HelpTooltip side="bottom" ariaLabel={t('softwareGroupTable.help.riskAria')} text={RISK_EXPLANATION} />
+                <HelpTooltip side="bottom" ariaLabel={t('softwareGroupTable.help.riskAria')} text={riskExplanation()} />
               </span>
             </th>
             <th className="px-4 py-3">{t('softwareGroupTable.table.devices')}</th>
             <th className="px-4 py-3">
               <span className="inline-flex items-center gap-1">
                 {t('softwareGroupTable.table.patch')}
-                <HelpTooltip side="bottom" ariaLabel={t('softwareGroupTable.help.patchAria')} text={PATCH_EXPLANATION} />
+                <HelpTooltip side="bottom" ariaLabel={t('softwareGroupTable.help.patchAria')} text={patchExplanation()} />
               </span>
             </th>
           </tr>
@@ -218,13 +218,13 @@ export function SoftwareGroupTable({
                 </span>
               </div>
               <div className="mt-3 space-y-2 border-t pt-3">
-                <CardField label={t('softwareGroupTable.table.risk')}><span className="text-sm tabular-nums" title={RISK_EXPLANATION}>{fmtRisk(g.maxRiskScore)}</span></CardField>
+                <CardField label={t('softwareGroupTable.table.risk')}><span className="text-sm tabular-nums" title={riskExplanation()}>{fmtRisk(g.maxRiskScore)}</span></CardField>
                 <CardField label={t('softwareGroupTable.table.devices')}>
                   <span className="text-sm tabular-nums">{t('softwareGroupTable.devices', { count: g.deviceCount })}</span>
                   <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">{t('softwareGroupTable.cves', { count: g.cveCount })}</span>
                 </CardField>
                 <CardField label={t('softwareGroupTable.table.patch')}>
-                  <PatchCellContent cell={patchCell(g)} title={PATCH_EXPLANATION} />
+                  <PatchCellContent cell={patchCell(g)} title={patchExplanation()} />
                 </CardField>
               </div>
             </DataCard>

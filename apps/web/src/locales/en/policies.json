@@ -2632,7 +2632,12 @@
       "serviceName": "Service name",
       "serviceNamePlaceholder": "e.g. ctrld",
       "serviceNameHint": "Windows service name, macOS launchd label or Linux systemd unit. Checked before and after install.",
-      "serviceNameInvalid": "Enter a service name without control characters or a leading \"-\" (256 bytes at most)."
+      "serviceNameInvalid": "Enter a service name without control characters or a leading \"-\" (256 bytes at most).",
+      "kinds": {
+        "registry": "Registry key/value",
+        "file_exists": "File or folder exists",
+        "file_version": "File version (Windows)"
+      }
     },
     "deviceDrawer": {
       "devicesWith": "Devices with {{name}}",
@@ -3099,7 +3104,18 @@
       "pickOneFromInsertVariable": "— pick one from Insert variable.",
       "menu": "menu",
       "undefined": "undefined",
-      "secretUnavailable": "Secret — a later release delivers it as an environment variable."
+      "secretUnavailable": "Secret — a later release delivers it as an environment variable.",
+      "groups": {
+        "customFields": "Custom fields",
+        "variables": "Variables"
+      },
+      "variables": {
+        "orgName": "Organization name",
+        "orgId": "Organization ID",
+        "siteName": "Site name",
+        "siteId": "Site ID",
+        "deviceHostname": "Device hostname"
+      }
     },
     "remediateConfirm": {
       "title": "Remediate \"{{name}}\"?",
@@ -3346,6 +3362,19 @@
       "deviceNotEligible": "The device could no longer take installs when its turn came, so nothing was sent to it.",
       "movedOrganization": "The device was moved to another organization, so nothing was sent to it.",
       "requesterInactive": "The user who created the deployment is no longer active, so nothing was sent to the device."
+    },
+    "edrReadiness": {
+      "connected": "Integration connected",
+      "accountKey": "Account key configured",
+      "accountKeyMissing": "Add your Huntress account key in Integrations",
+      "orgsMapped": "Organizations mapped",
+      "orgsMappedCount_one": "{{count}} org mapped",
+      "orgsMappedCount_other": "{{count}} orgs mapped",
+      "installerUploaded": "Installer uploaded",
+      "installerMissing": "Upload the installer",
+      "installerMissingHint": "Upload the SentinelOne installer (Versions tab)",
+      "siteToken": "Site token configured",
+      "siteTokenMissing": "Connect SentinelOne so the site token syncs"
     }
   },
   "inventoryFilters": {

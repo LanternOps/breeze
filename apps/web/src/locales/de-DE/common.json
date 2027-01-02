@@ -736,6 +736,18 @@
         "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
         "review": "Prüfen"
       }
+    },
+    "categories": {
+      "core": "Gerät",
+      "os": "Betriebssystem",
+      "hardware": "Hardware",
+      "network": "Netzwerk",
+      "metrics": "Metriken",
+      "software": "Software",
+      "hierarchy": "Hierarchie",
+      "custom": "Benutzerdefinierte Felder",
+      "computed": "Berechnet",
+      "patches": "Patches"
     }
   },
   "account": {
@@ -2472,6 +2484,16 @@
           "high": "Hoch",
           "medium": "Mittel",
           "low": "Niedrig"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Zeige mir eine Übersicht über die Einhaltung aller Konfigurationsrichtlinien",
+          "activeDeployments": "Liste alle aktiven Bereitstellungen und ihren Fortschritt auf",
+          "criticalPatches": "Welche kritischen Patches warten auf Freigabe?",
+          "alertOverview": "Gib mir eine Übersicht über die aktiven Warnungen nach Schweregrad",
+          "maintenanceWindows": "Welche Wartungsfenster sind gerade aktiv?",
+          "runAutomations": "Liste alle aktivierten Automatisierungen und ihre letzten Ausführungen auf",
+          "deviceGroups": "Zeige mir alle Gerätegruppen und die Anzahl ihrer Mitglieder",
+          "generateReport": "Erstelle einen zusammenfassenden Managementbericht für die Flotte"
         }
       },
       "FindingsFeed": {
@@ -3818,5 +3840,21 @@
     "none": "Keine passenden Geräte",
     "failed": "Geräte konnten nicht geladen werden",
     "label": "Gerät"
+  },
+  "loadErrors": {
+    "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+    "network": "Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "sessionExpired": "Sitzung abgelaufen – bitte melden Sie sich erneut an.",
+    "forbidden": "Sie sind nicht berechtigt, diese Daten anzuzeigen.",
+    "tooManyRequests": "Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.",
+    "server": "Serverfehler – bitte versuchen Sie es später erneut.",
+    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten."
+  },
+  "aiToolNames": {
+    "operator_plan": "KI-Aufgabenplan",
+    "list_operator_tasks": "KI-Aufgaben auflisten",
+    "get_operator_task": "KI-Aufgabe abrufen",
+    "create_operator_task": "KI-Aufgabe erstellen",
+    "operator_recipe": "KI-Aufgabe"
   }
 }

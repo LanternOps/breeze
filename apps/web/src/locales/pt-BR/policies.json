@@ -2632,7 +2632,12 @@
       "serviceName": "Nome do serviço",
       "serviceNamePlaceholder": "ex.: ctrld",
       "serviceNameHint": "Nome de serviço do Windows, rótulo launchd do macOS ou unidade systemd do Linux. Verificado antes e depois da instalação.",
-      "serviceNameInvalid": "Informe um nome de serviço sem caracteres de controle e sem \"-\" no início (no máximo 256 bytes)."
+      "serviceNameInvalid": "Informe um nome de serviço sem caracteres de controle e sem \"-\" no início (no máximo 256 bytes).",
+      "kinds": {
+        "registry": "Chave/valor do Registro",
+        "file_exists": "O arquivo ou a pasta existe",
+        "file_version": "Versão do arquivo (Windows)"
+      }
     },
     "deviceDrawer": {
       "devicesWith": "Dispositivos com {{name}}",
@@ -3099,7 +3104,18 @@
       "pickOneFromInsertVariable": "— escolha uma em Inserir variável.",
       "menu": "menu",
       "undefined": "undefined",
-      "secretUnavailable": "Secreto — uma versão futura o entregará como variável de ambiente."
+      "secretUnavailable": "Secreto — uma versão futura o entregará como variável de ambiente.",
+      "groups": {
+        "customFields": "Campos personalizados",
+        "variables": "Variáveis"
+      },
+      "variables": {
+        "orgName": "Nome da organização",
+        "orgId": "ID da organização",
+        "siteName": "Nome do local",
+        "siteId": "ID do local",
+        "deviceHostname": "Nome do host do dispositivo"
+      }
     },
     "remediateConfirm": {
       "title": "Corrigir \"{{name}}\"?",
@@ -3346,6 +3362,19 @@
       "deviceNotEligible": "O dispositivo não podia mais receber instalações quando chegou a vez dele, então nada foi enviado a ele.",
       "movedOrganization": "O dispositivo foi movido para outra organização, então nada foi enviado a ele.",
       "requesterInactive": "O usuário que criou a implantação não está mais ativo, então nada foi enviado ao dispositivo."
+    },
+    "edrReadiness": {
+      "connected": "Integração conectada",
+      "accountKey": "Chave da conta configurada",
+      "accountKeyMissing": "Adicione a chave da conta Huntress em Integrações",
+      "orgsMapped": "Organizações mapeadas",
+      "orgsMappedCount_one": "{{count}} organização mapeada",
+      "orgsMappedCount_other": "{{count}} organizações mapeadas",
+      "installerUploaded": "Instalador enviado",
+      "installerMissing": "Enviar o instalador",
+      "installerMissingHint": "Envie o instalador do SentinelOne (aba Versões)",
+      "siteToken": "Token do site configurado",
+      "siteTokenMissing": "Conecte o SentinelOne para que o token do site seja sincronizado"
     }
   },
   "inventoryFilters": {

@@ -736,6 +736,18 @@
         "proposed_other": "{{count}} proposte non sono ammesse.",
         "review": "Rivedi"
       }
+    },
+    "categories": {
+      "core": "Dispositivo",
+      "os": "Sistema operativo",
+      "hardware": "Hardware",
+      "network": "Rete",
+      "metrics": "Metriche",
+      "software": "Software",
+      "hierarchy": "Gerarchia",
+      "custom": "Campi personalizzati",
+      "computed": "Calcolati",
+      "patches": "Patch"
     }
   },
   "account": {
@@ -2472,6 +2484,16 @@
           "high": "Alto",
           "medium": "Medio",
           "low": "Basso"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Mostrami un riepilogo della conformità di tutti i criteri di configurazione",
+          "activeDeployments": "Elenca tutte le distribuzioni attive e il loro avanzamento",
+          "criticalPatches": "Quali patch critiche sono in attesa di approvazione?",
+          "alertOverview": "Dammi un riepilogo degli avvisi attivi per gravità",
+          "maintenanceWindows": "Quali finestre di manutenzione sono attive in questo momento?",
+          "runAutomations": "Elenca tutte le automazioni abilitate e la cronologia recente delle esecuzioni",
+          "deviceGroups": "Mostrami tutti i gruppi di dispositivi e il numero dei loro membri",
+          "generateReport": "Genera un report di sintesi per la direzione sulla flotta"
         }
       },
       "FindingsFeed": {
@@ -3818,5 +3840,21 @@
     "none": "Nessun dispositivo corrisponde",
     "failed": "Impossibile caricare i dispositivi",
     "label": "Dispositivo"
+  },
+  "loadErrors": {
+    "unexpected": "Si è verificato un errore imprevisto. Riprova.",
+    "network": "Errore di rete: controlla la connessione e riprova.",
+    "sessionExpired": "Sessione scaduta: accedi di nuovo.",
+    "forbidden": "Non hai il permesso per visualizzare questi dati.",
+    "tooManyRequests": "Troppe richieste: attendi un momento e riprova.",
+    "server": "Errore del server: riprova più tardi.",
+    "invalidResponse": "Ricevuta una risposta non valida dal server."
+  },
+  "aiToolNames": {
+    "operator_plan": "Piano di attività IA",
+    "list_operator_tasks": "Elenca attività IA",
+    "get_operator_task": "Ottieni attività IA",
+    "create_operator_task": "Crea attività IA",
+    "operator_recipe": "Attività IA"
   }
 }

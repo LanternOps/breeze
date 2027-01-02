@@ -14,6 +14,7 @@ import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, readBody, useRead } from '../shared/states';
 import { DETECTION_CLASSES } from './constants';
+import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 
 type Policy = {
   id: string;
@@ -35,6 +36,7 @@ type CreateScanModalProps = {
 
 export default function CreateScanModal({ onClose, onCreated }: CreateScanModalProps) {
   const { t } = useTranslation('security');
+  const { dataTypeLabel } = useSensitiveDataLabels();
   const [policyId, setPolicyId] = useState('');
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [deviceSearch, setDeviceSearch] = useState('');
@@ -216,7 +218,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
                         : 'hover:bg-muted'
                     }`}
                   >
-                    {cls.label}
+                    {dataTypeLabel(cls.value)}
                   </button>
                 ))}
               </div>

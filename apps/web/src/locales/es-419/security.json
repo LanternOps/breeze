@@ -3578,5 +3578,12 @@
     "confirm": "Crear incidente",
     "created": "Se creó el incidente de seguridad.",
     "open": "Abrir incidente"
+  },
+  "vulnExplanations": {
+    "risk": "Puntuación de prioridad de Breeze (0–100): la puntuación CVSS llevada a una escala de 100, más un aumento por la probabilidad de explotación (EPSS). Las CVE con explotación conocida (KEV) nunca bajan de 85. Cuanto más alta, antes hay que corregir.",
+    "cvss": "Puntuación de gravedad estándar del sector (0–10): indica cuánto daño causaría una explotación, no qué tan probable es.",
+    "epss": "Probabilidad de explotación en los próximos 30 días (EPSS de FIRST.org).",
+    "kev": "Figura en el catálogo Known Exploited Vulnerabilities de CISA: se explota activamente en ataques reales.",
+    "patch": "Listo: hay un parche gestionado pendiente en el dispositivo y aprobado; Remediar lo instala. Actualizar a la última versión: el proveedor tiene una solución, pero no hay ningún parche gestionado aprobado pendiente; actualice el software directamente. —: todavía no se conoce ninguna solución."
   }
 }

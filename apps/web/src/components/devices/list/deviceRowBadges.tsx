@@ -130,7 +130,7 @@ function secondaryConditions(t: TFunction, row: Row): Secondary[] {
       node: (
         <span
           data-testid={`device-${row.id}-agent-silent-badge`}
-          title={`Main agent has been silent for ${duration}. Watchdog is still reporting in, so the box is alive but the agent has wedged.`}
+          title={t('devices:deviceRowBadges.agentSilent', { duration })}
           className={PILL}
         >
           {t('devices:deviceList.agentSilent')} {duration}
@@ -303,9 +303,9 @@ export function reliabilityPresentation(
   const known = row.reliabilityTrend ? TREND_GLYPH[row.reliabilityTrend] : undefined;
   const trend = known && !provisional ? { glyph: known.glyph, label: t(/* i18n-dynamic */ known.key) } : null;
   const title = provisional
-    ? `Reliability ${score}/100 · provisional (recent fix or reimage)`
+    ? t('devices:deviceRowBadges.reliabilityProvisional', { score })
     : trend
-      ? `Reliability ${score}/100 · ${trend.label}`
-      : `Reliability ${score}/100`;
+      ? t('devices:deviceRowBadges.reliabilityTrend', { score, trend: trend.label })
+      : t('devices:deviceRowBadges.reliability', { score });
   return { provisional, title, trend };
 }

@@ -3578,5 +3578,12 @@
     "confirm": "Create incident",
     "created": "The security incident was created.",
     "open": "Open incident"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze priority score (0–100): the CVSS score scaled to 100, plus a bump for exploitation likelihood (EPSS). Known-exploited (KEV) CVEs never score below 85. Higher = fix sooner.",
+    "cvss": "Industry-standard severity score (0–10) for how damaging exploitation would be — not how likely it is.",
+    "epss": "Likelihood of exploitation in the next 30 days (FIRST.org EPSS).",
+    "kev": "On CISA's Known Exploited Vulnerabilities catalog — actively exploited in the wild.",
+    "patch": "Ready: a managed patch is pending on the device and approved — Remediate installs it. Update to latest: the vendor has a fix but no approved managed patch is pending; update the software directly. —: no fix is known yet."
   }
 }

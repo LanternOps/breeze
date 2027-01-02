@@ -736,6 +736,18 @@
         "proposed_other": "{{count}} propositions ne sont pas admises.",
         "review": "Examiner"
       }
+    },
+    "categories": {
+      "core": "Appareil",
+      "os": "Système d’exploitation",
+      "hardware": "Matériel",
+      "network": "Réseau",
+      "metrics": "Métriques",
+      "software": "Logiciels",
+      "hierarchy": "Hiérarchie",
+      "custom": "Champs personnalisés",
+      "computed": "Calculés",
+      "patches": "Correctifs"
     }
   },
   "account": {
@@ -2472,6 +2484,16 @@
           "high": "Élevée",
           "medium": "Moyenne",
           "low": "Faible"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Montre-moi un résumé de conformité pour toutes les politiques de configuration",
+          "activeDeployments": "Liste tous les déploiements actifs et leur progression",
+          "criticalPatches": "Quels correctifs critiques sont en attente d’approbation ?",
+          "alertOverview": "Donne-moi un résumé des alertes actives par gravité",
+          "maintenanceWindows": "Quelles fenêtres de maintenance sont actives en ce moment ?",
+          "runAutomations": "Liste toutes les automatisations activées et leur historique d’exécution récent",
+          "deviceGroups": "Montre-moi tous les groupes d’appareils et leur nombre de membres",
+          "generateReport": "Génère un rapport de synthèse pour la direction sur le parc"
         }
       },
       "FindingsFeed": {
@@ -3818,5 +3840,21 @@
     "none": "Aucun appareil ne correspond",
     "failed": "Impossible de charger les appareils",
     "label": "Dispositif"
+  },
+  "loadErrors": {
+    "unexpected": "Une erreur inattendue s’est produite. Veuillez réessayer.",
+    "network": "Erreur réseau — vérifiez votre connexion et réessayez.",
+    "sessionExpired": "Session expirée — veuillez vous reconnecter.",
+    "forbidden": "Vous n’avez pas l’autorisation de consulter ces données.",
+    "tooManyRequests": "Trop de requêtes — patientez un instant et réessayez.",
+    "server": "Erreur du serveur — veuillez réessayer plus tard.",
+    "invalidResponse": "Le serveur a envoyé une réponse non valide."
+  },
+  "aiToolNames": {
+    "operator_plan": "Plan de tâche IA",
+    "list_operator_tasks": "Lister les tâches IA",
+    "get_operator_task": "Obtenir une tâche IA",
+    "create_operator_task": "Créer une tâche IA",
+    "operator_recipe": "Tâche IA"
   }
 }

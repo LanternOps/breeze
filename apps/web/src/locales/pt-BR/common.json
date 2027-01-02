@@ -736,6 +736,18 @@
         "proposed_other": "{{count}} propostas não estão admitidas.",
         "review": "Revisar"
       }
+    },
+    "categories": {
+      "core": "Dispositivo",
+      "os": "Sistema operacional",
+      "hardware": "Hardware",
+      "network": "Rede",
+      "metrics": "Métricas",
+      "software": "Software",
+      "hierarchy": "Hierarquia",
+      "custom": "Campos personalizados",
+      "computed": "Calculados",
+      "patches": "Correções"
     }
   },
   "account": {
@@ -2472,6 +2484,16 @@
           "high": "Alto",
           "medium": "Médio",
           "low": "Baixo"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Mostre um resumo de conformidade de todas as políticas de configuração",
+          "activeDeployments": "Liste todas as implantações ativas e seu progresso",
+          "criticalPatches": "Quais correções críticas estão aguardando aprovação?",
+          "alertOverview": "Dê um resumo dos alertas ativos por gravidade",
+          "maintenanceWindows": "Quais janelas de manutenção estão ativas agora?",
+          "runAutomations": "Liste todas as automações habilitadas e seu histórico recente de execuções",
+          "deviceGroups": "Mostre todos os grupos de dispositivos e o número de membros",
+          "generateReport": "Gere um relatório de resumo executivo da frota"
         }
       },
       "FindingsFeed": {
@@ -3818,5 +3840,21 @@
     "none": "Nenhum dispositivo corresponde",
     "failed": "Não foi possível carregar os dispositivos",
     "label": "Dispositivo"
+  },
+  "loadErrors": {
+    "unexpected": "Ocorreu um erro inesperado. Tente novamente.",
+    "network": "Erro de rede — verifique sua conexão e tente novamente.",
+    "sessionExpired": "Sessão expirada — entre novamente.",
+    "forbidden": "Você não tem permissão para visualizar estes dados.",
+    "tooManyRequests": "Muitas solicitações — aguarde um momento e tente novamente.",
+    "server": "Erro do servidor — tente novamente mais tarde.",
+    "invalidResponse": "Foi recebida uma resposta inválida do servidor."
+  },
+  "aiToolNames": {
+    "operator_plan": "Plano de tarefa de IA",
+    "list_operator_tasks": "Listar tarefas de IA",
+    "get_operator_task": "Obter tarefa de IA",
+    "create_operator_task": "Criar tarefa de IA",
+    "operator_recipe": "Tarefa de IA"
   }
 }

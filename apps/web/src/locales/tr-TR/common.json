@@ -736,6 +736,18 @@
         "proposed_other": "{{count}} öneri kabul edilmedi.",
         "review": "İncele"
       }
+    },
+    "categories": {
+      "core": "Cihaz",
+      "os": "İşletim Sistemi",
+      "hardware": "Donanım",
+      "network": "Ağ",
+      "metrics": "Metrikler",
+      "software": "Yazılım",
+      "hierarchy": "Hiyerarşi",
+      "custom": "Özel Alanlar",
+      "computed": "Hesaplanan",
+      "patches": "Yamalar"
     }
   },
   "account": {
@@ -2472,6 +2484,16 @@
           "high": "Yüksek",
           "medium": "Orta",
           "low": "Düşük"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Tüm yapılandırma politikaları için bir uyumluluk özeti göster",
+          "activeDeployments": "Tüm etkin dağıtımları ve ilerleme durumlarını listele",
+          "criticalPatches": "Hangi kritik yamalar onay bekliyor?",
+          "alertOverview": "Etkin uyarıların önem derecesine göre bir özetini ver",
+          "maintenanceWindows": "Şu anda hangi bakım aralıkları etkin?",
+          "runAutomations": "Etkin tüm otomasyonları ve son çalıştırma geçmişlerini listele",
+          "deviceGroups": "Tüm cihaz gruplarını ve üye sayılarını göster",
+          "generateReport": "Filo için bir yönetici özeti raporu oluştur"
         }
       },
       "FindingsFeed": {
@@ -3818,5 +3840,21 @@
     "none": "Eşleşen cihaz yok",
     "failed": "Cihazlar yüklenemedi",
     "label": "Cihaz"
+  },
+  "loadErrors": {
+    "unexpected": "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.",
+    "network": "Ağ hatası — bağlantınızı kontrol edip tekrar deneyin.",
+    "sessionExpired": "Oturumun süresi doldu — lütfen yeniden oturum açın.",
+    "forbidden": "Bu verileri görüntüleme izniniz yok.",
+    "tooManyRequests": "Çok fazla istek — lütfen biraz bekleyip tekrar deneyin.",
+    "server": "Sunucu hatası — lütfen daha sonra tekrar deneyin.",
+    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı."
+  },
+  "aiToolNames": {
+    "operator_plan": "Yapay Zekâ Görev Planı",
+    "list_operator_tasks": "Yapay Zekâ Görevlerini Listele",
+    "get_operator_task": "Yapay Zekâ Görevini Al",
+    "create_operator_task": "Yapay Zekâ Görevi Oluştur",
+    "operator_recipe": "Yapay Zekâ Görevi"
   }
 }

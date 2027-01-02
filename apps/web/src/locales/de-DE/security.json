@@ -3578,5 +3578,12 @@
     "confirm": "Vorfall erstellen",
     "created": "Der Sicherheitsvorfall wurde erstellt.",
     "open": "Vorfall öffnen"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze-Prioritätswert (0–100): der auf 100 hochgerechnete CVSS-Score plus ein Zuschlag für die Wahrscheinlichkeit einer Ausnutzung (EPSS). Bekanntermaßen ausgenutzte CVEs (KEV) liegen nie unter 85. Je höher der Wert, desto früher beheben.",
+    "cvss": "Branchenüblicher Schweregrad-Score (0–10): Er sagt, wie schädlich eine Ausnutzung wäre, nicht wie wahrscheinlich sie ist.",
+    "epss": "Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen (EPSS von FIRST.org).",
+    "kev": "Steht im Katalog Known Exploited Vulnerabilities der CISA: wird in echten Angriffen aktiv ausgenutzt.",
+    "patch": "Bereit: Ein verwalteter Patch steht auf dem Gerät aus und ist freigegeben; „Abhilfe schaffen“ installiert ihn. Auf die neueste Version aktualisieren: Der Hersteller hat eine Lösung, aber es steht kein freigegebener verwalteter Patch aus; aktualisieren Sie die Software direkt. —: Es ist noch keine Lösung bekannt."
   }
 }

@@ -15,15 +15,16 @@ interface DetectionRulesEditorProps {
 }
 const REGISTRY_HIVES: RegistryHive[] = ["HKLM", "HKCU", "HKCR", "HKU", "HKCC"];
 type EditableRuleType = DetectionRule["type"];
-const RULE_TYPE_LABELS: Record<EditableRuleType, string> = {
-  registry: "Registry key/value",
-  file_exists: "File or folder exists",
-  msi_product_code: "MSI product code",
-  file_version: "File version (Windows)",
-  service_running: "Service running",
+/** Keys, not words: a word read when this file loads would stay English. */
+const RULE_TYPE_LABEL_KEYS: Record<EditableRuleType, string> = {
+  registry: "policies:software.detectionRulesEditor.kinds.registry",
+  file_exists: "policies:software.detectionRulesEditor.kinds.file_exists",
+  msi_product_code: "policies:software.detectionRulesEditor.mSIProductCode",
+  file_version: "policies:software.detectionRulesEditor.kinds.file_version",
+  service_running: "policies:software.detectionRulesEditor.serviceRunning",
 };
 function isEditableRuleType(type: string): type is EditableRuleType {
-  return Object.prototype.hasOwnProperty.call(RULE_TYPE_LABELS, type);
+  return Object.prototype.hasOwnProperty.call(RULE_TYPE_LABEL_KEYS, type);
 }
 // Mirrors the shared schema (and the agent's validServiceName): no control
 // characters, no leading "-", not blank, at most 256 UTF-8 bytes.
@@ -149,10 +150,10 @@ export default function DetectionRulesEditor({
                     className="h-9 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
                     {(
-                      Object.keys(RULE_TYPE_LABELS) as EditableRuleType[]
+                      Object.keys(RULE_TYPE_LABEL_KEYS) as EditableRuleType[]
                     ).map((type) => (
                       <option key={type} value={type}>
-                        {RULE_TYPE_LABELS[type]}
+                        {i18n.t(/* i18n-dynamic */ RULE_TYPE_LABEL_KEYS[type])}
                       </option>
                     ))}
                   </select>

@@ -3498,6 +3498,9 @@
       "warranty": {
         "status": "Garantiestatus"
       }
+    },
+    "descriptions": {
+      "groupId": "Gruppenmitgliedschaft. Beim Ausschließen einer dynamischen Gruppe gelten ihre Mitglieder aus der letzten Auswertung."
     }
   },
   "filterPreviewFooter": {
@@ -6280,6 +6283,11 @@
       "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
       "retry": "Erneut versuchen",
       "selectAllOrgs": "Wählen Sie alle Organisationen aus, um die Geräte dieser Gruppe zu prüfen."
+    },
+    "errors": {
+      "group": "Die Gruppe konnte nicht geladen werden ({{status}})",
+      "list": "Die Prüfliste konnte nicht geladen werden ({{status}})",
+      "changed": "Die Gruppe hat sich geändert, während ihre Prüfliste geladen wurde. Laden Sie sie neu."
     }
   },
   "restartBitLockerChoice": {
@@ -6598,5 +6606,18 @@
       "drift": "Abweichungen",
       "overLimit": "Unbekannt: Das Gerät hat mehr gemeldet, als gespeichert wird."
     }
+  },
+  "unknownOs": "Unbekanntes Betriebssystem",
+  "linkVmHostModal": {
+    "title": "Als VM-Host + Gäste verknüpfen",
+    "description_one": "Wählen Sie den Hostserver. Das andere Gerät wird zur Gast-VM und steht in der Geräteliste darunter. Es bleibt ein vollständig verwalteter Endpoint mit eigenem Inventar und eigenem Verlauf.",
+    "description_other": "Wählen Sie den Hostserver. Die anderen {{count}} Geräte werden zu Gast-VMs und stehen in der Geräteliste darunter. Jedes bleibt ein vollständig verwalteter Endpoint mit eigenem Inventar und eigenem Verlauf.",
+    "link": "Geräte verknüpfen"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "Der Hauptagent meldet sich seit {{duration}} nicht. Der Watchdog meldet sich noch: Das Gerät läuft also, aber der Agent hängt.",
+    "reliability": "Zuverlässigkeit {{score}}/100",
+    "reliabilityTrend": "Zuverlässigkeit {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Zuverlässigkeit {{score}}/100 · vorläufig (kürzlich repariert oder neu aufgesetzt)"
   }
 }

@@ -3498,6 +3498,9 @@
       "warranty": {
         "status": "Warranty Status"
       }
+    },
+    "descriptions": {
+      "groupId": "Group membership. Excluding a dynamic group uses its last evaluated membership."
     }
   },
   "filterPreviewFooter": {
@@ -6280,6 +6283,11 @@
       "error": "Could not load the review list: {{message}}",
       "retry": "Retry",
       "selectAllOrgs": "Select all organizations to review this group's devices."
+    },
+    "errors": {
+      "group": "Could not load the group ({{status}})",
+      "list": "Could not load the review list ({{status}})",
+      "changed": "The group changed while its review list was loading. Reload it."
     }
   },
   "restartBitLockerChoice": {
@@ -6598,5 +6606,18 @@
       "drift": "Drift",
       "overLimit": "Unknown: the device reported more than is stored."
     }
+  },
+  "unknownOs": "Unknown OS",
+  "linkVmHostModal": {
+    "title": "Link as VM host + guests",
+    "description_one": "Pick the host server. The other device becomes a guest VM nested under it in the device list — it stays a fully managed endpoint with its own inventory and history.",
+    "description_other": "Pick the host server. The other {{count}} devices become guest VMs nested under it in the device list — each stays a fully managed endpoint with its own inventory and history.",
+    "link": "Link devices"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "Main agent has been silent for {{duration}}. Watchdog is still reporting in, so the box is alive but the agent has wedged.",
+    "reliability": "Reliability {{score}}/100",
+    "reliabilityTrend": "Reliability {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Reliability {{score}}/100 · provisional (recent fix or reimage)"
   }
 }
