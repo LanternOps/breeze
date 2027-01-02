@@ -4061,6 +4061,7 @@
       "empty": {
         "title": "Nothing is being monitored yet",
         "titleWithCheck": "No SNMP health data",
+        "checkActive": "A network check is active for this asset, so reachability is still tracked.",
         "descriptionWithCheck": "A network check is active for this asset, so reachability is still tracked. Turn on SNMP to also collect health data.",
         "action": "Set up monitoring",
         "benefit": {

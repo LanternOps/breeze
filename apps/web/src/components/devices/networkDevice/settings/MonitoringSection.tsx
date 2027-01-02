@@ -241,7 +241,8 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
       onSave={mayChange ? handleSave : undefined}
       onCancel={() => { setDraft(baseline); setError(undefined); setConflict(false); }}>
       <div className="space-y-5">
-        {loading && <p role="status" className="text-sm text-muted-foreground">{t('common:states.loading')}</p>}
+        {/* Without a stored setup it depends on the person what there is to show. */}
+        {(loading || (detail && !snmp && unlocked && !mayChange)) && <p role="status" className="text-sm text-muted-foreground">{t('common:states.loading')}</p>}
         {!loading && detailError && (
           <div className="flex flex-wrap items-center gap-3">
             <p role="alert" className="text-sm text-destructive">{detailError}</p>
@@ -255,7 +256,7 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
         {!loading && detail && !snmp && !unlocked && (
           <p className="text-sm text-muted-foreground" data-testid="network-settings-monitoring-unset">SNMP · {t('networkDeviceDetailPage.notConfigured')}</p>
         )}
-        {!loading && detail && (snmp || unlocked) && <PermissionFieldset allowed={unlocked} note={false}><SnmpConfigForm draft={draft} onChange={(patch) => setDraft((value) => ({ ...value, ...patch }))}
+        {!loading && detail && (snmp || mayChange) && <PermissionFieldset allowed={unlocked} note={false}><SnmpConfigForm draft={unlocked ? draft : baseline} onChange={(patch) => setDraft((value) => ({ ...value, ...patch }))}
           templates={templates} templatesError={templatesError} suggestion={mayChange ? suggestion : null}
           onUseSuggestion={() => { if (suggestion) setDraft((value) => ({ ...value, templateId: suggestion.templateId })); }}
           hasStoredCommunity={hasStoredCommunity} hasStoredAuthPassword={Boolean(snmp?.authPassword)}

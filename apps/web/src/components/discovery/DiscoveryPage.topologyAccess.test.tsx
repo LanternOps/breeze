@@ -1,15 +1,17 @@
 /** The map of Discovery reads with topology:read; the other tabs with devices:read. */
 import '@/lib/i18n';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
 import { useAuthStore } from '@/stores/auth';
 
 const fetchMock = vi.hoisted(() => vi.fn());
+const readAccount = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: fetchMock,
+  fetchAndApplyPreferences: readAccount,
 }));
 vi.mock('../topology/TopologyEntry', () => ({ default: () => <div data-testid="stub-map" /> }));
 const org = vi.hoisted(() => ({
@@ -35,6 +37,7 @@ beforeEach(() => {
   // jsdom measures every width as 0, and the tab strip would fold its tabs away.
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
   Object.assign(org, { currentOrgId: 'org-1', allOrgs: false });
+  readAccount.mockReset().mockImplementation(() => new Promise(() => {}));
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ data: [], pagination: { total: 0 } }), { status: 200 }));
 });
@@ -45,7 +48,7 @@ describe('the Topology tab of Discovery', () => {
     await open('#topology');
     expect(tab('topology')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('stub-map')).toBeInTheDocument();
-    expect(screen.getByRole('tabpanel')).toHaveAccessibleName(tab('topology')!.textContent!);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tab('topology')!.id);
   });
 
   it('is not listed without it; the other tabs are', async () => {
@@ -78,5 +81,17 @@ describe('the Topology tab of Discovery', () => {
     expect(screen.getByTestId('discovery-topology-loading')).toBeInTheDocument();
     act(() => signIn(['devices:read', 'topology:read']));
     expect(screen.getByTestId('stub-map')).toBeInTheDocument();
+  });
+
+  it('when the permissions cannot be read, the link says so and can read them again', async () => {
+    signIn(undefined);
+    readAccount.mockResolvedValueOnce(undefined);
+    await open('#topology');
+    expect(screen.queryByTestId('access-denied')).toBeNull();
+    expect(screen.getByTestId('discovery-topology-permissions-error')).toBeInTheDocument();
+    readAccount.mockImplementationOnce(async () => signIn(['devices:read', 'topology:read']));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /try again|retry/i })); });
+    expect(screen.getByTestId('stub-map')).toBeInTheDocument();
+    expect(readAccount).toHaveBeenCalledTimes(2);
   });
 });

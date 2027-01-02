@@ -187,6 +187,27 @@ describe('the settings', () => {
     expect(screen.queryByTestId('network-settings-snmp-version')).toBeNull();
   });
 
+  it('without SNMP no form of a new setup stands there while the permissions are on their way', async () => {
+    signIn(undefined);
+    await open('#overview/settings/monitoring', { snmp: null });
+    expect(screen.queryByTestId('network-settings-snmp-version')).toBeNull();
+    expect(screen.queryByTestId('network-settings-monitoring-unset')).toBeNull();
+    act(() => signIn(WRITER));
+    expect(screen.getByTestId('network-settings-snmp-version')).toBeEnabled();
+  });
+
+  it.each([
+    ['identity', 'network-settings-identity-name', 'Main Switch'],
+    ['monitoring', 'network-settings-snmp-port', 1161],
+  ])('%s: what was typed before the fields were locked does not stand there as a stored value', async (section, field, stored) => {
+    signIn(undefined);
+    await open(`#overview/settings/${section}`);
+    fireEvent.change(screen.getByTestId(field), { target: { value: '99' } });
+    act(() => signIn(READER));
+    expect(screen.getByTestId(field)).toBeDisabled();
+    expect(screen.getByTestId(field)).toHaveValue(stored);
+  });
+
   it('an asset without a link: only a person who may change it is offered one', async () => {
     const unlinked = { asset: { linkedDeviceId: null, linkedDeviceName: null } };
     signIn(READER);

@@ -86,6 +86,8 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     else setDraft(baseline);
   }, [baseline, draft, saving]);
 
+  // Typed before it was known that it may not be saved: locked fields show what is stored.
+  const shown = unlocked ? draft : baseline;
   const dirty =
     draft.label.trim() !== baseline.label.trim()
     || draft.notes !== baseline.notes
@@ -167,12 +169,12 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
           <div className="space-y-1">
             <label htmlFor="network-settings-identity-name" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.displayName')}</label>
             <input id="network-settings-identity-name" data-testid="network-settings-identity-name" maxLength={255} className={fieldClass}
-              value={draft.label} onChange={(event) => setDraft((d) => ({ ...d, label: event.target.value }))} />
+              value={shown.label} onChange={(event) => setDraft((d) => ({ ...d, label: event.target.value }))} />
           </div>
           <div className="space-y-1">
             <label htmlFor="network-settings-identity-type" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.type')}</label>
             <select id="network-settings-identity-type" data-testid="network-settings-identity-type" className={fieldClass}
-              value={draft.type} onChange={(event) => setDraft((d) => ({ ...d, type: event.target.value as DiscoveredAssetType }))}>
+              value={shown.type} onChange={(event) => setDraft((d) => ({ ...d, type: event.target.value as DiscoveredAssetType }))}>
               {!isPatchableAssetType(asset.type) && <option value={asset.type} disabled>{t(/* i18n-dynamic */ typeConfig[asset.type].labelKey)}</option>}
               {ASSET_TYPE_GROUPS.map((group) => (
                 <optgroup key={group.labelKey} label={t(/* i18n-dynamic */ group.labelKey)}>
@@ -192,18 +194,18 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
                 )}
               </div>
             )}
-            {draft.type !== baseline.type && <p data-testid="network-settings-identity-type-consequence" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeConsequence')}</p>}
+            {shown.type !== baseline.type && <p data-testid="network-settings-identity-type-consequence" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeConsequence')}</p>}
           </div>
           <div className="space-y-1">
             <label htmlFor="network-settings-identity-tags" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.tags')}</label>
             <input id="network-settings-identity-tags" data-testid="network-settings-identity-tags" aria-describedby={mayChange ? 'network-settings-identity-tags-hint' : undefined} className={fieldClass}
-              value={draft.tags} onChange={(event) => setDraft((d) => ({ ...d, tags: event.target.value }))} />
+              value={shown.tags} onChange={(event) => setDraft((d) => ({ ...d, tags: event.target.value }))} />
             {mayChange && <p id="network-settings-identity-tags-hint" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.tagsHint')}</p>}
           </div>
           <div className="space-y-1">
             <label htmlFor="network-settings-identity-notes" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.notes')}</label>
             <textarea id="network-settings-identity-notes" data-testid="network-settings-identity-notes" rows={4} className={fieldClass}
-              value={draft.notes} onChange={(event) => setDraft((d) => ({ ...d, notes: event.target.value }))} />
+              value={shown.notes} onChange={(event) => setDraft((d) => ({ ...d, notes: event.target.value }))} />
           </div>
           {conflict && <p role="alert" data-testid="network-settings-identity-conflict" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">{t('networkDeviceDetailPage.settings.identity.conflict')}</p>}
         </fieldset>

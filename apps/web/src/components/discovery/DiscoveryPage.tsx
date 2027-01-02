@@ -29,7 +29,7 @@ import NetworkTopologyMap from './NetworkTopologyMap';
 import { changesFiltersForOtherSite } from './networkChangeFilter';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ActionError, runAction } from '../../lib/runAction';
@@ -611,6 +611,17 @@ export default function DiscoveryPage() {
   const mayReadTopology = can('topology', 'read');
   // A link to the map: no panel then, for there is no tab that names it.
   const mapWithheld = activeTab === 'topology' && !mayReadTopology;
+  // The shell reads the permissions once for a session; a map that waits for them asks itself.
+  const mapUndecided = mapWithheld && permissions === undefined;
+  const [permissionsFailed, setPermissionsFailed] = useState(false);
+  const readPermissions = useCallback(async () => {
+    setPermissionsFailed(false);
+    await fetchAndApplyPreferences();
+    setPermissionsFailed(true); // seen only while they are still not known
+  }, []);
+  useEffect(() => {
+    if (mapUndecided) void readPermissions();
+  }, [mapUndecided, readPermissions]);
 
   const newProfileReasonId = useId();
 
@@ -686,7 +697,14 @@ export default function DiscoveryPage() {
 
       <div {...(mapWithheld ? {} : { role: 'tabpanel', id: overflowPanelId(activeTab, TAB_PREFIX), 'aria-labelledby': overflowTabId(activeTab, TAB_PREFIX) })}>
       {mapWithheld ? (
-        permissions === undefined
+        mapUndecided && permissionsFailed ? (
+          <LoadErrorState
+            error={{ kind: 'error', message: t('networkTopologyMap.errors.generic'), retryable: true }}
+            onRetry={() => void readPermissions()}
+            title={t('networkTopologyMap.errors.fetch')}
+            testId="discovery-topology-permissions-error"
+          />
+        ) : mapUndecided
           ? <p role="status" data-testid="discovery-topology-loading" className="text-sm text-muted-foreground">{t('networkTopologyMap.loading')}</p>
           : <AccessDenied />
       ) : allOrgsMode && activeTab !== 'assets' ? (

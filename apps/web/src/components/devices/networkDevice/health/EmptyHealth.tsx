@@ -39,8 +39,9 @@ export function EmptyHealth({ assetType, hasNetworkCheck, onSetUpMonitoring }: H
         testId="network-detail-health-empty"
         icon={<Activity aria-hidden="true" />}
         title={title}
-        // Both say what to do, which only helps a person who may.
-        description={onSetUpMonitoring && description}
+        // What to do about it only helps a person who may. That a check runs is there for everybody.
+        description={onSetUpMonitoring ? description
+          : hasNetworkCheck ? t('networkDeviceDetailPage.health.empty.checkActive') : undefined}
         action={onSetUpMonitoring && (
           <button
             type="button"

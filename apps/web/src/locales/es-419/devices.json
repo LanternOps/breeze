@@ -4061,6 +4061,7 @@
       "empty": {
         "title": "Todavía no se está monitoreando nada",
         "titleWithCheck": "Sin datos de estado SNMP",
+        "checkActive": "Hay una verificación de red activa para este activo, por lo que la accesibilidad sigue monitoreándose.",
         "descriptionWithCheck": "Hay una verificación de red activa para este activo, por lo que la accesibilidad sigue monitoreándose. Activa SNMP para recopilar también datos de estado.",
         "action": "Configurar monitoreo",
         "benefit": {

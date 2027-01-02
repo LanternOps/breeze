@@ -4061,6 +4061,7 @@
       "empty": {
         "title": "Es wird noch nichts überwacht",
         "titleWithCheck": "Keine SNMP-Integritätsdaten",
+        "checkActive": "Für dieses Asset ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst.",
         "descriptionWithCheck": "Für dieses Asset ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst. Aktivieren Sie SNMP, um zusätzlich Integritätsdaten zu erfassen.",
         "action": "Überwachung einrichten",
         "benefit": {

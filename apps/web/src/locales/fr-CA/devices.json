@@ -4061,6 +4061,7 @@
       "empty": {
         "title": "Aucune surveillance n’est encore en place",
         "titleWithCheck": "Aucune donnée de santé SNMP",
+        "checkActive": "Un contrôle réseau est actif pour cet actif : la joignabilité reste donc suivie.",
         "descriptionWithCheck": "Un contrôle réseau est actif pour cet actif : la joignabilité reste donc suivie. Activez SNMP pour collecter aussi des données de santé.",
         "action": "Configurer la surveillance",
         "benefit": {
