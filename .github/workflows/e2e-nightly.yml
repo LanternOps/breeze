@@ -81,7 +81,6 @@ jobs:
           AI_OPERATOR_RECIPE_IDENTITY_OFFBOARDING_ENABLED=true
           AI_OPERATOR_RECIPE_IDENTITY_ONBOARDING_ENABLED=true
           MCP_OAUTH_ENABLED=true
-          ANTHROPIC_API_KEY=sk-ant-placeholder-e2e-not-a-key
           MCP_LLM_PROVIDER=openai-compatible
           MCP_LLM_BASE_URL=http://mock-llm:8080/v1
           MCP_LLM_API_KEY=e2e-mock-key

@@ -94,7 +94,7 @@ test('e2e specs: named → that job; config-selected → that job; otherwise unr
     ['tests/topology-baseline.spec.ts', 'topology-browser-gate'],
   ]) assert.deepEqual(queue.routeOwnTest(`e2e-tests/${path}`, context).jobs, [name]);
   assert.deepEqual(queue.routeOwnTest('e2e-tests/tests/multi-currency.spec.ts', context).jobs, ['portal-dev-e2e']);
-  const path = 'e2e-tests/tests/document-renderer.spec.ts';
+  const path = 'e2e-tests/tests/document-renderer-matrix.spec.ts';
   const out = select([path], []);
   assert.deepEqual(out.unrun_own_tests, [path]);
   assert.equal(out.mode, 'shadow');
