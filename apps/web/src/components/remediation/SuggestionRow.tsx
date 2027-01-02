@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { CheckCheck, CheckCircle, PencilLine, PlayCircle, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, XCircle } from 'lucide-react';
 
 import { usePermissions } from '../../lib/permissions';
-import { EntityLink } from '../shared/EntityLink';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { trackRecordText } from './suggestionGroups';
 import {
   canExecuteSuggestion,
@@ -87,7 +87,7 @@ function previewNames(
 
   const targetId = singleTargetDeviceId(suggestion);
   const name = (targetId && device?.id === targetId && device.name) || targetDeviceLabel(suggestion, t);
-  const where = targetId ? <EntityLink kind="device" id={can('devices', 'read') ? targetId : ''} name={name} /> : name;
+  const where = targetId ? <EntityLink kind="device" id={can('devices', 'read') ? targetId : ''} name={name} className={WHOLE_ENTITY_NAME} /> : name;
 
   const source = sourceTitle || (PREVIEW_SOURCES.has(sourceType)
     ? t(/* i18n-dynamic */ `longTail.remediation.RemediationSuggestionsPanel.sources.${sourceType}`)

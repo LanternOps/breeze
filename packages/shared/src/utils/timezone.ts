@@ -135,7 +135,7 @@ export const CURRENT_ZONE_NAMES: Readonly<Record<string, string>> = {
   'US/Pacific': 'America/Los_Angeles',
   'US/Samoa': 'Pacific/Pago_Pago',
   'W-SU': 'Europe/Moscow',
-  // Names that JavaScript lists itself. They stand last: the picker finds a zone by the last former name here.
+  // Names that JavaScript lists itself.
   'Africa/Asmera': 'Africa/Asmara',
   'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
   'America/Catamarca': 'America/Argentina/Catamarca',

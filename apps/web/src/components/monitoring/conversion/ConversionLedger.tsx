@@ -65,7 +65,8 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
     } finally { setBusy(false); await load(); }
   };
   const retry = () => load(failure?.cursor);
-  if (readOnly && !mayRead) return null;
+  // A reader has nothing to do here: no box that only says that there is no history.
+  if (readOnly && (!mayRead || (rows.length === 0 && !error))) return null;
   return <section data-testid="conversion-ledger" className="rounded border p-4">
     <StateRegion label={t('monitoring:conversion.ledger.title')} className="space-y-3">
     <h3>{t('monitoring:conversion.ledger.title')}</h3>
