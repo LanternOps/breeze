@@ -56,15 +56,17 @@ export class AgreementsPage {
    * entry point). A sidebar section only auto-expands for the ACTIVE page, so
    * from anywhere outside /agreements the Billing section may be collapsed —
    * and a collapsed section is `inert`, which makes its links unclickable.
-   * Expand it first when that is the case. The section header is the only
-   * control here with no testid of its own, hence the text match.
+   * Expand it first when that is the case. The section of the active page opens
+   * by itself a moment after hydration, so a click may have just closed it again.
    */
   async gotoTemplatesViaSidebar(): Promise<void> {
     const link = this.sidebarLink();
-    if (!(await link.isVisible().catch(() => false))) {
-      await this.page.locator('nav button', { hasText: /^Billing$/i }).first().click();
-      await expect(link).toBeVisible({ timeout: 10_000 });
-    }
+    const section = this.page.getByTestId('nav-section-toggle-billing');
+    await waitForHydration(this.page, 'nav-section-toggle-billing');
+    await expect(async () => {
+      if ((await section.getAttribute('aria-expanded')) !== 'true') await section.click();
+      await expect(link).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await link.click();
     await this.page.waitForURL(/\/agreements\/templates$/);
     await waitForAppReady(this.page, 'agreements-shell');

@@ -28,6 +28,23 @@ export function psql(sql: string): string {
   ).trim();
 }
 
+/**
+ * An organization of its own under the seeded partner. A trust page belongs to one organization and the specs run
+ * in parallel, so two that publish and unpublish the same one take each other's page away. Retire it at the end.
+ */
+export function createTrustOrg(label: string, stamp: string): string {
+  const slug = `e2e-${label.toLowerCase()}-${stamp}`;
+  const id = psql(`INSERT INTO organizations (partner_id, name, slug, status, currency_code, created_at, updated_at)
+    SELECT partner_id, 'E2E ${label} ${stamp}', '${slug}', 'active', 'USD', now(), now()
+    FROM organizations WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1 RETURNING id`);
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  return id;
+}
+
+export function retireTrustOrg(orgId: string): void {
+  psql(`UPDATE organizations SET deleted_at = now() WHERE id = '${orgId}'`);
+}
+
 export const sha256Hex = (raw: string) => createHash('sha256').update(raw, 'utf8').digest('hex');
 
 /** A 48-char token from the nanoid alphabet, so the API's format check accepts it. */

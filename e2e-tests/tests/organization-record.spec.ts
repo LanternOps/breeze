@@ -1,8 +1,10 @@
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
-import { waitForAppReady } from '../pages/hydration';
+import { waitForAppReady, waitForHydration } from '../pages/hydration';
 import { OrganizationRecordPage } from '../pages/OrganizationRecordPage';
+import { forgetOrganizationInView } from '../helpers/orgScope';
+import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Organization record page (#5075) — the four browser-reachable scenarios
@@ -26,6 +28,8 @@ import { OrganizationRecordPage } from '../pages/OrganizationRecordPage';
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
+test.afterEach(({ authedPage }) => forgetOrganizationInView(authedPage));
 
 /** Recover the access token the app itself is using (see multi-currency.spec.ts
  *  for why: the durable credential is an httpOnly refresh cookie, and minting a
@@ -104,6 +108,7 @@ test.describe('organization record', () => {
     await test.step('3. a mismatched switcher does not leak into the record', async () => {
       // Point the switcher at org B.
       await page.goto('/');
+      await waitForHydration(page, 'org-switcher-trigger');
       await page.getByTestId('org-switcher-trigger').click();
       const search = page.getByTestId('org-switcher-search');
       if (await search.isVisible().catch(() => false)) await search.fill(orgB.name);
@@ -128,8 +133,11 @@ test.describe('organization record', () => {
     await test.step('4. Work in this organization switches the workspace to the record org', async () => {
       await record.goto(orgA.id);
       await record.workHereButton().click();
-      await page.waitForURL((url) => url.pathname === '/');
       await expect(page.getByTestId('org-switcher-label')).toHaveText(orgA.name);
+      // The switch stays on the record (#9019): the mismatch line and the button go.
+      await expect(record.scopeChip()).toHaveCount(0);
+      await expect(record.workHereButton()).toHaveCount(0);
+      expect(new URL(page.url()).pathname).toBe(`/organizations/${orgA.id}`);
     });
   });
 });

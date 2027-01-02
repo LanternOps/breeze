@@ -2,9 +2,11 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
 import { TicketsPage } from '../pages/TicketsPage';
+import { skipProductTour } from '../helpers/productTour';
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 test.describe('tickets', () => {
   test('create, reply, internal note, resolve', async ({ cleanPage }) => {
@@ -50,14 +52,15 @@ test.describe('tickets', () => {
 
     // Resolve requires a note
     const ticketNumber = (await tickets.workbenchNumber().textContent())?.trim();
-    await tickets.statusSelect().selectOption('resolved');
+    // The options are the partner's own statuses: their value is a row id, so the seeded name picks one.
+    await tickets.statusSelect().selectOption({ label: 'Resolved' });
     await tickets.resolveNote().waitFor();
     await tickets.resolveNote().fill('Resolved by e2e');
     await tickets.resolveSubmit().click();
     // Resolving keeps the ticket in focus (the next ticket is only offered,
     // never opened), so the resolved state is checked in place.
     await expect(tickets.workbenchNumber()).toHaveText(ticketNumber!);
-    await expect(tickets.statusSelect()).toHaveValue('resolved');
+    await expect(tickets.statusSelected()).toHaveText('Resolved');
   });
 
   test('comment edit/delete + inline subject edit', async ({ cleanPage }) => {
@@ -105,6 +108,6 @@ test.describe('tickets', () => {
     // Reload to confirm the new subject persisted server-side
     await cleanPage.reload();
     await tickets.workbench().waitFor();
-    await expect(tickets.subjectEdit()).toHaveValue('Renamed subject via e2e');
+    await expect(tickets.subject()).toHaveText('Renamed subject via e2e');
   });
 });

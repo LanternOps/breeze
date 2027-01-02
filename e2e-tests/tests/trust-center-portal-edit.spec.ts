@@ -2,6 +2,7 @@ import { test, expect } from '../fixtures';
 import { waitForHydration } from '../pages/hydration';
 import { PortalVisibilityPage } from '../pages/PortalVisibilityPage';
 import { clearRefreshState } from '../test-helpers';
+import { skipProductTour } from '../helpers/productTour';
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -79,6 +80,7 @@ async function mspPublish(page: Page) {
 }
 
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 test.describe.configure({ timeout: 240_000 });
 
 test('customer admin edits the draft, MSP publishes it, customer withdraws it', async ({ authedPage: msp, cleanPage: customer, browser, baseURL }) => {

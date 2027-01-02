@@ -3,12 +3,14 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
 import { TicketsPage } from '../pages/TicketsPage';
+import { skipProductTour } from '../helpers/productTour';
 
 // #8972 W2: merge the newer ticket into the older one through the dialog, then
 // check the survivor's timeline and the tombstone's read-only view.
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 async function signIn(page: Page): Promise<TicketsPage> {
   const auth = new AuthPage(page);

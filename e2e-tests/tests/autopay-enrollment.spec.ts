@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { PortalVisibilityPage } from '../pages/PortalVisibilityPage';
 import { test, expect } from '../fixtures';
 import { AutopayEnrollmentPage } from '../pages/AutopayEnrollmentPage';
+import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
+import { skipProductTour } from '../helpers/productTour';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 function fixtureSql(sql: string): string {
@@ -24,10 +26,15 @@ test('bulk requests, unasked banner and skipped-recipient feedback', async ({ au
   await authedPage.route(/\/api\/v1\/billing\/autopay(\?.*)?$/, route => route.fulfill({ json: { data: [{ orgId, orgName: 'Example client', billingContact: null,
     status: 'not_requested', enrollment: null, method: null }], notRequestedCount: 1 } }));
   await authedPage.route(/\/api\/v1\/billing\/autopay\/requests(\?.*)?$/, route => route.fulfill({ json: { requested: [], skipped: [{ orgId, reason: 'no_billing_contact' }] } }));
+  // The list follows the organization in view; the invented one is only in the list of all.
+  await startInAllOrganizations(authedPage);
+  await skipProductTour(authedPage);
   const page = new AutopayEnrollmentPage(authedPage); await page.openList();
   await expect(page.unasked()).toBeVisible(); await page.sendNow().click();
+  await page.sendNowConfirm().click();
   await expect(page.bulkResult()).toContainText('No billing contact email is available. Add an email or enter a recipient.');
   await expect(page.bulkResult()).not.toContainText('no_billing_contact');
+  await forgetOrganizationInView(authedPage);
 });
 test('ACH-preferred is selected, fees visible, and explicit authorization required', async ({ cleanPage }) => {
   await cleanPage.route('**/api/v1/autopay/public/test-token', route => route.fulfill({ json: setup }));
@@ -42,13 +49,15 @@ test('ACH-only never offers card and stop page GET never submits', async ({ clea
   let posts = 0;
   await cleanPage.route('**/api/v1/autopay/public/stop-token/stop', route => {
     if (route.request().method() === 'POST') posts++;
-    return route.fulfill({ json: { partnerName: 'Example MSP', orgName: 'Example client', processingWarning: true, success: true } });
+    return route.fulfill({ json: { partnerName: 'Example MSP', logoUrl: null, supportEmail: null, orgName: 'Example client', processingWarning: '',
+      enrollment: { status: 'active' }, method: null, openInvoiceCount: 0, success: true } });
   });
   const page = new AutopayEnrollmentPage(cleanPage); await page.openSetup(); await expect(page.card()).toHaveCount(0);
   await page.openStop(); await expect(page.stopConfirm()).toBeVisible(); expect(posts).toBe(0);
-  await page.stop().click(); await expect(page.feedback()).toContainText('stopped'); expect(posts).toBe(1);
+  await page.stop().click(); await expect(page.stopDone()).toContainText('Automatic payments are off'); expect(posts).toBe(1);
 });
 test('Payments hash mounts inheritance without a second save action', async ({ authedPage }) => {
+  await skipProductTour(authedPage);
   const inherited = { autopayOffsetDays: { value: 7, source: 'partner' }, autopayOffsetRule: { value: 'later', source: 'partner' },
     autopayCap: { value: { enabled: false }, source: 'partner' }, achMode: { value: 'ach_preferred', source: 'partner' },
     cardFeeBps: { value: 0, source: 'default' }, achFeeAmount: { value: '0.00', source: 'default' }, feeAttested: false,

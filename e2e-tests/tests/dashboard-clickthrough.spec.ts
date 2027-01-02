@@ -5,6 +5,7 @@ import { AlertsPage } from '../pages/AlertsPage';
 import { PatchesPage } from '../pages/PatchesPage';
 import { VulnerabilitiesPage } from '../pages/VulnerabilitiesPage';
 import { waitForAppReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/productTour';
 import type { Locator, Page } from '@playwright/test';
 
 // Dashboard click-through journeys (#9791 wave E1). Read-only against the
@@ -94,6 +95,8 @@ const INVENTORY: Row[] = [
 ];
 
 test.describe('Dashboard click-through', () => {
+  test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
+
   test('link inventory: every registry link keeps its destination', async ({ authedPage }) => {
     const dashboard = new DashboardPage(authedPage);
     await dashboard.goto();
