@@ -157,7 +157,8 @@
       "cron": "Cron schedule",
       "cronValue": "Cron: {{cron}}",
       "daily": "Daily at {{time}}",
-      "everyHours": "Every {{count}} hours",
+      "everyHours_one": "Every hour",
+      "everyHours_other": "Every {{count}} hours",
       "everyMinutes": "Every {{count}} min",
       "interval": "Interval schedule",
       "manual": "Manual",
@@ -254,7 +255,8 @@
       "scanAgent": "Scan agent"
     },
     "options": {
-      "everyHours": "Every {{count}} hours",
+      "everyHours_one": "Every hour",
+      "everyHours_other": "Every {{count}} hours",
       "selectSite": "Select a site...",
       "automaticAgent": "Automatic (prefer an agent on these subnets)",
       "agentOffline": "{{name}} (offline)",
@@ -590,7 +592,8 @@
     "oneBaseline": "Changes of one baseline",
     "beingRead": "The events for this filter are still loading",
     "messages": {
-      "acknowledgedCount": "Acknowledged {{count}} event(s).",
+      "acknowledgedCount_one": "Acknowledged {{count}} event.",
+      "acknowledgedCount_other": "Acknowledged {{count}} events.",
       "deviceLinked": "Device linked.",
       "eventAcknowledged": "Event acknowledged."
     },

@@ -157,7 +157,8 @@
       "cron": "programación cron",
       "cronValue": "Cron: {{cron}}",
       "daily": "Diariamente en {{time}}",
-      "everyHours": "Cada {{count}} horas",
+      "everyHours_one": "Cada hora",
+      "everyHours_other": "Cada {{count}} horas",
       "everyMinutes": "Cada {{count}} min",
       "interval": "Horario de intervalos",
       "manual": "Manual",
@@ -254,7 +255,8 @@
       "scanAgent": "Agente de escaneo"
     },
     "options": {
-      "everyHours": "Cada {{count}} horas",
+      "everyHours_one": "Cada hora",
+      "everyHours_other": "Cada {{count}} horas",
       "selectSite": "Seleccione un sitio...",
       "automaticAgent": "Automático (preferir un agente en estas subredes)",
       "agentOffline": "{{name}} (sin conexión)",
@@ -590,7 +592,8 @@
     "oneBaseline": "Cambios de una línea base",
     "beingRead": "Los eventos de este filtro aún se están cargando",
     "messages": {
-      "acknowledgedCount": "Eventos {{count}} reconocidos.",
+      "acknowledgedCount_one": "Se reconoció {{count}} evento.",
+      "acknowledgedCount_other": "Se reconocieron {{count}} eventos.",
       "deviceLinked": "Dispositivo vinculado.",
       "eventAcknowledged": "Evento reconocido."
     },

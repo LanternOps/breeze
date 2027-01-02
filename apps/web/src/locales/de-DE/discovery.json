@@ -157,7 +157,8 @@
       "cron": "Cron-Zeitplan",
       "cronValue": "Cron: {{cron}}",
       "daily": "Täglich um {{time}}",
-      "everyHours": "Alle {{count}} Stunden",
+      "everyHours_one": "Jede Stunde",
+      "everyHours_other": "Alle {{count}} Stunden",
       "everyMinutes": "Alle {{count}} Min",
       "interval": "Intervallplan",
       "manual": "Manuell",
@@ -254,7 +255,8 @@
       "scanAgent": "Scan-Agent"
     },
     "options": {
-      "everyHours": "Alle {{count}} Stunden",
+      "everyHours_one": "Jede Stunde",
+      "everyHours_other": "Alle {{count}} Stunden",
       "selectSite": "Wählen Sie eine Standort aus...",
       "automaticAgent": "Automatisch (Agent in diesen Subnetzen bevorzugen)",
       "agentOffline": "{{name}} (nicht online)",
@@ -590,7 +592,8 @@
     "oneBaseline": "Änderungen einer einzelnen Baseline",
     "beingRead": "Die Ereignisse zu diesem Filter werden noch geladen",
     "messages": {
-      "acknowledgedCount": "Bestätigte {{count}} Ereignisse.",
+      "acknowledgedCount_one": "{{count}} Ereignis bestätigt.",
+      "acknowledgedCount_other": "{{count}} Ereignisse bestätigt.",
       "deviceLinked": "Gerät verknüpft.",
       "eventAcknowledged": "Ereignis bestätigt."
     },
