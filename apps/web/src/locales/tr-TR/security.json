@@ -1600,7 +1600,6 @@
       "autoDeny": "Otomatik reddet",
       "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin.",
       "discard": "Vazgeç",
-      "unsavedConfirm": "Varsayılan kararda kaydedilmemiş bir değişiklik var. Çıkıp değişikliği silmek istiyor musunuz?",
       "orgRequired": "Varsayılan karar kuruluş başına ayarlanır. Görmek ve değiştirmek için bir kuruluş seçin."
     },
     "empty": {

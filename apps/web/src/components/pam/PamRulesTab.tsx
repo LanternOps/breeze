@@ -12,7 +12,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { useListFocus } from '../shared/list/useListFocus';
-import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ErrorState, OrgRequiredState, ReadRegion, useRead } from '../shared/states';
@@ -111,7 +111,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   const mayChangeVerdict = canManage && !siteLimited;
   const chosenVerdict = (mayChangeVerdict && verdictDraft) || defaultVerdict;
   const verdictChanged = chosenVerdict !== defaultVerdict;
-  useUnsavedGuard(verdictChanged, t('pamPamRulesTab.defaultVerdict.unsavedConfirm'));
+  useUnsavedForm(verdictChanged);
 
   const saveDefaultVerdict = async () => {
     if (savingDefault || !verdictChanged || chosenVerdict === null) return;

@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamOverviewTab from './PamOverviewTab';
+import PamPage from './PamPage';
 import PamRequestsTab from './PamRequestsTab';
 import PamRulesTab from './PamRulesTab';
 import PamSignerGroupsTab from './PamSignerGroupsTab';
@@ -18,6 +19,9 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
     (pick: (s: unknown) => unknown) => pick({ user: { permissions: [{ resource: '*', action: '*' }] } }),
     { getState: () => ({ tokens: null }) },
   ),
+}));
+vi.mock('../../hooks/useEventStream', () => ({
+  useEventStream: () => ({ connected: true, subscribe: vi.fn(), unsubscribe: vi.fn() }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -136,12 +140,13 @@ describe('The default verdict is a draft', () => {
   it('asks before the page is left with a choice that is not saved, and only then', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const user = userEvent.setup();
-    render(<PamRulesTab />);
+    window.history.replaceState(null, '', '#rules');
+    render(<PamPage />);
     await select();
     expect(confirmLeave()).toBe(true);
     await user.selectOptions(await select(), 'auto_deny');
     expect(confirmLeave()).toBe(false);
-    expect(confirm).toHaveBeenCalledWith('The default verdict has a change that is not saved. Leave and discard it?');
+    expect(confirm).toHaveBeenCalledWith('You have unsaved changes. Leave this page and discard them?');
     await user.click(save());
     await waitFor(() => expect(save()).toHaveAttribute('aria-disabled', 'true'));
     expect(confirmLeave()).toBe(true);

@@ -16,6 +16,7 @@ import PamRulesTab from './PamRulesTab';
 import PamSignerGroupsTab from './PamSignerGroupsTab';
 import PamAuditTab from './PamAuditTab';
 import { pamTabOf, type PamTab } from './pamTabs';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import type { ReadOutcome } from './useLiveRead';
 
 const ELEVATION_EVENTS = [
@@ -87,12 +88,15 @@ export default function PamPage() {
     setLiveTick((tick) => tick + 1);
   }, [startWaiting]);
 
-  const switchTab = useCallback((tab: PamTab) => {
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: (hash) => pamTabOf(hash) ?? 'overview' });
+  const switchTab = (tab: PamTab) => {
     // The open tab keeps its filters, which follow its name in the address.
     if (tab === activeTab) return;
-    window.location.hash = tab;
-    setActiveTab(tab);
-  }, [activeTab, setActiveTab]);
+    leaveView(() => {
+      window.location.hash = tab;
+      setActiveTab(tab);
+    });
+  };
 
   const { connected, subscribe, unsubscribe } = useEventStream({
     // The stream does not replay events missed while disconnected.
@@ -200,11 +204,16 @@ export default function PamPage() {
         <Fragment key={scope}>
           {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
           {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
-          {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
+          {activeTab === 'rules' && (
+            <UnsavedFormsContext.Provider value={register}>
+              <PamRulesTab liveTick={liveTick} onRead={onRead} />
+            </UnsavedFormsContext.Provider>
+          )}
           {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
           {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
         </Fragment>
       </div>
+      {leaveViewDialog}
     </div>
   );
 }

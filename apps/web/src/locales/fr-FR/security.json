@@ -1600,7 +1600,6 @@
       "autoDeny": "Refus automatique",
       "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
       "discard": "Abandonner",
-      "unsavedConfirm": "Le verdict par défaut contient une modification non enregistrée. Quitter et l’abandonner ?",
       "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
     "empty": {

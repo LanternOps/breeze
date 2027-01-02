@@ -1600,7 +1600,6 @@
       "autoDeny": "Automatische Ablehnung",
       "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
       "discard": "Verwerfen",
-      "unsavedConfirm": "Das Standardurteil hat eine Änderung, die nicht gespeichert ist. Verlassen und verwerfen?",
       "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
     },
     "empty": {
