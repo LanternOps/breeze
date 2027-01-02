@@ -1337,7 +1337,7 @@
         "description": "Absenderadresse, SMTP, Slack- und Pushover-Standardwerte"
       },
       "ticketing": {
-        "label": "Ticketverkauf",
+        "label": "Ticketing",
         "description": "Status, SLAs, Kategorien, Formulare",
         "linkCta": "Ticketing-Einstellungen verwalten →"
       },
@@ -7407,7 +7407,7 @@
       "communications": "Kommunikation",
       "notifications": "Benachrichtigungen",
       "notificationsDescription": "E-Mail, Slack, Webhooks",
-      "ticketing": "Ticketverkauf",
+      "ticketing": "Ticketing",
       "ticketingDescription": "SLA, Geschäftszeiten und Kundenfreigabe",
       "ai": "KI",
       "aiDescription": "Budget, Ratenlimits und Genehmigungsmodus für Breeze AI"
@@ -8951,7 +8951,7 @@
       "retry": "Erneut versuchen"
     },
     "filters": {
-      "search": "Nach Name, E-Mail oder Telefon suchen",
+      "search": "Name, E-Mail, Tel. suchen",
       "site": "Nach Standort filtern",
       "role": "Nach Rolle filtern",
       "allSites": "Alle Standorte",

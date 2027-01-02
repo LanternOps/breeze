@@ -1040,6 +1040,7 @@
       "exitCodeDuplicate": "Código de saída {{code}} duplicado"
     },
     "categoriesUnread": "Não foi possível carregar as categorias dos outros scripts, por isso só as padrão são oferecidas.",
+    "noCategory": "Sem categoria",
     "placeholders": {
       "name": "Limpar arquivos temporários",
       "description": "Descreva o que este script faz...",

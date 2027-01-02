@@ -63,6 +63,7 @@ export default function AccountingFeeSettings({ provider, itemRef, accountRef, d
     <p>{t('accountingFees.help')}</p>
     {error && <p role="alert" data-testid="autopay-accounting-fee-error">{t('accountingFees.failed')}</p>}
     <button type="button" data-testid="autopay-accounting-fee-save" disabled={disabled || saving || draft.trim().length > 64}
-      onClick={() => void save()}>{t('accountingFees.save')}</button>
+      onClick={() => void save()}
+      className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">{t('accountingFees.save')}</button>
   </section>;
 }

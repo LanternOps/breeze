@@ -773,7 +773,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             </div>
             <div>
               <dt className="text-muted-foreground">
-                {t("common:states.active")}
+                {t("accountingConnection.connectedSince")}
               </dt>
               <dd className="font-medium">
                 {status.connectedAt ? formatDateTime(status.connectedAt) : "—"}

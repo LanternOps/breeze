@@ -97,14 +97,7 @@ export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueu
       id: 'risk', label: t('sensitiveDataFindingsTab.table.risk'),
       cell: (f) => <span className={`${BADGE} ${RISK_COLORS[f.risk] ?? ''}`}>{riskLabel(f.risk)}</span>,
     },
-    {
-      id: 'pattern', label: t('sensitiveDataFindingsTab.table.pattern'),
-      cell: (f) => <span className="text-xs text-muted-foreground" title={f.patternId}>{patternLabel(f.patternId)}{/* A finger has no tooltip, and a policy asks for this code. */}<code className="block break-all text-[11px] sm:hidden">{f.patternId}</code></span>,
-    },
-    {
-      id: 'confidence', label: t('sensitiveDataFindingsTab.table.confidence'),
-      cell: (f) => <span className="text-xs">{formatPercent(f.confidence, { maximumFractionDigits: 0 })}</span>,
-    },
+    // Beside the risk: the columns after it can be out of view at 1280 px.
     {
       id: 'status', label: t('sensitiveDataFindingsTab.table.status'),
       cell: (f) => (
@@ -113,6 +106,14 @@ export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueu
           <RemovalLine finding={f} notQueued={notQueued[f.id]} />
         </>
       ),
+    },
+    {
+      id: 'pattern', label: t('sensitiveDataFindingsTab.table.pattern'),
+      cell: (f) => <span className="text-xs text-muted-foreground" title={f.patternId}>{patternLabel(f.patternId)}{/* A finger has no tooltip, and a policy asks for this code. */}<code className="block break-all text-[11px] sm:hidden">{f.patternId}</code></span>,
+    },
+    {
+      id: 'confidence', label: t('sensitiveDataFindingsTab.table.confidence'),
+      cell: (f) => <span className="text-xs">{formatPercent(f.confidence, { maximumFractionDigits: 0 })}</span>,
     },
     ...(showOrg
       ? [{ id: 'organization', label: t('common:labels.organization'), cell: (f: Finding) => <span className="text-xs"><RowOrganization orgId={f.orgId} /></span> }]

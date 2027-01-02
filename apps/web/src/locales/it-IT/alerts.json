@@ -553,6 +553,7 @@
     "nameMissing": "Inserisci un nome.",
     "title": "Consegna",
     "subtitle": "Chi viene avvisato e come.",
+    "allOrganizations": "Queste sono le impostazioni per tutte le organizzazioni. Scegli un'organizzazione per vedere i suoi canali, il suo instradamento e la sua escalation.",
     "precedence": "L'impostazione di notifica del monitor ha la precedenza; altrimenti vale la prima riga corrispondente dall'alto.",
     "sections": {
       "channels": "Canali",
@@ -988,6 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Nessun canale di notifica trovato. Prova a modificare ricerca o filtri.",
     "noChannelsYet": "Nessun canale di notifica. Creane uno per email, Slack, Teams o un webhook, poi selezionalo in una regola di instradamento.",
+    "noChannelsForAllOrganizations": "Ancora nessun canale per tutte le organizzazioni.",
     "partnerWideChannelReceivesAlertsFromEvery": "Canale a livello di partner: ogni organizzazione può usarlo. Invia avvisi una volta selezionato in una regola di instradamento o nella riga «Tutto il resto».",
     "testing": "Test in corso...",
     "test": "Test",

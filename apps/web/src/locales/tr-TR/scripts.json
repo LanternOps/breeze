@@ -1040,6 +1040,7 @@
       "exitCodeDuplicate": "Yinelenen çıkış kodu {{code}}"
     },
     "categoriesUnread": "Diğer komut dosyalarının kategorileri yüklenemedi, bu nedenle yalnızca standart kategoriler sunuluyor.",
+    "noCategory": "Kategori yok",
     "placeholders": {
       "name": "Geçici Dosyaları Temizle",
       "description": "Bu komut dosyasının ne yaptığını açıklayın...",

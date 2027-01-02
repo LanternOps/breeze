@@ -1419,6 +1419,7 @@
     "loadingProviderStatus": "Caricamento stato {{provider}}... ",
     "reconnectRequired": "Riconnessione richiesta ",
     "environment": "Ambiente",
+    "connectedSince": "Connesso dal",
     "invoicePush": "Push fatture",
     "controlWhenIssuedInvoicesAreSentToProvider": "Controlla quando le fatture emesse vengono inviate a {{provider}}. ",
     "disconnect": "Disconnetti ",

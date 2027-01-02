@@ -277,27 +277,29 @@ export default function CreateTicketFromAlertDialog({
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
           <MissingFieldsHint id="alert-ticket-hint" fields={ready ? [] : [existing ? t('createTicketFromAlertDialog.chooseTicket') : t('tickets:createTicketPage.subject')]} />
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={submitting}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            data-testid="alert-ticket-cancel"
-          >
-            {t('createTicketFromAlertDialog.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void (existing ? addToExisting() : submit())}
-            disabled={!ready || submitting}
-            aria-describedby={ready ? undefined : 'alert-ticket-hint'}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            data-testid="alert-ticket-submit"
-          >
-            {existing
-              ? (submitting ? t('createTicketFromAlertDialog.adding') : t('createTicketFromAlertDialog.addToTicket'))
-              : (submitting ? t('createTicketFromAlertDialog.creating') : t('createTicketFromAlertDialog.createTicket'))}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={submitting}
+              className="rounded-md border px-3 py-1.5 max-sm:px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              data-testid="alert-ticket-cancel"
+            >
+              {t('createTicketFromAlertDialog.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void (existing ? addToExisting() : submit())}
+              disabled={!ready || submitting}
+              aria-describedby={ready ? undefined : 'alert-ticket-hint'}
+              className="rounded-md bg-primary px-3 py-1.5 max-sm:px-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              data-testid="alert-ticket-submit"
+            >
+              {existing
+                ? (submitting ? t('createTicketFromAlertDialog.adding') : t('createTicketFromAlertDialog.addToTicket'))
+                : (submitting ? t('createTicketFromAlertDialog.creating') : t('createTicketFromAlertDialog.createTicket'))}
+            </button>
+          </div>
         </div>
       </div>
     </Dialog>

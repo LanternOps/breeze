@@ -264,10 +264,10 @@ describe('a page past the end', () => {
 describe('which file and which device a finding is about', () => {
   const heads = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
 
-  it('shows the device directly behind the path, and the risk before the pattern', async () => {
+  it('shows the device directly behind the path, and the risk and the status before the pattern', async () => {
     await start();
     await waitFor(() => expect(rows()).toHaveLength(25));
-    expect(heads().slice(0, 5)).toEqual(['File Path', 'Device', 'Type', 'Risk', 'Pattern']);
+    expect(heads().slice(0, 6)).toEqual(['File Path', 'Device', 'Type', 'Risk', 'Status', 'Pattern']);
   });
 
   it('tells two long paths apart by their file names', async () => {
@@ -288,4 +288,12 @@ describe('which file and which device a finding is about', () => {
     expect(device).toHaveClass('[&>div]:flex-wrap', '[&>div>:first-child]:basis-full');
     expect(within(card).queryByText('Device')).toBeNull();
   });
+});
+
+// At 1280 px the table ends after about six columns.
+it('says whether a finding is open beside its risk', async () => {
+  await start();
+  const heads = within(screen.getByRole('table')).getAllByRole('columnheader').map((head) => head.textContent);
+  expect(heads).toContain('Risk');
+  expect(heads.indexOf('Status')).toBe(heads.indexOf('Risk') + 1);
 });

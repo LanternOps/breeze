@@ -553,6 +553,7 @@
     "nameMissing": "Geben Sie einen Namen ein.",
     "title": "Zustellung",
     "subtitle": "Wer benachrichtigt wird – und wie.",
+    "allOrganizations": "Dies sind die Einstellungen für alle Organisationen. Wählen Sie eine Organisation, um ihre eigenen Kanäle, Weiterleitungen und Eskalationen zu sehen.",
     "precedence": "Die eigene Benachrichtigungseinstellung eines Monitors gewinnt; andernfalls die erste passende Zeile von oben.",
     "sections": {
       "channels": "Kanäle",
@@ -988,6 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Keine Benachrichtigungskanäle gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
     "noChannelsYet": "Noch keine Benachrichtigungskanäle. Erstellen Sie einen für E-Mail, Slack, Teams oder einen Webhook und wählen Sie ihn danach in einer Routing-Regel aus.",
+    "noChannelsForAllOrganizations": "Noch keine Kanäle für alle Organisationen.",
     "partnerWideChannelReceivesAlertsFromEvery": "Partnerweiter Kanal: Jede Organisation kann ihn nutzen. Er stellt Warnungen zu, sobald er in einer Routing-Regel oder in der Zeile „Alles andere“ ausgewählt ist.",
     "testing": "Testen...",
     "test": "Testen",

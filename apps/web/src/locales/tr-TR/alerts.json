@@ -553,6 +553,7 @@
     "nameMissing": "Bir ad girin.",
     "title": "Teslimat",
     "subtitle": "Kime, nasıl haber verilir.",
+    "allOrganizations": "Bunlar tüm kuruluşlar için geçerli ayarlardır. Bir kuruluşun kendi kanallarını, yönlendirmesini ve yükseltmesini görmek için o kuruluşu seçin.",
     "precedence": "Bir monitörün kendi bildirim ayarı önceliklidir; aksi halde yukarıdan itibaren eşleşen ilk satır uygulanır.",
     "sections": {
       "channels": "Kanallar",
@@ -988,6 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Bildirim kanalı bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook için bir tane oluşturun, ardından onu bir yönlendirme kuralında seçin.",
+    "noChannelsForAllOrganizations": "Henüz tüm kuruluşlar için kanal yok.",
     "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal: her kuruluş onu kullanabilir. Bir yönlendirme kuralında veya “Diğer her şey” satırında seçildiğinde uyarı iletir.",
     "testing": "Test ediliyor...",
     "test": "Testi",

@@ -8951,7 +8951,7 @@
       "retry": "Réessayer"
     },
     "filters": {
-      "search": "Rechercher par nom, courriel ou téléphone",
+      "search": "Chercher nom, courriel, tél.",
       "site": "Filtrer par site",
       "role": "Filtrer par rôle",
       "allSites": "Tous les sites",

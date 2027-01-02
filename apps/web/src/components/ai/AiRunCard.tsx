@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle, Clock, Download, Loader2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiAgentRunStatus, AiApprovalScope } from '@breeze/shared';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { CeremonyError, decideIntentApproval, isNoApproverDeviceError, isTargetRemovedRefusal } from '@/lib/intentApprovals';
+import { approvalReauthModes } from '@/lib/approvalReauth';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
 import MaturityBadge from '@/components/shared/MaturityBadge';
@@ -180,6 +181,8 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
   // answers that step's approve with `reauth_required`; and the step's last
   // decide failure that has its own copy.
   const reauth = useApprovalReauth();
+  // An account with neither a password nor an authenticator is not asked to confirm with one.
+  const canConfirm = approvalReauthModes(useAuthStore((state) => state.user)).length > 0;
   const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
 
   // A live settled result beats a poll that predates it.
@@ -567,9 +570,12 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
                 </p>
               )}
               {intent.approvalRequestId && reauth.required(intent.id) && (
-                <ApprovalReauthEntry
-                  {...reauth.entryProps(intent.id, decidingIds.has(intent.id), () => setStepError(intent.id, null))}
-                />
+                // Without a way to confirm this is the one sentence that the press brings, so it is read out.
+                <div role={canConfirm ? undefined : 'alert'}>
+                  <ApprovalReauthEntry
+                    {...reauth.entryProps(intent.id, decidingIds.has(intent.id), () => setStepError(intent.id, null))}
+                  />
+                </div>
               )}
               {intent.approvalRequestId ? (
                 // Not `disabled`, which would drop the focus: `decide` returns early, or says what is missing.
@@ -602,7 +608,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
               ) : (
                 <p className="mt-1 text-muted-foreground">{t('aiRunCard.stepApprovals.waitingForApprover')}</p>
               )}
-              {stepErrors[intent.id] && (
+              {stepErrors[intent.id] && (canConfirm || stepErrors[intent.id] !== reauth.message('reauthRequired')) && (
                 <p role="alert" data-testid={`ai-run-card-step-error-${intent.id}`} className="mt-1 text-red-600 dark:text-red-400">
                   {stepErrors[intent.id]}
                 </p>

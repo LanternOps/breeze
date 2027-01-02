@@ -1040,6 +1040,7 @@
       "exitCodeDuplicate": "Codice di uscita {{code}} duplicato"
     },
     "categoriesUnread": "Non è stato possibile caricare le categorie degli altri script, quindi sono disponibili solo quelle standard.",
+    "noCategory": "Nessuna categoria",
     "placeholders": {
       "name": "Cancella file temporanei",
       "description": "Descrivi cosa fa questo script...",

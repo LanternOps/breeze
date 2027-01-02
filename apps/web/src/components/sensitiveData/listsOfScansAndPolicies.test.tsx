@@ -70,6 +70,12 @@ describe('Scans', () => {
     expect((await table()).getByRole('link', { name: 'Open scan 00000060' })).toBeInTheDocument();
   });
 
+  it('gives the name of the device a line of its own on a phone', async () => {
+    openAt('#scans');
+    const box = (await table()).getAllByRole('link', { name: 'WS-1' })[0]!.closest('[data-scan-device]');
+    expect(box).toHaveClass('max-sm:[&>div]:flex-wrap', 'max-sm:[&>div>:first-child]:basis-full');
+  });
+
   it('goes from row to row with the arrow keys', async () => {
     openAt('#scans');
     const rows = await table();

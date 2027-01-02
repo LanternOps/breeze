@@ -69,6 +69,13 @@ describe('FeatureTabShell footer controls', () => {
     expect(screen.getByRole('heading', { level: 2 }).querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
   });
 
+  it('the state goes below the heading when both do not fit side by side', () => {
+    render(<FeatureTabShell {...baseProps} saving={false} onSave={vi.fn()} />);
+    const names = screen.getByRole('heading', { level: 2 }).parentElement!.parentElement!;
+    expect(names).toHaveClass('min-w-0');
+    expect(names.parentElement).toHaveClass('flex-wrap', 'gap-3');
+  });
+
   it('Change for this policy unlocks without writing', () => {
     const onSave = vi.fn();
     render(<InheritedTab onSave={onSave} />);

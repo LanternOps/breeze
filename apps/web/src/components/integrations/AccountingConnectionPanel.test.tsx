@@ -1075,4 +1075,11 @@ describe("Xero W02 panel behaviour", () => {
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     expect(screen.getByTestId("quickbooks-income-account-select")).toBeInTheDocument();
   });
+
+  it("says since when the connection stands, not only \"Active\" above a date", async () => {
+    mockStatus("/accounting/quickbooks", connected);
+    render(<AccountingConnectionPanel provider="quickbooks" />);
+    const label = await screen.findByText("Connected since");
+    expect(label.nextElementSibling).toHaveTextContent(/2026/);
+  });
 });

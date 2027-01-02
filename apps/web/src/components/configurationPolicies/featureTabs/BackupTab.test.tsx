@@ -6,7 +6,7 @@ import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEd
 import { fetchWithAuth } from '../../../stores/auth';
 import { resetHypervCheckpointAvailabilityCache } from '../../../hooks/useHypervCheckpointAvailability';
 import { BACKUP_APP_CACHE_EXCLUSIONS, BACKUP_APP_CACHE_EXCLUSION_GROUPS } from '@breeze/shared';
-import { i18n } from '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 const saveMock = vi.fn();
 const removeMock = vi.fn();
@@ -340,6 +340,26 @@ describe('BackupTab', () => {
     await screen.findByText(/object lock support was verified/i);
     const providerOption = screen.getByRole('option', { name: /Provider-enforced WORM/i }) as HTMLOptionElement;
     expect(providerOption.disabled).toBe(false);
+  });
+
+  it.each([
+    [{ status: 'success', providerCapabilities: { objectLock: { supported: true } } }, 'Die Verbindung steht, und die Unterstützung für Objektsperren wurde bestätigt.'],
+    [{ status: 'success' }, 'Der Verbindungstest ist abgeschlossen.'],
+    [{ status: 'unsupported' }, 'Dieses Ziel wird vom Server nicht getestet.'],
+  ])('says the result of a test in the language of the person (%j)', async (answer, text) => {
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/backup/configs/config-1/test' ? makeJsonResponse(answer) : fallback(input, init));
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    const test = screen.getByRole('button', { name: /^Test connection$/i });
+    await act(async () => { await loadLocale('de-DE'); await i18n.changeLanguage('de-DE'); });
+    try {
+      fireEvent.click(test);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
   });
 
   it('shows a local destination that this server does not test as not tested, not failed', async () => {

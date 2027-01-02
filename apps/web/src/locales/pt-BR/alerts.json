@@ -553,6 +553,7 @@
     "nameMissing": "Insira um nome.",
     "title": "Entrega",
     "subtitle": "Quem é avisado e como.",
+    "allOrganizations": "Estas são as configurações para todas as organizações. Escolha uma organização para ver os canais, o roteamento e o escalonamento dela.",
     "precedence": "A configuração de notificação do próprio monitor vence; caso contrário, a primeira linha correspondente de cima para baixo.",
     "sections": {
       "channels": "Canais",
@@ -988,6 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Nenhum canal de notificação encontrado. Tente ajustar a pesquisa ou os filtros.",
     "noChannelsYet": "Ainda não há canais de notificação. Crie um para e-mail, Slack, Teams ou webhook e depois selecione-o em uma regra de roteamento.",
+    "noChannelsForAllOrganizations": "Ainda não há canais para todas as organizações.",
     "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro: todas as organizações podem usá-lo. Ele entrega alertas quando é selecionado em uma regra de roteamento ou na linha “Todo o resto”.",
     "testing": "Testando...",
     "test": "Testar",

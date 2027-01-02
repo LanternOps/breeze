@@ -553,6 +553,7 @@
     "nameMissing": "Enter a name.",
     "title": "Delivery",
     "subtitle": "Who gets told, and how.",
+    "allOrganizations": "These are the settings for all organizations. Choose an organization to see its own channels, routing and escalation.",
     "precedence": "A monitor's own Notify setting wins; otherwise the first matching row from the top.",
     "sections": {
       "channels": "Channels",
@@ -989,6 +990,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "No notification channels found. Try adjusting your search or filters.",
     "noChannelsYet": "No notification channels yet. Create one for email, Slack, Teams, or a webhook, then select it in a routing rule.",
+    "noChannelsForAllOrganizations": "No channels for all organizations yet.",
     "partnerWideChannelReceivesAlertsFromEvery": "Partner-wide channel: every organization can use it. It delivers alerts once it is selected in a routing rule or the “Everything else” row.",
     "testing": "Testing...",
     "test": "Test",

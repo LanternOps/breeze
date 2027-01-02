@@ -521,3 +521,16 @@ describe('WorkspaceChatPanel - what is typed while Wisp writes the draft of a ti
     expect(pageAsks()).toBe(true);
   });
 });
+
+describe('WorkspaceChatPanel - its row on a phone', () => {
+  it('the names have the first line, and the bell, "Continue in side panel" and "Create Ticket" the next', () => {
+    render(<WorkspaceChatPanel tab={baseTab() as any} onContinueInPanel={vi.fn()} />);
+    const names = screen.getByTestId('chips').parentElement!;
+    expect(names).toHaveClass('max-sm:basis-full');
+    const row = names.parentElement!;
+    expect(row).toHaveClass('flex-wrap');
+    expect(row).toContainElement(screen.getByTestId('ai-notify-toggle'));
+    expect(row).toContainElement(screen.getByTestId('workspace-continue-in-panel'));
+    expect(row).toContainElement(screen.getByRole('button', { name: 'Create Ticket' }));
+  });
+});

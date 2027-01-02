@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { useDeliveryHashKey } from './delivery/useDeliveryHash';
+import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import type { NotificationChannelType } from '@breeze/shared';
 import { formatRelativeTime } from './alertConfig';
 
@@ -183,6 +184,7 @@ export default function NotificationChannelList({
   pageSize = 10
 }: NotificationChannelListProps) {
   const { t } = useTranslation('alerts');
+  const allOrganizations = useDefaultOwnerScope().defaultOwnerScope === 'partner';
   // In the address, so a reload or a shared link shows the same channels.
   const [query, setQuery] = useDeliveryHashKey('q');
   const [typeValue, setTypeValue] = useDeliveryHashKey('type');
@@ -301,7 +303,9 @@ export default function NotificationChannelList({
             {hasNoChannelsAtAll ? (
               <>
                 <p className="text-sm text-muted-foreground">
-                  {onCreate ? t('notificationChannelList.noChannelsYet') : t('notificationChannelsPage.noChannelsConfiguredYet')}
+                  {allOrganizations
+                    ? t('notificationChannelList.noChannelsForAllOrganizations')
+                    : onCreate ? t('notificationChannelList.noChannelsYet') : t('notificationChannelsPage.noChannelsConfiguredYet')}
                 </p>
                 {onCreate && (
                   <button

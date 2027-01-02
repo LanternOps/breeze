@@ -447,7 +447,7 @@
     "title": "Gestión de parches",
     "description": "Administre anillos de actualización, aprobaciones, cumplimiento e implementaciones de parches.",
     "ringScopeHint": "Los anillos de actualización se gestionan a nivel de socio",
-    "approvalsPermissionRequired": "Para aprobar, rechazar o aplazar parches se necesita el permiso devices:execute.",
+    "approvalsPermissionRequired": "Para aprobar, rechazar o aplazar parches se necesita el permiso para ejecutar comandos en los dispositivos.",
     "partnerWideAccess": {
       "approvals": "Para aprobar, rechazar o aplazar parches se necesita acceso a todas las organizaciones.",
       "rings": "Para crear, editar o eliminar anillos de actualización se necesita acceso a todas las organizaciones."

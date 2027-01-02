@@ -393,8 +393,9 @@ export default function FeatureTabShell({
     <div className="space-y-6">
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        {/* One row from `sm` up: a long description would otherwise push the state below it on every window. */}
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted/50">
               {icon}
             </div>

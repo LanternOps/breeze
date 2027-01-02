@@ -9041,7 +9041,7 @@
       "retry": "Try again"
     },
     "filters": {
-      "search": "Search by name, email or phone",
+      "search": "Search name, email, phone",
       "site": "Filter by site",
       "role": "Filter by role",
       "allSites": "Every site",

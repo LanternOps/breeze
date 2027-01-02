@@ -27,6 +27,8 @@ import { formatNumber } from '@/lib/i18n/format';
 
 /** The most scans one answer holds, newest first; it does not say how many there are in all. */
 const MOST = 200;
+/** On a phone the name of the device has the first line; its state, Connect and its menu stand under it. */
+const NAME_ON_ITS_OWN_LINE = 'max-sm:[&>div]:flex-wrap max-sm:[&>div]:gap-y-1 max-sm:[&>div>:first-child]:basis-full max-sm:[&>div>:first-child]:max-w-full';
 /** Set on the history entry of a scan that was opened from this list: closing it steps back to the list. */
 const OPENED_HERE = 'sensitiveScanOpenedFromList';
 
@@ -98,7 +100,7 @@ export default function ScansTab() {
     {
       id: 'device', label: t('sensitiveDataScansTab.table.device'),
       cell: (scan) => (
-        <div className="text-xs">
+        <div data-scan-device="" className={`text-xs ${NAME_ON_ITS_OWN_LINE}`}>
           <RowDevice
             deviceId={scan.deviceId}
             name={scan.deviceName || scan.deviceId.slice(0, 8)}
