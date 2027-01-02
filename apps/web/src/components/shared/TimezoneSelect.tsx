@@ -254,7 +254,7 @@ export default function TimezoneSelect({ value: stored, onChange, label, id, tes
       </button>
       {open && (
         <div
-          className="absolute left-0 top-full z-30 mt-1 w-full min-w-64 rounded-md border bg-card shadow-lg"
+          className="absolute left-0 top-full z-30 mt-1 w-full min-w-64 rounded-md border bg-card shadow-lg print:hidden"
           data-testid={`${testId}-popover`}
         >
           <div className="border-b p-1.5">

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile } from '@tailwindcss/node';
 import { describe, expect, it } from 'vitest';
+import { printCss as css, printedStyle } from './printRules.testUtil';
 
 /*
  * On paper the page stands without its frame. The layout marks each part of the
@@ -9,7 +10,6 @@ import { describe, expect, it } from 'vitest';
  */
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), 'utf8');
 const body = read('DashboardLayout.astro').split('\n---\n')[1]!.replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '');
-const css = read('../styles/print.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
 
 /** The declarations of every rule that names this part alone. */
 const rulesFor = (part: string) =>
@@ -65,14 +65,9 @@ describe('the frame of a page on paper', () => {
 });
 
 describe('the content of a page on paper', () => {
-  /** What the print rules say about one element of a page: the last rule that meets it wins here. */
   const printed = (html: string, property: string) => {
     document.body.innerHTML = html.includes('<main') ? html : `<main data-frame="page">${html}</main>`;
-    const target = document.querySelector('[data-target]')!;
-    return [...css.replace(/^\s*@media print \{/, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter(([, selector]) => target.matches(selector!.trim()))
-      .map(([, , declarations]) => new RegExp(`(?:^|;|\\s)${property}: ([^;]+);`).exec(declarations!)?.[1])
-      .filter(Boolean).at(-1);
+    return printedStyle(document.querySelector('[data-target]')!, property);
   };
   const row = (cell: string) => `<table><tbody><tr><td>a</td>${cell}</tr></tbody></table>`;
 

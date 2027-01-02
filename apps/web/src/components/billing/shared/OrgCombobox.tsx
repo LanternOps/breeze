@@ -210,7 +210,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[80vw] rounded-md border bg-card shadow-lg" data-testid={`${testId}-popover`}>
+        <div className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[80vw] rounded-md border bg-card shadow-lg print:hidden" data-testid={`${testId}-popover`}>
           <div className="border-b p-1.5">
             <input
               ref={searchRef}
