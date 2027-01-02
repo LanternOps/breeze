@@ -20,6 +20,8 @@ describe('German', () => {
     ['billing', 'quotes.page.stats.outForSignature', 'Zur Unterschrift versendet'],
     ['common', 'longTail.remediation.RemediationSuggestionsPanel.preview.willRun', 'Wird ausgeführt'],
     ['common', 'longTail.remediation.RemediationSuggestionsPanel.accept', 'Akzeptieren'],
+    ['settings', 'partnerSettingsPage.tabs.ticketing.label', 'Ticketing'],
+    ['settings', 'orgSettingsPage.nav.ticketing', 'Ticketing'],
   ])('%s %s: %s', (ns, key, word) => expect(read('de-DE', ns, key)).toBe(word));
 
   it('a quote is accepted, not taken over, also for a screen reader', () => {
