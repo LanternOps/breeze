@@ -9689,6 +9689,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "“{{tab}}” can't be shown: your role is missing the permission {{permission}}. Ask an administrator if you need it.",
+    "tabRefusedAllOrganizations": "“{{tab}}” can't be shown: it is only for people with access to all organizations. Ask an administrator if you need it.",
     "title": "Wisp memory",
     "description": "Review what Wisp has remembered for you, a client, or your whole team, and confirm or retract it.",
     "tabs": {

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const mocks = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
+  fetchAndApplyPreferences: vi.fn(),
   runAction: vi.fn(),
   handleActionError: vi.fn(),
   navigateTo: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('@/lib/wispVisibility', () => ({ useWispServerState: () => mocks.wispSta
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: mocks.fetchWithAuth,
+  fetchAndApplyPreferences: mocks.fetchAndApplyPreferences,
   useAuthStore: (selector: (s: unknown) => unknown) =>
     selector({ user: { id: 'u1', canManagePartnerWide: mocks.canManagePartnerWide, permissions: mocks.permissions } }),
 }));
@@ -40,7 +42,7 @@ vi.mock('../../lib/runAction', () => {
   return { runAction: mocks.runAction, handleActionError: mocks.handleActionError, ActionError };
 });
 vi.mock('@/lib/navigation', () => ({ navigateTo: mocks.navigateTo }));
-vi.mock('@/lib/i18n', () => ({ default: {}, i18n: {}, getFallbackFormattingLocale: () => undefined }));
+vi.mock('@/lib/i18n', () => ({ default: {}, i18n: { t: (key: string) => key }, getFallbackFormattingLocale: () => undefined }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) => (options ? `${key}:${JSON.stringify(options)}` : key),
@@ -123,6 +125,41 @@ describe('WispMemoryPage', () => {
     expect(screen.queryByTestId('wisp-memory-tab-users') !== null).toBe(offered);
     expect(mocks.fetchWithAuth.mock.calls.some(([url]) => url === '/users')).toBe(offered);
     expect(screen.queryByTestId('wisp-memory-users-error')).toBeNull();
+  });
+
+  it.each([
+    ['the permission', [{ resource: 'ai_sessions', action: 'use' }], true, 'tabRefusedPermission'],
+    ['the access to all organizations', [{ resource: 'users', action: 'read' }], false, 'tabRefusedAllOrganizations'],
+  ])('a link to the Technicians says why they are not shown without %s', async (_, permissions, wide, reason) => {
+    mocks.permissions = permissions;
+    mocks.canManagePartnerWide = wide;
+    window.location.hash = '#tab=users&user=u2';
+    const { rerender } = render(<WispMemoryPage />);
+    const line = await screen.findByTestId('wisp-memory-tab-refused');
+    expect(line.textContent).toContain(`wispMemory.${reason}`);
+    expect(line.textContent).toContain('wispMemory.tabs.users');
+    expect(line.textContent?.includes('resources.users')).toBe(reason === 'tabRefusedPermission');
+    // The address stays; the stored permissions are asked for again, once.
+    expect(window.location.hash).toBe('#tab=users&user=u2');
+    rerender(<WispMemoryPage />);
+    expect(mocks.fetchAndApplyPreferences).toHaveBeenCalledTimes(1);
+    // Another tab: the line goes, its live region stays.
+    fireEvent.click(screen.getByTestId('wisp-memory-tab-mine'));
+    await waitFor(() => expect(screen.queryByTestId('wisp-memory-tab-refused')).toBeNull());
+    expect(screen.getByTestId('wisp-memory-tab-refused-live')).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['who has the tab', [{ resource: 'users', action: 'read' }], '#tab=users'],
+    ['whose permissions are not known yet', undefined, '#tab=users'],
+    ['who opens another tab', [], '#tab=org'],
+  ])('says nothing to a person %s', async (_, permissions, hash) => {
+    mocks.permissions = permissions;
+    window.location.hash = hash;
+    render(<WispMemoryPage />);
+    await screen.findByTestId('wisp-memory-tab-mine');
+    expect(screen.queryByTestId('wisp-memory-tab-refused')).toBeNull();
+    expect(mocks.fetchAndApplyPreferences).not.toHaveBeenCalled();
   });
 
   it('says Wisp is not available, and asks nothing, when the server has Wisp off (#13579)', async () => {

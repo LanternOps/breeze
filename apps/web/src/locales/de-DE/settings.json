@@ -9689,6 +9689,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "„{{tab}}“ kann nicht angezeigt werden: Ihrer Rolle fehlt die Berechtigung {{permission}}. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
+    "tabRefusedAllOrganizations": "„{{tab}}“ kann nicht angezeigt werden: Der Bereich ist nur für Personen mit Zugriff auf alle Organisationen. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
     "title": "Wisp-Gedächtnis",
     "description": "Prüfen Sie, was Wisp sich für Sie, einen Kunden oder Ihr ganzes Team gemerkt hat, und bestätigen oder widerrufen Sie es.",
     "tabs": {

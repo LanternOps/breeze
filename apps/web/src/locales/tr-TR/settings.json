@@ -9689,6 +9689,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "“{{tab}}” gösterilemiyor: rolünüzde {{permission}} izni eksik. Gerekiyorsa bir yöneticiden erişim isteyin.",
+    "tabRefusedAllOrganizations": "“{{tab}}” gösterilemiyor: yalnızca tüm kuruluşlara erişimi olan kişiler içindir. Gerekiyorsa bir yöneticiden erişim isteyin.",
     "title": "Wisp belleği",
     "description": "Wisp’in sizin, bir müşteri veya tüm ekibiniz için hatırladıklarını inceleyin; onaylayın veya geri çekin.",
     "tabs": {
