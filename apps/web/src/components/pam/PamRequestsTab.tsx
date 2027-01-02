@@ -52,6 +52,10 @@ import { DeviceCell } from '../shared/list';
 import { useListFocus } from '../shared/list/useListFocus';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
+/** The name of the program's file, when the request has its whole path. That path would be cut before its end. */
+const programFile = (r: ElevationRequest): string | null =>
+  (r.flowType !== 'ai_tool_action' && r.targetExecutablePath?.match(/[\\/]([^\\/]+)$/)?.[1]) || null;
+
 /** What a person may remember of a request, for the search of the loaded page. */
 function searchText(r: ElevationRequest, orgName: string | undefined): string {
   return [
@@ -274,8 +278,8 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                 <th className={thClass}>{t('pamPamRequestsTab.table.device', { defaultValue: 'Device' })}</th>
                 <th className={thClass}>{t('pamPamRequestsTab.table.user', { defaultValue: 'User' })}</th>
                 <th className={thClass}>{t('pamPamRequestsTab.table.target', { defaultValue: 'Target' })}</th>
-                <th className={thClass}>{t('pamPamRequestsTab.table.flow', { defaultValue: 'Flow' })}</th>
                 <th className={thClass}>{t('pamPamRequestsTab.table.status', { defaultValue: 'Status' })}</th>
+                <th className={thClass}>{t('pamPamRequestsTab.table.flow', { defaultValue: 'Flow' })}</th>
                 <th className={thActionsClass} />
               </tr>
             </thead>
@@ -284,6 +288,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                 const canRespond = r.status === 'pending' && canApprove;
                 const canRevoke = (ACTIVE_STATUSES as readonly string[]).includes(r.status) && canApprove;
                 const attribution = decisionAttribution(t, r);
+                const file = programFile(r);
                 // Policy/rule denials already name their source — the raw
                 // "Blocked by…" string is then redundant.
                 const showDenialReason =
@@ -293,14 +298,14 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                     <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
                       {formatDateTime(r.requestedAt)}
                     </td>
-                    <td className={`${tdClass} font-medium`}>
+                    <td className={`${tdClass} max-w-44 font-medium 2xl:max-w-72`}>
                     <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname, orgId: r.orgId, orgName: orgNames.get(r.orgId) }} showOrg={severalOrgs} />
                   </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
-                    <td className={`${tdClass} max-w-[200px] 2xl:max-w-[260px]`}>
+                    <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                       <div className="flex items-center gap-1.5">
                         <span className="truncate" title={requestTarget(r)}>
-                          {requestTarget(r)}
+                          {file ?? requestTarget(r)}
                         </span>
                         {r.flowType === 'ai_tool_action' && r.riskTier != null && (
                           <RiskTierBadge
@@ -313,6 +318,11 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                           />
                         )}
                       </div>
+                      {file && (
+                        <div className="mt-0.5 truncate text-xs text-muted-foreground" title={requestTarget(r)} data-testid={`pam-request-path-${r.id}`}>
+                          {requestTarget(r)}
+                        </div>
+                      )}
                       {r.reason && (
                         <div className="mt-0.5 truncate text-xs text-muted-foreground" title={r.reason}>
                           {r.reason}
@@ -334,9 +344,6 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                           })}
                         </div>
                       )}
-                    </td>
-                    <td className={`${tdClass} whitespace-nowrap`}>
-                      <FlowCell flowType={r.flowType} />
                     </td>
                     <td className={tdClass}>
                       <StatusBadge status={r.status} />
@@ -399,6 +406,9 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                           {deviceUnableLabel(t, r.deviceUnableReason)}
                         </div>
                       )}
+                    </td>
+                    <td className={`${tdClass} whitespace-nowrap`}>
+                      <FlowCell flowType={r.flowType} />
                     </td>
                     <td className={tdActionsClass}>
                       <div className={actionsClass}>

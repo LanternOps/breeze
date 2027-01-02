@@ -54,6 +54,65 @@ describe('the rule for an action without a text of its own', () => {
     expect(auditActionByRule('accounting.payment.delete_unresolved')).toBe('Accounting › Payment › Delete unresolved');
   });
 
+  // The API names a request without a code of its own after its route.
+  describe('a route of the API', () => {
+    it.each([
+      // The last word of these is a thing and not what was done.
+      ['api.put.software.download-policy', 'Software › Download policy: updated'],
+      ['api.put.devices.download-policy', 'Device › Download policy: updated'],
+      ['api.post.auth.accept-invite', 'Sign-in › Invitation acceptance: submitted'],
+      ['api.post.invoices.:id.pay-link', 'Invoice › Payment link: submitted'],
+      ['api.post.invoices.:id.reset-link', 'Invoice › Link reset: submitted'],
+      ['api.post.enrollment-keys.:id.installer-link', 'Enrollment key › Installer link: submitted'],
+      ['api.post.agents.:id.auto-update', 'Agent › Automatic update: submitted'],
+      ['api.post.devices.:id.auto-update', 'Device › Automatic update: submitted'],
+      ['api.post.auth.account-deletion-request', 'Sign-in › Account deletion request: submitted'],
+      ['api.patch.auth.account-deletion-request.:id', 'Sign-in › Account deletion request: updated'],
+      ['api.post.orgs.:id.trust-page.preview-token', 'Organization › Trust Center page › Preview token: submitted'],
+      ['api.post.agents.:id.rotate-token', 'Agent › Token rotation: submitted'],
+      ['api.post.audit-baselines.apply-requests', 'Audit baseline › Apply requests: submitted'],
+      ['api.post.devices.link-groups', 'Linked device group: submitted'],
+      ['api.patch.devices.link-groups.:id', 'Linked device group: updated'],
+      ['api.post.ticket-imports.sources.:id.created-contacts', 'Ticket import source › Created contacts: submitted'],
+      ['api.post.quotes.:id.schedule-send', 'Quote › Schedule send: submitted'],
+      ['api.post.authenticator.register-grant', 'Authenticator › Register grant: submitted'],
+      ['api.post.enrollment-keys.purge-expired', 'Enrollment key › Purge expired: submitted'],
+      ['api.post.backup.storage-credentials.:id.confirm-disabled', 'Backup storage credential › Confirm disabled: submitted'],
+      // To delete one of them says so.
+      ['api.delete.devices.link-groups.:id', 'Linked device group: deleted'],
+      ['api.delete.contracts.agreement-requests.:id', 'Contract › Agreement request: deleted'],
+      ['api.delete.software-policies.:id', 'Software policy: deleted'],
+      // What was done is a word of its own, or the start of a word that is no thing.
+      ['api.post.discovery.assets.:id.link', 'Discovery › Asset: linked'],
+      ['api.post.contracts.agreement-requests.:id.send', 'Contract › Agreement request: sent'],
+      ['api.post.ticket-approval-requests.:id.cancel', 'Ticket approval request: cancelled'],
+      ['api.post.devices.:id.agent-token.rotate', 'Device › Agent token: rotated'],
+      ['api.post.device-groups.:id.devices.remove', 'Device group › Device: removed'],
+      ['api.post.configuration-policies.:id.copy', 'Configuration policy: copied'],
+      ['api.post.software.deployment-requests.preview', 'Software deployment request: previewed'],
+      ['api.post.users.resend-invite', 'User: invited'],
+      // And the plain ones.
+      ['api.post.software-policies', 'Software policy: submitted'],
+      ['api.patch.software-policies.:id', 'Software policy: updated'],
+      ['api.put.ai.script-policy', 'AI › Script policy: updated'],
+      ['api.post.tickets.:id.approval-requests', 'Ticket approval request: submitted'],
+      ['api.patch.device-groups.:id', 'Device group: updated'],
+    ])('reads %s as "%s"', (action, text) => {
+      expect(auditActionByRule(action)).toBe(text);
+    });
+
+    it('keeps the verb of a code that the API gives itself', () => {
+      expect(auditActionByRule('dns.policy.update_domains')).toBe('DNS › Policy › Domain: updated');
+      expect(auditActionByRule('service_principal.rotate_key')).toBe('Service principal › Key: rotated');
+    });
+
+    it('is German in German', async () => {
+      const { action } = await inLocale('de-DE');
+      expect(action('api.put.software.download-policy')).toBe('Software › Download-Richtlinie: aktualisiert');
+      expect(action('api.post.invoices.:id.pay-link')).toBe('Rechnung › Zahlungslink: übermittelt');
+    });
+  });
+
   it('names the tool of an MCP call and claims no change from its name', async () => {
     const { action } = await inLocale('en');
     expect(action('mcp.tool.preview_configuration_change')).toBe('MCP tool: Preview a configuration change');
@@ -117,6 +176,6 @@ describe('every action that the web names has a text in every language', () => {
     const asCode = (text: string) => text.toLowerCase().replace(/[ -]/g, '_');
     const same = auditActionFilterOptions().filter((option) => asCode(prefix(option)) === option.replace('.', '_'));
     // Reviewed: German uses these words too.
-    expect(same).toEqual(['agent', 'audit', 'backup', 'mcp', 'monitor', 'oauth', 'partner', 'partner_api', 'patch', 'software', 'terminal', 'ticket', 'unifi', 'wisp']);
+    expect(same).toEqual(['agent', 'audit', 'backup', 'edr', 'huntress', 'mcp', 'monitor', 'oauth', 'partner', 'partner_api', 'patch', 'pax8', 'software', 'terminal', 'ticket', 'unifi', 'webhook', 'wisp']);
   });
 });

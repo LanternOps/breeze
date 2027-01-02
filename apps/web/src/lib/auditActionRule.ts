@@ -50,6 +50,12 @@ const DONE_OF: ReadonlyMap<string, string> = new Map(
 /** The catch-all rows of the API are named `api.<method>.<path>`, with `:id` and `:n` for the ids. */
 const METHOD_DONE: Readonly<Record<string, string>> = { post: 'submitted', put: 'updated', patch: 'updated', delete: 'deleted' };
 const CATCH_ALL_RE = /^api\.(post|put|patch|delete)\.(.+)$/;
+/**
+ * Last parts of a route that are a thing and not what was done: a request to
+ * `/pay-link` linked nothing, and one to `/accept-invite` invited nobody. Only
+ * the method of the request then says what happened.
+ */
+const THING_RE = /_(?:links?|polic(?:y|ies)|invites?|updates?|requests?|tokens?)$|^(?:confirm_disabled|created_contacts|purge_expired|register_grant|schedule_send)$/;
 
 /** Where the server has another word than the language files. */
 const SAME_AS: Readonly<Record<string, string>> = {
@@ -104,6 +110,10 @@ function subjectOf(tokens: readonly string[], words: AuditActionWords): { text: 
   return { text: names.join(' › '), named };
 }
 
+/** The last part is the end of a longer name: `link_groups` after `devices`, but not alone. */
+const isNamedWithOthers = (tokens: readonly string[], words: AuditActionWords): boolean =>
+  tokens.slice(0, -1).some((_, at) => nameOf(tokens.slice(at).map((token, n, run) => (n === run.length - 1 ? token : singular(token))).join('_'), words) !== undefined);
+
 /** `a-b` and `aB` are written `a_b`, as everywhere else; that many were meant at once is no word of its own. */
 const snake = (segment: string) => segment.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase().replace(/^bulk_/, '');
 
@@ -120,7 +130,9 @@ export function auditActionByRule(action: string, words: AuditActionWords = ENGL
 
   const last = tokens.at(-1)!;
   // Who did it is a column of its own ("admin_suspend", "auto_suspended").
-  let did = tokens.length > 1 ? DONE_OF.get(last.replace(/^(?:admin|auto|self)_/, '')) : undefined;
+  let did = tokens.length > 1 ? DONE_OF.get(last) : undefined;
+  const isThing = catchAll !== null && !did && (THING_RE.test(last) || isNamedWithOthers(tokens, words));
+  if (!isThing && tokens.length > 1) did ??= DONE_OF.get(last.replace(/^(?:admin|auto|self)_/, ''));
   const removes = catchAll?.[1] === 'delete';
   let why = '';
   if (removes && did !== 'removed' && did !== 'purged') {
@@ -134,7 +146,7 @@ export function auditActionByRule(action: string, words: AuditActionWords = ENGL
     did = 'refused';
     why = ` (${subjectOf([last.slice('refused_'.length)], words).text})`;
     tokens.pop();
-  } else if (!nameOf(last, words)) {
+  } else if (!isThing && !nameOf(last, words)) {
     // The last part says it at its end (`ticket_import.run_started`) or at its
     // start (`service_principal.rotate_key`), and the rest is what it is about.
     const end = last.lastIndexOf('_');

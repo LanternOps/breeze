@@ -68,3 +68,19 @@ describe('RecentActivity: corrected and correcting audit entries', () => {
     expect(screen.queryByTestId('audit-corrects-note')).toBeNull();
   });
 });
+
+describe('RecentActivity: how an entry ended', () => {
+  it.each([['failure', 'Failed'], ['denied', 'Denied'], ['dispatched', 'Sent']] as const)('says so for %s', (result, word) => {
+    show({ ...ordinary, result });
+    const cell = actionCell();
+    expect(within(cell).getByText('Turned off maintenance mode')).toBeInTheDocument();
+    expect(within(cell).getByTestId('audit-result')).toHaveTextContent(new RegExp(`^${word}$`));
+  });
+
+  it('draws nothing for a success, for an entry without a result, and for a correcting entry', () => {
+    // The stored failure of a correcting entry is about the entry it corrects.
+    show({ ...ordinary, result: 'success' }, ordinary, { ...correcting, result: 'failure' });
+    expect(screen.queryByTestId('audit-result')).toBeNull();
+    expect(actionCell().innerHTML).toBe('Turned off maintenance mode');
+  });
+});

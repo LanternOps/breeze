@@ -5,6 +5,7 @@ import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { useTranslation } from 'react-i18next';
 import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from '../audit/AuditCorrectionMark';
+import { AuditResultChip } from '../audit/AuditResultChip';
 import { AuditOrganization } from '../audit/AuditOrganization';
 import { auditResourceLink } from '../audit/auditResourceLink';
 import { UserLink } from '../remote/UserLink';
@@ -161,6 +162,10 @@ export default function RecentActivity({
                     </td>
                     <td className="py-3 text-sm text-muted-foreground">
                       {formatAuditAction(entry.action)}
+                      {/* The stored failure of a correcting entry is about the entry it corrects. */}
+                      {entry.result && entry.result !== 'success' && !entry.corrects && (
+                        <div className="mt-1 pr-3"><AuditResultChip result={entry.result} /></div>
+                      )}
                       {entry.correction && (
                         <div className="mt-1 pr-3">
                           <AuditCorrectionMark

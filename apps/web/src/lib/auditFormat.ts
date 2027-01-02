@@ -77,7 +77,7 @@ const ACTION_DISPLAY: Record<string, string> = {
   'screen_access_consent_blocked': 'Screen access blocked: device requires user consent',
 
   // Devices
-  'device.wake_on_lan': 'Sent Wake-on-LAN',
+  'device.wake_on_lan': 'Requested Wake-on-LAN',
   'device.create': 'Added device',
   'device.update': 'Updated device',
   'device.delete': 'Removed device',
@@ -85,7 +85,7 @@ const ACTION_DISPLAY: Record<string, string> = {
 
   // What the device record's Activities show (deviceEventFeed.ts), under one name with the audit trail
   'script.execute_group_target': 'Requested a script run on device groups',
-  'automation.run.cancel': 'Cancelled an automation run',
+  'automation.run.cancel': 'Requested to stop an automation run',
   'alert.suppress': 'Suppressed an alert',
   'deployment.create': 'Created a deployment',
   'deployment.start': 'Started a deployment',
@@ -151,7 +151,7 @@ const ACTION_DISPLAY: Record<string, string> = {
   'device.reboot.bitlocker_other': 'BitLocker restart report',
   'device.reboot.bitlocker_agent_too_old': 'Restart not sent: the agent is too old for BitLocker suspension',
   'device.reboot.bitlocker_policy_unavailable': 'BitLocker policy could not be read; restarted as usual',
-  'script.execution.cancel': 'Cancelled a script run',
+  'script.execution.cancel': 'Requested to stop a script run',
   'script.execution.cancel.unconfirmed': 'Script stop could not be confirmed',
   'config_policy.assign': 'Assigned configuration policy',
   'config_policy.unassign': 'Unassigned configuration policy',
@@ -163,7 +163,7 @@ const ACTION_DISPLAY: Record<string, string> = {
 
   // Recovery keys
   'device.recovery_key.reveal': 'Revealed a recovery key',
-  'device.recovery_key.rotate': 'Rotated a recovery key',
+  'device.recovery_key.rotate': 'Requested a recovery key rotation',
 
   // Orgs/sites
   'organization.create': 'Created organization',
@@ -174,7 +174,7 @@ const ACTION_DISPLAY: Record<string, string> = {
   'site.delete': 'Deleted site',
 
   // Scripts run on a device (#9672)
-  'script.execute': 'Ran script on device',
+  'script.execute': 'Requested a script run on device',
 
   // Alerts
   'alert.create': 'Raised alert',
@@ -201,8 +201,8 @@ const ACTION_DISPLAY: Record<string, string> = {
   'ai.session.flag': 'Flagged a Breeze AI conversation',
   'ai.session.unflag': 'Unflagged a Breeze AI conversation',
   'ai.message.interrupt': 'Stopped AI response',
-  'ai.command.executed': 'AI ran a command',
-  'ai.script.executed': 'AI ran a script',
+  'ai.command.executed': 'AI queued a command',
+  'ai.script.executed': 'AI requested a script run',
   'ai.external_tool.call': 'AI called an external tool',
   'ai.plan_approval.update': 'Updated AI plan approval',
   'ai.plan.abort': 'Aborted AI plan',
@@ -282,6 +282,42 @@ const ACTION_DISPLAY: Record<string, string> = {
   'partner_api.request': 'Call to the partner API',
   'wisp.ceiling_refused': 'Wisp was not allowed to do this',
   'vulnerability.accept_risk': 'Accepted the risk of a vulnerability',
+
+  // Written when the work is asked for, queued or started, and not when it is done.
+  'enrollment_key.purge_expired': 'Deleted expired enrollment keys',
+  'enrollment_key.public_download': 'Installer downloaded',
+  'hyperv.restore': 'Started a Hyper-V restore',
+  'patch.rollback': 'Queued a patch rollback',
+  'patch.version.release': 'Lifted the hold on a patch version',
+  'report.generate': 'Started a report run',
+  'audit.baseline.apply': 'Queued the application of an audit baseline',
+  'ai.script.unattended_run': 'Approved an unattended AI script run',
+  'backup.vault.sync': 'Queued a vault sync',
+  'backup.verification.run': 'Started a backup verification',
+  'backup_provider.connection.sync': 'Queued a backup provider sync',
+  'bmr.instant_boot.create': 'Started an instant boot',
+  'bmr.media.create': 'Queued a recovery media build',
+  'bmr.vm_restore.create': 'Started a VM restore',
+  'device.filesystem.system_cleanup.run': 'System cleanup run',
+  'device.isolation.release': 'Requested the end of device isolation',
+  'device.oem_updates.run': 'Requested an OEM update run',
+  'device.pam_reconciliation_reset': 'Requested a PAM reconciliation reset',
+  'device.warranty.refresh': 'Queued a warranty refresh',
+  'device_group.refresh': 'Queued a device group refresh',
+  'edr.connection.push_test': 'Requested an EDR test event',
+  'edr.connection.sync': 'Queued an EDR sync',
+  'huntress.integration.sync': 'Queued a Huntress sync',
+  'ml.remediation_suggestion.execute': 'Requested a suggested remediation',
+  'monitor.test': 'Started a monitor test',
+  'partner_sending_domain.check': 'Requested a sending domain check',
+  'partner_sending_domain.test': 'Queued a test email from a sending domain',
+  'patch.advisory.feed_sync': 'Queued a patch advisory sync',
+  'pax8.integration.sync': 'Queued a Pax8 sync',
+  'software.deployment.retry': 'Queued a software deployment again',
+  'software_policy.check': 'Queued a software policy check',
+  'vulnerability.manual_sync': 'Queued a vulnerability source sync',
+  'webhook.retry': 'Queued a webhook delivery again',
+  'webhook.test': 'Queued a webhook test',
 };
 
 // Every AI tool call is audited as `ai.tool.<toolName>` (aiAgentSdk.ts), one

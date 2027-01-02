@@ -128,6 +128,18 @@ test('a page that a style makes too wide is found, with the element', async ({ p
   expect(found.element).toMatch(/^\[data-testid="settings-search"\]/);
 });
 
+// The table of the requests scrolls in a frame of its own, and its last column stays in view over the others.
+test('the state of a request for privileged access is not under its buttons', async ({ page }) => {
+  await page.setViewportSize(WINDOWS[1]);
+  const target = PAGES.find(({ path }) => path === '/pam#requests')!;
+  await open(page, target);
+  const covered = await page.locator('[data-testid^="pam-request-row-"]').evaluateAll((rows) => rows.map((row) => {
+    const state = [...row.querySelectorAll('span')].find((el) => /^(Pending|Approved|Denied)$/.test(el.textContent ?? ''))!;
+    return Math.max(0, Math.round(state.getBoundingClientRect().right - row.querySelector('td:last-child')!.getBoundingClientRect().left));
+  }));
+  expect(covered).toEqual([0, 0, 0, 0]);
+});
+
 // A strip of tabs moves its open tab into view, and the first tab is then outside. Nothing is cut off.
 test('a strip that shows its last tab is not a cut button, a strip that is pushed out is', async ({ page }) => {
   await page.setViewportSize(WINDOWS[0]);

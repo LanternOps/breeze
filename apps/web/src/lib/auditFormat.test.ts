@@ -182,7 +182,7 @@ describe('formatAuditAction', () => {
 describe('recovery key audit labels (#9609)', () => {
   it('labels reveal and rotate instead of prettifying the code', () => {
     expect(formatAuditAction('device.recovery_key.reveal')).toBe('Revealed a recovery key');
-    expect(formatAuditAction('device.recovery_key.rotate')).toBe('Rotated a recovery key');
+    expect(formatAuditAction('device.recovery_key.rotate')).toBe('Requested a recovery key rotation');
   });
 });
 
@@ -197,6 +197,60 @@ describe('assistant conversation read (#13240 W07)', () => {
     expect(auditActions('en')['ticket.assist_conversation.view']).toBe('Opened the assistant conversation');
     for (const locale of ['de-DE', 'es-419', 'fr-FR', 'fr-CA', 'it-IT', 'pt-BR', 'tr-TR']) {
       expect(auditActions(locale)['ticket.assist_conversation.view'], locale).toBeTruthy();
+    }
+  });
+});
+
+// The API writes these when the work is asked for, queued or started; how it
+// ended is a row of its own, or none.
+describe('an action says no more than the API knows when it writes the row', () => {
+  it.each([
+    ['enrollment_key.purge_expired', 'Deleted expired enrollment keys'],
+    ['enrollment_key.public_download', 'Installer downloaded'],
+    ['hyperv.restore', 'Started a Hyper-V restore'],
+    ['patch.rollback', 'Queued a patch rollback'],
+    ['patch.version.release', 'Lifted the hold on a patch version'],
+    ['report.generate', 'Started a report run'],
+    ['audit.baseline.apply', 'Queued the application of an audit baseline'],
+    ['ai.script.unattended_run', 'Approved an unattended AI script run'],
+    ['backup.vault.sync', 'Queued a vault sync'],
+    ['backup.verification.run', 'Started a backup verification'],
+    ['backup_provider.connection.sync', 'Queued a backup provider sync'],
+    ['bmr.instant_boot.create', 'Started an instant boot'],
+    ['bmr.media.create', 'Queued a recovery media build'],
+    ['bmr.vm_restore.create', 'Started a VM restore'],
+    ['device.filesystem.system_cleanup.run', 'System cleanup run'],
+    ['device.isolation.release', 'Requested the end of device isolation'],
+    ['device.oem_updates.run', 'Requested an OEM update run'],
+    ['device.pam_reconciliation_reset', 'Requested a PAM reconciliation reset'],
+    ['device.recovery_key.rotate', 'Requested a recovery key rotation'],
+    ['device.wake_on_lan', 'Requested Wake-on-LAN'],
+    ['device.warranty.refresh', 'Queued a warranty refresh'],
+    ['device_group.refresh', 'Queued a device group refresh'],
+    ['edr.connection.push_test', 'Requested an EDR test event'],
+    ['edr.connection.sync', 'Queued an EDR sync'],
+    ['huntress.integration.sync', 'Queued a Huntress sync'],
+    ['ml.remediation_suggestion.execute', 'Requested a suggested remediation'],
+    ['monitor.test', 'Started a monitor test'],
+    ['partner_sending_domain.check', 'Requested a sending domain check'],
+    ['partner_sending_domain.test', 'Queued a test email from a sending domain'],
+    ['patch.advisory.feed_sync', 'Queued a patch advisory sync'],
+    ['pax8.integration.sync', 'Queued a Pax8 sync'],
+    ['script.execute', 'Requested a script run on device'],
+    ['script.execution.cancel', 'Requested to stop a script run'],
+    ['automation.run.cancel', 'Requested to stop an automation run'],
+    ['ai.script.executed', 'AI requested a script run'],
+    ['ai.command.executed', 'AI queued a command'],
+    ['software.deployment.retry', 'Queued a software deployment again'],
+    ['software_policy.check', 'Queued a software policy check'],
+    ['vulnerability.manual_sync', 'Queued a vulnerability source sync'],
+    ['webhook.retry', 'Queued a webhook delivery again'],
+    ['webhook.test', 'Queued a webhook test'],
+  ])('%s reads "%s"', (code, english) => {
+    expect(formatAuditAction(code)).toBe(english);
+    for (const locale of ['de-DE', 'es-419', 'fr-FR', 'fr-CA', 'it-IT', 'pt-BR', 'tr-TR']) {
+      expect(auditActions(locale)[code], locale).toBeTruthy();
+      expect(auditActions(locale)[code], locale).not.toBe(english);
     }
   });
 });

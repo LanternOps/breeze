@@ -18,7 +18,7 @@ function actions(locale: string): Record<string, string> {
 // #9672
 describe('audit catalog papercuts (#9672)', () => {
   it('labels script.execute', () => {
-    expect(formatAuditAction('script.execute')).toBe('Ran script on device');
+    expect(formatAuditAction('script.execute')).toBe('Requested a script run on device');
   });
 
   it('ships a script.execute label in every locale', () => {

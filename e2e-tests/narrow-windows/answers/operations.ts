@@ -207,6 +207,20 @@ const pinnable = { versions: ['0.135.0', '0.134.2', '0.134.1'], promoted: ['0.13
 const named = (more: Record<string, unknown>) => [{ id: uid(601), name: WORD, ...more }, { id: uid(602), name: COMPOUND, ...more }];
 const enforcement = { enforceFrom: LATER, enforcedTiers: ['high', 'critical'] };
 
+// ---- Privileged access ----
+const elevation = (n: number, more: Record<string, unknown> = {}) => ({
+  id: uid(700 + n), orgId: ID.org, siteId: ID.site, deviceId: ID.device, deviceHostname: 'harbour-03', deviceDisplayName: null,
+  siteName: FOUR_WORDS, flowType: 'uac_intercept', subjectUsername: 'NORTHWIND\\frontdesk', reason: LONG_TEXT,
+  targetExecutablePath: `C:\\Program Files\\${FOUR_WORDS}\\${WORD}\\harbour-setup.exe`, targetExecutableSigner: COMPOUND,
+  status: 'pending', requestedAt: EARLIER, updatedAt: EARLIER, ...more,
+});
+const elevations = [
+  elevation(1),
+  elevation(2, { flowType: 'ai_tool_action', toolName: 'manage_services', riskTier: 3, targetExecutablePath: null, targetExecutableSigner: null, deviceHostname: COMPOUND }),
+  elevation(3, { status: 'approved', approvedAt: EARLIER, expiresAt: LATER, approvedByName: FOUR_WORDS, decisionSource: 'human' }),
+  elevation(4, { status: 'denied', flowType: 'tech_jit_admin', targetExecutablePath: null, deniedByName: FOUR_WORDS, denialReason: LONG_TEXT, decisionSource: 'human' }),
+];
+
 export const operationAnswers: Answers = {
   // ---- Scripts ----
   'GET /scripts': paged([
@@ -398,6 +412,11 @@ export const operationAnswers: Answers = {
   'GET /users/roles': {
     data: [FOUR_WORDS, COMPOUND].map((name, n) => ({ id: uid(513 - n), name, scope: 'partner', description: LONG_TEXT })),
   },
+  // The overview asks for it before the address leads to the requests.
+  'GET /pam/active': { active: [] },
+  'GET /pam/elevation-requests': (url) => ({
+    requests: elevations, pagination: { page: number(url, 'page', 1), limit: number(url, 'limit', 50), total: elevations.length },
+  }),
   'GET /roles': {
     data: [
       role(1, WORD, 'partner', { parentRoleId: uid(512), parentRoleName: COMPOUND }),

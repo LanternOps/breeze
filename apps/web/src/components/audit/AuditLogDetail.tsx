@@ -67,13 +67,16 @@ export function AuditActorName({ user, linkableUsers }: { user: AuditLogEntry['u
   return <UserLink id={user.role === 'user' && user.id && linkableUsers.has(user.id) ? user.id : null} name={user.name} />;
 }
 
+/** The name of what the entry is about. A row without one carries its type in place of it. */
+const resourceWords = (entry: AuditLogEntry, formatResourceType: (type: string) => string): string =>
+  entry.resource === entry.resourceType ? formatResourceType(entry.resourceType) : entry.resource;
+
 /** What the entry is about, as a link where that has a page which the person may open. */
 export function AuditResourceName({ entry }: { entry: AuditLogEntry }) {
   const { can } = usePermissions();
   const formatResourceType = useAuditResourceTypeFormatter();
   const link = auditResourceLink(entry, can);
-  // A row without a name carries its type in place of it.
-  const name = entry.resource === entry.resourceType ? formatResourceType(entry.resourceType) : entry.resource;
+  const name = resourceWords(entry, formatResourceType);
   return link
     ? <EntityLink {...link} name={name} className="font-medium" />
     : <span className="font-medium text-foreground">{name}</span>;
@@ -101,6 +104,7 @@ const hasFields = (value: Record<string, unknown> | null | undefined): value is 
 export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, onOpenEntry, timezone }: AuditLogDetailProps) {
   const { t } = useTranslation('admin');
   const formatAuditAction = useAuditActionFormatter();
+  const formatResourceType = useAuditResourceTypeFormatter();
   const correctionText = useAuditCorrectionText();
 
   // #9941: no before-state is stored and only updates carry an after-state, so
@@ -114,10 +118,10 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
   return (
     <Drawer open={isOpen} onClose={onClose} title={t('audit.auditLogDetail.title')} width="max-w-2xl" dataTestId="audit-detail">
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5">
-        <p className="wrap-break-word text-sm text-muted-foreground">
+        <p data-testid="audit-detail-subtitle" className="wrap-break-word text-sm text-muted-foreground">
           {t('audit.auditLogDetail.subtitle', {
             action: formatAuditAction(entry.action),
-            resource: entry.resource,
+            resource: resourceWords(entry, formatResourceType),
           })}
         </p>
         {linked && (
