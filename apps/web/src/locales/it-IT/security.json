@@ -1736,7 +1736,8 @@
         "descriptionOptional": "Descrizione (facoltativa)",
         "signers": "Firmatari",
         "signersHelp": "Un firmatario Authenticode (subject CN) per riga; corrispondenza senza distinzione tra maiuscole e minuscole.",
-        "signerPlaceholder": "es. Microsoft Corporation"
+        "signerPlaceholder": "es. Microsoft Corporation",
+        "signerNumber": "Firmatario {{number}}"
       },
       "actions": {
         "removeSigner": "Rimuovi firmatario",

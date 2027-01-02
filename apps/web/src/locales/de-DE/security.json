@@ -1736,7 +1736,8 @@
         "descriptionOptional": "Beschreibung (optional)",
         "signers": "Unterzeichner",
         "signersHelp": "Ein Authenticode-Unterzeichner (Betreff CN) pro Zeile; ohne Berücksichtigung der Groß- und Kleinschreibung abgeglichen.",
-        "signerPlaceholder": "z.B. Microsoft Corporation"
+        "signerPlaceholder": "z.B. Microsoft Corporation",
+        "signerNumber": "Unterzeichner {{number}}"
       },
       "actions": {
         "removeSigner": "Unterzeichner entfernen",

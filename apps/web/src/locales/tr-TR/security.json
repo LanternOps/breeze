@@ -1736,7 +1736,8 @@
         "descriptionOptional": "Açıklama (isteğe bağlı)",
         "signers": "İmzalayanlar",
         "signersHelp": "Satır başına bir Authenticode imzalayan (konu CN); büyük/küçük harfe duyarlı olmadan eşleşir.",
-        "signerPlaceholder": "ör. Microsoft Şirketi"
+        "signerPlaceholder": "ör. Microsoft Şirketi",
+        "signerNumber": "İmzalayan {{number}}"
       },
       "actions": {
         "removeSigner": "İmzalayanı kaldır",

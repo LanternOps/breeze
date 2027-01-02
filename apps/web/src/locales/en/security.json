@@ -1736,7 +1736,8 @@
         "descriptionOptional": "Description (optional)",
         "signers": "Signers",
         "signersHelp": "One Authenticode signer (subject CN) per row; matched case-insensitively.",
-        "signerPlaceholder": "e.g. Microsoft Corporation"
+        "signerPlaceholder": "e.g. Microsoft Corporation",
+        "signerNumber": "Signer {{number}}"
       },
       "actions": {
         "removeSigner": "Remove signer",

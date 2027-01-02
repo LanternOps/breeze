@@ -1736,7 +1736,8 @@
         "descriptionOptional": "Descripción (opcional)",
         "signers": "Firmantes",
         "signersHelp": "Un firmante de Authenticode (asunto CN) por fila; coincide sin distinguir entre mayúsculas y minúsculas.",
-        "signerPlaceholder": "p.ej. Corporación Microsoft"
+        "signerPlaceholder": "p.ej. Corporación Microsoft",
+        "signerNumber": "Firmante {{number}}"
       },
       "actions": {
         "removeSigner": "Quitar firmante",

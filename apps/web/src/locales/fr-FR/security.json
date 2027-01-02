@@ -1736,7 +1736,8 @@
         "descriptionOptional": "Description (optionnelle)",
         "signers": "Signataires",
         "signersHelp": "Un signataire Authenticode (sujet CN) par rangée ; correspondu à la casserie.",
-        "signerPlaceholder": "par exemple Microsoft Corporation"
+        "signerPlaceholder": "par exemple Microsoft Corporation",
+        "signerNumber": "Signataire {{number}}"
       },
       "actions": {
         "removeSigner": "Supprimer le signataire",

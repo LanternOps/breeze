@@ -1736,7 +1736,8 @@
         "descriptionOptional": "Descrição (opcional)",
         "signers": "Signatários",
         "signersHelp": "Um signatário Authenticode (CN do assunto) por linha; correspondência sem diferenciar maiúsculas/minúsculas.",
-        "signerPlaceholder": "ex.: Microsoft Corporation"
+        "signerPlaceholder": "ex.: Microsoft Corporation",
+        "signerNumber": "Signatário {{number}}"
       },
       "actions": {
         "removeSigner": "Remover signatário",
