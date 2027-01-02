@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useReadOrgId } from '../../../hooks/useReadOrgId';
 import { fetchWithAuth } from '../../../stores/auth';
 
 export interface CurrencyAmount { currencyCode: string; amount: string }
@@ -20,10 +21,13 @@ export interface BillingTotals<T> {
  * the rows and do not follow the list's filters. A failed read has NO figures:
  * the page shows a missing value, never a zero or an older amount.
  *
- * `scope` names whose records they are of (the organization in view): after a
+ * `listScope` names whose records they are of (the organization in view): after a
  * change the former figures are gone at once, and their late answer is dropped.
  */
-export function useBillingTotals<T extends BillingTotalsBase>(resource: 'invoices' | 'quotes' | 'contracts', orgId?: string, scope = ''): BillingTotals<T> {
+export function useBillingTotals<T extends BillingTotalsBase>(resource: 'invoices' | 'quotes' | 'contracts', orgId?: string, listScope = ''): BillingTotals<T> {
+  // The page's scope does not know the stored organization on the first render, and a read for it would go out twice.
+  const readOrgId = useReadOrgId();
+  const scope = orgId ?? readOrgId ?? listScope;
   const [held, setState] = useState<{ scope: string; totals: T | null; failed: boolean; loading: boolean }>({ scope, totals: null, failed: false, loading: true });
   const state = held.scope === scope ? held : { totals: null, failed: false, loading: true };
   const seq = useRef(0);

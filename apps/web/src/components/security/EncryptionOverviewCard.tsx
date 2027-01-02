@@ -4,7 +4,7 @@ import { ChevronRight, Lock } from "lucide-react";
 import type { FilterCondition } from "@breeze/shared";
 import "@/lib/i18n";
 import { formatNumber, widthPercentClass } from "@/lib/utils";
-import { useOrgStore } from "@/stores/orgStore";
+import { useReadOrgId } from "@/hooks/useReadOrgId";
 import { loadDeviceListCounts, toDeviceListQuery } from "../../lib/deviceList/deviceListClient";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import ReadFailed from "../shared/ReadFailed";
@@ -27,7 +27,7 @@ type Counts = Record<State, number>;
 
 /** The states of the devices in view, whatever encrypts them: BitLocker, FileVault, LUKS or another. */
 export function useEncryptionCounts(): Read<Counts> {
-  const orgId = useOrgStore((state) => state.currentOrgId);
+  const orgId = useReadOrgId();
   return useRead<Counts>(`security-overview-encryption|${orgId ?? ""}`, async (_key, signal) => {
     const query = toDeviceListQuery(
       { filter: null, search: "", sort: null, page: 1, pageSize: 25, cls: "agent" },

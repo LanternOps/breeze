@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { fetchMock, gate, navigateToMock, partnerState } = vi.hoisted(() => ({
@@ -40,6 +40,7 @@ vi.mock('./deployKeys/DeployKeysPanel', () => ({
   default: (props: { partnerId?: string | null }) => <div data-testid="deploy-keys-panel-stub">{props.partnerId ?? ''}</div>,
 }));
 
+import { applyLocale } from '@/lib/i18n';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import UnassignedDevicesPage from './UnassignedDevicesPage';
@@ -92,6 +93,18 @@ beforeEach(() => {
 });
 afterEach(() => {
   window.history.replaceState(null, '', '/devices/unassigned');
+});
+
+it('reads the devices once, also when the language of the person comes after the page', async () => {
+  fetchMock.mockImplementation(async () => list([row('d1', 'PC-1')]));
+  render(<UnassignedDevicesPage />);
+  await findRow('d1');
+  try {
+    await act(() => applyLocale('de-DE'));
+    await findRow('d1');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/pre-assignment/devices']);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Nicht zugewiesene Geräte');
+  } finally { await act(() => applyLocale('en')); }
 });
 
 describe('UnassignedDevicesPage — platform enrollment flag', () => {

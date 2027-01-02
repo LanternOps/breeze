@@ -27,6 +27,7 @@ import {
 } from "recharts";
 import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
+import { useReadOrgId } from "@/hooks/useReadOrgId";
 import { useOrgStore } from "@/stores/orgStore";
 import { useDeviceOrganizations } from "./useDeviceOrganizations";
 import { loadDeviceListCounts, toDeviceListQuery } from "../../lib/deviceList/deviceListClient";
@@ -476,7 +477,7 @@ type CountConditions<K extends string> = Readonly<Record<K, FilterCondition>>;
 
 /** The devices of the page's list in view under each condition. */
 function useDeviceCounts<K extends string>(name: string, conditions: CountConditions<K>): Read<Record<K, number>> {
-  const orgId = useOrgStore((state) => state.currentOrgId);
+  const orgId = useReadOrgId();
   return useRead<Record<K, number>>(`security-overview-${name}|${orgId ?? ""}`, async (_key, signal) => {
     const query = toDeviceListQuery(
       { filter: null, search: "", sort: null, page: 1, pageSize: 25, cls: "agent" },
@@ -605,6 +606,7 @@ export default function SecurityDashboard({
 }: SecurityDashboardProps) {
   const { t } = useTranslation("security");
   const currentOrgId = useOrgStore((s) => s.currentOrgId) ?? null;
+  const readOrgId = useReadOrgId();
   // Every answer keeps the organization it is about, and only that of the
   // organization in view is shown: after a switch nothing of the former one
   // stays, also when the next read fails. A failed refresh keeps the numbers.
@@ -689,10 +691,10 @@ export default function SecurityDashboard({
     setLoading(false);
   }, []);
   // Refetch when the header switcher changes org (#9642). fetchWithAuth reads the
-  // selected org at call time, so currentOrgId only needs to drive the effect.
+  // selected org at call time, so readOrgId only needs to drive the effect.
   useEffect(() => {
     fetchSecurityData();
-  }, [fetchSecurityData, currentOrgId]);
+  }, [fetchSecurityData, readOrgId]);
   const { reload: reloadAntivirus } = antivirus;
   const { reload: reloadFirewall } = firewall;
   const { reload: reloadEncryption } = encryption;

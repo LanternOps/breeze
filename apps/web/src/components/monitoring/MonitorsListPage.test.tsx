@@ -633,10 +633,10 @@ vi.mock('./LegacyRulesTable', () => ({
   default: (p: { onConverted?: () => void }) => <button data-testid="legacy-rules-table" onClick={() => p.onConverted?.()} />,
 }));
 const ORGS = [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }];
-vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (sel: (s: { currentOrgId: string | null; organizations: typeof ORGS; organizationsLoaded: boolean; organizationsFailure: null }) => unknown) =>
-    sel({ currentOrgId: org.currentOrgId, organizations: ORGS, organizationsLoaded: true, organizationsFailure: null }),
-}));
+vi.mock('../../stores/orgStore', () => {
+  const state = () => ({ currentOrgId: org.currentOrgId, organizations: ORGS, organizationsLoaded: true, organizationsFailure: null });
+  return { useOrgStore: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state }) };
+});
 
 describe('MonitorsListPage — Needs-conversion view (W05c2)', () => {
   beforeEach(() => { window.location.hash = ''; auth.permissions = EDITOR; org.currentOrgId = 'org-1'; fetchMock.mockResolvedValue(json({ data: rows })); });

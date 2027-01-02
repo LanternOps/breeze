@@ -28,10 +28,10 @@ vi.mock('@/lib/dateTimeFormat', async (orig) => ({
   formatRelativeTime: () => 'ago',
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (fn: (s: { organizations: Array<{ id: string; name: string }> }) => unknown) =>
-    fn({ organizations: [{ id: 'org-x', name: 'Org X' }] }),
-}));
+vi.mock('../../stores/orgStore', () => {
+  const state = { organizations: [{ id: 'org-x', name: 'Org X' }] };
+  return { useOrgStore: Object.assign((fn: (s: typeof state) => unknown) => fn(state), { getState: () => state }) };
+});
 
 const viewerRef = vi.hoisted(() => ({
   current: {
