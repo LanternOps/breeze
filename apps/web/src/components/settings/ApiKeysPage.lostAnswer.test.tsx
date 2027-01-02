@@ -94,6 +94,8 @@ describe('ApiKeysPage: a new key without an answer', () => {
     const button = notice.closest('form')!.querySelector('button[type=submit]')!;
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByLabelText(/^Name/)).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     fireEvent.click(button);
     await act(async () => {});
     expect(server.posts()).toBe(1);

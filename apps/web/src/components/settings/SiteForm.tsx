@@ -5,7 +5,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import TimezoneSelect from '@/components/shared/TimezoneSelect';
-import { heldBy, LostAnswerNotice } from '@/components/shared/LostAnswerNotice';
+import { heldBy, LostAnswerFields, LostAnswerNotice } from '@/components/shared/LostAnswerNotice';
 import type { LostAnswer } from '@/lib/useLostAnswer';
 
 // Only `name` is required server-side (timezone defaults to 'UTC' in the API).
@@ -102,6 +102,7 @@ export default function SiteForm({
       onSubmit={submit}
       className={className}
     >
+      <LostAnswerFields lost={lost} noticeId={lostId} className="space-y-6">
       <p className="text-sm text-muted-foreground">
         {t('siteForm.description')}
       </p>
@@ -280,6 +281,8 @@ export default function SiteForm({
           </div>
         </div>
       </div>
+
+      </LostAnswerFields>
 
       {lost && <LostAnswerNotice lost={lost} id={lostId} testId="site-form-lost" />}
 

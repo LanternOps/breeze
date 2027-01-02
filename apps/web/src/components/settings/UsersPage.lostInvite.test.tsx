@@ -117,6 +117,10 @@ describe('UsersPage: an invitation without an answer', () => {
     invite = async () => { list = [person('sent')]; listFails = true; return new Response('<html>', { status: 504 }); };
     await sendInvite();
     expect(await screen.findByText(/the list could not be read/)).toBeInTheDocument();
+    expect(screen.getByTestId('invite-email-input')).toBeDisabled();
+    expect(screen.getByTestId('invite-cancel')).toBeEnabled();
+    expect(screen.getByTestId('invite-submit')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('invite-submit')).toHaveAccessibleDescription(/No answer came back/);
     fireEvent.click(screen.getByTestId('invite-submit'));
     await act(async () => {});
     expect(calls('/users/invite', 'POST')).toBe(1);

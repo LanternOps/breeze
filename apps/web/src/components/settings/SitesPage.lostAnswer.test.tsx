@@ -94,6 +94,8 @@ describe('SitesPage: a new site without an answer', () => {
     expect(await screen.findByText(/and the list could not be read/)).toBeInTheDocument();
     expect(screen.getByTestId('site-form-submit')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('site-form-submit')).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByTestId('site-form-name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     save();
     await act(async () => {});
     expect(posts()).toBe(1);

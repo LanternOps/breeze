@@ -71,5 +71,5 @@ export function useLostInvite({ readUsers, onFound, onUnknown }: {
     </button>
   );
   /** `form` goes to `UserInviteForm`. */
-  return { begin, press: lost.press, clear: lost.clear, form: { errorMessage, errorAction } };
+  return { begin, press: lost.press, clear: lost.clear, form: { errorMessage, errorAction, lost } };
 }

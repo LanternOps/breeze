@@ -5,7 +5,7 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { findMade } from '../../lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
@@ -783,6 +783,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       >
         {/* Body (scrolls) */}
         <StateRegion className="flex-1 space-y-4 overflow-y-auto px-5 py-5" label={t('catalogItemEditorDrawer.itemDetails')}>
+          <LostAnswerFields lost={lostItem} noticeId="catalog-form-lost" className="space-y-4">
           {detailLoadFailed && item && (
             <ErrorState
               title={t('catalogItemEditorDrawer.detailNotRead')}
@@ -1349,6 +1350,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
               )}
             </div>
           )}
+          </LostAnswerFields>
         </StateRegion>
 
         {lostItem.state && (

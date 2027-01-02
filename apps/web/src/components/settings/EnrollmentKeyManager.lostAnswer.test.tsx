@@ -95,6 +95,8 @@ describe('EnrollmentKeyManager: a new key without an answer', () => {
     const button = notice.closest('form')!.querySelector('button[type=submit]')!;
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(nameField()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     submit();
     await act(async () => {});
     expect(server.posts()).toBe(1);

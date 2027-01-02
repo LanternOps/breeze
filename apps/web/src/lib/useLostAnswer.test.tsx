@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
-import { HELD_BUTTON, LostAnswerNotice, heldBy } from '../components/shared/LostAnswerNotice';
+import { HELD_BUTTON, LostAnswerFields, LostAnswerNotice, heldBy } from '../components/shared/LostAnswerNotice';
 import { ActionError } from './runAction';
 import { isLostAnswer, useLostAnswer, type LookForIt } from './useLostAnswer';
 
@@ -121,6 +121,49 @@ describe('useLostAnswer', () => {
       unmount();
       await wait(60_000);
       expect(look).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the fields', () => {
+    function Typed() {
+      const lost = useLostAnswer();
+      return (
+        <form onSubmit={(event) => { event.preventDefault(); lost.begin(look); }}>
+          <LostAnswerFields lost={lost} noticeId="notice"><input aria-label="Name" /></LostAnswerFields>
+          <LostAnswerNotice lost={lost} id="notice" />
+          <button type="button">Cancel</button>
+        </form>
+      );
+    }
+    const field = () => screen.getByLabelText('Name');
+    const enter = async () => { field().focus(); fireEvent.submit(field().closest('form')!); await settle(); };
+
+    it('are locked while it waits, the focus goes to Retry, and comes back with them', async () => {
+      look.mockRejectedValue(new Error('offline'));
+      render(<Typed />);
+      expect(field()).toBeEnabled();
+      await enter();
+      expect(field()).toBeDisabled();
+      expect(screen.getByTestId('lost-answer-retry')).toHaveFocus();
+      expect(screen.getByText('Cancel')).toBeEnabled();
+      look.mockResolvedValue(null);
+      fireEvent.click(screen.getByTestId('lost-answer-retry'));
+      await settle();
+      expect(field()).toBeEnabled();
+      expect(field()).toHaveFocus();
+    });
+
+    it('take no focus from where the person went meanwhile', async () => {
+      let fail!: () => void;
+      look.mockReturnValue(new Promise((_, reject) => { fail = () => reject(new Error('offline')); }));
+      render(<Typed />);
+      await enter();
+      screen.getByText('Cancel').focus();
+      await act(async () => fail());
+      look.mockResolvedValue(null);
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      expect(field()).toBeEnabled();
+      expect(screen.getByText('Cancel')).toHaveFocus();
     });
   });
 

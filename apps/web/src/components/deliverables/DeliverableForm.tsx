@@ -26,7 +26,7 @@ import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchAllPages, ListFetchError } from '../../lib/fetchAllPages';
 import { formatNumber } from '../../lib/i18n/format';
 import { localDateInputValue } from '../../lib/localDate';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { showToast } from '../shared/Toast';
 import { OwnerField, TicketCategoryField } from './RoutingFields';
 
@@ -390,6 +390,7 @@ export default function DeliverableForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3" data-testid="deliverable-form" noValidate>
+      <LostAnswerFields lost={lostAnswer} noticeId={id('lost')} className="space-y-3">
       <div>
         <label htmlFor={id('name')} className={labelClass}>{t('form.name')}</label>
         <input
@@ -674,6 +675,7 @@ export default function DeliverableForm({
           {t('form.checklistTemplateManage')}
         </a>
       </div>
+      </LostAnswerFields>
       {error && (
         <p className="text-sm text-destructive" role="alert" data-testid="deliverable-form-error">
           {error}

@@ -18,7 +18,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { findMade, madeBy } from '../../lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -780,6 +780,7 @@ export default function EnrollmentKeyManager() {
               {t('enrollmentKeys.createDescription')}
             </p>
             <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
+              <LostAnswerFields lost={lostKey} noticeId={`${formId}-lost`} className="space-y-4">
               <div>
                 <label htmlFor={`${formId}-name`} className="text-sm font-medium">{t('common:labels.name')}</label>
                 <input
@@ -912,6 +913,7 @@ export default function EnrollmentKeyManager() {
                   </p>
                 )}
               </div>
+              </LostAnswerFields>
               <LostAnswerNotice lost={lostKey} id={`${formId}-lost`} testId="enrollment-key-lost" />
               <div className="flex justify-end gap-3 pt-2">
                 <button

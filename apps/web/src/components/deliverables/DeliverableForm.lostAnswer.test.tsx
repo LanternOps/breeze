@@ -78,6 +78,8 @@ describe('DeliverableForm: a save without an answer', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toBeEnabled();
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByLabelText('Name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     save();
     fireEvent.submit(screen.getByTestId('deliverable-form'));
     await act(async () => {});

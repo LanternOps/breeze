@@ -13,7 +13,7 @@ import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import {
   canonicalMaintenanceResource,
   MAINTENANCE_DURATION_OPTIONS,
@@ -286,7 +286,7 @@ export default function MaintenanceModeDialog({
           {t('maintenanceModeDialog.noStepUpFactor')}
         </p>
       ) : (
-        <div className="mt-6 space-y-4">
+        <LostAnswerFields lost={lostStart} noticeId={LOST_ID} className="mt-6 space-y-4">
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="maintenance-reason">
               {t('maintenanceModeDialog.reasonLabel')}
@@ -372,7 +372,7 @@ export default function MaintenanceModeDialog({
               )}
             </div>
           )}
-        </div>
+        </LostAnswerFields>
       )}
 
       {error != null && (

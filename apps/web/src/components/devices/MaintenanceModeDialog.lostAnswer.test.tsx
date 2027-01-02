@@ -94,6 +94,8 @@ describe('MaintenanceModeDialog: a start without an answer', () => {
     expect(await screen.findByText(/the devices could not be read/)).toBeInTheDocument();
     expect(screen.getByTestId('maintenance-submit')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('maintenance-submit')).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByTestId('maintenance-reason')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     press();
     await act(async () => {});
     expect(posts()).toBe(1);

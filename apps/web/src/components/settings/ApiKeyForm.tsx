@@ -10,7 +10,7 @@ import { STATUS_CHIP } from './statusChip';
 import { useDiscardGuard } from './useDiscardGuard';
 import McpDomainPicker, { isMcpDomainSelectionValid } from '../shared/McpDomainPicker';
 import McpToolListModeField from '../shared/McpToolListModeField';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import type { LostAnswer } from '@/lib/useLostAnswer';
 
 export type ApiKeyScope = {
@@ -393,6 +393,7 @@ export default function ApiKeyForm({
 
         {/* noValidate: the browser would name its own reasons first, in its own order. */}
         <form ref={formRef} noValidate onSubmit={handleSubmit} className="mt-6 space-y-5">
+          <LostAnswerFields lost={lost} noticeId="api-key-form-lost" className="space-y-5">
           {/* Name */}
           <div className="space-y-2">
             <label htmlFor="api-key-name" className="text-sm font-medium">
@@ -578,6 +579,8 @@ export default function ApiKeyForm({
               disabled={loading}
             />
           )}
+
+          </LostAnswerFields>
 
           {lost && <LostAnswerNotice lost={lost} id="api-key-form-lost" testId="api-key-form-lost" />}
 

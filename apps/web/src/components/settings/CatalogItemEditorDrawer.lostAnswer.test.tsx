@@ -123,6 +123,8 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     const button = screen.getByTestId('catalog-form-save');
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByTestId('catalog-form-name')).toBeDisabled();
+    expect(screen.getByTestId('catalog-form-cancel')).toBeEnabled();
     save();
     await act(async () => {});
     expect(server.posts()).toBe(1);

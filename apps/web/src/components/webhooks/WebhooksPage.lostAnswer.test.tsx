@@ -104,6 +104,8 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     const button = within(screen.getByRole('dialog')).getByRole('button', { name: 'Create Webhook' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByRole('dialog').querySelector('#webhook-name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     save();
     await act(async () => {});
     expect(server.posts()).toBe(1);
