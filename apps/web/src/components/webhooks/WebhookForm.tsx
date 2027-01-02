@@ -126,6 +126,7 @@ export default function WebhookForm({
   const {
     register,
     handleSubmit,
+    getValues,
     control,
     setValue,
     setFocus,
@@ -219,7 +220,7 @@ export default function WebhookForm({
       className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
     >
       <input type="hidden" {...register('enabled')} />
-      <LostAnswerFields lost={lost} noticeId={lostId} className="space-y-6">
+      <LostAnswerFields lost={lost} content={getValues} noticeId={lostId} className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhookForm.title')}</h2>

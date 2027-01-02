@@ -3612,7 +3612,8 @@
       "unread": "Es wurde danach gesucht, und die Geräte konnten nicht gelesen werden. Sie werden wieder gelesen, sobald die Verbindung zurück ist.",
       "absent": "Es wurde danach gesucht, und das Gerät zeigt dieses Wartungsfenster noch nicht. Ihre Eingaben sind noch da: Starten Sie es erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal nach.",
       "absentMany": "Es wurde danach gesucht, und noch nicht jedes Gerät zeigt dieses Wartungsfenster. Ihre Eingaben sind noch da: Starten Sie es für alle erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal nach.",
-      "closed": "Es kam keine Antwort, daher ist nicht bekannt, ob die Wartung gestartet wurde. Sehen Sie bei den Geräten nach, bevor Sie sie erneut starten."
+      "closed": "Es kam keine Antwort, daher ist nicht bekannt, ob die Wartung gestartet wurde. Sehen Sie bei den Geräten nach, bevor Sie sie erneut starten.",
+      "savedBefore": "Die Wartung wurde so gestartet, wie Sie es zuvor gesendet haben. Was Sie seitdem geändert haben, gilt noch nicht: Starten Sie sie erneut, um es anzuwenden."
     }
   },
   "forceRebootDialog": {

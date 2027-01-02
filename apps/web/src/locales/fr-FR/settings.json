@@ -8675,7 +8675,8 @@
       "foundNotSent": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais l’e-mail d’invitation n’a pas été envoyé. Renvoyez l’invitation depuis la liste.",
       "foundUnknown": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais on ne sait pas si un e-mail d’invitation a été envoyé.",
       "wasListed": "Cette personne était déjà dans la liste, et une personne de la liste ne peut pas être invitée une seconde fois. Modifiez son rôle ou renvoyez l'invitation depuis la liste.",
-      "closed": "Aucune réponse n’est revenue : on ne sait pas si l’invitation à {{email}} a été envoyée. Consultez la liste avant d’inviter à nouveau cette personne."
+      "closed": "Aucune réponse n’est revenue : on ne sait pas si l’invitation à {{email}} a été envoyée. Consultez la liste avant d’inviter à nouveau cette personne.",
+      "savedBefore": "{{email}} a été invité tel que vous l’avez envoyé. Ce que vous avez modifié depuis n’est pas dans l’invitation. Modifiez cette personne dans la liste, ou invitez-en une autre ici."
     }
   },
   "moveUserToOrg": {

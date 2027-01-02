@@ -182,7 +182,7 @@ export default function DeliverableForm({
   contractsLimited = false,
   contractStartDate,
   contractsState,
-  initial,
+  initial: opened,
   onSaved,
   onUnknown,
   onCancel,
@@ -192,6 +192,9 @@ export default function DeliverableForm({
   const { t: tCommon } = useTranslation('common');
   const uid = useId();
   const id = (field: string) => `${uid}-${field}`;
+  /** Found after a lost answer, with the form changed since: the next Save changes it. */
+  const [made, setMade] = useState<Deliverable | null>(null);
+  const initial = opened ?? made ?? undefined;
   const isEdit = Boolean(initial);
   const [form, setForm] = useState<FormState>(() => initialState(initial, fixedContractId, contractStartDate));
   // #9308: contract start seeds effectiveFrom (and the due date) only until the user edits them.
@@ -377,10 +380,21 @@ export default function DeliverableForm({
             fits: (row) => row.name === sent.name && row.contractId === sent.contractId
               && madeBy(row, useAuthStore.getState().user?.id),
           });
-          return made && (() => {
-            showToast({ type: 'success', message: tCommon('lostAnswer.found', { name: made.name }) });
-            onSaved(made);
-          });
+          return made && {
+            name: made.name,
+            done: () => {
+              showToast({ type: 'success', message: tCommon('lostAnswer.found', { name: made.name }) });
+              onSaved(made);
+            },
+            keep: (now) => {
+              onUnknown?.();
+              const { cadence, anchorDueDate } = now as FormState;
+              // Nobody can change these two later.
+              const changes = cadence === made.cadence && anchorDueDate === made.anchorDueDate;
+              if (changes) setMade(made);
+              return changes;
+            },
+          };
         }, () => {
           showToast({ type: 'warning', message: tCommon('lostAnswer.closed', { name: sent.name }) });
           onUnknown?.();
@@ -396,7 +410,7 @@ export default function DeliverableForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3" data-testid="deliverable-form" noValidate>
-      <LostAnswerFields lost={lostAnswer} noticeId={id('lost')} className="space-y-3">
+      <LostAnswerFields lost={lostAnswer} content={() => form} noticeId={id('lost')} className="space-y-3">
       <div>
         <label htmlFor={id('name')} className={labelClass}>{t('form.name')}</label>
         <input

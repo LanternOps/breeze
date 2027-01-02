@@ -131,7 +131,7 @@ describe('useLostAnswer', () => {
       const lost = useLostAnswer();
       return (
         <form onSubmit={(event) => { event.preventDefault(); lost.begin(look); }}>
-          <LostAnswerFields lost={lost} noticeId="notice"><input aria-label="Name" /></LostAnswerFields>
+          <LostAnswerFields lost={lost} content={() => null} noticeId="notice"><input aria-label="Name" /></LostAnswerFields>
           <LostAnswerNotice lost={lost} id="notice" />
           <button type="button">Cancel</button>
         </form>

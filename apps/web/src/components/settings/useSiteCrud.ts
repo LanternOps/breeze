@@ -256,7 +256,10 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     [orgId],
   );
 
+  /** A new site found after a lost answer, with the form changed since: the next Save changes it. */
+  const madeSite = useRef<{ site: Site; orgId: string } | null>(null);
   const close = useCallback(() => {
+    madeSite.current = null;
     clearLostAdd();
     setSiteModalMode('closed');
     setSelectedSite(null);
@@ -298,7 +301,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
       }
       setSiteSubmitting(true);
       const pressedAt = Date.now();
-      const edited = siteModalMode === 'edit' ? selectedSite : null;
+      const edited = siteModalMode === 'edit' ? selectedSite
+        : madeSite.current?.orgId === targetOrgId ? madeSite.current.site : null;
       /** The window goes, the row shows what was saved, then the message; the list is read behind them. */
       const showAdded = (added: Partial<Site> | null, message: string) => {
         close();
@@ -331,7 +335,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
         };
 
         const url = edited ? `/orgs/sites/${edited.id}` : '/orgs/sites';
-        const method = siteModalMode === 'edit' ? 'PATCH' : 'POST';
+        const method = edited ? 'PATCH' : 'POST';
 
         const saved = await runAction<Partial<Site> | null>({
           request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload), orgIdOverride: targetOrgId }),
@@ -365,7 +369,17 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
               ),
               fits: (site) => site.name.trim() === name,
             });
-            return made && (() => showAdded(made, t('common:lostAnswer.found', { name: made.name })));
+            return made && {
+              name: made.name,
+              done: () => showAdded(made, t('common:lostAnswer.found', { name: made.name })),
+              keep: (now) => {
+                madeSite.current = { site: made, orgId: targetOrgId };
+                onChanged?.();
+                void latest.current.refresh();
+                // Another organization chosen since: that is another site.
+                return ((now as { orgId?: string | null }).orgId ?? targetOrgId) === targetOrgId;
+              },
+            };
           }, () => {
             showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name }) });
             void latest.current.refresh();

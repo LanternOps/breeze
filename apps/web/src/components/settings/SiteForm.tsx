@@ -36,6 +36,8 @@ type SiteFormProps = {
   loading?: boolean;
   /** A save got no answer: says what is known, above the buttons. */
   lost?: LostAnswer;
+  /** The organization chosen above the form, where there is a choice: a part of what is sent. */
+  orgId?: string | null;
   /** Classes on the `<form>`. Defaults to a standalone card; a host that is
    *  already a card (the site dialogs) passes flat padding instead so the
    *  form never renders as a card inside a card. */
@@ -49,6 +51,7 @@ export default function SiteForm({
   submitLabel,
   loading,
   lost,
+  orgId,
   className = 'space-y-6 rounded-lg border bg-card p-6 shadow-xs'
 }: SiteFormProps) {
   const { t } = useTranslation('settings');
@@ -57,6 +60,7 @@ export default function SiteForm({
     register,
     control,
     handleSubmit,
+    getValues,
     formState: { errors, isSubmitting }
   } = useForm<SiteFormValues>({
     resolver: zodResolver(siteSchema),
@@ -102,7 +106,7 @@ export default function SiteForm({
       onSubmit={submit}
       className={className}
     >
-      <LostAnswerFields lost={lost} noticeId={lostId} className="space-y-6">
+      <LostAnswerFields lost={lost} content={() => ({ ...getValues(), orgId })} noticeId={lostId} className="space-y-6">
       <p className="text-sm text-muted-foreground">
         {t('siteForm.description')}
       </p>

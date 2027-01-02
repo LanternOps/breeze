@@ -69,6 +69,23 @@ describe('ApiKeysPage: a new key without an answer', () => {
     expect(await screen.findByDisplayValue('brz_secret')).toBeInTheDocument();
   });
 
+  it('found after the form was changed: the form stays with the change; the next one is another key', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), OLD];
+    const name = screen.getByLabelText(/^Name/);
+    fireEvent.change(screen.getByLabelText(/rate limit/i), { target: { value: '50' } });
+    fireEvent.submit(name.closest('form')!);
+    expect(await screen.findByText(/"CI key" was saved as you sent it before/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    // Lost again: the key that was found is not the answer to this one.
+    fireEvent.submit(name.closest('form')!);
+    await waitFor(() => expect(server.posts()).toBe(2));
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it('a row that came after the look is found by the next press, which makes no second one', async () => {
     server.losesBefore();
     await send();

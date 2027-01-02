@@ -3612,7 +3612,8 @@
       "unread": "Denetim yapıldı ama cihazlar okunamadı. Bağlantı geri geldiğinde yeniden okunacaklar.",
       "absent": "Denetlendi: cihaz bu bakım penceresini henüz göstermiyor. Girdikleriniz hâlâ burada: yeniden başlatın veya Tekrar dene ile bir kez daha bakın.",
       "absentMany": "Denetlendi: cihazların hepsi bu bakım penceresini henüz göstermiyor. Girdikleriniz hâlâ burada: hepsi için yeniden başlatın veya Tekrar dene ile bir kez daha bakın.",
-      "closed": "Yanıt gelmedi, bu nedenle bakımın başlatılıp başlatılmadığı bilinmiyor. Yeniden başlatmadan önce cihazlara bakın."
+      "closed": "Yanıt gelmedi, bu nedenle bakımın başlatılıp başlatılmadığı bilinmiyor. Yeniden başlatmadan önce cihazlara bakın.",
+      "savedBefore": "Bakım daha önce gönderdiğiniz hâliyle başlatıldı. O zamandan beri yaptığınız değişiklik henüz geçerli değil: uygulamak için yeniden başlatın."
     }
   },
   "forceRebootDialog": {

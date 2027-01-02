@@ -3865,6 +3865,10 @@
     "absent": "It was looked for, and the new entry is not in the list yet. What you entered is still here: save it again, or look in the list once more with Retry.",
     "refused": "You do not have access to the list, so it stays unknown. Saving again can make a second entry.",
     "found": "No answer came back, but \"{{name}}\" is in the list: it was saved.",
-    "closed": "No answer came back, so it is not known whether \"{{name}}\" was saved. Look in the list before you make it again."
+    "closed": "No answer came back, so it is not known whether \"{{name}}\" was saved. Look in the list before you make it again.",
+    "savedBefore": "\"{{name}}\" was saved as you sent it before. What you changed since is not saved.",
+    "changesIt": "Saving now changes that entry and makes no second one.",
+    "makesAnother": "That entry stays as it is. Saving now makes another one.",
+    "keepAsSent": "Close without my change"
   }
 }

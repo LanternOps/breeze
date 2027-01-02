@@ -8741,7 +8741,8 @@
       "foundNotSent": "Nenhuma resposta chegou. {{email}} está na lista, mas o e-mail de convite não foi enviado. Reenvie o convite pela lista.",
       "foundUnknown": "Nenhuma resposta chegou. {{email}} está na lista, mas não se sabe se um e-mail de convite foi enviado.",
       "wasListed": "Esta pessoa já estava na lista, e quem está na lista não pode ser convidado outra vez. Altere a função ou reenvie o convite pela lista.",
-      "closed": "Nenhuma resposta chegou, então não se sabe se o convite para {{email}} foi enviado. Consulte a lista antes de convidar esta pessoa novamente."
+      "closed": "Nenhuma resposta chegou, então não se sabe se o convite para {{email}} foi enviado. Consulte a lista antes de convidar esta pessoa novamente.",
+      "savedBefore": "{{email}} foi convidado como você enviou antes. O que você mudou desde então não está no convite. Altere essa pessoa na lista ou convide outra aqui."
     }
   },
   "moveUserToOrg": {

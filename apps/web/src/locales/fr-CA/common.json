@@ -3865,6 +3865,10 @@
     "absent": "Vérification faite, le nouvel élément n'est pas encore dans la liste. Votre saisie est toujours là : enregistrez-la de nouveau, ou consultez encore la liste avec « Réessayer ».",
     "refused": "Vous n'avez pas accès à la liste : on ne peut donc pas le savoir. Enregistrer de nouveau peut créer un deuxième élément.",
     "found": "Aucune réponse n'est revenue, mais « {{name}} » est dans la liste : l'enregistrement a eu lieu.",
-    "closed": "Aucune réponse n'est revenue : on ne sait donc pas si « {{name}} » a été enregistré. Vérifiez la liste avant de recommencer."
+    "closed": "Aucune réponse n'est revenue : on ne sait donc pas si « {{name}} » a été enregistré. Vérifiez la liste avant de recommencer.",
+    "savedBefore": "« {{name}} » a été enregistré tel que vous l’avez envoyé. Ce que vous avez modifié depuis n’est pas enregistré.",
+    "changesIt": "Enregistrer maintenant modifie cet élément, sans en créer un deuxième.",
+    "makesAnother": "Cet élément reste tel quel. Enregistrer maintenant en crée un autre.",
+    "keepAsSent": "Fermer sans ma modification"
   }
 }

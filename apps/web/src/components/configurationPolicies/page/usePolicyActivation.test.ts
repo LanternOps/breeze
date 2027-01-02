@@ -33,13 +33,13 @@ describe('usePolicyActivation: default-deny allowlist (#3381)', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('writes nothing when the question is cancelled', async () => {
-    await expect(run(async () => false).onActivate(payload, (read) => read())).resolves.toBe('');
+    await expect(run(async () => false).onActivate(payload, async (read) => ({ value: await read() }))).resolves.toBe('');
     expect(applyAssignments).not.toHaveBeenCalled();
     expect(changePolicyStatus).not.toHaveBeenCalled();
   });
 
   it('applies and activates once confirmed', async () => {
-    await expect(run(async () => true).onActivate(payload, (read) => read())).resolves.toBeNull();
+    await expect(run(async () => true).onActivate(payload, async (read) => ({ value: await read() }))).resolves.toBeNull();
     expect(applyAssignments).toHaveBeenCalledTimes(1);
     expect(changePolicyStatus).toHaveBeenCalledWith('pol-1', 'active', 'inactive');
   });

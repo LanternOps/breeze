@@ -8736,7 +8736,8 @@
       "foundNotSent": "No answer came back. {{email}} is in the list, but the invitation email was not sent. Resend the invitation from the list.",
       "foundUnknown": "No answer came back. {{email}} is in the list, but it is not known whether an invitation email was sent.",
       "wasListed": "This person was in the list already, and a person who is in the list cannot be invited a second time. Change the role or resend the invitation from the list.",
-      "closed": "No answer came back, so it is not known whether the invitation to {{email}} was sent. Look in the list before you invite this person again."
+      "closed": "No answer came back, so it is not known whether the invitation to {{email}} was sent. Look in the list before you invite this person again.",
+      "savedBefore": "{{email}} was invited as you sent it before. What you changed since is not in the invitation. Change this person in the list, or invite another person here."
     }
   },
   "moveUserToOrg": {

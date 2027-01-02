@@ -17,8 +17,8 @@ export type LostAnswerState = NoticeState;
  * `LostAnswerNotice`.
  */
 export function useLostAnswer() {
-  const { state, waiting, begin, press, lookAgain, clear } = useOutcomeCheck();
-  return { state, waiting, begin, press, lookAgain, clear };
+  const { state, waiting, saved, content, begin, press, lookAgain, clear } = useOutcomeCheck();
+  return { state, waiting, saved, content, begin, press, lookAgain, clear };
 }
 
 export type LostAnswer = ReturnType<typeof useLostAnswer>;

@@ -259,6 +259,8 @@ export default function EnrollmentKeyManager() {
 
   /** A new key whose answer, and with it its value, never came. */
   const lostKey = useLostAnswer();
+  /** Found, with the form changed since: the next one can have the same name, and is not this one. */
+  const keptKey = useRef<string | null>(null);
   const handleCloseModal = () => {
     lostKey.clear();
     setModalMode('closed');
@@ -375,14 +377,18 @@ export default function EnrollmentKeyManager() {
           const made = await findMade<EnrollmentKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/enrollment-keys?page=${page}&limit=${limit}${orgId ? `&orgId=${orgId}` : ''}`),
-            fits: (key) => key.name === formName && key.siteId === formSiteId && madeBy(key, useAuthStore.getState().user?.id),
+            fits: (key) => key.id !== keptKey.current && key.name === formName && key.siteId === formSiteId && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
-          return made && (() => {
-            handleCloseModal();
-            showToast({ type: 'warning', message: t('enrollmentKeys.lostKeyFound', { name: made.name }), duration: 0 });
-            readAgain();
-          });
+          return made && {
+            name: made.name,
+            done: () => {
+              handleCloseModal();
+              showToast({ type: 'warning', message: t('enrollmentKeys.lostKeyFound', { name: made.name }), duration: 0 });
+              readAgain();
+            },
+            keep: () => { keptKey.current = made.id; readAgain(); return false; },
+          };
         }, () => {
           showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name: formName }) });
           readAgain();
@@ -780,7 +786,7 @@ export default function EnrollmentKeyManager() {
               {t('enrollmentKeys.createDescription')}
             </p>
             <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
-              <LostAnswerFields lost={lostKey} noticeId={`${formId}-lost`} className="space-y-4">
+              <LostAnswerFields lost={lostKey} content={() => [formOrgId, formSiteId, formName, formMaxUsage, formExpiresAt]} noticeId={`${formId}-lost`} className="space-y-4">
               <div>
                 <label htmlFor={`${formId}-name`} className="text-sm font-medium">{t('common:labels.name')}</label>
                 <input

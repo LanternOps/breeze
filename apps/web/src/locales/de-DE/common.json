@@ -3865,6 +3865,10 @@
     "absent": "Es wurde danach gesucht, und der neue Eintrag steht noch nicht in der Liste. Ihre Eingaben sind noch da: Speichern Sie erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal in der Liste nach.",
     "refused": "Sie haben keinen Zugriff auf die Liste, daher bleibt es unbekannt. Erneutes Speichern kann einen zweiten Eintrag anlegen.",
     "found": "Es kam keine Antwort, aber „{{name}}“ steht in der Liste: Der Eintrag wurde gespeichert.",
-    "closed": "Es kam keine Antwort, daher ist nicht bekannt, ob „{{name}}“ gespeichert wurde. Sehen Sie in der Liste nach, bevor Sie es erneut anlegen."
+    "closed": "Es kam keine Antwort, daher ist nicht bekannt, ob „{{name}}“ gespeichert wurde. Sehen Sie in der Liste nach, bevor Sie es erneut anlegen.",
+    "savedBefore": "„{{name}}“ wurde so gespeichert, wie Sie es zuvor gesendet haben. Was Sie seitdem geändert haben, ist nicht gespeichert.",
+    "changesIt": "Wenn Sie jetzt speichern, wird dieser Eintrag geändert und kein zweiter angelegt.",
+    "makesAnother": "Dieser Eintrag bleibt, wie er ist. Wenn Sie jetzt speichern, entsteht ein weiterer.",
+    "keepAsSent": "Ohne meine Änderung schließen"
   }
 }

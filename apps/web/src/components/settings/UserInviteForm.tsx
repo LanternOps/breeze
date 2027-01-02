@@ -102,6 +102,7 @@ export default function UserInviteForm({
   const {
     register,
     handleSubmit,
+    getValues,
     watch,
     setValue,
     formState: { errors, isDirty, isSubmitting, submitCount }
@@ -182,7 +183,7 @@ export default function UserInviteForm({
           })}
           className="mt-6 space-y-5"
         >
-          <LostAnswerFields lost={lost} noticeId={ERROR_ID} className="space-y-5">
+          <LostAnswerFields lost={lost} content={getValues} noticeId={ERROR_ID} className="space-y-5">
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="space-y-2">
               <label htmlFor="invite-name" className="text-sm font-medium">

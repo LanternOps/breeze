@@ -41,14 +41,14 @@ export function useLostInvite({ readUsers, onFound, onUnknown }: {
     const person = (await readUsers()).find((user) => user.email.toLowerCase() === email.toLowerCase());
     notByThis.current = listed || (!!person && !fits(person));
     if (!person || notByThis.current) return null;
-    return () => {
+    return { name: email, keep: () => { onUnknown(); return false; }, done: () => {
       onFound();
       const [type, message] = person.inviteMail === 'sent' ? ['success', t('usersPage.lostInvite.foundSent', { email })] as const
         : person.inviteMail === 'pending' ? ['success', t('usersPage.lostInvite.foundPending', { email })] as const
         : person.inviteMail === 'not_sent' ? ['warning', t('usersPage.lostInvite.foundNotSent', { email })] as const
         : ['warning', t('usersPage.lostInvite.foundUnknown', { email })] as const;
       showToast({ type, message });
-    };
+    } };
   }, () => {
     showToast({ type: 'warning', message: t('usersPage.lostInvite.closed', { email }) });
     onUnknown();
@@ -56,6 +56,7 @@ export function useLostInvite({ readUsers, onFound, onUnknown }: {
 
   const lostMessages = {
     notKnown: t('usersPage.lostInvite.notKnown'),
+    savedBefore: t('usersPage.lostInvite.savedBefore', { email: lost.saved?.name }),
     absent: notByThis.current ? t('usersPage.lostInvite.wasListed') : t('usersPage.lostInvite.absent'),
   };
   /** `form` goes to `UserInviteForm`. */

@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import ApiKeyList, { ApiKeyOrganization, apiKeyStatusLabelKeys, type ApiKey, type ApiKeyListAnswer } from './ApiKeyList';
 import ApiKeyForm, { CreatedKeyModal, type ApiKeyFormValues } from './ApiKeyForm';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
@@ -81,6 +81,8 @@ export default function ApiKeysPage() {
 
   /** A new key whose answer, and with it its value, never came. */
   const lostKey = useLostAnswer();
+  /** Found, with the form changed since: the next one can have the same name, and is not this one. */
+  const keptKey = useRef<string | null>(null);
   const handleCloseModal = () => {
     lostKey.clear();
     setModalMode('closed');
@@ -147,14 +149,18 @@ export default function ApiKeysPage() {
           const made = await findMade<ApiKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/api-keys?${new URLSearchParams({ orgId: targetOrgId, search: values.name, page: String(page), limit: String(limit) })}`),
-            fits: (key) => key.name === values.name && madeBy(key, useAuthStore.getState().user?.id),
+            fits: (key) => key.id !== keptKey.current && key.name === values.name && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
-          return made && (() => {
-            handleCloseModal();
-            showToast({ type: 'warning', message: t('apiKeysPage.lostKeyFound', { name: made.name, prefix: made.keyPrefix }), duration: 0 });
-            readAgain();
-          });
+          return made && {
+            name: made.name,
+            done: () => {
+              handleCloseModal();
+              showToast({ type: 'warning', message: t('apiKeysPage.lostKeyFound', { name: made.name, prefix: made.keyPrefix }), duration: 0 });
+              readAgain();
+            },
+            keep: () => { keptKey.current = made.id; readAgain(); return false; },
+          };
         }, () => {
           showToast({ type: 'warning', message: tc('lostAnswer.closed', { name: values.name }) });
           readAgain();

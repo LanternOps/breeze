@@ -393,7 +393,7 @@ export default function ApiKeyForm({
 
         {/* noValidate: the browser would name its own reasons first, in its own order. */}
         <form ref={formRef} noValidate onSubmit={handleSubmit} className="mt-6 space-y-5">
-          <LostAnswerFields lost={lost} noticeId="api-key-form-lost" className="space-y-5">
+          <LostAnswerFields lost={lost} content={() => draft} noticeId="api-key-form-lost" className="space-y-5">
           {/* Name */}
           <div className="space-y-2">
             <label htmlFor="api-key-name" className="text-sm font-medium">

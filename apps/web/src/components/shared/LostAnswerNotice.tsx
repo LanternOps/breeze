@@ -12,8 +12,10 @@ export { HELD_BUTTON, heldBy } from './OutcomeNotice';
  * focus of a field that is locked, so it goes to Retry in the notice, and back
  * to the field when that is open again.
  */
-export function LostAnswerFields({ lost, noticeId, className = '', children }: {
+export function LostAnswerFields({ lost, content, noticeId, className = '', children }: {
   lost?: LostAnswer;
+  /** What the person entered. Changed after "not in the list yet", it is not thrown away when the first entry is found. */
+  content: () => unknown;
   noticeId: string;
   /** The spacing between the fields: they are no direct children of the form. */
   className?: string;
@@ -22,6 +24,7 @@ export function LostAnswerFields({ lost, noticeId, className = '', children }: {
   const fields = useRef<HTMLFieldSetElement>(null);
   const cameFrom = useRef<HTMLElement | null>(null);
   const waiting = lost?.waiting ?? false;
+  useLayoutEffect(() => { if (lost) lost.content.current = content; });
   useLayoutEffect(() => {
     const active = document.activeElement;
     const nowhere = !active || active === document.body;
@@ -47,24 +50,32 @@ export function LostAnswerNotice({ lost, id, messages, testId = 'lost-answer', r
   lost: LostAnswer;
   id: string;
   /** Where the general words do not fit: what is not known, and the lines of the check. */
-  messages?: NoticeLines & { notKnown: string };
+  messages?: NoticeLines & { notKnown: string; savedBefore?: string };
   testId?: string;
   retryTestId?: string;
 }) {
   const { t } = useTranslation('common');
   if (!lost.state) return null;
-  const { notKnown = t('lostAnswer.notKnown'), ...lines } = messages ?? { open: t('lostAnswer.refused') };
+  const { notKnown, savedBefore, ...lines } = messages ?? { notKnown: t('lostAnswer.notKnown'), open: t('lostAnswer.refused') };
+  const saved = lost.state === 'saved' ? lost.saved : null;
+  const general = saved && { saved: saved.changes ? t('lostAnswer.changesIt') : t('lostAnswer.makesAnother') };
   return (
     <OutcomeNotice
       id={id}
       state={lost.state}
-      message={notKnown}
-      lines={{ checking: t('lostAnswer.reading'), unread: t('lostAnswer.unread'), ...lines }}
+      message={saved ? (savedBefore ?? t('lostAnswer.savedBefore', { name: saved.name })) : notKnown}
+      lines={{ checking: t('lostAnswer.reading'), unread: t('lostAnswer.unread'), ...(savedBefore ? {} : general), ...lines }}
       onRetry={lost.lookAgain}
       // To the button that waits for it (`heldBy`).
       returnFocus={() => document.querySelector<HTMLElement>(`button[aria-describedby="${id}"]`)?.focus()}
       testId={testId}
       retryTestId={retryTestId}
-    />
+    >
+      {saved && (
+        <button type="button" onClick={saved.done} data-testid={`${testId}-keep`} className="font-medium underline hover:text-foreground">
+          {t('lostAnswer.keepAsSent')}
+        </button>
+      )}
+    </OutcomeNotice>
   );
 }

@@ -3612,7 +3612,8 @@
       "unread": "La vérification a été tentée, mais les appareils n'ont pas pu être lus. Ils seront relus dès le retour de la connexion.",
       "absent": "Vérification faite, l'appareil n'affiche pas encore cette fenêtre de maintenance. Votre saisie est toujours là : démarrez-la à nouveau, ou vérifiez encore avec Réessayer.",
       "absentMany": "Vérification faite, certains appareils n'affichent pas encore cette fenêtre de maintenance. Votre saisie est toujours là : démarrez-la à nouveau pour tous, ou vérifiez encore avec Réessayer.",
-      "closed": "Aucune réponse n'est revenue : on ne sait pas si la maintenance a démarré. Vérifiez les appareils avant de la démarrer à nouveau."
+      "closed": "Aucune réponse n'est revenue : on ne sait pas si la maintenance a démarré. Vérifiez les appareils avant de la démarrer à nouveau.",
+      "savedBefore": "La maintenance a démarré telle que vous l’avez envoyée. Ce que vous avez modifié depuis ne s’applique pas encore : démarrez-la à nouveau pour l’appliquer."
     }
   },
   "forceRebootDialog": {

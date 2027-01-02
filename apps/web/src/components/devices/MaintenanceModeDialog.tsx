@@ -226,12 +226,17 @@ export default function MaintenanceModeDialog({
         // A code works once.
         setCode('');
         beginLostStart(async () => (await allInMaintenance(resource.deviceIds, resource.durationHours, pressedAt)
-          ? () => {
-              // As after an answer; the page behind says it.
-              onCompleted(isBulk
-                ? { succeeded: resource.deviceIds.map((deviceId) => ({ deviceId })), failed: [] }
-                : { success: true });
-              onClose();
+          ? {
+              name: '',
+              done: () => {
+                // As after an answer; the page behind says it.
+                onCompleted(isBulk
+                  ? { succeeded: resource.deviceIds.map((deviceId) => ({ deviceId })), failed: [] }
+                  : { success: true });
+                onClose();
+              },
+              // The next start takes the place of this one.
+              keep: () => { onUnknown?.(); return true; },
             }
           : null), () => {
           showToast({ type: 'warning', message: t('maintenanceModeDialog.lost.closed') });
@@ -286,7 +291,7 @@ export default function MaintenanceModeDialog({
           {t('maintenanceModeDialog.noStepUpFactor')}
         </p>
       ) : (
-        <LostAnswerFields lost={lostStart} noticeId={LOST_ID} className="mt-6 space-y-4">
+        <LostAnswerFields lost={lostStart} content={() => [reason, durationHours]} noticeId={LOST_ID} className="mt-6 space-y-4">
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="maintenance-reason">
               {t('maintenanceModeDialog.reasonLabel')}
@@ -394,6 +399,7 @@ export default function MaintenanceModeDialog({
             testId="maintenance-lost"
             messages={{
               notKnown: t('maintenanceModeDialog.lost.notKnown'),
+              savedBefore: t('maintenanceModeDialog.lost.savedBefore'),
               checking: t('maintenanceModeDialog.lost.reading'),
               unread: t('maintenanceModeDialog.lost.unread'),
               absent: isBulk ? t('maintenanceModeDialog.lost.absentMany') : t('maintenanceModeDialog.lost.absent'),

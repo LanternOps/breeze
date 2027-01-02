@@ -15,19 +15,32 @@ export const valueOf = <T,>(answer: CheckAnswer<T>): T | null =>
 /**
  * `open`: the check is over and nobody knows; the notice stays until the next
  * press, and the button works. `absent`: it was read, and what was made is not
- * there yet; the button works, too.
+ * there yet; the button works, too. `saved`: it is there, but the form was
+ * changed since it was sent, so it stays open.
  */
-export type NoticeState = CheckState | 'open' | 'absent';
+export type NoticeState = CheckState | 'open' | 'absent' | 'saved';
 
 /** A second press could do it twice, so the button waits (`heldBy`). */
 const isWaiting = (state: NoticeState | null) => state === 'checking' || state === 'unread' || state === 'retrying';
 
+/** What was made, for a form that can be changed after "not there yet". */
+export interface Found {
+  name: string;
+  /** As after an answer: say so, close the form. */
+  done(): void;
+  /**
+   * The form is no longer what was sent, and stays open with it: read the list
+   * behind it. `form` is what it holds now. True: the next press changes what
+   * was made; false: it makes another one.
+   */
+  keep(form: unknown): boolean;
+}
+
 /**
  * Looks for what was made where it would show. Answers what to do when it is
- * there (say so, close the form), null when it is not, and throws when it could
- * not be read (`assertRead`).
+ * there, null when it is not, and throws when it could not be read (`assertRead`).
  */
-export type LookForIt = () => Promise<(() => void) | null>;
+export type LookForIt = () => Promise<Found | (() => void) | null>;
 
 /** A message that waits for a page which is gone is not for the next person who signs in. */
 let signOuts = 0;
@@ -77,7 +90,11 @@ export function useOutcomeCheck() {
   const leaveOpen = useCallback(() => show('open'), [show]);
 
   /** One for each answer that was lost: the first can turn up after the second was sent. */
-  const looks = useRef<LookForIt[]>([]);
+  const looks = useRef<{ look: LookForIt; sent?: string }[]>([]);
+  /** What the form holds, set by `LostAnswerFields`: to see whether it was changed since it was sent. */
+  const content = useRef<(() => unknown) | undefined>(undefined);
+  const pressed = useRef<string | undefined>(undefined);
+  const [saved, setSaved] = useState<{ name: string; changes: boolean; done: () => void } | null>(null);
   const closed = useRef<{ say?: () => void; signOuts: number }>({ signOuts });
   const mounted = useRef(true);
 
@@ -85,22 +102,32 @@ export function useOutcomeCheck() {
     let failed = false;
     const answer = await run(async () => {
       try {
-        for (const look of looks.current) {
-          const there = await look();
-          if (there) return there;
+        for (const from of looks.current) {
+          const there = await from.look();
+          if (there) return { there, from };
         }
         return null;
       } catch (err) {
         failed = true;
         throw err;
       }
-    }, (there) => once || there !== null);
+    }, (found) => once || found !== null);
     if (answer === 'gone' || answer === 'stopped') return undefined;
     if (answer === null) return show('open');
     if (answer.value) {
+      const { there, from } = answer.value;
+      const form = content.current?.();
+      if (typeof there !== 'function' && from.sent !== undefined && from.sent !== JSON.stringify(form)) {
+        const others = looks.current.filter((item) => item !== from);
+        // None while `keep` runs: it can call `clear`, and nothing is unknown about this one.
+        looks.current = [];
+        setSaved({ name: there.name, changes: there.keep(form), done: there.done });
+        looks.current = others;
+        return show('saved');
+      }
       looks.current = [];
       show(null);
-      return answer.value();
+      return typeof there === 'function' ? there() : there.done();
     }
     // After a read that failed the person no longer expects that it is sent.
     if (!send || failed) return show('absent');
@@ -119,7 +146,7 @@ export function useOutcomeCheck() {
       return;
     }
     closed.current = { say: whenClosed, signOuts };
-    looks.current = [...looks.current, look];
+    looks.current = [...looks.current, { look, sent: pressed.current }];
     void seek();
   }, [seek]);
 
@@ -131,6 +158,7 @@ export function useOutcomeCheck() {
   const press = useCallback((send: () => unknown): unknown => {
     if (isWaiting(shown.current)) return undefined;
     if (shown.current === 'open') looks.current = [];
+    pressed.current = content.current && JSON.stringify(content.current());
     if (looks.current.length > 0) return seek(send);
     show(null);
     return send();
@@ -159,7 +187,7 @@ export function useOutcomeCheck() {
     };
   }, [leave]);
 
-  return { state, waiting: isWaiting(state), check, retry, stop, leaveOpen, begin, press, lookAgain, clear };
+  return { state, waiting: isWaiting(state), saved, content, check, retry, stop, leaveOpen, begin, press, lookAgain, clear };
 }
 
 export type OutcomeChecker = ReturnType<typeof useOutcomeCheck>;

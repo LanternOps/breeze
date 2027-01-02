@@ -667,17 +667,22 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                 && (row.commitmentTermMonths ?? null) === body.commitmentTermMonths
                 && samePriceBook(row.prices, prices),
             });
-            return made && (() => {
-              noteStored(made.id);
-              notePrices();
-              // The components go in a request of their own, which was never sent.
-              if (isBundle) {
-                showToast({ type: 'warning', message: t('catalogItemEditorDrawer.lostBundleFound', { name: made.name }) });
-                return;
-              }
-              showToast({ type: 'success', message: t('common:lostAnswer.found', { name: made.name }) });
-              onClose();
-            });
+            return made && {
+              name: made.name,
+              // The drawer edits it from here on, as after an answer whose components failed.
+              keep: () => { noteStored(made.id); notePrices(); return true; },
+              done: () => {
+                noteStored(made.id);
+                notePrices();
+                // The components go in a request of their own, which was never sent.
+                if (isBundle) {
+                  showToast({ type: 'warning', message: t('catalogItemEditorDrawer.lostBundleFound', { name: made.name }) });
+                  return;
+                }
+                showToast({ type: 'success', message: t('common:lostAnswer.found', { name: made.name }) });
+                onClose();
+              },
+            };
           }, () => {
             showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name: body.name }) });
             onSaved();
@@ -783,7 +788,10 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       >
         {/* Body (scrolls) */}
         <StateRegion className="flex-1 space-y-4 overflow-y-auto px-5 py-5" label={t('catalogItemEditorDrawer.itemDetails')}>
-          <LostAnswerFields lost={lostItem} noticeId="catalog-form-lost" className="space-y-4">
+          <LostAnswerFields
+            lost={lostItem}
+            content={() => [itemType, billingType, billingFrequency, commitmentTermMonths, name, description, sku, priceRows, costBasis, costCurrency, taxable, isBundle, components]}
+            noticeId="catalog-form-lost" className="space-y-4">
           {detailLoadFailed && item && (
             <ErrorState
               title={t('catalogItemEditorDrawer.detailNotRead')}

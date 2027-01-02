@@ -46,7 +46,7 @@ export default function OutcomeNotice({ id, state, message, lines = {}, onRetry,
     <div id={id} className="mt-2 space-y-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink" data-testid={testId}>
       <p role="alert">{message}</p>
       {children}
-      {state === 'open'
+      {state === 'open' || state === 'saved'
         ? line && <p>{line}</p>
         : <CheckLine line={line!} retrying={state === 'checking' || state === 'retrying'} onRetry={onRetry} returnFocus={returnFocus} retryTestId={retryTestId} />}
     </div>

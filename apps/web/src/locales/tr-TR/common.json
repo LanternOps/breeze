@@ -3865,6 +3865,10 @@
     "absent": "Denetlendi: yeni kayıt henüz listede yok. Girdikleriniz hâlâ burada: yeniden kaydedin veya Tekrar dene ile listeye bir kez daha bakın.",
     "refused": "Listeye erişiminiz olmadığı için bu bilinemiyor. Yeniden kaydetmek ikinci bir kayıt oluşturabilir.",
     "found": "Yanıt gelmedi ama \"{{name}}\" listede: kaydedildi.",
-    "closed": "Yanıt gelmediği için \"{{name}}\" öğesinin kaydedilip kaydedilmediği bilinmiyor. Yeniden oluşturmadan önce listeye bakın."
+    "closed": "Yanıt gelmediği için \"{{name}}\" öğesinin kaydedilip kaydedilmediği bilinmiyor. Yeniden oluşturmadan önce listeye bakın.",
+    "savedBefore": "\"{{name}}\" daha önce gönderdiğiniz hâliyle kaydedildi. O zamandan beri yaptığınız değişiklik kaydedilmedi.",
+    "changesIt": "Şimdi kaydederseniz o kayıt değişir, ikincisi oluşturulmaz.",
+    "makesAnother": "O kayıt olduğu gibi kalır. Şimdi kaydederseniz bir tane daha oluşturulur.",
+    "keepAsSent": "Değişikliğim olmadan kapat"
   }
 }

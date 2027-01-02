@@ -53,6 +53,9 @@ const isAuthorizationHeader = (key: string) => key.trim().toLowerCase() === 'aut
 const webhookFormAuthType = (webhook: Webhook): 'hmac' | 'bearer' =>
   webhook.authType === 'bearer' ? 'bearer' : 'hmac';
 
+const isSameOwner = (row: Webhook, values: WebhookFormValues) =>
+  (row.ownerScope === 'partner') === (values.ownerScope === 'partner');
+
 // Reading webhooks requires webhooks:read (GET /webhooks and the delivery
 // history). Without it the page shows the permission-denied state and makes no
 // request. UX only — every route re-checks server-side.
@@ -213,8 +216,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const openSeq = useRef(0);
   /** A new webhook whose save got no answer: a second one would send every event twice. */
   const lostHook = useLostAnswer();
+  /** Such a one, found when the form was changed since: the next Save changes it. */
+  const madeHook = useRef<Webhook | null>(null);
   const nextOpenSeq = () => {
     openSeq.current += 1;
+    madeHook.current = null;
     lostHook.clear();
     setSubmitting(false);
     setFormError(undefined);
@@ -392,14 +398,16 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     setSubmitting(true);
     const pressedAt = Date.now();
     setFormError(undefined);
+    // Who owns a webhook cannot be changed: with another owner it is another webhook.
+    const made = madeHook.current && isSameOwner(madeHook.current, values) ? madeHook.current : null;
+    const edited = modalMode === 'edit' ? selectedWebhook : made;
 
     try {
-      const payload = transformFormToPayload(values, modalMode === 'create' ? null : selectedWebhook);
-      const url =
-        modalMode === 'create' ? '/webhooks' : `/webhooks/${selectedWebhook?.id}`;
-      const method = modalMode === 'create' ? 'POST' : 'PATCH';
+      const payload = transformFormToPayload(values, edited);
+      const url = edited ? `/webhooks/${edited.id}` : '/webhooks';
+      const method = edited ? 'PATCH' : 'POST';
 
-      const requestPayload = modalMode === 'create'
+      const requestPayload = !edited
         ? values.ownerScope === 'partner'
           ? { ...payload, ownerScope: 'partner' }
           : currentOrgId ? { ...payload, orgId: currentOrgId } : payload
@@ -413,9 +421,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           }),
         errorFallback: t('longTail.webhooks.WebhooksPage.errors.saveWebhook'),
         onUnauthorized: handleSessionExpired,
-        ...(modalMode === 'create' ? { suppressErrorToast: isUnknownOutcome, parseSuccess: requireApiAnswer } : {}),
+        ...(!edited ? { suppressErrorToast: isUnknownOutcome, parseSuccess: requireApiAnswer } : {}),
       });
-      const editedId = modalMode === 'edit' ? selectedWebhook?.id : undefined;
+      const editedId = edited?.id;
       if (editedId) savesRef.current.set(editedId, save.catch(() => undefined));
       try {
         const saved = await save;
@@ -429,13 +437,13 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       if (seq === openSeq.current) handleCloseModal();
       showToast({
         type: 'success',
-        message: modalMode === 'create'
+        message: !edited
           ? t('longTail.webhooks.WebhooksPage.success.created')
           : t('longTail.webhooks.WebhooksPage.success.updated'),
       });
       void fetchWebhooks({ quiet: true });
     } catch (err) {
-      if (modalMode === 'create' && isLostAnswer(err)) {
+      if (!edited && isLostAnswer(err)) {
         // The form was closed meanwhile: nothing waits for the answer, but the person has to know.
         const closed = () => {
           showToast({ type: 'warning', message: t('lostAnswer.closed', { name: values.name }) });
@@ -448,16 +456,22 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             read: (page, limit) => fetchWithAuth(`/webhooks?page=${page}&limit=${limit}`),
             fits: (row) => row.name === values.name
               && madeBy(row, useAuthStore.getState().user?.id)
-              && (values.ownerScope === 'partner'
-                ? row.ownerScope === 'partner'
-                : row.ownerScope !== 'partner' && (!currentOrgId || row.orgId === currentOrgId)),
+              && isSameOwner(row, values) && (row.ownerScope === 'partner' || !currentOrgId || row.orgId === currentOrgId),
             newestFirst: true,
           });
-          return made && (() => {
-            handleCloseModal();
-            showToast({ type: 'success', message: t('lostAnswer.found', { name: made.name }) });
-            void fetchWebhooks({ quiet: true });
-          });
+          return made && {
+            name: made.name,
+            done: () => {
+              handleCloseModal();
+              showToast({ type: 'success', message: t('lostAnswer.found', { name: made.name }) });
+              void fetchWebhooks({ quiet: true });
+            },
+            keep: (now) => {
+              madeHook.current = made;
+              void fetchWebhooks({ quiet: true });
+              return isSameOwner(made, now as WebhookFormValues);
+            },
+          };
         }, closed);
         return;
       }

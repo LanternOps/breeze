@@ -92,6 +92,21 @@ describe('UsersPage: an invitation without an answer', () => {
     expect(calls('/users/invite', 'POST')).toBe(1);
   });
 
+  it('found after the form was changed: the form stays with the change', async () => {
+    invite = async () => { throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    await screen.findByText(/this person is not in the list yet/);
+    list = [person('sent')];
+    fireEvent.change(screen.getByTestId('invite-email-input'), { target: { value: 'other.person@example.com' } });
+    fireEvent.click(screen.getByTestId('invite-submit'));
+    expect(await screen.findByText(new RegExp(`${EMAIL} was invited as you sent it before`))).toBeInTheDocument();
+    expect(screen.getByTestId('invite-email-input')).toHaveValue('other.person@example.com');
+    expect(toast).not.toHaveBeenCalled();
+    invite = async () => json({ inviteEmailSent: true }, 201);
+    fireEvent.click(screen.getByTestId('invite-submit'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'success', message: 'Invitation sent to other.person@example.com' }));
+  });
+
   it('a person who was in the list before is no proof: nothing is said of this invitation being sent', async () => {
     list = [person('sent')];
     invite = async () => { throw new TypeError('Failed to fetch'); };

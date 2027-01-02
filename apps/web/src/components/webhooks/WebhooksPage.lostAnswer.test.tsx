@@ -81,6 +81,22 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(server.posts()).toBe(1);
   });
 
+  it('found after the form was changed: the form stays with the change, and the next press changes that webhook', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), ...server.list];
+    fireEvent.change(screen.getByRole('dialog').querySelector('#webhook-url')!, { target: { value: 'https://hooks.example.com/b' } });
+    save();
+    expect(await screen.findByText(/"Relay" was saved as you sent it before/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    save();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(server.posts()).toBe(1);
+    const patch = server.fetch.mock.calls.find(([path, init]) => path === '/webhooks/new' && init?.method === 'PATCH');
+    expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ url: 'https://hooks.example.com/b' });
+  });
+
   it('an entry of the same name that a colleague made at this moment is not this one', async () => {
     server.losesBefore();
     server.list = [{ ...made(), createdBy: 'colleague' }, ...server.list];

@@ -3865,6 +3865,10 @@
     "absent": "Foi verificado, e o novo item ainda não está na lista. O que você digitou continua aqui: salve novamente ou consulte a lista mais uma vez com Tentar novamente.",
     "refused": "Você não tem acesso à lista, por isso não é possível saber. Salvar novamente pode criar um segundo item.",
     "found": "Nenhuma resposta chegou, mas \"{{name}}\" está na lista: foi salvo.",
-    "closed": "Nenhuma resposta chegou, por isso não se sabe se \"{{name}}\" foi salvo. Confira a lista antes de criar novamente."
+    "closed": "Nenhuma resposta chegou, por isso não se sabe se \"{{name}}\" foi salvo. Confira a lista antes de criar novamente.",
+    "savedBefore": "\"{{name}}\" foi salvo como você o enviou antes. O que você mudou desde então não está salvo.",
+    "changesIt": "Salvar agora altera essa entrada e não cria uma segunda.",
+    "makesAnother": "Essa entrada fica como está. Salvar agora cria outra.",
+    "keepAsSent": "Fechar sem a minha alteração"
   }
 }

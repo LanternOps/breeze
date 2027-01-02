@@ -88,6 +88,23 @@ describe('SitesPage: a new site without an answer', () => {
     expect(posts()).toBe(1);
   });
 
+  it('found after the form was changed: the form stays with the change, and the next press changes that site', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [OLD, site('new', 'Branch', new Date().toISOString())];
+    fireEvent.change(screen.getByTestId('site-form-name'), { target: { value: 'Branch North' } });
+    save();
+    expect(await screen.findByText(/"Branch" was saved as you sent it before/)).toBeInTheDocument();
+    expect(screen.getByText(/Saving now changes that entry/)).toBeInTheDocument();
+    expect(screen.getByTestId('site-form-name')).toHaveValue('Branch North');
+    expect(toast).not.toHaveBeenCalled();
+    save();
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => url === '/orgs/sites/new' && init?.method === 'PATCH' && String(init.body).includes('Branch North')).length).toBe(1));
+    await waitFor(() => expect(screen.queryByTestId('site-form-submit')).toBeNull());
+    expect(posts()).toBe(1);
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     create = async () => { list = [OLD, site('new', 'Branch', new Date().toISOString())]; listFails = true; return new Response('<html>', { status: 504 }); };
     await send();

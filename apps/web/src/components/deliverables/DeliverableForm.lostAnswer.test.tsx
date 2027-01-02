@@ -71,6 +71,35 @@ describe('DeliverableForm: a save without an answer', () => {
     expect(posts()).toBe(1);
   });
 
+  it('found after the form was changed: the form stays with the change, and the next press changes that one', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [made({ cadence: 'monthly', anchorDueDate: (screen.getByLabelText('First due date') as HTMLInputElement).value })];
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Quarterly report' } });
+    save();
+    expect(await screen.findByText(/"Monthly report" was saved as you sent it before/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onUnknown).toHaveBeenCalledTimes(1);
+    save();
+    await waitFor(() => expect(fetcher.mock.calls.some(([path, init]) => path === `${LIST}/d-new` && init?.method === 'PATCH' && String(init.body).includes('Quarterly report'))).toBe(true));
+    expect(posts()).toBe(1);
+  });
+
+  it('found after the cadence was changed, which nobody can change later: it offers to close without the change', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [made({ cadence: 'monthly', anchorDueDate: (screen.getByLabelText('First due date') as HTMLInputElement).value })];
+    fireEvent.change(screen.getByLabelText('Cadence'), { target: { value: 'quarterly' } });
+    save();
+    expect(await screen.findByText(/Saving now makes another one/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close without my change' }));
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'd-new' }));
+    expect(posts()).toBe(1);
+  });
+
   it('a deliverable of the same name that a colleague made at this moment is not this one', async () => {
     useAuthStore.setState({ user: { id: 'me' } as never });
     create = async () => { list = [made({ createdBy: 'colleague' })]; throw new TypeError('Failed to fetch'); };

@@ -80,6 +80,22 @@ describe('EnrollmentKeyManager: a new key without an answer', () => {
     expect(server.posts()).toBe(1);
   });
 
+  it('found after the form was changed: the form stays with the change; the next one is another key', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), ...server.list];
+    fireEvent.change(nameField(), { target: { value: 'Branch key' } });
+    submit();
+    expect(await screen.findByText(/"Office key" was saved as you sent it before/)).toBeInTheDocument();
+    expect(nameField()).toHaveValue('Branch key');
+    expect(toast).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close without my change' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', duration: 0, message: expect.stringMatching(/"Office key" was created/) }));
+    expect(screen.queryByTestId('enrollment-key-site-select')).toBeNull();
+    expect(server.posts()).toBe(1);
+  });
+
   it('an entry of the same name that a colleague made at this moment is not this one', async () => {
     server.losesBefore();
     server.list = [{ ...made(), createdBy: 'colleague' }, ...server.list];

@@ -3612,7 +3612,8 @@
       "unread": "It was looked for, and the devices could not be read. They are read again when the connection is back.",
       "absent": "It was looked for, and the device does not show this maintenance window yet. What you entered is still here: start it again, or look once more with Retry.",
       "absentMany": "It was looked for, and not every device shows this maintenance window yet. What you entered is still here: start it again for all of them, or look once more with Retry.",
-      "closed": "No answer came back, so it is not known whether maintenance was started. Look at the devices before you start it again."
+      "closed": "No answer came back, so it is not known whether maintenance was started. Look at the devices before you start it again.",
+      "savedBefore": "Maintenance was started as you sent it before. What you changed since does not apply yet: start it again to apply it."
     }
   },
   "forceRebootDialog": {

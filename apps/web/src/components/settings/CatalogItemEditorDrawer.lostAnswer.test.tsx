@@ -106,6 +106,23 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     expect(server.posts()).toBe(2);
   });
 
+  it('found after the form was changed: the drawer stays with the change, and the next press changes that item', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), OLD];
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '70' } });
+    save();
+    expect(await screen.findByText(/"Support" was saved as you sent it before/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('catalog-form-price-0')).toHaveValue('70');
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(server.posts()).toBe(1);
+    expect(server.fetch.mock.calls.some(([path, init]) => path.startsWith('/catalog/new/prices') && String(init?.body).includes('70'))).toBe(true);
+  });
+
   it('a row that came after the look is found by the next press, which makes no second one', async () => {
     server.losesBefore();
     await send();
