@@ -12,7 +12,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 let mockCurrentOrgId: string | null = 'org-1';
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockCurrentOrgId === null }),
+  useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockCurrentOrgId === null, organizations: [] }),
 }));
 vi.mock('recharts', () => Object.fromEntries(
   ['ResponsiveContainer', 'BarChart', 'Bar', 'XAxis', 'YAxis', 'Tooltip', 'CartesianGrid', 'Legend'].map((name) => [name, () => null])));

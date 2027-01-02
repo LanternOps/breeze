@@ -7,8 +7,10 @@
  */
 import { DEVICE_LIST_COLUMN_IDS, type DeviceListQuery } from '@breeze/shared';
 import { downloadBlob } from '../../../lib/downloadBlob';
+import { fileDay, orgFilename } from '../../../lib/downloadFilename';
 import { i18n } from '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
 
 /** The most rows one export holds; the server refuses more. */
 export const DEVICE_LIST_EXPORT_MAX_ROWS = 10_000;
@@ -61,10 +63,11 @@ export function exportPlan(
   return { columns: exportColumns(visible), projectionColumns, omitted };
 }
 
-function filenameFrom(res: Response): string {
-  const disposition = res.headers.get('Content-Disposition') ?? '';
-  const match = /filename="([^"]+)"/.exec(disposition);
-  return match?.[1] ?? `devices-${new Date().toISOString().slice(0, 10)}.csv`;
+/** The server names the file after its own day, in UTC, and no organization. */
+function filenameFor({ scope }: DeviceListQuery): string {
+  const orgId = scope.orgIds?.length === 1 ? scope.orgIds[0] : undefined;
+  const org = useOrgStore.getState().organizations.find((candidate) => candidate.id === orgId);
+  return orgFilename(org?.name, `devices-${fileDay()}.csv`);
 }
 
 /**
@@ -80,6 +83,8 @@ export async function downloadDeviceListCsv(request: {
   const body: Record<string, unknown> = { query: request.query, columns: request.columns };
   if (request.projectionColumns?.length) body.projectionColumns = request.projectionColumns;
   if (request.rowIds) body.rowIds = request.rowIds;
+  // Named for the moment of the click.
+  const filename = filenameFor(request.query);
   let res: Response;
   try {
     res = await fetchWithAuth('/devices/query/export', {
@@ -101,5 +106,5 @@ export async function downloadDeviceListCsv(request: {
     }
     throw new Error(message);
   }
-  downloadBlob(await res.blob(), filenameFrom(res));
+  await downloadBlob(await res.blob(), filename);
 }

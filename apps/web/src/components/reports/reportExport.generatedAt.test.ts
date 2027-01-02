@@ -12,8 +12,8 @@ import { exportReport } from './reportExport';
 
 // 03:30 UTC on Nov 5 is still Nov 4 in New York.
 const NOVEMBER = '2026-11-05T03:30:00Z';
-const save = (format: 'csv' | 'pdf' | 'excel', generatedAt?: string | null) => exportReport([{ hostname: 'WS-01' }], {
-  format, reportType: 'device_inventory', timezone: 'America/New_York', generatedAt,
+const save = (format: 'csv' | 'pdf' | 'excel', generatedAt?: string | null, orgName?: string) => exportReport([{ hostname: 'WS-01' }], {
+  format, reportType: 'device_inventory', timezone: 'America/New_York', generatedAt, orgName,
   branding: { name: null, logoDataUrl: null, logoAspect: null },
 });
 const printed = () => (buildReportPdf.mock.calls[0]![1] as { generatedAt: Date }).generatedAt.toISOString();
@@ -34,6 +34,11 @@ describe('the day of a report', () => {
   it.each([['csv', 'csv'], ['excel', 'xlsx']] as const)('names the %s file after it, too', async (format, extension) => {
     await save(format, NOVEMBER);
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), `device_inventory-report-2026-11-04.${extension}`);
+  });
+
+  it('starts with the organization the report is of', async () => {
+    await save('pdf', NOVEMBER, 'Acme Corp');
+    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'acme-corp-device_inventory-report-2026-11-04.pdf');
   });
 
   it.each([undefined, null, 'not a date'])('is today for a report made now (%s)', async (generatedAt) => {

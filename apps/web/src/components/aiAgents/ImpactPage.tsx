@@ -273,6 +273,7 @@ export default function ImpactPage() {
   const [dto, setDto] = useState<AiAgentImpactDto | null>(null);
   /** The organization `dto` is of, null for all: the one its links have to open. */
   const [dtoOrgId, setDtoOrgId] = useState<string | null>(null);
+  const dtoOrgName = useOrgStore((s) => s.organizations.find((org) => org.id === dtoOrgId)?.name);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [reloadToken, setReloadToken] = useState(0);
@@ -426,11 +427,12 @@ export default function ImpactPage() {
         // Pinned to UTC, not the browser's zone — every bucket in this report
         // is a UTC day (see the plan's UTC-everywhere rule).
         timezone: 'UTC',
+        orgName: dtoOrgName,
       });
     } catch {
       showToast({ message: t('aiAgentsPage.impact.errors.exportPdf'), type: 'error' });
     }
-  }, [dto, spend.data, t]);
+  }, [dto, dtoOrgName, spend.data, t]);
 
   const weights: ImpactWeights = dto?.weights.effective ?? DEFAULT_IMPACT_WEIGHTS;
 

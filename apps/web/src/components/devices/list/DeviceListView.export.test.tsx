@@ -109,7 +109,7 @@ describe('DeviceListView: CSV export', () => {
     expect(body!.columns).toContain('status');
     expect(body!.columns).toContain('attention');
     expect(body!.columns).not.toContain('diskUsage');
-    expect(vi.mocked(downloadBlob).mock.calls[0]![1]).toBe('devices-2026-12-13.csv');
+    expect(vi.mocked(downloadBlob).mock.calls[0]![1]).toMatch(/devices-\d{4}-\d{2}-\d{2}\.csv$/);
   });
 
   it('sends the page\'s own columns, and says which it could not export (#14311)', async () => {

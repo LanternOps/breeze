@@ -465,6 +465,7 @@ export default function FleetDesignPage() {
         reportType: payload.type ?? "ai_fleet_design",
         timezone: getBrowserTimezone(),
         generatedAt: payload.data?.summary?.fleetDesign?.generatedAt,
+        orgName: payload.data?.summary?.fleetDesign?.orgName,
         summary: payload.data?.summary,
       });
     } catch {

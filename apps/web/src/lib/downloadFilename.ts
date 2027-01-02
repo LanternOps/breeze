@@ -32,6 +32,21 @@ export function fallbackInstallerFilename(platform: 'windows' | 'macos'): string
   return platform === 'windows' ? 'breeze-agent-windows.zip' : 'breeze-agent-macos.zip';
 }
 
+/** The longest organization part of a file name, in characters. */
+const MAX_ORG_PART = 60;
+
+/**
+ * `acme-corp-devices-2027-01-02.csv`: a file with the data of one organization
+ * starts with its name, as the file of the customer portal does. Letters of any
+ * script stay; everything else becomes a hyphen, so no name can hold a path or a
+ * character a file system refuses. Without an organization the name is `rest`.
+ */
+export function orgFilename(orgName: string | null | undefined, rest: string): string {
+  const words = (orgName ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-/, '');
+  const part = [...words].slice(0, MAX_ORG_PART).join('').replace(/-$/, '');
+  return part ? `${part}-${rest}` : rest;
+}
+
 /**
  * The day in a file name, `2027-01-02`: the calendar day of the person, never the
  * UTC one. With a zone it is the day there, for a page that shows its times in it.

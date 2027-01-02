@@ -744,7 +744,7 @@ describe('RunDetailPage narrative', () => {
     const snapshot = {
       type: 'ai_org_narrative',
       format: 'pdf',
-      data: { rows: [], summary: { narrative: { headline: NARRATIVE.headline, sections: NARRATIVE.sections, generatedAt: '2026-11-04T09:30:00.000Z' } } },
+      data: { rows: [], summary: { narrative: { headline: NARRATIVE.headline, sections: NARRATIVE.sections, generatedAt: '2026-11-04T09:30:00.000Z', orgName: 'Acme Corp' } } },
     };
     render(<RunDetailPage runId="run-1" />);
     await waitFor(() => expect(screen.getByTestId('ai-agent-run-narrative')).toBeInTheDocument());
@@ -760,7 +760,7 @@ describe('RunDetailPage narrative', () => {
     expect(exportReportMock).toHaveBeenCalledWith([], expect.objectContaining({
       format: 'pdf',
       reportType: 'ai_org_narrative',
-      generatedAt: '2026-11-04T09:30:00.000Z',
+      generatedAt: '2026-11-04T09:30:00.000Z', orgName: 'Acme Corp',
       summary: snapshot.data.summary,
     }));
     expect(screen.queryByTestId('ai-agent-run-narrative-download-error')).not.toBeInTheDocument();
@@ -888,7 +888,7 @@ describe('RunDetailPage fleetDesign', () => {
     const snapshot = {
       type: 'ai_fleet_design',
       format: 'pdf',
-      data: { rows: [], summary: { fleetDesign: { generatedAt: '2026-11-04T09:30:00.000Z' } } },
+      data: { rows: [], summary: { fleetDesign: { generatedAt: '2026-11-04T09:30:00.000Z', orgName: 'Acme Corp' } } },
     };
     render(<RunDetailPage runId="run-1" />);
     await waitFor(() => expect(screen.getByTestId('ai-agent-run-fleet-design')).toBeInTheDocument());
@@ -902,7 +902,7 @@ describe('RunDetailPage fleetDesign', () => {
     expect(exportReportMock).toHaveBeenCalledWith([], expect.objectContaining({
       format: 'pdf',
       reportType: 'ai_fleet_design',
-      generatedAt: '2026-11-04T09:30:00.000Z',
+      generatedAt: '2026-11-04T09:30:00.000Z', orgName: 'Acme Corp',
       summary: snapshot.data.summary,
     }));
     expect(screen.queryByTestId('ai-agent-run-fleet-design-download-error')).not.toBeInTheDocument();

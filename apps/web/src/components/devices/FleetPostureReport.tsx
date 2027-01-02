@@ -16,6 +16,7 @@ import { useOrgStore } from "../../stores/orgStore";
 import { useOpensRecords } from "../../hooks/useOpensRecords";
 import { toCsv } from "../../lib/csvExport";
 import { downloadBlob } from "../../lib/downloadBlob";
+import { fileDay, orgFilename } from "../../lib/downloadFilename";
 import { useTranslation } from "react-i18next";
 import { EntityLink } from "../shared/EntityLink";
 import { PageHeader } from "../shared/PageHeader";
@@ -272,7 +273,8 @@ export default function FleetPostureReport() {
     }
     const csv = toCsv(header, rows);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    downloadBlob(blob, `fleet-posture-${summary.category}-${new Date().toISOString().slice(0, 10)}.csv`);
+    const orgName = currentOrgId ? orgNames.get(currentOrgId) : undefined;
+    void downloadBlob(blob, orgFilename(orgName, `fleet-posture-${summary.category}-${fileDay()}.csv`));
   };
 
   const foundRemoteAccess =

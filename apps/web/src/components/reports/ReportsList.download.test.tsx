@@ -30,6 +30,7 @@ const completedRun = {
   outputUrl: '/api/reports/runs/run-1/download',
   errorMessage: null,
   createdAt: '2026-06-28T00:00:00Z',
+  orgName: 'Acme Corp',
   reportName: 'Inventory',
   reportType: 'device_inventory',
 };
@@ -149,7 +150,7 @@ describe('ReportsList download', () => {
     expect(exportReport).toHaveBeenCalledWith(
       [{ hostname: 'pc-1' }],
       // The day of the run as the list shows it, not the day of the download.
-      expect.objectContaining({ format: 'pdf', reportType: 'device_inventory', generatedAt: '2026-06-28T00:01:00Z' }),
+      expect.objectContaining({ format: 'pdf', reportType: 'device_inventory', generatedAt: '2026-06-28T00:01:00Z', orgName: 'Acme Corp' }),
     );
     expect(downloadBlob).not.toHaveBeenCalled();
   });

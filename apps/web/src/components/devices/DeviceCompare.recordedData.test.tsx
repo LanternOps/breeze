@@ -429,6 +429,35 @@ describe('the address and what can be done from the page (#14905)', () => {
   });
 });
 
+describe('the files', () => {
+  const day = /\d{4}-\d{2}-\d{2}/;
+  const names: string[] = [];
+  beforeEach(() => {
+    names.length = 0;
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+  });
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(names).toHaveLength(1));
+    return names[0];
+  };
+
+  it('names the CSV after the customer whose devices are compared, with the day', async () => {
+    answers['/devices/b'] = detail('b', { orgId: 'org-a', orgName: 'Customer a' });
+    open('a,b');
+    await settled();
+    expect(await save()).toMatch(new RegExp(`^customer-a-device-comparison-${day.source}\\.csv$`));
+  });
+
+  it('names no customer when the devices are of two', async () => {
+    open('a,b');
+    await settled();
+    expect(await save()).toMatch(new RegExp(`^device-comparison-${day.source}\\.csv$`));
+  });
+});
+
 describe('choosing devices', () => {
   it('clears on Clear all, and stays clear', async () => {
     open('a,b');
@@ -519,6 +548,8 @@ describe('exports', () => {
   const exported = async () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    // A table file is handed over a moment after the click.
+    await waitFor(() => expect(blobs).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
     return Promise.all(blobs.map(text));
   };

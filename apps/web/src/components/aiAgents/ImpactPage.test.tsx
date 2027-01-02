@@ -12,8 +12,8 @@ vi.mock('@/lib/siteLimit', () => ({ useSiteLimit: () => 'unknown' }));
 let mockCurrentOrgId: string | null = 'org-1';
 let mockAllOrgs = false;
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null; allOrgs: boolean }) => unknown) =>
-    selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockAllOrgs }),
+  useOrgStore: (selector: (s: { currentOrgId: string | null; allOrgs: boolean; organizations: Array<{ id: string; name: string }> }) => unknown) =>
+    selector({ organizations: [{ id: 'org-1', name: 'Acme Corp' }], currentOrgId: mockCurrentOrgId, allOrgs: mockAllOrgs }),
 }));
 
 // recharts' ResponsiveContainer measures itself with ResizeObserver and renders
@@ -1122,7 +1122,7 @@ describe('ImpactPage', () => {
 
     await waitFor(() => expect(exportReportCalls.length).toBe(1));
     const call = exportReportCalls[0]!;
-    expect(call.opts).toMatchObject({ format: 'pdf', reportType: 'ai_agent_impact', timezone: 'UTC' });
+    expect(call.opts).toMatchObject({ format: 'pdf', reportType: 'ai_agent_impact', timezone: 'UTC', orgName: 'Acme Corp' });
     expect(call.rows.length).toBeGreaterThan(0);
     for (const row of call.rows) {
       expect(Object.keys(row as Record<string, unknown>).sort()).toEqual(['metric', 'value']);

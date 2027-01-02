@@ -659,10 +659,10 @@ describe('FleetDesignPage', () => {
     window.location.hash = '#run-1';
     render(<FleetDesignPage />);
     const button = await screen.findByTestId('fleet-design-download');
-    const summary = { fleetDesign: { generatedAt: '2026-11-04T09:30:00.000Z' } };
+    const summary = { fleetDesign: { generatedAt: '2026-11-04T09:30:00.000Z', orgName: 'Acme Corp' } };
     vi.mocked(fetchWithAuth).mockResolvedValueOnce({ ok: true, json: async () => ({ type: 'ai_fleet_design', data: { rows: [], summary } }) } as Response);
     fireEvent.click(button);
-    await waitFor(() => expect(exportReportMock).toHaveBeenCalledWith([], expect.objectContaining({ generatedAt: '2026-11-04T09:30:00.000Z', summary })));
+    await waitFor(() => expect(exportReportMock).toHaveBeenCalledWith([], expect.objectContaining({ generatedAt: '2026-11-04T09:30:00.000Z', orgName: 'Acme Corp', summary })));
   });
 
   it('does not carry the open Apply drawer over to the next design', async () => {

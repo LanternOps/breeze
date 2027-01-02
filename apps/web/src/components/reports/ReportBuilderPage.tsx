@@ -6,6 +6,7 @@ import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
 import { exportReport, getBrowserTimezone, type ReportDeviceGroups } from './reportExport';
 import { useTranslation } from 'react-i18next';
+import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 
 type ReportData = {
@@ -117,6 +118,7 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
     try {
       // A file holds the whole report, never the first rows of a preview.
       let report = previewData;
+      const orgId = currentRef.current?.orgId;
       if (previewRowsRef.current !== undefined && holdsFirstRowsOnly(previewData)) {
         if (!currentRef.current) return;
         const whole = await requestReport({ ...currentRef.current, format });
@@ -128,6 +130,7 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
         format,
         reportType: report.type,
         timezone: effectiveTimezone,
+        orgName: useOrgStore.getState().organizations.find((org) => org.id === orgId)?.name,
         deviceGroups: data?.deviceGroups,
       });
       if (format === 'pdf' && saved === 'csv') {

@@ -21,6 +21,8 @@ import {
   formatTime as formatUserTime,
 } from "@/lib/dateTimeFormat";
 import { formatNumber } from "@/lib/i18n/format";
+import { downloadBlob } from "@/lib/downloadBlob";
+import { fileDay, orgFilename } from "@/lib/downloadFilename";
 import type { DeviceStatus, OSType } from "./deviceTypes";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
@@ -543,6 +545,9 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       ? t("deviceCompare.noSoftwareRecordedOnDevice")
       : t("deviceCompare.noUniqueSoftware");
 
+  /** The customer the files are of; none when the devices are of several. */
+  const comparedOrgName = new Set(devices.map((device) => device.orgId)).size === 1 ? devices[0]?.orgName : undefined;
+
   const handleExportCsv = () => {
     if (!canExport) return;
     const csv = buildCsv(
@@ -554,17 +559,8 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       buildReport(),
     );
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = t("deviceCompare.csv.filename", {
-      timestamp: Date.now(),
-    });
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    const filename = t("deviceCompare.csv.filename", { timestamp: fileDay(new Date(), effectiveTimezone) });
+    void downloadBlob(blob, orgFilename(comparedOrgName, filename));
   };
 
   const handleExportPdf = () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fallbackInstallerFilename, fileDay, filenameFromContentDisposition } from './downloadFilename';
+import { fallbackInstallerFilename, fileDay, filenameFromContentDisposition, orgFilename } from './downloadFilename';
 
 describe('filenameFromContentDisposition', () => {
   afterEach(() => {
@@ -68,6 +68,26 @@ describe('fallbackInstallerFilename', () => {
 
   it('uses macOS zip fallback', () => {
     expect(fallbackInstallerFilename('macos')).toBe('breeze-agent-macos.zip');
+  });
+});
+
+describe('orgFilename', () => {
+  const name = (org: string | null | undefined) => orgFilename(org, 'devices-2027-01-02.csv');
+
+  it.each([
+    ['Acme Corp', 'acme-corp'],
+    ['  Müller & Söhne GmbH ', 'müller-söhne-gmbh'],
+    ['../../etc: "a|b" <c>?*', 'etc-a-b-c'],
+    ['株式会社アクメ', '株式会社アクメ'],
+    ['=cmd', 'cmd'],
+  ])('starts with the organization: %s', (org, part) => expect(name(org)).toBe(`${part}-devices-2027-01-02.csv`));
+
+  it('keeps the name as it is without an organization, or with one that has no letter', () => {
+    for (const org of [null, undefined, '', '***']) expect(name(org)).toBe('devices-2027-01-02.csv');
+  });
+
+  it('cuts a very long name, and ends it on a letter', () => {
+    expect(name(`${'a'.repeat(59)} ${'b'.repeat(50)}`)).toBe(`${'a'.repeat(59)}-devices-2027-01-02.csv`);
   });
 });
 

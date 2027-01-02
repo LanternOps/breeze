@@ -14,7 +14,7 @@ import type { PostureSummary, ExecutiveSummary, OrgNarrativeReportSummary, Fleet
 import { isTicketSlaPerformanceSummary, reportTooLargeForPdf, rowsToXlsx, sheetsToXlsx, ticketSlaPerformanceSheets, XLSX_MIME_TYPE } from '@breeze/shared';
 import { escapeCsvCell, escapeTsvCell, neutralizeSpreadsheetFormula, rowsToCsv } from '@/lib/csvExport';
 import { downloadBlob } from '@/lib/downloadBlob';
-import { fileDay } from '@/lib/downloadFilename';
+import { fileDay, orgFilename } from '@/lib/downloadFilename';
 import { i18n } from '@/lib/i18n';
 import { sanitizeImageSrc } from '@/lib/safeImageSrc';
 import { fetchWithAuth } from '../../stores/auth';
@@ -58,6 +58,8 @@ export async function exportReport(
     /** When the data was made, for a stored run: the PDF prints it and the file
      *  name carries its day, in `timezone`. Now, when absent. */
     generatedAt?: string | null;
+    /** The organization the report is of; the file name starts with it. Absent when it covers several. */
+    orgName?: string | null;
     /** Stored run snapshot consumed by the designed cover/body renderers
      * (posture scorecard, executive summary, AI org narrative, Fleet
      * Design); the generic table path ignores it. */
@@ -95,7 +97,7 @@ export async function exportReport(
   const format = opts.format === 'pdf' && reportTooLargeForPdf(reportType, rows.length) ? 'csv' : opts.format;
   const madeAt = opts.generatedAt ? new Date(opts.generatedAt) : new Date();
   const generatedAt = Number.isNaN(madeAt.getTime()) ? new Date() : madeAt;
-  const baseFilename = `${reportType}-report-${fileDay(generatedAt, timezone)}`;
+  const baseFilename = orgFilename(opts.orgName, `${reportType}-report-${fileDay(generatedAt, timezone)}`);
 
   if (format === 'csv') {
     if (rows.length === 0) throw new Error(i18n.t('reports:reports.reportExport.noData'));

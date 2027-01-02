@@ -40,6 +40,15 @@ it('hands the device groups of the report on to the file', async () => {
   await waitFor(() => expect(exportReport).toHaveBeenCalledWith([{ hostname: 'adhoc-host-1' }], expect.objectContaining({ deviceGroups })));
 });
 
+it('hands the name of the organization the report is of on to the file', async () => {
+  useOrgStore.setState({ organizations: [{ id: 'org-a', name: 'Acme Corp' }, { id: 'org-b', name: 'Globex' }] as never });
+  render(<ReportBuilderPage />);
+  fireEvent.click(await screen.findByTestId('report-builder-submit'));
+  await screen.findByText('adhoc-host-1');
+  fireEvent.click(screen.getByRole('button', { name: /pdf/i }));
+  await waitFor(() => expect(exportReport).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgName: 'Acme Corp' })));
+});
+
 it.each([['csv', 1], ['pdf', 0]] as const)('a PDF export that saved %s shows %i note', async (saved, notes) => {
   vi.mocked(exportReport).mockResolvedValue(saved);
   render(<ReportBuilderPage />);

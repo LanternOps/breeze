@@ -6,7 +6,7 @@ import FleetPostureReport from './FleetPostureReport';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
-const session = vi.hoisted(() => ({ scope: 'partner' }));
+const session = vi.hoisted(() => ({ scope: 'partner', currentOrgId: null as string | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock('../../stores/orgStore', () => ({
         { id: 'org-1', name: 'Acme Corp' },
         { id: 'org-2', name: 'Globex' },
       ],
-      currentOrgId: null,
+      currentOrgId: session.currentOrgId,
     }),
 }));
 
@@ -392,6 +392,17 @@ describe('FleetPostureReport names, export and language', () => {
     fail(new Error('boom'));
     await waitFor(() => expect(button).toHaveAttribute('title', 'There is no report to export. Load it again first.'));
     expect(button).toBeDisabled();
+  });
+
+  it.each([['org-1', /^acme-corp-fleet-posture-rmm-\d{4}-\d\d-\d\d\.csv$/], [null, /^fleet-posture-rmm-/]])('names the file after the organization in view (%s)', async (orgId, name) => {
+    session.currentOrgId = orgId;
+    vi.mocked(downloadBlob).mockClear();
+    mockSummaries(summaryPayload({ orgs: [{ orgId: 'org-1', ...emptyTotals, totalDevices: 3, products: [] }] }));
+    render(<FleetPostureReport />);
+    await screen.findByTestId('posture-org-section');
+    fireEvent.click(screen.getByTestId('posture-export-csv'));
+    expect(vi.mocked(downloadBlob).mock.calls[0]![1]).toMatch(name);
+    session.currentOrgId = null;
   });
 
   describe('in German', () => {

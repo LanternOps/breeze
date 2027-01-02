@@ -1578,6 +1578,7 @@ function RunRecord({ runId }: RunDetailPageProps) {
         reportType: payload.type ?? 'ai_org_narrative',
         timezone: getBrowserTimezone(),
         generatedAt: summary?.narrative?.generatedAt ?? run?.finishedAt,
+        orgName: summary?.narrative?.orgName,
         summary,
       });
     } catch {
@@ -1615,6 +1616,7 @@ function RunRecord({ runId }: RunDetailPageProps) {
         reportType: payload.type ?? 'ai_fleet_design',
         timezone: getBrowserTimezone(),
         generatedAt: summary?.fleetDesign?.generatedAt ?? run?.finishedAt,
+        orgName: summary?.fleetDesign?.orgName,
         summary,
       });
     } catch {
