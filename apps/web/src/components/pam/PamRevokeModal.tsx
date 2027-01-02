@@ -80,7 +80,7 @@ export default function PamRevokeModal({
     <Dialog open onClose={onClose} title={modalTitle} labelledBy={titleId} maxWidth="md">
       <DialogHeader id={titleId} title={modalTitle} />
       <form onSubmit={handleSubmit} className="space-y-4 p-6">
-        <p className="text-sm text-muted-foreground">
+        <p className="wrap-anywhere text-sm text-muted-foreground">
           <Trans
             i18nKey="pamPamRevokeModal.description"
             ns="security"
