@@ -7,6 +7,7 @@ import { runAction, ActionError } from '../../../lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { declineQuoteOnBehalf } from '../../../lib/api/quotes';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import type { Quote } from './quoteTypes';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -43,6 +44,12 @@ export default function DeclineOnBehalfDialog({ open, onClose, quote, onDeclined
     setSubmitting(false);
   }, [open]);
 
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: open && (method !== 'verbal' || reference !== '' || reason !== ''),
+    busy: submitting,
+    onClose,
+  });
+
   const ready = reference.trim().length > 0;
 
   const submit = useCallback(async () => {
@@ -60,6 +67,7 @@ export default function DeclineOnBehalfDialog({ open, onClose, quote, onDeclined
         successMessage: t('quotes.actions.declineOnBehalf.success'),
         onUnauthorized: UNAUTHORIZED,
       });
+      release();
       onDeclined();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -67,12 +75,13 @@ export default function DeclineOnBehalfDialog({ open, onClose, quote, onDeclined
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, ready, quote.id, method, reference, reason, onDeclined, t]);
+  }, [submitting, ready, quote.id, method, reference, reason, onDeclined, release, t]);
 
   return (
+    <>
     <Dialog
       open={open}
-      onClose={() => { if (!submitting) onClose(); }}
+      onClose={requestClose}
       title={t('quotes.actions.declineOnBehalf.title')}
       labelledBy="quote-decline-on-behalf-title"
       maxWidth="md"
@@ -145,7 +154,7 @@ export default function DeclineOnBehalfDialog({ open, onClose, quote, onDeclined
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={submitting}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
         >
@@ -162,5 +171,7 @@ export default function DeclineOnBehalfDialog({ open, onClose, quote, onDeclined
         </button>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
