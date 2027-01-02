@@ -42,6 +42,13 @@ const CLOSE_REASON_LABEL_KEY: Record<string, string> = {
   snoozed: 'deviceAnomaliesPanel.closeReason.snoozed',
 };
 
+const ANOMALY_KINDS = new Set(['spike', 'drop', 'trend', 'memory_growth', 'disk_growth', 'network_egress', 'process_runaway']);
+
+/** The kind of an anomaly in the language of the page; one that this build does not know, as it is. */
+export function anomalyKindLabel(kind: string, t: TFunction): string {
+  return ANOMALY_KINDS.has(kind) ? t(/* i18n-dynamic */ `devices:deviceAnomaliesPanel.kind.${kind}`) : kind.replace(/_/g, ' ');
+}
+
 function formatWhen(value: string): string {
   return formatDateTime(new Date(value), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
@@ -119,7 +126,7 @@ export default function AnomalyEpisodeCard({
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
           <AlertTriangle className="h-3.5 w-3.5" />
-          {episode.anomalyType.replace(/_/g, ' ')}
+          {anomalyKindLabel(episode.anomalyType, t)}
         </span>
         {focused && (
           <span className="inline-flex rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">

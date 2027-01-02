@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AnomalyEpisodeCard from './AnomalyEpisodeCard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { i18n, loadLocale } from '@/lib/i18n';
 import type { MetricAnomalyEpisodeDto } from '@breeze/shared';
 
 const showToast = vi.fn();
@@ -65,6 +66,25 @@ describe('AnomalyEpisodeCard', () => {
     render(<AnomalyEpisodeCard deviceId="dev-1" episode={baseEpisode()} onChanged={vi.fn()} />);
     expect(await screen.findByText(/Disk write has been/)).toBeTruthy();
     expect(screen.getByTestId('anomaly-episode-chip-ongoing')).toBeTruthy();
+  });
+
+  it('names the kind in the language of the page, and an unknown kind as it is, with spaces', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      const card = (anomalyType: string) => <AnomalyEpisodeCard deviceId="dev-1" episode={baseEpisode({ anomalyType })} onChanged={vi.fn()} />;
+      const { rerender } = render(card('spike'));
+      expect(await screen.findByText('Spitze')).toBeInTheDocument();
+      rerender(card('memory_growth'));
+      expect(screen.getByText('steigende Speichernutzung')).toBeInTheDocument();
+      rerender(card('fan_speed_odd'));
+      expect(screen.getByText('fan speed odd')).toBeInTheDocument();
+      // A word that every object knows is no kind either.
+      rerender(card('constructor'));
+      expect(screen.getByText('constructor')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('shows a recurrence chip when recurrenceCount >= 1', async () => {

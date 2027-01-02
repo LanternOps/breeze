@@ -682,6 +682,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "ani artış",
+      "drop": "ani düşüş",
+      "trend": "eğilim",
+      "memory_growth": "bellek kullanımında artış",
+      "disk_growth": "disk kullanımında artış",
+      "network_egress": "giden ağ trafiği",
+      "process_runaway": "kontrolden çıkan işlem"
+    },
     "all": "hepsi",
     "open": "aç",
     "failedToLoadMetricAnomalies": "Metrik anormallikleri yüklenemedi",

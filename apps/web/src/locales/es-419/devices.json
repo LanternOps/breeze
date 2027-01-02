@@ -682,6 +682,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "pico",
+      "drop": "caída",
+      "trend": "tendencia",
+      "memory_growth": "aumento del uso de memoria",
+      "disk_growth": "aumento del uso de disco",
+      "network_egress": "tráfico de red saliente",
+      "process_runaway": "proceso fuera de control"
+    },
     "all": "todo",
     "open": "abierto",
     "failedToLoadMetricAnomalies": "No se pudieron cargar anomalías métricas",

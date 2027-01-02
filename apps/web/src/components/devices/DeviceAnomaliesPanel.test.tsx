@@ -204,7 +204,7 @@ describe('DeviceAnomaliesPanel', () => {
         return Promise.resolve(makeJsonResponse({
           data: [
             { id: 'anomaly-other', metricName: 'ram_percent', anomalyType: 'spike', status: 'open', windowStart: '2026-06-01T09:00:00.000Z', windowEnd: '2026-06-01T09:05:00.000Z', observedValue: 91, baselineValue: 50 },
-            { id: 'anomaly-old', metricName: 'cpu_percent', anomalyType: 'spike', status: 'promoted', windowStart: '2026-06-01T10:00:00.000Z', windowEnd: '2026-06-01T10:05:00.000Z', observedValue: 97, baselineValue: 40 },
+            { id: 'anomaly-old', metricName: 'cpu_percent', anomalyType: 'disk_growth', status: 'promoted', windowStart: '2026-06-01T10:00:00.000Z', windowEnd: '2026-06-01T10:05:00.000Z', observedValue: 97, baselineValue: 40 },
           ],
         }));
       }
@@ -215,6 +215,7 @@ describe('DeviceAnomaliesPanel', () => {
 
     const legacy = await screen.findByTestId('anomaly-legacy-detection');
     expect(legacy.textContent).toContain('This detection predates episode grouping.');
+    expect(legacy.textContent).toContain('disk growth · cpu_percent');
     expect(legacy.textContent).toContain('97.0%');
     expect(legacy.textContent).not.toContain('91.0%');
     expect(within(legacy).queryByRole('button')).toBeNull(); // read-only
