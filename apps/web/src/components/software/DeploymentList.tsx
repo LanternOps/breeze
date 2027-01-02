@@ -10,7 +10,7 @@ import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
-import { formatDate } from "@/lib/dateTimeFormat";
+import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import { CHIP_TONE } from "../shared/chipTones";
 import { replaceUrl } from "../../lib/replaceUrl";
 import { useHashState } from "../../lib/useHashState";
@@ -127,6 +127,11 @@ export function waitsForMaintenanceWindow(deployment: {
   dispatchedAt?: string | null;
 }): boolean {
   return deployment.status === "pending" && deployment.scheduleType === "maintenance" && !deployment.dispatchedAt;
+}
+
+/** When a planned deployment starts, while that is still to come; a window's start is not part of the answer. */
+function plannedStart({ status, scheduledAt }: Pick<DeploymentRow, "status" | "scheduledAt">): string | null {
+  return status === "pending" && scheduledAt && Date.parse(scheduledAt) > Date.now() ? scheduledAt : null;
 }
 
 const scheduleTypeLabelKeys: Record<string, string> = {
@@ -533,6 +538,7 @@ export default function DeploymentList({
                       statusConfig[item.status] ?? statusConfig.pending;
                     const StatusIcon = status.icon;
                     const progress = deploymentProgressPercent(item.counts);
+                    const startsAt = plannedStart(item);
                     const cancellable =
                       canDeploy && (item.status === "pending" || item.status === "in_progress");
                     return (
@@ -607,6 +613,11 @@ export default function DeploymentList({
                               ? i18n.t("policies:software.deploymentList.waitingForWindow")
                               : t(/* i18n-dynamic */ status.labelKey)}
                           </span>
+                          {startsAt && (
+                            <p className="mt-1 text-xs text-muted-foreground" data-testid={`deployment-start-${item.id}`}>
+                              {i18n.t("policies:software.deploymentProgress.scheduledFor", { time: formatDateTime(startsAt) })}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           {item.status === "in_progress" ? (
