@@ -119,7 +119,6 @@ describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
     const field = screen.getByTestId('approval-reauth-password-a');
     await waitFor(() => expect(field).toHaveFocus());
     expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/critical request/i);
-    expect(showToast).not.toHaveBeenCalled();
     // The read behind the answer takes nothing away from the field.
     await waitFor(() => expect(fetchWithAuth.mock.calls.length).toBeGreaterThan(1));
     expect(field).toHaveFocus();

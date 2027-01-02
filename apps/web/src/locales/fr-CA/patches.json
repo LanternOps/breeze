@@ -726,7 +726,7 @@
     "placeholders": {
       "name": "par exemple Pilot, Broad",
       "description": "Facultatif — indiquez l’objectif de cet anneau",
-      "noDeadline": "À la fin du délai"
+      "noDeadline": "À la fin du délai après la publication"
     },
     "help": {
       "rolloutOrder": "Définit uniquement la place de l’anneau dans la liste. Pour qu’un anneau attende plus longtemps qu’un autre, activez « Approbation automatique » et donnez-lui plus de jours sous « Délai après la publication ».",

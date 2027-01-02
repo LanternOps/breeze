@@ -445,7 +445,7 @@ export function ScriptBundleImportModal({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={busy}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 py-1 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
                   data-testid="bundle-import-choose-files"
                 >
                   <Upload className="h-4 w-4" />
@@ -455,7 +455,7 @@ export function ScriptBundleImportModal({
                   type="button"
                   onClick={() => folderInputRef.current?.click()}
                   disabled={busy}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 py-1 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
                   data-testid="bundle-import-choose-folder"
                 >
                   <Upload className="h-4 w-4" />
