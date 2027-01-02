@@ -49,6 +49,8 @@ export default function ContextScopeLine() {
   // customer. Explicit rather than relying on the fall-through below, so a
   // future reclassification of the route cannot resurrect the line.
   if (kind === 'org-record') return null;
+  // The settings of one organization: the address names it and the heading says it, whatever the switcher shows.
+  if (/^\/settings\/organizations\/[^/]+/.test(pathname)) return null;
   // Explicit fleet view only — the hook's discriminated union keeps the
   // transient/loading and error states from reading as fleet.
   const isFleet = scope.scope === 'all';
