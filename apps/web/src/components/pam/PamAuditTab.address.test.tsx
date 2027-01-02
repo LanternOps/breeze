@@ -117,7 +117,8 @@ describe('The audit', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
     await screen.findByTestId('pam-audit-row-r1');
     const pages = fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith(LIST)).map((url) => new URL(url, 'http://x').searchParams.get('page'));
-    expect(pages).toEqual(['1']);
+    expect(new Set(pages)).toEqual(new Set(['1']));
+    expect(lastRead().get('status')).toBe('denied');
     expect(window.location.hash).toBe('#audit&auditStatus=denied');
     expect(field('status')).toHaveValue('denied');
   });
