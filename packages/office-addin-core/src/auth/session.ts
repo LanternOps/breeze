@@ -441,10 +441,7 @@ function exchangePathForSession(session: PersonaSession | null): string {
   return session?.persona === 'tech' ? TECH_EXCHANGE_PATH : DEFAULT_EXCHANGE_PATH;
 }
 
-/** The exchange counts calls per address of an office over 5 minutes. One that does
- *  not say how long to wait (the one of Outlook, an older server) counts refused
- *  calls too: many panes that asked more often would keep everybody out, also those
- *  who click. */
+/** Without Retry-After the pane waits one whole window. */
 const RATE_LIMIT_WINDOW_MS = 300_000;
 const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 
