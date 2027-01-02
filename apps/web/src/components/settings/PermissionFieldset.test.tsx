@@ -17,6 +17,11 @@ describe('PermissionFieldset', () => {
     expect(field).toBeEnabled();
     expect(field.closest('.locked-fields')).toBeNull();
   });
+
+  it('leaves its distance to the form around it: a margin of its own would win over `space-y-*`', () => {
+    render(<PermissionFieldset allowed><input aria-label="Name" /></PermissionFieldset>);
+    expect(screen.getByRole('group').className).not.toMatch(/(^|\s)-?m[trblxyse]?-/);
+  });
 });
 
 describe('ReadOnlyNote', () => {
