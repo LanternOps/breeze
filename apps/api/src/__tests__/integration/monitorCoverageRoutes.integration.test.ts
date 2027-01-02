@@ -78,7 +78,8 @@ describe('coverage and a policy for all organizations, through the routes', () =
     await getTestDb().insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'partner', targetId: partner.id, priority: 0 });
     const attach = (who: string) => call(who, 'POST', `/${monitor!.id}/attachments`, { configPolicyId: policy!.id });
     expect((await attach(technician)).status).toBe(403);
-    expect((await attach(person)).status).toBe(403);
+    // A person of one organization does not find a policy for all organizations.
+    expect((await attach(person)).status).toBe(404);
     expect((await attach(owner)).status).toBe(201);
 
     expect(await answers(await call(owner, 'GET', '/coverage'))).toEqual({ [a]: 'yes', [b]: 'yes' });
