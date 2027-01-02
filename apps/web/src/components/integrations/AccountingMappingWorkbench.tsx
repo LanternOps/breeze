@@ -621,7 +621,7 @@ export default function AccountingMappingWorkbench({
               data-testid={`${provider}-income-account-select`}
               value={incomeAccountRef}
               onChange={(e) => setIncomeAccountRef(e.target.value)}
-              className="rounded-md border px-2 py-1"
+              className="max-w-full rounded-md border px-2 py-1"
             >
               <option value="">—</option>
               {/* Transient-orphan guard: the saved/selected ref can be set
