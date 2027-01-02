@@ -424,6 +424,7 @@
         "unpublished": "Non publiée",
         "published": "Publiée le {{date}}",
         "publicUrl": "Page publique",
+        "urlAfterPublish": "Fonctionne après la publication",
         "copy": "Copier le lien",
         "copied": "Lien copié",
         "copyFailed": "Impossible de copier le lien.",

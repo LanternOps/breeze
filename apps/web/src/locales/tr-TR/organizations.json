@@ -424,6 +424,7 @@
         "unpublished": "Yayımlanmadı",
         "published": "{{date}} tarihinde yayımlandı",
         "publicUrl": "Herkese açık sayfa",
+        "urlAfterPublish": "Yayımladıktan sonra çalışır",
         "copy": "Bağlantıyı kopyala",
         "copied": "Bağlantı kopyalandı",
         "copyFailed": "Bağlantı kopyalanamadı.",
