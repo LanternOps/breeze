@@ -27,6 +27,7 @@ import type { TicketSummary } from '../../services/tickets';
 import type { TicketsStackParamList } from '../../navigation/MainNavigator';
 import { relativeTime } from '../../lib/relativeTime';
 import { requestArrivalCheck } from '../time/arrivalTrigger';
+import { RefreshNotice } from '../systems/components/RefreshNotice';
 
 import {
   emptyStateCopy,
@@ -184,11 +185,11 @@ export function TicketsScreen() {
       {/* With rows on the screen they are still the right ones, only older. With
           none, the failure stands in the place of the list below. */}
       {error && tickets.length > 0 ? (
-        <View style={styles.stale} accessibilityLiveRegion="polite">
-          <Text style={styles.error}>This list could not be refreshed. {error}</Text>
-          <Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}>
-            <Text style={styles.retryText}>Try again</Text>
-          </Pressable>
+        <View style={styles.stale}>
+          <RefreshNotice
+            text={`Could not refresh the tickets. What you see may be out of date. ${error}`}
+            onRetry={() => void load()}
+          />
         </View>
       ) : null}
 
@@ -214,7 +215,7 @@ export function TicketsScreen() {
         }
         // A failed page waits for the button: trying again by itself at every
         // scroll would hide the message and ask a struggling server again.
-        onEndReached={footer?.action === 'Load more' ? loadMore : undefined}
+        onEndReached={footer?.action === 'Show more' ? loadMore : undefined}
         onEndReachedThreshold={0.5}
         ListFooterComponent={
           footer === null ? undefined : (
@@ -244,7 +245,7 @@ export function TicketsScreen() {
             </View>
           ) : emptyKind === 'error' ? (
             <View style={styles.empty} accessibilityLiveRegion="assertive">
-              <Text style={styles.emptyTitle}>Couldn&apos;t load tickets</Text>
+              <Text style={styles.emptyTitle}>Could not load tickets</Text>
               <Text style={styles.emptyBody}>{error}</Text>
               <Text style={styles.emptyBody}>This list does not show what is in the queue.</Text>
               <Pressable onPress={() => void load()} accessibilityRole="button" style={styles.retry}>
@@ -330,14 +331,7 @@ const styles = StyleSheet.create({
   },
   meta: { ...type.meta, color: palette.dark.textMd, flexShrink: 1 },
   metaDim: { ...type.meta, color: palette.dark.textLo },
-  stale: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing['3'],
-    paddingHorizontal: spacing['4'],
-    paddingBottom: spacing['2'],
-  },
-  error: { ...type.meta, color: palette.deny.base, flex: 1 },
+  stale: { paddingHorizontal: spacing['4'] },
   footer: { alignItems: 'center', paddingVertical: spacing['3'] },
   empty: { alignItems: 'center', paddingHorizontal: spacing['6'] },
   emptyTitle: { ...type.bodyMd, color: palette.dark.textHi },

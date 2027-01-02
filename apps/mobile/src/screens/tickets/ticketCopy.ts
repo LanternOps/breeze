@@ -162,14 +162,14 @@ export function listFooterCopy(list: {
   hasMore: boolean;
   loadingMore: boolean;
   moreFailed: boolean;
-}): { count: string; note: string | null; action: 'Load more' | 'Try again' | null } | null {
+}): { count: string; note: string | null; action: 'Show more' | 'Try again' | null } | null {
   if (!list.hasMore || list.shown === 0) return null;
-  const count = `${list.shown} of ${list.total} tickets`;
+  const count = `Showing ${list.shown} of ${list.total} tickets`;
   if (list.loadingMore) return { count, note: 'Loading more…', action: null };
   if (list.moreFailed) {
-    return { count, note: 'The next tickets could not be loaded.', action: 'Try again' };
+    return { count, note: 'Could not load more tickets.', action: 'Try again' };
   }
-  return { count, note: null, action: 'Load more' };
+  return { count, note: null, action: 'Show more' };
 }
 
 /**

@@ -1,5 +1,6 @@
 // Pure state helpers for the Wisp thread screen. No React / react-native.
 import type { WispThreadParams } from '../../navigation/navigationRef';
+import { serverNowMs } from '../../services/serverClock';
 import type { WispConcern, WispConcernSeverity } from '../../services/wisp';
 import type { ChatMessage, ToolEvent, UnsentMessage } from '../../store/aiChatSlice';
 
@@ -70,10 +71,13 @@ export function approvalOpenTarget(c: Pick<WispConcern, 'status' | 'approvalInte
  */
 type PendingApprovalRow = { id: string; status: string; intentId?: string | null; expiresAt?: string };
 
+/** The approval page counts down by the server's clock; the phone's may run fast. */
+const serverNow = (): Date => new Date(serverNowMs().ms);
+
 export function approvalRequestIdForIntent(
   pending: ReadonlyArray<PendingApprovalRow>,
   intentId: string,
-  now: Date = new Date(),
+  now: Date = serverNow(),
 ): string | null {
   if (!intentId) return null;
   const row = pending.find(
@@ -104,7 +108,7 @@ export async function resolveApprovalFocus(input: {
   intentId: string;
   now?: () => Date;
 }): Promise<ApprovalFocusResult> {
-  const now = input.now ?? (() => new Date());
+  const now = input.now ?? serverNow;
   const found = approvalRequestIdForIntent(input.getPending(), input.intentId, now());
   if (found) return { kind: 'focus', approvalId: found };
   try {

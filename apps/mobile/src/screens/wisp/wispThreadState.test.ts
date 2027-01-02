@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: { getItem: vi.fn(async () => null), setItem: vi.fn(async () => undefined) },
+}));
+
+import { noteServerDate, resetServerClock } from '../../services/serverClock';
 import type { ChatMessage } from '../../store/aiChatSlice';
 import type { WispConcern, WispConcernSeverity } from '../../services/wisp';
 import {
@@ -335,6 +340,20 @@ describe('resolveApprovalFocus (Review Focus 4)', () => {
       approvalId: 'a1',
     });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("measures the time of a request with the server's clock, as the approval page does", async () => {
+    // The phone runs an hour fast: to it, this request has already expired.
+    const server = Date.now() - 3_600_000;
+    noteServerDate(new Date(server).toUTCString());
+    const row = { ...pendingRow, expiresAt: new Date(server + 600_000).toISOString() };
+    try {
+      await expect(
+        resolveApprovalFocus({ getPending: () => [row], refresh: async () => undefined, intentId: 'i1' }),
+      ).resolves.toEqual({ kind: 'focus', approvalId: 'a1' });
+    } finally {
+      resetServerClock();
+    }
   });
 
   it('refreshes once when the row is not yet in the store, then focuses', async () => {

@@ -928,7 +928,7 @@ function TicketDetail({
         {stale ? (
           <View style={styles.stale} accessibilityRole="alert">
             <Text style={styles.staleText}>
-              Could not refresh. This may be out of date, and new replies may be missing.
+              Could not refresh this ticket. What you see may be out of date, and new replies may be missing.
             </Text>
             <Pressable
               onPress={() => void pull()}

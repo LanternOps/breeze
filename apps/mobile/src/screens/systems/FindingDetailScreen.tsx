@@ -10,6 +10,7 @@ import { getDevice } from '../../services/api';
 import { getFinding, isFindingNotFound, patchFinding } from '../../services/findings';
 import { radii, spacing, type, useApprovalTheme } from '../../theme';
 import { FindingDismissSheet } from './components/FindingDismissSheet';
+import { RefreshNotice } from './components/RefreshNotice';
 import { SeverityPill } from './components/SeverityPill';
 import { findingActionLabel, type FleetFindingAction } from './findingActions';
 import {
@@ -253,9 +254,13 @@ export function FindingDetailScreen({ route }: Props): React.JSX.Element {
             tech would never learn the reload failed. Same rule as the list
             screen. */}
         {state.phase === 'error' && state.errorMessage ? (
-          <Text style={[type.meta, { color: theme.deny, marginTop: spacing[4] }]}>
-            {state.errorMessage}
-          </Text>
+          <View style={{ marginTop: spacing[4] }}>
+            <RefreshNotice
+              text="Could not refresh this finding. What you see may be out of date."
+              onRetry={() => void load()}
+              busy={state.refreshing}
+            />
+          </View>
         ) : null}
 
         {state.actionErrorMessage ? (

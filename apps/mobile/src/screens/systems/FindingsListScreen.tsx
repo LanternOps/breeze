@@ -7,6 +7,7 @@ import { safeReportInternalError as safeReport } from '../../lib/errorReporting'
 import type { SystemsStackParamList } from '../../navigation/MainNavigator';
 import { isFindingNotFound, listFindings } from '../../services/findings';
 import { spacing, type, useApprovalTheme } from '../../theme';
+import { RefreshNotice } from './components/RefreshNotice';
 import { SeverityPill } from './components/SeverityPill';
 import {
   findingRowSubtitle,
@@ -100,14 +101,13 @@ export function FindingsListScreen({ route }: Props): React.JSX.Element {
       {/* A refresh that failed while rows are still on screen is a banner, not
           a wipe — the reducer keeps the stale rows deliberately. */}
       {state.errorMessage && state.findings.length > 0 ? (
-        <Text
-          style={[
-            type.meta,
-            { color: theme.deny, paddingHorizontal: spacing[6], paddingBottom: spacing[3] },
-          ]}
-        >
-          {state.errorMessage}
-        </Text>
+        <View style={{ paddingHorizontal: spacing[6] }}>
+          <RefreshNotice
+            text="Could not refresh the findings. What you see may be out of date."
+            onRetry={() => void load()}
+            busy={state.refreshing}
+          />
+        </View>
       ) : null}
 
       {state.phase === 'error' ? (

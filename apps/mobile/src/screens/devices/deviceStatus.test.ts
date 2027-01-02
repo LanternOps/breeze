@@ -140,7 +140,10 @@ describe('the result of a command', () => {
     };
     expect(deviceActionFailed('shutdown', 'Front desk', Object.assign(new Error('Request timed out'), { name: 'FetchTimeoutError' }))).toEqual(unclear);
     expect(deviceActionFailed('shutdown', 'Front desk', new TypeError('Network request failed'))).toEqual(unclear);
-    expect(deviceActionFailed('shutdown', 'Front desk', { statusCode: 504, message: 'x' })).toEqual(unclear);
+    // The same list as for a ticket or a timer: a proxy gave up waiting.
+    for (const statusCode of [408, 502, 504, 520, 522, 523, 524]) {
+      expect(deviceActionFailed('shutdown', 'Front desk', { statusCode, message: 'x' })).toEqual(unclear);
+    }
   });
 
   it('that the server refused is a failure with its reason', () => {

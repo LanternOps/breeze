@@ -111,16 +111,16 @@ describe('emptyStateKind', () => {
 describe('listFooterCopy', () => {
   const list = { shown: 50, total: 213, hasMore: true, loadingMore: false, moreFailed: false };
   it('says how many of how many, and offers the rest', () => {
-    expect(listFooterCopy(list)).toEqual({ count: '50 of 213 tickets', note: null, action: 'Load more' });
+    expect(listFooterCopy(list)).toEqual({ count: 'Showing 50 of 213 tickets', note: null, action: 'Show more' });
   });
   it('says that the next page is on its way', () => {
     expect(listFooterCopy({ ...list, loadingMore: true })).toEqual({
-      count: '50 of 213 tickets', note: 'Loading more…', action: null,
+      count: 'Showing 50 of 213 tickets', note: 'Loading more…', action: null,
     });
   });
   it('says that a page failed', () => {
     expect(listFooterCopy({ ...list, moreFailed: true })).toEqual({
-      count: '50 of 213 tickets', note: 'The next tickets could not be loaded.', action: 'Try again',
+      count: 'Showing 50 of 213 tickets', note: 'Could not load more tickets.', action: 'Try again',
     });
   });
   it('is not there when the list is whole', () => {

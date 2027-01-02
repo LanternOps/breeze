@@ -525,7 +525,7 @@ export function DeviceDetailScreen({ route }: Props) {
         <Text style={[type.metaCaps, { color: theme.textLo }]}>METRICS</Text>
         {metricsError ? (
           <Text style={[type.meta, { color: palette.deny.base }]}>
-            Couldn't refresh
+            Could not refresh
           </Text>
         ) : null}
       </View>

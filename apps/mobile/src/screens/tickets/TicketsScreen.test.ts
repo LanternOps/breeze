@@ -17,6 +17,7 @@ vi.mock('@react-navigation/native', async () => {
     useFocusEffect: (run: () => void) => reactHooks.useEffect(run, [run]),
   };
 });
+vi.mock('../systems/components/RefreshNotice', () => ({ RefreshNotice: 'RefreshNotice' }));
 vi.mock('@sentry/react-native', () => ({ captureException: vi.fn() }));
 vi.mock('../../theme', () => {
   const any: unknown = new Proxy({}, { get: () => any });
@@ -31,7 +32,7 @@ vi.mock('../../services/tickets', async (original) => ({ ...(await original<obje
 
 import { configureStore } from '@reduxjs/toolkit';
 import ticketsReducer, { showNewestTickets } from '../../store/ticketsSlice';
-import { button, mount, settle, tap, unmount } from './miniReact.testkit';
+import { all, button, mount, settle, tap, unmount } from './miniReact.testkit';
 import { TicketsScreen } from './TicketsScreen';
 
 beforeEach(() => {
@@ -56,5 +57,21 @@ describe('TicketsScreen', () => {
     mount(TicketsScreen);
     await settle();
     expect(button('Newest first')).toBeUndefined();
+  });
+
+  it('says that the rows are older with the part that devices and alerts use', async () => {
+    h.getTickets.mockResolvedValue({ tickets: [{ id: 't1', subject: 'Printer' }], total: 1, page: 1, limit: 50 });
+    mount(TicketsScreen);
+    await settle();
+    h.getTickets.mockRejectedValue(new Error('Request timed out'));
+    const list = all().find((n) => n.type === 'FlatList')!;
+    list.props.refreshControl.props.onRefresh();
+    await settle();
+    const notice = all().find((n) => n.type === 'RefreshNotice')!;
+    expect(notice.props.text).toBe('Could not refresh the tickets. What you see may be out of date. No answer from the server. Check the connection.');
+    const asked = h.getTickets.mock.calls.length;
+    notice.props.onRetry();
+    await settle();
+    expect(h.getTickets.mock.calls.length).toBe(asked + 1);
   });
 });

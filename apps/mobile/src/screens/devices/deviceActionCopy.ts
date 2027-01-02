@@ -1,4 +1,5 @@
 import type { Device, DeviceActionAnswer } from '../../services/api';
+import { NO_ANSWER_STATUSES } from '../tickets/saveFailure';
 
 export type PageAction = 'reboot' | 'shutdown' | 'wake';
 
@@ -96,7 +97,7 @@ export function deviceActionResult(
  */
 function withoutAnswer(reason: unknown): boolean {
   const { statusCode, code } = (reason ?? {}) as { statusCode?: unknown; code?: unknown };
-  if (typeof statusCode === 'number') return statusCode === 502 || statusCode === 504;
+  if (typeof statusCode === 'number') return NO_ANSWER_STATUSES.has(statusCode);
   // The app's own refusals carry a code, such as a request of an ended session.
   return typeof code !== 'string';
 }
