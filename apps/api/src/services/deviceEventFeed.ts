@@ -1,5 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
+import { eq, desc, and, ilike, inArray, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
 import { categoryOfAction, resolveEventCategory, startsToRead } from './deviceEventCategories';
@@ -239,8 +239,9 @@ export async function queryDeviceEventFeed(
   // __tests__/integration/deviceEventsFeedIndexes.integration.test.ts.
   const commonConditions: SQL[] = [eq(auditLogs.orgId, device.orgId)];
 
-  // `search` matches only the fields the response returns as stored: the
-  // action (also the one a correcting entry names) and the resource name. The
+  // `search` matches what the response returns as stored, the action (also the
+  // one a correcting entry names) and the resource name, and the actions whose
+  // shown name has every word of it ("Updated device"). The
   // response returns `details` redacted (AI provenance ids and secrets
   // removed), so other keys of the stored `details` JSON are not matched.
   if (search) {
@@ -249,6 +250,7 @@ export async function queryDeviceEventFeed(
       or(
         matchesAction((action) => ilike(action, term)),
         ilike(auditLogs.resourceName, term),
+        ...namedActionConditions(search),
       )!
     );
   }
@@ -584,6 +586,94 @@ const actionLabels: Record<string, string> = {
   'maintenance_occurrence.start': 'Maintenance window started',
   'maintenance_occurrence.end': 'Maintenance window ended',
 };
+
+/**
+ * The names that the Activities tab shows (`admin:audit.actions` of the web
+ * app, English) where they have a word that neither the label above nor the
+ * action code has. Only the search reads them;
+ * deviceEventFeed.search.test.ts compares them with the page's own names.
+ */
+const shownNames: Record<string, string> = {
+  'alert.suppress': 'Suppressed an alert',
+  'patch.bulk_approve': 'Approved several patches',
+  'monitor.check.queue': 'Queued a monitor check',
+  'agent.heartbeat.state_change': 'Device state changed',
+  'agent.mtls.quarantined': 'Quarantined device: certificate',
+  'agent.command.install_patches': 'Queued command: Install patches',
+  'agent.command.rollback_patches': 'Queued command: Roll back patches',
+  'agent.command.script': 'Queued command: Run script',
+  'agent.command.script_cancel': 'Queued command: Cancel script',
+  'agent.command.software_uninstall': 'Queued command: Uninstall software',
+  'agent.command.software_update': 'Queued command: Update software',
+  'device.command.cancel': 'Cancelled a command',
+  'device.agent_recovery.request': 'Requested an agent restart through the watchdog',
+  'device.agent_token.rotate': 'Rotated the agent token',
+  'device.move_org.source': 'Moved device to another organization',
+  'device.move_org.target': 'Received device from another organization',
+  'device.move_org.failed': 'Move to another organization failed',
+  'device.site_assignment_confirmed': 'Confirmed the site assignment',
+  'device.site_assignment_unconfirmed': 'Cleared the site assignment confirmation',
+  'device.decommission': 'Removed device',
+  'device.permanent_delete': 'Permanently deleted device',
+  'device.restore': 'Restored device',
+  'device.reinstall.requested': 'Requested reattaching a reinstalled machine',
+  'device.software.uninstall.queue': 'Queued a software uninstall',
+  'device.software.update.queue': 'Queued a software update',
+  'device.filesystem.cleanup.execute': 'Ran a disk cleanup',
+  'device.maintenance.enable': 'Turned on maintenance mode',
+  'device.maintenance.disable': 'Turned off maintenance mode',
+  'device.reliability.baseline_set': 'Set the reliability baseline',
+  'device.reliability.baseline_cleared': 'Cleared the reliability baseline',
+  'script.execution.cancel': 'Cancelled a script run',
+  'agent.eventlogs.submit': 'Reported event logs',
+  'device.wake_on_lan': 'Sent Wake-on-LAN',
+  'device.recovery_key.rotate': 'Rotated a recovery key',
+  'device.create': 'Added device',
+  'device.delete': 'Removed device',
+  'device.archive': 'Archived device',
+  'alert.create': 'Raised alert',
+  'alert.dismiss': 'Dismissed alert',
+  'backup.restore.create': 'Started a restore',
+  'backup.restore.cancel': 'Cancelled a restore',
+  'backup.restore.unattested_override': 'Confirmed restore of an unverified snapshot',
+  'ai.command.executed': 'AI ran a command',
+  'ai.script.executed': 'AI ran a script',
+  'script.run': 'Ran script',
+  'script.execute': 'Ran script on device',
+  'script.create': 'Created script',
+  'script.update': 'Updated script',
+  'script.delete': 'Deleted script',
+};
+
+const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** What the search of an action reads, in lower case: its label, its code and its shown name. */
+const searchableNames: ReadonlyArray<[action: string, text: string]> = [...new Set([...Object.keys(actionLabels), ...Object.keys(shownNames)])]
+  .map((action) => [action, `${actionLabels[action] ?? ''} ${action} ${shownNames[action] ?? ''}`.toLowerCase()]);
+
+/** The actions whose name has every word of `search`, in any order. */
+export function actionsNamed(search: string): string[] {
+  const words = wordsOf(search);
+  if (words.length === 0) return [];
+  return searchableNames.filter(([, text]) => words.every((word) => text.includes(word))).map(([action]) => action);
+}
+
+/** The words "Queued command", under which the list shows `agent.command.<type>`. */
+const QUEUED_COMMAND = /^\s*queued\s+command\b/i;
+
+function namedActionConditions(search: string): SQL[] {
+  const conditions: SQL[] = [];
+  const actions = actionsNamed(search);
+  if (actions.length > 0) conditions.push(matchesAction((action) => inArray(action, actions)));
+  if (QUEUED_COMMAND.test(search)) {
+    const types = wordsOf(search.replace(QUEUED_COMMAND, ''));
+    conditions.push(matchesAction((action) => and(
+      sql`${action} LIKE ${likePrefixPattern('agent.command.')}`,
+      ...types.map((word) => ilike(action, `%${word}%`)),
+    )!));
+  }
+  return conditions;
+}
 
 export function formatActionMessage(action: string, resourceName: string | null, result: string): string {
   const label = actionLabels[action];
