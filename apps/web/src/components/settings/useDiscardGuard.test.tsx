@@ -321,7 +321,7 @@ describe('useDiscardGuard and another hash of the same page', () => {
 
   it('another search, filter, order or page of the list behind it is not asked about', async () => {
     render(<Window dirty />);
-    act(() => { window.location.hash = '#window&q=b&checks.page=2&sort=name.asc'; });
+    act(() => { window.location.hash = '#window&q=b&checks.page=2&sort=name.asc&checks.group=g-1&class=network'; });
     await settle();
     expect(asked()).toBeNull();
     act(() => { window.location.hash = '#window&q=b&site=a'; });

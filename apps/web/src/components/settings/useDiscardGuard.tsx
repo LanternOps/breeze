@@ -32,7 +32,7 @@ type DiscardGuardOptions = {
 };
 
 /** The keys of the shared list (`shared/list/useListHashState.ts`), also with the name of their list before them. */
-const LIST_KEY = /^(?:[^=]*\.)?(?:filters|q|sort|page|size)=/;
+const LIST_KEY = /^(?:[^=]*\.)?(?:filters|group|q|class|sort|page|size)=/;
 const shown = (hash: string) => hash.split('&').filter((part) => !LIST_KEY.test(part)).join('&');
 const showsAnother = (next: string, current: string) => shown(next) !== shown(current);
 
