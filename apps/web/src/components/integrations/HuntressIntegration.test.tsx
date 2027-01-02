@@ -1066,6 +1066,22 @@ describe("HuntressIntegration", () => {
   });
 });
 
+describe("HuntressIntegration: the secret fields", () => {
+  it("have their label as their name, each its own", async () => {
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    mockPartnerLoad({ integration: existingIntegration, mappings: [] });
+    render(<HuntressIntegration />);
+    const fields = [
+      await screen.findByLabelText(/^Deployment account key/i),
+      screen.getByLabelText(/^API key/i),
+      screen.getByLabelText(/^API secret/i),
+      screen.getByLabelText(/^Webhook secret/i),
+    ];
+    expect(new Set(fields).size).toBe(4);
+    for (const field of fields) expect(field).toHaveAttribute("type", "password");
+  });
+});
+
 describe("HuntressIntegration in another language", () => {
   beforeEach(async () => {
     await loadLocale("de-DE");

@@ -14,6 +14,7 @@ import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { HttpError } from "../../lib/httpError";
+import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
@@ -583,14 +584,14 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         <Header provider={provider} />
         {isConnected ? (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}
             data-testid={`${provider}-status-connected`}
           >
             <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
           </span>
         ) : needsReauth ? (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}
             data-testid={`${provider}-status-reauth`}
           >
             <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -598,7 +599,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           </span>
         ) : isPending ? (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}
             data-testid={`${provider}-status-pending`}
           >
             <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -606,7 +607,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           </span>
         ) : (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}
             data-testid={`${provider}-status-disconnected`}
           >
             <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
@@ -625,7 +626,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
       {mfaNeeded && (
         <p
           role="alert"
-          className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+          className={`rounded-md border px-3 py-2 text-sm ${CHIP_TONE.warning}`}
           data-testid={`${provider}-mfa-hint`}
         >
           {t("accountingConnection.mfaRequiredHint", { provider: providerName })}
@@ -654,7 +655,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           </p>
           {needsReauth && status?.lastError && (
             <p
-              className="mt-2 text-xs text-amber-700"
+              className="mt-2 text-xs text-warning-ink"
               data-testid={`${provider}-last-error`}
             >
               {status.lastError}
@@ -690,7 +691,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                 type="button"
                 onClick={() => setConfirmingDisconnect(true)}
                 disabled={disconnecting || !canManageAccounting}
-                className="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 px-4 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-destructive/40 px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                 data-testid={`${provider}-disconnect`}
               >
                 {disconnecting ? (
@@ -944,7 +945,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               the `needsReauth` block above. */}
           {(caps.paymentPull || caps.paymentPush) && status.lastError && (
             <p
-              className="text-xs text-amber-700"
+              className="text-xs text-warning-ink"
               data-testid={`${provider}-reconcile-last-error`}
             >
               {status.lastError}
@@ -978,7 +979,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               type="button"
               onClick={() => setConfirmingDisconnect(true)}
               disabled={disconnecting || !canManageAccounting}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
               data-testid={`${provider}-disconnect`}
             >
               {disconnecting ? (

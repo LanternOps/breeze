@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -24,6 +24,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { Trans, useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
+import { CHIP_TONE, SEVERITY_CHIP } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
@@ -114,17 +115,10 @@ type SyncState = {
   message?: string;
 };
 
-const severityStyles: Record<string, string> = {
-  critical: "border-rose-200 bg-rose-50 text-rose-700",
-  high: "border-orange-200 bg-orange-50 text-orange-700",
-  medium: "border-amber-200 bg-amber-50 text-amber-700",
-  low: "border-slate-200 bg-slate-50 text-slate-600",
-};
-
 function SeverityBadge({ severity }: { severity: string | null }) {
   const { t } = useTranslation("integrations");
   const label = severity || "unknown";
-  const style = severityStyles[label.toLowerCase()] ?? severityStyles.low;
+  const style = SEVERITY_CHIP[label.toLowerCase() as keyof typeof SEVERITY_CHIP] ?? CHIP_TONE.neutral;
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs capitalize ${style}`}
@@ -187,7 +181,7 @@ function syncStatusBadge(
 ) {
   if (!integration) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
         <Unplug className="h-3.5 w-3.5" />{" "}
         {t("connectionCard.notConnected")}
       </span>
@@ -195,14 +189,14 @@ function syncStatusBadge(
   }
   if (integration.lastSyncStatus === "success") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
         <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
       </span>
     );
   }
   if (integration.lastSyncStatus === "running") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <Loader2 className="h-3.5 w-3.5 animate-spin" />{" "}
         {t("huntressIntegration.syncing")}
       </span>
@@ -210,14 +204,14 @@ function syncStatusBadge(
   }
   if (integration.lastSyncStatus === "error") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}>
         <AlertTriangle className="h-3.5 w-3.5" />{" "}
         {t("huntressIntegration.error")}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
       <Activity className="h-3.5 w-3.5" /> {t("common:states.pending")}
     </span>
   );
@@ -854,7 +848,7 @@ export default function HuntressIntegration() {
         </div>
       )}
       {!isPartnerAdmin && !mappedForOrg && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div className={`rounded-md border p-4 text-sm ${CHIP_TONE.warning}`}>
           {t("huntressIntegration.thisBreezeOrganizationIsNotMappedToA")}
         </div>
       )}
@@ -948,7 +942,7 @@ export default function HuntressIntegration() {
                 {t("huntressIntegration.copyTheAPIKeyAndAPISecretFrom")}
               </p>
               {credentialPairError && (
-                <p className="mt-1 text-xs text-red-600">
+                <p className="mt-1 text-xs text-destructive-ink">
                   {credentialPairError}
                 </p>
               )}
@@ -988,7 +982,7 @@ export default function HuntressIntegration() {
                 </button>
               </div>
               {generatedSecretNotice && (
-                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                <div className={`mt-2 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
                   <p className="font-medium">
                     {t(
                       "huntressIntegration.copyThisWebhookSecretNowThenClickUpdate",
@@ -1055,14 +1049,14 @@ export default function HuntressIntegration() {
             {/* There before its text, or a screen reader may miss it. */}
             <span
               role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
               data-testid="huntress-save-message"
             >
               {saveState.message}
             </span>
             <span
               role="status"
-              className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-red-600" : syncState.status === "warning" ? "text-amber-600" : "text-emerald-600"}`}
+              className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-destructive-ink" : syncState.status === "warning" ? "text-warning-ink" : "text-success-ink"}`}
               data-testid="huntress-sync-message"
             >
               {syncState.message}
@@ -1121,7 +1115,7 @@ export default function HuntressIntegration() {
           </div>
 
           {!integration.hasWebhookSecret && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <div className={`mt-3 flex items-start gap-2 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 {t("huntressIntegration.noWebhookSecretIsSetYetGenerateOr")}
@@ -1188,7 +1182,7 @@ export default function HuntressIntegration() {
               )}
               {integration.lastSyncStatus === "error" &&
                 integration.lastSyncError && (
-                  <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                  <div className={`rounded-md border p-3 text-xs ${CHIP_TONE.danger}`}>
                     <span className="font-medium">
                       {t("huntressIntegration.lastSyncFailed")}
                     </span>{" "}
@@ -1234,7 +1228,7 @@ export default function HuntressIntegration() {
                     {t("huntressIntegration.openIncidents")}
                   </span>
                   <span
-                    className={`font-semibold ${incidents.open > 0 ? "text-red-600" : ""}`}
+                    className={`font-semibold ${incidents.open > 0 ? "text-destructive-ink" : ""}`}
                   >
                     {incidents.open}
                   </span>
@@ -1270,13 +1264,13 @@ export default function HuntressIntegration() {
               </p>
             </div>
             {unmappedCount > 0 && (
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+              <span className={`rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
                 {unmappedCount} {t("huntressIntegration.unmapped")}
               </span>
             )}
           </div>
           {mappingError && (
-            <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <div className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}>
               {mappingError}
             </div>
           )}
@@ -1522,9 +1516,10 @@ function SecretInput(props: {
   placeholder: string;
 }) {
   const { t } = useTranslation("integrations");
+  const id = useId();
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium">
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">
         {props.label}
         {props.hint && (
           <span className="ml-1 text-xs text-muted-foreground">
@@ -1534,11 +1529,12 @@ function SecretInput(props: {
       </label>
       <div className="relative">
         <input
+          id={id}
           type={props.visible ? "text" : "password"}
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}
           placeholder={props.placeholder}
-          className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+          className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
         />
         <button
           type="button"
@@ -1548,7 +1544,7 @@ function SecretInput(props: {
               : t("huntressIntegration.showSecret", { label: props.label })
           }
           onClick={props.onToggle}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
         >
           {props.visible ? (
             <EyeOff className="h-4 w-4" />
@@ -1615,7 +1611,7 @@ function Metric({
 }) {
   return (
     <div>
-      <p className={`text-2xl font-bold ${warn ? "text-amber-600" : ""}`}>
+      <p className={`text-2xl font-bold ${warn ? "text-warning-ink" : ""}`}>
         {value}
       </p>
       <p className="text-xs text-muted-foreground">{label}</p>

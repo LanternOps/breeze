@@ -22,6 +22,7 @@ import { StateRegion } from "../shared/states/StateRegion";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import MaturityBadge from "../shared/MaturityBadge";
 import { OrgRequiredGate } from "../shared/OrgRequiredGate";
@@ -275,11 +276,11 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
               <AlertTriangle className="h-3.5 w-3.5" /> {t("googleWorkspaceIntegration.needsAttention")}
             </span>
           ) : isConnected ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
               <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
             </span>
           )
@@ -446,12 +447,12 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
                     ? t("googleWorkspaceIntegration.storedKeyPlaceholder")
                     : t("googleWorkspaceIntegration.pasteKeyPlaceholder")
                 }
-                className={`w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 ${showKey ? "" : "blur-[3px] focus:blur-0"}`}
+                className={`w-full rounded-md border bg-background px-3 py-2 pr-10! text-sm outline-hidden focus:ring-2 focus:ring-primary/30 pointer-coarse:pr-11! ${showKey || !serviceAccountKey ? "" : "blur-[3px] focus:blur-0"}`}
               />
               <button
                 type="button"
                 onClick={() => setShowKey(!showKey)}
-                className="absolute right-2 top-2 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:top-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showKey
                     ? t("googleWorkspaceIntegration.hideKey")
@@ -496,12 +497,12 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             </button>
           )}
           {saveState.status === "saved" && (
-            <span className="text-sm text-emerald-600">
+            <span className="text-sm text-success-ink">
               {saveState.message}
             </span>
           )}
           {saveState.status === "error" && (
-            <span className="inline-flex items-center gap-1 text-sm text-red-600">
+            <span className="inline-flex items-center gap-1 text-sm text-destructive-ink">
               <AlertTriangle className="h-4 w-4" /> {saveState.message}
             </span>
           )}

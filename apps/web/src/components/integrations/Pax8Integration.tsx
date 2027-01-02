@@ -15,6 +15,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { HttpError } from "../../lib/httpError";
 import { runAction, handleActionError, mayHaveHappened, ActionError } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
@@ -680,9 +681,9 @@ export default function Pax8Integration() {
     integration?.lastSyncStatus === "failed";
   const syncStatusColor =
     integration?.lastSyncStatus === "success"
-      ? "text-emerald-600"
+      ? "text-success-ink"
       : lastSyncFailed
-        ? "text-red-600"
+        ? "text-destructive-ink"
         : "text-muted-foreground";
   const syncStatusLabel = (() => {
     const status = integration?.lastSyncStatus;
@@ -706,7 +707,7 @@ export default function Pax8Integration() {
         actions={
           isConfigured && lastSyncFailed ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}
               data-testid="pax8-status-sync-failed"
             >
               <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -714,14 +715,14 @@ export default function Pax8Integration() {
             </span>
           ) : isConfigured ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}
               data-testid="pax8-status-connected"
             >
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
           ) : (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}
               data-testid="pax8-status-disconnected"
             >
               <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
@@ -779,7 +780,7 @@ export default function Pax8Integration() {
               {t("pax8Integration.clientID")}
               {integration?.hasClientId && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-id"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -807,7 +808,7 @@ export default function Pax8Integration() {
               {t("pax8Integration.clientSecret")}
               {integration?.hasClientSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -826,13 +827,13 @@ export default function Pax8Integration() {
                     ? t("pax8Integration.storedSecret")
                     : t("pax8Integration.clientSecretPlaceholder")
                 }
-                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                 data-testid="pax8-client-secret"
               />
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showSecret
                     ? t("pax8Integration.hideSecret")
@@ -856,7 +857,7 @@ export default function Pax8Integration() {
               </span>{" "}
               {integration?.hasWebhookSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-webhook-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -945,7 +946,7 @@ export default function Pax8Integration() {
           )}
           {testResult && (
             <span
-              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-emerald-600" : "text-red-600"}`}
+              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-success-ink" : "text-destructive-ink"}`}
               data-testid="pax8-test-result"
             >
               {testResult.ok ? (
@@ -990,7 +991,7 @@ export default function Pax8Integration() {
               <div className="flex justify-between gap-4 text-muted-foreground">
                 <span>{t("pax8Integration.lastError")}</span>
                 <span
-                  className="text-right text-red-600"
+                  className="text-right text-destructive-ink"
                   data-testid="pax8-sync-error"
                 >
                   {integration.lastSyncError}

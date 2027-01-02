@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useOrgStore } from "../../stores/orgStore";
 import { useJwtClaims } from "../../lib/authScope";
@@ -324,11 +325,11 @@ function M365ConnectionCard({
           </p>
         </div>
         {loadError ? null : isConnected ? (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+          <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
             <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
           </span>
         ) : (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+          <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
             <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
           </span>
         )}
@@ -486,7 +487,7 @@ function M365ConnectionCard({
                 id={`${fieldId}-tenant-hint`}
                 data-testid="m365-tenant-id-hint"
                 role="alert"
-                className="mt-1 text-xs text-red-600"
+                className="mt-1 text-xs text-destructive-ink"
               >
                 {t("m365Integration.tenantIdGuidHint")}
               </p>
@@ -532,12 +533,12 @@ function M365ConnectionCard({
                     ? t("m365Integration.clientSecretStoredPlaceholder")
                     : t("m365Integration.clientSecretPlaceholder")
                 }
-                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
               />
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showSecret
                     ? t("m365Integration.hideSecret")
@@ -554,7 +555,7 @@ function M365ConnectionCard({
           </div>
         </div>
 
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+        <div className={`mt-3 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
           {t("m365Integration.readsLookupGroupsSignInsNeed")}
           <span className="font-medium">User.Read.All</span>,{" "}
           <span className="font-medium">Group.Read.All</span>,{" "}
@@ -598,12 +599,12 @@ function M365ConnectionCard({
             </button>
           )}
           {saveState.status === "saved" && (
-            <span className="text-sm text-emerald-600">
+            <span className="text-sm text-success-ink">
               {saveState.message}
             </span>
           )}
           {saveState.status === "error" && (
-            <span className="inline-flex items-center gap-1 text-sm text-red-600">
+            <span className="inline-flex items-center gap-1 text-sm text-destructive-ink">
               <AlertTriangle className="h-4 w-4" /> {saveState.message}
             </span>
           )}

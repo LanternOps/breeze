@@ -18,6 +18,7 @@ import { HttpError } from "../../lib/httpError";
 import { runAction, handleActionError, mayHaveHappened, ActionError } from "../../lib/runAction";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
@@ -107,7 +108,7 @@ function syncStatusBadge(
 ) {
   if (!integration) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
         <Unplug className="h-3.5 w-3.5" />{" "}
         {t("connectionCard.notConnected")}
       </span>
@@ -118,14 +119,14 @@ function syncStatusBadge(
     integration.lastSyncStatus === "partial"
   ) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
         <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
       </span>
     );
   }
   if (integration.lastSyncStatus === "running") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <Loader2 className="h-3.5 w-3.5 animate-spin" />{" "}
         {t("securityIntegration.syncing")}
       </span>
@@ -133,14 +134,14 @@ function syncStatusBadge(
   }
   if (integration.lastSyncStatus === "error") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}>
         <AlertTriangle className="h-3.5 w-3.5" />{" "}
         {t("securityIntegration.error")}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
       <Activity className="h-3.5 w-3.5" /> {t("common:states.pending")}
     </span>
   );
@@ -674,7 +675,7 @@ export default function SecurityIntegration() {
       {/* Org scope, partner connected but this org isn't mapped to a site. */}
       {!isPartnerAdmin && partnerConnected && !mappedForOrg && (
         <div
-          className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+          className={`rounded-md border p-4 text-sm ${CHIP_TONE.warning}`}
           data-testid="s1-org-unmapped"
         >
           {t(
@@ -752,7 +753,7 @@ export default function SecurityIntegration() {
                   placeholder={
                     integration ? "••••••••••••••••" : t("securityIntegration.pasteYourApiToken")
                   }
-                  className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                  className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                   data-testid="s1-api-token"
                 />
                 <button
@@ -763,7 +764,7 @@ export default function SecurityIntegration() {
                       : t("securityIntegration.showApiToken")
                   }
                   onClick={() => setShowToken((value) => !value)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 >
                   {showToken ? (
                     <EyeOff className="h-4 w-4" />
@@ -823,7 +824,7 @@ export default function SecurityIntegration() {
             {/* There before its text, or a screen reader may miss it. */}
             <span
               role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
               data-testid="s1-save-message"
             >
               {saveState.message}
@@ -863,7 +864,7 @@ export default function SecurityIntegration() {
                 </span>
               </div>
               {integration.lastSyncError && (
-                <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                <div className={`rounded-md border p-3 text-xs ${CHIP_TONE.danger}`}>
                   {integration.lastSyncError}
                 </div>
               )}
@@ -938,7 +939,7 @@ export default function SecurityIntegration() {
               </p>
             </div>
             {unmappedCount > 0 && (
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+              <span className={`rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
                 {unmappedCount} {t("securityIntegration.unmapped")}
               </span>
             )}
@@ -946,7 +947,7 @@ export default function SecurityIntegration() {
 
           {mappingError && (
             <div
-              className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+              className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}
               data-testid="s1-mapping-error"
             >
               {mappingError}
@@ -1008,7 +1009,7 @@ export default function SecurityIntegration() {
                       <div className="text-xs text-muted-foreground">
                         ID {site.s1SiteId}
                         {site.provisional && (
-                          <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700">
+                          <span className={`ml-2 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${CHIP_TONE.warning}`}>
                             {t("securityIntegration.pendingSync")}
                           </span>
                         )}
@@ -1089,7 +1090,7 @@ function Metric({
   warn?: boolean;
   danger?: boolean;
 }) {
-  const color = warn ? (danger ? "text-red-600" : "text-amber-600") : "";
+  const color = warn ? (danger ? "text-destructive-ink" : "text-warning-ink") : "";
   return (
     <div>
       <p className={`text-2xl font-bold ${color}`}>{value}</p>

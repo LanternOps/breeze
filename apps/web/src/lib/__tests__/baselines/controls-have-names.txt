@@ -67,7 +67,6 @@ components/filters/ValueInput.tsx MultiValueInput control 1
 components/filters/ValueInput.tsx MultiValueInput field 2
 components/filters/ValueInput.tsx ValueInput field 5
 components/integrations/GoogleWorkspaceIntegration.tsx GoogleWorkspaceCard field 3
-components/integrations/HuntressIntegration.tsx SecretInput field 1
 components/integrations/LinkSubscriptionPicker.tsx LinkSubscriptionPicker field 2
 components/integrations/unifi/SiteMappingCard.tsx SiteMappingCard field 2
 components/layout/Header.tsx Header english 1

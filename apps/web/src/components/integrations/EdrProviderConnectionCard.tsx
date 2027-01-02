@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { showToast } from "../shared/Toast";
 import {
@@ -62,20 +63,20 @@ function StatusBadge({ status, isActive }: { status: EdrConnection["status"]; is
   }
   if (status === "connected") {
     return (
-      <span data-testid="edr-connection-badge-connected" className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+      <span data-testid="edr-connection-badge-connected" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
         <CheckCircle2 className="h-3.5 w-3.5" /> {t("edrProviders.status.connected")}
       </span>
     );
   }
   if (status === "reauth_required") {
     return (
-      <span data-testid="edr-connection-badge-reauth" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span data-testid="edr-connection-badge-reauth" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <AlertTriangle className="h-3.5 w-3.5" /> {t("edrProviders.status.reauth_required")}
       </span>
     );
   }
   return (
-    <span data-testid="edr-connection-badge-error" className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+    <span data-testid="edr-connection-badge-error" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}>
       <AlertTriangle className="h-3.5 w-3.5" /> {t("edrProviders.status.error")}
     </span>
   );
@@ -367,14 +368,14 @@ export default function EdrProviderConnectionCard({
       </div>
 
       {connection.status === "reauth_required" && (
-        <div data-testid="edr-connection-reauth-banner" className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+        <div data-testid="edr-connection-reauth-banner" className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.warning}`}>
           <p className="font-medium">{t("edrProviders.reauthRequired")}</p>
           {canManage && (
             <button
               type="button"
               data-testid="edr-connection-reauth"
               onClick={() => setEditingCredentials(true)}
-              className="mt-2 rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-900"
+              className="mt-2 rounded-md border border-warning/40 bg-background px-3 py-1.5 text-xs font-medium text-warning-ink"
             >
               {t("edrProviders.reenterCredentials")}
             </button>

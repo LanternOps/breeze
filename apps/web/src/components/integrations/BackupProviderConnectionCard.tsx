@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, 
 import { useTranslation } from "react-i18next";
 
 import { fetchWithAuth } from "../../stores/auth";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
@@ -53,41 +54,41 @@ export type BackupProviderTestResult = {
 function syncStatusBadge(connection: BackupProviderConnection, t: (key: string) => string) {
   if (!connection.isActive) {
     return (
-      <span data-testid="backup-connection-badge-inactive" className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+      <span data-testid="backup-connection-badge-inactive" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
         <PowerOff className="h-3.5 w-3.5" /> {t("common:states.inactive")}
       </span>
     );
   }
   if (connection.status === "reauth_required") {
     return (
-      <span data-testid="backup-connection-badge-reauth" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span data-testid="backup-connection-badge-reauth" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <KeyRound className="h-3.5 w-3.5" /> {t("backupProviders.reauthRequired")}
       </span>
     );
   }
   if (connection.status === "error" || connection.lastSyncStatus === "error") {
     return (
-      <span data-testid="backup-connection-badge-error" className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+      <span data-testid="backup-connection-badge-error" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}>
         <AlertTriangle className="h-3.5 w-3.5" /> {t("common:states.error")}
       </span>
     );
   }
   if (connection.lastSyncStatus === "success" || connection.lastSyncStatus === "partial") {
     return (
-      <span data-testid="backup-connection-badge-active" className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+      <span data-testid="backup-connection-badge-active" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
         <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
       </span>
     );
   }
   if (connection.lastSyncStatus === "running") {
     return (
-      <span data-testid="backup-connection-badge-syncing" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span data-testid="backup-connection-badge-syncing" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("common:states.processing")}
       </span>
     );
   }
   return (
-    <span data-testid="backup-connection-badge-pending" className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+    <span data-testid="backup-connection-badge-pending" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
       <Activity className="h-3.5 w-3.5" /> {t("common:states.pending")}
     </span>
   );
@@ -290,14 +291,14 @@ export default function BackupProviderConnectionCard({
       </div>
 
       {connection.status === "reauth_required" && (
-        <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+        <div className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.warning}`}>
           <p className="font-medium">{t("backupProviders.reauthRequired")}</p>
           <button
             type="button"
             data-testid="backup-connection-reauth"
             disabled={!mayChange}
             onClick={() => setEditingCredentials(true)}
-            className="mt-2 rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-900"
+            className="mt-2 rounded-md border border-warning/40 bg-background px-3 py-1.5 text-xs font-medium text-warning-ink"
           >
             {t("backupProviders.reenterCredentials")}
           </button>
