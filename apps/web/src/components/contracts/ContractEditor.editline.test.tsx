@@ -127,6 +127,24 @@ describe('ContractEditor — inline line edit (#3205 W03)', () => {
     expect(window.location.hash).toBe(before);
   });
 
+  it('the link waits while a line is saved, since the form takes no focus then', async () => {
+    let answer!: (r: Response) => void;
+    vi.mocked(api.addContractLine).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderEdit();
+    const link = await screen.findByRole('link', { name: 'Add line' });
+    expect(link).not.toHaveAttribute('aria-disabled');
+    fireEvent.change(screen.getByTestId('contract-line-desc'), { target: { value: 'Support' } });
+    fireEvent.change(screen.getByTestId('contract-line-price'), { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('add-line-btn'));
+    await waitFor(() => expect(link).toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(link);
+    expect(screen.getByTestId('contract-line-type')).not.toHaveFocus();
+    answer(resp({ error: 'no' }, false));
+    await waitFor(() => expect(link).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(link);
+    expect(screen.getByTestId('contract-line-type')).toHaveFocus();
+  });
+
   it('counts the lines, but offers no way to add one, where no line can be added', async () => {
     renderEdit([baseLine], 'cancelled' as ContractStatus);
     expect(await screen.findByTestId('contract-editor-lines-count')).toHaveTextContent('1 line');
