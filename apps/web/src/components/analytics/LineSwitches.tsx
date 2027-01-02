@@ -24,7 +24,7 @@ export function LineSwitches({ title, lines, drawn, onToggle }: {
           {lines.map((line) => {
             const look = looks.get(line.key);
             return (
-              <label key={line.key} className="flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm px-1 hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring">
+              <label key={line.key} className="flex min-h-7 cursor-pointer py-0.5 items-center gap-1.5 rounded-sm px-1 hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring">
                 <input
                   type="checkbox"
                   checked={look !== undefined}

@@ -17,7 +17,7 @@ import { useOpensRecords } from "../../hooks/useOpensRecords";
 import { toCsv } from "../../lib/csvExport";
 import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
-import { EntityLink } from "../shared/EntityLink";
+import { EntityLink, WHOLE_ENTITY_NAME } from "../shared/EntityLink";
 import { PageHeader } from "../shared/PageHeader";
 import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
@@ -539,7 +539,7 @@ export default function FleetPostureReport() {
                     </button>
                   )}
                   <h2 className="min-w-0 font-medium">
-                    <EntityLink kind="org" id={opens.org ? org.orgId : ""} name={nameOf(org.orgId)} />
+                    <EntityLink kind="org" id={opens.org ? org.orgId : ""} name={nameOf(org.orgId)} className={WHOLE_ENTITY_NAME} />
                   </h2>
                 </div>
                 {/* Per-org migration progress. The three non-enrolled chips

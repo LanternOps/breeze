@@ -316,7 +316,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     // A saved one that may not be chosen (any more): an inactive one still has its name.
     if (!options.some((o) => o.id === value)) options.push({ id: value, name: orgNameOf(value) === value ? t('mappings.unknownOrg') : orgNameOf(value) });
     return (
-      <div key={key} className="grid items-center gap-2 text-sm sm:grid-cols-2">
+      <div key={key} className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2">
         <span className="min-w-0 wrap-anywhere">{name}</span>
         <OrgCombobox options={options} value={value} onSelect={(id) => setIn('orgs', key, id)}
           label={`${name}: ${options.find((o) => o.id === value)!.name}`} testId={`ticket-import-mappings-org-${key}`} />
@@ -347,12 +347,13 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
             <FilterToggle label={t('mappings.onlyUnmapped')} checked={onlyUnmapped} onChange={(next) => narrowOrgs(orgSearch, next)}
               data-testid="ticket-import-mappings-only-unmapped" />
           </div>
-          <fieldset disabled={!editable || saving}>
+          {/* min-w-0: a fieldset is else as wide as its longest name, past the edge of a phone. */}
+          <fieldset disabled={!editable || saving} className="min-w-0">
           {shownOrgs.length === 0 && foundOrgs !== null && (
             <p role="status" className="text-sm text-muted-foreground">{t(orgSearch.trim() === '' ? 'mappings.allMapped' : 'mappings.noOrgMatch')}</p>
           )}
-          {/* An open list needs room inside the box that scrolls, also when that holds one row. */}
-          <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1 has-[[aria-expanded=true]]:min-h-80" data-testid="ticket-import-mappings-org-rows">
+          {/* An open list needs room inside the box that scrolls, also when that holds one row, and is no wider than it. */}
+          <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1 has-[[aria-expanded=true]]:min-h-96 [&_[data-testid$=-popover]]:max-w-full" data-testid="ticket-import-mappings-org-rows">
             {shownOrgs.map((entry) => orgRow(entry.key, `${entry.name}${entry.active === false ? ` (${t('mappings.inactive')})` : ''}`, t('mappings.skip')))}
           </div>
           {Object.keys(form.goneOrgs).length > 0 && (
