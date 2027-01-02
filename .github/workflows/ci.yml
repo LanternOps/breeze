@@ -2425,6 +2425,12 @@ jobs:
       - name: Narrow-window guard (real-browser)
         run: pnpm --dir e2e-tests exec playwright test --config=playwright.narrow-windows.config.ts
 
+      # German words are up to 40 % longer. The two widths in between are for a run by hand.
+      - name: Narrow-window guard in German (real-browser)
+        env:
+          NARROW_WINDOWS_LANGUAGE: de-DE
+        run: pnpm --dir e2e-tests exec playwright test --config=playwright.narrow-windows.config.ts --grep-invert '(768|1024) px'
+
       - name: Upload narrow-window report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
