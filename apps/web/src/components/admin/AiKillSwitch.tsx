@@ -4,6 +4,7 @@ import { Power, PowerOff, RefreshCw, Lock } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { CHIP_TONE } from '../shared/chipTones';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { ReasonDialog } from './ReasonDialog';
 import { useDialogAction } from './useDialogAction';
@@ -170,7 +171,7 @@ export default function AiKillSwitch() {
         </button>
       </div>
 
-      {error && <div className="bg-red-50 text-red-800 px-4 py-3 rounded mb-4">{error}</div>}
+      {error && <div className={`border px-4 py-3 rounded mb-4 ${CHIP_TONE.danger}`}>{error}</div>}
 
       {loading ? (
         <div className="text-center py-12 text-muted-foreground">{t('admin.aiKillSwitch.loading')}</div>
@@ -179,8 +180,8 @@ export default function AiKillSwitch() {
           <div className="flex items-center gap-3">
             <span
               data-testid="ai-kill-switch-status-badge"
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded text-sm font-medium ${
-                row.killed ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'
+              className={`inline-flex items-center gap-2 border px-3 py-1.5 rounded text-sm font-medium ${
+                row.killed ? CHIP_TONE.danger : CHIP_TONE.success
               }`}
             >
               {row.killed ? <PowerOff className="w-4 h-4" /> : <Power className="w-4 h-4" />}

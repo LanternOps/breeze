@@ -16,6 +16,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
+import { CHIP_TONE } from '../shared/chipTones';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { RecordFacts } from '../shared/record/RecordFacts';
@@ -70,8 +71,8 @@ interface CatalogEntry {
 
 const statusStyles: Record<CatalogStatus, string> = {
   draft: 'bg-muted text-foreground',
-  listed: 'bg-green-100 text-green-800',
-  delisted: 'bg-red-100 text-red-800',
+  listed: CHIP_TONE.success,
+  delisted: CHIP_TONE.danger,
 };
 
 const PRICE_FIELDS = [
@@ -149,7 +150,7 @@ function VerificationResult({ result }: { result: VerifyOutcome | null }) {
     <div className="space-y-3">
       <div
         data-testid="llm-catalog-verify-result"
-        className={`text-sm px-3 py-2 rounded ${result.passed ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}
+        className={`border text-sm px-3 py-2 rounded ${result.passed ? CHIP_TONE.success : CHIP_TONE.danger}`}
       >
         {word(result.passed)}
       </div>
@@ -699,7 +700,7 @@ export default function LlmProviderCatalog() {
                       <td className="px-4 py-2">
                         <span
                           data-testid={`llm-catalog-row-${entry.entryId}-status`}
-                          className={`inline-block px-2 py-0.5 rounded text-xs ${statusStyles[entry.status]}`}
+                          className={`inline-block border px-2 py-0.5 rounded text-xs ${statusStyles[entry.status]}`}
                         >
                           {t(/* i18n-dynamic */ `admin.llmProviderCatalog.status.${entry.status}`)}
                         </span>
@@ -770,7 +771,7 @@ export default function LlmProviderCatalog() {
                                         {isActive && (
                                           <span
                                             data-testid={`llm-catalog-revision-${revision.revisionId}-active-badge`}
-                                            className="ml-2 inline-block px-2 py-0.5 rounded text-xs bg-blue-100 text-blue-800"
+                                            className={`ml-2 inline-block border px-2 py-0.5 rounded text-xs ${CHIP_TONE.info}`}
                                           >
                                             {t('admin.llmProviderCatalog.table.activeRevision')}
                                           </span>
@@ -804,12 +805,12 @@ export default function LlmProviderCatalog() {
                                                 {verified ? (
                                                   <span
                                                     data-testid={`llm-catalog-revision-${revision.revisionId}-${modelId}-verified-badge`}
-                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-green-100 text-green-800"
+                                                    className={`inline-flex items-center gap-1 border px-1.5 py-0.5 rounded ${CHIP_TONE.success}`}
                                                   >
                                                     <ShieldCheck className="w-3 h-3" /> {t('admin.llmProviderCatalog.revision.verified')}
                                                   </span>
                                                 ) : (
-                                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                                  <span className={`inline-flex items-center gap-1 border px-1.5 py-0.5 rounded ${CHIP_TONE.neutral}`}>
                                                     <ShieldQuestion className="w-3 h-3" /> {t('admin.llmProviderCatalog.revision.notVerified')}
                                                   </span>
                                                 )}
