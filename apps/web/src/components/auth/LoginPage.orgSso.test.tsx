@@ -128,7 +128,7 @@ describe('LoginPage org-level SSO discovery (#3229)', () => {
     password.focus();
     const line = await screen.findByText(/^This address signs in with Authentik\./);
     const region = line.closest('[role="status"]')!;
-    fireEvent.change(field, { target: { value: 'tech@acme.exampl' } });
+    fireEvent.change(field, { target: { value: 'tec@acme.example' } });
     expect(region).toBeEmptyDOMElement();
     // The same address, written otherwise: it was asked for in this form.
     fireEvent.change(field, { target: { value: ' Tech@ACME.example' } });
