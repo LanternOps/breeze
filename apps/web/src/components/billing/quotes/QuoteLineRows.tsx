@@ -1268,6 +1268,7 @@ export function EditableLineRow({
     const nextPrice = priceFromMarkup(cost, m, currency);
     setPrice(nextPrice);
     priceEdited.current = false;
+    setFieldError('price', null); // the refused price it stood under is gone
     if (Number(nextPrice) !== Number(line.unitPrice)) void editTyped({ unitPrice: Number(nextPrice) }, 'price');
   };
 
