@@ -28,13 +28,24 @@
         "failedToLoadAnalytics": "Analysedaten konnten nicht geladen werden",
         "unableToLoad": "Laden nicht möglich: {{sources}}"
       },
+      "sources": {
+        "metrics": "Kennzahlen",
+        "analytics": "Trends",
+        "performance": "Leistungsverlauf",
+        "os": "Betriebssysteme",
+        "alerts": "Warnungen",
+        "compliance": "Compliance",
+        "sla": "Service-Level",
+        "devices": "Geräte"
+      },
       "lastUpdated": "Aktualisiert {{time}}",
       "subtitle": "Einblicke in Ihre Flotte und Dienstleistungen",
       "tilesAsOfNow": "Nur die Remote-Sitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",
       "title": "Analytik",
       "trend": {
         "operationalHealth": "Betriebszustand",
-        "weekOf": "Woche vom {{date}}"
+        "weekOf": "Woche vom {{date}}",
+        "weeklyEnrollments": "Registrierungen pro Woche"
       },
       "widgets": {
         "alertTable": {
@@ -344,7 +355,30 @@
       "loading": "Bericht wird geladen...",
       "notFound": "Bericht nicht gefunden",
       "reportsBreadcrumb": "Berichte",
-      "title": "Bericht bearbeiten"
+      "title": "Bericht bearbeiten",
+      "runs": {
+        "title": "Letzte Ausführungen",
+        "description": "„Jetzt generieren“ verwendet die zuletzt gespeicherte Fassung, nicht die Änderungen unten.",
+        "open": "Ausführung öffnen"
+      }
+    },
+    "reportActions": {
+      "menu": "Aktionen für {{name}}",
+      "scopeDenied": "Ihr Zugriff umfasst nicht alles in diesem Bericht.",
+      "deleteTitle": "Bericht löschen?",
+      "deleteMessage": "„{{name}}“ wird mit allen Ausführungen gelöscht. Das lässt sich nicht rückgängig machen.",
+      "locked": {
+        "aiSchedule": "Der KI-Zeitplan verwaltet diesen Bericht.",
+        "portal": "Kunden sehen ihn im Kundenportal. Er lässt sich nicht ändern, solange „Berichte“ in den Portaleinstellungen der Organisation eingeschaltet ist.",
+        "series": "Diese Ausgabe gehört zu einem Bericht für mehrere Organisationen. Schließen Sie stattdessen dort die Organisation aus.",
+        "permission": "Ihre Rolle hat dafür keine Berechtigung.",
+        "allOrganizations": "Nur Benutzer mit Zugriff auf alle Organisationen können das ändern."
+      }
+    },
+    "createLost": {
+      "message": "Die Verbindung brach ab, bevor der Server geantwortet hat. Der Bericht wurde möglicherweise erstellt. Sehen Sie in der Liste nach, bevor Sie ihn noch einmal erstellen.",
+      "openList": "Berichtsliste in neuem Tab öffnen",
+      "continue": "Er ist nicht da, weiter"
     },
     "reportPreview": {
       "charts": {
@@ -519,7 +553,6 @@
         "managedBySchedule": "Vom KI-Zeitplan verwaltet",
         "openLatest": "Neuesten öffnen"
       },
-      "confirmDelete": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten?",
       "createReport": "Bericht erstellen",
       "description": "Erstellen und planen Sie Berichte für Ihre Infrastruktur.",
       "download": "Herunterladen",
@@ -546,6 +579,10 @@
         "pdf": "PDF"
       },
       "loading": "Berichte werden geladen...",
+      "search": "Nach Name oder Organisation suchen",
+      "allTypes": "Alle Typen",
+      "allSchedules": "Alle Zeitpläne",
+      "objects": "Berichte",
       "never": "Niemals",
       "notGeneratedYet": "Noch nicht erstellt",
       "success": {
@@ -636,7 +673,7 @@
       "nextZoneUnknown": "Die nächste Ausführung wird nicht angezeigt: deren Zeitzone ist für Sie nicht verfügbar.",
       "shownOfTotal": "{{shown}} von {{total}} werden angezeigt.",
       "loadMore": "Mehr laden",
-      "filterOnShown": "Der Filter durchsucht nur die angezeigten Berichte.",
+      "filterOnShown": "Die Suche, die Sortierung und der Filter „Anzeigen“ berücksichtigen nur die angezeigten Berichte.",
       "runsAllOrganizations": "Ausführungen aller Organisationen, nicht nur der oben ausgewählten.",
       "oneReport": {
         "note": "Nur die Ausführungen eines Berichts.",
@@ -653,7 +690,12 @@
         "updateReport": "Bericht aktualisieren"
       },
       "addRecipient": "Empfänger hinzufügen",
+      "blocked": {
+        "options": "Eine der Optionen oben ist ungültig. Korrigieren Sie sie, um fortzufahren.",
+        "period": "Der Zeitraum ist ungültig. Korrigieren Sie ihn, um fortzufahren."
+      },
       "dayOfMonth": "Tag des Monats",
+      "lastDayOfMonth": "Letzter Tag des Monats",
       "dayOfWeek": "Wochentag",
       "emailDistributionList": "E-Mail-Verteilerliste",
       "errors": {
@@ -761,18 +803,20 @@
       },
       "recipients": {
         "contacts": "Organisationskontakte",
+        "whenSaved": "Ihre Auswahl wird mit dem Bericht gespeichert, nicht vorher.",
+        "limit": "Es werden nur die ersten {{max}} Kontakte und die bisherigen Empfänger angezeigt. Fügen Sie weitere per E-Mail-Adresse hinzu.",
         "legacy": "Ältere E-Mail-Adressen",
         "convert": "In Kontakt umwandeln",
-        "added": "Berichtsempfänger hinzugefügt",
-        "removed": "Berichtsempfänger entfernt",
         "converted": "E-Mail-Adresse in einen Kontakt umgewandelt",
         "updateFailed": "Die Berichtsempfänger konnten nicht aktualisiert werden",
+        "partFailed": "Der Bericht wurde gespeichert, aber diese Kontakte konnten nicht geändert werden: {{names}}. {{reason}}",
         "convertFailed": "Diese E-Mail-Adresse konnte nicht umgewandelt werden",
         "mfaRequired": "Das Umwandeln eines Empfängers erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihrem Profil und versuchen Sie es erneut.",
         "loadFailed": "Die Berichtsempfänger konnten nicht geladen werden",
         "businessEmailOnly": "Geschäftsberichte werden nur an die unten stehenden E-Mail-Adressen zugestellt. Organisationskontakte können nicht hinzugefügt werden.",
         "partnerOwnedEmailOnly": "Dieser Bericht umfasst alle Organisationen und wird daher nur an die unten stehenden E-Mail-Adressen zugestellt. Organisationskontakte können nicht hinzugefügt werden.",
         "oneTimeNotEmailed": "Einmalige Berichte werden nicht per E-Mail versendet. Wählen Sie einen wiederkehrenden Zeitplan, um diesen Bericht an Kontakte zu senden.",
+        "emailAddress": "E-Mail-Adresse",
         "emailAddresses": "E-Mail-Adressen"
       },
       "reportTypes": {
@@ -798,6 +842,12 @@
         }
       },
       "runTime": "Laufzeit",
+      "runTimeZone": {
+        "org": "Die Uhrzeit gilt in der Zeitzone der Organisation. Hat sie keine, gilt die Ihres Unternehmens, und ohne diese UTC.",
+        "series": "Die Uhrzeit gilt jeweils in der Zeitzone der einzelnen Organisation. Hat sie keine, gilt die Ihres Unternehmens, und ohne diese UTC.",
+        "partner": "Die Uhrzeit gilt in der Zeitzone Ihres Unternehmens. Hat es keine, gilt UTC."
+      },
+      "storedTime": "Der gespeicherte Wert ist „{{value}}“. Der Bericht läuft um 09:00, bis Sie eine Uhrzeit festlegen.",
       "schedule": "Zeitplan",
       "scheduleDetail": {
         "day": "Tag {{date}}",
@@ -914,6 +964,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Konfigurieren Sie einen Bericht von Grund auf oder beginnen Sie mit einer leeren Konfiguration.",
       "newReport": "Neuer Bericht",
+      "copyLimited_one": "Diese Kopie umfasst nur den {{count}} Standort, den der gespeicherte Bericht umfasst.",
+      "copyLimited_other": "Diese Kopie umfasst nur die {{count}} Standorte, die der gespeicherte Bericht umfasst.",
       "custom": "Benutzerdefiniert",
       "description": "Beginnen Sie mit kuratierten Vorlagen und passen Sie die Details vor der Veröffentlichung an.",
       "errors": {
@@ -926,7 +978,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "letzten 30 Tage",
       "previewAlt": "{{name}} Vorschau",
       "reportTypes": {
         "ai_fleet_design": "Flottendesign",
@@ -966,10 +1017,10 @@
         "asOfRunDate": "Zum Zeitpunkt der Ausführung",
         "format": "Formatieren"
       },
-      "success": {
-        "created": "Erstellt „{{name}}“. Generieren Sie es aus der Berichtsliste."
-      },
       "syncing": "Vorlagen werden synchronisiert...",
+      "search": "Vorlagen und gespeicherte Berichte suchen",
+      "searchOnShown": "Die Suche und der Typfilter berücksichtigen nur die bisher geladenen gespeicherten Berichte.",
+      "objects": "Vorlagen",
       "template": "Vorlage",
       "templates": {
         "alert_summary": {
@@ -1048,17 +1099,20 @@
       "title": "Berichtsvorlagen",
       "useTemplate": "Vorlage verwenden",
       "useTemplateTitle": "Vorlage {{name}} verwenden",
+      "savedReport": "Gespeicherter Bericht",
+      "linkGone": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Möglicherweise wurde sie gelöscht, gehört zu einer anderen Organisation oder ist für Sie nicht verfügbar.",
       "groups": {
         "business": "Geschäftlich",
         "general": "Allgemein",
+        "saved": "Gespeicherte Berichte",
+        "savedDescription": "Neuen Bericht mit den Optionen eines gespeicherten beginnen.",
         "businessDescription": "Kennzahlen zu Ihrem eigenen MSP-Geschäft statt zu den Geräten Ihrer Kunden — nur für Mitarbeitende."
       },
       "delivery": {
         "contactsLoading": "Kontakte der Organisation werden geladen…",
         "contactsFailed": "Die Kontakte dieser Organisation konnten nicht geladen werden. Sie können weiterhin E-Mail-Adressen hinzufügen.",
         "noContacts": "Diese Organisation hat keine Kontakte mit E-Mail-Adresse.",
-        "removeEmail": "{{email}} entfernen",
-        "recipientsFailed": "Der Bericht „{{name}}“ wurde erstellt, aber nicht alle Empfänger konnten hinzugefügt werden. Fügen Sie sie im Bericht hinzu."
+        "removeEmail": "{{email}} entfernen"
       },
       "standardRange": "Standard"
     },
@@ -1292,7 +1346,6 @@
           "single": "Einzelne Organisation",
           "combined": "Zusammengefasst"
         },
-        "noMatches": "Keine Berichte entsprechen diesem Filter.",
         "loadFailed": "Multi-Organisations-Berichte konnten nicht geladen werden. Andere Berichte werden angezeigt.",
         "multiOrgBadge": "Multi-Organisation",
         "multiOrgBadgeTitle": "Teil des Multi-Organisations-Berichts „{{name}}“",
@@ -1412,6 +1465,8 @@
       "editPage": {
         "title": "Multi-Organisations-Bericht bearbeiten",
         "description": "Änderungen gelten für die Kopie jeder Organisation von „{{name}}“.",
+        "orgsTitle": "Organisationen",
+        "orgsDescription": "Der Stand der Ausgabe jeder Organisation. „Jetzt ausführen“ verwendet die zuletzt gespeicherte Fassung, nicht die Änderungen unten.",
         "breadcrumb": "Berichte",
         "back": "Zurück zu den Berichten",
         "loading": "Multi-Organisations-Bericht wird geladen…",

@@ -154,6 +154,24 @@ export function configPolicyEventRunJobId(
     : `cp-automation-event-${automation.id}-${triggerKey}-${policyId}-${deviceId}-${eventId}`;
 }
 
+/** The four occurrence keys above. The last part is the slot, or the event's device and id. */
+const OCCURRENCE_RE = /^([^:]+)(?::([^:]+))?:(schedule|event):(.+)$/;
+
+/**
+ * The execute job id the trigger stage gave the run of this occurrence, as the
+ * two functions above build it. `automationId` is the item's row: a legacy key
+ * names it itself. Null for a key of another shape.
+ */
+export function configPolicyRunJobIdOf(run: { occurrenceKey: string; automationId: string | null; policyId: string }): string | null {
+  const match = OCCURRENCE_RE.exec(run.occurrenceKey);
+  if (!match) return null;
+  const [, owner, triggerKey, kind, rest] = match;
+  const automationId = triggerKey ? run.automationId : owner!;
+  if (!automationId) return null;
+  return [kind === 'schedule' ? 'cp-automation-run' : 'cp-automation-event', automationId, ...(triggerKey ? [triggerKey] : []),
+    run.policyId, ...rest!.split(':')].join('-');
+}
+
 export interface DueConfigPolicyScheduleDispatch {
   configPolicyAutomationId: string;
   configPolicyAutomationName: string;

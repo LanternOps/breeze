@@ -109,6 +109,7 @@ import {
   POWER_STATE_BARRIER_TYPES,
   REVALIDATION_REQUIRED_TYPES,
   TEARDOWN_CLAIM_EXEMPT_TYPES,
+  commandRevalidations,
   partitionClaimable,
   prepareCommandRevalidations,
   registerCommandRevalidation,
@@ -216,7 +217,7 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       const savepoints = vi.fn();
       const limit = async () => {
         if (run instanceof Error) throw run;
-        return run ? [{ executionType: run }] : [];
+        return run ? [{ executionType: run, createdAt: new Date() }] : [];
       };
       const handle = {
         ...(tx() as Record<string, unknown>),
@@ -1172,7 +1173,9 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
 
   // release_containment is also bound to its episode at delivery (#10919), so its
   // exemption is proven with a bound row in commandClaimEligibility.release.test.ts.
-  it.each([...TEARDOWN_CLAIM_EXEMPT_TYPES].filter((type) => type !== 'release_containment'))(
+  // cancel_reboot is checked again for its requester's devices:execute (#12848);
+  // the case below proves the rest of its exemption.
+  it.each([...TEARDOWN_CLAIM_EXEMPT_TYPES].filter((type) => type !== 'release_containment' && type !== 'cancel_reboot'))(
     '%s survives inactive requester + org drift + erased submitter org + lifecycle + trust denial',
     async (type) => {
       const { TrustDeniedError } = await import('./partnerTrust.commands');
@@ -1189,6 +1192,28 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       expect(updateMock).not.toHaveBeenCalled();
     },
   );
+
+  it('a cancel_reboot reaches a quarantined device of a restricted partner, unless its requester lost the right', async () => {
+    const { TrustDeniedError } = await import('./partnerTrust.commands');
+    assertAllowedMock.mockRejectedValue(new TrustDeniedError('TRUST_RESTRICTED', 'suspended', 'd1', 'cancel_reboot'));
+    const original = commandRevalidations.cancel_reboot;
+    try {
+      for (const [refusal, claimable, cancelled] of [
+        [null, ['c'], []],
+        ['scope_changed', [], [{ id: 'c', reason: 'scope_changed' }]],
+      ] as const) {
+        commandRevalidations.cancel_reboot = async () => refusal;
+        const r = await partitionClaimable(tx(), { ...device, status: 'quarantined' }, [
+          row({ id: 'c', type: 'cancel_reboot', createdBy: USER }),
+        ]);
+        expect(r.claimable.map((x) => x.id)).toEqual(claimable);
+        expect(r.cancelled).toEqual(cancelled);
+      }
+    } finally {
+      if (original) commandRevalidations.cancel_reboot = original;
+      else delete commandRevalidations.cancel_reboot;
+    }
+  });
 
   it('a teardown command to a PARKED device is still cancelled (parked delivery is unchanged)', async () => {
     const r = await partitionClaimable(tx(), { ...device, orgType: 'unassigned_pool' }, [

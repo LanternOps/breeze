@@ -1,0 +1,20 @@
+{
+  "title": "Stato dei provider",
+  "endpoints": "Endpoint",
+  "unhealthy": "Non integri",
+  "unmapped": "Clienti senza associazione",
+  "stale": "Clienti con sincronizzazione vecchia",
+  "failed": "Clienti con sincronizzazione non riuscita",
+  "pending": "Clienti in attesa della prima sincronizzazione",
+  "lastSync": "Ultima sincronizzazione",
+  "never": "Mai",
+  "connection": {
+    "connected": "Connesso",
+    "error": "Errore",
+    "reauth_required": "Accedere di nuovo"
+  },
+  "partial": "Breeze potrebbe non avere tutto ciò che questi provider hanno trovato.",
+  "denied": "Non hai accesso allo stato degli altri provider EDR.",
+  "loadFailed": "Impossibile caricare lo stato degli altri provider EDR.",
+  "open": "Apri questi provider nella pagina EDR"
+}

@@ -217,25 +217,34 @@ export const assignTicketSchema = z.object({
   assigneeId: z.string().guid().nullable()
 });
 
-// Bulk queue actions (assign / status / delete). Resolving is intentionally
-// excluded: it requires a per-ticket resolution note, so it stays a per-ticket
-// action. 'delete' is a soft-delete and carries no extra fields; the route gates
-// it on tickets:manage (assign/status only need tickets:write).
-export const bulkTicketActionSchema = z.object({
-  ticketIds: z.array(z.string().guid()).min(1).max(100),
-  action: z.enum(['assign', 'status', 'delete']),
-  assigneeId: z.string().guid().nullable().optional(),
-  status: ticketStatusSchema.optional()
-}).refine(
-  (v) => v.action !== 'assign' || v.assigneeId !== undefined,
-  { message: 'assigneeId is required when action is assign (null to unassign)', path: ['assigneeId'] }
-).refine(
-  (v) => v.action !== 'status' || v.status !== undefined,
-  { message: 'status is required when action is status', path: ['status'] }
-).refine(
-  (v) => v.action !== 'status' || v.status !== 'resolved',
-  { message: 'Resolving requires a per-ticket resolution note; resolve tickets individually', path: ['status'] }
-);
+// Bulk queue actions. Resolving is intentionally excluded: it requires a
+// per-ticket resolution note, so it stays a per-ticket action. 'delete' is a
+// soft-delete and carries no extra fields; the route gates it on tickets:manage
+// (every other action only needs tickets:write). 'priority', 'category' and
+// 'type' each take one field; a key of another action is ignored, not refused.
+const bulkTicketIds = z.array(z.string().guid()).min(1).max(100);
+
+export const bulkTicketActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    ticketIds: bulkTicketIds,
+    action: z.enum(['assign', 'status', 'delete']),
+    assigneeId: z.string().guid().nullable().optional(),
+    status: ticketStatusSchema.optional()
+  }).refine(
+    (v) => v.action !== 'assign' || v.assigneeId !== undefined,
+    { message: 'assigneeId is required when action is assign (null to unassign)', path: ['assigneeId'] }
+  ).refine(
+    (v) => v.action !== 'status' || v.status !== undefined,
+    { message: 'status is required when action is status', path: ['status'] }
+  ).refine(
+    (v) => v.action !== 'status' || v.status !== 'resolved',
+    { message: 'Resolving requires a per-ticket resolution note; resolve tickets individually', path: ['status'] }
+  ),
+  z.object({ ticketIds: bulkTicketIds, action: z.literal('priority'), priority: ticketPrioritySchema }),
+  // null takes the category away.
+  z.object({ ticketIds: bulkTicketIds, action: z.literal('category'), categoryId: z.string().guid().nullable() }),
+  z.object({ ticketIds: bulkTicketIds, action: z.literal('type'), ticketType: ticketTypeSchema })
+]);
 
 /**
  * Portal (customer) comment cap, enforced by the API on create and edit and

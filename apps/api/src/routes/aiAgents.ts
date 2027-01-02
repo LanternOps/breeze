@@ -1,5 +1,6 @@
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
 import { runVerdictSql } from '../services/aiAgents/runVerdict';
+import { checkRunListFilters, runListFilterConditions, runListFilterShape } from '../services/aiAgents/runListFilters';
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -66,6 +67,7 @@ import { enqueueImpactRollupForOrgs } from '../jobs/aiAgentImpactRollup';
 import { loadImpactSummary } from '../services/aiAgents/impactQuery';
 import { loadMeasuredImpact } from '../services/aiAgents/impactMeasured';
 import { loadHelpdeskImpact } from '../services/aiAgents/impactHelpdesk';
+import { loadImpactSpend } from '../services/aiAgents/impactSpend';
 import { lastCompleteUtcDay, shiftUtcDay } from '../services/aiAgents/impactRollup';
 import {
   ImpactPartnerNotFoundError,
@@ -77,7 +79,7 @@ import {
   createAgent, disableAgent, getAgent, listAgents, recordAgentMutation, updateAgent, withAgentRowLocked,
   ActPrerequisitesNotMetError, AgentInvariantError, AgentKindConflictError,
   InvalidSupervisedActionKeysError, SupervisedKeysGrantOnlyError, ModeNotAllowedForKindError,
-  UnknownToolCapabilityError, UnsupportedAgentModeError,
+  UnknownAllowlistEntryError, UnknownToolCapabilityError, UnsupportedAgentModeError,
 } from '../services/aiAgents/agentService';
 import { loadUngrantedOperationCounts } from '../services/aiAgents/toolGrantReview';
 import { InvalidScriptIdsError } from '../services/aiAgents/scriptAuthorization';
@@ -279,8 +281,9 @@ export function mapError(c: Context, err: unknown) {
     return c.json({ error: err.code }, 400);
   }
   // Agent tool grants W2 (#13236): a toolCapabilitiesChosen id that is not a
-  // capability. `unknown` names the refused ids.
-  if (err instanceof UnknownToolCapabilityError) {
+  // capability. `unknown` names the refused ids. #13197: the same answer for a
+  // newly added toolAllowlist entry that would grant nothing.
+  if (err instanceof UnknownToolCapabilityError || err instanceof UnknownAllowlistEntryError) {
     return c.json({ error: err.message, code: err.code, unknown: err.unknown }, 400);
   }
   // Task 6 (#3826): the write is mode-legal ('act' is now a supported mode)
@@ -683,7 +686,17 @@ aiAgentsRoutes.post(
       if ('error' in partner) return c.json({ error: partner.error }, partner.status);
       ceiling = partner.partnerId ? await loadPartnerBaselineCeiling(partner.partnerId, body.kind) : null;
     }
-    return c.json({ data: buildAgentPreview(body, ceiling, buildAgentToolCatalog()) });
+    const catalog = buildAgentToolCatalog();
+    if (body.toolAllowlist.some((entry) => entry.startsWith('flow__'))) {
+      const { draftFlowCatalogTools } = await import('../services/flows/agentFlowTools');
+      const flowTools = await draftFlowCatalogTools(auth, {
+        partnerWide: body.ownerScope === 'partner',
+        orgId: body.orgId ?? auth.orgId ?? null,
+        toolAllowlist: body.toolAllowlist,
+      });
+      return c.json({ data: buildAgentPreview(body, ceiling, { ...catalog, tools: [...catalog.tools, ...flowTools] }) });
+    }
+    return c.json({ data: buildAgentPreview(body, ceiling, catalog) });
   },
 );
 
@@ -1365,7 +1378,8 @@ aiAgentsRoutes.get(
     // Comma list: these runs only, as they are now. Lets the list page read
     // the rows it shows again. Every access condition below still applies.
     ids: z.string().transform((value) => value.split(',')).pipe(z.array(z.string().guid()).min(1).max(50)).optional(),
-  })),
+    ...runListFilterShape,
+  }).superRefine(checkRunListFilters)),
   async (c) => {
     const auth = c.get('auth');
     const { cursor: cursorToken, agentId, status, orgId, ids } = c.req.valid('query');
@@ -1394,6 +1408,7 @@ aiAgentsRoutes.get(
     if (status) conditions.push(eq(aiAgentRuns.status, status));
     if (orgId) conditions.push(eq(aiAgentRuns.orgId, orgId));
     if (ids) conditions.push(inArray(aiAgentRuns.id, ids));
+    conditions.push(...runListFilterConditions(auth, c.req.valid('query')));
     if (cursor) conditions.push(buildRunsKeysetPredicate(cursor));
 
     // Peek one extra row past `limit` to detect "is there a next page" —
@@ -2125,6 +2140,37 @@ aiAgentsRoutes.get(
     }
 
     const data = await loadHelpdeskImpact(auth, query);
+    return c.json({ data });
+  },
+);
+
+/**
+ * `GET /ai/agents/impact/spend?window=7|30|90[&orgId]` (#16113) — agent spend
+ * by kind of work, and what that work produced. Same gate and org rules as
+ * `/impact/helpdesk`; a site-restricted caller gets it omitted (not a 403)
+ * inside `loadImpactSpend`.
+ */
+aiAgentsRoutes.get(
+  '/impact/spend',
+  scopes,
+  requireAiRead,
+  zValidator('query', impactMeasuredQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+
+    if (query.orgId !== undefined) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return c.json({ error: 'Access to this organization denied' }, 403);
+      }
+    } else if (auth.scope === 'system') {
+      return c.json({
+        error: 'org_id_required',
+        message: 'A system-scoped impact query must name one organization.',
+      }, 400);
+    }
+
+    const data = await loadImpactSpend(auth, query);
     return c.json({ data });
   },
 );

@@ -6,7 +6,7 @@ import { useFlowsGate } from '../../stores/featuresStore';
 import { useOrgScope, orgScopeKey } from '../../hooks/useOrgScope';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { FilterBar } from '../shared/filter';
-import { ScopeBadge } from '../shared/ScopeBadge';
+import { ScriptScope } from '../scripts/ScriptScope';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { loadErrorFromThrown, StateRegion } from '../shared/states';
@@ -149,7 +149,7 @@ export default function FlowsPage() {
         id: 'owner',
         label: t('list.owner'),
         card: 'field',
-        cell: (flow) => <ScopeBadge orgId={flow.orgId} partnerId={flow.partnerId} isSystem={false} />,
+        cell: (flow) => <ScriptScope orgId={flow.orgId} partnerId={flow.partnerId} isSystem={false} />,
       },
       {
         id: 'status',
@@ -181,7 +181,7 @@ export default function FlowsPage() {
         card: 'field',
         cell: (flow) =>
           (flow.triggerTypes ?? [flow.triggerType])
-            .map((type) => t(/* i18n-dynamic */ `trigger.${type}`, { defaultValue: type }))
+            .map((type) => t(/* i18n-dynamic */ `trigger.${type}`, { defaultValue: t('trigger.unknown') }))
             .join(', '),
       },
       { id: 'updated', label: t('list.updated'), card: 'field', cell: (flow) => formatDateTime(flow.updatedAt) },

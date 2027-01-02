@@ -3,11 +3,12 @@ import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
-import AutomationList, { type Automation, type JobListRead } from './AutomationList';
+import AutomationList, { JOBS_HASH_PREFIX, type Automation, type JobListRead } from './AutomationList';
 import AutomationRunHistory from './AutomationRunHistory';
 export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { refusedJobFilterMessage } from '../filters/refusedTargetFilter';
 import { navigateTo } from '@/lib/navigation';
@@ -159,6 +160,18 @@ function parseRunsHash(hash: string): HistoryAddress | undefined {
   return automationId ? { automationId, runId: runId || null } : undefined;
 }
 
+/** What the address names before the keys of the list: a tab, a run history or the "Move to Flows" panel. */
+const leadingPart = (hash: string): string => {
+  const first = hash.split('&')[0]!;
+  return first.includes('=') ? '' : first;
+};
+/** The address of `part` over the list as it is; `firstPage` for other rows of it. */
+function hashFor(part: string, firstPage = false): string {
+  const kept = window.location.hash.replace(/^#/, '').split('&')
+    .filter((key) => key.includes('=') && !(firstPage && key.startsWith(`${JOBS_HASH_PREFIX}.page=`)));
+  return [part, ...kept].join('&');
+}
+
 /** Nothing came back, or a gateway answered in place of the API: the run may have started. */
 const gaveNoAnswer = (status: number, body: unknown): boolean =>
   status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
@@ -181,33 +194,34 @@ export default function AutomationsPage() {
   const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
-  const [history, setHistory] = useHashState<HistoryAddress | null>(null, parseRunsHash);
+  const [history, setHistory] = useHashState<HistoryAddress | null>(null, (hash) => parseRunsHash(leadingPart(hash)));
   const [submitting, setSubmitting] = useState(false);
   // The jobs whose "Run now" request is open.
   const runningRef = useRef(new Set<string>());
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   // The address of a run history or of the "Move to Flows" panel names no tab: the one from before stays.
   const lastTab = useRef<JobTab>('all');
-  const [tab, setTab] = useHashState<JobTab>('all', (hash) => (
-    parseRunsHash(hash) || parseConvertHash(hash) ? lastTab.current : JOB_TABS.find((id) => id === hash)
-  ));
+  const [tab, setTab] = useHashState<JobTab>('all', (hash) => {
+    const part = leadingPart(hash);
+    return parseRunsHash(part) || parseConvertHash(part) ? lastTab.current : JOB_TABS.find((id) => id === part);
+  });
   lastTab.current = tab;
   const switchTab = (next: JobTab) => {
-    window.location.hash = next;
+    window.location.hash = hashFor(next, true);
     setTab(next);
   };
   // #5221 W06: "Move to Flows". The panel follows `#convert-<automationId>`.
   const canWrite = can('automations', 'write');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { enabled: flowsOn } = useFlowsGate();
-  const [convertId, setConvertId] = useHashState<string | null>(null, parseConvertHash);
+  const [convertId, setConvertId] = useHashState<string | null>(null, (hash) => parseConvertHash(leadingPart(hash)));
   const [liveConversions, setLiveConversions] = useState<FlowConversionDto[]>([]);
   const openConversion = (automation: Automation) => {
-    window.location.hash = `${CONVERT_HASH_PREFIX}${automation.id}`;
+    window.location.hash = hashFor(`${CONVERT_HASH_PREFIX}${automation.id}`);
     setConvertId(automation.id);
   };
   const closeConversion = () => {
-    window.location.hash = tab;
+    window.location.hash = hashFor(tab);
     setConvertId(null);
   };
 
@@ -324,18 +338,21 @@ export default function AutomationsPage() {
   };
 
   // Run / toggle / delete go through runAction so every failure is toasted
-  // (#3531). The page-level `error` banner renders behind the delete modal's
-  // fixed z-50 scrim, so a failed delete used to be invisible.
+  // (#3531). The page-level `error` banner renders behind the delete question,
+  // so a failed delete used to be invisible.
   const handleRun = async (automation: Automation) => {
     // The ref, because a second click can come before the button is drawn as busy.
     if (runningRef.current.has(automation.id)) return;
     runningRef.current.add(automation.id);
     setRunning(new Set(runningRef.current));
     let neverSent = false;
-    // By address, not by state: the toast outlives this page when the person moves on.
-    const openRuns = (runId: string | null) => void navigateTo(`/jobs#${runsHash({ automationId: automation.id, runId })}`);
+    // By address, not by state: the toast outlives this page when the person moves on. On this page the list stays as it is.
+    const openRuns = (runId: string | null) => {
+      const part = runsHash({ automationId: automation.id, runId });
+      void navigateTo(`/jobs#${window.location.pathname === '/jobs' ? hashFor(part) : part}`);
+    };
     try {
-      const answer = await runAction<{ run?: { id?: string } } | null>({
+      const answer = await runAction<{ run?: { id?: string; status?: string } } | null>({
         request: () =>
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
@@ -350,9 +367,12 @@ export default function AutomationsPage() {
           : conversionErrorMessage(code)),
         suppressErrorToast: (status, _code, body) => !neverSent && gaveNoAnswer(status, body),
       });
+      const nothingToRun = answer?.run?.status === 'skipped';
       showToast({
-        type: 'success',
-        message: t('automationsPage.run.started', { name: automation.name }),
+        type: nothingToRun ? 'warning' : 'success',
+        message: nothingToRun
+          ? t('automationsPage.run.noDevices', { name: automation.name })
+          : t('automationsPage.run.started', { name: automation.name }),
         action: { label: t('automationsPage.run.view'), onClick: () => openRuns(answer?.run?.id ?? null) },
         duration: RUN_TOAST_MS,
       });
@@ -403,12 +423,12 @@ export default function AutomationsPage() {
 
   const handleViewHistory = (automation: Automation) => {
     const address = { automationId: automation.id, runId: null };
-    window.location.hash = runsHash(address);
+    window.location.hash = hashFor(runsHash(address));
     setHistory(address);
   };
 
   const closeHistory = () => {
-    window.location.hash = tab;
+    window.location.hash = hashFor(tab);
     setHistory(null);
   };
 
@@ -518,7 +538,7 @@ export default function AutomationsPage() {
 
   return (
     <div className="space-y-6">
-      <TabIntro actions={(
+      <TabIntro actions={canWrite && (
         /* #12310: always the Job form. A flow can only be drafted in AI chat, so
             sending "New job" to Flows left people with nowhere to create one. */
         <a
@@ -590,11 +610,12 @@ export default function AutomationsPage() {
         automations={automations}
         read={read}
         onReadAgain={() => void fetchAutomations()}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onRun={handleRun}
+        onEdit={canWrite ? handleEdit : undefined}
+        onDelete={canWrite ? handleDelete : undefined}
+        onRun={canWrite ? handleRun : undefined}
         running={running}
-        onToggle={handleToggle}
+        onToggle={canWrite ? handleToggle : undefined}
+        managesPartnerWide={canManagePartnerWide !== false}
         onViewHistory={(automation) => handleViewHistory(automation)}
         triggerFilter={triggerFilterForTab(tab)}
         onTriggerFilterChange={(value) => switchTab(FILTER_TO_TAB[value])}
@@ -618,35 +639,16 @@ export default function AutomationsPage() {
       )}
 
       {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedAutomation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('automationsPage.deleteDialog.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('automationsPage.deleteDialog.confirmPrefix')}{' '}
-              <span className="font-medium">{selectedAutomation.name}</span>?{' '}
-              {t('automationsPage.deleteDialog.confirmSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('automationsPage.actions.deleting') : t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={modalMode === 'delete' && selectedAutomation !== null}
+        onClose={() => { if (!submitting) handleCloseModal(); }}
+        onConfirm={() => void handleConfirmDelete()}
+        title={t('automationsPage.deleteDialog.title')}
+        message={t('automationsPage.deleteDialog.message', { name: selectedAutomation?.name })}
+        confirmLabel={t('common:actions.delete')}
+        isLoading={submitting}
+        confirmTestId="automation-delete-confirm"
+      />
 
       {/* Run History Modal */}
       {history && historyAutomation && (

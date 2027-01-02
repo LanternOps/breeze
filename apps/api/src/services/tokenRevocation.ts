@@ -30,7 +30,7 @@ const REFRESH_JTI_FAMILY_TTL_SECONDS = REFRESH_TOKEN_REVOCATION_TTL_SECONDS + AC
 // reuse-detection. Read per call so the value is runtime-tunable + testable.
 const DEFAULT_REFRESH_ROTATION_GRACE_SECONDS = 15;
 
-function getRotationGraceSeconds(): number {
+export function getRotationGraceSeconds(): number {
   const raw = Number.parseInt(process.env.REFRESH_ROTATION_GRACE_SECONDS ?? '', 10);
   return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_REFRESH_ROTATION_GRACE_SECONDS;
 }
@@ -59,19 +59,14 @@ function getRotationGraceKey(jti: string): string {
   return `refresh-rotated-grace:${jti}`;
 }
 
-// Fail-closed: when Redis is unavailable we treat access tokens as revoked.
-// This ensures that a Redis outage
-// cannot silently re-enable revoked user sessions.  The trade-off is that
-// all authenticated traffic is blocked during a Redis outage, but this is
-// the correct security posture — revocation is a critical control, not a
-// best-effort optimization.
-export async function isUserTokenRevoked(userId: string, tokenIssuedAt?: number): Promise<boolean> {
+/** What the shared store says about a user-wide sign-out: `unavailable` means it could not be asked. */
+export type RevocationLookup = 'clear' | 'revoked' | 'unavailable';
+
+export async function lookupUserRevocation(userId: string, tokenIssuedAt?: number): Promise<RevocationLookup> {
   const redis = getRedis();
   if (!redis) {
-    console.error(
-      '[token-revocation] Redis unavailable — failing closed (treating token as revoked)'
-    );
-    return true;
+    console.error('[token-revocation] Redis unavailable: the user revocation state cannot be read');
+    return 'unavailable';
   }
 
   try {
@@ -85,35 +80,42 @@ export async function isUserTokenRevoked(userId: string, tokenIssuedAt?: number)
         if (revokedAfterRaw) {
           const revokedAfter = Number.parseInt(revokedAfterRaw, 10);
           if (Number.isFinite(revokedAfter) && tokenIssuedAt > revokedAfter) {
-            return false; // token from a new session — valid
+            return 'clear'; // token from a new session — valid
           }
         }
       }
-      return true;
+      return 'revoked';
     }
 
     if (typeof tokenIssuedAt !== 'number' || !Number.isFinite(tokenIssuedAt)) {
-      return false;
+      return 'clear';
     }
 
     const revokedAfterRaw = await redis.get(getRevokedAfterKey(userId));
     if (!revokedAfterRaw) {
-      return false;
+      return 'clear';
     }
 
     const revokedAfter = Number.parseInt(revokedAfterRaw, 10);
     if (!Number.isFinite(revokedAfter)) {
-      return false;
+      return 'clear';
     }
 
-    return tokenIssuedAt <= revokedAfter;
+    return tokenIssuedAt <= revokedAfter ? 'revoked' : 'clear';
   } catch (error) {
-    console.error(
-      '[token-revocation] Failed to check token revocation state — failing closed:',
-      error
-    );
-    return true;
+    console.error('[token-revocation] Failed to read the user revocation state:', error);
+    return 'unavailable';
   }
+}
+
+// Fail-closed: when Redis is unavailable we treat access tokens as revoked.
+// This ensures that a Redis outage
+// cannot silently re-enable revoked user sessions.  The trade-off is that
+// all authenticated traffic is blocked during a Redis outage, but this is
+// the correct security posture — revocation is a critical control, not a
+// best-effort optimization.
+export async function isUserTokenRevoked(userId: string, tokenIssuedAt?: number): Promise<boolean> {
+  return await lookupUserRevocation(userId, tokenIssuedAt) !== 'clear';
 }
 
 /**
@@ -129,10 +131,16 @@ export async function isUserTokenRevoked(userId: string, tokenIssuedAt?: number)
  * This fails closed at the boundary instead: a timestamp in the same
  * second as the revocation, or earlier, is treated as revoked. Only a
  * timestamp in a later whole second is treated as issued after.
+ *
+ * Unlike `isUserTokenRevoked` it reports an unreadable store as such, and the
+ * caller decides what that means.
  */
-export async function isTimestampRevoked(userId: string, createdAtMs: number): Promise<boolean> {
+export async function lookupTimestampRevocation(
+  userId: string,
+  createdAtMs: number,
+): Promise<RevocationLookup> {
   const boundSeconds = Math.floor(createdAtMs / 1000) - 1;
-  return isUserTokenRevoked(userId, boundSeconds);
+  return lookupUserRevocation(userId, boundSeconds);
 }
 
 export interface RevokeAllUserTokensOptions {

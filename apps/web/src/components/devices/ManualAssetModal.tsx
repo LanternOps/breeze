@@ -48,6 +48,8 @@ export interface ManualAssetModalProps {
    * target's display name. Manual assets are never link targets themselves.
    */
   linkableDevices: Device[];
+  /** The reader may not change assets: the record is shown, and nothing can be saved (#14340). */
+  readOnly?: boolean;
 }
 
 type FormState = {
@@ -104,6 +106,7 @@ export default function ManualAssetModal({
   sites,
   existing,
   linkableDevices,
+  readOnly = false,
 }: ManualAssetModalProps) {
   const { t } = useTranslation('devices');
   const isEdit = existing != null;
@@ -329,29 +332,33 @@ export default function ManualAssetModal({
       ? linkableDevices.find((d) => d.id === existing.linkedDiscoveredAssetId)
       : null;
   const isLinked = !!(existing?.linkedDeviceId || existing?.linkedDiscoveredAssetId);
+  const title = readOnly
+    ? t('manualAssetModal.viewTitle')
+    : isEdit ? t('manualAssetModal.editTitle') : t('manualAssetModal.addTitle');
+  const assignedContact = readOnly ? contacts.find((c) => c.id === form.assignedContactId) : undefined;
 
   return (
     <Dialog
       open={isOpen}
       onClose={onClose}
-      title={isEdit ? t('manualAssetModal.editTitle') : t('manualAssetModal.addTitle')}
+      title={title}
       maxWidth="lg"
       className="flex max-h-[90vh] flex-col p-6"
     >
       <div data-testid="manual-asset-modal" className="flex-1 space-y-4 overflow-y-auto">
         <h2 className="text-lg font-semibold text-foreground">
-          {isEdit ? t('manualAssetModal.editTitle') : t('manualAssetModal.addTitle')}
+          {title}
         </h2>
 
         {/* Link control — the modal's PRIMARY surface (#3451: not a tab). */}
-        {isEdit && (
+        {isEdit && (isLinked || !readOnly) && (
           <div data-testid="manual-asset-link-section" className="rounded-md border bg-muted/20 p-3">
             {isLinked ? (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">
                   {t('manualAssetModal.linkedTo', { name: linkedTarget?.displayName || linkedTarget?.hostname || t('manualAssetModal.linkedUnknown') })}
                 </span>
-                <button
+                {!readOnly && <button
                   type="button"
                   data-testid="manual-asset-unlink-button"
                   onClick={handleUnlink}
@@ -359,7 +366,7 @@ export default function ManualAssetModal({
                   className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
                 >
                   {t('manualAssetModal.unlink')}
-                </button>
+                </button>}
               </div>
             ) : (
               <div className="space-y-2">
@@ -377,7 +384,7 @@ export default function ManualAssetModal({
           </p>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <fieldset disabled={readOnly} data-testid="manual-asset-fields" className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.organization')}</label>
             {isEdit || organizationId ? (
@@ -530,7 +537,7 @@ export default function ManualAssetModal({
             <input
               type="text"
               data-testid="manual-asset-contact-search"
-              value={form.assignedContactLabel || contactQuery}
+              value={form.assignedContactLabel || contactQuery || assignedContact?.name || assignedContact?.email || ''}
               onChange={(e) => {
                 setContactQuery(e.target.value);
                 setContactPickerOpen(true);
@@ -586,7 +593,7 @@ export default function ManualAssetModal({
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
           </div>
-        </div>
+        </fieldset>
       </div>
 
       <div className="mt-4 flex justify-end gap-2 border-t pt-4">
@@ -595,9 +602,9 @@ export default function ManualAssetModal({
           onClick={onClose}
           className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
         >
-          {t('manualAssetModal.cancel')}
+          {readOnly ? t('manualAssetModal.close') : t('manualAssetModal.cancel')}
         </button>
-        <button
+        {!readOnly && <button
           type="button"
           data-testid="manual-asset-submit"
           onClick={handleSubmit}
@@ -605,7 +612,7 @@ export default function ManualAssetModal({
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >
           {isEdit ? t('manualAssetModal.save') : t('manualAssetModal.create')}
-        </button>
+        </button>}
       </div>
     </Dialog>
   );

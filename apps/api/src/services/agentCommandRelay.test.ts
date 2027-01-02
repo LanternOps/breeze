@@ -217,7 +217,7 @@ describe('acks', () => {
   it('writeRelayAck stores a sealed body, not the plain outcome, with a TTL', async () => {
     const body = await storedAck('relay-a', { status: 'sent', via: 'relay' });
     expect(body).not.toBe(JSON.stringify({ status: 'sent', via: 'relay' }));
-    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-a', body, 'PX', 30_000);
+    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-a', body, 'PX', 30_000, 'NX');
   });
 
   // A producer from the previous release reads a plain JSON ack under the
@@ -226,7 +226,7 @@ describe('acks', () => {
   it('writeRelayAck also stores the plain outcome under the unversioned key for a previous-release producer', async () => {
     await storedAck('relay-a', { status: 'offline' });
     expect(redisMock.set).toHaveBeenCalledWith(
-      'agent-relay-ack:relay-a', JSON.stringify({ status: 'offline' }), 'PX', 30_000,
+      'agent-relay-ack:relay-a', JSON.stringify({ status: 'offline' }), 'PX', 30_000, 'NX',
     );
   });
 
@@ -239,7 +239,7 @@ describe('acks', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await expect(writeRelayAck('relay-a', { status: 'offline' })).resolves.toBeUndefined();
-      expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-a', expect.any(String), 'PX', 30_000);
+      expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-a', expect.any(String), 'PX', 30_000, 'NX');
     } finally {
       redisMock.set.mockReset();
       warn.mockRestore();

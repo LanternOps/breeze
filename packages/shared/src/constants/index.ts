@@ -235,6 +235,7 @@ export * from './drStepTypes';
 // them to the end client's address. Leaf module, no imports.
 export * from './ssrClientHeaders';
 export * from './deviceListColumns';
+export * from './deviceListLimits';
 export * from './deviceListSecurityStatus';
 export * from './deviceBulkActions';
 

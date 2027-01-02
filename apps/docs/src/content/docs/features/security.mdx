@@ -477,7 +477,11 @@ The admin audit identifies three categories of risk in local administrator accou
 | **`weak_password`** | Admin accounts with passwords older than 180 days. While no device sends the age of a password, the page shows **Not reported** |
 | **`stale_account`** | Admin accounts with no login activity in 90+ days |
 
-A device that never sent its administrator list is **Not reported**, in the row, the summary and the filter (`issue=not_reported`). It is not counted as a device without issues.
+The page lists the devices with the number of their administrators, the device with the most first. It is the same list as **Devices**: sort it, filter it, and use the actions of a row or of the selected devices. **Administrators** in a row opens the names of that device's administrators, with their last login and their issues.
+
+To find accounts across devices, select **Total Admins**, **Default Accts**, **Passwords older than 180 days** or **Stale Accts** above the list. The panel lists the accounts with their devices. Search it by account or device name, or narrow it to an issue or an operating system; the address keeps what you chose. It reads the devices in steps and says how many it has read: select **Read more** for the next ones.
+
+A device that never sent a security report is **Not reported**. A device that sent a report without its administrators is **Unknown**. Neither is counted as a device without administrators or without issues. The API filter `issue=not_reported` returns the devices that never sent their administrator list.
 
 ### Compliance Trend Tracking
 
@@ -486,6 +490,8 @@ GET /security/trends?period=30d
 ```
 
 Returns time-series data points showing how the overall posture score has changed over the requested period (`7d`, `30d`, or `90d`). The response includes a summary with `current` score, `previous` score, absolute `change`, and directional `trend` (`improving`, `declining`, or `stable`).
+
+The **Security Score** and **Security Trends** pages say whose figures they show: all organizations together, or the one selected in the header. With all organizations in view, **Compare with** on the trends page draws the overall line of one organization beside the common one.
 
 ---
 
@@ -503,6 +509,10 @@ The recommendations engine analyzes posture data across the fleet and generates 
 </Steps>
 
 The page shows how many devices have no data for at least one category, how many per category, and on each recommendation the number beside the affected devices. The posture score itself still uses a neutral stand-in for a missing value.
+
+Each recommendation, and each of its steps that is done in the console, links to where it is done: the devices that have the problem now, the active threats, the devices missing critical patches, or the configuration policies. These lists show what the devices report now. Each list uses the condition in its name, and the number on the recommendation comes from the last score, which also weighs other readings (such as old antivirus definitions or missing important patches). So the lists can hold other devices than the number counts.
+
+Filter the page by priority, category and status with the filter bar.
 
 ### Recommendation Categories
 

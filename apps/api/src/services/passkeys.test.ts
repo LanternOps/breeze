@@ -1,3 +1,4 @@
+import { encodeCBOR, type CBORType } from '@levischuck/tiny-cbor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { redisMock, webauthnMocks } = vi.hoisted(() => ({
@@ -53,6 +54,11 @@ const fakePasskey: StoredPasskeyCredential = {
   transports: ['internal'],
 };
 
+/** `{ fmt: 'none', attStmt: {}, authData: '' }`: all that is read before the mocked library. */
+const registrationResponse = {
+  response: { attestationObject: 'o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YUA' },
+} as never;
+
 const savedEnv = { ...process.env };
 
 beforeEach(() => {
@@ -106,12 +112,43 @@ describe('consumePasskeyChallenge (via verify fns)', () => {
     );
     webauthnMocks.verifyRegistrationResponse.mockResolvedValue({ verified: true });
 
-    await verifyPasskeyRegistration({ userId: 'u1', epochs: { authEpoch: 1, mfaEpoch: 1 }, response: {} as never });
+    await verifyPasskeyRegistration({ userId: 'u1', epochs: { authEpoch: 1, mfaEpoch: 1 }, response: registrationResponse });
 
     expect(redisMock.getdel).toHaveBeenCalledWith('passkey:challenge:registration:u1');
     expect(webauthnMocks.verifyRegistrationResponse).toHaveBeenCalledWith(
       expect.objectContaining({ expectedChallenge: 'reg-challenge' })
     );
+  });
+
+  it.each([
+    ['none', true], ['packed', true], ['fido-u2f', true], ['apple', true], ['tpm', true],
+    ['android-key', false], ['android-safetynet', false], ['something-new', false],
+  ])('attestation format %s reaches the library: %s', async (fmt, accepted) => {
+    redisMock.getdel.mockResolvedValue(
+      challengeRecord({ purpose: 'registration', challenge: 'reg-challenge', authEpoch: 1, mfaEpoch: 1 })
+    );
+    webauthnMocks.verifyRegistrationResponse.mockResolvedValue({ verified: true });
+    const attestation = encodeCBOR(new Map<string, CBORType>([['fmt', fmt], ['attStmt', new Map()]]));
+
+    await verifyPasskeyRegistration({
+      userId: 'u1',
+      epochs: { authEpoch: 1, mfaEpoch: 1 },
+      response: { response: { attestationObject: Buffer.from(attestation).toString('base64url') } } as never,
+    }).catch((e: unknown) => expect(e).toBeInstanceOf(PasskeyVerificationError));
+
+    expect(webauthnMocks.verifyRegistrationResponse).toHaveBeenCalledTimes(accepted ? 1 : 0);
+  });
+
+  it('refuses a registration it cannot decode without handing it to the library', async () => {
+    redisMock.getdel.mockResolvedValue(
+      challengeRecord({ purpose: 'registration', challenge: 'reg-challenge', authEpoch: 1, mfaEpoch: 1 })
+    );
+    webauthnMocks.verifyRegistrationResponse.mockResolvedValue({ verified: true });
+
+    await expect(verifyPasskeyRegistration({
+      userId: 'u1', epochs: { authEpoch: 1, mfaEpoch: 1 }, response: { response: { attestationObject: '_w' } } as never,
+    })).rejects.toBeInstanceOf(PasskeyVerificationError);
+    expect(webauthnMocks.verifyRegistrationResponse).not.toHaveBeenCalled();
   });
 
   it('throws on purpose mismatch (stored registration, requested authentication)', async () => {
@@ -245,7 +282,7 @@ describe('user-verification is required (no silent downgrade)', () => {
     redisMock.getdel.mockResolvedValue(challengeRecord({ purpose: 'registration', authEpoch: 1, mfaEpoch: 1 }));
     webauthnMocks.verifyRegistrationResponse.mockResolvedValue({ verified: true });
 
-    await verifyPasskeyRegistration({ userId: 'u1', epochs: { authEpoch: 1, mfaEpoch: 1 }, response: {} as never });
+    await verifyPasskeyRegistration({ userId: 'u1', epochs: { authEpoch: 1, mfaEpoch: 1 }, response: registrationResponse });
 
     expect(webauthnMocks.verifyRegistrationResponse).toHaveBeenCalledWith(
       expect.objectContaining({ requireUserVerification: true })
@@ -392,7 +429,7 @@ describe('#6499 verification rejections never leak the expected origin or RP ID'
     const err = await verifyPasskeyRegistration({
       userId: 'u1',
       epochs: { authEpoch: 1, mfaEpoch: 1 },
-      response: {} as never,
+      response: registrationResponse,
     }).catch((e) => e);
 
     expect(err).toBeInstanceOf(PasskeyVerificationError);

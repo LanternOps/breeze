@@ -71,20 +71,20 @@ const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForc
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
-// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
-const { uninstalls } = vi.hoisted(() => ({
-  uninstalls: {
-    inForce: vi.fn(async (_id: string) => false),
-    policyLinks: vi.fn(async (_id: string) => false),
-    parentBrings: vi.fn(async (_id: string) => false),
-    listBrings: vi.fn(async (..._args: unknown[]) => false),
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
   },
 }));
-vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: uninstalls.inForce,
-  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
-  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
-  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 
 import { crudRoutes } from './crud';
@@ -350,9 +350,9 @@ describe('a parent whose linked software policy uninstalls software by itself', 
     parentPolicyCarriesPamLinkMock.mockResolvedValue(false);
     parentPolicyBringsExecutableRulesMock.mockResolvedValue(false);
     createConfigPolicyMock.mockResolvedValue({ id: POLICY_ID, name: 'Child', orgId: ORG_ID, parentPolicyId: PARENT_ID });
-    uninstalls.parentBrings.mockResolvedValue(true);
+    changes.parentBrings.mockResolvedValue('uninstall');
   });
-  afterEach(() => { uninstalls.parentBrings.mockReset().mockResolvedValue(false); });
+  afterEach(() => { changes.parentBrings.mockReset().mockResolvedValue(null); });
 
   it('creating a child needs devices.execute and MFA', async () => {
     permState.permissions = WRITE_ONLY;
@@ -367,7 +367,7 @@ describe('a parent whose linked software policy uninstalls software by itself', 
     expect(createConfigPolicyMock).not.toHaveBeenCalled();
     mfaState.satisfied = true;
     expect((await createChild()).status).toBe(201);
-    expect(uninstalls.parentBrings).toHaveBeenCalledWith(PARENT_ID);
+    expect(changes.parentBrings).toHaveBeenCalledWith(PARENT_ID);
   });
 });
 

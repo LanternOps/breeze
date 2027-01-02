@@ -42,7 +42,7 @@ import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
 import { flowStepPinSchema, type FlowStepPin } from '../flowValidator';
 import { canAccessOrg, type UserPermissions } from '../permissions';
 import { captureException } from '../sentry';
-import { hasSiteCeiling } from '../siteCeilingAccess';
+import { canMutateOrgWideGovernance, hasSiteCeiling } from '../siteCeilingAccess';
 import type { ToolOwnerRef } from '../toolSources/resolver';
 import { MAX_FLOW_CHAIN_DEPTH } from './flowExecutionContext';
 import { chargeFlowRun, lockFlowRunAdmission, recordAdmissionRefusal } from './budgets';
@@ -179,7 +179,7 @@ export type StartManualRunResult =
 
 export type CancelFlowRunResult =
   | { ok: true; status: FlowRunStatus }
-  | { ok: false; error: 'run_not_found' | 'already_terminal' };
+  | { ok: false; error: 'run_not_found' | 'already_terminal' | 'delegation_scope_restricted' };
 
 export interface ListFlowRunsFilter {
   flowId?: string;
@@ -755,7 +755,9 @@ export async function startManualRun(
  *    does (`cancelOpenFlowRunIntents` + the terminal outbox wake); the wake
  *    reads `cancel_requested_at` and ends the run `cancelled`, never `drift`;
  *  - running ⇒ the flag only; the slice stops at its next checkpoint.
- * The returned status is the run's status after this call.
+ * The returned status is the run's status after this call. A caller limited to
+ * sites or devices is refused: a run works across its organization and has no
+ * site of its own (startManualRun refuses them too).
  */
 export async function cancelFlowRun(auth: AuthContext, runId: string): Promise<CancelFlowRunResult> {
   const reach = auth.orgCondition?.(flowRuns.orgId);
@@ -766,6 +768,7 @@ export async function cancelFlowRun(auth: AuthContext, runId: string): Promise<C
     .for('update')
     .limit(1);
   if (!run) return { ok: false, error: 'run_not_found' };
+  if (!canMutateOrgWideGovernance(auth)) return { ok: false, error: 'delegation_scope_restricted' };
   if (TERMINAL.has(run.status)) return { ok: false, error: 'already_terminal' };
 
   const now = new Date();

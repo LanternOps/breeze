@@ -122,6 +122,64 @@ describe('putting such a software policy into force through a configuration poli
     expect(plainAssign.status, await plainAssign.clone().text()).toBe(201);
   });
 
+  it('an allowlist that allows unknown software and has denied titles needs it to link and to assign it, one without them does not', async () => {
+    const OPEN = { software: [{ name: 'Zoom' }], allowUnknown: true };
+    const denies = (autoRemove?: boolean) => ({ ...OPEN, denied: [{ name: 'Example Toolbar', ...(autoRemove ? { autoRemove } : {}) }] });
+    for (const [permissions, ok] of [[WRITE, false], [EXECUTE, true]] as const) {
+      const env = await person(permissions);
+      const orgId = env.organization.id;
+      const removes: PolicyValues[] = [
+        { rules: denies() },
+        { rules: denies(true), remediationOptions: null },
+      ];
+      const reports: PolicyValues[] = [
+        { rules: OPEN },
+        { rules: denies(), remediationOptions: null },
+        { rules: denies(true), enforceMode: false },
+      ];
+      for (const [index, values] of [...removes, ...reports].entries()) {
+        const allowed = ok || index >= removes.length;
+        const list = await softwarePolicy({ orgId }, { mode: 'allowlist', name: `List ${index}`, ...values });
+        const links = await configPolicy({ orgId }, { name: `Links ${index}` });
+        const linked = await call(env, 'POST', `/configuration-policies/${links}/features`, { featureType: 'software_policy', featurePolicyId: list.id });
+        const carries = await configPolicy({ orgId }, { name: `Carries ${index}` });
+        await link(carries, list.id);
+        const assigned = await call(env, 'POST', `/configuration-policies/${carries}/assignments`, { level: 'organization', targetId: orgId });
+        for (const res of [linked, assigned]) {
+          if (allowed) expect(res.status, `${index} ${await res.clone().text()}`).toBe(201);
+          else await expectRefused(res);
+        }
+        expect(await linksOf(links)).toHaveLength(allowed ? 1 : 0);
+        expect(await assignmentsOf(carries)).toHaveLength(allowed ? 1 : 0);
+      }
+    }
+  });
+
+  it('one that installs software by itself needs the same right to link and to assign it', async () => {
+    const INSTALLS: PolicyValues = { mode: 'allowlist', remediationOptions: { autoInstall: true } };
+    for (const [permissions, ok] of [[WRITE, false], [EXECUTE, true]] as const) {
+      const env = await person(permissions);
+      const orgId = env.organization.id;
+      const installs = await softwarePolicy({ orgId }, INSTALLS);
+      const off = await softwarePolicy({ orgId }, { ...INSTALLS, name: 'Switched off', isActive: false });
+      const linkTo = async (featurePolicyId: string) => {
+        const id = await configPolicy({ orgId }, { name: `Links ${featurePolicyId}` });
+        return { id, res: await call(env, 'POST', `/configuration-policies/${id}/features`, { featureType: 'software_policy', featurePolicyId }) };
+      };
+      const linked = await linkTo(installs.id);
+      const carries = await configPolicy({ orgId }, { name: 'Carries it' });
+      await link(carries, installs.id);
+      const assigned = await call(env, 'POST', `/configuration-policies/${carries}/assignments`, { level: 'organization', targetId: orgId });
+      for (const res of [linked.res, assigned]) {
+        if (ok) expect(res.status, await res.clone().text()).toBe(201);
+        else await expectRefused(res, 'DEVICES_EXECUTE_REQUIRED');
+      }
+      expect(await linksOf(linked.id)).toHaveLength(ok ? 1 : 0);
+      expect(await assignmentsOf(carries)).toHaveLength(ok ? 1 : 0);
+      expect((await linkTo(off.id)).res.status).toBe(201);
+    }
+  });
+
   it('a partner-wide assignment needs it too', async () => {
     for (const [permissions, ok] of [[WRITE, false], [EXECUTE, true]] as const) {
       const env = await person(permissions, { scope: 'partner' });
@@ -144,13 +202,35 @@ describe('inventory actions on default lists that uninstall by themselves', () =
       const orgId = env.organization.id;
       // The title is on the list already: only the link and the assignment are new.
       const list = await softwarePolicy({ orgId }, { name: 'Default Blocklist' });
-      const res = await call(env, 'POST', '/software-inventory/deny', { softwareName: 'Zoom' });
-      if (ok) expect(res.status, await res.clone().text()).toBe(200);
-      else await expectRefused(res);
+      const deny = (confirm?: { takeover: string }) =>
+        call(env, 'POST', '/software-inventory/deny', { softwareName: 'Zoom', ...(confirm ? { confirm } : {}) });
+      const res = await deny();
+      if (ok) {
+        // The list applies to no device yet: that its stored rules come into force is asked, after the right is checked.
+        expect(res.status, await res.clone().text()).toBe(409);
+        const question = await res.json() as { code: string; confirmCode: string };
+        expect(question.code).toBe('SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED');
+        const confirmed = await deny({ takeover: question.confirmCode });
+        expect(confirmed.status, await confirmed.clone().text()).toBe(200);
+      } else await expectRefused(res);
       const configs = await getTestDb().select().from(configurationPolicies).where(eq(configurationPolicies.orgId, orgId));
       expect(configs).toHaveLength(ok ? 1 : 0);
       expect((await policyRow(list.id)).rules).toEqual(RULES);
     }
+  });
+
+  it('Clear on a list with a denied title needs the right where the list is strict, and keeps the denial', async () => {
+    const env = await person(WRITE);
+    const orgId = env.organization.id;
+    const rules = { ...RULES, denied: [{ name: 'Example Toolbar', since: '2026-01-01T00:00:00.000Z' }] };
+    const list = await softwarePolicy({ orgId }, { name: 'Default Allowlist', mode: 'allowlist', rules });
+    await expectRefused(await call(env, 'POST', '/software-inventory/clear', { softwareName: 'Zoom' }));
+    expect((await policyRow(list.id)).rules).toEqual(rules);
+    // Where unknown software is allowed, a title without its rule stays.
+    await getTestDb().update(softwarePolicies).set({ rules: { ...rules, allowUnknown: true } }).where(eq(softwarePolicies.id, list.id));
+    const cleared = await call(env, 'POST', '/software-inventory/clear', { softwareName: 'Zoom' });
+    expect(cleared.status, await cleared.clone().text()).toBe(200);
+    expect((await policyRow(list.id)).rules).toEqual({ ...rules, software: [RULES.software[1]], allowUnknown: true });
   });
 
   it('Clear off the Default Allowlist needs the right; Approve does not', async () => {

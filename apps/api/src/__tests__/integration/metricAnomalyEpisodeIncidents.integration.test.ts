@@ -97,7 +97,11 @@ describe('publisher: one dispatch per episode (W02 §11)', () => {
     expect(await publishPendingIncidents()).toEqual({ published: 0, skipped: 0, suppressed: 1 });
 
     expect(await publishPendingIncidents()).toEqual({ published: 1, skipped: 0, suppressed: 0 });
-    expect(publishEventMock).toHaveBeenLastCalledWith('anomaly.incident_opened', org.id, { incidentId: first, deviceId }, expect.any(String));
+    expect(publishEventMock).toHaveBeenLastCalledWith('anomaly.incident_opened', org.id, { incidentId: first, deviceId }, expect.any(String), { eventId: expect.any(String) });
+    // Consumers can tell that it is the same event.
+    const ids = publishEventMock.mock.calls.map((call) => (call as unknown[])[4]);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toEqual(ids[0]);
     const rows = await incidentsOf(ep.episodeId);
     expect(rows.map((r) => [r.suppressedByEpisode, r.dispatchedAt !== null, r.dispatchAttempts])).toEqual([
       [false, true, 2], [true, true, 1],

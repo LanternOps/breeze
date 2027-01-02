@@ -3,7 +3,11 @@ import type { AuthContext } from '../../middleware/auth';
 
 const mocks = vi.hoisted(() => ({ select: vi.fn(), resolve: vi.fn(), denied: vi.fn() }));
 vi.mock('../../db', () => ({ db: { select: mocks.select } }));
-vi.mock('./monitorResolver', () => ({ resolveMonitorsForDevice: mocks.resolve }));
+vi.mock('./monitorBatchResolver', () => ({
+  resolveMonitorsForDevices: async (ids: string[]) => new Map(await Promise.all(
+    ids.map(async (id) => [id, await mocks.resolve(id)] as const),
+  )),
+}));
 vi.mock('../aiToolsSiteScope', () => ({
   siteScopeCondition: vi.fn(), deviceScopeCondition: vi.fn(), deviceSiteDenied: mocks.denied,
 }));

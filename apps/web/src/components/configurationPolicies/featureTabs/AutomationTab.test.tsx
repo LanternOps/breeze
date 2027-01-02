@@ -12,6 +12,7 @@ const clearErrorMock = vi.fn();
 // The hook's last save failure, set per test (refusal rendering).
 const hookError: { error?: string; errorDetail?: { status: number; code?: string; body?: unknown } } = {};
 
+vi.mock('@/hooks/useDefaultTimezone', () => ({ useDefaultTimezone: () => 'America/Denver' }));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -256,15 +257,15 @@ describe('AutomationTab — schedule timezone picker', () => {
     expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger')).toBeTruthy();
   });
 
-  it('defaults to UTC and leaves it intact when untouched', async () => {
+  it('starts in the default zone and leaves it intact when untouched', async () => {
     addAutomation();
-    expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger').textContent).toContain('UTC');
+    expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger').textContent).toContain('America/Denver');
     fillCommandAction();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     const payload = saveMock.mock.calls[0][1];
-    expect(payload.inlineSettings.items[0].triggers[0].timezone).toBe('UTC');
+    expect(payload.inlineSettings.items[0].triggers[0].timezone).toBe('America/Denver');
   });
 });
 
@@ -939,7 +940,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
   });
 
   it.each([
-    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&search=zulu'],
+    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&includeContent=false&includeSystem=true&search=zulu'],
     [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package', '/software/catalog?limit=100&search=zulu'],
   ])('%j stays as it is through a search and a change of another field', async (action, text, searchUrl) => {
     open(action);
@@ -951,6 +952,24 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     expect(picker()).toHaveTextContent(text);
     fireEvent.change(screen.getByDisplayValue('Nightly'), { target: { value: 'Weekly' } });
     expect(await savedAction()).toEqual(action);
+  });
+
+  it('finds a script by its description on a later page, whatever the case', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://x');
+      if (url.pathname !== '/scripts') return makeJsonResponse({ data: [], pagination: { total: 0 } });
+      // The server tells upper from lower case, so its search finds nothing.
+      if (url.searchParams.has('search')) return makeJsonResponse({ data: [], pagination: { total: 0 } });
+      const data = url.searchParams.get('page') === '2'
+        ? [{ id: 's101', name: 'Zulu Cleanup', description: 'Frees Disk space' }]
+        : Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, name: `Script ${i}` }));
+      return makeJsonResponse({ data, pagination: { total: 101 } });
+    });
+    open({ type: 'run_script', scriptId: '' });
+    fireEvent.click(picker());
+    await screen.findByText('Script 1');
+    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'frees disk' } });
+    expect(await screen.findByText('Zulu Cleanup')).toBeInTheDocument();
   });
 
   it('a new automation and a schedule without a time are named in the language of the person', async () => {
@@ -975,7 +994,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     open(step, step, step, step, { type: 'run_script', scriptId: 's8' });
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
     const reads = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
-    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts?limit=200&includeContent=false&includeSystem=true')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
     expect(reads('/scripts/s8')).toBe(1);
 
@@ -983,7 +1002,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
-    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts?limit=200&includeContent=false&includeSystem=true')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
   });
 
@@ -993,5 +1012,49 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     fireEvent.click(picker());
     fireEvent.click(await screen.findByText('Near script'));
     expect(await savedAction()).toEqual({ type: 'run_script', scriptId: 's1' });
+  });
+});
+
+describe('AutomationTab — the scripts a policy can use', () => {
+  const SCRIPTS = [
+    { id: 'a', name: 'Script of A', orgId: 'org-a', isSystem: false },
+    { id: 'b', name: 'Script of B', orgId: 'org-b', isSystem: false },
+    { id: 'all', name: 'For everyone', orgId: null, isSystem: false },
+    { id: 'sys', name: 'Built in', orgId: null, isSystem: true },
+  ];
+  const openPicker = async (orgId: string | null) => {
+    render(
+      <AutomationTab policyId="policy-1" linkedPolicyId={null} onLinkChanged={vi.fn()} orgId={orgId} existingLink={{
+        id: 'l1', featureType: 'automation', featurePolicyId: null,
+        inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggers: [], actions: [{ type: 'run_script', scriptId: '' }], onFailure: 'stop' }] },
+      }} />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!);
+    await screen.findByText('For everyone');
+  };
+  const listed = () => [...document.querySelectorAll('[data-picker-row] .font-medium')].map((e) => e.textContent);
+
+  // The API as it is for all organizations: `orgId` narrows the list, `includeSystem` adds the built-in ones.
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://x');
+      if (url.pathname !== '/scripts') return makeJsonResponse({ data: [], pagination: { total: 0 } });
+      const org = url.searchParams.get('orgId');
+      const data = SCRIPTS.filter((s) => (s.isSystem ? url.searchParams.get('includeSystem') === 'true' : !org || !s.orgId || s.orgId === org))
+        .filter((s) => s.name.includes(url.searchParams.get('search') ?? ''));
+      return makeJsonResponse({ data, pagination: { total: data.length } });
+    });
+  });
+
+  it('for a policy of one organization: its own, those for all and the built-in ones', async () => {
+    await openPicker('org-a');
+    expect(listed()).toEqual(['Script of A', 'For everyone', 'Built in']);
+  });
+
+  it('for a policy of the MSP: none of a single organization', async () => {
+    await openPicker(null);
+    expect(listed()).toEqual(['For everyone', 'Built in']);
   });
 });

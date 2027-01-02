@@ -17,6 +17,10 @@ describe('savedNavPins', () => {
       '/vulnerabilities', '/not-shown-here', '/scripts',
     ]);
   });
+
+  it('reads a pin of Sites saved under its former address, once', () => {
+    expect(savedNavPins(['/scripts', '/settings/sites', '/remote', '/sites'])).toEqual(['/scripts', '/sites', '/remote']);
+  });
 });
 
 describe('applyNavPinEdits', () => {

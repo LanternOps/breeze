@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { handleActionError, runAction } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
@@ -59,6 +60,7 @@ export default function ExternalBackupCard({
   const [row, setRow] = useState<ProviderDeviceRow | null>(null);
   const [error, setError] = useState<LoadError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -87,7 +89,7 @@ export default function ExternalBackupCard({
 
   const handleUnlink = async () => {
     if (!row) return;
-    if (!window.confirm(t('backupHealth.external.unlinkConfirm'))) return;
+    setAsking(false);
     setBusy(true);
     try {
       await runAction({
@@ -243,13 +245,24 @@ export default function ExternalBackupCard({
           type="button"
           data-testid="external-backup-unlink"
           disabled={busy}
-          onClick={() => void handleUnlink()}
+          onClick={() => setAsking(true)}
           className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unlink className="h-4 w-4" />}
           {t('backupHealth.external.unlink')}
         </button>
       </div>
+      <ConfirmDialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        onConfirm={() => void handleUnlink()}
+        variant="warning"
+        title={t('backupHealth.external.unlinkTitle', { device: row.vendorDeviceName })}
+        message={t('backupHealth.external.unlinkConfirm')}
+        confirmLabel={t('backupHealth.external.unlink')}
+        confirmTestId="external-backup-unlink-confirm"
+        dialogTestId="external-backup-unlink-dialog"
+      />
     </div>
   );
 }

@@ -34,10 +34,15 @@ export const deviceEventLogs = pgTable('device_event_logs', {
   eventId: varchar('event_id', { length: 100 }),
   message: text('message').notNull(),
   details: jsonb('details').$type<Record<string, unknown>>(),
+  // Stored while the organization forwarded its logs. A trigger clears it when the
+  // event follows its device to another organization (2027-03-03-101700).
+  toForward: boolean('to_forward').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   deviceIdx: index('device_event_logs_device_idx').on(table.deviceId),
   orgTimestampIdx: index('device_event_logs_org_ts_idx').on(table.orgId, table.timestamp),
+  // Log forwarding reads in the order the events were stored (2027-03-03-100700, built CONCURRENTLY).
+  orgCreatedIdx: index('device_event_logs_org_created_idx').on(table.orgId, table.createdAt),
   categoryLevelIdx: index('device_event_logs_cat_level_idx').on(table.category, table.level),
   searchVectorIdx: index('device_event_logs_search_vector_idx').using('gin', sql`search_vector`),
   messageTrgmIdx: index('device_event_logs_message_trgm_idx').using('gin', sql`message gin_trgm_ops`),

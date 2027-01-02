@@ -545,7 +545,7 @@ describe('CIS hardening — site-scope enforcement', () => {
       // Approval update
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(undefined),
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: ACTION_ID }]) }),
         }),
       } as never);
       vi.mocked(scheduleCisRemediationWithResult).mockResolvedValueOnce({

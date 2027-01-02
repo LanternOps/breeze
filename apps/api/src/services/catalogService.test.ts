@@ -566,6 +566,9 @@ describe('listCatalogItemsPage', () => {
     [{}, /lower\(catalog_items\.name\) ASC NULLS LAST/],
     [{ sort: 'name', dir: 'desc' }, /lower\(catalog_items\.name\) DESC NULLS LAST/],
     [{ sort: 'unitPrice', dir: 'desc' }, /unit_price[\s\S]*currency_code[\s\S]*DESC NULLS LAST/],
+    [{ sort: 'type', dir: 'asc' }, /item_type::text ASC NULLS LAST/],
+    [{ sort: 'sku', dir: 'desc' }, /NULLIF\(lower\(catalog_items\.sku\), ''\) DESC NULLS LAST/],
+    [{ sort: 'cost', dir: 'desc' }, /cost_basis[\s\S]*currency_code = catalog_items\.cost_currency\) DESC NULLS LAST/],
     [{ sort: 'margin', dir: 'asc' }, /cost_basis[\s\S]*NULLIF[\s\S]*ASC NULLS LAST/],
   ])('orders the whole catalog by %j and breaks ties by id', async (query, expected) => {
     await page(query);

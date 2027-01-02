@@ -53,6 +53,7 @@ import {
 } from '../db/schema';
 import { and, eq, desc, or, isNull, isNotNull, sql, inArray, notInArray, asc, getTableColumns, SQL } from 'drizzle-orm';
 import { canManagePartnerWidePolicies, PartnerWideWriteDeniedError } from './partnerWideAccess';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 import { policyAccessCondition, policyReadCondition } from './configPolicyReadScope';
 import { appliesToOrgCondition, notAppliedCondition } from './configPolicyListFilters';
 import { buildRoleOsFilterConditions } from './featureConfigResolver';
@@ -62,6 +63,7 @@ import {
   PolicyHasChildrenError,
 } from './configPolicyOwnership';
 import { pgErrorCode, pgErrorConstraint, isPgForeignKeyViolationCode } from '../utils/pgErrors';
+import { chosenOrder, textOrder } from '../utils/listSort';
 import { captureException } from './sentry';
 import { z } from 'zod';
 import {
@@ -127,6 +129,7 @@ import {
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import { assertPamInEffectChangeAuthorized, assertPamLinkWriteAuthorized } from './configPolicyPamLink';
+import { lockConfigPolicies } from './configPolicyRowLock';
 export {
   PAM_LINK_MANAGE_POLICY_MESSAGE,
   PamLinkWriteError,
@@ -1100,7 +1103,14 @@ export async function listEligibleParentPolicies(
 
 export async function listConfigPolicies(
   auth: AuthContext,
-  filters: { status?: string; search?: string; orgId?: string; appliesToOrgId?: string; notApplied?: boolean },
+  filters: {
+    status?: string; search?: string; orgId?: string; appliesToOrgId?: string; notApplied?: boolean;
+    /** Only policies with a link of their own for this feature; one that only inherits it is left out. */
+    featureType?: ConfigFeatureType;
+    /** Absent = the last change, newest first. */
+    sort?: 'name' | 'status' | 'owner' | 'updatedAt';
+    order?: 'asc' | 'desc';
+  },
   pagination: { page: number; limit: number }
 ) {
   const conditions: SQL[] = [];
@@ -1132,8 +1142,9 @@ export async function listConfigPolicies(
   }
   if (filters.appliesToOrgId) {
     // W03a: every policy this org owns (#12567), plus the MSP-managed ones
-    // that apply to it or are inactive and apply nowhere yet (Q3). The org's partner is read in the caller's context, as
-    // the orgId filter above reads it; a missing or invisible org fails closed
+    // that apply to it, or that are inactive or archived and apply nowhere (Q3,
+    // #16056). The org's partner is read in the caller's context, as the orgId
+    // filter above reads it; a missing or invisible org fails closed
     // to that org's own policies.
     const [appliesOrg] = await db
       .select({ partnerId: organizations.partnerId })
@@ -1151,8 +1162,15 @@ export async function listConfigPolicies(
     const escaped = filters.search.replace(/[%_\\]/g, '\\$&');
     conditions.push(sql`${configurationPolicies.name} ILIKE ${'%' + escaped + '%'}`);
   }
+  if (filters.featureType) {
+    conditions.push(sql`EXISTS (SELECT 1 FROM ${configPolicyFeatureLinks} WHERE ${configPolicyFeatureLinks.configPolicyId} = ${configurationPolicies.id} AND ${configPolicyFeatureLinks.featureType} = ${filters.featureType})`);
+  }
 
   const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
+
+  // The policies of the whole partner have no organization to sort by: they
+  // stand together after all organizations, in both directions.
+  const ownerGroup = filters.sort === 'owner' ? [asc(isNull(configurationPolicies.orgId))] : [];
 
   const countResult = await db
     .select({ count: sql<number>`count(*)` })
@@ -1167,7 +1185,13 @@ export async function listConfigPolicies(
     .from(configurationPolicies)
     .leftJoin(organizations, eq(configurationPolicies.orgId, organizations.id))
     .where(whereCondition)
-    .orderBy(desc(configurationPolicies.updatedAt), desc(configurationPolicies.id))
+    .orderBy(...ownerGroup, ...chosenOrder({
+      name: textOrder(configurationPolicies.name),
+      // The order of the enum: active, inactive, archived.
+      status: configurationPolicies.status,
+      owner: textOrder(organizations.name),
+      updatedAt: configurationPolicies.updatedAt,
+    }, filters), desc(configurationPolicies.updatedAt), desc(configurationPolicies.id))
     .limit(pagination.limit)
     .offset(offset);
 
@@ -1293,6 +1317,7 @@ export async function updateConfigPolicy(
     scheduleComplianceAlertReconcile({ configPolicyId: id }, 'policy-status');
     // A switched-on/off policy carrying vendor updates changes its devices' winning link (#11242).
     scheduleOemPolicySideRefresh({ configPolicyId: id, onlyIfOemLinked: true }, 'policy-status');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId: id, onlyIfPatchLinked: true });
     // Only an active config policy's Peripheral Control link governs devices
     // (#9619); a no-op when the policy carries no peripheral link.
     schedulePeripheralLinkReconcile({ configPolicyId: id, standalone: true }, 'policy-status');
@@ -1351,6 +1376,7 @@ export async function deleteConfigPolicy(id: string, auth: AuthContext, options:
       : existing.partnerId ? { partnerId: existing.partnerId } : null;
     if (deleted && owner) scheduleComplianceAlertReconcile(owner, 'policy-delete');
     if (deleted && owner) scheduleOemPolicySideRefresh(owner, 'policy-delete');
+    if (deleted && owner) schedulePatchComplianceMarks({ kind: 'policy-owner', owner });
     if (deleted && peripheralScope) {
       schedulePeripheralLinkReconcile({ ...peripheralScope, standalone: true }, 'policy-delete');
     }
@@ -3082,6 +3108,9 @@ export async function addFeatureLink(
   if (added && featureType === 'oem_updates') {
     scheduleOemPolicySideRefresh({ configPolicyId }, 'feature-link-add');
   }
+  if (added && featureType === 'patch') {
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId });
+  }
   // #9619: a Peripheral Control link is authoritative for which devices get the
   // linked peripheral policy; linking moves devices in/out of it.
   if (added && featureType === 'peripheral_control' && added.featurePolicyId) {
@@ -3441,6 +3470,7 @@ export async function updateFeatureLink(
     }
     if (existing.featureType === 'compliance') updatedComplianceOf = existing.configPolicyId;
     if (existing.featureType === 'oem_updates') updatedOemUpdatesOf = existing.configPolicyId;
+    if (existing.featureType === 'patch') schedulePatchComplianceMarks({ kind: 'policy', configPolicyId: existing.configPolicyId });
     if (existing.featureType === 'peripheral_control' && updates.featurePolicyId !== undefined) {
       // Re-pointing the link moves devices out of the old policy and into the new one.
       peripheralLinkChange = {
@@ -3504,6 +3534,9 @@ export async function removeFeatureLink(linkId: string, configPolicyId: string, 
   if (removed?.featureType === 'oem_updates') {
     scheduleOemPolicySideRefresh({ configPolicyId }, 'feature-link-remove');
   }
+  if (removed?.featureType === 'patch') {
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId });
+  }
   // Unlinking returns the peripheral policy to its own targeting (#9619). A
   // `kept` row stayed live, so nothing changed for it.
   if (removed && !('kept' in removed && removed.kept)
@@ -3516,9 +3549,21 @@ export async function removeFeatureLink(linkId: string, configPolicyId: string, 
   return removed;
 }
 
+/**
+ * Notes on the policy that its reach or settings changed, where the change itself
+ * leaves no newer row: a removed link or assignment, an assignment edited in place.
+ * The schedule look-backs go by it (services/scheduleLookback.ts).
+ */
+export async function noteConfigPolicyChanged(executor: DbExecutor, configPolicyIds: readonly string[]): Promise<void> {
+  if (configPolicyIds.length === 0) return;
+  await executor.update(configurationPolicies).set({ updatedAt: new Date() })
+    .where(inArray(configurationPolicies.id, [...new Set(configPolicyIds)]));
+}
+
 async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: string, options: FeatureLinkRemoveOptions) {
   return db.transaction(async (tx) => {
     const predicate = and(eq(configPolicyFeatureLinks.id, linkId), eq(configPolicyFeatureLinks.configPolicyId, configPolicyId));
+    await lockConfigPolicies(tx, [configPolicyId]);
     const [existing] = await tx.select().from(configPolicyFeatureLinks).where(predicate).for('update');
     if (!existing) return null;
     assertPamLinkWriteAuthorized(existing.featureType, options.codeAuthority);
@@ -3569,6 +3614,10 @@ async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: st
     // same type: code that link runs needs the authority authoring it needs.
     await assertInheritedCodeAllowed(tx, configPolicyId, existing.featureType, options.codeAuthority);
     const [deleted] = await tx.delete(configPolicyFeatureLinks).where(predicate).returning();
+    // The policy can now follow its parent's link of the type. No row of its own
+    // is left to say since when, and an occurrence from before the change must
+    // not be caught up (services/scheduleLookback.ts).
+    if (deleted) await noteConfigPolicyChanged(tx, [configPolicyId]);
     return deleted ? { ...deleted, kept: false as const } : null;
   });
 }
@@ -3691,6 +3740,7 @@ export async function assignPolicy(
   if (assignment) {
     scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-add');
     scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-add');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
     // A new assignment brings a linked peripheral policy to the target's devices (#9619).
     schedulePeripheralLinkReconcile({ configPolicyId, assignments: [{ level, targetId }] }, 'assignment-add');
   }
@@ -3742,6 +3792,7 @@ export async function updateAssignment(
     eq(configPolicyAssignments.id, assignmentId),
     eq(configPolicyAssignments.configPolicyId, configPolicyId),
   );
+  await lockConfigPolicies(executor, [configPolicyId]);
   // Under a row lock (the caller's transaction): the priority and filters
   // compared below decide which check applies, so a concurrent edit of the
   // same row waits until this write lands instead of changing them in between.
@@ -3793,8 +3844,10 @@ export async function updateAssignment(
 
   const [updated] = await executor.update(configPolicyAssignments).set(changes).where(match).returning();
   if (!updated) return null;
+  await noteConfigPolicyChanged(executor, [configPolicyId]);
   scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-update');
   scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-update');
+  schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
   schedulePeripheralLinkReconcile(
     { configPolicyId, assignments: [{ level: updated.level, targetId: updated.targetId }] },
     'assignment-update',
@@ -4195,6 +4248,7 @@ export async function getAssignments(assignmentIds: readonly string[], configPol
 }
 
 export async function unassignPolicy(assignmentId: string, configPolicyId: string, options: PolicyInEffectOptions = {}) {
+  await lockConfigPolicies(db, [configPolicyId]);
   // Removing an assignment of a policy that carries PAM settings hands its
   // devices to the next policy's settings or the organization's fallback.
   await assertPamInEffectChangeAuthorized(db, configPolicyId, options.codeAuthority);
@@ -4221,8 +4275,10 @@ export async function unassignPolicy(assignmentId: string, configPolicyId: strin
     .where(match)
     .returning();
   if (deleted) {
+    await noteConfigPolicyChanged(db, [configPolicyId]);
     scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-remove');
     scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-remove');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
     schedulePeripheralLinkReconcile(
       { configPolicyId, assignments: [{ level: deleted.level, targetId: deleted.targetId }] },
       'assignment-remove',

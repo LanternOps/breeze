@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import {
-  NEIGHBOR_SOURCE_CAP, buildNeighborEvidenceIndex, canonicalMac, qualifyNeighborRow, readNeighborEvidence, topologyOsContextKey,
+  NEIGHBOR_CACHE_ONLY_ROWS_PER_SOURCE_CAP, NEIGHBOR_SOURCE_CAP, buildNeighborEvidenceIndex, canonicalMac, qualifyNeighborRow, readNeighborEvidence, topologyOsContextKey,
   type InterfaceRowInput, type NeighborObserverBaseline, type NeighborRowInput,
 } from './neighborEvidence';
 
@@ -192,6 +192,24 @@ describe('readNeighborEvidence query shape', () => {
     expect(beforeCap).toContain('topology_collection_sources');
     // Nothing up to the source cap may detoast or evaluate a baseline document.
     expect(beforeCap).not.toMatch(/baseline/);
+  });
+
+  it('reads the rows without an inventory match only when asked, under their own cap (#7842)', async () => {
+    let capped = 1;
+    const executed: string[] = [];
+    const unmatched = Array.from({ length: NEIGHBOR_CACHE_ONLY_ROWS_PER_SOURCE_CAP + 1 }, (_, index) => ({ rowKey: `r${index}` }));
+    const tx = { execute: async (query: SQL) => { executed.push(new PgDialect().sqlToQuery(query).sql); return [{ capped, sources: [{ protocol: 'neighbors', confirmedAt: null, expiresAt: null, rows: [], cacheOnlyRows: unmatched }] }]; } };
+    const read = (options?: { cacheOnly?: boolean }) => readNeighborEvidence(tx as never, { orgId: OBSERVER, siteId: SOURCE }, 'overview', { physical: true, excluded: new Set() }, ['10.1.2.80'], options);
+    const asked = (await read({ cacheOnly: true })).baselines[0]!;
+    expect(asked.rowsTruncated).toBe(false);
+    expect(asked.cacheOnly!.truncated).toBe(true);
+    expect(asked.cacheOnly!.rows).toHaveLength(NEIGHBOR_CACHE_ONLY_ROWS_PER_SOURCE_CAP);
+    expect((await read()).baselines[0]!.cacheOnly).toBeUndefined();
+    // Many sources share one budget.
+    capped = NEIGHBOR_SOURCE_CAP + 1;
+    expect((await read({ cacheOnly: true })).baselines[0]!.cacheOnly).toMatchObject({ truncated: true, rows: { length: 64 } });
+    expect(executed[0]).toContain('known AS MATERIALIZED');
+    expect(executed[1]).not.toMatch(/known AS MATERIALIZED|cacheOnlyRows/);
   });
 
   it('asks nothing when there is nothing to ask about', async () => {

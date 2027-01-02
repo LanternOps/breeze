@@ -18,19 +18,28 @@ on:
     # bundle even when nothing landed that day.
     - cron: '17 6 * * 1'
 
+# The weekly run gets its own group, so a merge to main never cancels it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-weekly' || '' }}
   cancel-in-progress: true
+
+env:
+  # As in ci.yml: git gives up on a crawling checkout, and actions/checkout tries
+  # again on a new connection (three attempts).
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
 
 permissions:
   actions: read
   contents: read
   security-events: write
 
+# Every job sets `timeout-minutes`: without one a hung job may run for 360 minutes.
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

@@ -41,7 +41,7 @@ const resolveAllBackupAssignedDevicesMock = vi.fn();
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'limit', 'for', 'returning', 'values', 'set']) {
+  for (const method of ['from', 'leftJoin', 'where', 'limit', 'for', 'returning', 'values', 'set']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   chain.onConflictDoUpdate = vi.fn(() => Promise.resolve(resolvedValue));
@@ -302,6 +302,27 @@ describe('hyperv routes', () => {
     const body = await res.json();
     expect(body.vms).toEqual([]);
     expect(body.total).toBe(0);
+  });
+
+  it('names the host of each VM, also of one without a Hyper-V backup policy', async () => {
+    resolveAllBackupAssignedDevicesMock.mockClear();
+    selectMock.mockReturnValueOnce(chainMock([
+      { id: 'v-1', deviceId: 'device-1', vmName: 'dc-01', deviceDisplayName: 'Main host', deviceHostname: 'hv-01' },
+      { id: 'v-2', deviceId: 'device-2', vmName: 'dc-01', deviceDisplayName: '', deviceHostname: 'hv-02' },
+      { id: 'v-3', deviceId: 'device-3', vmName: 'dc-01', deviceDisplayName: null, deviceHostname: null },
+    ]));
+    const res = await app.request('/backup/hyperv/vms', { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      vms: [
+        { id: 'v-1', deviceId: 'device-1', vmName: 'dc-01', deviceName: 'Main host', deviceHostname: 'hv-01' },
+        { id: 'v-2', deviceId: 'device-2', vmName: 'dc-01', deviceName: 'hv-02', deviceHostname: 'hv-02' },
+        { id: 'v-3', deviceId: 'device-3', vmName: 'dc-01', deviceName: null, deviceHostname: null },
+      ],
+      total: 3,
+    });
+    // The names do not come from the backup policies.
+    expect(resolveAllBackupAssignedDevicesMock).not.toHaveBeenCalled();
   });
 
   it('returns only Hyper-V-protected Windows discovery targets', async () => {

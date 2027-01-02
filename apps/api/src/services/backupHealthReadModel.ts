@@ -35,6 +35,7 @@ import {
   isLargeBackupOutdated,
   saasWorkloadLabel,
   type BackupHealth,
+  type BackupHealthOrder,
   type BackupHealthRow,
   type BackupHealthSummary,
   type ExternalBackupStatus,
@@ -59,12 +60,15 @@ import {
   decodeBackupHealthCursor,
   encodeBackupHealthCursor,
   type BackupHealthCursor,
+  type DerivedStatusFilter,
 } from './backupHealthCursor';
+import { pageOfOrderedRows, type OrderedBackupHealthCursor } from './backupHealthOrder';
 import {
   BACKUP_HISTORY_DAYS,
   buildHistoryWindow,
   fillHistoryWindow,
   foldBackupHealthSummary,
+  derivedRowFilter,
   foldJobsIntoDays,
   foldProviderLedgerIntoDays,
   emptyBackupHealthSummary,
@@ -86,8 +90,9 @@ export interface BackupHealthScope {
   siteIds?: string[];
 }
 
-export interface BackupHealthFilter {
+export interface BackupHealthFilter extends DerivedStatusFilter {
   health?: BackupHealth[];
+  /** What the provider or the latest job says, matched in SQL. `lastStatus` is the status that the row shows. */
   status?: ExternalBackupStatus[];
   search?: string;
 }
@@ -106,7 +111,7 @@ export interface BackupHealthListOptions {
 
 export type BackupHealthSummaryOptions = Omit<BackupHealthListOptions, 'page' | 'labels'>;
 
-/** Rows pulled per SQL batch while a health filter is narrowing the page. */
+/** Rows pulled per SQL batch while a derived filter (health, lastStatus, recency) is narrowing the page. */
 export const BACKUP_HEALTH_SCAN_BATCH = 500;
 /** Ceiling on batches per request, so a fleet that is 100% healthy cannot make
  *  `?health=critical` walk the whole table in one HTTP request. */
@@ -171,7 +176,6 @@ function latestJobSubquery(orgIds: string[]) {
       status: backupJobs.status,
       startedAt: backupJobs.startedAt,
       createdAt: backupJobs.createdAt,
-      totalSize: backupJobs.totalSize,
       errorCount: backupJobs.errorCount,
       rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
     })
@@ -190,6 +194,7 @@ function latestSuccessSubquery(orgIds: string[]) {
       completedAt: backupJobs.completedAt,
       startedAt: backupJobs.startedAt,
       createdAt: backupJobs.createdAt,
+      totalSize: backupJobs.totalSize,
       // DEVIATION (forced by real Postgres, not caught by the mocked unit
       // test): named `successRn`, not `rn`. Drizzle renders a raw-`sql`
       // `.as()` column reference back out UNQUALIFIED (bare `"rn"`, no
@@ -350,7 +355,9 @@ function buildBreezeLeg(
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.
       lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
-      totalSize: latest.totalSize,
+      // Of the run that can be restored: a stopped, failed or running one carries
+      // the size it planned, which is not stored (#14381).
+      totalSize: success.totalSize,
       errorsCount: latest.errorCount,
       hasJobs: sql<boolean>`(${latest.deviceId} is not null)`.as('hasJobs'),
       // Newest REAL test restore (a simulated run proves nothing). Correlated
@@ -557,10 +564,10 @@ export async function listBackupHealthRows(
   const now = opts.now ?? new Date();
   const labels = opts.labels ?? 'vendor';
   const limit = Math.max(1, opts.page.limit);
-  const healthFilter = opts.filter?.health?.length ? new Set(opts.filter.health) : null;
-  // No health filter => exactly one batch of limit+1. The over-fetch loop only
+  const passes = derivedRowFilter(opts.filter);
+  // No derived filter => exactly one batch of limit+1. The over-fetch loop only
   // costs anything when a derived predicate is doing the narrowing.
-  const batchSize = healthFilter ? Math.min(BACKUP_HEALTH_SCAN_BATCH, (limit + 1) * 4) : limit + 1;
+  const batchSize = passes ? Math.min(BACKUP_HEALTH_SCAN_BATCH, (limit + 1) * 4) : limit + 1;
 
   let cursor = decodeBackupHealthCursor(opts.page.cursor);
   const kept: BackupHealthRow[] = [];
@@ -583,7 +590,11 @@ export async function listBackupHealthRows(
     for (const r of breezeRaw) if (r.largeBackups?.length) largeBackups.set(r.key, r.largeBackups);
     const providerRows = providerRaw.map((r) => toProviderHealthRow(r, { now, labels }));
     const merged = mergeSortedRows(breezeRows, providerRows, batchSize);
-    if (merged.length === 0) break;
+    if (merged.length === 0) {
+      // The batch before ended with the last row: there is no next page.
+      exhausted = true;
+      break;
+    }
 
     // Both legs short AND nothing was dropped by the merge's own limit => the
     // scan reached the end of the feed.
@@ -594,7 +605,7 @@ export async function listBackupHealthRows(
 
     cursor = cursorFromRow(merged[merged.length - 1]!);
     for (const row of merged) {
-      if (healthFilter && !healthFilter.has(row.health)) continue;
+      if (passes && !passes(row)) continue;
       kept.push(row);
       if (kept.length >= limit + 1) break;
     }
@@ -606,27 +617,26 @@ export async function listBackupHealthRows(
 
   let nextCursor: string | null = null;
   if (hasMore && last) {
-    nextCursor = encodeBackupHealthCursor(cursorFromRow(last));
+    nextCursor = encodeBackupHealthCursor(cursorFromRow(last), opts.filter);
   } else if (!exhausted && cursor) {
-    // The batch cap stopped a health-filtered scan mid-feed. Hand back where we
+    // The batch cap stopped a filtered scan mid-feed. Hand back where we
     // got to so the client keeps walking rather than believing the fleet ends
     // here.
-    nextCursor = encodeBackupHealthCursor(cursor);
+    nextCursor = encodeBackupHealthCursor(cursor, opts.filter);
   }
 
   await attachHistory(rows, now, largeBackups);
   return { rows, nextCursor };
 }
 
-// ── summary ────────────────────────────────────────────────────────────────
+// ── every row of a scope ───────────────────────────────────────────────────
 
-export async function summarizeBackupHealth(
+/** Every row that the options select, unordered, and the large backups of the Breeze ones. `complete`: no source reached the limit of one read. */
+async function readScopeRows(
   scope: BackupHealthScope,
-  opts: BackupHealthSummaryOptions = {},
-): Promise<BackupHealthSummary> {
-  if (scope.orgIds.length === 0 || scope.siteIds?.length === 0) return emptyBackupHealthSummary();
-
-  const now = opts.now ?? new Date();
+  opts: BackupHealthSummaryOptions,
+  now: Date,
+): Promise<{ rows: BackupHealthRow[]; largeBackups: Map<string, LargeBackupState[]>; complete: boolean }> {
   // Same builders as the list, so a filter can never mean two different things
   // between the bars and the table underneath them.
   const listOpts: BackupHealthListOptions = { ...opts, page: { limit: BACKUP_HEALTH_SUMMARY_MAX_ROWS } };
@@ -639,7 +649,8 @@ export async function summarizeBackupHealth(
       : Promise.resolve([] as ProviderLegRow[]),
   ]);
 
-  if (breezeRaw.length >= BACKUP_HEALTH_SUMMARY_MAX_ROWS || providerRaw.length >= BACKUP_HEALTH_SUMMARY_MAX_ROWS) {
+  const complete = breezeRaw.length < BACKUP_HEALTH_SUMMARY_MAX_ROWS && providerRaw.length < BACKUP_HEALTH_SUMMARY_MAX_ROWS;
+  if (!complete) {
     // Not silent: a partial fleet reported as the whole one is exactly the kind
     // of false assurance this feature exists to remove.
     console.warn(
@@ -647,12 +658,57 @@ export async function summarizeBackupHealth(
     );
   }
 
+  const largeBackups = new Map<string, LargeBackupState[]>();
+  for (const r of breezeRaw) if (r.largeBackups?.length) largeBackups.set(r.key, r.largeBackups);
   const rows = [
     ...breezeRaw.map((r) => toBreezeHealthRow(r, { now })),
     ...providerRaw.map((r) => toProviderHealthRow(r, { now, labels: 'vendor' })),
-  ].filter((row) => !opts.filter?.health?.length || opts.filter.health.includes(row.health));
+  ].filter(derivedRowFilter(opts.filter) ?? (() => true));
+  return { rows, largeBackups, complete };
+}
 
-  return foldBackupHealthSummary(rows);
+// ── summary ────────────────────────────────────────────────────────────────
+
+export async function summarizeBackupHealth(
+  scope: BackupHealthScope,
+  opts: BackupHealthSummaryOptions = {},
+): Promise<BackupHealthSummary> {
+  if (scope.orgIds.length === 0 || scope.siteIds?.length === 0) return emptyBackupHealthSummary();
+  return foldBackupHealthSummary((await readScopeRows(scope, opts, opts.now ?? new Date())).rows);
+}
+
+// ── list in a chosen order ─────────────────────────────────────────────────
+
+/**
+ * One page of the list in the order asked for, with the summary over it.
+ *
+ * The summary needs every row of the scope anyway, so the same read is ordered
+ * here and there is no second query. The labels are the vendor's
+ * (`toProviderHealthRow`): this is for the technicians' route only.
+ *
+ * A source that reaches the limit of one read may have rows behind it, which no
+ * page of this order would ever show. Nothing is ordered then (`complete: false`):
+ * the walk of `listBackupHealthRows` is the one that reaches them. The counts are of
+ * the rows that were read, so the summary says that they are lower limits (`incomplete`).
+ */
+export async function listOrderedBackupHealth(
+  scope: BackupHealthScope,
+  opts: BackupHealthSummaryOptions,
+  page: { by: BackupHealthOrder; after: OrderedBackupHealthCursor | null; limit: number },
+): Promise<
+  | { complete: true; rows: BackupHealthRow[]; nextCursor: string | null; summary: BackupHealthSummary }
+  | { complete: false; summary: BackupHealthSummary & { incomplete: true } }
+> {
+  if (scope.orgIds.length === 0 || scope.siteIds?.length === 0) {
+    return { complete: true, rows: [], nextCursor: null, summary: emptyBackupHealthSummary() };
+  }
+  const now = opts.now ?? new Date();
+  const all = await readScopeRows(scope, opts, now);
+  const summary = foldBackupHealthSummary(all.rows);
+  if (!all.complete) return { complete: false, summary: { ...summary, incomplete: true } };
+  const { rows, nextCursor } = pageOfOrderedRows(all.rows, page.by, page.after, Math.max(1, page.limit), opts.filter);
+  await attachHistory(rows, now, all.largeBackups);
+  return { complete: true, rows, nextCursor, summary };
 }
 
 // ── coverage helpers ───────────────────────────────────────────────────────
@@ -822,6 +878,16 @@ export async function getLargeBackupAttention(
 
 // ── attention items ────────────────────────────────────────────────────────
 
+/** `deviceId` and `deviceName` only for an endpoint that is linked to a device here; the name is the vendor's, as in the title. */
+export interface ProviderAttentionItem {
+  id: string;
+  title: string;
+  description: string;
+  severity: 'critical';
+  deviceId?: string;
+  deviceName?: string;
+}
+
 /**
  * Up to `opts.limit` critical provider rows for one org, for the dashboard's
  * attention list.
@@ -848,7 +914,7 @@ export async function getLargeBackupAttention(
 export async function getProviderAttentionItems(
   orgId: string,
   opts: { allowedDeviceIds: string[] | null; limit: number; now?: Date },
-): Promise<Array<{ id: string; title: string; description: string; severity: 'critical' }>> {
+): Promise<ProviderAttentionItem[]> {
   const conditions: Array<SQL | undefined> = [eq(backupProviderDevices.orgId, orgId)];
   if (opts.allowedDeviceIds) {
     // Site-restricted: only rows attributable to a device this caller may see.
@@ -880,6 +946,7 @@ export async function getProviderAttentionItems(
     .select({
       id: backupProviderDevices.id,
       name: backupProviderDevices.vendorDeviceName,
+      breezeDeviceId: backupProviderDevices.breezeDeviceId,
       accountType: backupProviderDevices.accountType,
       dataSources: backupProviderDevices.dataSources,
       // Partner-axis LEFT JOIN: null under an org token (D-11).
@@ -900,7 +967,7 @@ export async function getProviderAttentionItems(
     .orderBy(backupProviderDevices.id)
     .limit(BACKUP_HEALTH_SCAN_BATCH);
 
-  const items: Array<{ id: string; title: string; description: string; severity: 'critical' }> = [];
+  const items: ProviderAttentionItem[] = [];
   let afterId: string | null = null;
   for (let batch = 0; batch < BACKUP_HEALTH_MAX_BATCHES; batch += 1) {
     const rows = await readPage(afterId);
@@ -928,6 +995,7 @@ export async function getProviderAttentionItems(
         // customer, spelled the way Breeze spells it.
         description: saas ? `${customer} — ${workload} backup — ${row.status}` : `${row.name} (${customer}) — ${row.status}`,
         severity: 'critical',
+        ...(row.breezeDeviceId && !saas && { deviceId: row.breezeDeviceId, deviceName: row.name }),
       });
       if (items.length >= opts.limit) return items;
     }

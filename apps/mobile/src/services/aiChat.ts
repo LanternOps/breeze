@@ -299,7 +299,7 @@ export type AiStreamEvent =
   | { type: 'approval_required'; executionId: string; toolName: string; description?: string; approvalRequestId?: string }
   | PlanStreamEvent
   // W05: what actually ran this turn, and the alternatives after a refusal.
-  | { type: 'turn_model'; turnModel: AiTurnModel }
+  | { type: 'turn_model'; turnModel: AiTurnModel | null }
   | { type: 'model_refusal'; category: string | null; alternatives: Array<{ offeringId: string; displayName: string }>; docsUrl?: string }
   | { type: 'error'; message: string }
   | { type: 'done' }

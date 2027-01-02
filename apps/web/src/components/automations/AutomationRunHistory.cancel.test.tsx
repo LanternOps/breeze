@@ -128,6 +128,21 @@ describe('Cancel run affordance', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/automations/runs/run-1/cancel', expect.objectContaining({ method: 'POST' }));
   });
 
+  it('Escape closes nothing while the cancel is being sent, so what could not be stopped is still shown', async () => {
+    let answer!: (r: Response) => void;
+    fetchWithAuthMock.mockImplementation(() => new Promise<Response>((done) => { answer = done; }));
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<AutomationRunHistory runs={[makeRun()]} isOpen onClose={onClose} permissions={withAutomationsWrite} />);
+    await user.click(screen.getByTestId('cancel-run'));
+    await user.click(screen.getByTestId('confirm-cancel-run'));
+    await user.keyboard('{Escape}{Escape}');
+    expect(screen.getByTestId('confirm-cancel-run')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    answer(jsonResponse({ executionsStopped: 1, uncancellableActions: [{ type: 'send_notification' }] }));
+    expect(await screen.findByTestId('uncancellable-actions')).toBeInTheDocument();
+  });
+
   it('renders no uncancellable-actions banner when the cancel fully succeeded', async () => {
     fetchWithAuthMock.mockResolvedValue(
       jsonResponse({ success: true, run: { id: 'run-1', status: 'cancelled' }, executionsStopped: 4, uncancellableActions: [] }),

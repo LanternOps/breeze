@@ -2,13 +2,14 @@ import { z } from 'zod';
 import { DEVICE_LIST_PAGE_SIZES } from '../types/deviceList';
 import type { DeviceListPageSize } from '../types/deviceList';
 import { isDeviceListSortKey } from '../constants/deviceListColumns';
+import { MAX_PROJECTIONS } from '../constants/deviceListLimits';
 import { filterConditionGroupSchema } from './filters';
 import type { FilterConditionGroup } from '../types/filters';
 
 export const MAX_LIST_FILTER_CONDITIONS = 20; // leaves, counted recursively
 export const MAX_LIST_FILTER_DEPTH = 3; // the root group is depth 1
 export const MAX_FILTER_VALUES = 500; // per array operand
-export const MAX_PROJECTIONS = 3;
+export { MAX_PROJECTIONS };
 export const MAX_SCOPE_IDS = 100;
 
 export interface ListFilterBoundsIssue {

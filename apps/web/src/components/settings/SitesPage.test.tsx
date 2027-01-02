@@ -99,7 +99,7 @@ describe('SitesPage (#9794)', () => {
     serveSites([SITE_A, SITE_B]);
     const { unmount } = render(<SitesPage />);
     const row = within(await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`));
-    expect(row.getByRole('link', { name: 'Bravo Depot' })).toHaveAttribute('href', `/settings/sites/${SITE_B.id}`);
+    expect(row.getByRole('link', { name: 'Bravo Depot' })).toHaveAttribute('href', `/sites/${SITE_B.id}`);
     expect(row.getByRole('link', { name: 'Bravo Ltd' })).toHaveAttribute('href', `/organizations/${ORG_B}`);
     unmount();
 
@@ -187,7 +187,7 @@ describe('SitesPage (#9794)', () => {
     fireEvent.click(screen.getAllByTestId(`sites-list-menu-${SITE_B.id}`)[0]!);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
 
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_B.id}#details`));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/sites/${SITE_B.id}#details`));
     expect(screen.queryByLabelText('Site name')).toBeNull();
     expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
@@ -282,7 +282,7 @@ describe('SitesPage (#9794)', () => {
     render(<SitesPage />);
 
     fireEvent.click(within(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).getByRole('button', { name: 'Open' }));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_A.id}`));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/sites/${SITE_A.id}`));
   });
 
   it('has one title, and a copied address opens the same search', async () => {

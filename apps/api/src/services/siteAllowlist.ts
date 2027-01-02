@@ -24,3 +24,27 @@ export function normalizeSiteAllowlist(raw: unknown): readonly string[] | undefi
   if (raw === undefined) return undefined;
   return Array.isArray(raw) ? (raw as string[]) : [];
 }
+
+/**
+ * Build the AuthContext site-axis closure (`canAccessSite`). An `undefined`
+ * allowlist means unrestricted — returns true for every site (partner/system
+ * scope, or org users with no site restriction). A restricted caller is denied
+ * for a null/undefined siteId (e.g. a device with no site assignment). An empty
+ * allowlist denies all sites, matching `permissions.canAccessSite` semantics.
+ *
+ * Single source of truth for the closure, reused by the request path
+ * (authMiddleware), the MCP API-key path (buildAuthFromApiKey) and the inbox
+ * notices of alerts (notificationSenders/inAppSender.ts), so they never drift.
+ * `middleware/auth.ts` re-exports it.
+ */
+export function siteAccessCheck(
+  allowedSiteIds?: string[]
+): (siteId: string | null | undefined) => boolean {
+  // A malformed (non-array, e.g. null) allowlist denies every site (#6790).
+  const allowed = normalizeSiteAllowlist(allowedSiteIds);
+  return (siteId) => {
+    if (allowed === undefined) return true;
+    if (!siteId) return false;
+    return allowed.includes(siteId);
+  };
+}

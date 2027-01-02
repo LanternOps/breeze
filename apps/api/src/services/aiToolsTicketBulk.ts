@@ -6,8 +6,8 @@
  * level assignee pre-validation, and `resolved` refused (resolving needs a
  * per-ticket note). Differences, all stricter or additive:
  *  - **No bulk delete** (the triage excludes it; the enum has no such value).
- *  - **`priority` is new** — the REST route has no priority action. It runs the
- *    same per-ticket path as `manage_tickets update_fields` (`updateTicketFields`).
+ *  - **`priority`** runs the same per-ticket path as `manage_tickets update_fields`
+ *    (`updateTicketFields`). The route also has `category` and `type`; this tool does not.
  *  - **Single organization** (quorum QW4): the tier-2 class needs "single-org",
  *    so a batch whose accessible tickets span organizations is refused whole,
  *    before any write.

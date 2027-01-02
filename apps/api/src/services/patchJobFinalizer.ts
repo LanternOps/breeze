@@ -1,23 +1,19 @@
 /**
  * The ONE writer of a per-device patch outcome (#5128 §F.2, W3).
  *
- * Before this module a patch device could only finish one way: the per-device
- * BullMQ task polled `device_commands` for up to 30 minutes and then wrote the
- * rows itself (`recordDeviceExecution`). Offline devices never got that far —
- * they were recorded `skipped` and the job finished green.
+ * The per-device BullMQ task ends when it has written and sent the install. The
+ * `install_patches` command finishes later, through one of four doors:
  *
- * With the offline queue an `install_patches` command can now finish LONG after
- * its BullMQ task has exited, through four different doors:
- *
- *   - the agent's result, days later, via `commandResultHandlers`;
+ *   - the agent's result, minutes or days later, via `commandResultHandlers`;
  *   - delivery expiry / execution timeout, via the stale-command reaper;
  *   - a cancel (user, org move, decommission, claim-time ineligibility);
  *   - supersession by the next scheduled occurrence of the same policy.
  *
  * Every one of those has to write the same `patch_job_results` rows and move the
  * same `patch_jobs` counters, so they all come through here. The synchronous
- * path (`recordDeviceExecution`) is just the `kind: 'result'` caller that
- * happens to already know the job context.
+ * path (`recordDeviceExecution`) is the caller that already knows the job
+ * context: it records an install that ended before the device had rows, which a
+ * version before this one sent.
  *
  * IDEMPOTENCY IS THE POINT, AT TWO LEVELS. The rows for `(jobId, deviceId)` are
  * the key: the finalizer applies only while at least one of them is
@@ -32,13 +28,14 @@
 
 import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { db } from '../db';
+import { db, withSystemDbAccessContextIsolated } from '../db';
 import { patchJobResults, patchJobs, patches, deviceCommands, devices } from '../db/schema';
 import { evaluateRebootPolicy, executeReboot, type RebootResult } from './patchRebootHandler';
-import { recordPatchRestartNotSent } from './patchRestartHold';
+import { recordPatchRestartNotSent, setPatchRestartHoldReason } from './patchRestartHold';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { cancelledCommandError } from './commandCancelMessage';
-import { registerTypeHold, type TypeHoldRow } from './commandClaimEligibility';
+import { registerTypeHold, type ClaimHoldReason, type TypeHoldRow } from './commandClaimEligibility';
+import { isQueuedBefore } from './commandOlderInFlight';
 import { followUpAfterCommit } from './commandResultFollowUp';
 import { captureException } from './sentry';
 import { emitPatchJobFailureAlert } from './patchAlerts';
@@ -47,6 +44,7 @@ import { applyOutcomeToPatchStatus, type PatchRowStatus } from './patchOutcomes/
 import { isPatchOutcome } from './patchOutcomes/outcomeVocabulary';
 import type { DispatchDeviceCommandResult } from './dispatchDeviceCommand';
 import { patchesLeftOutByDecision, type PatchLeftOutReason } from './patchDecisionLeftOut';
+import { installHasPlaceAtClaim } from './patchSiteInstalls';
 
 /**
  * Anything that can run the finalizer's statements: the ambient `db`, or a
@@ -61,7 +59,7 @@ export type PatchFinalizerExecutor = Pick<typeof db, 'select' | 'update' | 'inse
  * `deliver_by`) rather than on an agent that already has the work, but it is
  * every bit as unfinished.
  */
-const NON_TERMINAL_RESULT_STATUSES = ['pending', 'running', 'queued'] as const;
+export const NON_TERMINAL_RESULT_STATUSES = ['pending', 'running', 'queued'] as const;
 type NonTerminalResultStatus = (typeof NON_TERMINAL_RESULT_STATUSES)[number];
 
 function isNonTerminal(status: string): status is NonTerminalResultStatus {
@@ -95,7 +93,7 @@ export type PatchCommandOutcome = {
 export type PatchDeviceTerminal =
   /**
    * The agent answered. There is deliberately no null arm here: "no result ever
-   * came back" is `kind: 'timeout'`, so the synchronous poll's exhaustion and
+   * came back" is `kind: 'timeout'`, so a command that is gone and
    * the reaper's execution clock produce the same rows and the same log line
    * instead of two shapes that read differently for the same fact.
    */
@@ -119,6 +117,8 @@ export type ApprovedPatchRef = {
  * every deferred path omits it and the finalizer loads it.
  */
 export type PatchDeviceContext = {
+  /** When the install ended, for a result that may be recorded later than that. */
+  installFinishedAt?: Date | null;
   orgId: string;
   rebootPolicy: string;
   approvedPatches: readonly ApprovedPatchRef[];
@@ -130,9 +130,9 @@ export type PatchDeviceContext = {
  * It decides more than where the job context comes from: it decides whether
  * ZERO existing `patch_job_results` rows is legal. Only the synchronous
  * executor may write a device's rows for the first time; a deferred door with
- * no rows is looking at a device whose install is still owned by the running
- * `pollForPatchCommandResult` task, and counting it would move
- * `devices_pending` a second time when that poll records the same result.
+ * no rows is looking at an install that a version before this one sent and whose
+ * task still waits for the result, and counting it would move
+ * `devices_pending` a second time when that task records the same result.
  *
  * Expressed as a union so that invariant is a compile error to violate rather
  * than a comment a future caller has to notice — this module exists because
@@ -143,6 +143,30 @@ export type PatchFinalizeSource =
   | { kind: 'deferred' };
 
 export const SUPERSEDED_ERROR_MESSAGE = 'superseded_by_next_occurrence';
+
+/**
+ * The row of a device its run ended without an install for: the completion check, or the device's own task when it
+ * comes too late, writes it. It is the one terminal row a real result may still replace.
+ */
+export const RUN_STOPPED_BEFORE_DEVICE = 'run_stopped_before_device';
+
+/**
+ * The counters of a job when a device WITHOUT a row leaves `devices_pending`. The completion check counts every
+ * pending device as failed and empties that counter while tasks of the job may still be waiting for a worker or
+ * for their agent; a device that leaves after that takes its place in `devices_failed` back, so that each device
+ * is counted once.
+ */
+export function leavePending(to: 'completed' | 'failed' | 'queued') {
+  const { devicesPending: pending, devicesFailed: failed } = patchJobs;
+  return {
+    devicesPending: sql`GREATEST(${pending} - 1, 0)`,
+    devicesFailed: to === 'failed'
+      ? sql`CASE WHEN ${pending} > 0 THEN ${failed} + 1 ELSE GREATEST(${failed}, 1) END`
+      : sql`CASE WHEN ${pending} > 0 THEN ${failed} ELSE GREATEST(${failed} - 1, 0) END`,
+    ...(to === 'completed' ? { devicesCompleted: sql`${patchJobs.devicesCompleted} + 1` } : {}),
+    ...(to === 'queued' ? { devicesQueued: sql`${patchJobs.devicesQueued} + 1` } : {}),
+  };
+}
 
 /** #14129: the error a patch row carries when winget reported success but the app was gone after. */
 export const APP_MISSING_AFTER_UPDATE_MESSAGE = 'The app was missing after the update';
@@ -158,9 +182,13 @@ export const APP_MISSING_AFTER_UPDATE_MESSAGE = 'The app was missing after the u
  * was enqueued. The hold leaves the row `pending` and re-evaluates on the next
  * heartbeat; it never cancels, because the window will close.
  */
-export async function installPatchesClaimHold(row: TypeHoldRow): Promise<boolean> {
+export async function installPatchesClaimHold(row: TypeHoldRow): Promise<boolean | ClaimHoldReason> {
   const maintenance = await checkDeviceMaintenanceWindow(row.deviceId);
-  return maintenance.active && maintenance.suppressPatching;
+  if (maintenance.active && maintenance.suppressPatching) return true;
+  // An install of a run also needs a place at its site. One that a person sent to
+  // a device does not wait for it.
+  if (!patchJobIdFromPayload(row.payload)) return false;
+  return await installHasPlaceAtClaim(row.id) ? false : 'held_site_installs';
 }
 
 // Registered at module load. `commandResultHandlers` imports this module, and
@@ -229,6 +257,7 @@ type ExistingResultRow = {
   /** NULL for a whole-device summary row. */
   patchId: string | null;
   status: string;
+  errorMessage: string | null;
   rebootRequired: boolean;
 };
 
@@ -249,6 +278,7 @@ type RowWrite = {
  * starved the pool under worker concurrency.
  */
 type PendingRebootEvaluation = {
+  installFinishedAt: Date | null;
   patchJobId: string;
   deviceId: string;
   orgId: string;
@@ -382,6 +412,11 @@ export async function finalizePatchJobDeviceDeliveringAfterCommit(
  */
 export const STRANDED_RESTART_AFTER_MS = 60_000;
 
+/** A restart outside a window is sent at most this long after the end of its install. */
+export const RESTART_AFTER_INSTALL_LIMIT_MS = 15 * 60_000;
+/** An install that ended longer ago restarts no device, not in an open window either, and raises no alert. */
+export const OLD_INSTALL_MS = 24 * 60 * 60_000;
+
 /**
  * Gives back to the heartbeat the restart this job owes this device when a push claimed it and never wrote it
  * (#14423): the claim commits `sent` before the socket write, so a process that dies in between leaves a row no
@@ -416,7 +451,7 @@ export async function releaseStrandedPatchRestart(patchJobId: string, deviceId: 
         eq(newer.type, 'schedule_reboot'),
         eq(newer.targetRole, deviceCommands.targetRole),
         inArray(newer.status, ['sent', 'completed']),
-        sql`(${newer.createdAt}, ${newer.id}) > (${deviceCommands.createdAt}, ${deviceCommands.id})`,
+        isQueuedBefore(deviceCommands, newer),
       )}) = 0`,
     ))
     .returning({ id: deviceCommands.id });
@@ -464,6 +499,17 @@ async function finalizeWithReboot(
   return { applied: outcome.applied, deliver: reboot?.deliver };
 }
 
+async function jobIsVisible(executor: PatchFinalizerExecutor, patchJobId: string): Promise<boolean> {
+  const [job] = await executor.select({ id: patchJobs.id }).from(patchJobs).where(eq(patchJobs.id, patchJobId)).limit(1);
+  return job !== undefined;
+}
+
+/** Loaded on use: this module is part of every agent transport, and the patch attribute queries are needed for this rare case only. */
+async function patchesSentTo(executor: PatchFinalizerExecutor, deviceId: string, payload: unknown): Promise<ApprovedPatchRef[]> {
+  const { patchesOfInstall } = await import('./patchInstallRedelivery');
+  return patchesOfInstall(executor, deviceId, payload);
+}
+
 async function applyDeviceTransition(
   executor: PatchFinalizerExecutor,
   input: FinalizePatchJobDeviceInput,
@@ -475,15 +521,39 @@ async function applyDeviceTransition(
 }> {
   const { patchJobId, deviceId, terminal, completedAt, source } = input;
 
-  const existing: ExistingResultRow[] = await executor
+  let existing: ExistingResultRow[] = await executor
     .select({
       id: patchJobResults.id,
       patchId: patchJobResults.patchId,
       status: patchJobResults.status,
+      errorMessage: patchJobResults.errorMessage,
       rebootRequired: patchJobResults.rebootRequired,
     })
     .from(patchJobResults)
     .where(and(eq(patchJobResults.jobId, patchJobId), eq(patchJobResults.deviceId, deviceId)));
+
+  // "Not sent" was wrong: here is what the install did. The row is opened again
+  // for the first patch of the install. The UPDATE decides between two callers.
+  const [stopped] = existing;
+  const replacesStopped = terminal.kind === 'result' && existing.length === 1
+    && stopped!.patchId === null && stopped!.errorMessage === RUN_STOPPED_BEFORE_DEVICE;
+  if (replacesStopped) {
+    // A device that moved since: its row went with it, but the job stays behind,
+    // where this context cannot see it. The row is not opened for nobody to close.
+    if (source.kind === 'deferred' && !(await jobIsVisible(executor, patchJobId))) {
+      return { applied: false, reboot: null, failureAlert: null, miss: 'job_not_found' };
+    }
+    const [first] = source.kind === 'synchronous'
+      ? source.context.approvedPatches
+      : await patchesSentTo(executor, deviceId, input.commandPayload);
+    const reopened = await executor
+      .update(patchJobResults)
+      .set({ patchId: first?.patchId ?? null, status: 'running', completedAt: null, errorMessage: null })
+      .where(and(eq(patchJobResults.id, stopped!.id), eq(patchJobResults.errorMessage, RUN_STOPPED_BEFORE_DEVICE)))
+      .returning({ id: patchJobResults.id });
+    if (reopened.length === 0) return { applied: false, reboot: null, failureAlert: null, miss: 'lost_race' };
+    existing = [{ ...stopped!, patchId: first?.patchId ?? null, status: 'running', errorMessage: null }];
+  }
 
   const active = existing.filter((row) => isNonTerminal(row.status));
 
@@ -495,9 +565,8 @@ async function applyDeviceTransition(
     return { applied: false, reboot: null, failureAlert: null, miss: 'already_closed' };
   }
 
-  // A deferred door with no rows is looking at a device whose install is still
-  // owned by the running `pollForPatchCommandResult` task. See
-  // `PatchFinalizeSource`.
+  // A deferred door with no rows is looking at an install whose task writes them.
+  // See `PatchFinalizeSource`.
   if (source.kind === 'deferred' && active.length === 0) {
     return { applied: false, reboot: null, failureAlert: null, miss: await missOfRowlessDevice(executor, input) };
   }
@@ -510,7 +579,7 @@ async function applyDeviceTransition(
   const loaded =
     source.kind === 'synchronous'
       ? source.context
-      : await loadDeviceContext(executor, patchJobId, active, terminal);
+      : await loadDeviceContext(executor, patchJobId, active, terminal, replacesStopped ? { deviceId, payload: input.commandPayload } : null);
   if (!loaded) {
     // No job row: the job was hard-deleted under us, or it belongs to another
     // organization than this context (the device moved after it took the
@@ -557,19 +626,20 @@ async function applyDeviceTransition(
     return { applied: false, reboot: null, failureAlert: null, miss: 'lost_race' };
   }
 
-  await executor
-    .update(patchJobs)
-    .set({
-      ...(writes.countsAsCompleted
-        ? { devicesCompleted: sql`${patchJobs.devicesCompleted} + 1` }
-        : { devicesFailed: sql`${patchJobs.devicesFailed} + 1` }),
-      ...(wasQueued
-        ? { devicesQueued: sql`${patchJobs.devicesQueued} - 1` }
-        // Floored at zero: the completion check zeroes devices_pending when it
-        // times a job out, and a result that lands after that still arrives here.
-        : { devicesPending: sql`GREATEST(${patchJobs.devicesPending} - 1, 0)` }),
-    })
-    .where(eq(patchJobs.id, patchJobId));
+  const counters = existing.length === 0
+    ? leavePending(writes.countsAsCompleted ? 'completed' : 'failed')
+    : {
+        ...(writes.countsAsCompleted
+          ? { devicesCompleted: sql`${patchJobs.devicesCompleted} + 1` }
+          : { devicesFailed: sql`${patchJobs.devicesFailed} + 1` }),
+        ...(wasQueued
+          ? { devicesQueued: sql`${patchJobs.devicesQueued} - 1` }
+          : replacesStopped
+            // Recorded as not sent, it is counted as failed: out of there, or no move.
+            ? { devicesFailed: writes.countsAsCompleted ? sql`GREATEST(${patchJobs.devicesFailed} - 1, 0)` : sql`${patchJobs.devicesFailed}` }
+            : { devicesPending: sql`GREATEST(${patchJobs.devicesPending} - 1, 0)` }),
+      };
+  await executor.update(patchJobs).set(counters).where(eq(patchJobs.id, patchJobId));
 
   await checkAndFinalizeJob(patchJobId, executor, { endedAt: input.recordOnly?.jobEndedAt });
 
@@ -579,8 +649,11 @@ async function applyDeviceTransition(
   // install, #5128 W3) and would over-fire there if used directly. `timeout`
   // (the execution clock ran out on a device that WAS running the command) is
   // a genuine failure; `cancelled`/`superseded` are not failures at all.
-  const isGenuineFailure =
-    (terminal.kind === 'result' && !writes.countsAsCompleted) || terminal.kind === 'timeout';
+  // Nobody is alerted today about an install that ended last week.
+  const endedAt = context.installFinishedAt?.getTime();
+  const endedLongAgo = endedAt !== undefined && Date.now() - endedAt > OLD_INSTALL_MS;
+  const isGenuineFailure = !endedLongAgo
+    && ((terminal.kind === 'result' && !writes.countsAsCompleted) || terminal.kind === 'timeout');
 
   const failedRows = writes.rows.filter((row) => row.status === 'failed');
   const firstFailedRow = failedRows[0];
@@ -597,6 +670,7 @@ async function applyDeviceTransition(
             deviceId,
             orgId: context.orgId,
             rebootPolicy: context.rebootPolicy,
+            installFinishedAt: context.installFinishedAt ?? null,
             approvedPatches: context.approvedPatches,
             parsed: writes.parsed,
             overallSuccess: writes.countsAsCompleted,
@@ -619,15 +693,16 @@ async function applyDeviceTransition(
 }
 
 /**
- * How long the task of an online device can still be the one to record it: its
- * 30-minute poll (`PATCH_POLL_WINDOW_MS`, jobs/patchJobExecutor.ts) and some slack.
+ * How long the task of an online device can still be the one to record it, in a
+ * version before this one: it waits for the result for 30 minutes, and some slack.
+ * Remove when no such version can run beside this one.
  */
 const JOB_TASK_OWNS_MS = 35 * 60_000;
 
 /**
  * A deferred door found no rows. While the command is young that is an online
- * device whose own task still polls; `devices_pending` cannot say so, because the
- * job's completion check clears it while late starters are still polling.
+ * device whose own task still waits, in a version before this one; `devices_pending`
+ * cannot say so, because that version's completion check clears it meanwhile.
  */
 async function missOfRowlessDevice(
   executor: PatchFinalizerExecutor,
@@ -656,6 +731,8 @@ async function loadDeviceContext(
   patchJobId: string,
   active: ExistingResultRow[],
   terminal: PatchDeviceTerminal,
+  /** The command, for a device that has no rows to read the patches from. */
+  sent: { deviceId: string; payload: unknown } | null,
 ): Promise<PatchDeviceContext | null> {
   const [job] = await executor
     .select({ orgId: patchJobs.orgId, targets: patchJobs.targets })
@@ -667,6 +744,8 @@ async function loadDeviceContext(
   const rebootPolicy =
     (job.targets as { deployment?: { rebootPolicy?: string } } | null)?.deployment?.rebootPolicy ??
     'if_required';
+
+  if (sent) return { orgId: job.orgId, rebootPolicy, approvedPatches: await patchesSentTo(executor, sent.deviceId, sent.payload) };
 
   const patchIds = active
     .map((row) => row.patchId)
@@ -727,9 +806,7 @@ function buildRowWrites(
 
     // Rows the queue path already wrote win, so a queued device's per-patch rows
     // are updated in place. Otherwise the approved set the synchronous caller
-    // handed us still gives one row per patch — a poll that exhausted without a
-    // result must record the same per-patch rows it always did, not collapse to
-    // a single summary. The summary row is the last resort, matching
+    // handed us still gives one row per patch, not a single summary. The summary row is the last resort, matching
     // markDeviceSkipped for a device with no approved set at all.
     const targets =
       active.length > 0
@@ -943,6 +1020,7 @@ async function evaluateRebootForResult(params: {
   parsed: ParsedAgentSummary | null;
   overallSuccess: boolean;
   resultUnparsable: boolean;
+  installFinishedAt: Date | null;
 }, queueReboot: QueueReboot): Promise<Pick<RebootResult, 'deliver'> | void> {
   const { patchJobId, deviceId, orgId, rebootPolicy, approvedPatches, parsed, overallSuccess } =
     params;
@@ -986,6 +1064,27 @@ async function evaluateRebootForResult(params: {
     console.log(
       `${rebootLog}: no reboot — ${rebootEval.reason}${rebootEval.deferred ? ' (deferred)' : ''}`,
     );
+    return;
+  }
+
+  // A restart follows its install or an open window. One owed by an install that
+  // ended long ago would hit a user in the middle of the day: staff see it on
+  // the job instead, and the device keeps reporting its pending restart.
+  // Known limit: a result the agent itself reports says nothing about when the
+  // install ended, so a device that was cut off right after it is asked to
+  // restart when it is back.
+  const finishedAt = params.installFinishedAt?.getTime();
+  const restartLimitMs = rebootEval.windowEndsAt === null ? RESTART_AFTER_INSTALL_LIMIT_MS : OLD_INSTALL_MS;
+  if (finishedAt !== undefined && Date.now() - finishedAt > restartLimitMs) {
+    console.warn(`${rebootLog}: restart not sent — the install ended more than ${restartLimitMs / 60_000} minutes ago`);
+    try {
+      await withSystemDbAccessContextIsolated(() =>
+        setPatchRestartHoldReason({ patchJobId, deviceId, reason: 'install_recorded_late' }));
+    } catch (err) {
+      // As for the held restart below: the finalize must not fail with it.
+      console.warn(`[PatchJobExecutor] could not record the held restart for job ${patchJobId} device ${deviceId}: ${String(err)}`);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
     return;
   }
 
@@ -1075,9 +1174,13 @@ export async function checkAndFinalizeJob(
     .where(eq(patchJobs.id, patchJobId))
     .limit(1);
 
-  if (!job || job.status !== 'running') return;
+  if (!job) return;
   if (job.devicesPending > 0) return;
   if ((job.devicesQueued ?? 0) > 0) return;
+  // The completion check failed the job for devices that were still at work, and
+  // the last of them has succeeded.
+  const failedForNobody = job.status === 'failed' && job.devicesFailed === 0;
+  if (job.status !== 'running' && !failedForNobody) return;
 
   const finalStatus = job.devicesFailed > 0 ? 'failed' : 'completed';
   let completedAt = new Date();
@@ -1089,7 +1192,7 @@ export async function checkAndFinalizeJob(
   await executor
     .update(patchJobs)
     .set({ status: finalStatus, completedAt })
-    .where(and(eq(patchJobs.id, patchJobId), eq(patchJobs.status, 'running')));
+    .where(and(eq(patchJobs.id, patchJobId), eq(patchJobs.status, job.status)));
 }
 
 // ---------------------------------------------------------------------------
@@ -1194,8 +1297,7 @@ export const handleInstallPatchesResult: CommandResultHandler = async ({
 }) => {
   const patchJobId = patchJobIdFromPayload(command.payload);
   if (!patchJobId) {
-    // Pre-W3 commands were enqueued without a patchJobId; the synchronous
-    // executor poll is still their owner, so there is nothing to do here.
+    // Not of a patch job, so there is nothing to record here.
     return;
   }
 

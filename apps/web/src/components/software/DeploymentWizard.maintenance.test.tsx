@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   scope: {} as Record<string, unknown>,
   target: {} as Record<string, unknown>,
 }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),

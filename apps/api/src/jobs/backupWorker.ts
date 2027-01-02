@@ -4,7 +4,9 @@
  * BullMQ worker that orchestrates backup jobs:
  * - check-schedules: Polls config policy backup assignments, creates jobs when due
  * - dispatch-backup: Sends backup_run command to agent via WebSocket
- * - process-results: Updates job/snapshot rows from agent result payload
+ * - process-results: Updates job/snapshot rows from the stored result of a job, or
+ *   from the queue entry when the row holds none (API of the previous version)
+ * - record-backup-result: The same by id alone, for a result that does not fit the entry
  */
 
 import { clearBackupWriterPhase } from '../services/backupWriterPhase';
@@ -33,7 +35,7 @@ import {
 } from '../db/schema';
 import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
-import { eq, ne, and, or, desc, gt, gte, sql, isNotNull, isNull, lt, inArray } from 'drizzle-orm';
+import { eq, ne, and, or, desc, gt, gte, sql, isNotNull, isNull, lt, inArray, type SQL } from 'drizzle-orm';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../services/featureConfigResolver';
 import { hypervMethodFromTargets, hypervMethodPayload } from '../services/hypervBackupMethod';
 import { getBullMQConnection } from '../services/redis';
@@ -48,6 +50,7 @@ import { describeZodIssues } from '../lib/zodIssues';
 import { getDueOccurrenceKey } from '../routes/backup/helpers';
 import { applyBackupCommandResultToJob } from '../services/backupResultPersistence';
 import { markBackupJobFailedIfInFlight } from '../services/backupResultPersistence';
+import { clearReceivedResult, readReceivedResult, receivedResultWasRecorded, RECEIVED_RESULT_MAX_TRIES } from '../services/backupReceivedResult';
 import { createScheduledBackupJobIfAbsent, deviceHelperQueues } from '../services/backupJobCreation';
 import { recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import { attachWorkerObservability } from './workerObservability';
@@ -78,6 +81,7 @@ import {
   withQueueMeta,
 } from './queueSchemas';
 import { jobSchedule } from './scheduleRegistry';
+import { offerLostBackupDispatches } from './backupDispatchSweep';
 import { isParkedDevice, PARKED_DEVICE_CANCEL_REASON } from '../services/unassignedPool/deliveryEligibility';
 import { notHoldingOrgCondition } from '../services/unassignedPool/selectorPredicate';
 import {
@@ -91,7 +95,6 @@ import {
 // Re-export enqueue functions for backward compatibility
 export const getBackupQueue = backupEnqueue.getBackupQueue;
 export const enqueueBackupDispatch = backupEnqueue.enqueueBackupDispatch;
-export const enqueueBackupResults = backupEnqueue.enqueueBackupResults;
 // The cleanup run moved to its own module and queue (#12061); re-exported so
 // existing callers and tests keep importing it from here.
 export { processCleanupExpiredSnapshots } from './backupSnapshotCleanup';
@@ -160,14 +163,23 @@ async function processBackupQueueJob(job: Job<BackupQueueJobData>): Promise<unkn
     assertQueueJobName(BACKUP_QUEUE, job, 'check-schedules');
     return await processCheckSchedules();
   }
+  // Outside the blanket context as well: a try that fails is caught around its transaction.
+  if (data.type === 'record-backup-result') {
+    assertQueueJobName(BACKUP_QUEUE, job, 'record-backup-result');
+    return await recordStoredResult(data.jobId, job);
+  }
+  // The job row is the authority. An API process of the previous version leaves
+  // the result in the entry only.
+  if (data.type === 'process-results') {
+    assertQueueJobName(BACKUP_QUEUE, job, 'process-results');
+    const held = await runWithSystemDbAccess(() => readReceivedResult(data.jobId));
+    return held ? await recordStoredResult(data.jobId, job) : await runWithSystemDbAccess(() => processResults(data));
+  }
   return runWithSystemDbAccess(async () => {
     switch (data.type) {
       case 'expire-recovery-tokens':
         assertQueueJobName(BACKUP_QUEUE, job, 'expire-recovery-tokens');
         return await processExpireRecoveryTokens();
-      case 'process-results':
-        assertQueueJobName(BACKUP_QUEUE, job, 'process-results');
-        return await processResults(data);
       default:
         throw new Error(
           `Unknown job type: ${(data as { type: string }).type}`
@@ -421,6 +433,20 @@ async function createDueScheduledBackupJobs(
  * dispatch never completed".
  */
 async function processCheckSchedules(): Promise<{ enqueued: number }> {
+  try {
+    return await processDueSchedules();
+  } finally {
+    // Also when no organization has a schedule, or the schedules could not be read: a backup by hand can be lost as well.
+    try {
+      await offerLostBackupDispatches();
+    } catch (err) {
+      console.error('[BackupWorker] Failed to look for lost backup dispatches:', err);
+      captureException(err, undefined, { backup_dispatch_issue: 'lost-dispatch-sweep-failed' });
+    }
+  }
+}
+
+async function processDueSchedules(): Promise<{ enqueued: number }> {
   const now = new Date();
 
   const orgIds = await runWithSystemDbAccess(() => loadScheduledBackupOrgIds());
@@ -456,11 +482,11 @@ async function processCheckSchedules(): Promise<{ enqueued: number }> {
         console.error(
           `[BackupWorker] Failed to enqueue scheduled backup dispatch for job ${job.jobId} (org ${orgId}, device ${job.deviceId}): ${errMsg}`
         );
-        // The row has committed, so nothing will ever dispatch it: settle it
-        // now instead of leaving it `pending` for the stale reaper.
+        // Settle the row now instead of leaving it `pending` for the stale
+        // reaper, unless a worker has taken it in the meantime.
         try {
           await runWithSystemDbAccess(() =>
-            markJobFailed(job.jobId, `Failed to enqueue backup dispatch: ${errMsg}`)
+            failUnqueuedJob(job.jobId, `Failed to enqueue backup dispatch: ${errMsg}`)
           );
         } catch (markErr) {
           console.error(`[BackupWorker] Failed to mark scheduled backup job ${job.jobId} failed:`, markErr);
@@ -836,7 +862,7 @@ async function loadBackupDispatchPrecheck(
     .limit(1);
 
   if (!config) {
-    await markDispatchJobFailed(data, 'Backup config not found');
+    await failWaitingDispatch(data, 'Backup config not found');
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -856,7 +882,7 @@ async function loadBackupDispatchPrecheck(
   // destination/schedule. The scheduler's next check-schedules tick creates a
   // fresh job and re-enqueues against the current generation.
   if (data.configGeneration !== undefined && config.approvalGeneration !== data.configGeneration) {
-    await markDispatchJobFailed(data, 'backup_config_changed');
+    await failWaitingDispatch(data, 'backup_config_changed');
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -867,7 +893,7 @@ async function loadBackupDispatchPrecheck(
   // A device parked in its partner's holding org is never backed up: fail the
   // job before any destination credential is loaded into a payload.
   if (await isParkedDevice(db, data.deviceId)) {
-    await markDispatchJobFailed(data, PARKED_DEVICE_CANCEL_REASON);
+    await failWaitingDispatch(data, PARKED_DEVICE_CANCEL_REASON);
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -901,7 +927,7 @@ async function loadBackupDispatchPrecheck(
     device!.backupWriteProtocolVersion,
   );
   if (writeRefusal) {
-    await markDispatchJobFailed(data, writeRefusal);
+    await failWaitingDispatch(data, writeRefusal);
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -923,12 +949,12 @@ async function loadBackupDispatchPrecheck(
  */
 async function deferUntilAgentConnectsOrFail(data: DispatchBackupJobData): Promise<boolean> {
   if (!data.catchUpUntil) {
-    await markDispatchJobFailed(data, 'Agent not connected');
+    await failWaitingDispatch(data, 'Agent not connected');
     return false;
   }
   const catchUpUntil = new Date(data.catchUpUntil);
   if (catchUpUntil.getTime() <= Date.now()) {
-    await markDispatchJobFailed(data, BACKUP_MISSED_ERROR);
+    await failWaitingDispatch(data, BACKUP_MISSED_ERROR);
     return false;
   }
   const waiting = await db
@@ -941,7 +967,7 @@ async function deferUntilAgentConnectsOrFail(data: DispatchBackupJobData): Promi
       catchUpConfigGeneration: data.configGeneration ?? null,
       updatedAt: new Date(),
     })
-    .where(and(dispatchJobRow(data), eq(backupJobs.status, 'pending')))
+    .where(waitingDispatchRow(data))
     .returning({ id: backupJobs.id });
   return waiting.length > 0;
 }
@@ -973,11 +999,11 @@ async function catchUpStillApplies(
   // scheduler chose may still run.
   const current = job.featureLinkId ? await resolveBackupConfigForDevice(job.deviceId) : null;
   if (!current?.settings || current.featureLinkId !== job.featureLinkId || current.configId !== job.configId) {
-    await markDispatchJobFailed(data, 'Catch-up cancelled: the backup policy no longer applies to this device.');
+    await failWaitingDispatch(data, 'Catch-up cancelled: the backup policy no longer applies to this device.');
     return false;
   }
   if (!isBackupCatchUpEnabled(current.settings.schedule)) {
-    await markDispatchJobFailed(data, 'Catch-up cancelled: running missed backups was turned off on the backup policy.');
+    await failWaitingDispatch(data, 'Catch-up cancelled: running missed backups was turned off on the backup policy.');
     return false;
   }
   return true;
@@ -1020,7 +1046,7 @@ async function holdForHelperReport(
     || now - sinceMs >= BACKUP_CAPABILITY_WAIT_MAX_MS;
   if (exhausted) {
     console.warn(`[BackupWorker] Device ${data.deviceId} ${onExhausted.log}; failing job ${data.jobId}`);
-    await runWithSystemDbAccess(() => markDispatchJobFailed(data, onExhausted.message));
+    await runWithSystemDbAccess(() => failWaitingDispatch(data, onExhausted.message));
     return { dispatched: false };
   }
   try {
@@ -1028,7 +1054,7 @@ async function holdForHelperReport(
   } catch (err) {
     // Rethrown so the worker's `failed` listener reports it; the job row is
     // settled now rather than left for the pending reaper.
-    await runWithSystemDbAccess(() => markDispatchJobFailed(
+    await runWithSystemDbAccess(() => failWaitingDispatch(
       data,
       'The backup was not started: it could not be queued again while waiting for the device to report its backup features. Run the backup again.',
     ));
@@ -1682,34 +1708,41 @@ async function prepareBackupDispatchTargets(
     return { status: 'done', result: { dispatched: false } };
   }
 
-  // #11013: claim a job that waited for its device. Clearing the window takes it
-  // out of the reconnect sweep, and stamping started_at restarts the reaper's
-  // pending clock, which would otherwise read the time since the schedule. In
-  // this transaction, so a rollback of the build below leaves the job waiting.
-  if (data.catchUpDispatch) {
-    // Also covers an agent that reconnected while its waiting row was
-    // being stamped. Hold the selection lock through the claim and pin.
-    if (progressiveSeedingEnabledForOrg(data.orgId)) {
-      const {seedCatchUpDue} = await import('../services/backupJobCreation');
-      if (!(await seedCatchUpDue(data))) return { status: 'done', result: { dispatched: false } };
-    }
-    const now = new Date();
-    const claimed = await db
-      .update(backupJobs)
-      .set({ catchUpUntil: null, startedAt: now, updatedAt: now })
-      .where(and(
-        dispatchJobRow(data),
-        eq(backupJobs.status, 'pending'),
-        isNotNull(backupJobs.catchUpUntil),
-        // Past the window the row is the reaper's to settle; a claim then could
-        // send a backup the reaper is failing at the same moment.
-        gt(backupJobs.catchUpUntil, now),
-      ))
-      .returning({ id: backupJobs.id });
-    if (claimed.length === 0) {
-      return { status: 'done', result: { dispatched: false } };
-    }
+  // Hold the selection lock of a first backup through the claim and the pin.
+  // Also covers an agent that reconnected while its waiting row was being stamped.
+  if (data.catchUpDispatch && progressiveSeedingEnabledForOrg(data.orgId)) {
+    const {seedCatchUpDue} = await import('../services/backupJobCreation');
+    if (!(await seedCatchUpDue(data))) return { status: 'done', result: { dispatched: false } };
   }
+
+  // One worker takes the dispatch of a job, once, and in the transaction that
+  // builds the command. A dispatch that is delivered again finds the claim and
+  // stops here: building it a second time would issue a new write session,
+  // which revokes the one the running backup uses, and would create a second
+  // set of rows for the targets after the first. A rollback of the build
+  // releases the claim with it. Nothing else takes it over, because whether the
+  // command went out cannot be known then: the reaper ends such a job.
+  const claimedAt = new Date();
+  const [claimed] = await db
+    .update(backupJobs)
+    .set({
+      dispatchClaimedAt: claimedAt,
+      updatedAt: claimedAt,
+      // #11013: a job that waited for its device. Clearing the window takes it
+      // out of the reconnect sweep, and stamping started_at restarts the
+      // reaper's pending clock, which would otherwise read the time since the
+      // schedule.
+      ...(data.catchUpDispatch ? { catchUpUntil: null, startedAt: claimedAt } : {}),
+    })
+    .where(and(
+      dispatchJobRow(data),
+      eq(backupJobs.status, 'pending'),
+      isNull(backupJobs.dispatchClaimedAt),
+      // Past the window the row is the reaper's to settle; a claim then could
+      // send a backup the reaper is failing at the same moment.
+      ...(data.catchUpDispatch ? [isNotNull(backupJobs.catchUpUntil), gt(backupJobs.catchUpUntil, claimedAt)] : []),
+    ))
+    .returning({ id: backupJobs.id });
 
   // Resolve backup mode: fan-out jobs carry their own selection (profile
   // model); legacy jobs fall back to the feature link's settings row.
@@ -1740,6 +1773,10 @@ async function prepareBackupDispatchTargets(
     captureException(new Error(message), undefined, {
       backup_dispatch_issue: 'job-row-not-visible',
     });
+    return { status: 'done', result: { dispatched: false } };
+  }
+  if (!claimed) {
+    console.warn(`[BackupWorker] Not dispatching backup job ${data.jobId} (device ${data.deviceId}): it was dispatched already or is no longer waiting`);
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -1867,6 +1904,7 @@ async function prepareBackupDispatchTargets(
           configId: data.configId,
           featureLinkId: job.featureLinkId ?? null,
           deviceId: data.deviceId,
+          dispatchClaimedAt: claimedAt,
           status: 'running',
           type: 'scheduled',
           startedAt: new Date(),
@@ -2022,14 +2060,10 @@ async function prepareBackupDispatchTargets(
       payload: delivery.payload,
     };
 
-    // Record the server-side dispatch expectation BEFORE sending so the WS
-    // result handler can verify this completion corresponds to work we actually
-    // dispatched and hasn't already been consumed (F6). Recording first closes
-    // the (otherwise negligible) window where a result could arrive before the
-    // expectation lands. If the send then fails, the orphaned expectation is
-    // harmless — it expires via TTL and can't be consumed without a matching
-    // job + owning device. Best-effort: a Redis outage makes the result
-    // fail-closed on arrival (dropped), not trusted.
+    // Only for an API process of the version before backup_jobs.received_result,
+    // which takes a result only with this key: such a process can hold the
+    // device's socket while this one dispatches. Nothing reads it since; the
+    // job row itself says that the job was sent (services/backupReceivedResult.ts).
     await recordDispatchedExpectation('backup', data.deviceId, commandJobId);
 
     prepared.push({
@@ -2041,6 +2075,14 @@ async function prepareBackupDispatchTargets(
   }
 
   return { status: 'ok', prepared, preFailedTargets, parentFailureDetail, backupMode, targetCount: targets.length };
+}
+
+/** Only for a dispatch that provably sent nothing. */
+async function releaseDispatchClaim(data: DispatchBackupJobData): Promise<void> {
+  await db
+    .update(backupJobs)
+    .set({ dispatchClaimedAt: null })
+    .where(and(dispatchJobRow(data), eq(backupJobs.status, 'pending')));
 }
 
 /**
@@ -2256,6 +2298,8 @@ async function processDispatchBackup(
         } catch (error) {
           // File backups have a single target and nothing has been sent.
           if (!isCommandDeliveryDeferral(error)) throw error;
+          // So the claim of Phase 3 is given back before the dispatch is queued again.
+          await runWithSystemDbAccess(() => releaseDispatchClaim(data));
           // Phase 3 already claimed any catch-up window.
           return holdForHelperReport({...data, catchUpDispatch: undefined});
         }
@@ -2435,9 +2479,37 @@ async function processDispatchBackup(
 
 // ── process-results ───────────────────────────────────────────────────────────
 
+/**
+ * Records the result that a job row holds. A try that fails is logged and left
+ * to the next one (jobs/backupResultSweep.ts). The last one throws, so that a
+ * result that cannot be recorded is reported once, with its error: the tries of
+ * the queue entry itself are for a worker of the previous version.
+ */
+async function recordStoredResult(jobId: string, entry?: Pick<Job, 'discard'>): Promise<{ processed: boolean }> {
+  const stored = await runWithSystemDbAccess(() => readReceivedResult(jobId));
+  if (!stored) return { processed: false };
+  try {
+    const data = backupQueueJobDataSchema.parse({
+      type: 'process-results', jobId, orgId: stored.orgId, deviceId: stored.deviceId, result: JSON.parse(stored.result),
+      // Only the first result of a job that was sent is ever stored.
+      dispatchExpectationVerified: true,
+    }) as ProcessResultsJobData;
+    return await runWithSystemDbAccess(() => processResults(data));
+  } catch (error) {
+    if (stored.tries >= RECEIVED_RESULT_MAX_TRIES) {
+      entry?.discard();
+      throw error;
+    }
+    console.error(`[BackupWorker] The result of job ${jobId} could not be recorded (try ${stored.tries} of ${RECEIVED_RESULT_MAX_TRIES}); it stays stored:`, error);
+    return { processed: false };
+  }
+}
+
 async function processResults(
   data: ProcessResultsJobData
 ): Promise<{ processed: boolean }> {
+  // The queue can hold the same result twice, and the sweep offers it again.
+  if (await receivedResultWasRecorded(data.jobId)) return { processed: false };
   const resultStatus = data.result.status;
   const parsed = backupCommandResultSchema.safeParse(data.result);
   if (!parsed.success) {
@@ -2445,6 +2517,7 @@ async function processResults(
       data.jobId,
       `Malformed backup result payload: ${describeZodIssues(parsed.error)}`,
     );
+    await clearReceivedResult(data.jobId);
     return { processed: false };
   }
 
@@ -2462,10 +2535,12 @@ async function processResults(
       ...result,
       error: data.result.error,
     },
-    // Carried from the WS handler that consumed the dispatch expectation; a
-    // queue item without it never records a snapshot attestation.
+    // Carried from the WS handler, which took the first result of a job that
+    // was sent; a queue item without it never records a snapshot attestation.
     dispatchExpectationVerified: data.dispatchExpectationVerified === true,
   });
+  // In this transaction: a result that could not be recorded stays stored.
+  await clearReceivedResult(data.jobId);
 
   console.log(
     // Include the agent's own status: `resultStatus` is only ever
@@ -2512,7 +2587,7 @@ async function readBackupDispatchRefusal(
 /** Fail the job and record why its dispatch was refused. */
 async function refuseBackupDispatch(data: DispatchBackupJobData, reason: string): Promise<void> {
   logBackupDispatchRefusal(data, reason);
-  await markDispatchJobFailed(data, reason);
+  await failWaitingDispatch(data, reason);
 }
 
 function logBackupDispatchRefusal(data: DispatchBackupJobData, reason: string): void {
@@ -2531,14 +2606,12 @@ function logBackupDispatchRefusal(data: DispatchBackupJobData, reason: string): 
   });
 }
 
-async function markJobFailed(jobId: string, error: string): Promise<void> {
+/** For a job that this process could not queue: only while it still waits and no worker has taken it. */
+async function failUnqueuedJob(jobId: string, error: string): Promise<void> {
   await db
     .update(backupJobs)
     .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date() })
-    .where(and(
-      eq(backupJobs.id, jobId),
-      inArray(backupJobs.status, ['pending', 'running'])
-    ));
+    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, 'pending'), isNull(backupJobs.dispatchClaimedAt)));
 }
 
 /**
@@ -2556,15 +2629,28 @@ function dispatchJobRow(data: Pick<DispatchBackupJobData, 'jobId' | 'orgId' | 'd
   )!;
 }
 
-/** `markJobFailed` for a dispatch job: only the row the job describes, only while pending or running. */
-async function markDispatchJobFailed(
-  data: Pick<DispatchBackupJobData, 'jobId' | 'orgId' | 'deviceId' | 'configId'>,
-  error: string,
-): Promise<void> {
+/** That row, while no worker has taken its dispatch (prepareBackupDispatchTargets). */
+const waitingDispatchRow = (data: Parameters<typeof dispatchJobRow>[0]) =>
+  and(dispatchJobRow(data), eq(backupJobs.status, 'pending'), isNull(backupJobs.dispatchClaimedAt))!;
+
+/**
+ * Fails the job of a dispatch that has not taken it yet. A job that
+ * another dispatch took in the meantime keeps its state.
+ */
+async function failWaitingDispatch(data: Parameters<typeof dispatchJobRow>[0], error: string): Promise<void> {
+  await failDispatchRow(waitingDispatchRow(data), error);
+}
+
+/** Fails the job for the dispatch that took it: only the row the job describes, only while pending or running. */
+async function markDispatchJobFailed(data: Parameters<typeof dispatchJobRow>[0], error: string): Promise<void> {
+  await failDispatchRow(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running']))!, error);
+}
+
+async function failDispatchRow(row: SQL, error: string): Promise<void> {
   await db
     .update(backupJobs)
     .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date(), seedResult: clearBackupWriterPhase() })
-    .where(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running'])));
+    .where(row);
 }
 
 async function markBackupJobCancelled(jobId: string, error: string): Promise<void> {
@@ -2693,6 +2779,7 @@ export const __testOnly = {
   // thing carrying a `partial` run from the queue payload into persistence, and
   // dropping that one argument silently reverts #3000 with nothing going red.
   processResults,
+  recordStoredResult,
   // Exposed for the wave 3.5b (#4084) dispatch-facade migration tests.
   processDispatchBackup,
   // D18 W01 (#5429): exposed so integration tests can race this real

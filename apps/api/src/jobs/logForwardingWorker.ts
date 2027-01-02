@@ -3,15 +3,26 @@
  *
  * BullMQ worker that forwards device event logs to an external
  * Elasticsearch/OpenSearch-compatible `_bulk` endpoint based on per-org
- * forwarding configuration. Includes backpressure protection to avoid
- * overwhelming the queue.
+ * forwarding configuration.
+ *
+ * A job names an organization and nothing else; the events are read from
+ * Postgres, from the organization's position (services/logForwardingCursor.ts).
+ * So the queue holds at most one small job per organization, however many events
+ * wait and however long a destination is away.
  */
 
 import { Queue, Worker, Job, UnrecoverableError } from 'bullmq';
-import { getBullMQConnection, getRedis } from '../services/redis';
+import type Redis from 'ioredis';
+import { Gauge } from 'prom-client';
+import { getBullMQConnection } from '../services/redis';
+import { bullmqJobId, enqueueOrReplaceStale } from '../services/bullmqUtils';
+import { isRedisUnavailable, waitForRedis, withinRedisWait } from '../services/redisWait';
+import { captureException } from '../services/sentry';
+import { forgetSwitchedOff, forwardOrganization, measureForwarding, organizationsToForward, type ForwardResult } from '../services/logForwardingCursor';
+import { metricsRegistry } from '../services/metricsRegistry';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { withSystemDbAccessContext } from '../db';
-import { bulkIndexToEndpoint, clearClientCache, getDeviceForwardingConfig } from '../services/logForwarding';
+import { clearClientCache, getDeviceForwardingConfig, indexDay, sendEventLogs } from '../services/logForwarding';
 import { attachWorkerObservability } from './workerObservability';
 import { envInt } from '../utils/envInt';
 
@@ -52,23 +63,13 @@ const MAX_LOG_FORWARDING_DETAILS_BYTES = 16 * 1024;
  */
 const MAX_LOG_FORWARDING_JOB_BYTES = envInt('LOG_FORWARDING_MAX_JOB_BYTES', 1_048_576);
 
-/**
- * Per-org gate (issue: the old gate was a single GLOBAL `waiting > 10000`
- * check — one org with a stuck/slow sink fills the queue and silently skips
- * enqueue for every OTHER org too). This bounds how many of ONE org's forward
- * jobs may be enqueued-but-not-yet-settled at once; other orgs are unaffected
- * by it. The global check below is kept as a last-resort circuit breaker for
- * genuine whole-instance overload (many orgs combined).
- */
-const MAX_LOG_FORWARDING_PENDING_PER_ORG = envInt('LOG_FORWARDING_MAX_PENDING_PER_ORG', 2000);
-const MAX_LOG_FORWARDING_WAITING_GLOBAL = envInt('LOG_FORWARDING_MAX_WAITING_GLOBAL', 10000);
-/** Safety TTL so a counter an API crash left un-decremented self-heals rather than blocking an org forever. */
-const ORG_PENDING_COUNTER_TTL_SECONDS = 60 * 60;
-
-function orgPendingKey(orgId: string): string {
-  return `log_forwarding:org_pending:${orgId}`;
+/** One organization's turn; what to send is read from Postgres. */
+interface ForwardOrgJobData {
+  orgId: string;
+  fromPosition: true;
 }
 
+/** A job of an earlier version: it carries its events. */
 interface LogForwardingJobData {
   orgId: string;
   deviceId: string;
@@ -83,8 +84,10 @@ interface LogForwardingJobData {
   }>;
 }
 
-let queue: Queue<LogForwardingJobData> | null = null;
-let worker: Worker<LogForwardingJobData> | null = null;
+type JobData = ForwardOrgJobData | LogForwardingJobData;
+
+let queue: Queue<JobData> | null = null;
+let worker: Worker<JobData> | null = null;
 
 function truncateLogString(value: string, max: number): string {
   return value.length <= max ? value : value.slice(0, max);
@@ -137,9 +140,9 @@ function sanitizeLogForwardingData(data: LogForwardingJobData): LogForwardingJob
   };
 }
 
-export function getLogForwardingQueue(): Queue<LogForwardingJobData> {
+export function getLogForwardingQueue(): Queue<JobData> {
   if (!queue) {
-    queue = createInstrumentedQueue<LogForwardingJobData>(QUEUE_NAME, {
+    queue = createInstrumentedQueue<JobData>(QUEUE_NAME, {
       defaultJobOptions: {
         // Nothing to inspect for a successful transient forward — don't retain it.
         removeOnComplete: true,
@@ -154,79 +157,66 @@ export function getLogForwardingQueue(): Queue<LogForwardingJobData> {
   return queue;
 }
 
-/** Best-effort; a counter miss degrades to "no per-org gate this call", not a hard failure. */
-async function incrementOrgPending(orgId: string): Promise<number | null> {
-  const redis = getRedis();
-  if (!redis) return null;
-  try {
-    const value = await redis.incr(orgPendingKey(orgId));
-    if (value === 1) {
-      await redis.expire(orgPendingKey(orgId), ORG_PENDING_COUNTER_TTL_SECONDS);
-    }
-    return value;
-  } catch (err) {
-    console.error(`[logForwarding] org-pending counter increment failed for org ${orgId}`, err);
-    return null;
+const TICK_MS = 60_000;
+let timer: ReturnType<typeof setInterval> | null = null;
+let activeTick: Promise<void> | null = null;
+
+/**
+ * Give every organization that has events to forward its turn. The work is found
+ * in Postgres (services/logForwardingCursor.ts) by a timer of this process, so a
+ * lost job, or a Redis that was away, only delays it. A turn that is still waiting
+ * or running is not queued twice, and two workers never take the same one.
+ */
+export async function queueForwarding(): Promise<number> {
+  // Neither of the two may keep the events from being forwarded.
+  await forgetSwitchedOff().catch(reportStep('removing the positions of switched off organizations'));
+  await measureForwarding().then((seconds) => { oldestWaiting.set(seconds); }, reportStep('measuring the age of waiting events'));
+  const orgIds = await organizationsToForward();
+  await queueTurns(orgIds);
+  return orgIds.length;
+}
+
+async function queueTurns(orgIds: readonly string[]): Promise<void> {
+  if (orgIds.length === 0) return;
+  const connection = getBullMQConnection() as unknown as Redis;
+  await waitForRedis(connection, 'queueing log forwarding');
+  for (const orgId of orgIds) {
+    await withinRedisWait(connection, 'queueing log forwarding', enqueueOrReplaceStale(
+      getLogForwardingQueue(), 'forward-org', bullmqJobId('forward-org', orgId), { orgId, fromPosition: true },
+      // The next tick is the retry: a turn that failed waits in Postgres.
+      { attempts: 1, removeOnComplete: true, removeOnFail: true }, '[logForwarding]',
+    ));
   }
 }
 
-async function decrementOrgPending(orgId: string): Promise<void> {
-  const redis = getRedis();
-  if (!redis) return;
-  try {
-    const value = await redis.decr(orgPendingKey(orgId));
-    // Defensive floor — a missed increment (e.g. the counter expired mid-flight)
-    // must never let the tracked count go negative and inflate future headroom.
-    if (value < 0) {
-      await redis.set(orgPendingKey(orgId), '0', 'EX', ORG_PENDING_COUNTER_TTL_SECONDS);
-    }
-  } catch (err) {
-    console.error(`[logForwarding] org-pending counter decrement failed for org ${orgId}`, err);
-  }
-}
+export const LOG_FORWARDING_AGE_METRIC = 'breeze_log_forwarding_oldest_waiting_seconds';
+const oldestWaiting: Gauge =
+  (metricsRegistry.getSingleMetric(LOG_FORWARDING_AGE_METRIC) as Gauge | undefined)
+  ?? new Gauge({
+    name: LOG_FORWARDING_AGE_METRIC,
+    help: 'Age of the oldest event log that waits to be forwarded, of all organizations, as this process last measured it (every minute); events older than 72 hours are left out',
+    registers: [metricsRegistry],
+  });
 
-export async function enqueueLogForwarding(data: LogForwardingJobData): Promise<void> {
-  const q = getLogForwardingQueue();
-  const sanitized = sanitizeLogForwardingData(data);
-  if (sanitized.events.length === 0) {
-    return;
-  }
+const reportStep = (step: string) => (error: unknown): void => {
+  console.error(`[logForwarding] ${step} failed:`, error instanceof Error ? error.message : error);
+  if (!isRedisUnavailable(error)) captureException(error);
+};
+const reportTick = reportStep('tick');
 
-  // Per-org gate FIRST: bounds one org's own pending footprint independent of
-  // every other org's queue health.
-  const orgPending = await incrementOrgPending(sanitized.orgId);
-  if (orgPending !== null && orgPending > MAX_LOG_FORWARDING_PENDING_PER_ORG) {
-    await decrementOrgPending(sanitized.orgId); // don't hold a slot for the request we're rejecting
-    console.warn(
-      `[logForwarding] Org ${sanitized.orgId} has ${orgPending} pending forward job(s), `
-      + `exceeding the per-org cap of ${MAX_LOG_FORWARDING_PENDING_PER_ORG} — skipping enqueue for this org only`,
-    );
-    return;
-  }
-
-  // Global circuit breaker, retained as a last resort for genuine
-  // whole-instance overload (many orgs combined) — no longer the only gate.
-  const waiting = await q.getWaitingCount();
-  if (waiting > MAX_LOG_FORWARDING_WAITING_GLOBAL) {
-    if (orgPending !== null) await decrementOrgPending(sanitized.orgId);
-    console.warn(`[logForwarding] Queue depth ${waiting} exceeds ${MAX_LOG_FORWARDING_WAITING_GLOBAL}, skipping enqueue for org ${sanitized.orgId}`);
-    return;
-  }
-
-  try {
-    await q.add('forward-events', sanitized, {
-      jobId: `fwd-${sanitized.deviceId}-${Date.now()}`,
-    });
-  } catch (err) {
-    if (orgPending !== null) await decrementOrgPending(sanitized.orgId);
-    throw err;
-  }
+function tick(): void {
+  activeTick ??= queueForwarding()
+    .then(() => undefined)
+    .catch(reportTick)
+    .finally(() => { activeTick = null; });
 }
 
 export async function initializeLogForwardingWorker(): Promise<void> {
-  worker = new Worker<LogForwardingJobData>(
+  worker = new Worker<JobData>(
     QUEUE_NAME,
-    async (job: Job<LogForwardingJobData>) => {
+    async (job: Job<JobData>) => {
+      if ('fromPosition' in job.data) return forwardOrganization(job.data.orgId);
+      // Queued by an earlier version, with the events in the job.
       // Re-apply the enqueue-time bounds so a job stored before those bounds
       // existed (or by any other producer) still sends at most
       // MAX_LOG_FORWARDING_EVENTS events / MAX_LOG_FORWARDING_JOB_BYTES.
@@ -252,7 +242,9 @@ export async function initializeLogForwardingWorker(): Promise<void> {
         details: e.details,
       }));
 
-      const result = await bulkIndexToEndpoint(config, docs, orgId);
+      // The day the job was queued, so that a repeat after midnight lands in the same index.
+      const day = indexDay(new Date(job.timestamp ?? Date.now()));
+      const { refused: _refused, ...result } = await sendEventLogs(config, docs, orgId, () => ({ day }));
       assertBulkDelivered(result, { deviceId, orgId });
       return result;
     },
@@ -270,24 +262,28 @@ export async function initializeLogForwardingWorker(): Promise<void> {
     console.error('[logForwarding] Worker error:', error);
   });
 
-  worker.on('completed', (job) => {
-    if (job?.data?.orgId) void decrementOrgPending(job.data.orgId);
+  // A long backlog goes on at once, behind the organizations that wait already.
+  worker.on('completed', (job, result: unknown) => {
+    if ('fromPosition' in job.data && (result as ForwardResult | undefined)?.outcome === 'budget') {
+      queueTurns([job.data.orgId]).catch(reportTick);
+    }
   });
 
   worker.on('failed', (job, err) => {
     console.error(`[logForwarding] Job ${job?.id} failed:`, err.message);
-    // BullMQ emits 'failed' on every failed ATTEMPT, not only the final one —
-    // a job still scheduled for retry is still occupying the org's pending
-    // budget, so only release the slot once no attempts remain.
-    if (job?.data?.orgId && job.attemptsMade >= (job.opts?.attempts ?? 1)) {
-      void decrementOrgPending(job.data.orgId);
-    }
   });
+
+  timer = setInterval(tick, TICK_MS);
+  timer.unref();
+  tick();
 
   console.log('[logForwarding] Worker started');
 }
 
 export async function shutdownLogForwardingWorker(): Promise<void> {
+  if (timer) clearInterval(timer);
+  timer = null;
+  await activeTick;
   if (worker) {
     await worker.close();
     worker = null;

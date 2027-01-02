@@ -75,12 +75,13 @@ export const PAM_AUDIT_WRITER_DETAIL_KEYS = {
   ],
   'services/pamToolActionGovernance.ts': ['tool_name', 'risk_tier', 'execution_id', 'pam_rule_id', 'pam_rule_name'],
   // Writes via raw SQL, not Drizzle: session_started / session_ended.
-  'services/pamActuationResult.ts': ['actuationId', 'generation'],
+  // `applyFailureCode` is an evidence key of pam_actuations here too (scalar).
+  'services/pamActuationResult.ts': ['actuationId', 'generation', 'applyFailureCode'],
   // Raw SQL: the 'denied' row for a path-targeted approval with no verifiable
   // target hash sets reason/source. The scan reads every jsonb_build_object in
   // the file, so it also lists this file's pam_actuations evidence keys
-  // (generation, cleanupCause); both are scalar.
-  'services/pamActuationLifecycle.ts': ['reason', 'source', 'generation', 'cleanupCause'],
+  // (generation, cleanupCause, applyFailureCode); all are scalar.
+  'services/pamActuationLifecycle.ts': ['reason', 'source', 'generation', 'cleanupCause', 'applyFailureCode'],
   // Raw SQL: OD4 'expired' row on an ownership change (#8208), same shape as
   // the pamJobs TTL expiry (cause/prior_status, both scalar).
   'services/pamDeviceMoveGuard.ts': ['cause', 'prior_status'],

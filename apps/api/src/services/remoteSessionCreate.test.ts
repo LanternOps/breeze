@@ -23,7 +23,12 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: mocks.withSystemDbAccessContext,
 }));
 vi.mock('../db/schema', () => ({
-  users: { id: 'users.id', permissionsEpoch: 'users.permissions_epoch' },
+  users: {
+    id: 'users.id',
+    permissionsEpoch: 'users.permissions_epoch',
+    authEpoch: 'users.auth_epoch',
+    mfaEpoch: 'users.mfa_epoch',
+  },
   remoteSessions: { table: 'remote' },
   supportSessions: { table: 'support' },
   tunnelSessions: { table: 'tunnel' },
@@ -206,6 +211,54 @@ it('keeps support inserts in the escaped system DB context and strips partnerId'
 // unrenewable (the renew recheck treats a null baseline as a definitive
 // negative), so creating one is worse than failing the create.
 // ---------------------------------------------------------------------------
+
+describe('the sign-in recorded on the row', () => {
+  const live = { permissionsEpoch: 7, authEpoch: 6, mfaEpoch: 3 };
+  const ofToken = { authEpochSnapshot: 5, mfaEpochSnapshot: 3 };
+
+  it.each([
+    ['remote', remoteInput],
+    ['tunnel', tunnelInput],
+  ] as const)('%s: keeps the counters of the token that opened it, not newer ones', async (kind, input) => {
+    const { values } = insertReturning({ id: `${kind}-1`, status: 'pending' });
+    epochSelect([live]);
+    await createRemoteSession(kind as never, { ...input, ...ofToken } as never);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining(ofToken));
+  });
+
+  it.each([
+    ['remote', remoteInput],
+    ['tunnel', tunnelInput],
+  ] as const)('%s: records the live counters for a caller without a session token', async (kind, input) => {
+    const { values } = insertReturning({ id: `${kind}-1`, status: 'pending' });
+    epochSelect([live]);
+    await createRemoteSession(kind as never, input as never);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ authEpochSnapshot: 6, mfaEpochSnapshot: 3 }));
+  });
+
+  it('a tunnel opened with a token needs no extra read', async () => {
+    insertReturning({ id: 'tunnel-1', status: 'pending' });
+    await createRemoteSession('tunnel', { ...tunnelInput, ...ofToken });
+    expect(mocks.select).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['remote', remoteInput],
+    ['tunnel', tunnelInput],
+  ] as const)('%s: an explicit "no record" stays one, whatever the live counters say', async (kind, input) => {
+    const { values } = insertReturning({ id: `${kind}-1`, status: 'pending' });
+    epochSelect([live]);
+    await createRemoteSession(kind as never, { ...input, authEpochSnapshot: null, mfaEpochSnapshot: null } as never);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ authEpochSnapshot: null, mfaEpochSnapshot: null }));
+  });
+
+  it('a tunnel whose baseline cannot be read is created without a record', async () => {
+    const { values } = insertReturning({ id: 'tunnel-1', status: 'pending' });
+    epochSelect([]);
+    await createRemoteSession('tunnel', tunnelInput);
+    expect(values).toHaveBeenCalledWith(expect.not.objectContaining({ authEpochSnapshot: expect.anything() }));
+  });
+});
 
 describe('desktop revocation-lease epoch baseline', () => {
   it('fails the create with a 503 when the epoch read throws', async () => {

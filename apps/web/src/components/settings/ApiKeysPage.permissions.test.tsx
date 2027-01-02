@@ -4,15 +4,19 @@
  */
 import '@/lib/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ApiKeysPage from './ApiKeysPage';
 import { useAuthStore } from '@/stores/auth';
+import { openMenu } from './settingsListTestKit';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
+
+vi.mock('../shared/ResponsiveTable', async (orig) => ({...(await orig<typeof import('../shared/ResponsiveTable')>()), ResponsiveTable: ({ table }: { table: ReactNode }) => table }));
 
 const KEY = {
   id: 'key-1', name: 'CI deploy key', keyPrefix: 'brz_abc', scopes: ['ai:read'], status: 'active',
@@ -38,10 +42,13 @@ describe('API keys: who is offered what', () => {
     render(<ApiKeysPage />);
     const row = within((await screen.findByText('CI deploy key')).closest('tr')!);
     expect(screen.queryByRole('button', { name: 'Create Key' }) !== null).toBe(offered);
-    expect(row.queryByRole('button', { name: 'Rotate' }) !== null).toBe(offered);
-    expect(row.queryByRole('button', { name: 'Revoke' }) !== null).toBe(offered);
+    expect(row.queryByTestId('api-keys-menu-key-1') !== null).toBe(offered);
+    if (offered) {
+      openMenu('api-keys-menu-key-1');
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Rotate', 'Revoke']);
+    }
     // Reading the key is for everybody who sees the row; changing it is not.
-    fireEvent.click(row.getByRole('button', { name: 'View' }));
+    fireEvent.click(row.getByTestId('api-keys-inline-view-key-1'));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('brz_abc...')).toBeInTheDocument();
     expect(dialog.queryByTestId('api-key-tool-list-save') !== null).toBe(offered);

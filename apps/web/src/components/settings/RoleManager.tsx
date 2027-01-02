@@ -19,6 +19,9 @@ import { useJwtClaims } from '@/lib/authScope';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
 import { ErrorState, StateRegion, type LoadError } from '../shared/states';
 import RoleOwnerScopeField from './RoleOwnerScopeField';
+import { SortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
 import { STATUS_CHIP, userStatusChip, userStatusLabel } from './statusChip';
 import { useDiscardGuard } from './useDiscardGuard';
 
@@ -208,9 +211,7 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
         actions={actions}
         toolbar={(api) => (
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-80">
-              <SearchBox value={api.search} onChange={api.setSearch} scope={t('roleManager.searchRoles')} testId="roles-list-search" />
-            </div>
+            <SearchBox framed className="sm:w-80" value={api.search} onChange={api.setSearch} scope={t('roleManager.searchRoles')} testId="roles-list-search" />
             <FilterSelect
               label={t('roleManager.typeFilterLabel')}
               value={api.cls === 'system' || api.cls === 'custom' ? api.cls : 'all'}
@@ -1080,17 +1081,24 @@ export function RoleUsersModal({
           <div className="py-12 text-center text-sm text-muted-foreground">
             {i18n.t('settings:roleManager.noUsersAreAssignedToThisRole')}</div>
         ) : (
+          <SortedPages rows={users} testId="role-users" inAddress={false}
+            valueOf={{
+              name: (user) => user.name,
+              email: (user) => user.email,
+              status: (user) => userStatusLabel((key) => i18n.t(/* i18n-dynamic */ `settings:${key}`), user.status),
+            }}>
+          {(list) => <>
           <div className="mt-4 overflow-x-auto rounded-md border">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">{i18n.t('settings:roleManager.name')}</th>
-                  <th className="px-4 py-3">{i18n.t('settings:roleManager.email')}</th>
-                  <th className="px-4 py-3">{i18n.t('settings:roleManager.status')}</th>
+                  <SortableTh {...list.column('name', i18n.t('settings:roleManager.name'))} className="px-4 py-3" />
+                  <SortableTh {...list.column('email', i18n.t('settings:roleManager.email'))} className="px-4 py-3" />
+                  <SortableTh {...list.column('status', i18n.t('settings:roleManager.status'))} className="px-4 py-3" />
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {users.map((user) => (
+                {list.pageRows.map((user) => (
                   <tr key={user.id} className="transition hover:bg-muted/40">
                     <td className="px-4 py-3 text-sm font-medium"><UserLink id={user.id} name={user.name} /></td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{user.email}</td>
@@ -1109,6 +1117,9 @@ export function RoleUsersModal({
               </tbody>
             </table>
           </div>
+          {list.pager && <ListPager {...list.pager} />}
+          </>}
+          </SortedPages>
         )}
     </Dialog>
   );

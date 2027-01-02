@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { SESSION_TIMEOUT_MAX_MINUTES } from '../../lib/sessionTimeout';
 import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
 import { useReportDirty } from './useReportDirty';
+import PermissionFieldset, { useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
 
 type SecurityData = {
   minLength?: number;
@@ -50,6 +51,8 @@ const defaultSecurity: SecurityData = {
 
 export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, onSave, onMtlsDirty, onMtlsSaving, onMtlsSaved, locked, effective }: OrgSecuritySettingsProps) {
   const { t } = useTranslation('settings');
+  const mayChangeOrg = useMayChangeOrganization();
+  const mayChangeAgentRules = useMayChangeAgentRules();
   const isLocked = (field: string) => locked?.includes(`security.${field}`) ?? false;
 
   const form = useSettingsDraft<SecurityData>(security, defaultSecurity, onDirty);
@@ -124,6 +127,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
 
   return (
     <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <PermissionFieldset allowed={mayChangeOrg} className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold">{t('orgSecuritySettings.title')}</h2>
@@ -316,9 +320,12 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
         </div>
       </div>
 
+      </PermissionFieldset>
+
       {/* Divider */}
       <div className="border-t" />
 
+      <PermissionFieldset allowed={mayChangeAgentRules} className="space-y-6">
       {/* mTLS Certificate Policy */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -400,6 +407,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
           </p>
         </div>
       </div>
+      </PermissionFieldset>
     </section>
   );
 }

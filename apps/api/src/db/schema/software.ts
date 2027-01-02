@@ -249,6 +249,11 @@ export const deviceSoftwareInventoryState = pgTable('device_software_inventory_s
   hasAcceptedV2: boolean('has_accepted_v2').notNull().default(false),
   visibleItemCount: integer('visible_item_count').notNull().default(0),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  // Set by a report that matched the visible one and so stored nothing else
+  // (services/softwareInventoryFreshness.ts). NULL: write the next report in full.
+  visibleDigest: varchar('visible_digest', { length: 64 }),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  confirmedReportDigest: varchar('confirmed_report_digest', { length: 64 }),
 }, (table) => ({
   orgIdx: index('device_software_inventory_state_org_idx').on(table.orgId),
   latestAcceptedIdx: index('device_software_inventory_state_latest_accepted_idx').on(table.latestAcceptedObservationId),

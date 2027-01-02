@@ -222,4 +222,19 @@ describe('aiCallerArmRemovalRefusal: a write with no route context that makes a 
     }
     expect(personPerms).not.toHaveBeenCalled();
   });
+
+  it('the first denial on an open allowlist that uninstalls by itself needs both, and a run is refused', async () => {
+    const stored = { ...ARMING, isActive: true, rules: { software: [{ name: 'Zoom' }], allowUnknown: true } };
+    const patch = { rules: { ...stored.rules, denied: [{ name: 'Example Toolbar' }] } };
+    expect(await aiCallerArmRemovalRefusal(person, stored, patch)).toBeNull();
+    mfaRef.current = false;
+    expect(await aiCallerArmRemovalRefusal(person, stored, patch)).toMatchObject({ code: 'MFA_REQUIRED' });
+    executeRef.current = false;
+    expect(await aiCallerArmRemovalRefusal(person, stored, patch)).toEqual(DENIED);
+    for (const kind of ['ai_agent', 'flow']) {
+      executeRef.current = true;
+      mfaRef.current = true;
+      expect(await aiCallerArmRemovalRefusal({ ...person, principal: { kind } } as any, stored, patch)).toEqual(DENIED);
+    }
+  });
 });

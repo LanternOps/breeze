@@ -144,20 +144,15 @@ export const logoutAsync = createAsyncThunk(
   'auth/logout',
   async (
     options: Readonly<{ deliberate?: boolean }> | undefined,
-    { rejectWithValue, getState }
+    { rejectWithValue }
   ) => {
     const invalidation = beginSessionInvalidation({
       deliberate: options?.deliberate === true,
     });
-    const bearerToken = (getState() as { auth: AuthState }).auth.token;
     // Best-effort server logout; we tear down local state regardless of its
     // outcome so the user always leaves the authenticated surface.
     let apiErrorMessage: string | undefined;
-    const networkLogout = apiLogout({
-      sessionGenerationAlreadyAdvanced: true,
-      localCleanupAlreadyEnqueued: true,
-      bearerToken,
-    });
+    const networkLogout = apiLogout(invalidation);
     const [networkResult, cleanupResult] = await Promise.allSettled([
       networkLogout,
       invalidation.cleanup,
@@ -370,8 +365,9 @@ export const logout = Object.assign(
     // 401/403 on cold-start revalidation, an unreadable keychain, a missing
     // token). The unsent time-entry queue therefore survives; `logoutAsync({
     // deliberate: true })` is what the user-facing Sign out buttons dispatch.
-    const { cleanup } = beginSessionInvalidation();
-    void cleanup.catch(() => undefined); // clearAuthData already reports failures
+    // `apiLogout` waits for the wipe, tells the server, and never rejects;
+    // clearAuthData already reports a failed wipe.
+    void apiLogout(beginSessionInvalidation());
     return reduceLogout();
   },
   { type: reduceLogout.type, match: reduceLogout.match },

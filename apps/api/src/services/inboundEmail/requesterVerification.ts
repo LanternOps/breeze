@@ -30,7 +30,8 @@ export type EmailTicketRequester =
  * The verdict sources whose provenance shows the RECEIVING system
  * authenticated the From address's own domain (SenderAuth.source): the
  * receiving provider's own stamp, Exchange Online's stamp on external mail,
- * and a trusted ARC sealer's verified verdict. An allowlist, so anything else
+ * a trusted ARC sealer's verified verdict, and the operator's own MTA stamp
+ * on a self-hosted IMAP mailbox. An allowlist, so anything else
  * fails closed:
  *  - `exchange-internal` (#8299) only proves the message came from inside the
  *    mailbox's Microsoft 365 tenant; the normalizer copies its authenticated
@@ -43,6 +44,7 @@ const SOURCES_THAT_NAME_THE_SENDER: ReadonlySet<NonNullable<SenderAuth['source']
   'provider-stamp',
   'exchange-online',
   'trusted-arc-sealer',
+  'operator-mta-stamp',
 ] as const);
 
 /**

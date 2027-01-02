@@ -9,7 +9,7 @@ vi.mock('@/lib/runAction', async () => {
 });
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 const handleSessionExpired = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth, handleSessionExpired }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth, handleSessionExpired }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import PartnerAiDataPolicyCard from './PartnerAiDataPolicyCard';

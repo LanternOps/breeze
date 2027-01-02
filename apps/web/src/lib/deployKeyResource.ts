@@ -48,6 +48,8 @@ export interface DeployKeyLimits {
 export interface DeployKeyListing {
   partnerId: string;
   deployKeys: DeployKeyRow[];
+  /** There are older keys that the answer leaves out. An older server does not say. */
+  hasMore?: boolean;
   holdingArea: { parkedCount: number; parkedCap: number };
   enrollment: { switchEnabled: boolean; eligible: boolean; reason: DeployKeyIneligibleReason | null };
   limits: DeployKeyLimits;

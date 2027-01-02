@@ -115,6 +115,20 @@ describe('sqlRoleOsMatch', () => {
     expect(sqlRoleOsMatch({ roleFilter: [''], osFilter: null }, { deviceRole: '', osType: 'y' })).toBe(true);
     expect(sqlRoleOsMatch({ roleFilter: null, osFilter: ['linux'] }, { deviceRole: 'x', osType: 'windows' })).toBe(false);
   });
+
+  it('a row that carries no filter columns at run time matches every device, like a NULL filter', () => {
+    type Row = Parameters<typeof sqlRoleOsMatch>[0];
+    expect(sqlRoleOsMatch({} as Row, { deviceRole: 'x', osType: 'y' })).toBe(true);
+    expect(sqlRoleOsMatch({ osFilter: ['linux'] } as unknown as Row, { deviceRole: 'x', osType: 'linux' })).toBe(true);
+    expect(sqlRoleOsMatch({ osFilter: ['linux'] } as unknown as Row, { deviceRole: 'x', osType: 'windows' })).toBe(false);
+  });
+
+  it('the type requires both filter columns, so a reader must select them', () => {
+    // @ts-expect-error a row without the filter columns does not compile
+    sqlRoleOsMatch({}, { deviceRole: 'x', osType: 'y' });
+    // @ts-expect-error one column is not enough
+    sqlRoleOsMatch({ roleFilter: null }, { deviceRole: 'x', osType: 'y' });
+  });
 });
 
 describe('candidatesWithLink', () => {

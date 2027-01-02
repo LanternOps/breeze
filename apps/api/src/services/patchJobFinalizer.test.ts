@@ -36,6 +36,8 @@ vi.mock('../db/schema', () => ({
   deviceCommands: { id: 'deviceCommands.id', createdAt: 'deviceCommands.createdAt', deviceId: 'deviceCommands.deviceId', type: 'deviceCommands.type' },
 }));
 
+vi.mock('./patchInstallRedelivery', () => ({ patchesOfInstall: vi.fn(async () => []) }));
+
 vi.mock('./patchRebootHandler', () => ({
   evaluateRebootPolicy: vi.fn(),
   executeReboot: vi.fn(),

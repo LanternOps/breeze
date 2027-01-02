@@ -154,6 +154,14 @@ export const backupQueueJobDataSchema = z.discriminatedUnion('type', [
     catchUpDispatch: z.literal(true).optional(),
     meta: queueActorMetaSchema.optional(),
   }).strict(),
+  // Only the id, for a stored result that does not fit `process-results`.
+  z.object({
+    type: z.literal('record-backup-result'),
+    jobId: z.string().min(1),
+    meta: queueActorMetaSchema.optional(),
+  }).strict(),
+  // The whole result. The version before this one reads and writes the same entry,
+  // so a change here has to be one that version accepts.
   z.object({
     type: z.literal('process-results'),
     jobId: z.string().min(1),
@@ -511,6 +519,10 @@ export type SecurityScanQueueJobData = z.infer<typeof securityScanQueueJobDataSc
 export const drExecutionQueueJobDataSchema = z.object({
   type: z.literal('reconcile-execution'),
   executionId: z.string().min(1),
+  // On every entry since the time limits of a run exist (services/drRunDispatch.ts).
+  // v0.134.0 has none of them, and its strict schema refuses an entry with this
+  // key: the run then waits for a worker that keeps to the limits.
+  limits: z.literal(1).optional(),
   meta: queueActorMetaSchema.optional(),
 }).strict();
 

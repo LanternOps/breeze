@@ -69,7 +69,7 @@ export async function sweepDueMtlsCertificateRevocations(): Promise<{
   dueRevocationsQueued: number;
   expiredActivationsQueued: number;
 }> {
-  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+  const { dueRevocations, expiredActivations } = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const now = new Date();
 
     const dueRevocations = await db
@@ -81,10 +81,6 @@ export async function sweepDueMtlsCertificateRevocations(): Promise<{
       ))
       .orderBy(asc(deviceMtlsCertificates.nextRevokeAttemptAt))
       .limit(SWEEP_BATCH_SIZE);
-
-    for (const row of dueRevocations) {
-      await enqueueRevocationBestEffort(row.id);
-    }
 
     // Expired pending_activation rows never went active, so there is nothing
     // to "demote" them from — transition straight to pending_revocation and
@@ -100,15 +96,18 @@ export async function sweepDueMtlsCertificateRevocations(): Promise<{
       ))
       .returning({ id: deviceMtlsCertificates.id });
 
-    for (const row of expiredActivations) {
-      await enqueueRevocationBestEffort(row.id);
-    }
-
-    return {
-      dueRevocationsQueued: dueRevocations.length,
-      expiredActivationsQueued: expiredActivations.length,
-    };
+    return { dueRevocations, expiredActivations };
   }));
+
+  // After the commit: a worker that starts at once must see the new state.
+  for (const row of [...dueRevocations, ...expiredActivations]) {
+    await enqueueRevocationBestEffort(row.id);
+  }
+
+  return {
+    dueRevocationsQueued: dueRevocations.length,
+    expiredActivationsQueued: expiredActivations.length,
+  };
 }
 
 async function enqueueRevocationBestEffort(certificateId: string): Promise<void> {

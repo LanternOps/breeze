@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -127,6 +129,8 @@ vi.mock('../services/featureConfigResolver', () => ({
   scanScheduledAutomations: vi.fn(),
   resolveAutomationsForDevice: vi.fn(),
   resolveAutomationsForDeviceWithPolicy: vi.fn(),
+  resolveAutomationsForDevicesWithPolicy: async (ids: string[]) =>
+    (await import('../__tests__/helpers/automationWinnersMock')).resolveAutomationsForDevicesWithPolicy(ids),
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
 }));

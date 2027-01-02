@@ -9,6 +9,7 @@ import MaturityBadge from '../shared/MaturityBadge';
 import AutosaveSwitch from './partnerSettings/AutosaveSwitch';
 import { usePartnerSettingsSaveApi } from './partnerSettings/partnerSettingsSaveContext';
 import '@/lib/i18n';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 /**
  * The modes this card offers (#5075 W04).
@@ -74,6 +75,7 @@ type Props = {
  */
 export default function PartnerModulesCard({ serviceManagementMode, topologyFeatureFlags }: Props) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const setStoreMode = useOrgStore((state) => state.setServiceManagementMode);
   // Autosave outcomes go to the page's header status line (spec §3.2).
   const { reportAutosave } = usePartnerSettingsSaveApi();
@@ -232,6 +234,7 @@ export default function PartnerModulesCard({ serviceManagementMode, topologyFeat
     <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="partner-modules-card">
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">{t('partnerSettingsPage.modules.description')}</p>
 
+      <ReadOnlyNote allowed={mayChange} />
       <div role="radiogroup" aria-label={t('partnerSettingsPage.modules.title')} className="space-y-3">
         {OFFERED_MODES.map((option) => (
           <label
@@ -243,7 +246,7 @@ export default function PartnerModulesCard({ serviceManagementMode, topologyFeat
               name="service-management-mode"
               value={option}
               checked={mode === option}
-              disabled={saving}
+              disabled={!mayChange || saving}
               onChange={() => choose(option)}
               className="mt-1 h-4 w-4 shrink-0"
               data-testid={`partner-modules-mode-${option}`}
@@ -293,7 +296,7 @@ export default function PartnerModulesCard({ serviceManagementMode, topologyFeat
           </span>
           <AutosaveSwitch
             checked={topologyOn}
-            disabled={topologySaving}
+            disabled={!mayChange || topologySaving}
             onChange={toggleTopology}
             labelledBy="partner-modules-topology-label partner-modules-topology-on-label"
             testId="partner-modules-topology"
@@ -310,7 +313,7 @@ export default function PartnerModulesCard({ serviceManagementMode, topologyFeat
                 <input
                   type="checkbox"
                   checked={topology[flag] === true}
-                  disabled={topologySaving}
+                  disabled={!mayChange || topologySaving}
                   onChange={() => toggleTopologyFlag(flag)}
                   className="mt-1 h-4 w-4 shrink-0"
                   data-testid={`partner-modules-topology-${flag}`}

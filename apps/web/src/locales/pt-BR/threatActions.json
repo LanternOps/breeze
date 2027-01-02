@@ -1,0 +1,52 @@
+{
+  "notForSource": "O Breeze não pode fazer isso com as detecções de {{source}}",
+  "notForBreeze": "Isso não é possível com as detecções das verificações do Breeze",
+  "openInVendor": "Abrir em {{source}}",
+  "noneLeft": "Esta ação não é mais possível para nenhuma destas ameaças",
+  "send": {
+    "failed": "A solicitação falhou",
+    "noAnswer": "Nenhuma resposta chegou",
+    "unclear": "{{reason}} – a solicitação pode ter sido enviada",
+    "notStarted": "Não foi possível enviar a solicitação. Tente novamente em instantes.",
+    "unmatched": "O Breeze não encontrou esta ameaça na conta do SentinelOne conectada",
+    "changed": "Ela mudou depois da pergunta. Verifique-a novamente."
+  },
+  "held": {
+    "sent": "Já enviada. Se nada mudar no dispositivo, recarregue a página para enviá-la de novo.",
+    "unclear": "Não chegou uma resposta clara a esta solicitação, então ela pode ter sido enviada. Verifique o dispositivo e depois recarregue a página para enviá-la de novo."
+  },
+  "result": {
+    "sent_one": "{{action}}: solicitação enviada para {{count}} ameaça",
+    "sent_other": "{{action}}: solicitação enviada para {{count}} ameaças",
+    "some": "{{action}}: solicitação aceita para {{sent}} de {{total}} ameaças",
+    "none_one": "{{action}}: solicitação não confirmada para {{count}} ameaça",
+    "none_other": "{{action}}: solicitação não confirmada para {{count}} ameaças",
+    "showAll": "Mostrar tudo"
+  },
+  "question": {
+    "kill": {
+      "titleMany_one": "Encerrar {{count}} ameaça?",
+      "titleMany_other": "Encerrar {{count}} ameaças?",
+      "messageMany": "O SentinelOne interrompe os processos em execução destas ameaças. O trabalho não salvo nesses processos é perdido."
+    },
+    "rollback": {
+      "titleMany_one": "Reverter as alterações de {{count}} ameaça?",
+      "titleMany_other": "Reverter as alterações de {{count}} ameaças?",
+      "messageMany": "O SentinelOne restaura cópias anteriores dos arquivos que estas ameaças alteraram. As alterações feitas nesses arquivos desde então podem ser perdidas."
+    },
+    "restore": {
+      "titleMany_one": "Restaurar {{count}} arquivo?",
+      "titleMany_other": "Restaurar {{count}} arquivos?",
+      "messageMany": "O Breeze pede a cada dispositivo que coloque o seu arquivo de volta onde foi encontrado. Um arquivo colocado de volta pode ser aberto e executado ali novamente, mesmo que seja nocivo. Um arquivo que não puder ser colocado de volta permanece em quarentena."
+    },
+    "quarantine": {
+      "byBreeze_one": "Breeze: {{count}} ameaça. O dispositivo move o arquivo para a quarentena quando recebe a solicitação.",
+      "byBreeze_other": "Breeze: {{count}} ameaças. Cada dispositivo move o seu arquivo para a quarentena quando recebe a solicitação.",
+      "byS1_one": "SentinelOne: {{count}} ameaça. O SentinelOne move o arquivo para a quarentena.",
+      "byS1_other": "SentinelOne: {{count}} ameaças. O SentinelOne move os arquivos para a quarentena.",
+      "effect": "Ninguém consegue abrir os arquivos ali, e os programas que precisem deles deixam de funcionar."
+    },
+    "leftOut": "Isto vale para {{count}} das {{selected}} ameaças selecionadas. As outras ficam de fora."
+  },
+  "openVendor": "Abrir no fornecedor"
+}

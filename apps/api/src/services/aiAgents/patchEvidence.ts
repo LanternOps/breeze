@@ -820,7 +820,7 @@ async function loadFailedWork(orgId: string): Promise<{ rows: PatchEvidenceRow[]
   };
 }
 
-/** Installs waiting for an OFFLINE device — `queued` is the delivery clock, not a failure. */
+/** Installs waiting for an OFFLINE device — `queued` is the delivery clock, not a failure. One the device has is at work. */
 async function loadQueuedOffline(orgId: string): Promise<number> {
   const rows = [...await dbModule.db.execute<{ n: unknown }>(sql`
     SELECT COUNT(*)::int AS n
@@ -828,6 +828,10 @@ async function loadQueuedOffline(orgId: string): Promise<number> {
     ${orgPinnedJobResults(orgId)}
     WHERE r.status = 'queued'
       AND r.created_at >= ${failedWorkCutoffIso()}::timestamp
+      AND NOT EXISTS (
+        SELECT 1 FROM device_commands c
+        WHERE c.device_id = r.device_id AND c.type = 'install_patches' AND c.status = 'sent'
+          AND c.payload->>'patchJobId' = r.job_id::text)
   `)];
   return int(rows[0]?.n);
 }

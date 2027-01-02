@@ -7,7 +7,8 @@ const fetchWithAuth = vi.fn();
 // existing assertion here is about the General section only.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => 
+    selector({ user: { permissions: [{ resource: 'reports', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -18,10 +19,8 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import ReportTemplates from './ReportTemplates';
 
 // GET /reports/templates returns the org's saved reports. Using a curated
-// template saves a report carrying the curated name, so a saved report's
-// card should replace the synthetic curated card — but each saved report
-// keeps its own identity, so two saved reports that both kept the curated
-// name must render as two cards, not collapse onto one.
+// template saves a report carrying the curated name: the template stays, and
+// each saved report has a card of its own.
 function mockSavedReports(rows: Record<string, unknown>[]) {
   fetchWithAuth.mockImplementation((url: string) => {
     if (url === '/reports/templates') {
@@ -31,10 +30,13 @@ function mockSavedReports(rows: Record<string, unknown>[]) {
   });
 }
 
-describe('ReportTemplates — saved reports merged into curated cards', () => {
-  beforeEach(() => vi.clearAllMocks());
+describe('ReportTemplates — saved reports beside the curated cards', () => {
+  beforeEach(() => {
+  window.history.replaceState(null, '', '/reports/templates');
+  vi.clearAllMocks();
+});
 
-  it('replaces the curated card with the saved report when exactly one matches', async () => {
+  it('keeps the curated card when a saved report has its name', async () => {
     mockSavedReports([
       {
         id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
@@ -50,8 +52,7 @@ describe('ReportTemplates — saved reports merged into curated cards', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/reports/templates'));
     await waitFor(() => expect(screen.queryByText(/syncing/i)).toBeNull());
 
-    // The saved report's card stands in for the synthetic curated one — still one card.
-    expect(screen.getAllByText('Hardware Lifecycle Report')).toHaveLength(1);
+    expect(screen.getAllByText('Hardware Lifecycle Report')).toHaveLength(2);
   });
 
   it('renders a separate card per saved report when several share a curated name', async () => {
@@ -78,15 +79,10 @@ describe('ReportTemplates — saved reports merged into curated cards', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/reports/templates'));
     await waitFor(() => expect(screen.queryByText(/syncing/i)).toBeNull());
 
-    // Neither saved report is shadowed — both get their own card, keyed by
-    // their own id, and no synthetic curated card is rendered alongside them.
-    expect(screen.getAllByText('Hardware Lifecycle Report')).toHaveLength(2);
-    // Total template count grows by one: 10 curated cards (#5784 W02 added
-    // Threat Detection Review, W03 added the Intune endpoint-management
-    // card, W04 added the Vulnerability Management card, W06 added Identity &
-    // Access Review, #6013 W05 added Backup Status), with the
-    // hardware-lifecycle slot expanded from 1 card to 2.
-    expect(screen.getAllByRole('button', { name: 'Use template' })).toHaveLength(11);
+    // The template and each of the two saved reports.
+    expect(screen.getAllByText('Hardware Lifecycle Report')).toHaveLength(3);
+    // 10 curated cards and the two saved ones.
+    expect(screen.getAllByRole('button', { name: 'Use template' })).toHaveLength(12);
   });
 
   it('dedupes two saved-report rows that share the same id instead of rendering both', async () => {

@@ -61,7 +61,7 @@ describe('logout hooks', () => {
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key: string) {
       order.push(`remove:${key}`);
     });
-    await apiLogout();
+    await apiLogout('user_request');
     expect(order[0]).toBe('hook');
     expect(order.filter((o) => o.startsWith('remove:'))).toEqual(
       expect.arrayContaining(['remove:breeze-auth', 'remove:breeze-org', 'remove:breeze-ai-chat', 'remove:breeze-workspace']),
@@ -73,7 +73,7 @@ describe('logout hooks', () => {
     expect(localStorage.getItem('breeze-workspace')).not.toBeNull(); // persisted by the setState above
     const controller = new AbortController();
     const untrack = trackAttach(controller);
-    await apiLogout();
+    await apiLogout('user_request');
     untrack();
     expect(localStorage.getItem('breeze-workspace')).toBeNull();
     expect(useWorkspaceStore.getState().tabs).toEqual([]);
@@ -104,7 +104,7 @@ describe('logout hooks', () => {
     const sending = useWorkspaceStore.getState().sendMessage('a', 'question');
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/ai/sessions/s-a/messages', expect.anything()));
 
-    await apiLogout();
+    await apiLogout('user_request');
     expect(localStorage.getItem('breeze-workspace')).toBeNull();
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
 
@@ -123,7 +123,7 @@ describe('logout hooks', () => {
     unregister.push(registerLogoutHook(after));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     localStorage.setItem('breeze-ai-chat', '{}');
-    await expect(apiLogout()).resolves.toBeDefined();
+    await expect(apiLogout('user_request')).resolves.toBeDefined();
     expect(after).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem('breeze-ai-chat')).toBeNull();
     expect(localStorage.getItem('breeze-workspace')).toBeNull();
@@ -131,14 +131,14 @@ describe('logout hooks', () => {
 
   it('a throwing localStorage.removeItem does not throw out of logout', async () => {
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('denied'); });
-    await expect(apiLogout()).resolves.toBeDefined();
+    await expect(apiLogout('user_request')).resolves.toBeDefined();
   });
 
   it('an unregistered hook no longer runs', async () => {
     const hook = vi.fn();
     const off = registerLogoutHook(hook);
     off();
-    await apiLogout();
+    await apiLogout('user_request');
     expect(hook).not.toHaveBeenCalled();
   });
 });
@@ -149,7 +149,7 @@ describe('auth without the AI stores', () => {
     vi.doUnmock('./auth');
     const fresh = await import('./auth');
     localStorage.setItem('breeze-workspace', '{"state":{"tabs":[]}}');
-    await expect(fresh.apiLogout()).resolves.toBeDefined();
+    await expect(fresh.apiLogout('user_request')).resolves.toBeDefined();
     expect(localStorage.getItem('breeze-workspace')).toBeNull();
   });
 });

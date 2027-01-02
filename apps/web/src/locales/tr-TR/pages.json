@@ -109,7 +109,6 @@
     "remoteTerminal": "Terminal Oturumu Başlat",
     "remoteTools": "Uzaktan Araçlar",
     "remoteVncTunnel": "VNC Uzak Masaüstü",
-    "reportsBuilder": "Rapor Oluşturucu",
     "reportsAdhoc": "Anlık Rapor",
     "reportsDetailEdit": "Raporu Düzenle",
     "reports": "Raporlar",
@@ -118,6 +117,7 @@
     "reportsTemplates": "Rapor Şablonları",
     "resetPassword": "Şifreyi Sıfırla",
     "scriptsDetail": "Komut Dosyasını Düzenle",
+    "aiScriptProposal": "Komut dosyası önerisi",
     "scriptsDetailExecutions": "Çalıştırma Geçmişi",
     "scripts": "Komut Dosyaları",
     "scriptsNew": "Yeni Komut Dosyası",
@@ -384,12 +384,6 @@
   },
   "alertsCorrelationsPage": {
     "description": "Gruplandırılmış uyarı olaylarını, paylaşılan kanıtları ve talep üzerine kök neden analizini (RCA) inceleyin."
-  },
-  "reportsBuilderPage": {
-    "breadcrumbReports": "Raporlar",
-    "breadcrumbBuilder": "Oluşturucu",
-    "heading": "Rapor Oluşturucu",
-    "description": "Canlı önizlemelerle rapor tasarlayın, planlayın ve dağıtın."
   },
   "reportsAdhocPage": {
     "breadcrumbReports": "Raporlar",

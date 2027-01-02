@@ -27,7 +27,6 @@ export * from './listPreferences';
 export * from './dashboardGroups';
 
 export * from './reliability';
-export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
 export * from './helperPolicySettings';
@@ -1177,7 +1176,7 @@ export const listConfigPoliciesSchema = z.object({
   search: z.string().optional(),
   orgId: z.string().guid().optional(),
   // #12462 W03a: policies that apply to this organization (any status), plus
-  // inactive policies that apply nowhere yet. `orgId` keeps its meaning.
+  // inactive and archived policies that apply nowhere. `orgId` keeps its meaning.
   appliesToOrgId: z.string().guid().optional(),
   // Policies with no assignments and no child policies.
   notApplied: z.enum(['true']).optional(),
@@ -1325,6 +1324,7 @@ export {
   type WaiveOccurrenceInput,
   type RescheduleOccurrenceInput,
   type BulkRescheduleOccurrencesInput,
+  type ListOccurrencesQuery,
   type AddEvidenceInput,
   type EvidenceRef,
 } from './serviceDeliverables';
@@ -1639,6 +1639,7 @@ export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
 export * from './deviceList';
+export * from './networkAssetList';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcome';
@@ -1652,3 +1653,6 @@ export * from './softwareInventoryBulk';
 
 // Command reconcile on agent reconnect (#14621)
 export * from './commandReconcile';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';

@@ -162,8 +162,8 @@ export type KeepRemovingStep = () => Promise<
     ok: true;
     policyId: string;
     notes: Record<string, unknown>;
-    /** Restarts the list's given-up devices and writes the audit; takes how many the removal restarted itself, answers all of them. */
-    finish?: (alreadyRestarted: number) => Promise<number>;
+    /** Restarts the list's given-up devices, writes the audit and queues the check; takes how many the removal restarted itself, answers all of them. */
+    finish?: (alreadyRestarted: number) => Promise<{ devicesRestarted: number; warning?: string }>;
   }
   | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> }
 >;
@@ -266,7 +266,7 @@ export async function createRemovalRuns(params: {
   // default-list lock, and no path takes the two in the other order.
   let policyId: string | undefined;
   let keepRemovingNotes: Record<string, unknown> | undefined;
-  let finishKeepRemoving: ((alreadyRestarted: number) => Promise<number>) | undefined;
+  let finishKeepRemoving: Extract<Awaited<ReturnType<KeepRemovingStep>>, { ok: true }>['finish'];
   if (params.keepRemoving) {
     const armed = await params.keepRemoving();
     if (!armed.ok) return { ok: false, reason: 'keep_removing_refused', refusal: { status: armed.status, body: armed.body } };
@@ -399,8 +399,14 @@ export async function createRemovalRuns(params: {
   // keeps its held uninstall; the others' stay locked by this transaction until it commits.
   const restarted = await settleAutomaticAttempts(reachedDevices, title.name, replacedCommandIds, policyId);
   // Last: it takes the list's other compliance rows, and waits for none of them.
-  const devicesRestarted = finishKeepRemoving ? await finishKeepRemoving(restarted) : 0;
-  if (keepRemovingNotes && devicesRestarted > 0) keepRemovingNotes = { ...keepRemovingNotes, devicesRestarted };
+  const finished = finishKeepRemoving ? await finishKeepRemoving(restarted) : null;
+  if (keepRemovingNotes && finished) {
+    keepRemovingNotes = {
+      ...keepRemovingNotes,
+      ...(finished.devicesRestarted > 0 ? { devicesRestarted: finished.devicesRestarted } : {}),
+      ...(finished.warning ? { warning: finished.warning } : {}),
+    };
+  }
   // One at a time; a push that fails leaves the committed command for the heartbeat.
   if (deliveries.length > 0) {
     runAfterDbContextCommit('software removal push', async () => {

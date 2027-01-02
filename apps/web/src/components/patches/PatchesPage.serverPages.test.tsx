@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import type { FilterConditionGroup } from '@breeze/shared';
 import '@/lib/i18n';
 
@@ -113,7 +114,7 @@ describe('one page at a time', () => {
     open(`patches&${filters(['status', 'declined'], ['severity', ['unrated', 'low'], 'in'])}&patches.q=edge&patches.sort=os.desc&patches.page=2&patches.size=50`);
     await waitFor(() => expect(reads()).toHaveLength(1));
     const query = asked(reads()[0]!);
-    expect(Object.fromEntries([...query].filter(([key]) => key !== 'filter'))).toEqual({ view: 'catalog', limit: '50', page: '2', search: 'edge', sortBy: 'os', sortDir: 'desc' });
+    expect(Object.fromEntries([...query].filter(([key]) => key !== 'filter'))).toEqual({ view: 'catalog', limit: '50', page: '2', search: 'edge', sortBy: 'os', sortDir: 'desc', needed: 'true' });
     expect(JSON.parse(query.get('filter')!)).toEqual({
       operator: 'AND',
       conditions: [{ field: 'approvalStatus', operator: 'equals', value: 'rejected' }, { field: 'severity', operator: 'in', value: ['unknown', 'low'] }],
@@ -129,6 +130,26 @@ describe('one page at a time', () => {
     await waitFor(() => expect(rows()).toEqual(['edge']));
     expect(screen.getByText('1 of 31 patches')).toBeInTheDocument();
   });
+
+  it('leaves out the patches no device needs until they are asked for (#15179)', async () => {
+    answers[CATALOG] = ok({ data: [patch('edge', { outstandingDeviceCount: 2 }), patch('old', { outstandingDeviceCount: 0 })] });
+    open('patches');
+    await waitFor(() => expect(rows()).toEqual(['edge']));
+    expect(screen.getByText('1 of 2 patches')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('patches-needed-only'));
+    await waitFor(() => expect(rows()).toEqual(['edge', 'old']));
+    expect(window.location.hash).toContain('patches.class=all');
+    expect(asked(reads().at(-1)!).has('needed')).toBe(false);
+  });
+
+  it.each([['', 'patch-list-none-needed'], ['&patches.q=old', 'patch-list-no-match']])(
+    'a list "%s" that is empty only for that reason offers the rest (#15179)', async (search, state) => {
+      answers[CATALOG] = ok({ data: [patch('old', { outstandingDeviceCount: 0 })] });
+      open(`patches${search}`);
+      expect(await screen.findByTestId(state)).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('patches-show-all'));
+      await waitFor(() => expect(rows()).toEqual(['old']));
+    });
 
   it('a page after the last one goes to the last one, and never says that nothing matches', async () => {
     answers[CATALOG] = ok({ data: many(30) });
@@ -344,8 +365,9 @@ describe('ticks over several pages', () => {
     if (confirm) fireEvent.click(confirm);
     await waitFor(() => expect(within(table()!).getByTestId('patch-row-0002-approval')).toHaveTextContent('Declined'));
     await release();
+    // Enabled again only when the answer has been worked in, however slow the machine is.
+    await waitFor(() => expect(screen.getByTestId('patch-select-all-matching')).toBeEnabled());
     expect(screen.getByText('1 selected')).toBeInTheDocument();
-    expect(screen.getByTestId('patch-select-all-matching')).toBeEnabled();
   });
 
   it('"all matching" of a list that was left ticks nothing in the next one', async () => {

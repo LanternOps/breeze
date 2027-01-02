@@ -2,15 +2,16 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (sel: (s: { organizations: { id: string; name: string }[] }) => unknown) =>
-    sel({ organizations: [{ id: 'org-1', name: 'Acme Dental' }] }),
-}));
 
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { alertsPerson } from './ruleListTestKit';
 import BuiltInAlertRules from './BuiltInAlertRules';
 
 const request = vi.mocked(fetchWithAuth);
@@ -19,6 +20,9 @@ const RULE = { id: 'rule-patch', name: 'Patch job failures', orgId: 'org-1', isA
 
 describe('BuiltInAlertRules when the read fails', () => {
   beforeEach(() => {
+    window.location.hash = '';
+    useAuthStore.setState(alertsPerson());
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [{ id: 'org-1', name: 'Acme Dental' }] } as never);
     request.mockReset();
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -40,7 +44,7 @@ describe('BuiltInAlertRules when the read fails', () => {
     expect(request).toHaveBeenCalledTimes(2);
 
     answer(json({ data: [RULE] }));
-    expect(await screen.findByTestId('builtin-alert-rules-row-rule-patch')).toBeInTheDocument();
+    expect(await screen.findByTestId('builtin-rules-table-row-rule-patch')).toBeInTheDocument();
     expect(screen.queryByText('Failed to load built-in alerts')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('builtin-alert-rules')).toContainElement(document.activeElement as HTMLElement));
   });

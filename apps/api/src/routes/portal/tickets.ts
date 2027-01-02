@@ -334,7 +334,7 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
     );
   } catch (err) {
     if (err instanceof TicketServiceError) {
-      return c.json({ error: err.message }, err.status);
+      return c.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, err.status);
     }
     throw err;
   }

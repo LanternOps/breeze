@@ -95,6 +95,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [strandedReload, setStrandedReload] = useState(0);
   const seq = useRef(0);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   useReportDirty(formInvalid || Object.keys(draft).length > 0, onDirty);
 
   const loadPendingCount = useCallback(async (mine: number) => {
@@ -303,7 +304,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
   return (
     <section className="rounded-lg border bg-card p-6 shadow-xs space-y-4" data-testid="org-sign-in-card">
       <div>
-        <h2 className="text-lg font-semibold">{t('portalAccessPolicy.title')}</h2>
+        <h2 ref={titleRef} className="text-lg font-semibold">{t('portalAccessPolicy.title')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('portalAccessPolicy.orgDescription')}</p>
       </div>
       <PortalAccessPolicyForm
@@ -317,7 +318,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
         onInvalidChange={setFormInvalid}
         /* Remounts (and re-reads the tenant) when the view reports a different proof state,
            e.g. the customer admin finished a proof link while this page was open. */
-        entraSlot={<EntraTenantPanel key={String(view.entraTenantProven)} orgId={orgId} onChanged={() => void refreshView()} />}
+        entraSlot={<EntraTenantPanel key={String(view.entraTenantProven)} orgId={orgId} onChanged={() => void refreshView()} focusHome={titleRef} />}
         googleSlot={<GoogleDomainsStatus view={view} draft={draft} />}
       />
       {/* Spec §4 Domains row (portal registration W5): read-only, managed under Organization › Domains. */}

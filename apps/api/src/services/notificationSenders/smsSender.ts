@@ -36,6 +36,10 @@ export interface SendResult {
   failedCount: number;
   error?: string;
   errors?: string[];
+  /** Numbers texted by this call. */
+  delivered?: string[];
+  /** `false` only when every failure is permanent for its number. */
+  retryable?: false;
 }
 
 export function isValidE164PhoneNumber(phoneNumber: string): boolean {
@@ -48,10 +52,10 @@ export function getSmsRecipients(config: Record<string, unknown>): string[] {
     return [];
   }
 
-  return phoneNumbers
+  return [...new Set(phoneNumbers
     .filter((value): value is string => typeof value === 'string')
     .map((value) => value.trim())
-    .filter((value) => value.length > 0);
+    .filter((value) => value.length > 0))];
 }
 
 export function validateSmsConfig(config: unknown): { valid: boolean; errors: string[] } {
@@ -108,11 +112,13 @@ function buildSmsBody(payload: SmsNotificationPayload): string {
 }
 
 /**
- * Send an SMS notification for an alert.
+ * Send an SMS notification for an alert to every channel number that is not in
+ * `alreadyDelivered`. Succeeds without sending when none is left.
  */
 export async function sendSmsNotification(
   config: SmsChannelConfig | Record<string, unknown>,
-  payload: SmsNotificationPayload
+  payload: SmsNotificationPayload,
+  alreadyDelivered: string[] = []
 ): Promise<SendResult> {
   const validation = validateSmsConfig(config);
   if (!validation.valid) {
@@ -126,7 +132,7 @@ export async function sendSmsNotification(
   }
 
   const parsedConfig = config as Record<string, unknown>;
-  const recipients = getSmsRecipients(parsedConfig);
+  const recipients = getSmsRecipients(parsedConfig).filter((recipient) => !alreadyDelivered.includes(recipient));
   const twilio = getTwilioService('messaging');
   if (!twilio) {
     return {
@@ -139,7 +145,8 @@ export async function sendSmsNotification(
 
   const smsBody = buildSmsBody(payload);
   const sendErrors: string[] = [];
-  let sentCount = 0;
+  const delivered: string[] = [];
+  let allPermanent = true;
 
   for (const recipient of recipients) {
     const result = await twilio.sendSmsMessage(recipient, smsBody, {
@@ -148,22 +155,24 @@ export async function sendSmsNotification(
     });
 
     if (result.success) {
-      sentCount += 1;
+      delivered.push(recipient);
       continue;
     }
 
     const errorMessage = result.error || 'Unknown SMS send error';
     sendErrors.push(`${recipient}: ${errorMessage}`);
+    allPermanent &&= result.isUserError === true;
   }
 
   const failedCount = sendErrors.length;
-  const success = failedCount === 0 && sentCount > 0;
 
   return {
-    success,
-    sentCount,
+    success: failedCount === 0,
+    sentCount: delivered.length,
     failedCount,
     error: failedCount > 0 ? sendErrors.join('; ') : undefined,
-    errors: failedCount > 0 ? sendErrors : undefined
+    errors: failedCount > 0 ? sendErrors : undefined,
+    delivered,
+    retryable: failedCount > 0 && allPermanent ? false : undefined
   };
 }

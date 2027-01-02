@@ -73,6 +73,44 @@ describe('commandAudit', () => {
     });
   });
 
+  describe('script commands and scripts:read', () => {
+    const script = {
+      id: 'cmd-s', type: 'script', status: 'failed',
+      payload: { scriptId: 's-1', executionId: 'e-1', runAs: 'system', content: 'echo hi', parameters: { path: 'C:/PARAM-MARKER', password: 'hunter2-hunter2' } },
+      result: { status: 'failed', exitCode: 3, durationMs: 12, stdout: 'OUT-MARKER', stderr: 'ERR-MARKER', error: 'ERROR-MARKER', data: { note: 'DATA-MARKER' } },
+    };
+
+    it('withholds parameters and failure text unless the caller may read scripts', () => {
+      // No option at all is the same as no permission.
+      for (const command of [sanitizeCommandForHistory(script), sanitizeCommandForHistory(script, { canReadScripts: false })]) {
+        expect(command.payload).toMatchObject({ scriptId: 's-1', executionId: 'e-1', runAs: 'system', parameters: null });
+        expect(command.result).toMatchObject({ status: 'failed', exitCode: 3, durationMs: 12, error: null, data: null });
+        expect(JSON.stringify(command)).not.toContain('MARKER');
+      }
+    });
+
+    it('gives a script reader both, with sensitive names masked and the output still omitted', () => {
+      const command = sanitizeCommandForHistory(script, { canReadScripts: true });
+      expect(command.payload).toMatchObject({ parameters: { path: 'C:/PARAM-MARKER', password: '[REDACTED]' } });
+      expect(command.result).toMatchObject({ error: 'ERROR-MARKER', data: { note: 'DATA-MARKER' } });
+      expect(JSON.stringify(command)).not.toMatch(/OUT-MARKER|ERR-MARKER/);
+    });
+
+    it('adds no keys to a script command that has no result or no failure text', () => {
+      expect(sanitizeCommandForHistory({ ...script, result: null }).result).toBeNull();
+      expect(sanitizeCommandForHistory({ ...script, result: { status: 'completed' } }).result)
+        .toEqual({ status: 'completed', stdout: undefined, stderr: undefined });
+      expect(sanitizeCommandForHistory({ ...script, payload: null }).payload).toBeNull();
+    });
+
+    it('leaves other command types as they are', () => {
+      const other = { id: 'c', type: 'software_uninstall', payload: { name: 'App', parameters: { a: 1 } }, result: { status: 'failed', error: 'msiexec exit code 1618' } };
+      expect(sanitizeCommandForHistory(other)).toMatchObject({
+        payload: { name: 'App', parameters: { a: 1 } }, result: { error: 'msiexec exit code 1618' },
+      });
+    });
+  });
+
   describe('capture_pprof raw stdout pass-through (#2401)', () => {
     const pprofStdout = JSON.stringify({
       capturedAt: '2026-07-12T10:00:00Z',
@@ -287,5 +325,11 @@ describe('the captured requester stays server-side (#5137)', () => {
     });
     expect(out).not.toHaveProperty('authorizationSubject');
     expect(out).toMatchObject({ id: 'cmd-1', createdBy: 'u1' });
+  });
+
+  it('nor queueSeq, which counts the commands of every tenant (#16022)', () => {
+    const out = sanitizeCommandForHistory({ id: 'cmd-1', type: 'refresh_inventory', payload: null, result: null, queueSeq: 42 });
+    expect(out).not.toHaveProperty('queueSeq');
+    expect(out).toMatchObject({ id: 'cmd-1' });
   });
 });

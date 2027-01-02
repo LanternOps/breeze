@@ -26,6 +26,9 @@ vi.mock('../services/filterEngine', async () => ({
   ...(await vi.importActual<object>('../services/filterEngine')),
   evaluateFilter: vi.fn(),
   evaluateFilterWithPreview: vi.fn(),
+  ALL_ORGS_PREVIEW_TIMEOUT_MS: 2000,
+  evaluateFilterInOrgs: vi.fn(),
+  evaluateFilterWithPreviewInOrgs: vi.fn(),
 }));
 vi.mock('../services/executionTargetGating', async () => ({
   ...(await vi.importActual<object>('../services/executionTargetGating')),
@@ -33,7 +36,7 @@ vi.mock('../services/executionTargetGating', async () => ({
 }));
 
 import { filterRoutes } from './filters';
-import { evaluateFilter, evaluateFilterWithPreview } from '../services/filterEngine';
+import { evaluateFilter, evaluateFilterInOrgs, evaluateFilterWithPreview, evaluateFilterWithPreviewInOrgs, FilterQueryTimeoutError } from '../services/filterEngine';
 import { resolveExecutionSafeGroupIds } from '../services/executionTargetGating';
 import { createRunRuleJudge } from '../services/targetCount';
 
@@ -66,8 +69,56 @@ beforeEach(() => {
   vi.mocked(evaluateFilterWithPreview).mockImplementation(async (_f, { orgId }) => ({
     totalCount: COUNTS[orgId]!, devices: [], evaluatedAt: new Date(),
   }));
+  vi.mocked(evaluateFilterWithPreviewInOrgs).mockImplementation(async (_f, { orgIds }) => ({
+    totalCount: orgIds.reduce((sum, id) => sum + COUNTS[id]!, 0),
+    organizationCount: orgIds.filter((id) => COUNTS[id]).length, devices: [],
+  }));
+  vi.mocked(evaluateFilterInOrgs).mockImplementation(async (_f, { orgIds }) => ({
+    deviceIds: orgIds.flatMap((id) => Array.from({ length: COUNTS[id]! }, (_, i) => `${id}-${i}`)),
+    totalCount: orgIds.reduce((sum, id) => sum + COUNTS[id]!, 0),
+    organizationCount: orgIds.filter((id) => COUNTS[id]).length, evaluatedAt: new Date(),
+  }));
   vi.mocked(evaluateFilter).mockResolvedValue({ deviceIds: [], totalCount: 0, evaluatedAt: new Date() });
   vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValue({ allowedGroupIds: [], refusedGroups: [] });
+});
+
+describe('a preview over several organizations', () => {
+  it.each([[false], [true]])('asks once for all of them, and gives the same counts (idsOnly %s)', async (idsOnly) => {
+    partnerUser();
+    const { body } = await preview({ owner: 'partner', idsOnly });
+    expect(body.data).toMatchObject({ totalCount: 12, organizationCount: 2 });
+    const [once, each] = idsOnly
+      ? [evaluateFilterInOrgs, evaluateFilter]
+      : [evaluateFilterWithPreviewInOrgs, evaluateFilterWithPreview];
+    expect(once).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(once).mock.calls[0]![1]).toMatchObject({ orgIds: [ORG_A, ORG_B, ORG_C] });
+    expect(each).not.toHaveBeenCalled();
+  });
+
+  it.each([[false], [true]])('asks each in turn when one query for all runs out of time (idsOnly %s)', async (idsOnly) => {
+    partnerUser();
+    vi.mocked(evaluateFilterWithPreviewInOrgs).mockResolvedValue(null);
+    vi.mocked(evaluateFilterInOrgs).mockRejectedValue(new FilterQueryTimeoutError());
+    vi.mocked(evaluateFilter).mockImplementation(async (_f, { orgId }) => ({
+      deviceIds: Array.from({ length: COUNTS[orgId]! }, (_, i) => `${orgId}-${i}`), totalCount: COUNTS[orgId]!, evaluatedAt: new Date(),
+    }));
+    const { status, body } = await preview({ owner: 'partner', idsOnly });
+    expect(status).toBe(200);
+    expect(body.data).toMatchObject({ totalCount: 12, organizationCount: 2 });
+    expect(idsOnly ? evaluateFilter : evaluateFilterWithPreview).toHaveBeenCalledTimes(3);
+  });
+
+  it('never asks at once for a run, one organization, or a user of one', async () => {
+    partnerUser();
+    await preview({ owner: 'partner', forRun: true });
+    await preview({ owner: 'partner', forRun: true, idsOnly: true });
+    await preview({}, `?orgId=${ORG_A}`);
+    siteLimited();
+    await preview({});
+    await preview({ idsOnly: true });
+    expect(evaluateFilterWithPreviewInOrgs).not.toHaveBeenCalled();
+    expect(evaluateFilterInOrgs).not.toHaveBeenCalled();
+  });
 });
 
 describe('the owner of the target', () => {

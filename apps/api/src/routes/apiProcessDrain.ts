@@ -36,6 +36,8 @@
  * Every POST that reaches the token check writes an audit row (system actor,
  * org NULL): `api_process.drain` (with `force`, `ignoreLoad`, `maxHoldMs` and the serving peers),
  * `api_process.drain_cancel` and `api_process.shed`, refused ones included.
+ * A drain or shed that stops by itself at its hold bound writes
+ * `api_process.drain_stopped` or `api_process.shed_stopped` (#14833).
  * The token is never logged or audited.
  */
 import { Hono, type Context, type Next } from 'hono';
@@ -52,6 +54,7 @@ import {
   type ApiProcessDrainDeps,
   type DrainableSocket,
   type DrainStatus,
+  type DrainStop,
 } from '../services/apiProcessDrain';
 import { recordDrainHeld, recordDrainHold, recordDrainHoldLimit, recordDrainSocketClosed, recordDrainState } from '../services/apiProcessDrainMetrics';
 import { MAX_MAX_HOLD_MS, MIN_MAX_HOLD_MS } from '../services/apiProcessDrainPacing';
@@ -107,6 +110,29 @@ const shedBody = z.object({
 function configuredToken(deps: ApiProcessDrainRouteDeps): string | null {
   const token = deps.token()?.trim();
   return token && token.length >= MIN_DRAIN_TOKEN_LENGTH ? token : null;
+}
+
+/**
+ * The audit row of a drain or shed that stopped by itself (#14833). No request
+ * stopped it, so it has no address. Called inside a drain tick: it must not
+ * throw into it, or the drain would not return to serving.
+ */
+export function auditDrainStop(process: { slot: string; instanceId: string }, stop: DrainStop): void {
+  try {
+    createAuditLogAsync({
+      orgId: null,
+      actorType: 'system',
+      actorId: SYSTEM_ACTOR_ID,
+      action: `api_process.${stop.mode}_stopped`,
+      resourceType: 'api_process',
+      resourceId: process.instanceId,
+      resourceName: process.slot,
+      details: { ...process, ...stop },
+      result: 'failure',
+    });
+  } catch (err) {
+    console.error('[apiDrain] the stop could not be written to the audit log:', err);
+  }
 }
 
 export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hono {
@@ -249,6 +275,7 @@ export interface ApiProcessDrainSetup {
  */
 export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): ApiProcessDrain | null {
   if (setup.slots.length === 0) return null;
+  const slot = setup.slot ?? 'unknown';
   const drain = installApiProcessDrain({
     sockets: () => setup.sockets().map((socket) => ({ ...socket, holdsSessions: setup.holdsRemoteSessions(socket.agentId) })),
     survivors: setup.slots.length - 1,
@@ -260,7 +287,10 @@ export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): Ap
     onStateChange: recordDrainState,
     onHold: recordDrainHold,
     onHeld: recordDrainHeld,
-    onHoldLimit: recordDrainHoldLimit,
+    onHoldLimit: (stop) => {
+      recordDrainHoldLimit(stop.mode);
+      auditDrainStop({ slot, instanceId: setup.instanceId }, stop);
+    },
   });
   setServingStateSource(() => ({ generation: drain.servingGeneration(), status: setup.servingStatus() }));
   setLoadStateSource(setup.admissionLevel);
@@ -274,7 +304,7 @@ export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): Ap
   app.route('/ops/api-process', createApiProcessDrainRoutes({
     drain: getApiProcessDrain,
     token: setup.token,
-    slot: setup.slot ?? 'unknown',
+    slot,
     instanceId: setup.instanceId,
   }));
   return drain;

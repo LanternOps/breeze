@@ -2,9 +2,12 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { CONFIG_FEATURE_TYPES } from '@breeze/shared';
 import { groupReference } from '../devices/deviceGroupMenuData';
 import { devicesListHref } from '../devices/list/devicesHref';
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
+import { FEATURE_META } from './featureTabs/types';
+import { inTable, ROW } from './policyListTestUtils';
 
 const partnerWide: ConfigPolicy = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -52,7 +55,7 @@ describe('ConfigPolicyList Copy (#12309, plan W05b K3)', () => {
     const onCopy = vi.fn();
     render(<ConfigPolicyList policies={[partnerWide, { ...orgOwned, name: 'Servers' }]} onCopy={onCopy} />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Copy: Servers' }));
+    await userEvent.click(inTable.getByRole('button', { name: 'Copy: Servers' }));
     expect(onCopy).toHaveBeenCalledWith(expect.objectContaining({ id: orgOwned.id }));
   });
 
@@ -83,7 +86,7 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
         ]}
       />,
     );
-    const cell = screen.getByTestId('config-policy-applies-to-cell');
+    const cell = inTable.getByTestId('config-policy-applies-to-cell');
     expect(cell).toHaveTextContent('Acme');
     expect(cell).toHaveTextContent('Birch');
     expect(cell).toHaveTextContent('Cedar');
@@ -106,12 +109,12 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
         ]}
       />,
     );
-    expect(screen.getByTestId('config-policy-applies-to-cell')).toHaveTextContent('All organizations');
+    expect(inTable.getByTestId('config-policy-applies-to-cell')).toHaveTextContent('All organizations');
   });
 
   it('marks an active unassigned policy with no children with a warning chip', () => {
     render(<ConfigPolicyList policies={[{ ...partnerWide, appliesTo: summary() }]} />);
-    const chip = screen.getByTestId('config-policy-not-applied-badge');
+    const chip = inTable.getByTestId('config-policy-not-applied-badge');
     expect(chip).toHaveTextContent('Not applied');
     expect(chip).toHaveAttribute('data-tone', 'warning');
   });
@@ -120,26 +123,26 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
     const { rerender } = render(
       <ConfigPolicyList policies={[{ ...partnerWide, status: 'inactive', appliesTo: summary() }]} />,
     );
-    expect(screen.getByTestId('config-policy-not-applied-badge')).toHaveAttribute('data-tone', 'neutral');
+    expect(inTable.getByTestId('config-policy-not-applied-badge')).toHaveAttribute('data-tone', 'neutral');
     rerender(<ConfigPolicyList policies={[{ ...partnerWide, status: 'archived', appliesTo: summary() }]} />);
     expect(screen.queryByTestId('config-policy-not-applied-badge')).toBeNull();
   });
 
   it('marks a parent with children In use through N policies, not Not applied', () => {
     render(<ConfigPolicyList policies={[{ ...partnerWide, appliesTo: summary({ childPolicyCount: 3 }) }]} />);
-    expect(screen.getByTestId('config-policy-in-use-badge')).toHaveTextContent('In use through 3 policies');
+    expect(inTable.getByTestId('config-policy-in-use-badge')).toHaveTextContent('In use through 3 policies');
     expect(screen.queryByTestId('config-policy-not-applied-badge')).toBeNull();
   });
 
   it('never says Not applied when rows exist that the caller may not list', () => {
     render(<ConfigPolicyList policies={[{ ...partnerWide, appliesTo: summary({ assignmentCount: 2 }) }]} />);
     expect(screen.queryByTestId('config-policy-not-applied-badge')).toBeNull();
-    expect(screen.getByTestId('config-policy-applies-to-cell')).toHaveTextContent('+2');
+    expect(inTable.getByTestId('config-policy-applies-to-cell')).toHaveTextContent('+2');
   });
 
   it('renders an em dash and no chip when appliesTo is absent', () => {
     render(<ConfigPolicyList policies={[partnerWide, { ...orgOwned, appliesTo: { assignmentCount: 'x' } }]} />);
-    const cells = screen.getAllByTestId('config-policy-applies-to-cell');
+    const cells = inTable.getAllByTestId('config-policy-applies-to-cell');
     expect(cells).toHaveLength(2);
     for (const cell of cells) expect(cell).toHaveTextContent('—');
     expect(screen.queryByTestId('config-policy-not-applied-badge')).toBeNull();
@@ -149,7 +152,7 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
   it('has a column for who manages the policy, with a link to the organization', () => {
     render(<ConfigPolicyList policies={[partnerWide, orgOwned]} />);
     expect(screen.getByRole('columnheader', { name: 'Managed by' })).toBeInTheDocument();
-    const [msp, org] = screen.getAllByTestId('config-policy-managed-by');
+    const [msp, org] = inTable.getAllByTestId('config-policy-managed-by');
     expect(msp).toHaveTextContent('Your MSP');
     expect(within(org!).getByRole('link', { name: 'Fabrikam MSP' })).toHaveAttribute('href', `/organizations/${orgOwned.orgId}`);
   });
@@ -160,9 +163,9 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
       ...orgOwned, appliesTo: { assignmentCount: 3, allOrganizations: false, childPolicyCount: 0, targets },
     });
     const { rerender } = render(<ConfigPolicyList policies={[withTargets([target('organization', 'o1', 'Acme'), target('site', 's1', 'HQ'), target('device', 'd1', 'PC-1')])]} />);
-    const cell = () => within(screen.getByTestId('config-policy-applies-to-cell'));
+    const cell = () => within(inTable.getByTestId('config-policy-applies-to-cell'));
     expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Acme', '/organizations/o1'], ['HQ', '/settings/sites/s1'], ['PC-1', '/devices/d1'],
+      ['Acme', '/organizations/o1'], ['HQ', '/sites/s1'], ['PC-1', '/devices/d1'],
     ]);
     rerender(<ConfigPolicyList policies={[withTargets([target('partner', 'p1', null), target('device_group', 'g1', 'Laptops')])]} />);
     expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Laptops', devicesListHref({ orgId: orgOwned.orgId, cls: 'agent', filter: groupReference('g1') })]]);
@@ -191,7 +194,7 @@ describe('ConfigPolicyList inherits badge (#5080)', () => {
     const child: ConfigPolicy = { ...orgOwned, parentPolicyId: 'parent-1' };
     render(<ConfigPolicyList policies={[partnerWide, child]} />);
 
-    const badges = screen.getAllByTestId('config-policy-inherits-badge');
+    const badges = inTable.getAllByTestId('config-policy-inherits-badge');
     expect(badges).toHaveLength(1);
     expect(badges[0]).toHaveTextContent('Inherits');
   });
@@ -214,7 +217,7 @@ describe('ConfigPolicyList Features column (#2950)', () => {
   it('renders a badge per feature link using the editor tab labels', () => {
     render(<ConfigPolicyList policies={[withLinks]} />);
 
-    const badges = screen.getAllByTestId('config-policy-feature-badge');
+    const badges = inTable.getAllByTestId('config-policy-feature-badge');
     expect(badges.map((b) => b.textContent)).toEqual(['Monitors', 'OneDrive Helper']);
     expect(screen.queryByTestId('config-policy-features-empty')).toBeNull();
   });
@@ -239,7 +242,7 @@ describe('ConfigPolicyList Features column (#2950)', () => {
     );
 
     expect(
-      screen.getAllByTestId('config-policy-feature-badge').map((b) => b.textContent),
+      inTable.getAllByTestId('config-policy-feature-badge').map((b) => b.textContent),
     ).toEqual(['Data Discovery', 'Peripheral Control', 'Vulnerability Scanning']);
   });
 
@@ -250,13 +253,13 @@ describe('ConfigPolicyList Features column (#2950)', () => {
       />,
     );
 
-    expect(screen.getByTestId('config-policy-feature-badge')).toHaveTextContent('future_feature');
+    expect(inTable.getByTestId('config-policy-feature-badge')).toHaveTextContent('future_feature');
   });
 
   it('shows the empty marker only when a policy genuinely has no feature links', () => {
     render(<ConfigPolicyList policies={[{ ...orgOwned, featureLinks: [] }]} />);
 
-    const empty = screen.getByTestId('config-policy-features-empty');
+    const empty = inTable.getByTestId('config-policy-features-empty');
     expect(empty).toBeInTheDocument();
     // Present-and-empty is a real answer, so it is safe to announce "None".
     expect(empty).toHaveTextContent('None');
@@ -270,9 +273,29 @@ describe('ConfigPolicyList Features column (#2950)', () => {
     render(<ConfigPolicyList policies={[{ ...orgOwned, featureLinks: undefined }]} />);
 
     expect(screen.queryByTestId('config-policy-features-empty')).toBeNull();
-    const unknown = screen.getByTestId('config-policy-features-unknown');
+    const unknown = inTable.getByTestId('config-policy-features-unknown');
     expect(unknown).toHaveAttribute('aria-hidden', 'true');
     expect(unknown).not.toHaveTextContent('None');
+  });
+});
+
+describe('ConfigPolicyList feature filter', () => {
+  it('names every feature as the editor does, in the order of the alphabet, and no retired one', () => {
+    render(<ConfigPolicyList policies={[orgOwned]} />);
+    const options = within(screen.getByRole('combobox', { name: 'Feature' })).getAllByRole('option');
+    expect(options[0]).toHaveTextContent('All features');
+    const features = options.slice(1).map((o) => [(o as HTMLOptionElement).value, o.textContent]);
+    expect(Object.fromEntries(features)).toEqual(Object.fromEntries(CONFIG_FEATURE_TYPES.map((id) => [id, FEATURE_META[id].label])));
+    const labels = features.map(([, label]) => label!);
+    expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('says that a policy which only inherits the feature is not in the list, while a feature is chosen', () => {
+    const filters = { search: '', status: 'all' as const, notApplied: false, org: 'all' };
+    const view = render(<ConfigPolicyList policies={[orgOwned]} filters={{ ...filters, feature: 'all' }} />);
+    expect(screen.queryByTestId('config-policy-feature-hint')).toBeNull();
+    view.rerender(<ConfigPolicyList policies={[orgOwned]} filters={{ ...filters, feature: 'patch' }} />);
+    expect(screen.getByTestId('config-policy-feature-hint')).toHaveTextContent('inherit');
   });
 });
 
@@ -280,10 +303,10 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
   it('gives each row action an accessible name that names the policy', () => {
     render(<ConfigPolicyList policies={[orgOwned]} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
-    expect(screen.getByTestId('config-policy-edit-button')).toHaveAccessibleName(
+    expect(inTable.getByTestId('config-policy-edit-button')).toHaveAccessibleName(
       'Edit: Default Workstation Policy',
     );
-    expect(screen.getByTestId('config-policy-delete-button')).toHaveAccessibleName(
+    expect(inTable.getByTestId('config-policy-delete-button')).toHaveAccessibleName(
       'Delete: Default Workstation Policy',
     );
   });
@@ -291,10 +314,10 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
   it('addresses one row per policy so E2E can target a specific row by testid', () => {
     render(<ConfigPolicyList policies={[partnerWide, orgOwned]} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
-    const rows = screen.getAllByTestId('config-policy-row');
+    const rows = inTable.getAllByTestId(ROW);
     expect(rows).toHaveLength(2);
-    expect(rows[1]).toHaveAttribute('data-policy-id', orgOwned.id);
-    expect(screen.getAllByTestId('config-policy-edit-button')).toHaveLength(2);
+    expect(rows[1]).toHaveAttribute('data-testid', `config-policies-table-row-${orgOwned.id}`);
+    expect(inTable.getAllByTestId('config-policy-edit-button')).toHaveLength(2);
   });
 
   it('invokes the row handler with that row own policy', async () => {
@@ -305,8 +328,8 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
       <ConfigPolicyList policies={[partnerWide, orgOwned]} onEdit={onEdit} onDelete={onDelete} />,
     );
 
-    await user.click(screen.getAllByTestId('config-policy-edit-button')[1]);
-    await user.click(screen.getAllByTestId('config-policy-delete-button')[0]);
+    await user.click(inTable.getAllByTestId('config-policy-edit-button')[1]);
+    await user.click(inTable.getAllByTestId('config-policy-delete-button')[0]);
 
     expect(onEdit).toHaveBeenCalledWith(orgOwned);
     expect(onDelete).toHaveBeenCalledWith(partnerWide);

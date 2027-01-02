@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
+import { secondsText } from './durationUnits';
 import { formatBytes, laterPartLabel, type LaterPartFields } from './backupDashboardHelpers';
 import BackupJobDataSummary from './BackupJobDataSummary';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +20,7 @@ import { asList, hasList } from '@/lib/asList';
 import ReparseSkipNotice from './ReparseSkipNotice';
 import UnfinishedBackupNotice, { type UnfinishedBackupFields } from './UnfinishedBackupNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
-import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
 import { checkPassBytes, derivePendingPhase, type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
@@ -29,6 +30,14 @@ import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replac
 import { writeHashKeys } from '../../lib/hashParams';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
+import HashLink from '../shared/HashLink';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { usePermissions } from '@/lib/permissions';
+import { useStableT } from '@/lib/i18n/useStableT';
+import { EntityLink } from '../shared/EntityLink';
+import { buildRestoreHash } from './restoreHash';
+import { buildSnapshotHash } from './snapshotAddress';
+import { mayReadTab } from './backupTabAccess';
 import { useHashState } from '../../lib/useHashState';
 import BackupJobFilterBar from './BackupJobFilterBar';
 import { BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOnJobLink, matchesBackupJob } from './backupJobFilter';
@@ -73,6 +82,8 @@ type BackupJobRaw = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & 
   resumedAt?: string | null;
   policyId?: string | null;
   featureLinkId?: string | null;
+  /** The policy behind that link. Null for one the person may not open; absent on an older API. */
+  configurationPolicy?: { id: string; name: string } | null;
   snapshotId?: string | null;
   updatedAt?: string | null;
 };
@@ -129,6 +140,8 @@ const POLL_MS = 5000;
 const QUEUED_POLL_MS = 15_000;
 // Statuses a job can no longer leave — used to reconcile optimistic cancels
 // against a possibly-stale poll response.
+/** A stopped or unfinished part keeps a snapshot, too, but none that the restore tab lists. */
+const RESTORABLE_STATUSES: readonly JobStatus[] = ['completed', 'partial', 'completed_with_errors'];
 const TERMINAL_STATUSES: readonly JobStatus[] = ['checkpointed', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'];
 
 type BackupJobDetails = BackupJobRaw & {
@@ -203,15 +216,7 @@ function formatDuration(startedAt?: string | null, completedAt?: string | null):
   const end = completedAt ? new Date(completedAt).getTime() : Date.now();
   if (Number.isNaN(end)) return '--';
 
-  const diffMs = Math.max(0, end - start);
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  if (minutes < 60) return `${minutes}m ${remainingSeconds}s`;
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
-  return `${hours}h ${remainingMinutes}m`;
+  return secondsText(Math.max(0, end - start) / 1000);
 }
 
 function formatTime(iso?: string | null): string {
@@ -273,7 +278,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     errorCount: raw.errorCount ?? 0,
     errorDetail: cleanedErrorLog,
     skipped,
-    errorSeverity: skipped ? 'neutral' : raw.warning || status === 'completed' ? 'warning'
+    errorSeverity: skipped || isInterruptedBackup({ status, failureCause: raw.failureCause }) ? 'neutral' : raw.warning || status === 'completed' ? 'warning'
       : status === 'checkpointed' ? 'neutral' : 'error',
     failureCategory: raw.failureCategory ?? null,
     failureCause: raw.failureCause ?? null,
@@ -288,11 +293,15 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   };
 }
 
-const LIST_FAILED = 'Failed to fetch backup jobs';
-
 /** Another `readAgain` reads the list again. `onFirstRead` is called once, when the first read has ended and the list has its height. */
 export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: number; onFirstRead?: () => void }) {
   const { t } = useTranslation('backup');
+  const stableT = useStableT(t);
+  // The restore tab works for one organization, and only for a role that may read backups.
+  const { permissions, can } = usePermissions();
+  const mayOpenRestore = useOrgScope().scope === 'org' && (!permissions || mayReadTab('restore', can));
+  // What the page of a configuration policy asks for.
+  const mayOpenPolicy = can('devices', 'read');
   // Labels live here rather than on the module-scope `statusConfig` so they
   // resolve against the active locale on every render instead of freezing
   // whatever language happened to be loaded at import time.
@@ -338,7 +347,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
     askedForRef.current = linked;
     const mine = ++readsRef.current.asked;
     const isOld = () => mine < readsRef.current.shown;
-    let failure: LoadError = { kind: 'error', message: LIST_FAILED, retryable: true };
+    let failure: LoadError = { kind: 'error', message: stableT('backupJobList.listFailed'), retryable: true };
     try {
       setLoading(true);
       setLoadError((prev) => (prev?.kind === 'forbidden' ? prev : null));
@@ -347,11 +356,11 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
         const read = loadErrorFromStatus(response.status, await response.json().catch(() => null));
         // The filter runs here and is not part of the request, so the advice of the
         // time-out state, to narrow the filter, would not help: a plain failure.
-        if (read) failure = { ...read, kind: read.kind === 'timeout' ? 'error' : read.kind, message: read.kind === 'forbidden' ? undefined : read.message ?? LIST_FAILED };
-        throw new Error(LIST_FAILED);
+        if (read) failure = { ...read, kind: read.kind === 'timeout' ? 'error' : read.kind, message: read.kind === 'forbidden' ? undefined : read.message ?? stableT('backupJobList.listFailed') };
+        throw new Error('The answer has no list of backup jobs');
       }
       const payload = await response.json();
-      if (!hasList(payload)) throw new Error(LIST_FAILED);
+      if (!hasList(payload)) throw new Error('The answer has no list of backup jobs');
       if (isOld()) return;
       readsRef.current.shown = mine;
       const data = asList(payload);
@@ -469,7 +478,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       const response = await fetchWithAuth(`/backup/jobs/${jobId}`);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? 'Failed to fetch backup job details');
+        throw new Error(body?.error ?? stableT('backupJobList.detailsFailed'));
       }
 
       const payload = await response.json();
@@ -481,7 +490,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       // The panel was closed or shows another job, or an earlier request brought these details.
       if (mine !== detailsAskedRef.current || jobOfHash(window.location.hash) !== jobId || jobDetailsRef.current[jobId]) return;
       writeOwnHashKeys({ job: null });
-      setDetailsError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
+      setDetailsError(err instanceof Error ? err.message : stableT('backupJobList.detailsFailed'));
     } finally {
       if (mine === detailsAskedRef.current) setLoadingDetailsId(null);
     }
@@ -591,14 +600,20 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       card: 'field',
       cell: (job) => {
         const status = statusConfig[job.status] ?? statusConfig.queued;
+        const interrupted = isInterruptedBackup(job);
         const statusLabel = (job.status === 'checkpointed' && laterPartLabel(job, t))
+          || (interrupted && t('backupJobList.interrupted'))
           || (statusLabels[job.status] ?? statusLabels.queued);
         const StatusIcon = status.icon;
         const { isStalled, stalledMinutes, waitLabel } = liveOf(job);
         return (
           <div className="flex flex-wrap items-center gap-1.5">
             <span
-              className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium', status.className)}
+              data-testid="backup-job-status"
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium',
+                interrupted ? INTERRUPTED_STATUS_CLASS : status.className,
+              )}
             >
               <StatusIcon className={cn('h-3.5 w-3.5', job.status === 'running' && 'animate-spin')} />
               {job.status === 'checkpointed' ? <span data-testid="backup-job-checkpointed">{statusLabel}</span> : statusLabel}
@@ -843,6 +858,8 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
             const detailText = detailSkipped && detailNotes.diagnostic
               ? formatSkipReason(detailNotes.diagnostic, formatTime)
               : detailNotes.diagnostic;
+            // The id is then for support only; without the link it is all there is to show.
+            const opensSnapshot = !!details.snapshotId && mayOpenRestore && RESTORABLE_STATUSES.includes(job.status);
             return (
               <div className="text-sm">
                 <div className="grid gap-3 md:grid-cols-2">
@@ -859,18 +876,48 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                     <p className="mt-1 text-foreground">{details.fileCount ?? 0}</p>
                   </div>
                   <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
-                    <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.snapshot')}</p>
+                    {opensSnapshot ? (
+                      <div className="mt-1 flex flex-col items-start gap-1">
+                        {/* Both tabs know a snapshot by the job that made it, too. */}
+                        <HashLink data-testid="backup-job-snapshot-link" hash={buildSnapshotHash(job.id)} className="font-medium text-primary hover:underline">
+                          {t('backupJobList.openSnapshot')}
+                        </HashLink>
+                        {/* That tab restores files: a database or a virtual machine has its own way. */}
+                        {job.kind !== 'mssql' && job.kind !== 'hyperv' && (
+                          <HashLink data-testid="backup-job-restore-link" hash={buildRestoreHash(job.id, [])} className="font-medium text-primary hover:underline">
+                            {t('backupJobList.restoreFromSnapshot')}
+                          </HashLink>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
+                    )}
                   </div>
                   <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.policyId')}</p>
-                    <p className="mt-1 break-all text-foreground">{details.policyId ?? '--'}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.featureLinkId')}</p>
-                    <p className="mt-1 break-all text-foreground">{details.featureLinkId ?? '--'}</p>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.configurationPolicy')}</p>
+                    <div className="mt-1 break-all text-foreground" data-testid="backup-job-policy">
+                      {details.configurationPolicy ? (
+                        mayOpenPolicy
+                          ? <EntityLink kind="policy" id={details.configurationPolicy.id} name={details.configurationPolicy.name} />
+                          : details.configurationPolicy.name
+                      ) : details.policyId ?? (details.featureLinkId ? t('backupJobList.policyNotShown') : '--')}
+                    </div>
                   </div>
                 </div>
+                {(opensSnapshot || details.featureLinkId) && (
+                  <details className="mt-4 text-xs text-muted-foreground" data-testid="backup-job-ids">
+                    <summary className="cursor-pointer font-medium">{t('backupJobList.showDetails')}</summary>
+                    <dl className="mt-2 space-y-1">
+                      {opensSnapshot && (
+                        <div><dt className="inline">{t('backupJobList.snapshotId')}: </dt><dd className="inline break-all font-mono">{details.snapshotId}</dd></div>
+                      )}
+                      {details.featureLinkId && (
+                        <div><dt className="inline">{t('backupJobList.featureLinkId')}: </dt><dd className="inline break-all font-mono">{details.featureLinkId}</dd></div>
+                      )}
+                    </dl>
+                  </details>
+                )}
                 {phase && !waitLabel && <p className="mt-4 text-sm text-muted-foreground">{phase}</p>}
                 {waitLabel && (
                   <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
@@ -910,7 +957,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                       </div>
                     )}
                     <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-foreground">
-                      {detailNotes.diagnostic ?? 'No error log recorded.'}
+                      {detailNotes.diagnostic ?? t('backupJobList.noErrorLog')}
                     </pre>
                   </div>
                 ) : (
@@ -933,7 +980,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                         job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning-ink' : 'text-foreground'
                       )}
                     >
-                      {detailText ?? 'No error log recorded.'}
+                      {detailText ?? t('backupJobList.noErrorLog')}
                     </pre>
                   </div>
                 )}

@@ -6,6 +6,8 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -44,7 +46,7 @@ func platformSkippedReparsePoint(path string, info os.FileInfo) (skippedReparseP
 // FILE_FLAG_OPEN_REPARSE_POINT is what os.Readlink uses too; it needs no read
 // access to the target and works under a VSS shadow-copy path.
 func readReparseData(path string) ([]byte, error) {
-	p, err := windows.UTF16PtrFromString(path)
+	p, err := windows.UTF16PtrFromString(literalpath.For(path))
 	if err != nil {
 		return nil, err
 	}

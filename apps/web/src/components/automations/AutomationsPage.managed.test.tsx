@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
@@ -11,10 +11,12 @@ vi.mock('../../stores/auth', async (importOriginal) => {
   // Cancel run stays correctly hidden — this file isn't testing that).
   return { ...actual, fetchWithAuth: vi.fn() };
 });
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import AutomationsPage from './AutomationsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { jobRow, listsJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -43,9 +45,7 @@ describe('AutomationsPage managed automation mapping', () => {
 
     render(<AutomationsPage />);
 
-    await waitFor(() =>
-      expect(screen.getByTestId('automation-managed-by-agent-badge')).toBeInTheDocument(),
-    );
+    expect(within(await jobRow('Triage critical alerts')).getByTestId('automation-managed-by-agent-badge')).toBeInTheDocument();
   });
 
   it('does not badge an API row that omits managedByAgentId', async () => {
@@ -53,7 +53,7 @@ describe('AutomationsPage managed automation mapping', () => {
 
     render(<AutomationsPage />);
 
-    await screen.findByText('Triage critical alerts');
+    await jobRow('Triage critical alerts');
     expect(screen.queryByTestId('automation-managed-by-agent-badge')).toBeNull();
   });
 
@@ -80,8 +80,8 @@ describe('AutomationsPage monitor-managed filtering (#5287)', () => {
 
     render(<AutomationsPage />);
 
-    await screen.findByText('Triage critical alerts');
-    expect(screen.queryByText('Compiled from monitor')).toBeNull();
+    await jobRow('Triage critical alerts');
+    expect(listsJob('Compiled from monitor')).toBe(false);
   });
 
   it('still shows a row that omits managedByMonitorId', async () => {
@@ -89,7 +89,7 @@ describe('AutomationsPage monitor-managed filtering (#5287)', () => {
 
     render(<AutomationsPage />);
 
-    expect(await screen.findByText('Triage critical alerts')).toBeInTheDocument();
+    expect(await jobRow('Triage critical alerts')).toBeInTheDocument();
   });
 });
 
@@ -102,6 +102,6 @@ describe('AutomationsPage elevated action mapping', () => {
 
     render(<AutomationsPage />);
 
-    expect(await screen.findByTestId('automation-elevated-badge')).toHaveTextContent('Elevated');
+    expect(within(await jobRow('Triage critical alerts')).getByTestId('automation-elevated-badge')).toHaveTextContent('Elevated');
   });
 });

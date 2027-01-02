@@ -11,10 +11,6 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
-
 import SoftwareInventory from './SoftwareInventory';
 
 const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -41,13 +37,13 @@ describe('SoftwareInventory drawer on one site (#14521)', () => {
 
   it('the drawer opened from a site link requests that site only', async () => {
     render(<SoftwareInventory />);
-    expect(await screen.findByText('Devices with SiteApp')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/software-inventory/SiteApp/devices'))).toBe(true),
-    );
-    const drawerUrls = fetchMock.mock.calls
-      .map(([u]) => String(u))
-      .filter((u) => u.startsWith('/software-inventory/SiteApp/devices'));
-    for (const url of drawerUrls) expect(new URL(url, 'http://x').searchParams.get('siteId')).toBe(SITE);
+    expect(await screen.findByRole('heading', { name: /Devices with SiteApp/ })).toBeInTheDocument();
+    const drawerQueries = () => fetchMock.mock.calls
+      .filter(([u]) => u === '/devices/query')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+    await waitFor(() => expect(drawerQueries().length).toBeGreaterThan(0));
+    for (const query of drawerQueries()) {
+      expect(query.filter.conditions).toContainEqual({ field: 'siteId', operator: 'equals', value: SITE });
+    }
   });
 });

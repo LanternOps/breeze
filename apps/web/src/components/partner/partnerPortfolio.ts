@@ -1,4 +1,5 @@
 import { sumByCurrency } from '@/components/billing/shared/format';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 
 /** One organization of `GET /partner/dashboard`, as the page reads it. */
 export interface PartnerOrganization {
@@ -67,7 +68,31 @@ export function readPartnerOrganizations(payload: unknown, fallbackName: (index:
   });
 }
 
-export type PartnerSortKey = 'name' | 'devices' | 'securityScore';
+const SORT_KEYS = ['name', 'devices', 'securityScore'] as const;
+export type PartnerSortKey = (typeof SORT_KEYS)[number];
+
+/** Which organizations the page shows, and in which order. */
+export interface PartnerView {
+  search: string;
+  sort: PartnerSortKey;
+}
+export const DEFAULT_PARTNER_VIEW: PartnerView = { search: '', sort: 'name' };
+
+/** The view in the address: `q` and `sort`, beside the `devices.*` keys of the device list. */
+export function readPartnerView(hash: string): PartnerView {
+  const { q, sort } = parseHashGrammar(hash, []).params;
+  return {
+    search: q?.join(',') ?? '',
+    sort: SORT_KEYS.find((key) => key === sort?.[0]) ?? DEFAULT_PARTNER_VIEW.sort,
+  };
+}
+
+export function writePartnerView(hash: string, { search, sort }: PartnerView): string {
+  return writeHashKeys(hash, {
+    q: search === '' ? null : [search],
+    sort: sort === DEFAULT_PARTNER_VIEW.sort ? null : [sort],
+  }, []);
+}
 
 /** The organizations that match the search, in the chosen order; one without a score goes last. */
 export function arrangeOrganizations(organizations: readonly PartnerOrganization[], search: string, sort: PartnerSortKey): PartnerOrganization[] {

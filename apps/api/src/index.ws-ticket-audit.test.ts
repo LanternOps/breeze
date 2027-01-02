@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { transpile } from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { READ_ONLY_POST_PATHS } from './services/auditFallbackReadPosts';
+
 const indexSource = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
 
 function fallbackExcludePathsSource(): string {
@@ -45,8 +47,9 @@ describe('fallbackAuditEligible (real source)', () => {
     throw new Error('index.ts layout changed: cannot locate fallback audit eligibility code');
   }
   const eligible = new Function(
+    'READ_ONLY_POST_PATHS',
     transpile(`${indexSource.slice(start, end)}\nreturn fallbackAuditEligible;`),
-  )() as (path: string) => boolean;
+  )(READ_ONLY_POST_PATHS) as (path: string) => boolean;
 
   it('does not audit the ws-ticket mint', () => {
     expect(eligible('/api/v1/events/ws-ticket')).toBe(false);

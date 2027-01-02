@@ -7,10 +7,12 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { DeviceCell } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
-import { NoMatchState, ReadRegion, loadErrorFromThrown, useRead } from '../shared/states';
+import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { usePermissions } from '@/lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import DnsEventFilterBar from './DnsEventFilterBar';
 import DomainRuleDialog, { type DomainRuleRequest } from './DomainRuleDialog';
@@ -132,7 +134,50 @@ export default function DnsSecurityEventsTab() {
   const countKey = filters.action === 'blocked'
     ? (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.blockedEventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.blockedEventCount')
     : (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.eventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.eventCount');
-  const mayChange = can('organizations', 'write');
+  const siteLimited = useSiteLimit() === 'limited';
+  useCloseWhenSiteLimited(siteLimited, rule !== null, () => setRule(null));
+  const mayChange = can('organizations', 'write') && !siteLimited;
+  const columns: HistoryColumn<DnsEvent>[] = [
+    {
+      id: 'when', label: t('dnsSecurityDnsSecurityEventsTab.table.when'), card: 'subtitle',
+      cell: (e) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(e.timestamp)}</span>,
+    },
+    {
+      id: 'device', label: t('dnsSecurityDnsSecurityEventsTab.table.device'),
+      cell: (e) => {
+        const name = deviceDisplayLabel(e.deviceDisplayName, e.deviceHostname) || (e.sourceHostname ?? e.sourceIp);
+        if (e.deviceId && name != null) {
+          return <DeviceCell device={{ id: e.deviceId, name, hostname: e.deviceHostname }} showOrg={false} className="max-sm:justify-end" />;
+        }
+        return name ?? <span className="text-muted-foreground italic">{t('dnsSecurityDnsSecurityEventsTab.unknown')}</span>;
+      },
+    },
+    ...(showOrg ? [{
+      id: 'organization', label: t('common:labels.organization'),
+      cell: (e: DnsEvent) => <span className="text-xs"><RowOrganization orgId={e.orgId} /></span>,
+    }] : []),
+    {
+      id: 'domain', label: t('dnsSecurityDnsSecurityEventsTab.table.domain'), card: 'title',
+      cell: (e) => <span className="break-all font-mono text-xs">{e.domain}</span>,
+    },
+    {
+      id: 'category', label: t('dnsSecurityDnsSecurityEventsTab.table.category'),
+      cell: (e) => e.category ? (
+        <span className="text-xs">
+          <span className="font-medium">{categoryLabel(e.category, t)}</span>
+          {e.threatType && <span className="text-muted-foreground"> · {e.threatType}</span>}
+        </span>
+      ) : <MissingValue reason="notReported" />,
+    },
+    {
+      id: 'action', label: t('dnsSecurityDnsSecurityEventsTab.table.action'),
+      cell: (e) => (
+        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${ACTION_BADGE[e.action]}`}>
+          {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.actions.${e.action}`)}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -193,63 +238,19 @@ export default function DnsSecurityEventsTab() {
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full text-sm">
-            <thead className="border-b bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 text-left">{t('dnsSecurityDnsSecurityEventsTab.table.when')}</th>
-                <th className="px-3 py-2 text-left">{t('dnsSecurityDnsSecurityEventsTab.table.device')}</th>
-                {showOrg && <th className="px-3 py-2 text-left">{t('common:labels.organization')}</th>}
-                <th className="px-3 py-2 text-left">{t('dnsSecurityDnsSecurityEventsTab.table.domain')}</th>
-                <th className="px-3 py-2 text-left">{t('dnsSecurityDnsSecurityEventsTab.table.category')}</th>
-                <th className="px-3 py-2 text-left">{t('dnsSecurityDnsSecurityEventsTab.table.action')}</th>
-                {mayChange && <th className="px-3 py-2"><span className="sr-only">{t('dnsSecurityDnsSecurityIntegrationsTab.table.actions')}</span></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((e) => {
-                const sourceName = deviceDisplayLabel(e.deviceDisplayName, e.deviceHostname) || (e.sourceHostname ?? e.sourceIp);
-                return (
-                  <tr key={e.id} className="border-b last:border-b-0 hover:bg-muted/20">
-                    <td className="px-3 py-1.5 whitespace-nowrap text-xs text-muted-foreground">
-                      {formatDateTime(e.timestamp)}
-                    </td>
-                    <td className="px-3 py-1.5">
-                      {e.deviceId && sourceName != null ? (
-                        <DeviceCell device={{ id: e.deviceId, name: sourceName, hostname: e.deviceHostname }} showOrg={false} />
-                      ) : (
-                        sourceName ?? (
-                          <span className="text-muted-foreground italic">{t('dnsSecurityDnsSecurityEventsTab.unknown')}</span>
-                        )
-                      )}
-                    </td>
-                    {showOrg && <td className="px-3 py-1.5 text-xs"><RowOrganization orgId={e.orgId} /></td>}
-                    <td className="break-all px-3 py-1.5 font-mono text-xs">{e.domain}</td>
-                    <td className="px-3 py-1.5 text-xs">
-                      {e.category ? (
-                        <>
-                          <span className="font-medium">{categoryLabel(e.category, t)}</span>
-                          {e.threatType && <span className="text-muted-foreground"> · {e.threatType}</span>}
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${ACTION_BADGE[e.action]}`}>
-                        {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.actions.${e.action}`)}
-                      </span>
-                    </td>
-                    {mayChange && (
-                      <td className="sticky right-0 bg-card px-3 py-1.5 text-right">
-                        {e.integrationId && <RuleButton event={e} integrationId={e.integrationId} onAsk={setRule} />}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="overflow-hidden rounded-md border bg-card">
+          <HistoryTable
+            label={t('dnsSecurityDnsSecurityEventsTab.title')}
+            columns={columns}
+            rows={events}
+            getRowId={(e) => e.id}
+            total={totalCapped ? null : total}
+            renderRowActions={mayChange
+              ? (e) => e.integrationId && <RuleButton event={e} integrationId={e.integrationId} onAsk={setRule} />
+              : undefined}
+            className="max-sm:p-3"
+            testId="dns-events"
+          />
           {nextCursor && (
             <div className="border-t px-3 py-2 text-center">
               {moreFailed?.after === first && moreFailed.denied ? (
@@ -282,7 +283,7 @@ export default function DnsSecurityEventsTab() {
         )}
       </ReadRegion>
 
-      {rule && <DomainRuleDialog request={rule} onClose={() => setRule(null)} />}
+      {mayChange && rule && <DomainRuleDialog request={rule} onClose={() => setRule(null)} />}
     </div>
   );
 }

@@ -54,9 +54,15 @@ ALLOW_RE="$ALLOW_RE"'|^(empresa\.com|exemplo\.com|seumsp\.com)$|\.exemplo$'
 
 EMAIL_RE='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 
+# PCRE scans the tree in under a second. The POSIX matcher needs over a minute in
+# a UTF-8 locale, so a git built without PCRE runs it on plain bytes instead:
+# EMAIL_RE is ASCII only, so both find the same addresses.
+GREP_MODE=-P
+git grep -qP . -- scripts/security/check-customer-pii.sh 2>/dev/null || { GREP_MODE=-E; export LC_ALL=C; }
+
 # git grep returns 1 for no matches. Other errors must reach pipefail.
 scan_emails() {
-  git grep -I -noiE "$EMAIL_RE" -- \
+  git grep -I -no "$GREP_MODE" -e "$EMAIL_RE" -- \
     'apps/**' 'agent/**' 'packages/**' 'docs/**' 'scripts/**' \
     ':(exclude)scripts/security/check-customer-pii.sh' \
     ':(exclude)pnpm-lock.yaml' \

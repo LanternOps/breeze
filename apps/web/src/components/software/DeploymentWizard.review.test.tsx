@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   scope: {} as Record<string, unknown>,
   target: {} as Record<string, unknown>,
 }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -70,6 +72,45 @@ describe('DeploymentWizard review step', () => {
     expect(screen.getByTestId('deployment-review-targets')).toHaveTextContent('2 devices');
   });
 
+  // #16058: the refusal is recorded as a Failed deployment, so the wizard must not go on as if nothing was created.
+  it('shows a deployment that was recorded as failed, with a link to it', async () => {
+    const unfinished = vi.fn();
+    const view = vi.fn();
+    const why = 'No target device runs a new enough agent. Update the agent to 0.125.0 or newer.';
+    serveWizard(fetchMock, (url, init) =>
+      url === '/software/deployments' && init?.method === 'POST'
+        ? reply({ data: { id: 'dep-failed', status: 'failed', message: why } })
+        : undefined);
+    render(<DeploymentWizard initialCatalogId="cat-a" initialDeviceIds={[DEVICE_A]} onUnfinishedChange={unfinished} onViewDeployment={view} />);
+    await waitFor(() => expect(screen.getAllByText('Alpha App').length).toBeGreaterThan(1));
+    next();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    next();
+    next();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+
+    expect(await screen.findByTestId('deployment-failure-reason')).toHaveTextContent(why);
+    expect(screen.getByRole('heading', { name: 'Deployment failed' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Deployment Created' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create Deployment' })).toBeNull();
+    // Closing no longer asks whether to discard something that "has not been created".
+    expect(unfinished).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByTestId('view-deployment-button'));
+    expect(view).toHaveBeenCalledWith('dep-failed');
+    expect(showToast).toHaveBeenCalledWith({ message: why, type: 'error' });
+  });
+
+  it('stays on the review when the failure recorded no deployment', async () => {
+    serveWizard(fetchMock, (url, init) =>
+      url === '/software/deployments' && init?.method === 'POST' ? reply({ data: { status: 'failed', message: 'Not now' } }) : undefined);
+    await openConfigure();
+    next();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+    expect(await screen.findByText('Not now')).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-failure-reason')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create Deployment' })).toBeEnabled();
+  });
+
   it('says when a scheduled deployment starts', async () => {
     serveWizard(fetchMock);
     const { container } = await openConfigure();
@@ -112,10 +153,11 @@ describe('DeploymentWizard review step', () => {
     expect(within(screen.getByTestId('deployment-review-chosen')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a', 'pc-b']);
   });
 
-  it('names devices chosen in advanced targeting, and counts those whose names are not known', async () => {
+  it('names devices chosen in advanced targeting, and leaves out those that are gone', async () => {
     serveWizard(fetchMock);
     const targets = await reviewAdvanced({ type: 'devices', deviceIds: [DEVICE_A, 'gone'] });
-    await waitFor(() => expect(targets).toHaveTextContent('The name of 1 device could not be read.'));
+    expect(await screen.findByText('1 chosen device was left out: it was not found in this organization.')).toBeInTheDocument();
+    await waitFor(() => expect(targets).toHaveTextContent('1 device'));
     expect(within(targets).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a']);
   });
 
@@ -174,7 +216,38 @@ describe('DeploymentWizard review step', () => {
     await waitFor(() => expect(targets).toHaveTextContent('Up to 2 devices right now'));
   });
 
-  it('gives what a filter matches as an upper bound: the server can still refuse the filter', async () => {
+  it.each([
+    ['a field that the device reports itself', ['hostname'], /reaches no devices when it runs: hostname is reported by the device itself/i],
+    ['a device group that cannot be a target', [], /uses a device group that cannot be the target of a run/],
+  ])('says that Create refuses the filter, and does not offer it: %s', async (_name, fields, message) => {
+    serveWizard(fetchMock, (url) => (url.startsWith('/filters/preview')
+      ? reply({ data: { totalCount: 0, devices: [], evaluatedAt: '', runRefused: { fields } } }) : undefined));
+    const filter = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'lab' }] };
+    const targets = await reviewAdvanced({ type: 'filter', filter });
+    expect(await within(targets).findByRole('alert')).toHaveTextContent(message);
+    expect(targets).not.toHaveTextContent(/right now/);
+    expect(screen.getByTestId('deployment-create-button')).toBeDisabled();
+    const [, init] = fetchMock.mock.calls.find(([url]) => String(url).startsWith('/filters/preview'))!;
+    expect(JSON.parse(String(init!.body))).toEqual({ conditions: filter, limit: 1, forRun: true });
+  });
+
+  it('offers Create again once the refused filter was changed', async () => {
+    serveWizard(fetchMock, (url, init) => (url.startsWith('/filters/preview')
+      ? reply({ data: { totalCount: 5, devices: [], evaluatedAt: '', ...(String(init?.body).includes('hostname') ? { runRefused: { fields: ['hostname'] } } : {}) } })
+      : undefined));
+    await reviewAdvanced({ type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'lab' }] } });
+    await waitFor(() => expect(screen.getByTestId('deployment-create-button')).toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    h.target = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } };
+    fireEvent.click(screen.getByTestId('pick-target'));
+    next();
+    next();
+    await waitFor(() => expect(screen.getByTestId('deployment-review-targets')).toHaveTextContent('Up to 5 devices right now'));
+    expect(screen.getByTestId('deployment-create-button')).toBeEnabled();
+  });
+
+  it('gives what a filter matches as an upper bound: the devices are chosen when the deployment is created', async () => {
     serveWizard(fetchMock, (url) => (url.startsWith('/filters/preview') ? reply({ data: { totalCount: 5, devices: [] } }) : undefined));
     const targets = await reviewAdvanced({ type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } });
     await waitFor(() => expect(targets).toHaveTextContent('Up to 5 devices right now'));
@@ -224,7 +297,7 @@ describe('words of the wizard', () => {
     await waitFor(() => expect(screen.getAllByText('Alpha App').length).toBeGreaterThan(1));
     next();
     // The device list of this step has no groups; Advanced has.
-    expect(screen.getByText('Select devices for deployment.')).toBeInTheDocument();
+    expect(screen.getByTestId('deployment-chosen-devices')).toHaveTextContent('1 device');
     expect(screen.getByText(/to deploy to a group, choose Advanced/i)).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/Selecting a group/);
     next();

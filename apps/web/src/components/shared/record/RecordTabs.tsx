@@ -18,8 +18,24 @@ export interface RecordTabsProps<T> {
   stripTestId?: string;
 }
 
-/** The tab strip and the selected tab's panel. No other panel is mounted: what must survive a switch lives in the page. */
-export function RecordTabs<T>({ tabs, activeTab, onTabChange, record, ctx, label, testIdPrefix, stripTestId }: RecordTabsProps<T>): JSX.Element | null {
+/** The tab strip and its panels. */
+export function RecordTabs<T>({ record, ctx, ...strip }: RecordTabsProps<T>): JSX.Element {
+  return (
+    <>
+      <RecordTabStrip {...strip} />
+      <RecordTabPanels {...strip} record={record} ctx={ctx} />
+    </>
+  );
+}
+
+export function RecordTabStrip<T>({
+  tabs,
+  activeTab,
+  onTabChange,
+  label,
+  testIdPrefix,
+  stripTestId,
+}: Omit<RecordTabsProps<T>, 'record' | 'ctx'>): JSX.Element | null {
   const { t } = useTranslation('common');
   const active = tabs.find((tab) => tab.id === activeTab);
   if (!active) return null;
@@ -33,19 +49,35 @@ export function RecordTabs<T>({ tabs, activeTab, onTabChange, record, ctx, label
       mobileMode="scroll"
     />
   );
+  return stripTestId ? <div data-testid={stripTestId}>{strip}</div> : strip;
+}
+
+/** The selected tab's panel, and hidden those that stay mounted. What must survive a switch in any other tab lives in the page. */
+export function RecordTabPanels<T>({
+  tabs,
+  activeTab,
+  record,
+  ctx,
+  testIdPrefix,
+}: Pick<RecordTabsProps<T>, 'tabs' | 'activeTab' | 'record' | 'ctx' | 'testIdPrefix'>): JSX.Element | null {
+  if (!tabs.some((tab) => tab.id === activeTab)) return null;
   return (
     <>
-      {stripTestId ? <div data-testid={stripTestId}>{strip}</div> : strip}
-      <div
-        // A new panel for each tab: two tabs that draw the same component do not share its state.
-        key={active.id}
-        role="tabpanel"
-        id={overflowPanelId(active.id, testIdPrefix)}
-        aria-labelledby={overflowTabId(active.id, testIdPrefix)}
-        tabIndex={-1}
-      >
-        {active.render(record, ctx)}
-      </div>
+      {tabs
+        .filter((tab) => tab.id === activeTab || tab.keepMounted)
+        .map((tab) => (
+          <div
+            // A new panel for each tab: two tabs that draw the same component do not share its state.
+            key={tab.id}
+            role="tabpanel"
+            id={overflowPanelId(tab.id, testIdPrefix)}
+            aria-labelledby={overflowTabId(tab.id, testIdPrefix)}
+            tabIndex={-1}
+            hidden={tab.id !== activeTab}
+          >
+            {tab.render(record, ctx)}
+          </div>
+        ))}
     </>
   );
 }

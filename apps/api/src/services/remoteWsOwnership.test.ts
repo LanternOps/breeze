@@ -4,8 +4,11 @@ import {
   bindRemoteConnection,
   expireExactRemoteConnectionForwarding,
   expireOpeningRemoteConnection,
+  holdsRemoteConnection,
   installLocalRemoteConnection,
   ownsSafeRemoteConnection,
+  pongOverdue,
+  remoteCheckTick,
   removeExactLocalRemoteConnection,
   renewExactRemoteConnectionLease,
   updateExactRemoteConnectionDeadline,
@@ -40,6 +43,57 @@ function identity(shared: RemoteWsSharedLeaseClaim): RemoteConnectionIdentity {
 function fakeWs(): WSContext {
   return { send: vi.fn(), close: vi.fn() } as unknown as WSContext;
 }
+
+describe('the ticks of a session\'s regular check', () => {
+  function connected() {
+    const sessions = new Map<string, RemoteConnectionLease>();
+    const shared = claim();
+    const ws = fakeWs();
+    sessions.set(shared.sessionId, { ...shared, state: 'active', userWs: ws });
+    const tick = (now: number, who = identity(shared), socket = ws) =>
+      remoteCheckTick(sessions, shared.sessionId, who, socket, now);
+    return { sessions, session: sessions.get(shared.sessionId)!, shared, ws, tick };
+  }
+
+  it('runs before the deadline, skips once without one, and reports the ownership lost at the second time in a row', () => {
+    const { session, tick } = connected();
+    expect(tick(19_999)).toBe('run');
+    expect(tick(20_000)).toBe('skip');
+    expect(tick(50_000)).toBe('lost');
+    // A renewal that succeeds in between starts the count again.
+    session.ticksWithoutDeadline = 0;
+    expect(tick(20_000)).toBe('skip');
+    session.safeForwardingUntilMonotonicMs = 60_000;
+    expect(tick(50_000)).toBe('run');
+    expect(tick(80_000)).toBe('skip');
+  });
+
+  it('is over for a socket that is gone, replaced or closing, and only then', () => {
+    const { sessions, session, shared, ws, tick } = connected();
+    expect(tick(0, identity(shared), fakeWs())).toBe('gone');
+    expect(tick(0, { ...identity(shared), generation: 2 })).toBe('gone');
+    expect(holdsRemoteConnection(sessions, shared.sessionId, identity(shared), ws)).toBe(true);
+    session.state = 'closing';
+    expect(tick(0)).toBe('gone');
+    sessions.clear();
+    expect(tick(0)).toBe('gone');
+  });
+});
+
+describe('pongOverdue (30 s interval, 10 s timeout)', () => {
+  const at = (session: { lastPongAt: number; lastPingAt?: number }, seconds: number) =>
+    pongOverdue({ lastPongAt: session.lastPongAt * 1000, ...(session.lastPingAt === undefined ? {} : { lastPingAt: session.lastPingAt * 1000 }) }, seconds * 1000, 30_000, 10_000);
+
+  it.each([
+    ['a client that left its last ping unanswered', { lastPongAt: 0, lastPingAt: 30 }, 60, true],
+    ['a client that answered the last ping before a tick that sent none', { lastPongAt: 30, lastPingAt: 30 }, 90, false],
+    ['a client that was never pinged', { lastPongAt: 0 }, 60, false],
+    ['a client that pings by itself and answers nothing', { lastPongAt: 59, lastPingAt: 60 }, 90, false],
+    ['a ping that went out just now', { lastPongAt: 0, lastPingAt: 55 }, 60, false],
+  ])('%s', (_label, session, seconds, expected) => {
+    expect(at(session, seconds)).toBe(expected);
+  });
+});
 
 describe('remote websocket local ownership', () => {
   it('installs only a Redis-issued claim and never replaces an existing local owner', () => {

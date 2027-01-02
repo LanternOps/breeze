@@ -35,6 +35,7 @@ const DEVICES_EXECUTE: readonly string[] = [
   'routes/backup/restore.ts',
   'routes/backup/vmrestore.ts',
   'routes/devices/brokenInstalls.ts',
+  'routes/devices/cancelRestart.ts',
   'routes/devices/commands.ts',
   'routes/devices/filesystem.ts',
   'routes/devices/forceReboot.ts',
@@ -50,7 +51,7 @@ const DEVICES_EXECUTE: readonly string[] = [
   'services/aiToolsMssql.ts',
   'services/aiToolsSoftwareInventory.ts',
   'services/bareMetalRebuildCommand.ts',
-  'services/drExecutionService.ts',
+  'services/drRunDispatch.ts',
   'services/fixMemory/builtinActions.ts', // and scripts:execute
   'services/fleetFindings/dispatch.ts',
   'services/networkIsolation/service.ts',

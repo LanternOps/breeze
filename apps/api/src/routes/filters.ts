@@ -24,7 +24,7 @@ import { deviceGroups, savedFilters } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import type { UserPermissions } from '../services/permissions';
 import { groupSiteAllowed } from './groups';
-import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError, FilterConditionGroup } from '../services/filterEngine';
+import { ALL_ORGS_PREVIEW_TIMEOUT_MS, evaluateFilter, evaluateFilterInOrgs, evaluateFilterWithPreview, evaluateFilterWithPreviewInOrgs, FilterQueryTimeoutError, FilterValueError, FilterConditionGroup } from '../services/filterEngine';
 import { checkRequestRule } from '../services/requestRule';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import { createRunRuleJudge, runReachRule, seesWholeTarget, targetCountFields, targetOwnerProblem, targetOwnerSchema } from '../services/targetCount';
@@ -344,14 +344,30 @@ filterRoutes.post(
       };
     };
 
+    // A run is judged org by org, so only a plain preview asks all orgs at once.
+    const askAtOnce = !judge && orgIds.length > 1;
+
     // idsOnly: skip the preview/enrichment path entirely and return the full
     // matching id set. evaluateFilter applies no row limit, so the per-org
     // previewLimit cap never truncates this path.
     if (idsOnly) {
-      const deviceIds: string[] = [];
+      let deviceIds: string[] = [];
       let evaluatingOrgId: string | null = null;
       try {
-        for (const orgId of orgIds) {
+        const all = !askAtOnce ? null : await evaluateFilterInOrgs(
+          counted,
+          { orgIds, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned, timeoutMs: ALL_ORGS_PREVIEW_TIMEOUT_MS }
+        ).catch((error: unknown) => {
+          // Each org may still fit its own limit, so ask them in turn.
+          if (!(error instanceof FilterQueryTimeoutError)) throw error;
+          console.warn(`[filterPreview] id list over ${orgIds.length} orgs timed out; asking each org`);
+          return null;
+        });
+        if (all) {
+          organizationCount = all.organizationCount;
+          deviceIds = all.deviceIds;
+        }
+        for (const orgId of all ? [] : orgIds) {
           evaluatingOrgId = orgId;
           if (await judge?.refusedIn(orgId)) {
             refusedOrgs += 1;
@@ -399,7 +415,15 @@ filterRoutes.post(
 
     let evaluatingOrgId: string | null = null;
     try {
-      for (const orgId of orgIds) {
+      const all = !askAtOnce ? null : await evaluateFilterWithPreviewInOrgs(
+        counted,
+        { orgIds, previewLimit: limit, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
+      );
+      if (all) {
+        ({ totalCount, organizationCount } = all);
+        allDevices.push(...all.devices);
+      }
+      for (const orgId of all ? [] : orgIds) {
         evaluatingOrgId = orgId;
         if (await judge?.refusedIn(orgId)) {
           refusedOrgs += 1;

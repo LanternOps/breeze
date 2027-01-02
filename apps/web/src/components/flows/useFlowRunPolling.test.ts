@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ getFlowRun: vi.fn() }));
 vi.mock('./api', () => api);
 
+import { ActionError } from '@/lib/runAction';
 import { useFlowRunPolling } from './useFlowRunPolling';
 
 const run = (status: string) => ({ id: 'r1', status, steps: [] });
@@ -101,6 +102,42 @@ describe('useFlowRunPolling', () => {
     expect(api.getFlowRun).toHaveBeenCalledTimes(before);
     await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
     expect(api.getFlowRun).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it.each([404, 403])('a refusal (%i) throws the run away and ends the updates, whatever asks for one', async (status) => {
+    api.getFlowRun.mockResolvedValueOnce(run('running')).mockRejectedValueOnce(new ActionError('no', status));
+    api.getFlowRun.mockRejectedValue(new ActionError('boom', 500));
+    const { result } = renderHook(() => useFlowRunPolling('r1'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.run).not.toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(result.current.run).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    await act(async () => { setHidden(true); setHidden(false); result.current.refetch(); await vi.advanceTimersByTimeAsync(0); });
+    expect(api.getFlowRun).toHaveBeenCalledTimes(2);
+    expect(result.current.loadError?.kind).toBe(status === 404 ? 'notFound' : 'forbidden');
+  });
+
+  it('a read asked for while the refused one was under way does not go out', async () => {
+    let refuse: (e: unknown) => void = () => {};
+    api.getFlowRun.mockResolvedValueOnce(run('running')).mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    const { result } = renderHook(() => useFlowRunPolling('r1'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    await act(async () => { result.current.refetch(); refuse(new ActionError('no', 404)); await vi.advanceTimersByTimeAsync(10_000); });
+    expect(api.getFlowRun).toHaveBeenCalledTimes(2);
+  });
+
+  it('Retry after a 404 reads the run again and goes on with the updates', async () => {
+    api.getFlowRun.mockRejectedValueOnce(new ActionError('no', 404)).mockResolvedValue(run('running'));
+    const { result } = renderHook(() => useFlowRunPolling('r1'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(api.getFlowRun).toHaveBeenCalledTimes(1);
+    await act(async () => { result.current.retry(); await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.run?.status).toBe('running');
+    expect(result.current.loadError).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(api.getFlowRun).toHaveBeenCalledTimes(3);
   });
 
   it('unmount stops all further calls', async () => {

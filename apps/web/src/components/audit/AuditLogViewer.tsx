@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
@@ -18,6 +18,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
 import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from './AuditCorrectionMark';
+import { AuditOrganization } from './AuditOrganization';
 import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
@@ -39,6 +40,8 @@ import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
+import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { MissingValue } from '../shared/states/MissingValue';
 import { ErrorState } from '../shared/states/ErrorState';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -51,11 +54,13 @@ import '../../lib/i18n';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { actionBadgeClass } from './auditPresentation';
+import { ACTION_BADGE_CLASS } from './auditPresentation';
 import { auditResourceLink } from './auditResourceLink';
 import { EntityLink } from '../shared/EntityLink';
 import { UserLink } from '../remote/UserLink';
 import { usePermissions } from '@/lib/permissions';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 
 /**
  * `/audit-logs` returns flat entries (string `resource`, JSON-string `details`).
@@ -81,7 +86,6 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
   } as AuditLogEntry;
 }
 
-const COLUMN_COUNT = 7;
 const PAGE_SIZE = 25;
 /** The most reads of `PAGE_SIZE` lines an address can ask for at once. Load more goes on from there. */
 const MAX_RESTORED_PAGES = 20;
@@ -90,6 +94,7 @@ const MAX_RESTORED_SEARCH_PAGES = 3;
 
 /** The lines read so far, newest first. */
 type Trail = {
+  /** The organization they were asked for; undefined: all of them. */
   orgId: string | undefined;
   entries: AuditLogEntry[];
   /** How many reads brought them. */
@@ -112,31 +117,27 @@ interface AuditLogViewerProps {
   orgId?: string;
 }
 
-export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps) {
+export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogViewerProps) {
   const { t } = useTranslation(['admin', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
+  // With one organization in view the header, or the record around this tab, says whose the entries are.
+  const showOrganization = useOrgScope().scope === 'all' && !ownOrgId;
+  // Everything asked for and shown here belongs to this organization. In a fresh session the header
+  // chooses one only after the first request has gone out.
+  const chosenOrgId = useOrgStore((s) => s.currentOrgId);
+  const orgId = ownOrgId ?? chosenOrgId ?? undefined;
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const correctionText = useAuditCorrectionText();
-  // Newest first is the order of the whole trail. The page holds the start of it,
-  // so an order by another column would sort that part only and is not offered.
-  const columnLabels = [
-    t('audit.auditLogViewer.columns.timestamp'),
-    t('audit.auditLogViewer.columns.user'),
-    t('audit.auditLogViewer.columns.action'),
-    t('audit.auditLogViewer.columns.result'),
-    t('audit.auditLogViewer.columns.resource'),
-    t('audit.auditLogViewer.columns.details'),
-    t('audit.auditLogViewer.columns.ipAddress')
-  ];
   const [trail, setTrail] = useState<Trail | null>(null);
   // Lines of another organization are never shown, not even while they are replaced.
   const shown = trail?.orgId === orgId ? trail : null;
   const entries = shown?.entries ?? [];
   const totalCount = shown?.total ?? null;
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
-  const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
+  const [selected, setSelected] = useState<{ orgId: string | undefined; entry: AuditLogEntry } | null>(null);
+  const selectedEntry = selected && selected.orgId === orgId ? selected.entry : null;
   // Counts what the detail view was asked to show, so a late answer cannot replace a newer choice.
   const latestSelection = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -147,7 +148,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const [showFilters, setShowFilters] = useState(false);
   // Null until the hash is read: nothing is asked for before that.
   const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
-  const keyPrefix = orgId ? 'activity.' : '';
+  const keyPrefix = ownOrgId ? 'activity.' : '';
   /** The filters alone: a longer list is not another view. Null until the hash is read. */
   const filterKey = pageHash === null ? null : encodeAuditHash('', { ...parseAuditHash(pageHash, keyPrefix), page: 1 });
   const { page: pagesAsked } = useMemo(() => parseAuditHash(pageHash ?? '', keyPrefix), [pageHash, keyPrefix]);
@@ -317,8 +318,13 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
   const selectEntry = (entry: AuditLogEntry | null) => {
     latestSelection.current += 1;
-    setSelectedEntry(entry);
+    setSelected(entry && { orgId, entry });
   };
+  // Another organization: the details that were open do not come back, nor does an entry that is still being read.
+  useEffect(() => () => {
+    latestSelection.current += 1;
+    setSelected(null);
+  }, [orgId]);
 
   /** Shows the entry that the open one corrects, or that corrects it. It can be on another page. */
   const openLinkedEntry = async (id: string) => {
@@ -352,6 +358,92 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       return next;
     });
   };
+
+  const actor = ({ user }: AuditLogEntry) => user.name || user.email ? (
+    <div>
+      {user.name && (
+        <p className="font-medium text-foreground">
+          {/* Only a person has a row in Settings, Users; an agent or a key has an id as well. */}
+          <UserLink id={user.role === 'user' ? user.id : null} name={user.name} />
+        </p>
+      )}
+      {user.email && <p className="text-xs text-muted-foreground">{user.email}</p>}
+    </div>
+  ) : <MissingValue reason="notReported" />;
+
+  const resourceName = (entry: AuditLogEntry) => {
+    const link = auditResourceLink(entry, can);
+    return link
+      ? <EntityLink {...link} name={entry.resource} className="font-medium" />
+      : <span className="font-medium text-foreground">{entry.resource}</span>;
+  };
+
+  const detailButton = (entry: AuditLogEntry, className: string) => (
+    <button
+      type="button"
+      onClick={() => selectEntry(entry)}
+      className={cn('inline-flex items-center gap-1 font-semibold text-primary hover:underline', className)}
+    >
+      <Eye className="h-3.5 w-3.5" />
+      {t('audit.auditLogViewer.viewDetails')}
+    </button>
+  );
+
+  const cardActions = (entry: AuditLogEntry) => (
+    <>
+      <button
+        type="button"
+        onClick={() => toggleExpanded(entry.id)}
+        aria-expanded={expandedRows.has(entry.id)}
+        data-testid="audit-card-toggle"
+        className="inline-flex items-center gap-1 px-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+      >
+        <ChevronDown className={cn('h-4 w-4 transition-transform', expandedRows.has(entry.id) && 'rotate-180')} />
+        {t('audit.auditLogViewer.expanded.fullDetails')}
+      </button>
+      {detailButton(entry, 'px-2 text-sm')}
+    </>
+  );
+
+  const expandedLines = (entry: AuditLogEntry) => expandedRows.has(entry.id) ? (
+    <div className="grid gap-4 py-2 wrap-anywhere lg:grid-cols-3">
+      <div className="rounded-md border bg-background p-3">
+        <p className="text-xs font-semibold uppercase text-muted-foreground">
+          {t('audit.auditLogViewer.expanded.fullDetails')}
+        </p>
+        <p className="mt-2 text-sm text-foreground">
+          {formatAuditDetails(entry.details) || <MissingValue reason="notReported" />}
+        </p>
+      </div>
+      <div className="rounded-md border bg-background p-3">
+        <p className="text-xs font-semibold uppercase text-muted-foreground">
+          {t('audit.auditLogViewer.expanded.session')}
+        </p>
+        <p className="mt-2 text-sm text-foreground">{entry.sessionId}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{entry.userAgent}</p>
+      </div>
+      <div className="rounded-md border bg-background p-3">
+        <p className="text-xs font-semibold uppercase text-muted-foreground">
+          {t('audit.auditLogViewer.expanded.changes')}
+        </p>
+        {/* #9672: only an update with a recorded before-state has a field count to report. */}
+        {Object.keys(entry.changes?.before || {}).length > 0 && (
+          <p className="mt-2 text-sm text-foreground">
+            {t('audit.auditLogViewer.expanded.fieldsUpdated', {
+              count: Object.keys(entry.changes?.after || {}).length,
+            })}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={() => selectEntry(entry)}
+          className="mt-2 text-xs font-semibold text-primary hover:underline"
+        >
+          {t('audit.auditLogViewer.expanded.reviewFullSnapshot')}
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   const handleExportLogs = async () => {
     // The export accepts the same filters as the list (date range, user,
@@ -441,6 +533,126 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     />
   );
 
+  const missing = <MissingValue reason="notReported" />;
+  const columns: HistoryColumn<AuditLogEntry>[] = [
+    {
+      id: 'timestamp',
+      label: t('audit.auditLogViewer.columns.timestamp'),
+      // Newest first is the order of the whole trail. The page holds the start of it,
+      // so an order by another column would sort that part only and is not offered.
+      sortDisabledReason: t('audit.auditLogViewer.newestFirst'),
+      card: 'subtitle',
+      cell: (entry) => (
+        <div className="flex items-center gap-2 py-2">
+          <button
+            type="button"
+            data-testid="audit-row-toggle"
+            onClick={() => toggleExpanded(entry.id)}
+            aria-label={t('audit.auditLogViewer.expanded.fullDetails')}
+            aria-expanded={expandedRows.has(entry.id)}
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground"
+          >
+            <ChevronDown className={cn('h-4 w-4 transition-transform', expandedRows.has(entry.id) ? 'rotate-180' : 'rotate-0')} />
+          </button>
+          <div>
+            <p className="font-medium text-foreground">{formatDateTime(entry.timestamp, { timeZone: timezone })}</p>
+            <p className="text-xs text-muted-foreground">{formatResourceType(entry.resourceType)}</p>
+          </div>
+        </div>
+      ),
+      cardCell: (entry) => [formatDateTime(entry.timestamp, { timeZone: timezone }), formatResourceType(entry.resourceType)].filter(Boolean).join(' · '),
+    },
+    ...(showOrganization ? [{
+      id: 'organization',
+      label: t('common:labels.organization'),
+      cell: (entry: AuditLogEntry) => <div className="max-w-32 2xl:max-w-48"><AuditOrganization orgId={entry.orgId} scope={entry.scope} /></div>,
+      cardCell: (entry: AuditLogEntry) => <AuditOrganization orgId={entry.orgId} scope={entry.scope} />,
+    }] : []),
+    {
+      id: 'user',
+      label: t('audit.auditLogViewer.columns.user'),
+      cell: (entry) => (
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
+            <User className="h-4 w-4 text-muted-foreground" />
+          </span>
+          {actor(entry)}
+        </div>
+      ),
+      cardCell: actor,
+    },
+    {
+      id: 'action',
+      label: t('audit.auditLogViewer.columns.action'),
+      card: 'title',
+      cell: (entry) => (
+        <>
+          <span
+            data-testid="audit-action-badge"
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
+              ACTION_BADGE_CLASS
+            )}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            {formatAuditAction(entry.action)}
+          </span>
+          {entry.correction && (
+            <AuditCorrectionMark
+              outcome={entry.correction.outcome}
+              sentence={correctionText.sentence(entry.correction)}
+              className="mt-1"
+            />
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'result',
+      label: t('audit.auditLogViewer.columns.result'),
+      // The stored `failure` of a correcting entry is about the entry it corrects.
+      cell: (entry) => entry.corrects
+        ? <AuditCorrectsNote corrects={entry.corrects} className="sm:max-w-32" />
+        : <AuditResultChip result={entry.result} />,
+    },
+    {
+      id: 'resource',
+      label: t('audit.auditLogViewer.columns.resource'),
+      cell: (entry) => entry.resource ? (
+        <div className="flex items-center gap-2">
+          <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
+          {resourceName(entry)}
+        </div>
+      ) : missing,
+      cardCell: (entry) => entry.resource ? resourceName(entry) : missing,
+    },
+    {
+      id: 'details',
+      label: t('audit.auditLogViewer.columns.details'),
+      cell: (entry) => (
+        <div className="flex flex-col gap-2">
+          <p className="max-w-[260px] truncate text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>
+          {detailButton(entry, 'text-xs')}
+        </div>
+      ),
+      // Cut after a few lines: both buttons of the card show all of it.
+      cardCell: (entry) => <p className="line-clamp-3 text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>,
+    },
+    {
+      id: 'ipAddress',
+      label: t('audit.auditLogViewer.columns.ipAddress'),
+      cell: (entry) => entry.ipAddress?.trim() ? (
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+            <Globe className="h-3.5 w-3.5 text-muted-foreground" />
+          </span>
+          {entry.ipAddress}
+        </span>
+      ) : missing,
+      cardCell: (entry) => entry.ipAddress?.trim() ? <span className="text-muted-foreground">{entry.ipAddress}</span> : missing,
+    },
+  ];
+
   const timedOut = error?.kind === 'timeout';
   const offerSevenDays = timedOut && lastSevenDaysIsShorter(activeFilters);
 
@@ -462,7 +674,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
   return (
     <div className="space-y-6">
-      {orgId ? (
+      {ownOrgId ? (
         <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       ) : (
         <PageHeader
@@ -510,204 +722,32 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         aria-busy={isLoading}
         className="overflow-hidden rounded-lg border bg-card"
       >
-      <div className={cn('overflow-x-auto transition-opacity', isLoading && shown && 'opacity-60')}>
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr>
-              {columnLabels.map((label, index) => (
-                <th
-                  key={label}
-                  aria-sort={index === 0 ? 'descending' : undefined}
-                  className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                >
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {!shown || (isLoading && entries.length === 0) ? (
-              <tr>
-                <td colSpan={COLUMN_COUNT} className="px-4 py-16 text-center text-sm text-muted-foreground" role="status" data-testid="audit-loading">
-                  <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin" aria-hidden="true" />
-                  {t('common:states.loading')}
-                </td>
-              </tr>
-            ) : entries.length === 0 ? (
-              <tr>
-                <td colSpan={COLUMN_COUNT}>
-                  {hasActiveFilters(activeFilters) ? (
-                    <NoMatchState
-                      object={t('audit.auditLogViewer.object')}
-                      onClearFilters={handleClearFilters}
-                      variant="plain"
-                      testId="audit-no-match"
-                    />
-                  ) : (
-                    <EmptyState title={t('audit.auditLogViewer.empty')} variant="plain" testId="audit-empty" />
-                  )}
-                </td>
-              </tr>
-            ) : (
-              entries.map(entry => {
-                const isExpanded = expandedRows.has(entry.id);
-                const badgeClass = actionBadgeClass(entry.action);
-                const resourceLink = auditResourceLink(entry, can);
-                return (
-                  <Fragment key={entry.id}>
-                    <tr className="hover:bg-muted/30">
-                      <td className="px-4 py-4 text-sm">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            data-testid="audit-row-toggle"
-                            onClick={() => toggleExpanded(entry.id)}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground"
-                          >
-                            <ChevronDown
-                              className={cn(
-                                'h-4 w-4 transition-transform',
-                                isExpanded ? 'rotate-180' : 'rotate-0'
-                              )}
-                            />
-                          </button>
-                          <div>
-                            <p className="font-medium text-foreground">
-                              {formatDateTime(entry.timestamp, { timeZone: timezone })}
-                            </p>
-                            <p className="text-xs text-muted-foreground">{formatResourceType(entry.resourceType)}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted">
-                            <User className="h-4 w-4 text-muted-foreground" />
-                          </span>
-                          <div>
-                            <p className="font-medium text-foreground">
-                              {/* Only a person has a row in Settings, Users; an agent or a key has an id as well. */}
-                              <UserLink id={entry.user.role === 'user' ? entry.user.id : null} name={entry.user.name} />
-                            </p>
-                            <p className="text-xs text-muted-foreground">{entry.user.email}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 text-sm">
-                        <span
-                          data-testid="audit-action-badge"
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
-                            badgeClass
-                          )}
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          {formatAuditAction(entry.action)}
-                        </span>
-                        {entry.correction && (
-                          <AuditCorrectionMark
-                            outcome={entry.correction.outcome}
-                            sentence={correctionText.sentence(entry.correction)}
-                            className="mt-1"
-                          />
-                        )}
-                      </td>
-                      <td className="px-4 py-4 text-sm">
-                        {/* The stored `failure` of a correcting entry is about the entry it corrects. */}
-                        {entry.corrects ? (
-                          <AuditCorrectsNote corrects={entry.corrects} className="max-w-32" />
-                        ) : (
-                          <AuditResultChip result={entry.result} />
-                        )}
-                      </td>
-                      <td className="px-4 py-4 text-sm">
-                        <div className="flex items-center gap-2">
-                          <Server className="h-4 w-4 text-muted-foreground" />
-                          {resourceLink ? (
-                            <EntityLink {...resourceLink} name={entry.resource} className="font-medium" />
-                          ) : (
-                            <span className="font-medium text-foreground">{entry.resource}</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 text-sm">
-                        <div className="flex flex-col gap-2">
-                          <p className="max-w-[260px] truncate text-muted-foreground">
-                            {formatAuditDetails(entry.details) || '-'}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => selectEntry(entry)}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            {t('audit.auditLogViewer.viewDetails')}
-                          </button>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 text-sm text-muted-foreground">
-                        {entry.ipAddress && entry.ipAddress.trim() ? (
-                          <span className="flex items-center gap-2">
-                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-muted">
-                              <Globe className="h-3.5 w-3.5 text-muted-foreground" />
-                            </span>
-                            {entry.ipAddress}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </td>
-                    </tr>
-                    {isExpanded && (
-                      <tr className="bg-muted/20">
-                        <td colSpan={COLUMN_COUNT} className="px-4 pb-4 pt-2 text-sm text-muted-foreground">
-                          <div className="grid gap-4 lg:grid-cols-3">
-                            <div className="rounded-md border bg-background p-3">
-                              <p className="text-xs font-semibold uppercase text-muted-foreground">
-                                {t('audit.auditLogViewer.expanded.fullDetails')}
-                              </p>
-                              <p className="mt-2 text-sm text-foreground">
-                                {formatAuditDetails(entry.details) || '-'}
-                              </p>
-                            </div>
-                            <div className="rounded-md border bg-background p-3">
-                              <p className="text-xs font-semibold uppercase text-muted-foreground">
-                                {t('audit.auditLogViewer.expanded.session')}
-                              </p>
-                              <p className="mt-2 text-sm text-foreground">{entry.sessionId}</p>
-                              <p className="mt-1 text-xs text-muted-foreground">{entry.userAgent}</p>
-                            </div>
-                            <div className="rounded-md border bg-background p-3">
-                              <p className="text-xs font-semibold uppercase text-muted-foreground">
-                                {t('audit.auditLogViewer.expanded.changes')}
-                              </p>
-                              {/* #9672: only an update with a recorded before-state has a field count to report. */}
-                              {Object.keys(entry.changes?.before || {}).length > 0 && (
-                                <p className="mt-2 text-sm text-foreground">
-                                  {t('audit.auditLogViewer.expanded.fieldsUpdated', {
-                                    count: Object.keys(entry.changes?.after || {}).length,
-                                  })}
-                                </p>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => selectEntry(entry)}
-                                className="mt-2 text-xs font-semibold text-primary hover:underline"
-                              >
-                                {t('audit.auditLogViewer.expanded.reviewFullSnapshot')}
-                              </button>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+      <HistoryTable
+        label={t('audit.auditLogViewer.title')}
+        columns={columns}
+        rows={entries}
+        getRowId={(entry) => entry.id}
+        total={totalCount}
+        renderCardActions={cardActions}
+        renderDetail={expandedLines}
+        empty={!shown || isLoading ? (
+          <div className="px-4 py-16 text-center text-sm text-muted-foreground" role="status" data-testid="audit-loading">
+            <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin" aria-hidden="true" />
+            {t('common:states.loading')}
+          </div>
+        ) : hasActiveFilters(activeFilters) ? (
+          <NoMatchState
+            object={t('audit.auditLogViewer.object')}
+            onClearFilters={handleClearFilters}
+            variant="plain"
+            testId="audit-no-match"
+          />
+        ) : (
+          <EmptyState title={t('audit.auditLogViewer.empty')} variant="plain" testId="audit-empty" />
+        )}
+        className={cn('transition-opacity max-sm:p-3', isLoading && shown && 'opacity-60')}
+        testId="audit"
+      />
       {entries.length > 0 && shown && (
         <ListShownFooter
           testIdPrefix="audit"

@@ -14,6 +14,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
 
 type ScriptCategory = {
   id: string;
@@ -38,6 +41,8 @@ type ContextMenuState = {
   x: number;
   y: number;
   categoryId: string;
+  /** Focused when an item is chosen: the window it opens gives the focus back there. */
+  nameButton: HTMLElement | null;
 } | null;
 
 const statusStyles: Record<ScriptItem['status'], string> = {
@@ -164,11 +169,11 @@ export default function ScriptCategoryTree({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
-  const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [newCategoryParentId, setNewCategoryParentId] = useState<string | null>(null);
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const categories = externalCategories ?? internalCategories;
@@ -279,24 +284,40 @@ export default function ScriptCategoryTree({
   };
 
   const openRename = (id: string) => {
-    setRenameValue(findCategoryName(categories, id) ?? '');
-    setRenameTargetId(id);
+    const name = findCategoryName(categories, id) ?? '';
+    setRenameValue(name);
+    setRenameTarget({ id, name });
   };
+  const renameGuard = useDiscardGuard({
+    dirty: renameTarget !== null && renameValue.trim() !== renameTarget.name,
+    busy: saving,
+    onClose: () => setRenameTarget(null)
+  });
+
+  const newCategoryTitle =
+    newCategoryParentId === 'root'
+      ? t('scriptCategoryTree.newDialog.title')
+      : t('scriptCategoryTree.newDialog.subcategoryTitle');
+  const closeNewCategory = () => {
+    setNewCategoryParentId(null);
+    setNewCategoryName('');
+  };
+  const newCategoryGuard = useDiscardGuard({ dirty: newCategoryName.trim() !== '', onClose: closeNewCategory });
 
   const handleRename = async () => {
-    if (!renameTargetId || renameValue.trim().length === 0) return;
+    if (!renameTarget || renameValue.trim().length === 0) return;
 
     setSaving(true);
     try {
       // Note: When a categories API exists, this would PUT to /scripts/categories/:id
       // For now, we update the category name locally
-      setCategories(prev => updateCategoryName(prev, renameTargetId, renameValue.trim()));
+      setCategories(prev => updateCategoryName(prev, renameTarget.id, renameValue.trim()));
 
       // Update scripts that have this category to use the new name
-      const oldCategoryName = findCategoryName(categories, renameTargetId);
+      const oldCategoryName = findCategoryName(categories, renameTarget.id);
       if (oldCategoryName) {
         // Update scripts with the old category to use the new name
-        const scriptsToUpdate = scripts.filter(s => s.categoryId === renameTargetId);
+        const scriptsToUpdate = scripts.filter(s => s.categoryId === renameTarget.id);
         for (const script of scriptsToUpdate) {
           try {
             await fetchWithAuth(`/scripts/${script.id}`, {
@@ -309,7 +330,7 @@ export default function ScriptCategoryTree({
         }
       }
 
-      setRenameTargetId(null);
+      setRenameTarget(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('scriptCategoryTree.errors.rename'));
     } finally {
@@ -329,15 +350,14 @@ export default function ScriptCategoryTree({
       setCategories(prev => addSubcategory(prev, newCategoryParentId, newCategory));
       setExpandedIds(prev => new Set(prev).add(newCategoryParentId));
     }
-    setNewCategoryParentId(null);
-    setNewCategoryName('');
+    closeNewCategory();
   };
 
   const handleDeleteCategory = () => {
-    if (!deleteTargetId) return;
-    setCategories(prev => removeCategory(prev, deleteTargetId));
-    setSelectedCategoryId(prev => (prev === deleteTargetId ? null : prev));
-    setDeleteTargetId(null);
+    if (!deleteTarget) return;
+    setCategories(prev => removeCategory(prev, deleteTarget.id));
+    setSelectedCategoryId(prev => (prev === deleteTarget.id ? null : prev));
+    setDeleteTarget(null);
   };
 
   const handleDrop = (dragId: string, targetId: string) => {
@@ -385,7 +405,8 @@ export default function ScriptCategoryTree({
             setContextMenu({
               x: event.clientX,
               y: event.clientY,
-              categoryId: category.id
+              categoryId: category.id,
+              nameButton: event.currentTarget.querySelector<HTMLElement>('[data-category-name]')
             });
           }}
         >
@@ -404,6 +425,7 @@ export default function ScriptCategoryTree({
           <Folder className="h-4 w-4 text-muted-foreground" />
           <button
             type="button"
+            data-category-name
             onClick={() => handleSelectCategory(category.id)}
             className="flex-1 truncate text-left"
           >
@@ -552,6 +574,7 @@ export default function ScriptCategoryTree({
           <button
             type="button"
             onClick={() => {
+              contextMenu.nameButton?.focus();
               openRename(contextMenu.categoryId);
               setContextMenu(null);
             }}
@@ -563,6 +586,7 @@ export default function ScriptCategoryTree({
           <button
             type="button"
             onClick={() => {
+              contextMenu.nameButton?.focus();
               setNewCategoryParentId(contextMenu.categoryId);
               setContextMenu(null);
             }}
@@ -574,7 +598,11 @@ export default function ScriptCategoryTree({
           <button
             type="button"
             onClick={() => {
-              setDeleteTargetId(contextMenu.categoryId);
+              contextMenu.nameButton?.focus();
+              setDeleteTarget({
+                id: contextMenu.categoryId,
+                name: findCategoryName(categories, contextMenu.categoryId) ?? ''
+              });
               setContextMenu(null);
             }}
             className="flex w-full items-center gap-2 px-3 py-2 text-red-600 hover:bg-red-500/10"
@@ -585,104 +613,78 @@ export default function ScriptCategoryTree({
         </div>
       )}
 
-      {renameTargetId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h3 className="text-lg font-semibold">{t('scriptCategoryTree.renameDialog.title')}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{t('scriptCategoryTree.renameDialog.description')}</p>
-            <input
-              value={renameValue}
-              onChange={event => setRenameValue(event.target.value)}
-              className="mt-4 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            />
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setRenameTargetId(null)}
-                disabled={saving}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleRename}
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-              >
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                {t('common:actions.save')}
-              </button>
-            </div>
-          </div>
+      <Dialog open={renameTarget !== null} onClose={renameGuard.requestClose} title={t('scriptCategoryTree.renameDialog.title')} className="p-6">
+        <h3 className="text-lg font-semibold">{t('scriptCategoryTree.renameDialog.title')}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{t('scriptCategoryTree.renameDialog.description')}</p>
+        <input
+          value={renameValue}
+          onChange={event => setRenameValue(event.target.value)}
+          aria-label={t('scriptCategoryTree.renameDialog.title')}
+          className="mt-4 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+        />
+        <div className="mt-6 flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={renameGuard.requestClose}
+            disabled={saving}
+            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {t('common:actions.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={handleRename}
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {t('common:actions.save')}
+          </button>
         </div>
-      )}
+        {renameGuard.discardDialog}
+      </Dialog>
 
-      {newCategoryParentId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h3 className="text-lg font-semibold">
-              {newCategoryParentId === 'root' ? t('scriptCategoryTree.newDialog.title') : t('scriptCategoryTree.newDialog.subcategoryTitle')}
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {newCategoryParentId === 'root'
-                ? t('scriptCategoryTree.newDialog.description')
-                : t('scriptCategoryTree.newDialog.subcategoryDescription')}
-            </p>
-            <input
-              value={newCategoryName}
-              onChange={event => setNewCategoryName(event.target.value)}
-              className="mt-4 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            />
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setNewCategoryParentId(null);
-                  setNewCategoryName('');
-                }}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleAddSubcategory}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-              >
-                {t('common:actions.add')}
-              </button>
-            </div>
-          </div>
+      <Dialog open={newCategoryParentId !== null} onClose={newCategoryGuard.requestClose} title={newCategoryTitle} className="p-6">
+        <h3 className="text-lg font-semibold">{newCategoryTitle}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{
+          newCategoryParentId === 'root'
+            ? t('scriptCategoryTree.newDialog.description')
+            : t('scriptCategoryTree.newDialog.subcategoryDescription')
+        }</p>
+        <input
+          value={newCategoryName}
+          onChange={event => setNewCategoryName(event.target.value)}
+          aria-label={newCategoryTitle}
+          className="mt-4 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+        />
+        <div className="mt-6 flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={newCategoryGuard.requestClose}
+            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {t('common:actions.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={handleAddSubcategory}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          >
+            {t('common:actions.add')}
+          </button>
         </div>
-      )}
+        {newCategoryGuard.discardDialog}
+      </Dialog>
 
-      {deleteTargetId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h3 className="text-lg font-semibold text-red-600">{t('scriptCategoryTree.deleteDialog.title')}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('scriptCategoryTree.deleteDialog.description')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setDeleteTargetId(null)}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteCategory}
-                className="rounded-md bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600"
-              >
-                {t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteCategory}
+        title={t('scriptCategoryTree.deleteDialog.title')}
+        message={t('scriptCategoryTree.deleteDialog.message', { name: deleteTarget?.name })}
+        confirmLabel={t('common:actions.delete')}
+        confirmTestId="script-category-delete-confirm"
+      />
     </div>
   );
 }

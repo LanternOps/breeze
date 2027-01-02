@@ -11,10 +11,11 @@ import {
   DEFAULT_DRAIN_WINDOW_MS,
   getApiProcessDrain,
 } from '../services/apiProcessDrain';
+import type { DrainStop } from '../services/apiProcessDrain';
 import { hasLoadStateSource, hasServingStateSource, setLoadStateSource, setServingStateSource } from '../services/instanceRegistry';
 import { hasAdmissionLevelListener, setAdmissionLevelListener } from '../services/admission/admissionRuntime';
 import { MAX_MAX_HOLD_MS, MIN_MAX_HOLD_MS, type PeerLoad } from '../services/apiProcessDrainPacing';
-import { createApiProcessDrainRoutes, mountApiProcessDrain } from './apiProcessDrain';
+import { auditDrainStop, createApiProcessDrainRoutes, mountApiProcessDrain } from './apiProcessDrain';
 
 const TOKEN = 'drain-token-0123456789abcdef0123456789abcdef';
 const LOOPBACK = { incoming: { socket: { remoteAddress: '127.0.0.1' } } };
@@ -343,6 +344,29 @@ describe('operator drain routes (#14262)', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ slot: 'api-2', status: { state: 'idle', draining: false, sockets: 0 } });
     expect(createAuditLogAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('auditDrainStop (#14833)', () => {
+  const stop: DrainStop = {
+    reason: 'hold_limit', limit: 'first_close', holdReason: 'takers_overloaded', mode: 'drain',
+    startedAt: '2026-12-01T00:00:00.000Z', at: '2026-12-01T00:01:07.000Z', closed: 0, remaining: 50, heldMs: 60_000,
+  };
+  beforeEach(() => { createAuditLogAsync.mockReset(); });
+
+  it.each(['drain', 'shed'] as const)('a %s that stopped by itself has a row of its own, told apart from a cancel', (mode) => {
+    auditDrainStop({ slot: 'api-2', instanceId: 'instance-2' }, { ...stop, mode });
+    expect(createAuditLogAsync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      orgId: null, actorType: 'system', action: `api_process.${mode}_stopped`, result: 'failure', resourceId: 'instance-2', resourceName: 'api-2',
+      details: expect.objectContaining({ limit: 'first_close', holdReason: 'takers_overloaded', closed: 0, remaining: 50, heldMs: 60_000 }),
+    }));
+  });
+
+  it('a failing audit write does not reach the drain', () => {
+    createAuditLogAsync.mockImplementation(() => { throw new Error('no queue'); });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => auditDrainStop({ slot: 'api-2', instanceId: 'instance-2' }, stop)).not.toThrow();
+    error.mockRestore();
   });
 });
 

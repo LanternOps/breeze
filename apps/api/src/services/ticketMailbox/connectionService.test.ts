@@ -787,7 +787,7 @@ describe('ticket mailbox connection service', () => {
       conditions: [
         { op: 'eq', column: ticketMailboxConnections.partnerId, value: PARTNER_ID },
         { op: 'eq', column: ticketMailboxConnections.status, value: 'connected' },
-        { op: 'inArray', column: ticketMailboxConnections.provider, values: ['m365', 'gmail'] },
+        { op: 'inArray', column: ticketMailboxConnections.provider, values: ['m365', 'gmail', 'imap'] },
       ],
     });
   });

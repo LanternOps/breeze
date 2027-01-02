@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
   rateLimiter: vi.fn(),
   checkAndConsumeIngestQuota: vi.fn(),
   getDeviceEventLogSettings: vi.fn(),
-  enqueueLogForwarding: vi.fn(),
-  getOrgForwardingConfig: vi.fn(),
+  includeInForwarding: vi.fn(),
+  isForwardingOn: vi.fn(),
   writeAuditEvent: vi.fn(),
 }));
 
@@ -68,12 +68,12 @@ vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: mocks.writeAuditEvent,
 }));
 
-vi.mock('../../jobs/logForwardingWorker', () => ({
-  enqueueLogForwarding: mocks.enqueueLogForwarding,
+vi.mock('../../services/logForwardingCursor', () => ({
+  includeInForwarding: mocks.includeInForwarding,
 }));
 
 vi.mock('../../services/logForwarding', () => ({
-  getOrgForwardingConfig: mocks.getOrgForwardingConfig,
+  isForwardingOn: mocks.isForwardingOn,
 }));
 
 vi.mock('../../services/sentry', () => ({
@@ -126,7 +126,7 @@ function mockInsertSuccess() {
   // chain db.insert().values().onConflictDoNothing().returning().
   let captured: Array<Record<string, unknown>> = [];
   const returning = vi.fn().mockImplementation(async () =>
-    captured.map((r) => ({ source: r.source, eventId: r.eventId, timestamp: r.timestamp })));
+    captured.map((_, index) => ({ id: `event-${index}` })));
   const onConflictDoNothing = vi.fn().mockReturnValue({ returning });
   const values = vi.fn().mockImplementation((batch: Array<Record<string, unknown>>) => {
     captured = batch;
@@ -187,7 +187,7 @@ describe('agent event log routes', () => {
       remaining: 999,
       resetAt: new Date('2026-05-02T13:00:00.000Z'),
     });
-    mocks.getOrgForwardingConfig.mockResolvedValue({ endpoint: 'https://logs.example.com' });
+    mocks.isForwardingOn.mockResolvedValue(true);
     mocks.checkAndConsumeIngestQuota.mockResolvedValue({ allowed: true, rowsUsed: 1, bytesUsed: 100 });
   });
 
@@ -225,14 +225,8 @@ describe('agent event log routes', () => {
       expect(await res.json()).toMatchObject({
         success: true, count: 3, invalidDropped: 0, emptyMessageCoerced: 1,
       });
-      // The SIEM must get the same coerced text the DB stored, not the raw ''.
-      expect(mocks.enqueueLogForwarding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        events: [
-          expect.objectContaining({ message: 'first' }),
-          expect.objectContaining({ message: EVENT_LOG_EMPTY_MESSAGE_PLACEHOLDER }),
-          expect.objectContaining({ message: 'last' }),
-        ],
-      }));
+      // Forwarding reads the stored rows, so the SIEM gets the coerced text too.
+      expect(mocks.includeInForwarding).toHaveBeenCalledExactlyOnceWith(ORG_ID);
     });
 
     it.each([
@@ -261,14 +255,6 @@ describe('agent event log routes', () => {
       expect(await res.json()).toMatchObject({
         success: true, count: 2, invalidDropped: 1, emptyMessageCoerced: 0,
       });
-      // Forwarding pairs parsed events with inserted rows by index; a dropped
-      // row must not shift one row's message onto another row's key.
-      expect(mocks.enqueueLogForwarding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        events: [
-          expect.objectContaining({ message: 'first' }),
-          expect.objectContaining({ message: 'last' }),
-        ],
-      }));
     });
 
     it('accepts an event id of exactly 100 characters, counted as characters not bytes (#10731)', async () => {
@@ -501,26 +487,6 @@ describe('agent event log routes', () => {
         },
       }),
     ]);
-    expect(mocks.enqueueLogForwarding).toHaveBeenCalledWith(
-      expect.objectContaining({
-        events: [
-          expect.objectContaining({
-            timestamp: '2026-05-02T12:00:00.000Z',
-            // Regression guard (#2643): forward the persisted `details`, not the
-            // non-existent `rawData` the schema strips. The clamp provenance
-            // that was merged into the stored row is forwarded too.
-            details: {
-              eventRecordId: 123,
-              originalTimestamp: '2026-05-02T13:00:00.000Z',
-              timestampClamped: true,
-            },
-          }),
-        ],
-      })
-    );
-    // The removed `rawData` field must not resurface in the forward payload.
-    const forwarded = mocks.enqueueLogForwarding.mock.calls[0]?.[0];
-    expect(forwarded.events[0]).not.toHaveProperty('rawData');
   });
 
   it('drops the batch with 429 once the per-device daily byte budget is exceeded', async () => {
@@ -595,7 +561,7 @@ describe('agent event log routes', () => {
     expect(values).not.toHaveBeenCalled();
   });
 
-  it('runs the rate limiter and the forwarding enqueue with NO DB context open (#6097 / #1105)', async () => {
+  it('runs the rate limiter with NO DB context open (#6097 / #1105), and starts forwarding in the transaction that stores', async () => {
     mockDeviceLookup();
     mockInsertSuccess();
 
@@ -604,9 +570,14 @@ describe('agent event log routes', () => {
       depthDuringRateLimit = contextDepth;
       return { allowed: true, remaining: 999, resetAt: new Date('2026-05-02T13:00:00.000Z') };
     });
-    let depthDuringEnqueue: number | null = null;
-    mocks.enqueueLogForwarding.mockImplementation(async () => {
-      depthDuringEnqueue = contextDepth;
+    let depthDuringSetting: number | null = null;
+    mocks.isForwardingOn.mockImplementation(async () => {
+      depthDuringSetting = contextDepth;
+      return true;
+    });
+    let depthDuringStart: number | null = null;
+    mocks.includeInForwarding.mockImplementation(async () => {
+      depthDuringStart = contextDepth;
     });
 
     const res = await app.request(`/agents/${AGENT_ID}/eventlogs`, {
@@ -617,13 +588,47 @@ describe('agent event log routes', () => {
 
     expect(res.status).toBe(200);
     expect(mocks.rateLimiter).toHaveBeenCalled();
-    expect(mocks.enqueueLogForwarding).toHaveBeenCalled();
     // depth 0 == no withDbAccessContext callback currently on the stack, i.e.
     // no `baseDb.transaction` — not just outside the ALS store the way
     // `runOutsideDbContext` alone would leave it while the real transaction
     // (mocked here as the withDbAccessContext callback) is still open.
     expect(depthDuringRateLimit).toBe(0);
-    expect(depthDuringEnqueue).toBe(0);
+    // The setting is read in a transaction of its own: not while one is held.
+    expect(depthDuringSetting).toBe(0);
+    expect(depthDuringStart).toBe(1);
+  });
+
+  it('marks the events and takes them into the forwarding when it is on, and neither when it is off', async () => {
+    for (const on of [true, false]) {
+      mocks.isForwardingOn.mockResolvedValue(on);
+      mocks.includeInForwarding.mockClear();
+      mockDeviceLookup();
+      const values = mockInsertSuccess();
+      const res = await app.request(`/agents/${AGENT_ID}/eventlogs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events: [makeEvent()] }),
+      });
+      expect(res.status).toBe(200);
+      expect(values.mock.calls[0]![0]).toMatchObject([{ toForward: on }]);
+      expect(mocks.includeInForwarding).toHaveBeenCalledTimes(on ? 1 : 0);
+    }
+  });
+
+  it.each([
+    ['the setting cannot be read', mocks.isForwardingOn, false],
+    ['the position cannot be written', mocks.includeInForwarding, true],
+  ])('stores the events when %s', async (_name, statement, toForward) => {
+    mockDeviceLookup();
+    const values = mockInsertSuccess();
+    statement.mockRejectedValueOnce(new Error('deadlock detected'));
+    const res = await app.request(`/agents/${AGENT_ID}/eventlogs`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [makeEvent()] }),
+    });
+    expect(res.status).toBe(200);
+    expect(values.mock.calls[0]![0]).toMatchObject([{ toForward }]);
   });
 
   it('runs the device lookup and the insert inside an org-scoped context for the device\'s org', async () => {
@@ -666,7 +671,7 @@ describe('agent event log routes', () => {
     expect(dbContextCalls).toHaveLength(0);
   });
 
-  it('does not re-forward duplicate events absorbed by the dedup index (#2390 retry passes)', async () => {
+  it('stores nothing to forward when the dedup index absorbed every event (#2390 retry passes)', async () => {
     mockDeviceLookup();
     mockInsertAllConflicts();
 
@@ -679,7 +684,7 @@ describe('agent event log routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.count).toBe(0); // nothing actually inserted
-    expect(mocks.enqueueLogForwarding).not.toHaveBeenCalled();
+    expect(mocks.includeInForwarding).not.toHaveBeenCalled();
   });
 
   // #11735 — since v0.126.0 the Windows agent collects every Security "Audit
@@ -731,13 +736,6 @@ describe('agent event log routes', () => {
       expect(recordEventLogNoiseDropped).toHaveBeenCalledWith(4957, 1);
       expect(recordEventLogNoiseDropped).toHaveBeenCalledWith(5061, 1);
       expect(recordEventLogNoiseDropped).toHaveBeenCalledTimes(5);
-      // Only the kept events reach the org's SIEM.
-      expect(mocks.enqueueLogForwarding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        events: [
-          expect.objectContaining({ message: 'event 4625' }),
-          expect.objectContaining({ message: 'event 4719' }),
-        ],
-      }));
     });
 
     it('acknowledges an all-noise batch with 200 and no insert, so the agent advances its bookmark', async () => {
@@ -845,7 +843,7 @@ describe('eventlogs ingest audit (#4340)', () => {
     app.route('/agents', eventLogsRoutes);
     mocks.getDeviceEventLogSettings.mockResolvedValue({ minimumLevel: 'info', rateLimitPerHour: 1000 });
     mocks.rateLimiter.mockResolvedValue({ allowed: true, remaining: 999, resetAt: new Date('2026-05-02T13:00:00.000Z') });
-    mocks.getOrgForwardingConfig.mockResolvedValue(null);
+    mocks.isForwardingOn.mockResolvedValue(false);
   });
 
   afterEach(() => {

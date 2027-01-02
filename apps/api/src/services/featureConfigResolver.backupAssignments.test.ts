@@ -282,11 +282,11 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
             .map((row) => ({ id: row.id }));
         })
       )
-      // Timezone resolution now issues a shared org->partner lookup plus one
-      // device read each; a persistent implementation keeps this
-      // order-independent.
+      // Timezone resolution: a shared org->partner lookup plus one bulk device
+      // read; a persistent implementation keeps this order-independent.
       .mockImplementation(() =>
         makeSelectChain([{
+          deviceId: 'device-org-a',
           siteTimezone: null,
           orgSettings: { timezone: 'UTC' },
           partnerId: 'partner-1',
@@ -339,9 +339,10 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
       // organization-level device expansion
       .mockReturnValueOnce(makeSelectChain([{ id: 'device-org-a' }]))
       // Timezone resolution: ONE shared org->partner lookup for the batch
-      // (2 selects), then one device/org/site read per device.
+      // (2 selects), then one bulk device/org/site read.
       .mockImplementation(() =>
         makeSelectChain([{
+          deviceId: 'device-org-a',
           siteTimezone: null,
           orgSettings: { timezone: 'UTC' },
           partnerId,
@@ -367,7 +368,7 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
     // which would silently retire this guard.
     // #0 org→partner lookup | #1 config-policy join (CALLER — W03) | #2 org
     // default destination | #3 device expansion | #4 the batch org lookup |
-    // #5 the ONE shared partners read (SYSTEM) | #6 the per-device site/org
+    // #5 the ONE shared partners read (SYSTEM) | #6 the ONE bulk site/org
     // read. Everything except the partner-AXIS read is caller-scoped — device
     // EXPANSION (#3) especially, since that is the read RLS must keep guarding,
     // and now the config-policy join (#1) too.
@@ -419,24 +420,23 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
       .mockReturnValueOnce(
         makeSelectChain([{ id: 'device-org-a' }, { id: 'device-org-b' }])
       )
-      // resolveDeviceTimezone runs under `Promise.all`, so the two devices'
-      // selects INTERLEAVE and a `mockReturnValueOnce` queue would hand device
-      // B the row meant for device A's partner read. Use a persistent
-      // implementation returning a row that satisfies both the device/org/site
-      // read and the partner read, so the mock is order-independent.
-      .mockImplementation(() =>
-        makeSelectChain([{
-          siteTimezone: null,
-          orgSettings: { timezone: 'UTC' },
-          partnerId,
-          timezone: 'UTC',
-          settings: {},
-        }])
+      // The batch org lookup, the one partners read, then ONE device/org/site
+      // read for both devices, returned out of order.
+      .mockReturnValueOnce(makeSelectChain([{ partnerId }]))
+      .mockReturnValueOnce(makeSelectChain([{ timezone: 'Europe/London', settings: {} }]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          { deviceId: 'device-org-b', siteTimezone: null, orgSettings: {} },
+          { deviceId: 'device-org-a', siteTimezone: 'America/Toronto', orgSettings: {} },
+        ])
       );
 
     const result = await resolveAllBackupAssignedDevices(orgId);
 
-    expect(result).toHaveLength(2);
+    expect(result.map((entry) => [entry.deviceId, entry.resolvedTimezone])).toEqual([
+      ['device-org-a', 'America/Toronto'],
+      ['device-org-b', 'Europe/London'],
+    ]);
     // Still 1 with two devices — the count does not scale with N. It was 3
     // (1 policy join + 1 per device) before the timezone batching, 2 after it,
     // and 1 since #4673 W03 dropped the policy join's escape. The partner
@@ -450,12 +450,11 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
     // #0 org→partner | #1 policy join (CALLER — W03) | #2 org default
     // destination | #3 device expansion (CALLER — the read RLS must keep
     // guarding) | #4 the batch org lookup | #5 the ONE shared partners read
-    // (SYSTEM) | #6,#7 the per-device site/org reads (CALLER).
+    // (SYSTEM) | #6 the ONE bulk site/org read (CALLER).
     //
-    // The key property: exactly ONE depth-1 select in the timezone tail no
-    // matter how many devices there are. Pre-fix this was one per device.
-    expect(selectDepths.slice(0, 4)).toEqual([0, 0, 0, 0]);
-    expect(selectDepths.slice(4).filter((d) => d === 1)).toHaveLength(1);
+    // The key property: the same seven selects as for one device, with exactly
+    // ONE at depth 1.
+    expect(selectDepths).toEqual([0, 0, 0, 0, 0, 1, 0]);
     expect(systemDepth.value).toBe(0);
   });
 });

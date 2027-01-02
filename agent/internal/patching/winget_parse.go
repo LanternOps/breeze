@@ -5,7 +5,10 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
 // validWingetPkgID matches the winget package identifiers the agent accepts
@@ -43,6 +46,10 @@ func IsValidWingetPackageID(id string) bool {
 // a device's pending third-party patches on the strength of output we could not
 // even parse wipes rows nothing ever inspected (#2726).
 var errWingetNoTable = errors.New("winget output has no parsable table header")
+
+// errWingetNoReadableRow reports a table with rows of which none could be read.
+// Callers treat it like errWingetNoTable (#15563).
+var errWingetNoReadableRow = errors.New("winget output has a table, but no row could be read")
 
 // errWingetSourceFailed reports a list for which winget got no answer from its
 // source. For a plain `winget upgrade` that is only a warning: winget leaves out
@@ -102,6 +109,7 @@ func wingetReportsNoResults(output string) bool {
 // must not collapse that case into an empty slice. errWingetSourceFailed is the
 // same for a "matched nothing" that comes from a source without an answer.
 func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
+	output = visibleWingetLines(output)
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version", "Available"})
 	if cols == nil {
 		if strings.Contains(strings.ToLower(output), wingetSourceFailedMessage) {
@@ -114,6 +122,7 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 	}
 
 	var patches []AvailablePatch
+	var unreadable []string
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	pastSeparator := false
 
@@ -143,6 +152,10 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 
 		name, id, version, available := extractUpgradeColumns(line, cols)
 		if id == "" || !validWingetPkgID.MatchString(id) {
+			if id == "" {
+				id = strings.TrimSpace(line)
+			}
+			unreadable = append(unreadable, id)
 			continue
 		}
 
@@ -157,6 +170,14 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 		})
 	}
 
+	if len(unreadable) > 0 {
+		if len(patches) == 0 {
+			return nil, errWingetNoReadableRow
+		}
+		log.Warn("winget upgrade list has rows that could not be read; these updates are missing",
+			"rejectedCount", len(unreadable),
+			"rejectedIds", rejectedWingetIDsForLog(unreadable))
+	}
 	return patches, nil
 }
 
@@ -173,11 +194,11 @@ func parseWingetListOutput(output string) []InstalledPatch {
 
 // parseWingetListOutputCounted is parseWingetListOutput that also returns the
 // non-blank table rows it dropped because no valid Id could be read from them
-// (a cell winget cut short with "…", or a wide character that shifted the
-// byte-offset columns). Those packages are still installed (#14480). Each
+// (a cell winget cut short with "…", or a row that does not follow the columns). Those packages are still installed (#14480). Each
 // entry is the row's Id cell, or the start of the row when that cell is empty,
 // so the caller can log what was dropped (#14566).
 func parseWingetListOutputCounted(output string) ([]InstalledPatch, []string) {
+	output = visibleWingetLines(output)
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version"})
 	if cols == nil {
 		return nil, nil
@@ -219,6 +240,18 @@ func parseWingetListOutputCounted(output string) ([]InstalledPatch, []string) {
 	}
 
 	return installed, rejected
+}
+
+// visibleWingetLines keeps what a console would show of each line: winget draws
+// its spinner and progress bar with carriage returns, and writes the table header
+// on that same line. Left in, they shift every column by thousands of bytes.
+func visibleWingetLines(output string) string {
+	lines := strings.Split(output, "\n")
+	for i, line := range lines {
+		line = strings.TrimRight(line, "\r")
+		lines[i] = line[strings.LastIndexByte(line, '\r')+1:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // columnPositions holds the start positions of known columns in winget table output.
@@ -279,14 +312,15 @@ func isSeparatorLine(line string) bool {
 
 // extractUpgradeColumns extracts Name, Id, Version, Available from a data row.
 func extractUpgradeColumns(line string, cols *columnPositions) (name, id, version, available string) {
-	if len(line) <= cols.id {
+	row := displayCells(line)
+	if !rowFitsColumns(row, cols) {
 		return
 	}
-	name = safeSubstring(line, cols.name, cols.id)
+	name = cell(row, cols.name, cols.id)
 	if cols.available > 0 {
-		id = safeSubstring(line, cols.id, cols.version)
-		version = safeSubstring(line, cols.version, cols.available)
-		available = safeSubstring(line, cols.available, len(line))
+		id = cell(row, cols.id, cols.version)
+		version = cell(row, cols.version, cols.available)
+		available = cell(row, cols.available, len(row))
 		// Available column may contain "Source" at the end — trim the source column
 		if spaceIdx := strings.LastIndex(strings.TrimSpace(available), " "); spaceIdx > 0 {
 			candidate := strings.TrimSpace(available[:spaceIdx])
@@ -297,28 +331,29 @@ func extractUpgradeColumns(line string, cols *columnPositions) (name, id, versio
 			}
 		}
 	} else {
-		id = safeSubstring(line, cols.id, cols.version)
-		version = safeSubstring(line, cols.version, len(line))
+		id = cell(row, cols.id, cols.version)
+		version = cell(row, cols.version, len(row))
 	}
 	return
 }
 
 // extractListColumns extracts Name, Id, Version from a data row.
 func extractListColumns(line string, cols *columnPositions) (name, id, version string) {
-	if len(line) <= cols.id {
+	row := displayCells(line)
+	if !rowFitsColumns(row, cols) {
 		return
 	}
-	name = safeSubstring(line, cols.name, cols.id)
-	id = safeSubstring(line, cols.id, cols.version)
+	name = cell(row, cols.name, cols.id)
+	id = cell(row, cols.id, cols.version)
 	// `winget list` grows an Available column once any package has an upgrade.
 	// Without stopping there, the Version cell would run to end-of-line and
 	// concatenate Version+Available ("2.51.0.2   2.55.0.3"). Stop at the
 	// Available column when present, matching extractUpgradeColumns.
 	if cols.available > 0 {
-		version = safeSubstring(line, cols.version, cols.available)
+		version = cell(row, cols.version, cols.available)
 		return
 	}
-	version = safeSubstring(line, cols.version, len(line))
+	version = cell(row, cols.version, len(row))
 	// Version column may have Source appended — trim if present
 	if spaceIdx := strings.LastIndex(strings.TrimSpace(version), " "); spaceIdx > 0 {
 		candidate := strings.TrimSpace(version[:spaceIdx])
@@ -328,6 +363,46 @@ func extractListColumns(line string, cols *columnPositions) (name, id, version s
 		}
 	}
 	return
+}
+
+// rowFitsColumns reports whether the Id cell of row starts and ends where the header
+// says. Reading a shifted row anyway would cut the id short.
+func rowFitsColumns(row []string, cols *columnPositions) bool {
+	return len(row) > cols.id && row[cols.id-1] == " " &&
+		(len(row) <= cols.version || row[cols.version-1] == " ")
+}
+
+// displayCells splits a line into the cells a console draws, because winget pads its
+// columns by display width. A wide character (Chinese, Japanese, Korean, most emoji) takes
+// two cells: its text is in the first one and the second is empty. A combining mark takes
+// none and stays with the character before it.
+func displayCells(line string) []string {
+	cells := make([]string, 0, len(line))
+	last := -1 // the cell of the previous character
+	joined := false
+	for _, r := range line {
+		joiner := r == '\u200d'
+		if last >= 0 && (joiner || joined || unicode.In(r, unicode.Mn, unicode.Me)) {
+			cells[last] += string(r)
+			joined = joiner
+			continue
+		}
+		last = len(cells)
+		cells = append(cells, string(r))
+		if kind := width.LookupRune(r).Kind(); kind == width.EastAsianWide || kind == width.EastAsianFullwidth {
+			cells = append(cells, "")
+		}
+	}
+	return cells
+}
+
+// cell returns the trimmed text between two columns of displayCells.
+func cell(row []string, start, end int) string {
+	end = min(end, len(row))
+	if start >= end {
+		return ""
+	}
+	return strings.TrimSpace(strings.Join(row[start:end], ""))
 }
 
 // safeSubstring extracts a substring with bounds checking and trims whitespace.

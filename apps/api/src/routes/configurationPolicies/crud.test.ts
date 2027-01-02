@@ -350,6 +350,52 @@ describe('configurationPolicies CRUD routes', () => {
       expect(res.status).toBe(403);
       expect(listConfigPoliciesMock).not.toHaveBeenCalled();
     });
+
+    it('passes the chosen order and the feature to the service', async () => {
+      const res = await app.request('/?sort=owner&order=desc&featureType=patch');
+      expect(res.status).toBe(200);
+      expect(listConfigPoliciesMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ sort: 'owner', order: 'desc', featureType: 'patch' }),
+        expect.anything(),
+      );
+    });
+
+    it.each(['sort=orgName', 'sort=name&order=up', 'featureType=patching', 'featureType=alert_rule'])(
+      'refuses %s and reads nothing',
+      async (query) => {
+        const res = await app.request(`/?${query}`);
+        expect(res.status).toBe(400);
+        expect(listConfigPoliciesMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('says for each row whether this person may change it, and why not', async () => {
+      listConfigPoliciesMock.mockResolvedValue({
+        data: [{ id: POLICY_ID, name: 'Own', orgId: ORG_ID }, { id: 'msp', name: 'From the MSP', orgId: null }],
+        pagination: { page: 1, limit: 25, total: 2 },
+      });
+      const json = await (await app.request('/')).json();
+      expect(json.data.map((row: { access: unknown }) => row.access)).toEqual([
+        { canEdit: true, reason: null },
+        { canEdit: false, reason: 'msp_managed_org_user' },
+      ]);
+    });
+
+    it('says for a person who is limited to some sites that the limit is the reason', async () => {
+      const limited = new Hono();
+      limited.use('*', async (c: any, next: any) => {
+        c.set('auth', makeAuth({ allowedSiteIds: ['site-1'] }));
+        await next();
+      });
+      limited.route('/', crudRoutes);
+      listConfigPoliciesMock.mockResolvedValue({
+        data: [{ id: POLICY_ID, name: 'Own', orgId: ORG_ID }],
+        pagination: { page: 1, limit: 25, total: 1 },
+      });
+      const json = await (await limited.request('/')).json();
+      expect(json.data[0].access).toEqual({ canEdit: false, reason: 'site_restricted' });
+    });
   });
 
   describe('POST /', () => {

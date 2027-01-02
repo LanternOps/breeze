@@ -10,6 +10,7 @@ import {
   PSA_COMPANY_LIST_CAP
 } from './types';
 import { psaFetch } from './http';
+import { psaApiError, readPsaJson } from './httpError';
 import { PSA_COMPANY_PAGE_SIZE, collectPaginated, companyPage, pinCursorToBase, toCompanyList, type RawCompanyRecord } from './pagination';
 
 export interface AutotaskCredentials {
@@ -77,10 +78,11 @@ export class AutotaskProvider implements PSAProvider {
    * raw upstream-supplied URL here would leak them off-origin.
    */
   private async requestUrl<T>(method: string, url: string, body?: unknown): Promise<T> {
+    const authHeaders = this.getHeaders();
     const response = await psaFetch(url, {
       method,
       headers: {
-        ...this.getHeaders(),
+        ...authHeaders,
         'Accept': 'application/json',
         'Content-Type': 'application/json'
       },
@@ -88,15 +90,14 @@ export class AutotaskProvider implements PSAProvider {
     });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Autotask API error (${response.status}): ${error}`);
+      throw await psaApiError('Autotask', response, { credentials: this.credentials, authHeaders });
     }
 
     if (response.status === 204) {
       return undefined as T;
     }
 
-    return response.json();
+    return readPsaJson<T>('Autotask', response);
   }
 
   private extractItems<T>(response: T[] | { items?: T[] }): T[] {

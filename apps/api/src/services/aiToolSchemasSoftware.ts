@@ -164,6 +164,8 @@ export const softwareToolSchemas = {
     // remove: the exact devices the person approves (from remove_preview), pinned in the approval.
     deviceIds: z.array(uuid).min(1).max(SOFTWARE_REMOVAL_MAX_DEVICES).optional(),
     keepRemoving: z.boolean().optional(),
+    // deny, and remove with keepRemoving: the codes of the questions. Accepted only from an approval by a person.
+    confirm: z.object({ takeover: z.string().max(128).optional(), otherVendors: z.string().max(128).optional() }).strict().optional(),
     query: z.string().min(1).max(200).optional(),
     sortBy: z.enum(['name', 'vendor', 'deviceCount', 'lastSeen']).optional(),
     sortOrder: z.enum(['asc', 'desc']).optional(),

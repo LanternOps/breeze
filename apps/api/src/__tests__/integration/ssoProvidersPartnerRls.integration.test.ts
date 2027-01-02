@@ -23,6 +23,7 @@ import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { ssoProviders } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
+import { partnerRequiresSso } from '../../routes/auth/ssoPolicy';
 
 const created: string[] = [];
 
@@ -74,6 +75,37 @@ describe('sso_providers RLS — dual-axis (2026-07-03 migration)', () => {
     expect(rows[0]?.orgId).toBeNull();
     expect(rows[0]?.partnerId).toBe(partnerA.id);
     if (rows[0]) created.push(rows[0].id);
+  });
+
+  it('partnerRequiresSso: only an active, enforced provider of the partner itself counts (#13413)', async () => {
+    const partner = await createPartner();
+    const other = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const required = (id = partner.id) =>
+      withDbAccessContext(partnerContext(partner.id, [org.id]), () => partnerRequiresSso(id));
+    const add = (values: { partnerId?: string; orgId?: string; status: 'active' | 'inactive'; enforceSSO: boolean }) =>
+      withDbAccessContext({ scope: 'system', orgId: null, accessibleOrgIds: null, accessiblePartnerIds: null, userId: null }, async () => {
+        const [row] = await db.insert(ssoProviders)
+          .values({ partnerId: null, orgId: null, name: 'IdP', type: 'oidc', ...values })
+          .returning({ id: ssoProviders.id });
+        created.push(row!.id);
+        return row!.id;
+      });
+
+    expect(await required()).toBe(false);
+    // A customer's own provider says nothing about the partner's users.
+    await add({ orgId: org.id, status: 'active', enforceSSO: true });
+    await add({ partnerId: other.id, status: 'active', enforceSSO: true });
+    const id = await add({ partnerId: partner.id, status: 'active', enforceSSO: false });
+    expect(await required()).toBe(false);
+    expect(await required(other.id)).toBe(false);
+
+    const change = (set: { status?: 'inactive'; enforceSSO?: boolean }) =>
+      withDbAccessContext(partnerContext(partner.id, [org.id]), () => db.update(ssoProviders).set(set).where(eq(ssoProviders.id, id)));
+    await change({ enforceSSO: true });
+    expect(await required()).toBe(true);
+    await change({ status: 'inactive' });
+    expect(await required()).toBe(false);
   });
 
   it('partner B forging partner A\'s partner_id is rejected (42501)', async () => {

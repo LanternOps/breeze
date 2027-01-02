@@ -16,7 +16,7 @@ export const LINKED_PROFILES_LIST_ID = 'device-linked-profiles';
 /** The member's place in the group: its role (vm_host), and which row is the device shown. */
 export const LINK_MEMBER_COLUMN_ID = 'linkGroup.member';
 
-/** The old table's columns; the only ones the group read fills. */
+/** The only columns the group read fills. */
 const LINKED_PROFILES_COLUMNS = ['hostname', LINK_MEMBER_COLUMN_ID, 'os', 'osVersion', 'status', 'agentVersion', 'lastSeen'] as const;
 
 export function LinkedProfilesList({ rows, deviceId, isVmHost }: { rows: DeviceRow[]; deviceId: string; isVmHost: boolean }) {

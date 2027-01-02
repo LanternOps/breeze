@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SentinelOneClient, SentinelOneHttpError } from './client';
 
 const ORIGINAL_MAX_PAGES = process.env.S1_SYNC_MAX_PAGES;
-const { safeFetchMock } = vi.hoisted(() => ({
+const { safeFetchMock, captureExceptionMock } = vi.hoisted(() => ({
   safeFetchMock: vi.fn(),
+  captureExceptionMock: vi.fn(),
 }));
+vi.mock('../sentry', () => ({ captureException: captureExceptionMock }));
 
 vi.mock('../urlSafety', () => ({
   safeFetch: (...args: unknown[]) => safeFetchMock(...(args as [])),
@@ -41,7 +43,7 @@ describe('SentinelOneClient pagination safeguards', () => {
 
     expect(results).toHaveLength(1);
     expect(truncated).toBe(true);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Pagination limit reached'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/Pagination limit reached.*S1_SYNC_MAX_PAGES/));
   });
 
   it('allows overriding page limit per client instance', async () => {
@@ -200,25 +202,53 @@ describe('SentinelOneClient error handling', () => {
     expect(results[0]!.id).toBe('agent-1');
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Dropping agent record'));
   });
+});
 
-  it('warns when payload.data is not an array', async () => {
+describe('a page the vendor answers wrongly', () => {
+  const page = (body: Record<string, unknown>) => ({ ok: true, json: async () => body });
+  const good = page({ data: [{ id: 'row-1' }], pagination: { nextCursor: 'cursor-2' } });
+  const makeClient = () => new SentinelOneClient({ managementUrl: 'https://example.sentinelone.net', apiToken: 'token' });
+
+  it.each([
+    ['is missing', {}],
+    ['is null', { data: null }],
+    ['is an object', { data: { secret: 'vendor-text' } }],
+  ])('fails the read when data %s, on the first page and on a later one', async (_name, body) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const before of [[], [good]]) {
+      for (const list of ['listThreats', 'listAgents'] as const) {
+        safeFetchMock.mockReset();
+        captureExceptionMock.mockClear();
+        for (const answer of before) safeFetchMock.mockResolvedValueOnce(answer);
+        safeFetchMock.mockResolvedValueOnce(page({ ...body, pagination: {} }));
+
+        const error = await makeClient()[list]().then(() => null, (e: Error) => e);
+        expect(error?.message).toContain(list === 'listThreats' ? '/web/api/v2.1/threats' : '/web/api/v2.1/agents');
+        expect(error?.message).not.toMatch(/secret|vendor-text/);
+        expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+      }
+    }
+  });
+
+  it.each([
+    ['first', [], 0],
+    ['second', [good], 1],
+  ])('calls the list cut off when the %s page is empty but names a next one', async (_name, before, count) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    safeFetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        data: { agents: [{ id: 'agent-1' }] }, // object instead of array
-        pagination: {}
-      }),
-    });
+    for (const answer of before) safeFetchMock.mockResolvedValueOnce(answer);
+    safeFetchMock.mockResolvedValueOnce(page({ data: [], pagination: { nextCursor: 'cursor-3' } }));
 
-    const client = new SentinelOneClient({
-      managementUrl: 'https://example.sentinelone.net',
-      apiToken: 'token',
-    });
-    const { results } = await client.listAgents();
+    const { results, truncated } = await makeClient().listThreats();
+    expect(results).toHaveLength(count);
+    expect(truncated).toBe(true);
+    const warnings = warnSpy.mock.calls.map(String).join('\n');
+    expect(warnings).toContain('empty page');
+    expect(warnings).not.toMatch(/limit|S1_SYNC_MAX_PAGES/i);
+  });
 
-    expect(results).toHaveLength(0);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Expected array at payload.data'));
+  it('takes an empty last page as the end of the list', async () => {
+    safeFetchMock.mockResolvedValueOnce(good).mockResolvedValueOnce(page({ data: [], pagination: { nextCursor: null } }));
+    expect(await makeClient().listThreats()).toMatchObject({ results: [{ id: 'row-1' }], truncated: false });
   });
 });
 
@@ -345,5 +375,121 @@ describe('SentinelOneClient activity status mapping', () => {
         timeoutMs: expect.any(Number),
       })
     );
+  });
+});
+
+describe('SentinelOneClient threat normalization', () => {
+  async function readThreat(row: Record<string, unknown>) {
+    safeFetchMock.mockResolvedValue({ ok: true, json: async () => ({ data: [row], pagination: {} }) });
+    const client = new SentinelOneClient({
+      managementUrl: 'https://example.sentinelone.net',
+      apiToken: 'token',
+    });
+    return (await client.listThreats()).results[0]!;
+  }
+
+  const V21 = {
+    id: 't1',
+    agentRealtimeInfo: { agentId: 'agent-1', siteId: 'site-1' },
+    mitigationStatus: [{ action: 'kill', status: 'success' }],
+    threatInfo: {
+      threatName: 'example.exe',
+      classification: 'Trojan',
+      confidenceLevel: 'suspicious',
+      filePath: '/tmp/example',
+      originatorProcess: 'bash',
+      mitigationStatus: 'mitigated',
+      incidentStatus: 'in_progress',
+      createdAt: '2026-05-01T10:05:00Z',
+      identifiedAt: '2026-05-01T10:00:00Z',
+      updatedAt: '2026-05-02T10:00:00Z',
+    },
+  };
+
+  it('reads a v2.1 record from agentRealtimeInfo and threatInfo', async () => {
+    expect(await readThreat(V21)).toEqual({
+      id: 't1',
+      agentId: 'agent-1',
+      siteId: 'site-1',
+      threatName: 'example.exe',
+      classification: 'Trojan',
+      threatSeverity: 'medium',
+      confidenceLevel: 'suspicious',
+      processName: 'bash',
+      filePath: '/tmp/example',
+      mitigationStatus: 'mitigated',
+      incidentStatus: 'in_progress',
+      detectedAt: '2026-05-01T10:00:00Z',
+      reportedAt: '2026-05-01T10:05:00Z',
+      updatedAt: '2026-05-02T10:00:00Z',
+      resolvedAt: null,
+      mitreTechniques: undefined,
+    });
+  });
+
+  it('takes the site at detection when the record does not name the present one', async () => {
+    expect((await readThreat({ ...V21, agentRealtimeInfo: { agentId: 'agent-1' }, agentDetectionInfo: { siteId: 'site-2' } })).siteId)
+      .toBe('site-2');
+  });
+
+  it('asks for the oldest change first', async () => {
+    await readThreat(V21);
+    const query = new URL(safeFetchMock.mock.calls.at(-1)![0] as string).searchParams;
+    expect([query.get('sortBy'), query.get('sortOrder')]).toEqual(['updatedAt', 'asc']);
+  });
+
+  it('reads a record in the old flat form as before', async () => {
+    expect(await readThreat({
+      threatId: 't2',
+      agentId: 'agent-2',
+      threatName: 'old.exe',
+      classification: 'PUA',
+      severity: 'Critical',
+      processName: 'cmd.exe',
+      filePath: 'C:\\old.exe',
+      status: 'active',
+      detectedAt: '2026-01-01T00:00:00Z',
+      createdAt: '2026-01-02T00:00:00Z',
+      resolvedAt: '2026-01-03T00:00:00Z',
+      mitreTactics: ['T1059'],
+    })).toMatchObject({
+      id: 't2',
+      agentId: 'agent-2',
+      threatName: 'old.exe',
+      classification: 'PUA',
+      threatSeverity: 'critical',
+      processName: 'cmd.exe',
+      filePath: 'C:\\old.exe',
+      mitigationStatus: 'active',
+      detectedAt: '2026-01-01T00:00:00Z',
+      resolvedAt: '2026-01-03T00:00:00Z',
+      mitreTechniques: ['T1059'],
+    });
+  });
+
+  it('never takes an array or an object as text', async () => {
+    const threat = await readThreat({
+      id: 't3',
+      agentRealtimeInfo: { agentId: { id: 'x' } },
+      threatName: ['a'],
+      mitigationStatus: [{ action: 'quarantine' }],
+      threatInfo: { classification: ['Malware'], mitigationStatus: { a: 1 }, confidenceLevel: ['malicious'] },
+    });
+    expect(threat).toMatchObject({
+      agentId: null, threatName: null, classification: null, mitigationStatus: null, threatSeverity: null,
+    });
+  });
+
+  it.each([
+    ['malicious', 'high'],
+    ['Suspicious', 'medium'],
+    ['n/a', 'unknown'],
+  ])('reads the confidence "%s" as severity %s', async (confidenceLevel, severity) => {
+    expect((await readThreat({ id: 't', threatInfo: { confidenceLevel } })).threatSeverity).toBe(severity);
+  });
+
+  it('prefers a severity the vendor did send over the confidence', async () => {
+    expect((await readThreat({ id: 't', severity: 'low', threatInfo: { confidenceLevel: 'malicious' } })).threatSeverity)
+      .toBe('low');
   });
 });

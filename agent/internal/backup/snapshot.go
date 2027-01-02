@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
@@ -35,7 +37,7 @@ func SHA256File(path string) (string, error) {
 	return sha256WithOpener(path, openSourceFile)
 }
 
-func openSourceFile(path string) (io.ReadCloser, error) { return os.Open(path) }
+func openSourceFile(path string) (io.ReadCloser, error) { return literalpath.Open(path) }
 
 func sha256WithOpener(path string, open func(string) (io.ReadCloser, error)) (string, error) {
 	f, err := open(path)
@@ -320,6 +322,8 @@ type Snapshot struct {
 	Coverage            *SeedCoverage `json:"coverage,omitempty"`
 
 	SeedExcludeFingerprint string `json:"seedExcludeFingerprint,omitempty"`
+
+	segmented bool // the stored manifest is a format 4 root
 }
 
 // SnapshotFile captures metadata for a backed up file.
@@ -766,6 +770,7 @@ type createSnapshotOptions struct {
 	layoutManifest        *layout.Manifest
 	junctions             []SnapshotJunction
 	onWarning             func(string)
+	limits                manifestLimits
 }
 
 // withRunWarning receives non-fatal run warnings raised mid-pass (the window
@@ -938,6 +943,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	}
 	stagingDir := options.uploadStagingDir
 	rec := newControlRecorder(journal)
+	rec.limits = options.limits
 	snapshot.PublishedObjects = rec.objects
 	if prevSnapshot != nil {
 		snapshot.FormatVersion = 2
@@ -1549,7 +1555,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				"filesUploaded", recovery.uploaded,
 				"error", pubErr.Error(),
 			)
-			return snapshot, errors.Join(detail, pubErr)
+			return failedPartialManifest(snapshot, detail, pubErr)
 		}
 		log.Warn("published a PARTIAL manifest for the aborted run; it restores the files that landed before the source snapshot went away",
 			"snapshotId", snapshot.ID,
@@ -1928,6 +1934,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			// snapshot isn't restorable, so there's nothing to keep going for.
 			return abortStopped()
 		}
+		if manifestLimitOf(err) != nil {
+			return nil, err
+		}
 		return snapshot, err
 	}
 
@@ -2035,6 +2044,7 @@ func readPublishedManifest(ctx context.Context, provider providers.BackupProvide
 	if err != nil {
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read resume manifest %s: %w", manifestKey, err)
 	}
+	snapshot.segmented = src.Format == "v4"
 	return &snapshot, root, nil
 }
 
@@ -2088,6 +2098,9 @@ func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvi
 			return PublishedObject{}, manifestErr
 		}
 		defer func() { _ = os.Remove(manifestPath) }()
+		if obj, segmented, err := publishWrittenManifest(ctx, provider, stagingDir, rec, snapshot, manifestPath); segmented || err != nil {
+			return obj, err
+		}
 	}
 
 	obj, err := publishControlObject(ctx, provider, stagingDir, rec, AttestationRoleManifest, snapshot.ID, manifestPath, prepared...)
@@ -2363,7 +2376,7 @@ type filePreUploadMeasurement struct {
 // statBeforeUpload is the pre-upload measurement. A variable so tests can
 // make it fail while the upload itself succeeds.
 var statBeforeUpload = func(sourcePath string) (filePreUploadMeasurement, error) {
-	info, err := os.Stat(sourcePath)
+	info, err := literalpath.Stat(sourcePath)
 	if err != nil {
 		return filePreUploadMeasurement{}, err
 	}
@@ -2392,7 +2405,7 @@ var statBeforeUpload = func(sourcePath string) (filePreUploadMeasurement, error)
 // valid — if volatile — restore point; a failed upload never replaces a
 // stored object).
 func reconcileAfterUpload(ctx context.Context, provider providers.BackupProvider, stagingDir, sourcePath, backupPath string, pre filePreUploadMeasurement, first fileUploadDigest) (stored fileUploadDigest, volatile bool, err error) {
-	post, statErr := os.Stat(sourcePath)
+	post, statErr := literalpath.Stat(sourcePath)
 	if statErr == nil && post.Size() == pre.size && post.ModTime().Equal(pre.modTime) {
 		return first, false, nil
 	}
@@ -2416,7 +2429,7 @@ func reconcileAfterUpload(ctx context.Context, provider providers.BackupProvider
 		return fileUploadDigest{}, true, fmt.Errorf("re-upload after the source changed: %w", uploadErr)
 	}
 
-	post2, statErr2 := os.Stat(sourcePath)
+	post2, statErr2 := literalpath.Stat(sourcePath)
 	if statErr2 == nil && post2.Size() == pre2.size && post2.ModTime().Equal(pre2.modTime) {
 		return second, false, nil
 	}
@@ -2444,11 +2457,21 @@ func uploadSnapshotFile(ctx context.Context, provider providers.BackupProvider, 
 	return nil
 }
 
+// The root goes first: a manifest must never outlive its parts. While it
+// cannot be deleted, everything it names stays.
 func cleanupSnapshotPrefix(provider providers.BackupProvider, snapshotID string) {
 	items, err := listSnapshotPrefixItems(provider, snapshotID)
 	if err != nil {
 		log.Error("failed to list aborted snapshot for cleanup", "snapshotId", snapshotID, "error", err.Error())
 		return
+	}
+	root := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
+	if i := slices.Index(items, root); i >= 0 {
+		if err := provider.Delete(root); err != nil {
+			log.Error("failed to clean up aborted snapshot manifest, keeping its objects", "item", root, "error", err.Error())
+			return
+		}
+		items = slices.Delete(items, i, i+1)
 	}
 	for _, item := range items {
 		if err := provider.Delete(item); err != nil {
@@ -3000,18 +3023,24 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	defer stopLeaseRefresh()
 
 	// Recheck with the actual walk count before opening the join sorts.
+	// Only entries of an earlier attempt are replayed. A new journal, and one
+	// whose attempt ended before its first upload, hold just a header.
 	var baseCount, journalBytes uint64
+	var replay *journalSpool
 	if base != nil {
 		baseCount = base.count
 	}
-	if journal != nil && journal.file != nil {
+	if journal != nil && journal.replay.hasEntries() {
+		replay = journal.replay
+	}
+	if replay != nil && journal.file != nil {
 		info, err := journal.file.Stat()
 		if err != nil {
 			return nil, err
 		}
 		journalBytes = uint64(info.Size())
 	}
-	if err := workspace.checkProjection(walk.seq, baseCount, journalBytes); err != nil {
+	if err := workspace.checkProjection(walk.seq, baseCount, journalBytes, writtenSpool(walk, base, replay, journalBytes)); err != nil {
 		return nil, err
 	}
 	pass.id, pass.markVerified, pass.sourceLiveness = snapshot.ID, markVerified, sourceLiveness
@@ -3123,7 +3152,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 		}()
 	}
-	finish := func() error {
+	segmented := false
+	finish := func() (err error) {
 		snapshot.UploadFailures = errs
 		if ordinary {
 			snapshot.SecurityDescriptors = sdTbl.encoded()
@@ -3141,10 +3171,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if err := manifest.Close(); err != nil {
 			return err
 		}
-		if !ordinary {
-			if err := result.limits.check(int64(manifest.written)); err != nil {
-				return err
-			}
+		if segmented, err = result.limits.choose(provider, int64(manifest.written)); err != nil {
+			return err
 		}
 		if err := checkManifestPath(filepath.Join(workspace.path, "manifest"), manifest.identity); err != nil {
 			return err
@@ -3170,6 +3198,12 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		expected := providers.UploadDigest{SHA256: hex.EncodeToString(written.Sum(nil)), Size: int64(manifest.written)}
 		// Only the probe is used by the private temp copy.
 		staging := fileSpool{free: sortSpace(workspace.free)}
+		if segmented {
+			// Cut the pinned spool itself. A second whole copy is not needed.
+			_, err := segmentPublisher{provider: provider, stagingDir: stagingDir, rec: rec, free: staging.free, limits: result.limits,
+				beforeRoot: func() { result.publishing = true }}.publish(ctx, snapshot, result.reader, expected, sink.count)
+			return err
+		}
 		return staging.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
 			result.publishing = true
 			_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, upload)

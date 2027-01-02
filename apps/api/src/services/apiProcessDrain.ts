@@ -46,7 +46,8 @@
  * serves, and while the registry cannot be read; it resumes only after the
  * takers have read clear for a full redial window, and it closes at the rate
  * of the takers that are live, never above the configured one. The held time
- * is bounded; at the bound the operation stops, nothing is forced, and a
+ * is bounded, and a drain held for a minute before its first close stops then
+ * (#14833); at the bound the operation stops, nothing is forced, and a
  * drain returns the process to serving (as cancel does): staying withdrawn
  * would keep its agents' requests on the overloaded takers. The rule is
  * services/apiProcessDrainPacing.ts. Before the claim, a drain is also refused
@@ -86,6 +87,7 @@ import {
   shutdownHintRate,
   summarizePeers,
   takerRate,
+  type HoldLimit,
   type HoldReason,
   type PeerLoad,
   type PacerVerdict,
@@ -175,7 +177,7 @@ export interface ApiProcessDrainDeps {
   /** Seconds held since the last report. */
   onHeld?(mode: 'drain' | 'shed', seconds: number): void;
   /** A drain or shed stopped at its hold bound. */
-  onHoldLimit?(mode: 'drain' | 'shed'): void;
+  onHoldLimit?(stop: DrainStop): void;
 }
 
 export type DrainMode = 'drain' | 'shed' | 'shutdown';
@@ -223,8 +225,7 @@ export interface DrainStatus {
 
 export interface DrainStop {
   reason: 'hold_limit';
-  /** `continuous`: one unbroken hold reached its limit; `cumulative`: all holds together reached maxHoldMs. */
-  limit: 'continuous' | 'cumulative';
+  limit: HoldLimit;
   /** Why the closes were held when it stopped. */
   holdReason: HoldReason;
   mode: 'drain' | 'shed';
@@ -793,7 +794,7 @@ export class ApiProcessDrain {
     if (this.state === 'drained') this.setState('draining');
 
     if (this.pacer) {
-      const verdict = this.pacer.step(now);
+      const verdict = this.pacer.step(now, !shedding);
       this.lastVerdict = verdict;
       this.noteHoldReason(verdict.reason, verdict.summary?.takers);
       if (verdict.hold) {
@@ -862,7 +863,7 @@ export class ApiProcessDrain {
       + `takers: ${describeTakers(verdict.summary?.takers)}); ${remaining} socket(s) not closed. `
       + (shedding ? 'The shed ended short.' : this.frozen ? 'The shutdown closes the rest.' : 'This process serves again.'),
     );
-    this.deps.onHoldLimit?.(mode);
+    this.deps.onHoldLimit?.(this.lastStop);
     if (shedding) {
       this.finishShed();
       return;

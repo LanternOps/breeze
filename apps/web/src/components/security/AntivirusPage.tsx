@@ -17,8 +17,6 @@ import {
   ANTIVIRUS_DEFAULT_SORT,
   ANTIVIRUS_LIST_ID,
   ANTIVIRUS_TILES,
-  antivirusColumns,
-  antivirusFilterFields,
   antivirusProviderRequests,
   antivirusQuickFilters,
   providerLabel,
@@ -77,8 +75,6 @@ export default function AntivirusPage() {
     setListKey((key) => key + 1);
   }, [reloadCounts]);
 
-  const columns = useMemo(() => antivirusColumns(t), [t]);
-  const filterFields = useMemo(() => antivirusFilterFields(t), [t]);
   const quickFilters = useMemo(() => antivirusQuickFilters(t), [t]);
 
   const header = (withRefresh: boolean) => (
@@ -222,10 +218,8 @@ export default function AntivirusPage() {
       <SecurityDeviceList
         listId={ANTIVIRUS_LIST_ID}
         label={t("securityAntivirusPage.antivirusCoverage")}
-        columns={columns}
         defaultColumns={ANTIVIRUS_DEFAULT_COLUMNS}
         defaultSort={ANTIVIRUS_DEFAULT_SORT}
-        filterFields={filterFields}
         quickFilters={quickFilters}
         refreshKey={listKey}
         onDevicesChanged={reloadCounts}

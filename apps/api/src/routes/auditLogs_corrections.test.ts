@@ -35,6 +35,7 @@ vi.mock('../db', () => ({
         where: (where: unknown) => {
           if (!('log' in fields)) {
             if ('count' in fields) return Promise.resolve([{ count: state.rows.length }]);
+            if ('name' in fields) return Promise.resolve([]); // the organizations of an export
             state.lookupWheres.push(where);
             return Promise.resolve(state.corrections);
           }
@@ -214,15 +215,16 @@ describe('reports and stats show the number of corrected entries beside each cou
 describe('exports', () => {
   const post = (body: Record<string, unknown>) =>
     app.request('/audit-logs/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const lastCells = (csv: string) => csv.split('\n').map((line) => line.split(',').at(-1));
+  /** The two cells of the organization stand after it. */
+  const correctionCells = (csv: string) => csv.split('\n').map((line) => line.split(',').at(-3));
 
   it.each([
     ['GET', () => app.request('/audit-logs/export')],
     ['POST', () => post({ format: 'csv' })],
-  ])('%s csv has a last column `correction`', async (_name, request) => {
+  ])('%s csv has a column `correction` after the details', async (_name, request) => {
     const csv = await (await request()).text();
-    expect(csv.split('\n')[0]!.endsWith('"details","correction"')).toBe(true);
-    expect(lastCells(csv)).toEqual(['"correction"', `"corrects ${FIRST}"`, '"not_saved"', '""']);
+    expect(csv.split('\n')[0]!.endsWith('"details","correction","orgId","orgName"')).toBe(true);
+    expect(correctionCells(csv)).toEqual(['"correction"', `"corrects ${FIRST}"`, '"not_saved"', '""']);
   });
 
   it.each([
@@ -282,7 +284,7 @@ describe('which corrections are left out', () => {
     await app.request('/audit-logs/logs?limit=5&skipCount=true');
     await app.request(`/audit-logs/logs/${FIRST}`);
     await app.request('/audit-logs/export');
-    expect(state.rowWheres).toHaveLength(3);
+    expect(state.rowWheres).toHaveLength(6); // the list: three time windows, then all entries; one entry; the export
     for (const query of [...state.rowWheres, state.executed[0]].map(render)) {
       expect(text(query).split(text(shared))).toHaveLength(2); // the shared rule, once
     }

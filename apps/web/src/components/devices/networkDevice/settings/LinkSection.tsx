@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import { isManualLink } from '@/components/discovery/networkTypes';
 import type { NetworkAssetExtras } from '../types';
 import { LinkManuallyControl } from '../LinkManuallyControl';

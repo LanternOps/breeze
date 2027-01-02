@@ -17,6 +17,7 @@ import { sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { contracts, reports, reportRuns } from '../../db/schema';
 import { serviceDeliverableRoutes } from '../../routes/serviceDeliverables';
+import { RESCHEDULABLE_STATUSES } from '../../services/serviceDeliverableService';
 import { orgKeyDateRoutes } from '../../routes/orgKeyDates';
 import { contractRoutes } from '../../routes/contracts';
 import { createIntegrationTestClient, createOrganization, createPartner } from './db-utils';
@@ -155,6 +156,42 @@ describe('service deliverables routes (live DB, partner token)', () => {
     const after = await json(await client.get(`${base}?includeInactive=true`));
     expect(after.data[0]).toMatchObject({ id: deliverable.id, active: false, status: 'inactive' });
     expect((await json(await client.get(base))).data).toEqual([]);
+  });
+
+  runDb('the oldest occurrence that can be moved is found behind 100 newer ones, and the service moves it', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const orgId = client.env.organization.id;
+    const base = `/api/v1/orgs/${orgId}/deliverables`;
+    const deliverable = (await json(await client.post(base, {
+      name: 'Daily check', cadence: 'monthly', anchorDueDate: '2026-10-31', effectiveFrom: '2026-10-01',
+    }))).data;
+    // One month each from 2010 on: two that are finished, one of each status that can be moved, then 110 newer open ones.
+    const statuses = ['delivered', 'waived', ...RESCHEDULABLE_STATUSES, ...Array<string>(110).fill('open')];
+    await withSystemDbAccessContext(() => db.execute(sql`
+      INSERT INTO service_deliverable_occurrences
+        (org_id, deliverable_id, name_snapshot, period_start, period_end, due_at, original_due_at, status)
+      SELECT ${orgId}::uuid, ${deliverable.id}::uuid, 'Daily check', d, (d + interval '1 month')::date, d, d, s.status::deliverable_occurrence_status
+      FROM unnest(ARRAY[${sql.join(statuses.map((status) => sql`${status}`), sql`, `)}]::text[]) WITH ORDINALITY AS s(status, n),
+        LATERAL (SELECT (date '2010-01-01' + (s.n - 1) * interval '1 month')::date AS d) AS day`));
+    const list = async (query: string) => {
+      const res = await client.get(`${base}/${deliverable.id}/occurrences?${query}`);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return json(res);
+    };
+
+    const newest = await list('limit=100');
+    expect(newest.data.some((o: Json) => o.dueAt.startsWith('2010'))).toBe(false);
+    const oldest = await list('state=live&order=asc&limit=1');
+    expect(oldest.applied).toEqual({ state: 'live', order: 'asc' });
+    expect(oldest.data.map((o: Json) => o.dueAt)).toEqual(['2010-03-01']);
+    // Exactly the statuses that the service accepts for a move, and no other.
+    const live = await list('state=live&order=asc&limit=100');
+    expect(live.data.slice(0, RESCHEDULABLE_STATUSES.length).map((o: Json) => o.status)).toEqual([...RESCHEDULABLE_STATUSES]);
+
+    const moved = await json(await client.post(`${base}/occurrences/reschedule`, {
+      occurrenceIds: live.data.slice(0, RESCHEDULABLE_STATUSES.length).map((o: Json) => o.id), dueAt: '2035-01-31',
+    }));
+    expect(moved.data.results.map((r: Json) => r.ok)).toEqual(RESCHEDULABLE_STATUSES.map(() => true));
   });
 
   runDb('a contract of another org is 400 CONTRACT_NOT_IN_ORG; another partner\'s org is 404 not 403', async () => {

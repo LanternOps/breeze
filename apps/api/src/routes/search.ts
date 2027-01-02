@@ -1,20 +1,31 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { alerts, devices, organizations, scripts, sites, tickets, ticketStatuses } from '../db/schema';
+import { flowsEnabled } from '../config/env';
 import { authMiddleware, type AuthContext } from '../middleware/auth';
+import { isAutomationPrincipal } from '../middleware/principalKind';
+import { listFlows } from '../services/flows/service';
 import { alertSiteScopeCondition } from './alerts/helpers';
 import { ticketNumberTerm, ticketSearchCondition, ticketSourceNumberMatch } from '../services/ticketSearch';
 import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { buildScopeConditions, SCOPE_MISSING, ticketListReachConditions } from './tickets/siteScope';
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 import { escapeLike } from '../utils/sql';
+import {
+  deviceIdentifierHits,
+  deviceIdentifierRank,
+  parseDeviceIdentifiers,
+  type DeviceMatch,
+  type DeviceMatchField,
+} from './searchDeviceIdentifiers';
+import { readOptionalPart, type OptionalSearchPart } from './searchOptionalRead';
 
 const searchQuerySchema = z.object({
-  q: z.string().trim().min(1).max(100),
+  q: z.string().trim().min(1).max(100).refine((text) => !text.includes('\0'), 'q must not contain a NUL'),
   // Caps the record categories (devices, sites, scripts, alerts) together.
   // Organizations (#14527) and tickets (#12752) are added beside them, each at
   // most one category's share.
@@ -24,7 +35,14 @@ const searchQuerySchema = z.object({
   orgId: z.string().uuid().optional(),
   // Ranking hint only (#11803): the org selected in the header. Its matches sort
   // first inside each category; every other accessible org still appears.
-  preferOrgId: z.string().uuid().optional()
+  preferOrgId: z.string().uuid().optional(),
+  // What a device is found by. `name` (the default) is the hostname, display
+  // name and last user; `identifiers` adds the serial number, IP address and
+  // MAC address, and says in `match` which of them it was.
+  deviceFields: z.enum(['name', 'identifiers']).optional(),
+  // A kind of result that is returned only when asked for, so that a caller
+  // that does not know it keeps its answer.
+  include: z.enum(['flows']).optional()
 });
 
 /**
@@ -63,6 +81,7 @@ type DeviceSearchRow = {
   hostname: string | null;
   status: string | null;
   lastUser: string | null;
+  match?: DeviceMatch;
 };
 
 function deviceSearchResult(row: DeviceSearchRow): Record<string, unknown> {
@@ -80,7 +99,8 @@ function deviceSearchResult(row: DeviceSearchRow): Record<string, unknown> {
     type: 'devices',
     orgId: row.orgId,
     title,
-    description: descriptionParts.filter(Boolean).join(' · ') || undefined
+    description: descriptionParts.filter(Boolean).join(' · ') || undefined,
+    ...(row.match ? { match: row.match } : {})
   };
 }
 
@@ -157,7 +177,7 @@ searchRoutes.use('*', authMiddleware);
 
 searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   const auth = c.get('auth') as AuthContext;
-  const { q, limit = 20, orgId: selectedOrgId, preferOrgId } = c.req.valid('query');
+  const { q, limit = 20, orgId: selectedOrgId, preferOrgId, deviceFields, include } = c.req.valid('query');
   // Validate before any query runs. canAccessOrg is the caller's own access
   // list (system scope: any org), so narrowing can only ever shrink it. The
   // ranking hint is checked the same way: it filters nothing, but answering it
@@ -207,6 +227,12 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   const canReadTickets = Boolean(
     userPerms && hasPermission(userPerms, PERMISSIONS.TICKETS_READ.resource, PERMISSIONS.TICKETS_READ.action),
   );
+
+  // Flows as GET /flows gives them (routes/flows.ts): the switch, no machine
+  // principal (its requireScope), automations:read. That route takes every scope.
+  const machinePrincipal = isAutomationPrincipal(auth);
+  const searchFlows = include === 'flows' && flowsEnabled() && !machinePrincipal
+    && Boolean(userPerms && hasPermission(userPerms, 'automations', 'read'));
 
   // The caller's access condition, AND-ed with the selected org when one is
   // given. Narrowing is additive, never a replacement for the access check.
@@ -285,11 +311,15 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   // arbitrary subset, so an exact match could be cut and results reshuffled
   // between runs. The preferred org first (#11803), then relevance, then name,
   // then id as the stable tiebreak.
-  const deviceOrder = [
-    ...preferFirst(preferOrgId, (orgId) => sql`${devices.orgId} = ${orgId}`),
-    asc(matchRank(q, [devices.hostname, devices.displayName])),
+  const devicePreferred = preferFirst(preferOrgId, (orgId) => sql`${devices.orgId} = ${orgId}`);
+  const deviceNameOrder = [
     asc(sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`),
     asc(devices.id),
+  ];
+  const deviceOrder = [
+    ...devicePreferred,
+    asc(matchRank(q, [devices.hostname, devices.displayName])),
+    ...deviceNameOrder,
   ];
   // A partner-wide script runs in every org of its partner, so it counts as the
   // preferred org's own; another partner's partner-wide script (system scope)
@@ -319,11 +349,19 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     asc(alerts.id),
   ];
 
-  const deviceWhereCondition = and(
-    orgConditionFor(devices.orgId),
-    deviceSiteCondition,
-    deviceQuery,
-  );
+  // Every way to find a device stays inside the same organizations and sites.
+  const deviceReach = and(orgConditionFor(devices.orgId), deviceSiteCondition);
+  const deviceWhereCondition = and(deviceReach, deviceQuery);
+  const deviceColumns = {
+    id: devices.id,
+    orgId: devices.orgId,
+    title: devices.displayName,
+    hostname: devices.hostname,
+    status: devices.status,
+    lastUser: devices.lastUser
+  };
+  // Null unless the caller asked for identifiers and the text can be one.
+  const deviceIdentifiers = deviceFields === 'identifiers' ? parseDeviceIdentifiers(q) : null;
 
   // Sites: the caller's organization condition (RLS on `sites` is org-axis
   // only), the site allowlist (app-layer only, never enforced by RLS), and the
@@ -349,17 +387,10 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     ? ticketMatch(auth, q, selectedOrgId, orgConditionFor(tickets.orgId))
     : null;
 
-  const [deviceRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows] = await Promise.all([
+  const [deviceNameRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows] = await Promise.all([
     canReadDevices
       ? db
-          .select({
-            id: devices.id,
-            orgId: devices.orgId,
-            title: devices.displayName,
-            hostname: devices.hostname,
-            status: devices.status,
-            lastUser: devices.lastUser
-          })
+          .select(deviceColumns)
           .from(devices)
           .where(deviceWhereCondition)
           .orderBy(...deviceOrder)
@@ -447,14 +478,40 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       : Promise.resolve([])
   ]);
 
+  // What the answer can do without comes after the batch, one at a time and
+  // each with a time limit: the names are returned whatever happens here.
+  const incomplete: OptionalSearchPart[] = [];
+  const optional = async <T>(part: OptionalSearchPart, wanted: boolean, read: () => Promise<T[]>): Promise<T[]> => {
+    if (!wanted) return [];
+    const rows = await readOptionalPart(c, part, read);
+    if (rows === null) incomplete.push(part);
+    return rows ?? [];
+  };
+  const namedDeviceIds = deviceNameRows.map((row) => row.id);
+  const deviceIdentifierRows = await optional('identifiers', canReadDevices && deviceIdentifiers !== null, async () =>
+    db
+      .select({
+        ...deviceColumns,
+        matchField: sql<DeviceMatchField>`hit.field`,
+        matchValue: sql<string>`hit.value`
+      })
+      .from(devices)
+      .innerJoin(deviceIdentifierHits(deviceIdentifiers!, orgConditionFor), sql`hit.device_id = ${devices.id}`)
+      .where(and(deviceReach, namedDeviceIds.length > 0 ? notInArray(devices.id, namedDeviceIds) : undefined))
+      .orderBy(...devicePreferred, asc(deviceIdentifierRank), ...deviceNameOrder)
+      .limit(perCategoryLimit));
+  // The read of the list of flows itself, so that both reach the same rows.
+  const flowRows = await optional('flows', searchFlows, async () =>
+    (await listFlows(auth, { search: q, orgId: selectedOrgId, preferOrgId, limit: perCategoryLimit })).flows);
+
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
-    ...deviceRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
+    ...deviceNameRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
     ...siteRows.map((row) => ({
       id: row.id,
       type: 'sites',
       orgId: row.orgId,
       title: row.title,
-      href: `/settings/sites/${row.id}`
+      href: `/sites/${row.id}`
     })),
     ...scriptRows.map((row) => ({
       id: row.id,
@@ -472,13 +529,26 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       description: row.severity || row.message || undefined
     }))
   ].slice(0, limit);
+  // Beside `limit` and after the names, so that they take no place from any of them.
+  results.push(...deviceIdentifierRows.map(({ matchField, matchValue, ...row }) =>
+    deviceSearchResult({ ...row, match: { field: matchField, value: matchValue } }) as Record<string, unknown> & { orgId: string }));
 
   const ticketResults = ticketRows.map(ticketSearchResult);
+  // Beside `limit`, as organizations and tickets.
+  const flowResults = flowRows.map((flow) => ({
+    id: flow.id,
+    type: 'flows',
+    // null = partner-wide: the flow belongs to no single customer.
+    orgId: flow.orgId,
+    title: flow.name,
+    description: flow.status,
+    href: `/flows/${flow.id}`
+  }));
 
   // Label every result with its customer (#11803). One lookup for the few ids
   // on this page, in the caller's own context, so RLS decides which names it
   // may read; a name it cannot read stays null rather than failing the search.
-  const orgIds = [...new Set([...results, ...ticketResults].map((r) => r.orgId).filter((id): id is string => typeof id === 'string'))];
+  const orgIds = [...new Set([...results, ...ticketResults, ...flowResults].map((r) => r.orgId).filter((id): id is string => typeof id === 'string'))];
   const orgNames = new Map<string, string>();
   if (orgIds.length > 0) {
     const orgRows = await db
@@ -502,6 +572,9 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
         href: `/organizations/${row.id}`
       })),
       ...ticketResults.map(withOrgName),
+      ...flowResults.map(withOrgName),
     ],
+    // Only when an optional part could not be read: the list is not complete.
+    ...(incomplete.length > 0 ? { incomplete } : {}),
   });
 });

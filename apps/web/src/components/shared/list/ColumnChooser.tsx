@@ -10,6 +10,12 @@ export interface ColumnChooserItem {
   locked?: boolean;
   /** Listed but cannot be shown here; the reason is displayed. */
   unavailableReason?: string | null;
+  /** What the column says, under its name. */
+  hint?: string;
+  /** The heading it is listed under while it is not shown. Absent: under "Hidden". */
+  group?: { id: string; label: string };
+  /** Cannot be moved: it has no move buttons, and stands after the columns that can. */
+  fixedPlace?: boolean;
 }
 
 export interface ColumnChooserProps {
@@ -32,7 +38,8 @@ const groupHeadingClass = 'px-2 pb-0.5 pt-1 text-xs font-semibold uppercase trac
 
 /**
  * The list "Columns" popover: a non-modal dialog with a filter box, the shown
- * columns in render order (reorderable) and the hidden rest. Escape closes it
+ * columns in render order (reorderable) and the hidden rest, those of a group
+ * under the group's heading. Escape closes it
  * and refocuses the trigger; an outside click closes it and refocuses the
  * trigger only if focus would otherwise be lost. Tab wraps inside the panel.
  */
@@ -134,11 +141,24 @@ export function ColumnChooser({
   const rest = items.filter((i) => !shown.includes(i));
   const shownMatches = shown.filter(matches);
   const restMatches = rest.filter(matches);
+  const ungroupedMatches = restMatches.filter((i) => !i.group);
+  const groupMatches = new Map<string, { label: string; items: ColumnChooserItem[] }>();
+  for (const item of restMatches) {
+    if (!item.group) continue;
+    const group = groupMatches.get(item.group.id) ?? { label: item.group.label, items: [] };
+    group.items.push(item);
+    groupMatches.set(item.group.id, group);
+  }
+  const movable = shown.filter((i) => !i.fixedPlace);
   const nothingMatches = shownMatches.length === 0 && restMatches.length === 0;
+
+  const hintId = (item: ColumnChooserItem) => `${panelId}-hint-${item.id}`;
+  const hintLine = (item: ColumnChooserItem) =>
+    item.hint ? <span id={hintId(item)} className="text-xs text-muted-foreground">{item.hint}</span> : null;
 
   const renderShown = (item: ColumnChooserItem) => {
     const locked = item.locked === true;
-    const idx = shown.indexOf(item);
+    const idx = movable.indexOf(item);
     return (
       <div
         key={item.id}
@@ -155,33 +175,39 @@ export function ColumnChooser({
           }}
           className="h-4 w-4 rounded border-border disabled:cursor-not-allowed"
           aria-label={locked ? item.label : t('list.columns.hideColumn', { column: item.label })}
+          aria-describedby={item.hint ? hintId(item) : undefined}
         />
         <span className="flex min-w-0 flex-1 cursor-default flex-col">
           <span className="truncate">{item.label}</span>
+          {hintLine(item)}
           {locked && <span className="text-xs text-muted-foreground">{t('list.columns.alwaysShown')}</span>}
         </span>
-        <button
-          type="button"
-          data-testid={`${testId}-move-up-${item.id}`}
-          disabled={idx === 0}
-          onClick={() => onMove(item.id, -1)}
-          className="rounded p-0.5 hover:bg-background disabled:cursor-not-allowed disabled:opacity-30"
-          aria-label={t('list.columns.moveUp', { column: item.label })}
-          title={t('list.columns.moveUp', { column: item.label })}
-        >
-          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid={`${testId}-move-down-${item.id}`}
-          disabled={idx === shown.length - 1}
-          onClick={() => onMove(item.id, 1)}
-          className="rounded p-0.5 hover:bg-background disabled:cursor-not-allowed disabled:opacity-30"
-          aria-label={t('list.columns.moveDown', { column: item.label })}
-          title={t('list.columns.moveDown', { column: item.label })}
-        >
-          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        {!item.fixedPlace && (
+          <>
+            <button
+              type="button"
+              data-testid={`${testId}-move-up-${item.id}`}
+              disabled={idx === 0}
+              onClick={() => onMove(item.id, -1)}
+              className="rounded p-0.5 hover:bg-background disabled:cursor-not-allowed disabled:opacity-30"
+              aria-label={t('list.columns.moveUp', { column: item.label })}
+              title={t('list.columns.moveUp', { column: item.label })}
+            >
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              data-testid={`${testId}-move-down-${item.id}`}
+              disabled={idx === movable.length - 1}
+              onClick={() => onMove(item.id, 1)}
+              className="rounded p-0.5 hover:bg-background disabled:cursor-not-allowed disabled:opacity-30"
+              aria-label={t('list.columns.moveDown', { column: item.label })}
+              title={t('list.columns.moveDown', { column: item.label })}
+            >
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </>
+        )}
       </div>
     );
   };
@@ -206,9 +232,11 @@ export function ColumnChooser({
           onChange={() => toggle(item)}
           className="mt-0.5 h-4 w-4 rounded border-border disabled:cursor-not-allowed"
           aria-label={t('list.columns.showColumn', { column: item.label })}
+          aria-describedby={item.hint ? hintId(item) : undefined}
         />
         <span className="flex min-w-0 flex-col">
           <span>{item.label}</span>
+          {hintLine(item)}
           {reason && <span className="text-xs">{reason}</span>}
         </span>
       </label>
@@ -276,7 +304,7 @@ export function ColumnChooser({
                 {shownMatches.map(renderShown)}
               </div>
             )}
-            {restMatches.length > 0 && (
+            {ungroupedMatches.length > 0 && (
               <div
                 role="group"
                 aria-labelledby={`${headingId}-hidden`}
@@ -286,9 +314,23 @@ export function ColumnChooser({
                 <h3 id={`${headingId}-hidden`} className={groupHeadingClass}>
                   {t('list.columns.hidden')}
                 </h3>
-                {restMatches.map(renderRest)}
+                {ungroupedMatches.map(renderRest)}
               </div>
             )}
+            {[...groupMatches].map(([id, group], index) => (
+              <div
+                key={id}
+                role="group"
+                aria-labelledby={`${headingId}-group-${id}`}
+                data-testid={`${testId}-group-${id}`}
+                className={index > 0 || shownMatches.length > 0 || ungroupedMatches.length > 0 ? 'mt-1 border-t pt-1' : undefined}
+              >
+                <h3 id={`${headingId}-group-${id}`} className={groupHeadingClass}>
+                  {group.label}
+                </h3>
+                {group.items.map(renderRest)}
+              </div>
+            ))}
           </div>
           <div className="border-t p-1">
             <button

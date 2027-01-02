@@ -5,6 +5,8 @@ import * as api from '../../lib/api/contracts';
 import type { ContractDetail as ContractDetailData } from '../../lib/api/contracts';
 
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) =>

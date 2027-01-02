@@ -18,9 +18,11 @@ import { featureEditProps } from "./featureEditAction";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { useDefaultTimezone } from "@/hooks/useDefaultTimezone";
 type MaintenanceSettings = {
   recurrence: "once" | "daily" | "weekly" | "monthly";
   durationHours: number;
+  /** Empty until one is chosen or stored: the default zone then applies. */
   timezone: string;
   /**
    * When the window opens, in the configured timezone. Recurrence-discriminated:
@@ -45,7 +47,7 @@ const NOTIFY_BEFORE_MAX_MINUTES = 1440;
 const defaults: MaintenanceSettings = {
   recurrence: "weekly",
   durationHours: 2,
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  timezone: "",
   windowStart: "",
   // The days the scheduler pinned before #9574, so a link saved without
   // them reads (and re-saves) as the schedule it has been running on.
@@ -244,6 +246,8 @@ export default function MaintenanceTab({
         | undefined),
     }),
   );
+  const defaultTimezone = useDefaultTimezone(!settings.timezone);
+  const timezone = settings.timezone || defaultTimezone;
   useEffect(() => {
     const link = existingLink ?? parentLink;
     if (link?.inlineSettings) {
@@ -270,7 +274,7 @@ export default function MaintenanceTab({
     const result = await save(existingLink?.id ?? null, {
       featureType: "maintenance",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: toPayload(settings),
+      inlineSettings: toPayload({ ...settings, timezone }),
     });
     if (result) onLinkChanged(result, "maintenance");
   };
@@ -475,7 +479,7 @@ export default function MaintenanceTab({
               label={i18n.t(
                 "policies:configurationPolicies.featureTabs.maintenanceTab.timezone",
               )}
-              value={settings.timezone}
+              value={timezone}
               onChange={(timezone) => update("timezone", timezone)}
               testId="maintenance-timezone"
             />

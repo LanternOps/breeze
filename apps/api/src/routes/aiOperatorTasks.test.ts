@@ -336,8 +336,8 @@ describe('GET /ai/operator/tasks (org-wide keyset list)', () => {
         { allowedSiteIds: [siteId], orgCondition: (col: never) => sqlEq(col, scopeMarker) },
       );
       expect(q.params).toEqual(expect.arrayContaining([scopeMarker, siteId, ORG_ID, DEVICE_ID, 'waiting', 'approval', '%spooler%', TASK_ID]));
-      // One AND of all of them: the only ORs are the site rule and the two searched columns, each in its own brackets.
-      expect(q.sql.match(/ or /g)).toHaveLength(2);
+      // One AND of all of them: the only OR joins the two searched columns, in its own brackets.
+      expect(q.sql.match(/ or /g)).toHaveLength(1);
     });
 
     it.each(['needsPerson=false', 'needsPerson=', 'waitReason=bogus', 'waitReason=approval,bogus', 'waitReason=', `search=${'x'.repeat(201)}`, 'search=a%00b'])(
@@ -530,12 +530,9 @@ describe('GET /ai/operator/tasks/:id (detail)', () => {
     expect(sqlText(capturedPredicate)).toContain('site_id');
   });
 
-  // A DEVICE-LESS task is visible to a site-restricted caller by design
-  // (`siteVisibilityCondition` short-circuits on a null `deviceId`), but the
-  // runs linked to it carry their own device target. Without the run-scope
-  // predicate this projection discloses status, attempt ordinal, prompt
-  // version and model for runs against devices outside the caller's sites.
-  it('scopes the linked-run projection by site even when the task itself is device-less', async () => {
+  // The runs linked to a visible task have a device of their own, so the site
+  // limit is applied to them as well.
+  it('scopes the linked-run projection by site, whatever the task row says', async () => {
     const siteId = '99999999-9999-4999-8999-999999999999';
     let runPredicate: unknown;
     selectMock.mockReturnValueOnce(selectChain([taskRow({ deviceId: null })]));

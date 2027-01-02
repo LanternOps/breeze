@@ -23,6 +23,7 @@ vi.mock('./email', () => ({
 import { emailReportRun } from './reportDelivery';
 import type { TicketSlaSummary } from '@breeze/shared';
 import type { ReportBranding } from '@breeze/shared/reportPdf';
+import { pdfText } from '../__tests__/pdfText';
 
 const branding: ReportBranding = { name: 'Breeze', logoDataUrl: null, logoAspect: null };
 
@@ -91,7 +92,7 @@ describe('emailReportRun: ticket_sla_attainment attachment', () => {
     expect(pdf?.filename).toMatch(/ticket_sla_attainment/);
     expect(pdf?.content.byteLength).toBeGreaterThan(0);
 
-    const text = pdf!.content.toString('latin1');
+    const text = pdfText(pdf!.content);
     // Sections only the designed renderer draws.
     expect(text).toContain('Ticket SLA attainment');
     expect(text).toContain('What this measures');
@@ -100,7 +101,7 @@ describe('emailReportRun: ticket_sla_attainment attachment', () => {
 
   it('carries the approximation notes into the emailed artifact', async () => {
     const sent = await deliver();
-    const text = sent!.attachments![0]!.content.toString('latin1');
+    const text = pdfText(sent!.attachments![0]!.content);
     expect(text).toContain('lifetime total');
   });
 

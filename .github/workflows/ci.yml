@@ -620,12 +620,9 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     env:
-      # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
-      # default heap. The old single api program needed ~9.9 GB and OOMed at
-      # 8 GB (2026-09-18); since #6270 it is split into two project-reference
-      # programs of ~7.2 GB each, which also passed at 8 GB. By 2026-12 the
-      # build peaked at ~12 GB of heap and ran out of memory at a 12 GB cap,
-      # so the cap is 14 GB (peak resident memory ~13.5 GB at this cap).
+      # astro check exceeds the default Node heap: it peaks at ~9 GB of resident
+      # memory. apps/api uses the native TypeScript 7 compiler, which has no
+      # Node heap and ignores this.
       NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
@@ -651,11 +648,16 @@ jobs:
 
       # Build mode checks apps/api src once (tsconfig.src.json, emits .d.ts
       # into apps/api/.tsbuild) and then the test files against those
-      # declarations (tsconfig.tests.json), instead of one program holding
-      # both (#6270). Together the two cover every file the old
-      # `tsc --noEmit -p apps/api/tsconfig.json` did.
+      # declarations, one part after another (tsconfig.tests.json lists the
+      # parts, #6270). Together they cover every file that
+      # `tsc --noEmit -p apps/api/tsconfig.json` does;
+      # apiTypecheckProjects.test.ts proves that no file is left out.
+      #
+      # The runtime half has a process of its own, so nothing of it is in memory
+      # while the tests are checked, and the parts are checked one at a time
+      # (--builders 1). --diagnostics shows the memory used by each part.
       - name: Run TypeScript type check
-        run: pnpm exec tsc --build apps/api/tsconfig.tests.json
+        run: pnpm --filter @breeze/api typecheck --diagnostics
 
       # packages/shared is consumed through source imports, so apps/api's tsc
       # only reaches the files it happens to import; its own test files were
@@ -2842,7 +2844,7 @@ jobs:
     runs-on: windows-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -3174,7 +3176,9 @@ jobs:
       # run on Windows, so this step selects the seed tests. The checkpoint and
       # slice tests belong to them under other names. TestAutoNameWindowsMembership
       # compares folder names with the real Windows path functions. The bare drive
-      # tests (#13810) run with them: only here is `C:` a drive. seedinventory is
+      # tests (#13810) run with them: only here is `C:` a drive. The tests for
+      # reserved names need real files called nul or aux, also in literalpath and
+      # storagesession. seedinventory is
       # the file inventory and runs whole. The counts guard against a rename that would
       # leave the filter matching nothing.
       - name: Run Windows backup seeding tests
@@ -3186,13 +3190,15 @@ jobs:
           # The runs go side by side to save time.
           # The three of internal/backup share one pattern, and each -skip is the
           # -run of another, so that no test can fall between them.
-          $seeding = 'Seed|^TestCheckpoint|^TestSlice|^TestBareD|^TestDriveRoot|^TestAutoNameWindowsMembership$'
+          $seeding = 'Seed|^TestCheckpoint|^TestSlice|^TestBareD|^TestDriveRoot|^TestAutoNameWindowsMembership$|^TestReservedNames'
           $tests = @(
             @{ name = 'internal/backup, selected folders'; pkg = './internal/backup'; run = '^TestSeedRootFo'; skip = '^$'; min = 8 }
             @{ name = 'internal/backup, other selected items'; pkg = './internal/backup'; run = '^TestSeedRoot'; skip = '^TestSeedRootFo'; min = 13 }
-            @{ name = 'internal/backup, the rest'; pkg = './internal/backup'; run = $seeding; skip = '^TestSeedRoot'; min = 170 }
+            @{ name = 'internal/backup, the rest'; pkg = './internal/backup'; run = $seeding; skip = '^TestSeedRoot'; min = 175 }
             @{ name = 'cmd/breeze-backup'; pkg = './cmd/breeze-backup'; run = 'Seed'; skip = '^$'; min = 20 }
-            @{ name = 'seedinventory'; pkg = './internal/backup/seedinventory'; run = '.'; skip = '^$'; min = 38 }
+            @{ name = 'seedinventory'; pkg = './internal/backup/seedinventory'; run = '.'; skip = '^$'; min = 42 }
+            @{ name = 'literalpath'; pkg = './internal/backup/literalpath'; run = '.'; skip = '^$'; min = 3 }
+            @{ name = 'storagesession, reserved names'; pkg = './internal/backup/storagesession'; run = '^TestReservedNames'; skip = '^$'; min = 1 }
           )
           $results = @($tests | ForEach-Object -ThrottleLimit 4 -Parallel {
             # Collect every native exit code even under pwsh's Stop preference.
@@ -3233,6 +3239,33 @@ jobs:
           if ($skips -ne 0) { throw "$skips local store tests or subtests SKIPPED - the link and junction cases have no Windows coverage" }
           $junction = @($out | Select-String -Pattern '^--- PASS: TestLocalStoreRefusesJunction(InsideStore|Root) ').Count
           if ($junction -ne 2) { throw "expected 2 passing junction tests, got $junction" }
+
+      # Back up a file over 2 GiB to a local store, check it and restore it
+      # (about a minute), and stop an object that is larger than its entry.
+      # A vault copy that an earlier version cut at 2 GiB is replaced.
+      - name: Run Windows large file tests for the local backup store (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          # The two runs go side by side to save time.
+          $results = @('^TestLocalStore_', '^TestVaultSync_Replaces' | ForEach-Object -Parallel {
+            $PSNativeCommandUseErrorActionPreference = $false
+            $out = go test ./internal/backup -run $_ -v 2>&1
+            @{ run = $_; exit = $LASTEXITCODE; out = $out }
+          })
+          $out = @($results | ForEach-Object { $_.out })
+          $out | ForEach-Object { Write-Host $_ }
+          if ($results.Count -ne 2) { throw "only $($results.Count) of 2 test runs finished" }
+          $failed = @($results | Where-Object { $_.exit -ne 0 } | ForEach-Object { "$($_.run) (exit $($_.exit))" })
+          if ($failed.Count -ne 0) { throw "go test failed: $($failed -join ', ')" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test(LocalStore|VaultSync)').Count
+          if ($skips -ne 0) { throw "$skips large file tests or subtests SKIPPED" }
+          $vault = @($out | Select-String -Pattern '^--- PASS: TestVaultSync_ReplacesACopyCutAt2GiB ').Count
+          if ($vault -ne 1) { throw "the vault copy test over 2 GiB did not run" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: TestLocalStore_').Count
+          if ($passes -lt 3) { throw "expected at least 3 passing large file tests, got $passes" }
 
       # #9253: the YARA-X engine never started under a Windows service because
       # yaraxwasm hands os.Stderr (an invalid handle without a console) to the
@@ -4378,10 +4411,11 @@ jobs:
           echo "RACE_PACKAGES=${packages//$'\n'/ }" >> "${GITHUB_ENV}"
 
       # Go runs each package once per attempt, even when it is named twice.
+      # -timeout is per package: internal/backup takes 17-19 min here (2026-12-31).
       - name: go test -race
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 30m ${{ matrix.first }} ${RACE_PACKAGES}
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report

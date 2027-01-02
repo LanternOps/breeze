@@ -15,6 +15,7 @@ import TopologyExplanationPanel from './TopologyExplanationPanel';
 import type { TopologyEvidenceTarget } from './TopologyEvidenceCitation';
 import { INFRASTRUCTURE_GLYPHS, topologyGlyph } from './topologyGlyphs';
 import { NodeIdentity, GroupSummary } from './TopologyInspectorSections';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 
 /** M4 "Explain this" wiring for the inspector (absent when AI is unavailable for the site). */
 export type TopologyExplainOptions = {
@@ -103,7 +104,7 @@ export default function TopologyInspector({ selection, graph, canDiagnose, onDia
     {'inventory' in entity && entity.inventory && <NodeIdentity graph={graph} node={entity} onSelectNode={onSelectNode} sharedAddressCount={sharedAddressCount} />}
     {'evidence' in entity && <details className="rounded border px-3 py-2 text-sm" open={!('inventory' in entity && entity.inventory)}><summary className="cursor-pointer font-medium">{t('grouped.evidenceSection')}</summary><dl className="mt-2 space-y-3 text-sm">
       <div><dt className="font-medium">{t('evidence')}</dt><dd>{entity.evidence.classes.join(', ') || t('none')} · {entity.evidence.methods.join(', ') || t('none')}</dd></div>
-      <div><dt className="font-medium">{t('freshness')}</dt><dd>{entity.freshness} · {entity.evidence.lastObservedAt ? new Date(entity.evidence.lastObservedAt).toLocaleString() : t('notObserved')}</dd></div>
+      <div><dt className="font-medium">{t('freshness')}</dt><dd>{entity.freshness} · {entity.evidence.lastObservedAt ? formatDateTime(entity.evidence.lastObservedAt) : t('notObserved')}</dd></div>
       {'confidence' in entity && <div><dt className="font-medium">{t('confidence')}</dt><dd>{entity.confidence}</dd></div>}
       <div><dt className="font-medium">{t('health')}</dt><dd>{t(/* i18n-dynamic */ `healthStatus.${entity.health.status}`, { defaultValue: topologyHealthLabel(entity.health.status, entity.health.reasons) })}</dd><dd>{entity.health.coverage} · {entity.health.freshness}</dd></div>
       {entity.health.originNodeId && <div><dt className="font-medium">{t('measuredFrom')}</dt><dd>{graph.nodes.find((n) => n.id === entity.health.originNodeId)?.label ?? t('outsideProjection')}</dd></div>}

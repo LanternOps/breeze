@@ -14,6 +14,7 @@ vi.mock("../../lib/api/contracts", async (orig) => ({
   addContractLine: (...a: unknown[]) => addContractLine(...a),
 }));
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
 }));
 vi.mock("../shared/Toast", () => ({

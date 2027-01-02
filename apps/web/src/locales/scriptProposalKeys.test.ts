@@ -13,7 +13,7 @@ const AI_KEYS = [
   'requestChanges','notePlaceholder','noteRequired','sendBack','severityInfo','severityWarning','severityBlocking',
   'saveToLibrary','savedToLibrary','verificationPending','verified','verificationFailed','verificationUnknown',
   'notRunAwaitingReview','notRunReviewed','notRunApproved','notRun',
-  'reviewVerdictApprove','reviewVerdictChanges','reviewVerdictReject',
+  'reviewVerdictApprove','reviewVerdictChanges','reviewVerdictReject','reviewVerdictOther',
   'promoteDescription','ownerScopeOrganization','ownerScopePartner','nameRequired',
   // #10954: the failed-review panel and the human override.
   'reviewFailedTitle','reviewFailureUnknown','overrideApproved','overrideExplain',
@@ -23,6 +23,8 @@ const AI_KEYS = [
   'overrideErrorNoDevice','overrideErrorPolicy','overrideErrorStrict',
   // #12557: load failures shown instead of the raw API code.
   'unavailable','loadFailed',
+  // The link from the card to the page of the proposal.
+  'openPage','opensInNewTab',
 ];
 const SCRIPT_KEYS = [
   'origin','originHuman','originAiProposal','originImported','originSystem','reviewed','editedSinceReview',

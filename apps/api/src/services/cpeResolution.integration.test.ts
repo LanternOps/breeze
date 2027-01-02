@@ -106,6 +106,36 @@ describe('refreshResolutionCache', () => {
     expect(after[0]?.resolverVersion).toBe(RESOLVER_VERSION);
   });
 
+  // Vendor names are compared as text.
+  runDb.each(['constructor', '__proto__', 'Constructor Inc'])('resolves the vendor name %s like any other', async (vendor) => {
+    await withSystemDbAccessContext(async () => {
+      await db.insert(softwareProducts).values({ normalizedName: 'chrome', normalizedVendor: 'google', cpe: 'cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*', cpeConfidence: 'authoritative' });
+    });
+    await seedDeviceAndInventory('Chrome Toolbox', vendor);
+    await seedDeviceAndInventory('Google Chrome', 'Google LLC');
+
+    await refreshResolutionCache();
+
+    const rows = await withSystemDbAccessContext(() => db.select().from(softwareProductResolutions));
+    const byName = new Map(rows.map((r) => [r.lookupName, r]));
+    expect(byName.get('google chrome')?.softwareProductId).toEqual(expect.any(String));
+    expect(byName.get('chrome toolbox')).toMatchObject({ softwareProductId: null, confidence: 'none' });
+  });
+
+  runDb('resolves the other rows beside a name of the longest length', async () => {
+    await withSystemDbAccessContext(async () => {
+      await db.insert(softwareProducts).values({ normalizedName: 'chrome', normalizedVendor: 'google', cpe: 'cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*', cpeConfidence: 'authoritative' });
+    });
+    await seedDeviceAndInventory('\u0130'.repeat(500), 'Some Vendor');
+    await seedDeviceAndInventory('Google Chrome', 'Google LLC');
+
+    await refreshResolutionCache();
+
+    const rows = await withSystemDbAccessContext(() => db.select().from(softwareProductResolutions));
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.lookupName === 'google chrome')?.softwareProductId).toEqual(expect.any(String));
+  });
+
   runDb('throws on an empty catalog rather than downgrading every key to unmatched', async () => {
     // Inventory present but software_products empty (feed/ingest failure). Refusing to run
     // prevents a fleet-wide false "all clear"; the caller (correlateEnabledOrgs) turns this

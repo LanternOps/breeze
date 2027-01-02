@@ -14,7 +14,7 @@ import { handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
 /**
- * The site-centric Sites page (`/settings/sites`, #9794; spec §4.1).
+ * The site-centric Sites page (`/sites`, #9794; spec §4.1).
  *
  * Fleet view (no org selected) lists every site the viewer can reach, with an
  * Organization column once more than one org is in play; with an org selected
@@ -115,9 +115,9 @@ export default function SitesPage() {
           listId="settings.sites"
           sites={sites}
           heading={false}
-          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
+          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details`) : undefined}
           onDelete={canWrite ? siteCrud.openDelete : undefined}
-          onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
+          onSiteClick={(site) => void navigateTo(`/sites/${site.id}`)}
           showOrgColumn={showOrgColumn}
           deviceCountHref={(site) => (site.orgId ? siteDevicesHref(site.orgId, site.id) : null)}
           removedDevicesHref={(site) => (canReadDevices && site.orgId ? siteRemovedDevicesHref(site.orgId, site.id) : null)}

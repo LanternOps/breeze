@@ -26,7 +26,7 @@ export function backupWarningColumn() {
 }
 
 export function backupJobColumns() {
-  const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
+  const { seedResult: _seedResult, receivedResult: _receivedResult, ...columns } = getTableColumns(backupJobs);
   const phase = sql<string | null>`CASE WHEN ${backupJobs.status} = 'running'
     THEN ${reportedBackupPhase(sql`${backupJobs.seedResult}`)} END`;
   const uploadCountReported = sql<boolean>`coalesce(${backupJobs.seedResult}->'uploadCountReported' = 'true'::jsonb, false)`;

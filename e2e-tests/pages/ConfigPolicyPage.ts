@@ -57,10 +57,10 @@ export class ConfigPolicyPage {
   pickerChangeOrg = () => this.page.getByTestId('target-picker-change-org');
 
   // List page
-  rows = () => this.page.getByTestId('config-policy-row');
+  rows = () => this.page.locator('[data-testid^="config-policies-table-row-"]');
   orgFilter = () => this.page.getByTestId('config-policy-org-filter');
   notAppliedFilter = () => this.page.getByTestId('config-policy-not-applied-filter');
-  row = (id: string) => this.page.locator(`[data-testid="config-policy-row"][data-policy-id="${id}"]`);
+  row = (id: string) => this.page.getByTestId(`config-policies-table-row-${id}`);
   appliesToCell = (id: string) => this.row(id).getByTestId('config-policy-applies-to-cell');
   notAppliedBadge = (id: string) => this.row(id).getByTestId('config-policy-not-applied-badge');
   editButton = (id: string) => this.row(id).getByTestId('config-policy-edit-button');

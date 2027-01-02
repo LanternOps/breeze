@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
@@ -690,7 +690,7 @@ describe('ContactsCard — every site, and links', () => {
     expect(ada.querySelector('a[href="mailto:ada@acme.test"]')).not.toBeNull();
     expect(ada.querySelector('a[href="tel:555-0100"]')).not.toBeNull();
     expect(screen.getByTestId('org-contacts-row-c-grace').querySelector('a[href="tel:555-0199"]')).not.toBeNull();
-    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toHaveAttribute('href', `/settings/sites/${SITE_HQ}`));
+    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toHaveAttribute('href', `/sites/${SITE_HQ}`));
     expect(screen.getByTestId('org-contacts-row-c-alan').querySelector('a[href^="mailto:"]')).toBeNull();
   });
 
@@ -818,6 +818,40 @@ describe('ContactsCard load failures', () => {
     fireEvent.click(screen.getByText('Try again'));
     await waitFor(() => expect(screen.getByTestId('org-contacts-table')).toBeInTheDocument());
     expect(listCalls().length).toBeGreaterThan(before);
+  });
+
+  /** The list is read once; every later read of it fails while `down`. */
+  function failAfterFirstRead() {
+    const state = { down: false };
+    mockApi();
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') { state.down = true; return jsonResponse({ success: true }); }
+      return state.down && url.startsWith(LIST_PREFIX) ? jsonResponse({ error: 'boom' }, 503) : served(url, init);
+    });
+    return state;
+  }
+
+  it('keeps the other contacts when they cannot be read again after a delete, and says so with a retry', async () => {
+    const state = failAfterFirstRead();
+    await renderCard();
+    await deleteContact('c-alan');
+    expect(await screen.findByTestId('org-contacts-load-error')).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
+    expect(screen.getByTestId('org-contacts-row-c-ada')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-contacts-row-c-alan')).toBeNull();
+    state.down = false;
+    fireEvent.click(screen.getByText('Try again'));
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-load-error')).toBeNull());
+    expect(screen.getByTestId('org-contacts-row-c-ada')).toBeInTheDocument();
+  });
+
+  it('does not keep the rows of one filter as the answer to another', async () => {
+    const state = failAfterFirstRead();
+    await renderCard();
+    state.down = true;
+    fireEvent.change(screen.getByTestId('org-contacts-filter-role'), { target: { value: 'billing' } });
+    expect(await screen.findByTestId('org-contacts-load-error')).toHaveTextContent('Could not load the contacts');
+    expect(screen.queryByTestId('org-contacts-table')).toBeNull();
   });
 });
 
@@ -957,5 +991,193 @@ describe('ContactsCard — Onboard a person launcher', () => {
     expect(astro).toMatch(/<OrganizationRecordPage[^>]*client:load/);
     const record = readFileSync(join(__dirname, '../organizations/record/OrganizationRecordPage.tsx'), 'utf8');
     expect(record).toMatch(/case 'contacts':\s*return <ContactsCard orgId=\{orgId\}/);
+  });
+});
+
+describe('ContactsCard search', () => {
+  /** A list the server pages: 25 or 100 to a page, as asked. */
+  function serve(count: number, change: (i: number) => object = () => ({})) {
+    const all = Array.from({ length: count }, (_, i) => ({
+      ...CONTACTS[0], id: `c-${i}`, name: `Person ${String(i).padStart(3, '0')}`, email: `p${i}@acme.test`, phone: null, ...change(i),
+    }));
+    mockApi();
+    const other = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (!url.startsWith(LIST_PREFIX)) return other(url, init);
+      const query = new URLSearchParams(url.split('?')[1]);
+      const page = Number(query.get('page'));
+      const limit = Number(query.get('limit'));
+      return jsonResponse({ data: all.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: all.length } });
+    });
+  }
+  function searchFor(text: string) {
+    const box = screen.getByTestId('org-contacts-search');
+    fireEvent.change(box, { target: { value: text } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+  }
+
+  it('finds a contact that stands on a later page, by name, e-mail and phone', async () => {
+    serve(130, (i) => (i === 127 ? { phone: '+1 (555) 010-7788' } : {}));
+    await renderCard();
+    expect(screen.queryByTestId('org-contacts-row-c-127')).toBeNull();
+
+    for (const text of ['person 127', 'p127@acme', '555 0107788']) {
+      searchFor(text);
+      expect(await screen.findByTestId('org-contacts-row-c-127')).toBeInTheDocument();
+      expect(screen.getAllByTestId(/^org-contacts-row-/)).toHaveLength(1);
+      searchFor('');
+      await waitFor(() => expect(screen.queryByTestId('org-contacts-row-c-127')).toBeNull());
+    }
+  });
+
+  it('counts and pages what the search found, and reads the list once for more letters', async () => {
+    serve(130, (i) => (i % 2 ? { name: `Odd ${i}` } : {}));
+    await renderCard();
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await screen.findByTestId('org-contacts-row-c-25');
+    searchFor('odd');
+    expect(await screen.findByText('Showing 1 to 25 of 65')).toBeInTheDocument();
+    const reads = listCalls().length;
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    expect(screen.getByText('Showing 26 to 50 of 65')).toBeInTheDocument();
+    searchFor('odd 129');
+    expect(screen.getByTestId('org-contacts-row-c-129')).toBeInTheDocument();
+    expect(listCalls()).toHaveLength(reads);
+  });
+
+  const params = () => new URLSearchParams(listCalls().at(-1)!.split('?')[1]);
+  const asked = () => [params().get('page'), params().get('sort'), params().get('order')];
+
+  it('sorts every contact on the server, starting again at page 1, and holds the order in the address', async () => {
+    serve(130);
+    await renderCard();
+    expect(asked()).toEqual(['1', null, null]);
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await waitFor(() => expect(asked()).toEqual(['2', null, null]));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', 'title', 'asc']));
+    expect(window.location.hash).toContain('contacts.sort=title');
+    expect(window.location.hash).not.toContain('contacts.page');
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await waitFor(() => expect(asked()).toEqual(['2', 'title', 'asc']));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', 'title', 'desc']));
+    fireEvent.click(screen.getByTestId('org-contacts-sort-title'));
+    await waitFor(() => expect(asked()).toEqual(['1', null, null]));
+    for (const key of ['name', 'email']) {
+      fireEvent.click(screen.getByTestId(`org-contacts-sort-${key}`));
+      await waitFor(() => expect(asked()).toEqual(['1', key, 'asc']));
+    }
+  });
+
+  it('opens in the order the address names, leaves out one that cannot be, and a search keeps it', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.sort=-email');
+    serve(130);
+    await renderCard();
+    expect(asked()).toEqual(['1', 'email', 'desc']);
+    searchFor('person');
+    await waitFor(() => expect(params().get('limit')).toBe('100'));
+    expect(asked().slice(1)).toEqual(['email', 'desc']);
+    cleanup();
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.sort=notes');
+    fetchWithAuthMock.mockClear();
+    await renderCard();
+    expect(asked()).toEqual(['1', null, null]);
+  });
+
+  it('searches again after a reload, and says when nothing matches', async () => {
+    serve(130);
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.q=nobody');
+    render(<ContactsCard orgId={ORG_ID} />);
+    fireEvent.click(await screen.findByTestId('org-contacts-no-match-clear-filters'));
+    expect(await screen.findByTestId('org-contacts-row-c-0')).toBeInTheDocument();
+    expect(screen.getByTestId('org-contacts-search')).toHaveValue('');
+    expect(window.location.hash).toBe('#contacts');
+  });
+
+  it('does not search a part of a list that is too long, and says so', async () => {
+    serve(501);
+    await renderCard();
+    searchFor('person 001');
+    expect(await screen.findByTestId('org-contacts-search-too-many')).toHaveTextContent('501');
+    expect(screen.queryByTestId('org-contacts-table')).toBeNull();
+    expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+    // One answer is enough to know.
+    expect(listCalls().filter((url) => url.includes('limit=100'))).toHaveLength(1);
+
+    // Taking the search off shows the list again.
+    searchFor('');
+    expect(await screen.findByTestId('org-contacts-row-c-0')).toBeInTheDocument();
+  });
+
+  it('searches inside the chosen role, and says when a later page could not be read', async () => {
+    serve(130);
+    await renderCard();
+    fireEvent.change(screen.getByTestId('org-contacts-filter-role'), { target: { value: 'billing' } });
+    searchFor('person 127');
+    await screen.findByTestId('org-contacts-row-c-127');
+    expect(listCalls().filter((url) => url.includes('limit=100')).every((url) => url.includes('role=billing'))).toBe(true);
+
+    searchFor('');
+    await screen.findByTestId('org-contacts-row-c-0');
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes('page=2') ? jsonResponse({}, 500) : served(url, init));
+    searchFor('person 127');
+    expect(await screen.findByTestId('org-contacts-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+  });
+
+  it('never shows the open page as the result while the whole list is still being read', async () => {
+    serve(130);
+    await renderCard();
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes('limit=100') ? new Promise(() => undefined) : served(url, init));
+    searchFor('person');
+    expect(await screen.findByTestId('org-contacts-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-contacts-table')).toBeNull();
+    expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+  });
+
+  it('shows the notes and both numbers to a person who may not change them', async () => {
+    canMock.mockImplementation((resource: string, action: string) => !(resource === 'organizations' && action === 'write'));
+    try {
+      const both = { ...CONTACTS[0], phone: '555-0100', mobile: '555-0142', notes: 'Call before noon.\nSpeaks French.' };
+      mockApi({ contacts: { data: [both, CONTACTS[1]], pagination: { page: 1, limit: 25, total: 2 } } });
+      await renderCard();
+      const ada = within(screen.getByTestId('org-contacts-row-c-ada'));
+      expect(ada.getByRole('link', { name: '555-0100' })).toHaveAttribute('href', 'tel:555-0100');
+      expect(ada.getByRole('link', { name: '555-0142' })).toHaveAttribute('href', 'tel:555-0142');
+      expect(ada.getByText(/Mobile/)).toBeInTheDocument();
+      const notes = ada.getByText(/Call before noon/);
+      expect(notes).not.toBeVisible();
+      fireEvent.click(ada.getByText('Notes'));
+      expect(notes).toBeVisible();
+      expect(notes).toHaveTextContent('Speaks French.');
+      expect(ada.queryByRole('textbox')).toBeNull();
+      // Nothing to open where nothing was written.
+      expect(screen.queryByTestId('org-contacts-notes-c-grace')).toBeNull();
+    } finally {
+      canMock.mockImplementation(() => true);
+    }
+  });
+
+  it('offers no import, add, edit, delete or portal access without organizations:write, and still lists the contacts', async () => {
+    canMock.mockImplementation((resource: string, action: string) => !(resource === 'organizations' && action === 'write'));
+    try {
+      mockApi({ portalUsers: [] });
+      render(<ContactsCard orgId={ORG_ID} />);
+      await screen.findByText('Ada Byron');
+      await screen.findByTestId('org-contacts-portal-status-c-ada');
+      for (const id of [
+        'org-contacts-import-button', 'org-contacts-add-button', 'org-contacts-edit-c-ada', 'org-contacts-delete-c-ada',
+        'org-contacts-portal-give-c-ada', 'org-contacts-select-all', 'org-contacts-select-c-ada', 'contact-requester-confirm',
+      ]) {
+        expect(screen.queryByTestId(id), id).toBeNull();
+      }
+    } finally {
+      canMock.mockImplementation(() => true);
+    }
   });
 });

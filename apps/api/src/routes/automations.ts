@@ -34,6 +34,12 @@ import {
   codeAuthorityFor,
   ConfigPolicyCodeAuthoringError,
 } from '../services/configPolicyCodeAuthoring';
+import { withoutWebhookDelivery } from '../services/automationRunResponse';
+import {
+  AUTOMATION_WEBHOOK_WINDOW_MS,
+  runOfWebhookDelivery,
+  type AutomationWebhookDelivery,
+} from '../services/automationWebhookDelivery';
 import { getRedis } from '../services/redis';
 import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import {
@@ -58,7 +64,7 @@ import {
 import { checkedTargetConfig, InvalidTargetFilterError } from '../services/requestRule';
 import { AutomationReferenceAuthorizationError } from '../services/automationReferenceAuthorization';
 import { canAccessAutomation } from '../services/automationAccess';
-import { deleteAutomation } from '../services/automationDelete';
+import { deleteAutomation, JOB_FLOW_STILL_ON_MESSAGE } from '../services/automationDelete';
 import { checkJobTargetFilter, type JobTargetFilterCheck } from '../services/targetFilterRefusal';
 import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody, triggerTimeZoneIsUnknown } from '../services/scheduleTimeZone';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
@@ -89,7 +95,7 @@ export const automationRoutes = new Hono();
 export const automationWebhookRoutes = new Hono();
 const requireAutomationRead = requirePermission(PERMISSIONS.AUTOMATIONS_READ.resource, PERMISSIONS.AUTOMATIONS_READ.action);
 const requireAutomationWrite = requirePermission(PERMISSIONS.AUTOMATIONS_WRITE.resource, PERMISSIONS.AUTOMATIONS_WRITE.action);
-const AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
+const AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS = AUTOMATION_WEBHOOK_WINDOW_MS;
 const automationWebhookReplayCache = new Map<string, number>();
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -186,37 +192,35 @@ function checkLocalAutomationWebhookReplay(replayKey: string, now: number): bool
   return true;
 }
 
+/**
+ * What a replay key holds. This version stores each delivery on its run, so
+ * for a key it wrote the run row decides whether a delivery is a repeat. The
+ * previous version stored nothing but the key ('1'): there the key decides.
+ */
+const REPLAY_KEY_RECORDED_ON_RUN = 'run';
+
+/** `seen`: this key was already taken inside the window. */
 async function reserveAutomationWebhookReplayNonce(replayKey: string, now: number): Promise<
-  { ok: true } | { ok: false; error: string; status: 409 | 503 }
+  { ok: true; seen: boolean } | { ok: false; error: string; status: 409 | 503 }
 > {
   const redis = getRedis();
   if (!redis) {
     if (shouldAllowLocalWebhookReplayFallback()) {
-      return checkLocalAutomationWebhookReplay(replayKey, now)
-        ? { ok: true }
-        : { ok: false, error: 'Duplicate webhook delivery', status: 409 };
+      return { ok: true, seen: !checkLocalAutomationWebhookReplay(replayKey, now) };
     }
     return { ok: false, error: 'Webhook replay protection is temporarily unavailable', status: 503 };
   }
 
   try {
-    const result = await redis.set(
-      `automation-webhook-replay:${replayKey}`,
-      '1',
-      'PX',
-      AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS,
-      'NX',
-    );
-    if (result !== 'OK') {
-      return { ok: false, error: 'Duplicate webhook delivery', status: 409 };
-    }
-    return { ok: true };
+    const key = `automation-webhook-replay:${replayKey}`;
+    const result = await redis.set(key, REPLAY_KEY_RECORDED_ON_RUN, 'PX', AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS, 'NX');
+    if (result === 'OK') return { ok: true, seen: false };
+    if (await redis.get(key) === '1') return { ok: false, error: 'Duplicate webhook delivery', status: 409 };
+    return { ok: true, seen: true };
   } catch (error) {
     console.error('[automation-webhook] Redis replay nonce write failed:', error);
     if (shouldAllowLocalWebhookReplayFallback()) {
-      return checkLocalAutomationWebhookReplay(replayKey, now)
-        ? { ok: true }
-        : { ok: false, error: 'Duplicate webhook delivery', status: 409 };
+      return { ok: true, seen: !checkLocalAutomationWebhookReplay(replayKey, now) };
     }
     return { ok: false, error: 'Webhook replay protection is temporarily unavailable', status: 503 };
   }
@@ -231,7 +235,7 @@ async function verifyAutomationWebhookSignature(input: {
   timestampHeader?: string | null;
   eventIdHeader?: string | null;
 }): Promise<
-  | { ok: true; signatureDigest: string }
+  | { ok: true; delivery: AutomationWebhookDelivery; seen: boolean }
   | { ok: false; unverified: BreezeHmacFailure }
   | { ok: false; unverified?: undefined; error: string; status: 409 | 503 }
 > {
@@ -256,16 +260,18 @@ async function verifyAutomationWebhookSignature(input: {
   const signatureReplayKey = `${input.automationId}:${signatureNonceHash}`;
   const signatureReservation = await reserveAutomationWebhookReplayNonce(signatureReplayKey, now);
   if (!signatureReservation.ok) return signatureReservation;
+  let seen = signatureReservation.seen;
 
   const trimmedEventId = input.eventIdHeader?.trim();
+  let eventDigest: string | null = null;
   if (trimmedEventId) {
-    const eventIdNonceHash = createHash('sha256').update(trimmedEventId).digest('hex');
-    const eventIdReplayKey = `${input.automationId}:${eventIdNonceHash}`;
-    const eventIdReservation = await reserveAutomationWebhookReplayNonce(eventIdReplayKey, now);
+    eventDigest = createHash('sha256').update(trimmedEventId).digest('hex');
+    const eventIdReservation = await reserveAutomationWebhookReplayNonce(`${input.automationId}:${eventDigest}`, now);
     if (!eventIdReservation.ok) return eventIdReservation;
+    seen ||= eventIdReservation.seen;
   }
 
-  return { ok: true, signatureDigest: verified.signatureDigest };
+  return { ok: true, delivery: { signatureDigest: verified.signatureDigest, eventDigest }, seen };
 }
 
 function getPagination(query: { page?: string; limit?: string }) {
@@ -1294,7 +1300,7 @@ automationRoutes.get(
       ...shapeAutomationForResponse(automation),
       conversion,
       recentRuns: recentRuns.map((run) => ({
-        ...run,
+        ...withoutWebhookDelivery(run),
         status: toRunStatus(run.status),
         logs: serializeRunLogs(run.logs),
       })),
@@ -1361,13 +1367,13 @@ automationRoutes.get(
         .where(whereCondition);
       total = Number(countResult[0]?.count ?? 0);
 
-      rows = await db
+      rows = (await db
         .select()
         .from(automationRuns)
         .where(whereCondition)
         .orderBy(desc(automationRuns.startedAt), desc(automationRuns.id))
         .limit(limit)
-        .offset(offset);
+        .offset(offset)).map(withoutWebhookDelivery);
     }
 
     return c.json({
@@ -1904,6 +1910,7 @@ automationRoutes.delete(
     // A move to Flows that committed after the frozen check above deletes nothing (#10685).
     const deletion = await deleteAutomation(auth, automationId);
     if (!deletion.deleted) {
+      if (deletion.refused) return c.json({ error: JOB_FLOW_STILL_ON_MESSAGE }, 403);
       return convertedSinceReadResponse(c, automationId, auth);
     }
 
@@ -1949,8 +1956,8 @@ async function triggerAutomationRun(
   try {
     await enqueueAutomationRun(run.id, targetDeviceIds);
   } catch (error) {
-    // The run has already committed `running`, and nothing reaps a run no job
-    // will ever execute: fail it here rather than leave it spinning forever.
+    // The run has already committed `running`. The caller is told that it did
+    // not start, so it is failed here and not left open until the run sweep.
     console.error(`[automations] Failed to enqueue manually triggered run ${run.id}:`, error);
     captureException(error, undefined, { runId: run.id, automationId: automation.id });
     await withAuthDbAccessContext(auth, () =>
@@ -2253,7 +2260,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
     return refuse('query_string_secret');
   }
 
-  let signatureDigest: string | null = null;
+  let delivery: AutomationWebhookDelivery | null = null;
   if (signatureHeader || timestampHeader) {
     const signatureCheck = await verifyAutomationWebhookSignature({
       automationId,
@@ -2265,10 +2272,19 @@ automationWebhookRoutes.post('/:id', async (c) => {
     });
     if (!signatureCheck.ok) {
       if (signatureCheck.unverified) return refuse(signatureCheck.unverified);
-      // Verified, then refused as a replay (409) or for want of replay protection (503).
+      // Verified, then refused: a repeat the previous version took (409), or no replay protection (503).
       return c.json({ error: signatureCheck.error }, signatureCheck.status);
     }
-    signatureDigest = signatureCheck.signatureDigest;
+    delivery = signatureCheck.delivery;
+    // Seen before is a repeat only when it started a run. After a server error
+    // it did not, and the sender's retry of it must be taken: the run row,
+    // which stores the delivery, decides here and again when a run is created.
+    if (signatureCheck.seen) {
+      const seen = signatureCheck.delivery;
+      const earlier = await runOutsideDbContext(() => withSystemDbAccessContext(
+        () => runOfWebhookDelivery(db, automationId, seen), 'automations.webhook.repeated'));
+      if (earlier) return c.json({ error: 'Duplicate webhook delivery' }, 409);
+    }
   } else {
     if (!headerSecret) {
       return refuse('no_verification');
@@ -2356,11 +2372,12 @@ automationWebhookRoutes.post('/:id', async (c) => {
     // preferred engine (a switched row is disabled and never gets this far).
     // A row with no conversion keeps today's path: no lock, no hook.
     const conversion = await currentConversionForAutomation(db, current.id);
-    const claimKeys = conversion ? webhookOccurrenceKeys(signatureDigest, eventIdHeader) : [];
+    const claimKeys = conversion ? webhookOccurrenceKeys(delivery?.signatureDigest ?? null, eventIdHeader) : [];
     try {
       return await createAutomationRunRecord({
         automation: current,
         triggeredBy: 'webhook',
+        ...(delivery ? { webhookDelivery: delivery } : {}),
         details: {
           sourceIp: getTrustedClientIp(c, 'unknown'),
           userAgent: c.req.header('user-agent') ?? 'unknown',
@@ -2404,8 +2421,8 @@ automationWebhookRoutes.post('/:id', async (c) => {
   if (!admitted) {
     return c.json({ error: 'Automation not found' }, 404);
   }
-  if (admitted === 'claimed') {
-    // The same answer a Redis replay hit gives: this delivery was already admitted.
+  if (admitted === 'claimed' || admitted.reused) {
+    // This delivery already started a run, here or on the flow side.
     return c.json({ error: 'Duplicate webhook delivery' }, 409);
   }
   const { run, targetDeviceIds } = admitted;
@@ -2414,8 +2431,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
   try {
     await enqueueAutomationRun(run.id, targetDeviceIds);
   } catch (error) {
-    // Same as the manual trigger: nothing reaps a `running` run no job will
-    // ever execute, so fail it rather than leave it spinning forever.
+    // Same as the manual trigger: the sender is told that it did not start.
     console.error(`[automations] Failed to enqueue webhook-triggered run ${run.id}:`, error);
     captureException(error, undefined, { runId: run.id, automationId: automation.id });
     await runOutsideDbContext(() => withDbAccessContext(ownerContext, () =>

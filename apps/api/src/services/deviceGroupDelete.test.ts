@@ -1,7 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { getTableName } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-const mocks = vi.hoisted(() => ({ transaction: vi.fn(), outside: vi.fn(), system: vi.fn() }));
+const mocks = vi.hoisted(() => ({ transaction: vi.fn(), outside: vi.fn(), system: vi.fn(), lockPolicies: vi.fn() }));
+// The order of the row locks is checked against Postgres (configPolicyChangeLockOrder.integration.test.ts).
+vi.mock('./configPolicyRowLock', () => ({ lockConfigPolicies: mocks.lockPolicies }));
 vi.mock('../db', () => ({
   db: { transaction: mocks.transaction },
   runOutsideDbContext: mocks.outside,
@@ -31,11 +33,12 @@ beforeEach(() => {
   mocks.system.mockImplementation((fn) => fn());
 });
 
-it('locks partner group FOR UPDATE, prelocks the complete sorted org union, then deletes in order', async () => {
+it('locks partner group FOR UPDATE, then the policies assigned to it, prelocks the complete sorted org union, then deletes in order', async () => {
   const statements: Array<{ sql: string; params: unknown[] }> = [];
   const events: string[] = [];
   const rows = [
     [{ id: GROUP, name: 'Partner', orgId: null, partnerId: PARTNER }],
+    [{ id: 'policy-1' }],
     [{ deviceId: 'device-1' }],
   ];
   const tx = {
@@ -64,6 +67,7 @@ it('locks partner group FOR UPDATE, prelocks the complete sorted org union, then
       },
     }),
   };
+  mocks.lockPolicies.mockImplementation(async (_tx, ids: string[]) => { events.push(`policies:${ids.join()}`); });
   mocks.transaction.mockImplementation((fn) => fn(tx));
   const result = await deleteDeviceGroup(GROUP, { partnerId: PARTNER }, { codeAuthority });
   expect(result).toEqual({ group: { id: GROUP, name: 'Partner', orgId: null, partnerId: PARTNER }, affectedDeviceIds: ['device-1'] });
@@ -72,14 +76,15 @@ it('locks partner group FOR UPDATE, prelocks the complete sorted org union, then
   expect(statements[0]?.sql).toMatch(/"device_groups"\."org_id" is null/);
   expect(statements[0]?.sql).toMatch(/"device_groups"\."partner_id" =/);
   expect(statements[0]?.params).toEqual([GROUP, PARTNER]);
-  expect(statements[1]?.sql).toMatch(/breeze_partner_export_lock_orgs_exclusive/);
-  expect(statements[1]?.sql).toMatch(/UNION/);
-  expect(statements[1]?.sql).toMatch(/ORDER BY/);
-  expect(statements[1]?.sql).toMatch(/organizations/);
-  expect(statements[1]?.sql).toMatch(/device_group_memberships/);
-  expect(statements[1]?.sql).not.toMatch(/status|is_quick_support|is_holding/);
-  expect(statements[1]?.params).toEqual([PARTNER, GROUP]);
-  expect(events).toEqual(['group:update', 'export-lock', 'delete:config_policy_assignments', 'delete:group_membership_log', 'delete:device_group_memberships', 'delete:device_groups']);
+  expect(statements[1]?.sql).toMatch(/"config_policy_assignments"\."target_id" =/);
+  expect(statements[2]?.sql).toMatch(/breeze_partner_export_lock_orgs_exclusive/);
+  expect(statements[2]?.sql).toMatch(/UNION/);
+  expect(statements[2]?.sql).toMatch(/ORDER BY/);
+  expect(statements[2]?.sql).toMatch(/organizations/);
+  expect(statements[2]?.sql).toMatch(/device_group_memberships/);
+  expect(statements[2]?.sql).not.toMatch(/status|is_quick_support|is_holding/);
+  expect(statements[2]?.params).toEqual([PARTNER, GROUP]);
+  expect(events).toEqual(['group:update', 'policies:policy-1', 'export-lock', 'delete:config_policy_assignments', 'delete:group_membership_log', 'delete:device_group_memberships', 'delete:device_groups']);
 });
 
 it('missing partner group fails before export locks or deletes', async () => {

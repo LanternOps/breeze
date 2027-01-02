@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   store: new Map<string, string>(),
-  redis: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn>; del: ReturnType<typeof vi.fn> },
+  redis: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn>; del: ReturnType<typeof vi.fn>; eval: ReturnType<typeof vi.fn> },
 }));
 
 vi.mock('../db', () => ({ db: {} }));
@@ -12,10 +12,12 @@ import {
   allDevicePolicyCacheKeys,
   DEVICE_POLICY_CACHE_FEATURES,
   DevicePolicyCacheOrgMismatchError,
+  devicePolicyCacheInvalidatedKey,
   devicePolicyCacheKey,
   devicePolicyCacheOrg,
   invalidateDevicePolicyCaches,
   readDevicePolicyCache,
+  writeDeferredDevicePolicyCache,
   writeDevicePolicyCache,
 } from './devicePolicyCache';
 import type { DeviceHierarchy } from './deviceHierarchy';
@@ -34,6 +36,12 @@ beforeEach(() => {
     get: vi.fn(async (k: string) => m.store.get(k) ?? null),
     set: vi.fn(async (k: string, v: string) => { m.store.set(k, v); return 'OK'; }),
     del: vi.fn(async (...keys: string[]) => keys.filter((k) => m.store.delete(k)).length),
+    // What the script does; the real one runs in devicePolicyCacheDeferredWrite.integration.test.ts.
+    eval: vi.fn(async (_script: string, _keys: number, key: string, mark: string, value: string) => {
+      if (m.store.has(mark)) return 0;
+      m.store.set(key, value);
+      return 1;
+    }),
   };
 });
 
@@ -100,7 +108,7 @@ describe('invalidateDevicePolicyCaches', () => {
   it('deletes every device-keyed policy cache entry for the device, and only that device', async () => {
     for (const key of [...allDevicePolicyCacheKeys(DEVICE), ...allDevicePolicyCacheKeys('dev-2')]) m.store.set(key, '{}');
     await invalidateDevicePolicyCaches(DEVICE);
-    expect([...m.store.keys()].sort()).toEqual(allDevicePolicyCacheKeys('dev-2').sort());
+    expect([...m.store.keys()].sort()).toEqual([...allDevicePolicyCacheKeys('dev-2'), devicePolicyCacheInvalidatedKey(DEVICE)].sort());
     // Org-bound, legacy unbound (an older replica), and self-bound keys.
     expect(allDevicePolicyCacheKeys('x').sort()).toEqual([
       'helper:settings:v2:device:x', 'eventlog:settings:v2:device:x', 'hwmon:settings:v2:device:x',
@@ -117,5 +125,36 @@ describe('invalidateDevicePolicyCaches', () => {
   it('swallows a Redis error (best-effort; the org binding still holds)', async () => {
     m.redis!.del.mockRejectedValueOnce(new Error('redis down'));
     await expect(invalidateDevicePolicyCaches(DEVICE)).resolves.toBeUndefined();
+  });
+
+  it('still deletes the entries when the mark cannot be written', async () => {
+    m.store.set(devicePolicyCacheKey('helper', DEVICE), '{}');
+    m.redis!.set.mockRejectedValueOnce(new Error('redis down'));
+    await invalidateDevicePolicyCaches(DEVICE);
+    expect(m.store.has(devicePolicyCacheKey('helper', DEVICE))).toBe(false);
+  });
+});
+
+describe('writeDeferredDevicePolicyCache (#14574)', () => {
+  const write = (org: string | null = 'org-a') => writeDeferredDevicePolicyCache('helper', DEVICE, org, { enabled: false }, 120);
+  const read = () => readDevicePolicyCache('helper', DEVICE, 'org-a', asIs);
+
+  it('does not bring back a value after an invalidation', async () => {
+    await invalidateDevicePolicyCaches(DEVICE);
+    await write();
+    expect(await read()).toBeNull();
+  });
+
+  it('writes without an invalidation, and after one of another device', async () => {
+    await invalidateDevicePolicyCaches('dev-2');
+    await write();
+    expect(await read()).toEqual({ enabled: false });
+  });
+
+  it('writes nothing without an org, and swallows a Redis error', async () => {
+    await write(null);
+    m.redis!.eval.mockRejectedValueOnce(new Error('redis down'));
+    await expect(write()).resolves.toBeUndefined();
+    expect(m.store.size).toBe(0);
   });
 });

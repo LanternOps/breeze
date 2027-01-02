@@ -11,10 +11,8 @@
  *
  * `services/urlSafety.ts` already solves this for plain HTTP (`safeFetch`:
  * resolve, filter, pin, no redirects). The AWS SDK builds its own HTTP client,
- * so it cannot call `safeFetch`. Instead we hand the SDK agents whose `lookup`
- * is the same connect-time SSRF guard — the socket only ever resolves to an
- * address that passed the policy, which closes DNS rebinding by construction
- * rather than by a validate-then-connect window.
+ * so it cannot call `safeFetch`. Instead we hand the SDK agents that apply the
+ * same policy to every connection they open (`createGuardedHttpAgents`).
  *
  * The finding this addresses was *incomplete adoption*, not absent defense, so
  * the durable half of the fix is the contract test in
@@ -27,8 +25,8 @@ import { selfHostAllowsPrivateNetwork } from '../config/env';
 import { createGuardedHttpAgents } from './urlSafety';
 
 /**
- * Build an `S3Client` that can only ever connect to addresses the SSRF policy
- * permits for this deployment.
+ * Build an `S3Client` whose HTTP agents refuse to open a connection to an
+ * address the SSRF policy does not permit for this deployment.
  *
  * The policy is resolved HERE rather than passed in by the caller. A self-hosted
  * install routinely backs up to MinIO or a NAS on its own LAN
@@ -47,12 +45,16 @@ import { createGuardedHttpAgents } from './urlSafety';
  *
  * Every option the caller passes is preserved except the HTTP agents: a caller
  * may tune `requestHandler` timeouts but must never be able to swap the guarded
- * agents out, so ours are applied last.
+ * agents out, so ours are applied last. A complete handler (an object with
+ * `handle`) is refused: the SDK would use it as it is, without our agents.
  */
 export function createGuardedS3Client(config: S3ClientConfig): S3Client {
   const { httpAgent, httpsAgent } = createGuardedHttpAgents({
     allowPrivateNetwork: selfHostAllowsPrivateNetwork(),
   });
+  if (typeof (config.requestHandler as { handle?: unknown } | undefined)?.handle === 'function') {
+    throw new TypeError('createGuardedS3Client takes request handler options, not a complete handler');
+  }
   const callerHandler =
     config.requestHandler && typeof config.requestHandler === 'object'
       ? (config.requestHandler as Record<string, unknown>)

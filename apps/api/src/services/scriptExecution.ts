@@ -11,7 +11,8 @@ import {
   scriptExecutions,
   scripts,
 } from '../db/schema';
-import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
+import { runWithConcurrency } from './aiToolsExportWriter';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliverDeferredDispatch } from './scriptDeferredDelivery';
@@ -29,6 +30,9 @@ import {
   REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
   REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
 } from './scriptRequesterAuthority';
+
+/** Each one takes a pooled connection (30 by default), so one run leaves most of the pool free. */
+const DELIVERY_CONCURRENCY = 4;
 
 export type ScriptExecutionAuth = {
   user: { id: string };
@@ -266,9 +270,10 @@ async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<Admissi
   // the batch counters balanced.
   const maintenanceEligibleDevices = [...executableDevices];
   executableDevices.length = 0;
+  const maintenance = await checkDeviceMaintenanceWindows(maintenanceEligibleDevices.map((device) => device.id), new Date());
   for (const device of maintenanceEligibleDevices) {
-    const maintenanceStatus = await checkDeviceMaintenanceWindow(device.id);
-    if (maintenanceStatus.active && maintenanceStatus.suppressScripts) {
+    const maintenanceStatus = maintenance.get(device.id);
+    if (maintenanceStatus?.active && maintenanceStatus.suppressScripts) {
       targetById.set(device.id, {
         requestedDeviceId: device.id,
         admission: 'suppressed',
@@ -386,9 +391,8 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
   const preparations = await prepareScriptDispatches({ source: { kind: 'saved', script }, ...actor }, executableDevices);
 
   const batchIdByOrg = new Map<string, string>();
-  // A Set, not an array: see `ignoredParameters` on the success type. Insertion
-  // order is preserved so the reported order matches definition order.
-  const ignoredParameters = new Set<string>();
+  // By device: deliveries finish in any order, the report follows the device order.
+  const ignoredParameters = new Map<string, string[]>();
 
   // One builder per target shape, shared by the normal path and the
   // post-commit bookkeeping fallback so the two cannot drift.
@@ -414,9 +418,13 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
       ...(batchId ? { batchId } : {}),
       // #5128 W2 — the dispatch core's own delivery attempt, not a device
       // status read: `delivered: false` covers every queued outcome
-      // ('no_agent' and the claim/decrypt/send-failed races alike), all of
-      // which land the row in `queued` awaiting the next heartbeat.
-      delivery: dispatch.delivered ? 'delivered' : 'queued_offline',
+      // ('no_agent' and the claim/decrypt/send-failed races alike), which
+      // land the row in `queued` awaiting the next heartbeat. Except one: a
+      // write that could not be confirmed keeps its claim, so no heartbeat
+      // sends it again and nobody may be told that it runs later (#14831).
+      delivery: dispatch.delivered
+        ? 'delivered'
+        : dispatch.deliveryOutcome === 'indeterminate' ? 'indeterminate' : 'queued_offline',
     };
   };
 
@@ -476,9 +484,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
       targetById.set(device.id, excludedTarget(device, dispatch.code));
       return;
     }
-    for (const key of dispatch.ignoredParameters) {
-      ignoredParameters.add(key);
-    }
+    ignoredParameters.set(device.id, dispatch.ignoredParameters);
     // #5128 — an admitted target whose command did NOT reach the device sits in
     // `queued`, not `pending` (offline-work-queue spec, "Per-feature
     // semantics": "Manual runs whose command was `queued_offline` sit in
@@ -612,8 +618,10 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
   // visible to the agent result path. Only now does any command go out. Each
   // deliver() opens its own short system contexts for the claim and the
   // `running` flip; the follow-up writes get one more. No transaction is held
-  // across a send.
-  for (const { device, dispatch, deliver } of pendingDeliveries) {
+  // across a send. A few devices at a time: each delivery claims its own command
+  // and holds at most one connection, and only a refused one touches a shared
+  // row (the batch counter, incremented in place).
+  await runWithConcurrency(pendingDeliveries, DELIVERY_CONCURRENCY, async ({ device, dispatch, deliver }) => {
     // A throw inside deliver() comes back as `send_failed`: the command is
     // committed (pending: runs at the agent's next check-in; claimed and kept:
     // runs if the frame reached the agent, otherwise the stale reaper settles
@@ -637,7 +645,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
       // stale reaper still fails the device's own pending execution row.
       targetById.set(device.id, settled.ok ? admittedTarget(device, settled) : excludedTarget(device, settled.code));
     }
-  }
+  });
 
   const targets = requestedDeviceIds.map((deviceId) => targetById.get(deviceId)!);
   const admittedCount = targets.filter((target) => target.admission === 'admitted').length;
@@ -655,7 +663,7 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
     deviceOrgIds,
     triggerType,
     runAs,
-    ignoredParameters: [...ignoredParameters],
+    ignoredParameters: [...new Set(executableDevices.flatMap(({ id }) => ignoredParameters.get(id) ?? []))],
   };
 }
 

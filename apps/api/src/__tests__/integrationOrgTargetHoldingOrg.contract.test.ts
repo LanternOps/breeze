@@ -375,13 +375,13 @@ const ROUTE_WRITERS: Record<string, RouteWriterSpec> = {
     guarded: [
       'POST /connections',
       'PATCH /connections/:id',
+      'POST /connections/:id/test',
       'POST /connections/:id/status',
       'POST /connections/:id/import/preview',
       'POST /connections/:id/import',
     ],
     exempt: {
       'DELETE /connections/:id': REMOVES,
-      'POST /connections/:id/test': EXERCISES,
       'POST /connections/:id/sync': EXERCISES,
     },
   },

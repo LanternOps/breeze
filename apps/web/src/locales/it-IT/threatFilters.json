@@ -1,0 +1,50 @@
+{
+  "states": {
+    "open": "Aperta",
+    "in_progress": "In corso",
+    "contained": "Contenuta",
+    "closed": "Chiusa"
+  },
+  "statuses": {
+    "detected": "Rilevata",
+    "failed": "Non riuscita",
+    "closed": "Chiusa"
+  },
+  "fields": {
+    "threat": "Minaccia",
+    "state": "Situazione",
+    "status": "Stato presso l’origine",
+    "severity": "Gravità",
+    "source": "Origine",
+    "category": "Categoria",
+    "device": "Dispositivo",
+    "organization": "Organizzazione",
+    "found": "Trovata",
+    "hasIncident": "Ha un incidente",
+    "disconnected": "Includi le origini disconnesse"
+  },
+  "lastFailure": "Ultimo tentativo non riuscito: {{action}}, {{when}}",
+  "blocks": {
+    "disconnected": "{{source}} è disconnesso",
+    "already_contained": "Già in quarantena",
+    "closed": "Questa minaccia è chiusa",
+    "no_device": "Questa minaccia non è collegata a un dispositivo",
+    "agent_too_old": "Per il ripristino questo dispositivo richiede un agente più recente",
+    "file_location_unknown": "Breeze non sa dove si trova il file",
+    "has_incident": "Questa minaccia ha già un incidente",
+    "wrong_state": "Non possibile nella situazione attuale di questa minaccia"
+  },
+  "refused": {
+    "nested": "Le condizioni sulle minacce possono essere unite solo con E, fuori da un gruppo",
+    "twice": "L’elenco accetta una sola condizione per questo campo",
+    "notHere": "Le minacce non possono essere filtrate in base a questo",
+    "days": "Il primo giorno è successivo all’ultimo",
+    "category": "Solo Breeze ha queste categorie. Scegli Breeze come unica origine.",
+    "pinned": "Questo elenco è fissato su un altro valore"
+  },
+  "read": {
+    "noRoute": "Questo server non ha ancora l’elenco unificato delle minacce. Riprova dopo l’aggiornamento.",
+    "failed": "Impossibile caricare le minacce",
+    "search": "Cerca con un testo da 2 a 200 caratteri"
+  }
+}

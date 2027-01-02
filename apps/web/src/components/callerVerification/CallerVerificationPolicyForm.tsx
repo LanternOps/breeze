@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { handleActionError } from '@/lib/runAction';
-import { useAuthStore } from '@/stores/auth';
+import { useMayChange } from '@/components/settings/PermissionFieldset';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
 import { useReportDirty } from '../settings/useReportDirty';
 import { getPolicy, putPolicy, type Owner, type PolicyDraft, type PolicyResponse, type PolicyValues } from '@/lib/api/callerVerification';
@@ -40,7 +40,7 @@ export function PartnerCallerVerificationPolicy() {
 
 function PartnerPolicyGate() {
   const { t } = useTranslation('callerVerificationTech');
-  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const { slice, setDraft, retry } = useCallerVerificationDraft();
   if (slice.status === 'error') return <LoadFailed onRetry={retry} />;
   if (!slice.draft) return <p role="status" className="text-sm text-muted-foreground">{t('loading')}</p>;
@@ -53,8 +53,8 @@ function PartnerPolicyGate() {
         data={slice.draft.response}
         draft={slice.draft.draft}
         update={(key, next) => setDraft((v: CallerVerificationValue) => ({ ...v, draft: { ...v.draft, [key]: next } }))}
-        readOnly={!canManagePartnerWide}
-        disabled={!canManagePartnerWide}
+        readOnly={!mayChange}
+        disabled={!mayChange}
       />
     </div>
   );

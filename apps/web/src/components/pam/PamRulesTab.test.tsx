@@ -314,7 +314,7 @@ describe('PamRulesTab', () => {
     const rows = screen.getAllByTestId(/^pam-rule-row-/);
     // priority 10 sorts before priority 500
     expect(rows[0]).toHaveAttribute('data-testid', 'pam-rule-row-rule-1');
-    expect(screen.getByText('signer=Microsoft Corporation')).toBeInTheDocument();
+    expect(screen.getByText('Signed by Microsoft Corporation')).toBeInTheDocument();
   });
 
   describe('stale risk-tier badge (#3128)', () => {

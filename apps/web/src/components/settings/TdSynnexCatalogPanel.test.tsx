@@ -1,16 +1,17 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
 const navigateTo = vi.fn();
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login?next=/settings/catalog' }));
 
 import TdSynnexCatalogPanel from './TdSynnexCatalogPanel';
+import { SEARCH_DEBOUNCE_MS } from '../shared/filter/SearchBox';
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -142,6 +143,76 @@ describe('TdSynnexCatalogPanel', () => {
     expect(await screen.findByText('ThinkPad Dock')).toBeTruthy();
     expect(screen.getByText('USD 100.00')).toBeTruthy();
     expect(screen.getByText('5')).toBeTruthy();
+  });
+
+  it('sends the search on Enter only: not while typing, on leaving the box or on clearing it', async () => {
+    render(<TdSynnexCatalogPanel />);
+    await screen.findByTestId('td-synnex-panel');
+    const sent = () => fetchWithAuth.mock.calls.map((c) => String(c[0])).filter((url) => url.includes('/td-synnex/search?'));
+    const box = screen.getByRole('textbox', { name: 'Search by SKU, manufacturer part number, or product name' });
+    expect(box).toBe(screen.getByTestId('td-synnex-search-query'));
+    fireEvent.change(box, { target: { value: 'do' } });
+    fireEvent.change(box, { target: { value: 'dock' } });
+    fireEvent.blur(box);
+    // Longer than the pause after which the shared box sends elsewhere.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 50)); });
+    expect(sent()).toEqual([]);
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toContain('q=dock');
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Escape' }); });
+    expect(box).toHaveValue('');
+    expect(sent()).toHaveLength(1);
+  });
+
+  describe('two searches, the first one slower', () => {
+    const slowFirst = async () => {
+      let answerFirst!: (r: Response) => void;
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string) => (
+        url.includes('q=old') ? new Promise<Response>((resolve) => { answerFirst = resolve; }) : base(url)
+      ));
+      render(<TdSynnexCatalogPanel />);
+      await screen.findByTestId('td-synnex-panel');
+      const box = screen.getByTestId('td-synnex-search-query');
+      fireEvent.change(box, { target: { value: 'old' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      fireEvent.change(box, { target: { value: 'dock' } });
+      return { box, answerFirst: (r: Response) => act(async () => answerFirst(r)) };
+    };
+
+    it('keeps the answer to the newer search when the older one arrives late', async () => {
+      searchResponse = jsonResponse({ data: [product] });
+      const { box, answerFirst } = await slowFirst();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await screen.findByText('ThinkPad Dock');
+
+      await answerFirst(jsonResponse({ data: [{ ...product, sourceProductId: 'td-old', name: 'Old Dock' }] }));
+      expect(screen.getByText('ThinkPad Dock')).toBeTruthy();
+      expect(screen.queryByText('Old Dock')).toBeNull();
+    });
+
+    it('says nothing of an older search that fails late', async () => {
+      searchResponse = jsonResponse({ data: [product] });
+      const { box, answerFirst } = await slowFirst();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await screen.findByText('ThinkPad Dock');
+
+      await answerFirst(jsonResponse({ error: 'boom' }, 500));
+      expect(showToast).not.toHaveBeenCalled();
+      expect(screen.getByText('ThinkPad Dock')).toBeTruthy();
+    });
+
+    it('goes on saying that it searches until the newer answer is there', async () => {
+      const { box, answerFirst } = await slowFirst();
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string) => (url.includes('q=dock') ? new Promise<Response>(() => undefined) : base(url)));
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await answerFirst(jsonResponse({ data: [] }));
+      expect(screen.getByTestId('td-synnex-search')).toBeDisabled();
+    });
   });
 
   it('imports a selected product and calls the imported callback', async () => {

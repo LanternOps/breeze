@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { localizeIsoTimestamps, type OverdueDevice } from './backupDashboardHelpers';
+import { EntityLink } from '../shared/EntityLink';
 import '../../lib/i18n';
 
 /** One overdue device, in the overview card and in the list of all. */
@@ -8,7 +9,7 @@ export function OverdueDeviceRow({ device }: { device: OverdueDevice }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-md bg-muted/20 px-4 py-3">
       <div>
-        <p className="text-sm font-semibold text-foreground">{device.name}</p>
+        <p className="text-sm font-semibold text-foreground">{device.id ? <EntityLink kind="device" id={device.id} name={device.name} /> : device.name}</p>
         {device.siteName && <p className="text-xs text-muted-foreground">{device.siteName}</p>}
         {(device.online === false || device.running) && (
           <p className="text-xs text-muted-foreground">

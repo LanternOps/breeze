@@ -123,6 +123,7 @@ vi.mock('../db/schema', () => ({
     previousWatchdogTokenExpiresAt: 'devices.previousWatchdogTokenExpiresAt',
     orgId: 'devices.orgId',
     status: 'devices.status',
+    updateAttemptLastAt: 'devices.updateAttemptLastAt',
     lastSeenAt: 'devices.lastSeenAt',
     updatedAt: 'devices.updatedAt',
     siteId: 'devices.siteId',
@@ -460,8 +461,6 @@ vi.mock('../services/commandDispatch', () => ({
 // persister are mocked here — everything else in the guard chain is real.
 vi.mock('../services/agentWorkExpectation', () => ({
   claimConsumeOnce: vi.fn(),
-  consumeDispatchedExpectation: vi.fn(),
-  recordDispatchedExpectation: vi.fn(),
   refreshDispatchedExpectation: vi.fn(),
 }));
 
@@ -477,9 +476,16 @@ vi.mock('../jobs/backupEnqueue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../jobs/backupEnqueue')>();
   return {
     ...actual,
-    enqueueBackupResults: vi.fn(async () => 'queued-job-1'),
+    // Built for real, so the strict queue schema stays in every case below.
+    buildBackupResultsJob: vi.fn(actual.buildBackupResultsJob),
+    queueStoredBackupResult: vi.fn(),
   };
 });
+
+vi.mock('../services/backupReceivedResult', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backupReceivedResult')>()),
+  storeBackupResult: vi.fn(async () => 'stored'),
+}));
 
 vi.mock('../services/backupResultPersistence', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/backupResultPersistence')>();
@@ -621,13 +627,12 @@ import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import { endHeldDesktopSessionNow, holdDesktopPeerDropForReconnect } from '../services/desktopReconnectGrace';
 import { publishEvent } from '../services/eventBus';
 import {
-  consumeDispatchedExpectation,
-  recordDispatchedExpectation,
   refreshDispatchedExpectation,
 } from '../services/agentWorkExpectation';
 import { applyBackupCommandResultToJob } from '../services/backupResultPersistence';
 import { BACKUP_QUEUE_ACK_RESULT_STATUS, RESULT_PROCESSING_FAILED_RESULT_STATUS } from '../services/commandResultAcceptance';
-import { enqueueBackupResults } from '../jobs/backupEnqueue';
+import { buildBackupResultsJob, queueStoredBackupResult } from '../jobs/backupEnqueue';
+import { storeBackupResult } from '../services/backupReceivedResult';
 import { encryptSensitivePayloadFields } from '../services/sensitiveCommandPayload';
 import { resetAgentUpdateStatusCoalescerForTests } from '../services/agentUpdateStatusCoalescer';
 
@@ -4658,58 +4663,55 @@ describe('agent websocket command results', () => {
 // placement inside agentWs's orphaned command_result path — a backup job's
 // commandId has no device_commands row, so a result for it always resolves
 // via processOrphanedCommandResult — proving the started-ack and legacy
-// timeout guards return BEFORE consumeDispatchedExpectation runs (so the
-// one-shot expectation survives for the real terminal result), while a
-// genuine failure or a completed result still falls through to consume it.
+// timeout guards return BEFORE the result is stored (a job takes one, so the
+// real terminal result still finds its place), while a genuine failure or a
+// completed result is stored and queued. The storing itself, and what the agent
+// is answered when it fails, is proven in backupResultStored.integration.test.ts.
 describe('backup command_result non-terminal guards (guard ordering integration)', () => {
   const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
   const jobId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const backupJobRow = { id: jobId, orgId: 'org-123', deviceId: 'device-123', agentId: 'agent-123' };
 
-  async function sendRunResult(result: object | string, queued: boolean) {
-    vi.mocked(isRedisAvailable).mockReturnValue(queued);
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import('../jobs/backupEnqueue')>('../jobs/backupEnqueue');
+    vi.mocked(buildBackupResultsJob).mockReset().mockImplementation(actual.buildBackupResultsJob);
+    vi.mocked(queueStoredBackupResult).mockReset();
+    vi.mocked(storeBackupResult).mockReset().mockResolvedValue('stored');
+  });
+
+  async function sendRunResult(result: object | string) {
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
     vi.mocked(db.select)
       .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
     await handlers.onMessage({
       data: JSON.stringify({
         type: 'command_result', commandId: jobId, status: 'completed', result,
       }),
     } as any, ws as any);
+    return ws;
   }
 
   async function enqueueRunResult(stdout: object) {
-    await sendRunResult(JSON.stringify(stdout), true);
-    expect(enqueueBackupResults).toHaveBeenCalledOnce();
-    return JSON.stringify(vi.mocked(enqueueBackupResults).mock.calls[0]![3]);
+    await sendRunResult(JSON.stringify(stdout));
+    expect(queueStoredBackupResult).toHaveBeenCalledOnce();
+    return JSON.stringify(vi.mocked(storeBackupResult).mock.calls[0]![0].result);
   }
 
   const fit = { seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedFit: true };
-  it.each([true, false])('keeps the fit echoes from an outbox replay (queued %s)', async (queued) => {
+  it('keeps the fit echoes from an outbox replay', async () => {
     const result = {
       ...fit, jobId, status: 'completed', snapshot: { id: 'new', baseSnapshotId: 'parent' },
       filesBackedUp: 3, bytesBackedUp: 18, referencedFiles: 1, attestation: { statement: 'signed' },
     };
-    vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
-      applied: true, snapshotDbId: 'db-new', providerSnapshotId: 'new',
-    });
-    await sendRunResult(result, queued);
-    if (queued) {
-      const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
-      const { backupCommandResultSchema } = await import('./backup/resultSchemas');
-      const call = vi.mocked(enqueueBackupResults).mock.calls[0]!;
-      expect(call[0]).toBe(jobId);
-      expect(call[5]).toMatchObject({ dispatchExpectationVerified: true });
-      const payload = backupProcessResultSchema.parse(JSON.parse(JSON.stringify(call[3])));
-      expect(backupCommandResultSchema.parse(payload)).toEqual(result);
-    } else {
-      expect(applyBackupCommandResultToJob).toHaveBeenCalledWith(expect.objectContaining({
-        jobId, dispatchExpectationVerified: true, result: expect.objectContaining(result),
-      }));
-    }
+    await sendRunResult(result);
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+    expect(queueStoredBackupResult).toHaveBeenCalledExactlyOnceWith(jobId);
+    expect(storeBackupResult).toHaveBeenCalledExactlyOnceWith({ jobId, deviceId: 'device-123', result: expect.any(Object) });
+    const payload = backupProcessResultSchema.parse(JSON.parse(JSON.stringify(vi.mocked(storeBackupResult).mock.calls[0]![0].result)));
+    expect(backupCommandResultSchema.parse(payload)).toEqual(result);
   });
 
   it('preserves a fit with coverage for the job to reject', async () => {
@@ -4829,7 +4831,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     expect(setArg.status).toBe('running');
 
     expect(refreshDispatchedExpectation).toHaveBeenCalledWith('backup', 'device-123', jobId);
-    expect(consumeDispatchedExpectation).not.toHaveBeenCalled();
+    expect(storeBackupResult).not.toHaveBeenCalled();
     expect(applyBackupCommandResultToJob).not.toHaveBeenCalled();
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
   });
@@ -4864,7 +4866,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     expect(JSON.stringify(setArg.status)).toContain("'pending'::backup_status");
 
     expect(refreshDispatchedExpectation).toHaveBeenCalledWith('backup', 'device-123', jobId);
-    expect(consumeDispatchedExpectation).not.toHaveBeenCalled();
+    expect(storeBackupResult).not.toHaveBeenCalled();
     expect(applyBackupCommandResultToJob).not.toHaveBeenCalled();
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
   });
@@ -4893,13 +4895,13 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('started-ack from agent'));
     expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('Ignoring started-ack for already-terminal backup job'));
     expect(refreshDispatchedExpectation).not.toHaveBeenCalled();
-    expect(consumeDispatchedExpectation).not.toHaveBeenCalled();
+    expect(storeBackupResult).not.toHaveBeenCalled();
 
     logSpy.mockRestore();
     debugSpy.mockRestore();
   });
 
-  it('legacy "command timed out" result is dropped without consuming the expectation or failing the job', async () => {
+  it('legacy "command timed out" result is dropped without storing it or failing the job', async () => {
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
     vi.mocked(db.select)
       .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
@@ -4918,7 +4920,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     } as any, ws as any);
 
     expect(db.update).not.toHaveBeenCalled();
-    expect(consumeDispatchedExpectation).not.toHaveBeenCalled();
+    expect(storeBackupResult).not.toHaveBeenCalled();
     expect(applyBackupCommandResultToJob).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Ignoring legacy 10-minute timed-out result'));
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
@@ -4926,185 +4928,55 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     warnSpy.mockRestore();
   });
 
-  it('a genuine (non-timeout) failure result still consumes the expectation and fails the job', async () => {
+  /** One result over the socket; the answers the agent got. */
+  async function sendResult(result: Record<string, unknown>) {
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
     vi.mocked(db.select)
       .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
       .mockReturnValueOnce(selectAgentDevice([]) as any)
       .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
+    await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId: jobId, ...result }) } as any, ws as any);
+    return vi.mocked(ws.send).mock.calls.map(([text]) => JSON.parse(text as string)).filter((answer) => answer.commandId === jobId);
+  }
 
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
-    vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
-      applied: true,
-      snapshotDbId: null,
-      providerSnapshotId: null,
-    });
-
-    await handlers.onMessage({
-      data: JSON.stringify({
-        type: 'command_result',
-        commandId: jobId,
-        status: 'failed',
-        error: 'disk full',
-      })
-    } as any, ws as any);
-
-    expect(consumeDispatchedExpectation).toHaveBeenCalledWith('backup', 'device-123', jobId);
-    expect(applyBackupCommandResultToJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        jobId,
-        orgId: 'org-123',
-        deviceId: 'device-123',
-        resultStatus: 'failed',
-      })
-    );
-    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  it('stores and queues a genuine (non-timeout) failure', async () => {
+    expect(await sendResult({ status: 'failed', error: 'disk full' })).toEqual([{ type: 'ack', commandId: jobId }]);
+    expect(storeBackupResult).toHaveBeenCalledWith({ jobId, deviceId: 'device-123', result: { status: 'failed', error: 'disk full' } });
+    expect(queueStoredBackupResult).toHaveBeenCalledWith(jobId);
   });
 
-  it('a completed result still consumes the expectation and completes the job', async () => {
-    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
-      .mockReturnValueOnce(selectAgentDevice([]) as any)
-      .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
-
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
-    vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
-      applied: true,
-      snapshotDbId: 'snap-db-1',
-      providerSnapshotId: 'snap-1',
-    });
-
-    await handlers.onMessage({
-      data: JSON.stringify({
-        type: 'command_result',
-        commandId: jobId,
-        status: 'completed',
-        result: JSON.stringify({ snapshotId: 'snap-1', filesBackedUp: 5, bytesBackedUp: 1000 }),
-      })
-    } as any, ws as any);
-
-    expect(consumeDispatchedExpectation).toHaveBeenCalledWith('backup', 'device-123', jobId);
-    expect(applyBackupCommandResultToJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        jobId,
-        resultStatus: 'completed',
-        result: expect.objectContaining({ snapshotId: 'snap-1' }),
-      })
-    );
-    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  // #3000: the agent reports a partial run as success:true with an inner status
+  // of `partial`; the outer status stays `completed`, so `agentStatus` is the
+  // ONLY carrier. Collapsing them into one key would make `partial` unreachable.
+  it('keeps the agent partial status alongside the outer status', async () => {
+    await sendResult({ status: 'completed', result: JSON.stringify({ snapshotId: 'snap-1', status: 'partial', filesBackedUp: 1, errorCount: 21 }) });
+    expect(storeBackupResult).toHaveBeenCalledWith(expect.objectContaining({
+      result: expect.objectContaining({ status: 'completed', agentStatus: 'partial', snapshotId: 'snap-1' }),
+    }));
   });
 
-  // #3000 wire plumbing, Redis-DOWN (inline) path. The agent reports a partial
-  // run as success:true with an inner status of `partial`; the outer status
-  // stays `completed`, so `agentStatus` is the ONLY carrier. Deleting that one
-  // argument makes the whole feature a silent no-op, which is why it is
-  // asserted explicitly rather than via objectContaining on `result`.
-  it('forwards the agent partial status inline when Redis is unavailable', async () => {
-    vi.mocked(isRedisAvailable).mockReturnValue(false);
-    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
-      .mockReturnValueOnce(selectAgentDevice([]) as any)
-      .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
-
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
-    vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
-      applied: true,
-      snapshotDbId: 'snap-db-1',
-      providerSnapshotId: 'snap-1',
-    });
-
-    await handlers.onMessage({
-      data: JSON.stringify({
-        type: 'command_result',
-        commandId: jobId,
-        status: 'completed',
-        result: JSON.stringify({
-          snapshotId: 'snap-1',
-          status: 'partial',
-          filesBackedUp: 1,
-          bytesBackedUp: 85,
-          errorCount: 21,
-        }),
-      })
-    } as any, ws as any);
-
-    expect(applyBackupCommandResultToJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        jobId,
-        resultStatus: 'completed',
-        agentStatus: 'partial',
-      })
-    );
+  it.each(['duplicate', 'not_sent'] as const)('acknowledges a result that the job does not take (%s), and queues nothing', async (outcome) => {
+    vi.mocked(storeBackupResult).mockResolvedValue(outcome);
+    expect(await sendResult({ status: 'completed', result: JSON.stringify({ snapshotId: 'snap-1' }) })).toEqual([{ type: 'ack', commandId: jobId }]);
+    expect(queueStoredBackupResult).not.toHaveBeenCalled();
   });
 
-  // Same, Redis-UP (queued) path. This one also pins the two-key design: the
-  // outer `status` must stay `completed` while the agent's own status rides
-  // `agentStatus`. Collapsing them into one key would make `partial`
-  // unreachable through the queue.
-  it('enqueues the agent partial status alongside the outer status when Redis is up', async () => {
-    vi.mocked(isRedisAvailable).mockReturnValue(true);
-    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
-      .mockReturnValueOnce(selectAgentDevice([]) as any)
-      .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
-
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
-
-    await handlers.onMessage({
-      data: JSON.stringify({
-        type: 'command_result',
-        commandId: jobId,
-        status: 'completed',
-        result: JSON.stringify({
-          snapshotId: 'snap-1',
-          status: 'partial',
-          filesBackedUp: 1,
-          errorCount: 21,
-        }),
-      })
-    } as any, ws as any);
-
-    expect(enqueueBackupResults).toHaveBeenCalledWith(
-      jobId,
-      'org-123',
-      'device-123',
-      expect.objectContaining({ status: 'completed', agentStatus: 'partial' }),
-      expect.anything(),
-      // The expectation was consumed before enqueueing, so the consumer may
-      // record a snapshot attestation for this result.
-      { dispatchExpectationVerified: true }
-    );
+  it('does not acknowledge a result that could not be stored', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(storeBackupResult).mockRejectedValue(new Error('database is not reachable'));
+    expect(await sendResult({ status: 'completed', result: JSON.stringify({ snapshotId: 'snap-1' }) }))
+      .toEqual([expect.objectContaining({ type: 'error', code: 'RESULT_PROCESSING_FAILED', commandId: jobId })]);
+    expect(queueStoredBackupResult).not.toHaveBeenCalled();
   });
 
   // #5413 lesson (a). The strict queue schema (jobs/queueSchemas.ts) validates
-  // the SAME payload the route schema already accepted. When the two drift —
-  // as they did over `originalPath` on VSS-backed Windows runs — the enqueue
-  // throws a ZodError AFTER the dispatch expectation was consumed, and the old
-  // catch just re-recorded the expectation and dropped the result. That left
-  // three Windows file jobs `running` forever with the device online, a full
-  // transferredSize, a snapshotId, no snapshot row and no reaper rule covering
-  // "result rejected". A schema rejection is deterministic — retrying the same
-  // result can only be rejected again — so it must fail the job loudly.
+  // the SAME payload the route schema already accepted. When the two drift, as
+  // they did over `originalPath` on VSS-backed Windows runs, retrying the same
+  // result can only be rejected again, so the job must fail loudly instead of
+  // staying `running` with a result that nothing takes.
   it('fails the backup job loudly when the strict queue schema rejects the result (#5413)', async () => {
-    vi.mocked(isRedisAvailable).mockReturnValue(true);
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
-    vi.mocked(db.select)
-      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
-      .mockReturnValueOnce(selectAgentDevice([]) as any)
-      .mockReturnValueOnce(selectWithInnerJoin([backupJobRow]) as any);
-
-    vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
-    vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
-      applied: true,
-      snapshotDbId: null,
-      providerSnapshotId: null,
-    });
-    // Reproduce the real failure: the queue-side parse refuses an unmodeled key.
-    vi.mocked(enqueueBackupResults).mockImplementationOnce(async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(buildBackupResultsJob).mockImplementationOnce(() => {
       throw new z.ZodError([
         {
           code: 'unrecognized_keys',
@@ -5115,40 +4987,12 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       ]);
     });
 
-    await handlers.onMessage({
-      data: JSON.stringify({
-        type: 'command_result',
-        commandId: jobId,
-        status: 'completed',
-        result: JSON.stringify({
-          snapshotId: 'snap-1',
-          status: 'completed',
-          filesBackedUp: 1,
-          snapshot: {
-            id: 'snap-1',
-            files: [{ sourcePath: '\\\\?\\GLOBALROOT\\x', originalPath: 'C:\\x', backupPath: 'o/1' }],
-          },
-        }),
-      })
-    } as any, ws as any);
+    expect(await sendResult({ status: 'completed', result: JSON.stringify({ snapshotId: 'snap-1', status: 'completed' }) }))
+      .toEqual([{ type: 'ack', commandId: jobId }]);
 
-    // The job is driven terminal with a diagnosable error rather than left running.
-    expect(applyBackupCommandResultToJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        jobId,
-        orgId: 'org-123',
-        deviceId: 'device-123',
-        resultStatus: 'failed',
-        result: expect.objectContaining({
-          error: expect.stringContaining('rejected by the server queue-result schema'),
-        }),
-      })
-    );
-    // And the expectation is NOT re-armed — a retry of the identical payload
-    // would be rejected identically, so re-arming only re-hangs the job.
-    expect(recordDispatchedExpectation).not.toHaveBeenCalled();
-
-    errorSpy.mockRestore();
+    const failure = { status: 'failed', error: expect.stringMatching(/rejected by the server queue-result schema.*originalPath/) };
+    expect(storeBackupResult).toHaveBeenCalledExactlyOnceWith({ jobId, deviceId: 'device-123', result: failure });
+    expect(queueStoredBackupResult).toHaveBeenCalledWith(jobId);
   });
 });
 
@@ -5790,7 +5634,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(settled).toBe(1);
     // The open keeps 'updating' (agentPresenceLifecycle.integration runs it on Postgres).
     expect(sets[0]).toEqual({ status: expect.anything(), lastSeenAt: expect.any(Date), updatedAt: expect.any(Date) });
-    expect(sqlText(sets[0]!.status)).toContain("= 'updating' THEN");
+    expect(sqlText(sets[0]!.status)).toMatch(/= 'updating' AND .*update_?attempt_?last_?at.*interval '1 millisecond' THEN/i);
 
     // A failed answer, then the same lease: it never lapsed.
     presenceRenewMock.mockResolvedValueOnce({ result: 'error' });

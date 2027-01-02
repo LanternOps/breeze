@@ -80,6 +80,9 @@ describe('sessionEndingText', () => {
     expect(sessionEndingText({ reason: 'revoked', detail: 'permissions_changed' }, ENGLISH)).toBe(
       'Your remote access permissions changed, so the session was ended.',
     );
+    expect(sessionEndingText({ reason: 'revoked', detail: 'signed_out' }, ENGLISH)).toBe(
+      'You signed out, so the session ended.',
+    );
     expect(sessionEndingText({ reason: 'revoked', detail: 'something_new' }, ENGLISH)).toBe(
       'Your access to this session was revoked.',
     );
@@ -100,6 +103,7 @@ describe('sessionEndingText', () => {
 describe('serverEndReasonText', () => {
   it('humanizes the API revocation code stored on the session row', () => {
     expect(serverEndReasonText('revoked:session_ended', ENGLISH)).toBe('The session was ended from the Breeze dashboard.');
+    expect(serverEndReasonText('revoked:signed_out', ENGLISH)).toBe('You signed out, so the session ended.');
     expect(serverEndReasonText('revoked:hard_deadline', ENGLISH)).toBe('The session reached its maximum length.');
   });
 

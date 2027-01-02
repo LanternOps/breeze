@@ -4,77 +4,31 @@ import '@/lib/i18n';
 import { History } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency } from '@/lib/i18n/format';
 import { formatTimeAgo } from '@/lib/formatTime';
-import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import type { AiAgentRunListItemDto, AiAgentRunStatus } from '@breeze/shared';
-import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
+import { usePageHistory } from '@/lib/usePageHistory';
 import ReadFailed from '../shared/ReadFailed';
 import { LinkOrganizationNotice, OrganizationRefused, useOrganizationRefused } from './LinkOrganization';
-import { OrganizationFilter, useOrganizationFilter } from './OrganizationFilter';
+import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { RunFilterBar } from './RunFilterBar';
+import type { CountedRuns } from './runFilterQuery';
+import { statusLabel, triggerLabel, verdictName } from './runLabels';
 import { RunTrigger } from './RunTrigger';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { useRunFilters } from './useRunFilters';
 import { isStoppableRunStatus, useStopRun } from './StopRunControl';
 
 // SSR-safe: reading `window` inside an effect (not a `useState` initializer)
 // avoids the hydration-mismatch class useHashState.ts documents — this page
 // mounts `client:load` (index.astro), so it IS server-rendered first.
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-
-/**
- * Review finding #2 (agent → runs deep link): the hash form wins over the
- * legacy `?agentId=` query param, per CLAUDE.md's hash-for-transient-UI-state
- * convention — the query param is kept only for whatever already links to it.
- *
- * Review finding #1: a malformed percent-escape (`#agent=%`) makes
- * `decodeURIComponent` throw. Uncaught, that exception fires inside the
- * mount layout effect, before the gated first fetch ever runs — the page
- * renders blank forever. The whole parse is wrapped so a bad hash degrades
- * to "no deep link" instead of taking the page down with it.
- */
-function parseAgentIdFromLocation(): string | undefined {
-  if (typeof window === 'undefined') return undefined;
-  try {
-    const hash = window.location.hash.replace(/^#/, '');
-    const hashMatch = /(?:^|&)agent=([^&]*)/.exec(hash);
-    if (hashMatch?.[1]) return decodeURIComponent(hashMatch[1]);
-    const fromQuery = new URLSearchParams(window.location.search).get('agentId');
-    return fromQuery || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseStatusFromLocation(): AiAgentRunStatus | '' {
-  if (typeof window === 'undefined') return '';
-  const [status] = parseHashGrammar(window.location.hash, []).params.status ?? [];
-  return AI_AGENT_RUN_STATUSES.find((known) => known === status) ?? '';
-}
-
-function parseOrgFromLocation(): string {
-  if (typeof window === 'undefined') return '';
-  return parseHashGrammar(window.location.hash, []).params.org?.[0] ?? '';
-}
-
-/** Puts the filters into the address. The legacy `?agentId=` goes: it would come back on a reload. */
-function writeFiltersToLocation(agentId: string, status: string, orgId: string): void {
-  const search = new URLSearchParams(window.location.search);
-  search.delete('agentId');
-  const query = search.toString();
-  const hash = writeHashKeys(window.location.hash, {
-    agent: agentId ? [agentId] : null,
-    status: status ? [status] : null,
-    org: orgId ? [orgId] : null,
-  }, []);
-  replaceUrl(`${window.location.pathname}${query ? `?${query}` : ''}${hash}`);
-}
 
 /** Cost is per-run spend, not every viewer wants it on screen by default — a
  *  simple, per-viewer, persisted-but-not-synced preference (no cross-tab/
@@ -196,67 +150,10 @@ function LiveIndicator({ label, testId = 'run-live-indicator' }: { label: string
   );
 }
 
-// Literal-key label lookups (not dynamic t()) so the keyUsage guard can verify
-// every enum label statically — see DeviceChangeHistoryTab's typeLabel/actionLabel.
-function statusLabel(t: (key: string) => string, value: AiAgentRunStatus): string {
-  switch (value) {
-    case 'queued':
-      return t('aiAgentsPage.runs.statuses.queued');
-    case 'running':
-      return t('aiAgentsPage.runs.statuses.running');
-    case 'awaiting_approval':
-      return t('aiAgentsPage.runs.statuses.awaiting_approval');
-    case 'completed':
-      return t('aiAgentsPage.runs.statuses.completed');
-    case 'failed':
-      return t('aiAgentsPage.runs.statuses.failed');
-    case 'cancelled':
-      return t('aiAgentsPage.runs.statuses.cancelled');
-    case 'expired':
-      return t('aiAgentsPage.runs.statuses.expired');
-    case 'skipped':
-      return t('aiAgentsPage.runs.statuses.skipped');
-    case 'blocked':
-      return t('aiAgentsPage.runs.statuses.blocked');
-    default:
-      return value;
-  }
-}
-
 function verdictLabel(t: (key: string) => string, value: string | null, status?: string | null): string {
   // #13285: never tell the reader a run that did not finish reviewed nothing-needed.
-  if (isUnreviewedTerminalStatus(status) && (value === null || value === 'no_action')) {
-    return t('aiAgentsPage.runs.verdicts.none');
-  }
-  switch (value) {
-    case 'remediated':
-      return t('aiAgentsPage.runs.verdicts.remediated');
-    case 'needs_attention':
-      return t('aiAgentsPage.runs.verdicts.needs_attention');
-    case 'partial':
-      return t('aiAgentsPage.runs.verdicts.partial');
-    case 'no_action':
-      return t('aiAgentsPage.runs.verdicts.no_action');
-    default:
-      return t('aiAgentsPage.runs.verdicts.pending');
-  }
-}
-
-function triggerLabel(t: (key: string) => string, value: string): string {
-  switch (value) {
-    case 'alert':
-      return t('aiAgentsPage.runs.triggers.alert');
-    case 'manual':
-      return t('aiAgentsPage.runs.triggers.manual');
-    case 'schedule':
-      return t('aiAgentsPage.runs.triggers.schedule');
-    case 'ticket':
-      return t('aiAgentsPage.runs.triggers.ticket');
-    case 'anomaly':
-      return t('aiAgentsPage.runs.triggers.anomaly');
-    default:
-      return value;
-  }
+  if (isUnreviewedTerminalStatus(status) && (value === null || value === 'no_action')) return verdictName(t, 'none');
+  return value === null ? t('aiAgentsPage.runs.verdicts.pending') : verdictName(t, value);
 }
 
 /** Loose local alias — the shared badges/cells below need the optional
@@ -275,6 +172,22 @@ type TFn = (key: string, options?: Record<string, unknown>) => string;
  */
 function findingsOverrideActive(run: AiAgentRunListItemDto): boolean {
   return run.findingsToReview > 0 && verdictTone(run.runVerdict ?? '') !== 'danger';
+}
+
+/** What a link from an impact figure shows, in words. The days are UTC days, as the figure counts them. */
+function countedLabel(t: TFn, { counter, from, to }: CountedRuns): string {
+  const days = {
+    from: formatDate(from, { timeZone: 'UTC', month: 'short', day: 'numeric' }),
+    to: formatDate(to, { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }),
+  };
+  switch (counter) {
+    case 'ticketsTriaged':
+      return t('aiAgentsRuns.filters.counted.ticketsTriaged', days);
+    case 'narrativesDelivered':
+      return t('aiAgentsRuns.filters.counted.narrativesDelivered', days);
+    case 'fleetDesignsDelivered':
+      return t('aiAgentsRuns.filters.counted.fleetDesignsDelivered', days);
+  }
 }
 
 /**
@@ -563,27 +476,12 @@ export default function RunsListPage() {
   const [loadMoreError, setLoadMoreError] = useState<string>();
   const [nextCursor, setNextCursor] = useState<string | null>(null);
 
-  const [agentFilter, setAgentFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<AiAgentRunStatus | ''>('');
-  const [askedOrg, setAskedOrg] = useState('');
-  const orgFilter = useOrganizationFilter(askedOrg);
+  usePageHistory();
+  const filters = useRunFilters(t);
+  const { ready, held, orgFilter, askedOrg, agentId: agentFilter, addTo: addFilterTo, remove: removeFilter } = filters;
+  const { clearFilters } = filters.bar;
   const orgRefused = useOrganizationRefused(orgFilter, errorStatus);
-  const hasActiveFilter = Boolean(agentFilter || statusFilter || orgFilter);
-
-  const changeFilters = useCallback((agentId: string, status: AiAgentRunStatus | '', orgId: string) => {
-    setAgentFilter(agentId);
-    setStatusFilter(status);
-    setAskedOrg(orgId);
-    writeFiltersToLocation(agentId, status, orgId);
-  }, []);
-  // A switch to the organization of the link is a step into that link: its other filters stay.
-  useEffect(() => keepHashAcrossOrgSwitch(() => {
-    const orgId = parseOrgFromLocation();
-    return orgId && orgId === useOrgStore.getState().currentOrgId
-      ? writeHashKeys(window.location.hash, { org: null }, [])
-      : null;
-  }), []);
-  const clearFilters = useCallback(() => changeFilters('', '', ''), [changeFilters]);
+  const hasActiveFilter = filters.active;
 
   // When the shown runs were last read, and whether a live update failed since.
   const [readAt, setReadAt] = useState<string | null>(null);
@@ -606,42 +504,8 @@ export default function RunsListPage() {
     });
   }, []);
 
-  // Review finding #2 — deep link from the agents list: `?agentId=` and the
-  // hash form `#agent=<id>` both pre-select the agent filter, hash winning.
-  // Starts at the SSR-safe default ('') and adopts the URL post-mount, before
-  // paint, so a deep link lands on the right filter without a flash of the
-  // unfiltered list (same rationale as useHashState.ts).
-  //
-  // `deepLinkResolved` gates the very first fetch (below) so it can never
-  // race the deep-link's own `setAgentFilter` — both are set in the same
-  // layout-effect pass, so the first fetch effect that's allowed to run
-  // always sees the resolved filter, regardless of exactly how React
-  // schedules the layout-effect-triggered re-render relative to the mount's
-  // passive effects.
-  //
-  // Review finding #5: `applyDeepLink` now sets the filter unconditionally
-  // (falling back to `''`), not just when a value is present — the previous
-  // guard meant navigating the hash away (`#agent=a1` → no hash) left the
-  // stale filter applied forever, since `hashchange` fired with `fromUrl ===
-  // undefined` and the old `if (fromUrl !== undefined)` skipped clearing it.
-  //
-  // Review finding #5 also moves the cost-preference read into this same
-  // layout effect (it used to be a separate passive `useEffect`, so
-  // `showCost` flipped true a tick after the deep-link filter resolved,
-  // instead of both settling in the same pre-paint pass).
-  const [deepLinkResolved, setDeepLinkResolved] = useState(false);
-  useIsomorphicLayoutEffect(() => {
-    setShowCost(readShowCost());
-    const applyDeepLink = () => {
-      setAgentFilter(parseAgentIdFromLocation() ?? '');
-      setStatusFilter(parseStatusFromLocation());
-      setAskedOrg(parseOrgFromLocation());
-      setDeepLinkResolved(true);
-    };
-    applyDeepLink();
-    window.addEventListener('hashchange', applyDeepLink);
-    return () => window.removeEventListener('hashchange', applyDeepLink);
-  }, []);
+  // Review finding #5: before the first paint, so the column does not appear a tick later.
+  useIsomorphicLayoutEffect(() => setShowCost(readShowCost()), []);
 
   // Monotonic request id — same stale-response guard as DeviceChangeHistoryTab:
   // a fresh page-1 load (filter change) bumps it so a late "Load more" response
@@ -670,9 +534,9 @@ export default function RunsListPage() {
   }, []);
 
   // Review finding #3: only flips true once the agents list has actually
-  // loaded successfully — a fetch failure leaves it false so a deep-linked
-  // `agentFilter` is never dropped just because we couldn't confirm it
-  // against an incomplete (empty) options list.
+  // loaded, so that an agent of the address is called "not in the list" only
+  // when that is known. The list leaves out agents that are switched off, and
+  // their runs are still there: the filter stays, and the server is asked with it.
   const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [agentsFailed, setAgentsFailed] = useState(false);
   const loadAgents = useCallback(async () => {
@@ -699,20 +563,6 @@ export default function RunsListPage() {
     void loadAgents();
   }, [loadAgents]);
 
-  // Review finding #3: a deep-linked `#agent=<id>` whose id matches nothing
-  // in the loaded agents list (a stale link, a deleted/renamed agent, or a
-  // partner-wide agent invisible under this caller's RLS context) desyncs
-  // the filter — the dropdown falls back to its first option ("All agents")
-  // while `agentFilter` state still holds the unmatched id, so every request
-  // keeps sending an `agentId` the UI no longer visibly reflects. Once the
-  // agents list has genuinely loaded, drop a filter that matches nothing and
-  // take it out of the hash so the URL doesn't keep re-asserting it.
-  useEffect(() => {
-    if (!agentsLoaded || !agentFilter) return;
-    if (agents.some((agent) => agent.id === agentFilter)) return;
-    changeFilters('', statusFilter, askedOrg);
-  }, [agentsLoaded, agents, agentFilter, statusFilter, askedOrg, changeFilters]);
-
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
       if (!append) {
@@ -735,9 +585,7 @@ export default function RunsListPage() {
       }
       try {
         const params = new URLSearchParams({ limit: String(PAGE_LIMIT) });
-        if (agentFilter) params.set('agentId', agentFilter);
-        if (statusFilter) params.set('status', statusFilter);
-        if (orgFilter) params.set('orgId', orgFilter);
+        addFilterTo(params, Date.now());
         if (cursor) params.set('cursor', cursor);
 
         const response = await fetchWithAuth(`/ai/agents/runs?${params.toString()}`);
@@ -790,15 +638,24 @@ export default function RunsListPage() {
         }
       }
     },
-    [agentFilter, statusFilter, orgFilter, currentOrgId, stableT, markRead],
+    [addFilterTo, currentOrgId, stableT, markRead],
   );
 
   useEffect(() => {
-    if (!deepLinkResolved) return;
+    if (!ready) return;
     setRuns([]);
     setNextCursor(null);
+    if (held) {
+      // Nothing is asked for, and an answer still under way is of another filter.
+      requestIdRef.current += 1;
+      setLoading(false);
+      setError(undefined);
+      setErrorStatus(null);
+      setRefreshFailed(false);
+      return;
+    }
     void fetchPage(null, false);
-  }, [fetchPage, deepLinkResolved]);
+  }, [fetchPage, ready, held]);
 
   /**
    * Background poll: re-fetches page 1 under the current filters.
@@ -828,9 +685,7 @@ export default function RunsListPage() {
     const requestId = requestIdRef.current;
     try {
       const params = new URLSearchParams({ limit: String(PAGE_LIMIT) });
-      if (agentFilter) params.set('agentId', agentFilter);
-      if (statusFilter) params.set('status', statusFilter);
-      if (orgFilter) params.set('orgId', orgFilter);
+      addFilterTo(params, Date.now());
       const response = await fetchWithAuth(`/ai/agents/runs?${params.toString()}`);
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       if (!response.ok) {
@@ -872,18 +727,24 @@ export default function RunsListPage() {
     } catch {
       if (mountedRef.current && requestId === requestIdRef.current) setRefreshFailed(true);
     }
-  }, [agentFilter, statusFilter, orgFilter, markRead]);
+  }, [addFilterTo, markRead]);
 
   // #12951 — Stop. Take the status the server reported for that row at once
   // (a row past page 1 is not refreshed by the poll), then re-read page 1.
+  // Stop may settle after the filter changed: what is read then is the list on screen, and
+  // not while its own first read is under way, whose answer it would take the place of.
+  const readShownRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    readShownRef.current = held || loading ? () => {} : () => void pollListSilently();
+  }, [held, loading, pollListSilently]);
   const handleStopSettled = useCallback(
     (runId: string, status: AiAgentRunStatus | null) => {
       if (status) {
         setRuns((prev) => prev.map((run) => (run.id === runId ? { ...run, status } : run)));
       }
-      void pollListSilently();
+      readShownRef.current();
     },
-    [pollListSilently],
+    [],
   );
   const stopRun = useStopRun({ onSettled: handleStopSettled });
   const stopFor = (run: AiAgentRunListItemDto) =>
@@ -898,25 +759,25 @@ export default function RunsListPage() {
     // its own (review finding P2-1 only asks for the idle cadence on the
     // unfiltered page-1 view — a filtered terminal-only result set is inert).
     // One organization's runs are updated here as when the header selects it.
-    if (!hasLiveRun && (agentFilter || statusFilter)) return undefined;
+    if (held || (!hasLiveRun && filters.narrowed)) return undefined;
     const intervalMs = hasLiveRun ? LIST_POLL_INTERVAL_MS : LIST_IDLE_POLL_INTERVAL_MS;
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') void pollListSilently();
     }, intervalMs);
     return () => clearInterval(interval);
-  }, [hasLiveRun, agentFilter, statusFilter, pollListSilently]);
+  }, [held, hasLiveRun, filters.narrowed, pollListSilently]);
 
   const handleRowNavigate = useCallback((runId: string) => {
     window.location.assign(`/ai-agents/runs/${runId}`);
   }, []);
 
   // UI critique finding #4 — a truly empty, unfiltered list has nothing to
-  // filter yet, so the agent/status selects and the cost toggle only add
+  // filter yet, so the filter bar and the cost toggle only add
   // noise above the empty state's own configure-agents CTA. Still shown
   // while loading (we don't yet know the count) or erroring, and shown the
   // moment ANY filter is active (e.g. a deep link into a zero-total org) so
   // the active filter and its Clear affordance stay visible.
-  const showFilterChrome = loading || Boolean(error) || runs.length > 0 || hasActiveFilter;
+  const showFilterChrome = loading || held || Boolean(error) || runs.length > 0 || hasActiveFilter;
 
   return (
     <div className="space-y-6" data-testid="runs-list-page">
@@ -927,7 +788,7 @@ export default function RunsListPage() {
         title={t('aiAgentsPage.runs.title')}
         description={t('aiAgentsPage.runs.description')}
         actions={
-          showFilterChrome || agentKinds.has('research') || agentKinds.has('designer') ? (
+          agentKinds.has('research') || agentKinds.has('designer') ? (
             <>
               {agentKinds.has('research') && (
                 <a
@@ -947,79 +808,35 @@ export default function RunsListPage() {
                   {t('aiAgentsRuns.headerLinks.fleetDesignReport')}
                 </a>
               )}
-              {showFilterChrome && (
-            <>
-              <select
-                data-testid="runs-list-filter-agent"
-                aria-label={t('aiAgentsPage.runs.filters.agent')}
-                value={agentFilter}
-                onChange={(event) => changeFilters(event.target.value, statusFilter, askedOrg)}
-                className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">{t('aiAgentsPage.runs.filters.allAgents')}</option>
-                {agents.map((agent) => (
-                  <option key={agent.id} value={agent.id}>
-                    {agent.name}
-                  </option>
-                ))}
-                {/* The filter in force stays readable when the agents are not. */}
-                {agentsFailed && agentFilter && !agents.some((agent) => agent.id === agentFilter) && (
-                  <option value={agentFilter}>
-                    {runs.find((run) => run.agentId === agentFilter)?.agentName ?? t('aiAgentsPage.runs.noAgent')}
-                  </option>
-                )}
-              </select>
-              {agentsFailed && (
-                <ReadFailed
-                  message={t('aiAgentsRuns.list.agentsFailed')}
-                  onRetry={loadAgents}
-                  testId="runs-list-agents-failed"
-                  retryTestId="runs-list-agents-retry"
-                />
-              )}
+            </>
+          ) : undefined
+        }
+      />
 
-              <select
-                data-testid="runs-list-filter-status"
-                aria-label={t('aiAgentsPage.runs.filters.status')}
-                value={statusFilter}
-                onChange={(event) => changeFilters(agentFilter, event.target.value as AiAgentRunStatus | '', askedOrg)}
-                className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">{t('aiAgentsPage.runs.filters.allStatuses')}</option>
-                {AI_AGENT_RUN_STATUSES.map((value) => (
-                  <option key={value} value={value}>
-                    {statusLabel(t, value)}
-                  </option>
-                ))}
-              </select>
-
-              <OrganizationFilter
-                value={orgFilter}
-                onChange={(orgId) => changeFilters(agentFilter, statusFilter, orgId)}
-                className="max-w-full sm:max-w-56"
-                testId="runs-list-filter-org"
-              />
-
-              {hasActiveFilter && (
-                <button
-                  type="button"
-                  data-testid="runs-list-clear-filters"
-                  onClick={clearFilters}
-                  className="text-sm text-muted-foreground hover:text-foreground hover:underline"
-                >
-                  {t('aiAgentsRuns.list.clearFilters')}
-                </button>
-              )}
-
-              {/* UI critique finding #5 — a pressed toggle must read as
-                  clearly ON (not merely muted-foreground, which reads as
-                  disabled in dark mode) in both themes. */}
+      {showFilterChrome && (
+        <div className="space-y-2">
+          <RunFilterBar
+            state={filters.bar}
+            supports={filters.supports}
+            agents={agents}
+            agentsLoaded={agentsLoaded}
+            agentName={runs.find((run) => run.agentId === agentFilter)?.agentName ?? undefined}
+            presetChip={filters.counted ? {
+              label: countedLabel(t, filters.counted),
+              onRemove: filters.removeCounted,
+              clearedWithFilters: true,
+              testId: 'runs-list-counted',
+            } : undefined}
+            // UI critique finding #5 — a pressed toggle must read as clearly ON
+            // (not merely muted-foreground, which reads as disabled in dark
+            // mode) in both themes.
+            end={
               <button
                 type="button"
                 data-testid="runs-list-toggle-cost"
                 aria-pressed={showCost}
                 onClick={toggleShowCost}
-                className={`rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                className={`rounded-md border px-2 py-1 text-xs font-medium transition-colors max-sm:min-h-10 ${
                   showCost
                     ? 'border-primary/50 bg-primary/10 text-primary'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -1027,12 +844,22 @@ export default function RunsListPage() {
               >
                 {showCost ? t('aiAgentsRuns.list.hideCost') : t('aiAgentsRuns.list.showCost')}
               </button>
-            </>
-              )}
-            </>
-          ) : undefined
-        }
-      />
+            }
+          />
+          {agentsFailed && (
+            <ReadFailed
+              message={t('aiAgentsRuns.list.agentsFailed')}
+              onRetry={loadAgents}
+              testId="runs-list-agents-failed"
+              retryTestId="runs-list-agents-retry"
+            />
+          )}
+        </div>
+      )}
+
+      <StateRegion label={t('aiAgentsPage.runs.title')} className="empty:!mt-0">
+        {held && <UnreadableFilterState onClear={clearFilters} testId="runs-list-filter-unreadable" />}
+      </StateRegion>
 
       {loading && (
         <p className="text-sm text-muted-foreground" data-testid="runs-list-loading">
@@ -1042,12 +869,12 @@ export default function RunsListPage() {
 
       <LinkOrganizationNotice
         orgId={askedOrg}
-        onStay={() => changeFilters(agentFilter, statusFilter, '')}
+        onStay={() => removeFilter('orgId')}
         testId="runs-list-link-org"
       />
 
       {!loading && error && orgRefused && (
-        <OrganizationRefused onClear={() => changeFilters(agentFilter, statusFilter, '')} testId="runs-list-org-refused" />
+        <OrganizationRefused onClear={() => removeFilter('orgId')} testId="runs-list-org-refused" />
       )}
 
       {!loading && error && !orgRefused && (
@@ -1076,7 +903,7 @@ export default function RunsListPage() {
         />
       )}
 
-      {!loading && !error && runs.length === 0 && (
+      {!loading && !held && !error && runs.length === 0 && (
         <EmptyState
           size="sm"
           headingLevel={2}

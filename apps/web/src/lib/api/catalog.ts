@@ -181,8 +181,8 @@ export interface ListCatalogQuery {
   dir?: 'asc' | 'desc';
 }
 
-/** `unitPrice` and `margin` are in the partner's currency. */
-export type CatalogSortKey = 'name' | 'unitPrice' | 'margin';
+/** `unitPrice`, `cost` and `margin` are in the partner's currency. */
+export type CatalogSortKey = 'name' | 'type' | 'sku' | 'unitPrice' | 'cost' | 'margin';
 
 /** Server caps a single page at 200 rows (listCatalogQuerySchema). */
 export const CATALOG_PAGE_LIMIT = 200;
@@ -205,8 +205,9 @@ function buildQuery(q: ListCatalogQuery): string {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-export function listCatalog(query: ListCatalogQuery = {}): Promise<Response> {
-  return fetchWithAuth(`/catalog${buildQuery(query)}`);
+export function listCatalog(query: ListCatalogQuery = {}, signal?: AbortSignal): Promise<Response> {
+  const path = `/catalog${buildQuery(query)}`;
+  return signal ? fetchWithAuth(path, { signal }) : fetchWithAuth(path);
 }
 
 export function getCatalogItem(id: string): Promise<Response> {

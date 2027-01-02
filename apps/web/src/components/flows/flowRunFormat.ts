@@ -1,17 +1,22 @@
 import { isTerminalFlowRunStatus } from '@breeze/shared';
 import type { FlowRunStatus } from '@breeze/shared';
 import { formatNumber } from '../../lib/i18n/format';
+import { permissionLabel } from '../settings/permissionLabels';
+
+/** One part of a compact duration, in the reader's language. The second part of two has two digits. */
+const part = (value: number, unit: 'millisecond' | 'second' | 'minute' | 'hour', digits = 1) =>
+  formatNumber(value, { style: 'unit', unit, unitDisplay: 'narrow', minimumIntegerDigits: digits });
 
 /** Compact duration: 850ms, 12s, 3m 05s, 2h 10m. Null/negative renders an em dash. */
 export function formatDurationMs(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return '—';
-  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 1000) return part(Math.round(ms), 'millisecond');
   const totalSec = Math.floor(ms / 1000);
-  if (totalSec < 60) return `${totalSec}s`;
+  if (totalSec < 60) return part(totalSec, 'second');
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
-  if (m < 60) return `${m}m ${String(s).padStart(2, '0')}s`;
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  if (m < 60) return `${part(m, 'minute')} ${part(s, 'second', 2)}`;
+  return `${part(Math.floor(m / 60), 'hour')} ${part(m % 60, 'minute', 2)}`;
 }
 
 /** A limit that a person set, in the largest unit that holds it whole: "1 hour", "90 seconds". */
@@ -20,6 +25,12 @@ export function formatSeconds(seconds: number): string {
     ? [seconds / 3600, 'hour']
     : seconds > 0 && seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
   return formatNumber(value, { style: 'unit', unit, unitDisplay: 'long' });
+}
+
+/** "Scripts: Execute" for the `scripts.execute` that the server names. */
+export function permissionWords(code: string): string {
+  const [resource, action] = code.split(/[.:]/);
+  return resource && action ? permissionLabel({ resource, action }) : code;
 }
 
 export function runDurationMs(run: { startedAt: string | null; finishedAt: string | null; status: FlowRunStatus }): number | null {

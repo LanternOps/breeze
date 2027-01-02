@@ -32,6 +32,31 @@ export const identityFailureCodeSchema = z.enum([
   'identity_token_invalid',
 ]);
 
+/**
+ * Why an identity proof ended as `identity_token_invalid` (#15047). A fixed
+ * word only: never anything from the token or from Microsoft's answer. Not in
+ * the answer of an executor from before it.
+ */
+export const IDENTITY_FAILURE_REASONS = [
+  'callback_mismatch',
+  'request_invalid',
+  /** Microsoft refused the authorization code. */
+  'code_redemption_rejected',
+  /** Microsoft's token endpoint did not answer in time or usably. */
+  'code_redemption_failed',
+  'signing_keys_unavailable',
+  'signature_invalid',
+  'token_expired',
+  'audience_mismatch',
+  'issuer_mismatch',
+  'nonce_mismatch',
+  /** No `wids` claim: the app registration does not send the directory roles. */
+  'roles_claim_missing',
+  'claim_missing',
+  'token_malformed',
+] as const;
+export type IdentityFailureReason = (typeof IDENTITY_FAILURE_REASONS)[number];
+
 /** Identity proof only: no application-token, probe, grant, or token fields. */
 export const verifyConsentIdentityResultSchema = z.union([
   z.object({
@@ -44,6 +69,7 @@ export const verifyConsentIdentityResultSchema = z.union([
   z.object({
     success: z.literal(false),
     errorCode: identityFailureCodeSchema,
+    reason: z.enum(IDENTITY_FAILURE_REASONS).optional(),
   }).strict(),
 ]);
 

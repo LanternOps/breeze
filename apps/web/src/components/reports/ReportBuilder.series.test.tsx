@@ -201,4 +201,15 @@ describe('ReportBuilder — series device group scope (#13138)', () => {
     const body = JSON.parse(String((calls('/reports/series', 'POST')[0][1] as { body: string }).body));
     expect(body.config.filters?.groupIds).toBeUndefined();
   });
+
+  it('says that the multi-org report may exist when the answer was lost', async () => {
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/reports/series' && init?.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : ok({ data: { rows: [] } }));
+    const user = userEvent.setup();
+    render(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet', schedule: 'weekly' }} />);
+    await user.click(await screen.findByTestId('covers-mode-series'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    expect(await screen.findByTestId('report-create-lost')).toHaveTextContent('may have been created');
+    expect(screen.getByTestId('report-builder-submit')).toBeDisabled();
+  });
 });

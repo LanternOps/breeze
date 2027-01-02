@@ -72,11 +72,13 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: scheduleUninstallMock,
   scheduleSoftwareInstallRemediation: scheduleInstallMock,
 }));
@@ -90,6 +92,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
     evaluateSoftwarePolicyArming: armingMock,
     matchArmedUninstallViolations: uninstallArmingMock,
     upsertSoftwareComplianceStatuses: upsertMock,
+    settlePolicyForce: vi.fn(async () => undefined),
     getSoftwareInventoryByDeviceIds: inventoryMock,
     recordSoftwarePolicyAudit: auditMock,
   };
@@ -391,7 +394,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: ['catalog-abc'], attempt: 1 }],
-      1,
+      1,      expect.any(Date),
     );
     // and it must stamp only the devices that actually got a job, incrementing
     // the counter IN SQL rather than writing back the value read at the top of
@@ -445,7 +448,7 @@ describe('processCheckPolicy — install remediation wiring', () => {
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: ['catalog-abc'], attempt: 1 }],
-      1,
+      1,      expect.any(Date),
     );
     expect(result.remediationQueued).toBe(1);
     expect(result.installRemediationQueued).toBe(1);

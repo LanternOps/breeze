@@ -49,6 +49,7 @@ vi.mock('../jobs/softwareRemediationWorker', () => ({ scheduleSoftwareRemediatio
 vi.mock('../services/softwarePolicyService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/softwarePolicyService')>()),
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
+  markPolicyOutOfForce: vi.fn(async () => undefined),
 }));
 vi.mock('../services/softwarePolicyUninstallCancel', () => ({
   cancelDisarmedPolicyUninstalls: vi.fn(async () => ({ names: [], cancelled: 0 })),
@@ -84,7 +85,7 @@ const MANAGE_POLICY = 'pam:manage_policy';
 const SETUP = { name: 'setup.exe', publisher: 'Example Corp', pathGlob: 'C:\\Tools\\*' };
 const UPDATER = { name: 'updater.exe', signer: 'Example Corp' };
 
-type Rules = { software?: unknown[]; allowUnknown?: boolean; executable?: unknown[] };
+type Rules = { software?: unknown[]; approved?: unknown[]; denied?: unknown[]; allowUnknown?: boolean; executable?: unknown[] };
 
 function policyRow(over: Record<string, unknown> & { rules: Rules }): Record<string, unknown> {
   return {
@@ -425,8 +426,8 @@ describe('the rule checks of a software policy update read the resulting rules',
     storePolicy(policyRow({ rules: { software: [{ name: '7-Zip' }], allowUnknown: false } }));
 
     await expectNothingWritten(await patch({ name: 'Renamed', rules }), 400, {
-      error: 'rules: rules must include software, executable or allowUnknown',
-      details: { fieldErrors: { rules: ['rules must include software, executable or allowUnknown'] } },
+      error: 'rules: rules must include software, approved, denied, executable or allowUnknown',
+      details: { fieldErrors: { rules: ['rules must include software, approved, denied, executable or allowUnknown'] } },
     });
   });
 
@@ -575,5 +576,153 @@ describe('the rule checks of a software policy update read the resulting rules',
 
     expect(res.status).toBe(400);
     expect(db.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('the approved and denied lists of a software policy', () => {
+  const SINCE = '2026-01-01T00:00:00.000Z';
+  const READER = { name: 'Example Reader', vendor: 'Example', since: SINCE, laterKey: 'kept' };
+  const TOOLBAR = { name: 'Example Toolbar', since: SINCE };
+  const ALLOW: Rules & { denied: unknown[] } = {
+    software: [{ name: '7-Zip' }], denied: [READER, TOOLBAR], allowUnknown: false, executable: [SETUP],
+  };
+  const BLOCK: Rules & { approved: unknown[] } = {
+    software: [{ name: 'Bad Tool', since: SINCE }], approved: [{ name: 'Example Notes', laterKey: 'kept' }], allowUnknown: false,
+  };
+  const NOT_STORABLE = { error: 'This version cannot store this answer yet.', code: 'SOFTWARE_ANSWER_NOT_STORABLE' };
+  const block = (rules: Rules = BLOCK) => policyRow({ mode: 'blocklist', rules });
+  const accepted = async (row: Record<string, unknown>, body: unknown) => {
+    const written = storePolicy(row);
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return written.set!;
+  };
+
+  it('a save without the arrays keeps them', async () => {
+    // What the web editor sends.
+    const set = await accepted(policyRow({ rules: ALLOW }), {
+      name: 'Standard tools', mode: 'allowlist', rules: { software: [{ name: 'Other Tool' }], allowUnknown: false },
+    });
+    expect(set.rules).toEqual({ ...ALLOW, software: [{ name: 'Other Tool' }] });
+    expect((await accepted(block(), { rules: { allowUnknown: true } })).rules).toEqual({ ...BLOCK, allowUnknown: true });
+    expect(await accepted(block(), { name: 'Renamed' })).not.toHaveProperty('rules');
+  });
+
+  it.each([
+    ['a new denial', () => policyRow({ rules: ALLOW }), { rules: { denied: [READER, TOOLBAR, { name: 'New Tool' }] } }],
+    ['a changed denial', () => policyRow({ rules: ALLOW }), { rules: { denied: [READER, { name: 'Example Toolbar', vendor: 'Example' }] } }],
+    ['a new approval', () => block(), { rules: { approved: [{ name: 'Example Notes' }, { name: 'New Tool' }] } }],
+    ['a first approval', () => block({ software: [{ name: 'Bad Tool' }] }), { rules: { approved: [{ name: 'New Tool' }] } }],
+  ])('a save that adds an entry to an array is refused with SOFTWARE_ANSWER_NOT_STORABLE: %s', async (_label, row, body) => {
+    storePolicy(row());
+    await expectNothingWritten(await patch(body), 409, NOT_STORABLE);
+  });
+
+  it.each([
+    ['allowlist', { denied: [{ name: 'New Tool' }] }],
+    ['blocklist', { approved: [{ name: 'New Tool' }] }],
+    ['blocklist', { software: [{ name: 'Bad Tool' }], approved: [{ name: 'New Tool' }] }],
+  ])('a new %s with an array is refused the same way', async (mode, rules) => {
+    const res = await request('POST', { name: 'New', mode, rules });
+    expect(res.status, await res.clone().text()).toBe(409);
+    expect(await res.json()).toEqual(NOT_STORABLE);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('a save that takes one out is accepted', async () => {
+    const set = await accepted(policyRow({ rules: ALLOW }), { rules: { denied: [{ name: 'Example Toolbar' }] } });
+    expect(set.rules).toEqual({ ...ALLOW, denied: [TOOLBAR] });
+    expect((await accepted(block(), { rules: { approved: [] } })).rules).toEqual({ software: BLOCK.software, allowUnknown: false });
+  });
+
+  it.each([
+    ['the mode alone', {}],
+    ['only the software list', { rules: { software: [{ name: 'Example Notes' }] } }],
+    ['only the denied list', { rules: { denied: [] } }],
+  ])('a change of mode needs every list in the same request: %s', async (_label, body) => {
+    storePolicy(policyRow({ rules: { software: [{ name: '7-Zip' }], denied: [READER] } }));
+    await expectNothingWritten(await patch({ mode: 'blocklist', ...body }), 400, { code: 'SOFTWARE_LIST_REQUIRED_FOR_MODE' });
+  });
+
+  it('a change of mode with every list is accepted, and each rule that denies from then on starts now', async () => {
+    const set = await accepted(
+      policyRow({ rules: { software: [{ name: '7-Zip' }], denied: [READER] } }),
+      { mode: 'blocklist', rules: { software: [READER], denied: [] } },
+    );
+    expect(set).toMatchObject({ mode: 'blocklist', rules: { software: [{ name: 'Example Reader', vendor: 'Example' }] } });
+    expect(set.rules).not.toHaveProperty('denied');
+    const { since } = (set.rules as { software: Array<{ since: string }> }).software[0]!;
+    expect(Date.parse(since)).toBeGreaterThan(Date.parse(SINCE));
+  });
+
+  it('a change of mode alone stamps the rules that a policy without the arrays keeps', async () => {
+    const set = await accepted(policyRow({ mode: 'audit', rules: { software: [{ name: '7-Zip' }], allowUnknown: false } }), { mode: 'blocklist' });
+    expect(set.rules).toEqual({ software: [{ name: '7-Zip', since: expect.any(String) }], allowUnknown: false });
+    expect(vi.mocked(writeRouteAudit).mock.calls.at(-1)![1].details).toMatchObject({ updatedFields: ['mode', 'rules'] });
+
+    const audit = await accepted(block({ software: [{ name: 'Bad Tool', since: SINCE }], allowUnknown: false }), { mode: 'audit' });
+    expect(audit.rules).toEqual({ software: [{ name: 'Bad Tool' }], allowUnknown: false });
+  });
+
+  it('an entry with a blank name is a 400, and does not clear the list', async () => {
+    storePolicy(policyRow({ rules: ALLOW }));
+    const res = await patch({ rules: { denied: [{ name: ' ' }] } });
+    expect(res.status, await res.clone().text()).toBe(400);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['audit', policyRow({ rules: ALLOW }), { software: [], denied: [TOOLBAR] }, ['denied']],
+    ['audit', policyRow({ mode: 'blocklist', rules: BLOCK }), { software: [], approved: [{ name: 'Example Notes' }] }, ['approved']],
+    ['blocklist', policyRow({ rules: ALLOW }), { software: [], denied: [TOOLBAR] }, ['denied']],
+  ])('a change to %s with an array is refused', async (mode, row, rules, lists) => {
+    storePolicy(row);
+    await expectNothingWritten(await patch({ mode, rules }), 400, { code: 'SOFTWARE_RULE_KEY_MODE_MISMATCH', lists });
+  });
+
+  it('a denial and a required rule that can meet are refused with SOFTWARE_TITLE_REQUIRED', async () => {
+    storePolicy(policyRow({ rules: ALLOW }));
+    const res = await patch({ rules: { software: [{ name: '7-Zip' }, { name: 'Example R*' }] } });
+    expect((await res.clone().json()).error).toContain('Example R*');
+    await expectNothingWritten(res, 409, { code: 'SOFTWARE_TITLE_REQUIRED' });
+
+    // Permitted is not required.
+    await accepted(policyRow({ rules: ALLOW }), { rules: { software: [{ name: 'Example R*', permittedOnly: true }] } });
+  });
+
+  it('a policy that already holds such a pair can still be saved when the save does not touch it', async () => {
+    const row = policyRow({ rules: { software: [{ name: 'Example Toolbar' }], denied: [TOOLBAR] } });
+    await accepted(row, { rules: { software: [{ name: 'Example Toolbar' }, { name: '7-Zip' }] } });
+    await accepted(row, { name: 'Renamed', rules: { allowUnknown: true } });
+  });
+
+  it('a blocklist with a leftover denied list takes a software rule that the list names', async () => {
+    const leftover = { software: [{ name: 'Bad Tool' }], denied: [TOOLBAR], allowUnknown: false };
+    const set = await accepted(block(leftover), { rules: { software: [{ name: 'Bad Tool' }, { name: 'Example Toolbar' }] } });
+    expect(set.rules).toMatchObject({ software: [{ name: 'Bad Tool' }, { name: 'Example Toolbar' }], denied: [{ name: 'Example Toolbar' }] });
+  });
+
+  it('a policy may hold only approved, or only denied', async () => {
+    expect((await accepted(block(), { rules: { software: [] } })).rules).toEqual({ ...BLOCK, software: [] });
+    expect((await accepted(policyRow({ rules: ALLOW }), { rules: { software: [], executable: [], allowUnknown: true } })).rules)
+      .toEqual({ software: [], denied: ALLOW.denied, allowUnknown: true });
+    vi.mocked(db.transaction).mockClear();
+    storePolicy(block({ ...BLOCK, software: [] }));
+    await expectNothingWritten(await patch({ rules: { approved: [] } }), 400, { error: 'At least one software or executable rule is required' });
+  });
+
+  it("stamps a new denial of a blocklist and never stores a client's since", async () => {
+    const set = await accepted(block(), {
+      rules: { software: [{ name: 'Bad Tool', since: '2020-01-01T00:00:00Z' }, { name: 'New Tool', since: '2020-01-01T00:00:00Z' }] },
+    });
+    const software = (set.rules as { software: Array<{ since: string }> }).software;
+    expect(software[0]!.since).toBe(SINCE);
+    expect(Date.now() - Date.parse(software[1]!.since)).toBeLessThan(60_000);
+  });
+
+  it('the audit entry counts the lists', async () => {
+    await accepted(policyRow({ rules: ALLOW }), { rules: { denied: [TOOLBAR] } });
+    expect(vi.mocked(writeRouteAudit).mock.calls.at(-1)![1].details).toMatchObject({ ruleLists: { denied: { before: 2, after: 1 } } });
+    expect(JSON.stringify(vi.mocked(writeRouteAudit).mock.calls)).not.toMatch(/Toolbar/);
   });
 });

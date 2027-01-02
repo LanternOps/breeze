@@ -68,13 +68,22 @@ import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { getTrustedClientIp } from '../services/clientIp';
 import { classifyExchangeOrigin } from '../services/exchangeOrigin';
-import { isViewerJtiRevoked, isViewerSessionRevoked, revokeViewerSession } from '../services/viewerTokenRevocation';
+import {
+  isViewerJtiRevoked,
+  isViewerSessionRevoked,
+  lookupViewerSessionRevocation,
+  revokeViewerSession,
+} from '../services/viewerTokenRevocation';
+import { judgeLiveCheck, warnUnanswered, withLiveCheckTimeout } from '../services/remoteLiveCheck';
 import { enforceExpiredDesktopReconnectHold, markDesktopViewerReconnectIntent } from '../services/desktopReconnectGrace';
 import { createAuditLogAsync } from '../services/auditService';
 import {
   bindRemoteConnection,
   installLocalRemoteConnection,
+  holdsRemoteConnection,
   ownsSafeRemoteConnection,
+  pongOverdue,
+  remoteCheckTick,
   removeExactLocalRemoteConnection,
   renewExactRemoteConnectionLease,
   type RemoteConnectionIdentity,
@@ -190,6 +199,8 @@ interface DesktopSession extends RemoteConnectionLease {
   leaseRenewalInterval?: ReturnType<typeof setInterval>;
   cleanupRetryTimeout?: ReturnType<typeof setTimeout>;
   lastPongAt: number;
+  /** When the last ping went out; absent until the first one. */
+  lastPingAt?: number;
   /** Input on its way to the agent, under the rate ceiling (E2, #15000). Dies with the session. */
   inputQueue?: DesktopInputQueue<DesktopInputEvent>;
   // E2: audit summary counters
@@ -197,6 +208,8 @@ interface DesktopSession extends RemoteConnectionLease {
   frameBytes: number;
   continuationAuthorized: boolean;
   liveAuthorizationInFlight: boolean;
+  /** When a periodic check last got a positive answer; the start until then. */
+  authorityConfirmedAt?: number;
   detachComplete: boolean;
   stopCommandId?: string;
   stopConfirmed: boolean;
@@ -220,6 +233,9 @@ const activeDesktopSessions = new Map<string, DesktopSession>();
 // Store frame callbacks — called by agentWs when binary frames arrive
 type DesktopFrameCallback = (data: Uint8Array) => void;
 const desktopFrameCallbacks = new Map<string, DesktopFrameCallback>();
+
+/** How long one periodic check waits for the revocation-lease recheck. */
+const LEASE_RECHECK_TIMEOUT_MS = 5_000;
 
 // Server-side ping/pong constants for stale connection detection
 const PING_INTERVAL_MS = 30_000;
@@ -1103,6 +1119,11 @@ function createDesktopWsHandlers(
         }
         const streamPrompt = streamPromptDecision.prompt;
 
+        // The policy's wallpaper choice rides this start too.
+        const { blankWallpaper } = await withSystemDbAccessContext(() =>
+          resolveDesktopSessionPolicy(device.id)
+        );
+
         // Update only a still-open row, under the same row-locked start-intent
         // commit the WebRTC paths use. A prior owner may have made
         // the row terminal after validation but before this exact lease was
@@ -1195,6 +1216,7 @@ function createDesktopWsHandlers(
             quality: 60,
             scaleFactor: 1.0,
             maxFps: 15,
+            blankWallpaper,
             revocationLease: streamLease.lease,
             ...(streamPrompt ? { prompt: streamPrompt } : {})
           }
@@ -1294,22 +1316,29 @@ function createDesktopWsHandlers(
         // Start server-side ping/pong for stale connection detection
         pingInterval = setInterval(() => {
           const deskSess = activeDesktopSessions.get(sessionId);
-          if (
-            !deskSess
-            || !connectionIdentity
-            || !ownsSafeRemoteConnection(
-              activeDesktopSessions,
-              sessionId,
-              connectionIdentity,
-              ws,
-            )
-          ) {
+          const tick = connectionIdentity
+            ? remoteCheckTick(activeDesktopSessions, sessionId, connectionIdentity, ws)
+            : 'gone';
+          if (!deskSess || !connectionIdentity || tick === 'gone') {
             if (pingInterval) clearInterval(pingInterval);
             return;
           }
-          const elapsed = Date.now() - deskSess.lastPongAt;
-          if (elapsed > PING_INTERVAL_MS + PONG_TIMEOUT_MS) {
-            console.warn(`Desktop session ${sessionId} pong timeout (${elapsed}ms), closing`);
+          if (tick === 'skip') return;
+          if (tick === 'lost') {
+            // As after a renewal that failed.
+            void closeDesktopSessionLifecycle(sessionId, {
+              expectedWs: ws,
+              connection: connectionIdentity,
+              reason: 'socket_error',
+              terminalStatus: 'failed',
+              notifyAgent: true,
+            }).catch(() => {
+              reportRetainedDesktopCleanup(sessionId, 'lease_renewal');
+            });
+            return;
+          }
+          if (pongOverdue(deskSess, Date.now(), PING_INTERVAL_MS, PONG_TIMEOUT_MS)) {
+            console.warn(`Desktop session ${sessionId} pong timeout (${Date.now() - deskSess.lastPongAt}ms), closing`);
             if (pingInterval) clearInterval(pingInterval);
             void closeDesktopSessionLifecycle(sessionId, {
               expectedWs: ws,
@@ -1328,15 +1357,15 @@ function createDesktopWsHandlers(
           // elsewhere #2/#5) would otherwise keep frames + input flowing until
           // pong timeout — or indefinitely while the client answers pings.
           // A revoked socket closes within at most one ping interval
-          // (`PING_INTERVAL_MS`, ~30s). Finding #4.
-          // (isViewerSessionRevoked fails closed, matching the connect gate.)
+          // (`PING_INTERVAL_MS`, ~30s). Finding #4. A check that got no answer
+          // ends the session only after the grace (services/remoteLiveCheck.ts).
           if (deskSess.liveAuthorizationInFlight || !deskSess.continuationAuthorized) return;
           deskSess.liveAuthorizationInFlight = true;
           void Promise.all([
-            isViewerSessionRevoked(sessionId),
+            lookupViewerSessionRevocation(sessionId),
             revalidateRemoteWsAuthorityBounded({ sessionId, sessionType: 'desktop', userId: deskSess.userId }),
             // Revocation-lease recheck on the same tick, inside the SAME
-            // in-flight guard. `isViewerSessionRevoked` only sees an EXPLICIT
+            // in-flight guard. The teardown flag only shows an EXPLICIT
             // revoke flag; this is the live authorization recheck (membership,
             // role, site ceiling, epoch, MFA, hard deadline) that nothing else
             // performs for a streaming Flow-A socket.
@@ -1349,22 +1378,45 @@ function createDesktopWsHandlers(
             // fail-closed .catch() below: renewRevocationLease already converts
             // its own failures, so an escaping throw is an unknown, and an
             // unknown must not be stronger evidence than a known outage.
-            renewRevocationLease(sessionId).catch((leaseErr) => {
-              console.error(
-                `[DesktopWs] Revocation-lease renew threw for session ${sessionId}:`,
-                leaseErr
-              );
-              return { status: 'unavailable' as const };
-            }),
+            // Bounded like the other two: a renewal that never answers would
+            // hold the in-flight guard and with it every later check.
+            withLiveCheckTimeout<Awaited<ReturnType<typeof renewRevocationLease>>>(
+              renewRevocationLease(sessionId).catch((leaseErr) => {
+                console.error(
+                  `[DesktopWs] Revocation-lease renew threw for session ${sessionId}:`,
+                  leaseErr
+                );
+                return { status: 'unavailable' as const };
+              }),
+              { status: 'unavailable' },
+              LEASE_RECHECK_TIMEOUT_MS,
+            ),
           ])
-            .then(([revoked, authority, lease]) => {
+            .then(([teardownFlag, authority, lease]) => {
               const current = activeDesktopSessions.get(sessionId);
               const leaseRevoked = lease.status === 'revoked';
+              const now = Date.now();
+              const verdict = leaseRevoked ? 'end' : judgeLiveCheck({
+                teardownFlag,
+                authority,
+                lastConfirmedAt: deskSess.authorityConfirmedAt ?? deskSess.startedAt.getTime(),
+                now,
+              });
+              if (verdict === 'confirmed') {
+                deskSess.authorityConfirmedAt = now;
+                return;
+              }
+              if (verdict === 'unverified') {
+                warnUnanswered('desktop', `desktop session ${sessionId}: access could not be verified, kept for now`);
+                return;
+              }
+              const unverified = verdict === 'end_unverified';
+              // Also while no forwarding deadline is in force: the close proves the
+              // ownership itself.
               if (
-                (revoked || !authority.ok || leaseRevoked)
-                && current
+                current
                 && connectionIdentity
-                && ownsSafeRemoteConnection(
+                && holdsRemoteConnection(
                   activeDesktopSessions,
                   sessionId,
                   connectionIdentity,
@@ -1372,19 +1424,22 @@ function createDesktopWsHandlers(
                 )
               ) {
                 current.continuationAuthorized = false;
-                console.warn(
-                  `[DesktopWs] Session ${sessionId} revoked mid-session, closing socket`
-                  + (leaseRevoked ? ` (lease: ${lease.reason})` : '')
+                console.warn(unverified
+                  ? `[DesktopWs] Session ${sessionId}: no access check got an answer for too long, closing socket`
+                  : `[DesktopWs] Session ${sessionId} revoked mid-session, closing socket`
+                    + (leaseRevoked ? ` (lease: ${lease.reason})` : '')
                 );
                 if (pingInterval) clearInterval(pingInterval);
+                // 'socket_error' is recorded as a lost connection: access was not withdrawn.
+                const reason = unverified ? 'socket_error' : 'revoked';
                 void closeDesktopSessionLifecycle(sessionId, {
                   expectedWs: ws,
                   connection: connectionIdentity,
-                  reason: 'revoked',
+                  reason,
                   terminalStatus: 'failed',
                   notifyAgent: true,
                 }).catch(() => {
-                  reportRetainedDesktopCleanup(sessionId, 'revoked');
+                  reportRetainedDesktopCleanup(sessionId, reason);
                 });
               }
             })
@@ -1400,7 +1455,7 @@ function createDesktopWsHandlers(
               if (pingInterval) clearInterval(pingInterval);
               if (
                 connectionIdentity
-                && ownsSafeRemoteConnection(
+                && holdsRemoteConnection(
                   activeDesktopSessions,
                   sessionId,
                   connectionIdentity,
@@ -1430,14 +1485,25 @@ function createDesktopWsHandlers(
               }
             })
             .finally(() => {
-              const current = activeDesktopSessions.get(sessionId);
-              if (!current || !connectionIdentity || !ownsSafeRemoteConnection(activeDesktopSessions, sessionId, connectionIdentity, ws)) return;
-              current.liveAuthorizationInFlight = false;
-              if (!current.continuationAuthorized) return;
-              try { ws.send(JSON.stringify({ type: 'ping', timestamp: Date.now() })); }
+              // Whatever happened to the connection meanwhile: the next tick may run.
+              deskSess.liveAuthorizationInFlight = false;
+              if (!deskSess.continuationAuthorized) return;
+              if (!connectionIdentity || !ownsSafeRemoteConnection(activeDesktopSessions, sessionId, connectionIdentity, ws)) return;
+              try {
+                ws.send(JSON.stringify({ type: 'ping', timestamp: Date.now() }));
+                deskSess.lastPingAt = Date.now();
+              }
               catch (err) {
-                console.warn(`[DesktopWs] Ping send failed for session ${sessionId}, cleaning up`, err);
-                if (pingInterval) clearInterval(pingInterval);
+                console.warn(`[DesktopWs] Ping send failed for session ${sessionId}, closing`, err);
+                void closeDesktopSessionLifecycle(sessionId, {
+                  expectedWs: ws,
+                  connection: connectionIdentity,
+                  reason: 'socket_error',
+                  terminalStatus: 'failed',
+                  notifyAgent: true,
+                }).catch(() => {
+                  reportRetainedDesktopCleanup(sessionId, 'socket_error');
+                });
               }
             });
         }, PING_INTERVAL_MS);
@@ -1502,15 +1568,17 @@ function createDesktopWsHandlers(
         const data = typeof event.data === 'string' ? event.data : event.data.toString();
         const raw = JSON.parse(data);
 
-        // While the ownership lease is being renewed nothing is forwarded, but
-        // an input event of that moment waits for the end of it (#15000).
-        if (link === 'paused' && raw?.type !== 'input') return;
-
-        // Handle pong responses for server-initiated ping (not in discriminatedUnion)
+        // Handle pong responses for server-initiated ping (not in discriminatedUnion).
+        // Also during a renewal: it says that the client is alive, and nothing is
+        // forwarded for it.
         if (raw?.type === 'pong') {
           desktopSession.lastPongAt = Date.now();
           return;
         }
+
+        // While the ownership lease is being renewed nothing is forwarded, but
+        // an input event of that moment waits for the end of it (#15000).
+        if (link === 'paused' && raw?.type !== 'input') return;
 
         const parsed = desktopMessageSchema.safeParse(raw);
         if (!parsed.success) {
@@ -1663,6 +1731,13 @@ function createDesktopInputQueue(
         message: reason === 'paused'
           ? 'The remote device cannot be reached at the moment. Some input was not delivered.'
           : 'Input is arriving faster than it can be sent to the remote device. Some of it was not delivered.',
+      });
+    },
+    onLateClick: () => {
+      tellViewer({
+        type: 'notice',
+        code: 'INPUT_CLICK_LATE',
+        message: 'A click waited too long to be sent to the remote device and was skipped.',
       });
     },
     onError: (error) => {
@@ -2358,6 +2433,7 @@ export function createDesktopWsRoutes(
             iceServers: icePlan.iceServers,
             ...(icePlan.relayOnly ? { relayOnly: true } : {}),
             clipboard: desktopPolicy.clipboard,
+            blankWallpaper: desktopPolicy.blankWallpaper,
             idleTimeoutMinutes: desktopPolicy.idleTimeoutMinutes,
             maxSessionDurationHours: desktopPolicy.maxSessionDurationHours,
             revocationLease: offerLease.lease,

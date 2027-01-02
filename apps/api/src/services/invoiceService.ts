@@ -44,7 +44,7 @@ import { accountingProviderDisplayName, LEGACY_UNTARGETED_JOB_PROVIDER } from '.
 import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTicketBillables, mergeAssembly, type AssemblyResult, type DraftLineSpec, type MissingRateSpec } from './invoiceAssembly';
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
-import { planTimeLineRefresh, summarizeRefresh, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
+import { invoiceTimeChanges, planTimeLineRefresh, summarizeRefresh, type InvoiceTimeChange, type RefreshEntry, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
 import { InvoiceServiceError, assertAppendixChoosable, requireOrgAccess } from './invoiceTypes';
 import { invoiceAccessConditions, invoiceListConditions, invoiceListSort, type InvoiceListFilter, type InvoiceListSort } from './invoiceListQuery';
 import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
@@ -670,6 +670,46 @@ export async function updateLine(invoiceId: string, lineId: string, patch: { nam
   });
 }
 
+/** The columns of a source entry that the refresh and the hours check read. */
+const refreshEntryColumns = () => ({
+  id: timeEntries.id, orgId: timeEntries.orgId, ticketId: timeEntries.ticketId, description: timeEntries.description,
+  durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes,
+  hourlyRate: timeEntries.hourlyRate, isApproved: timeEntries.isApproved, isBillable: timeEntries.isBillable,
+  billingStatus: timeEntries.billingStatus, currencyCode: timeEntries.currencyCode,
+  startedAt: timeEntries.startedAt, endedAt: timeEntries.endedAt,
+});
+
+/** A draft's time lines with their source entries, and what is needed to compare them. */
+async function readDraftTimeLines(dbc: DbExecutor, inv: Pick<InvoiceRow, 'id' | 'orgId' | 'partnerId' | 'currencyCode'>, opts: { lock: boolean }) {
+  const lines = await dbc.select({
+    id: invoiceLines.id, sourceId: invoiceLines.sourceId, description: invoiceLines.description,
+    descriptionEdited: invoiceLines.descriptionEdited, quantity: invoiceLines.quantity,
+    unitPrice: invoiceLines.unitPrice, lineTotal: invoiceLines.lineTotal, customerVisible: invoiceLines.customerVisible,
+    workDate: invoiceLines.workDate, workedMinutes: invoiceLines.workedMinutes, isUnapprovedTime: invoiceLines.isUnapprovedTime,
+  }).from(invoiceLines)
+    .where(and(eq(invoiceLines.invoiceId, inv.id), eq(invoiceLines.sourceType, 'time_entry')))
+    .orderBy(invoiceLines.sortOrder, invoiceLines.id);
+  const sourceIds = [...new Set(lines.map((l) => l.sourceId).filter((id): id is string => id !== null))];
+  const read = dbc.select(refreshEntryColumns()).from(timeEntries).where(inArray(timeEntries.id, sourceIds)).orderBy(timeEntries.id);
+  // FOR SHARE, in id order (the order issueInvoice takes FOR UPDATE on the
+  // same rows): another invoice cannot bill, and a timesheet edit cannot
+  // change, an entry between this eligibility read and the line write.
+  // Lock order stays invoice → sources, like every other draft writer.
+  const entries = sourceIds.length === 0 ? [] : await (opts.lock ? read.for('share') : read);
+  // Same zone and hold rule assembly uses, so a refreshed line matches what
+  // a fresh assembly of the entry would write.
+  const [partner] = await dbc.select({ timezone: partners.timezone }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
+  const windows = lines.length === 0 ? [] : await hourBlockHoldWindows(inv.orgId);
+  return {
+    lines,
+    byId: new Map(entries.map((e) => [e.id, e])),
+    ctx: {
+      orgId: inv.orgId, currencyCode: inv.currencyCode, timeZone: partner?.timezone || 'UTC',
+      isHeld: (endedAt: Date) => isHeldForHourBlock(windows, endedAt),
+    },
+  };
+}
+
 /**
  * #8606: "Refresh from time entries" on an unissued draft. Re-reads each
  * time_entry line's source entry and refreshes the snapshot fields assembly
@@ -692,35 +732,7 @@ export async function refreshDraftTimeLines(invoiceId: string, actor: InvoiceAct
 }> {
   return db.transaction(async (tx) => {
     const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
-    const lines = await tx.select({
-      id: invoiceLines.id, sourceId: invoiceLines.sourceId, description: invoiceLines.description,
-      descriptionEdited: invoiceLines.descriptionEdited, quantity: invoiceLines.quantity,
-      workDate: invoiceLines.workDate, workedMinutes: invoiceLines.workedMinutes, isUnapprovedTime: invoiceLines.isUnapprovedTime,
-    }).from(invoiceLines)
-      .where(and(eq(invoiceLines.invoiceId, invoiceId), eq(invoiceLines.sourceType, 'time_entry')))
-      .orderBy(invoiceLines.sortOrder, invoiceLines.id);
-    const sourceIds = [...new Set(lines.map((l) => l.sourceId).filter((id): id is string => id !== null))];
-    const entries = sourceIds.length === 0 ? [] : await tx.select({
-      id: timeEntries.id, orgId: timeEntries.orgId, ticketId: timeEntries.ticketId, description: timeEntries.description,
-      durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes,
-      hourlyRate: timeEntries.hourlyRate, isApproved: timeEntries.isApproved, isBillable: timeEntries.isBillable,
-      billingStatus: timeEntries.billingStatus, currencyCode: timeEntries.currencyCode,
-      startedAt: timeEntries.startedAt, endedAt: timeEntries.endedAt,
-    // FOR SHARE, in id order (the order issueInvoice takes FOR UPDATE on the
-    // same rows): another invoice cannot bill, and a timesheet edit cannot
-    // change, an entry between this eligibility read and the line write.
-    // Lock order stays invoice → sources, like every other draft writer.
-    }).from(timeEntries).where(inArray(timeEntries.id, sourceIds)).orderBy(timeEntries.id).for('share');
-    const byId = new Map(entries.map((e) => [e.id, e]));
-    // Same zone and hold rule assembly uses, so a refreshed line matches what
-    // a fresh assembly of the entry would write.
-    const [partner] = await tx.select({ timezone: partners.timezone }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
-    const windows = lines.length === 0 ? [] : await hourBlockHoldWindows(inv.orgId);
-    const ctx = {
-      orgId: inv.orgId, currencyCode: inv.currencyCode, timeZone: partner?.timezone || 'UTC',
-      isHeld: (endedAt: Date) => isHeldForHourBlock(windows, endedAt),
-    };
-
+    const { lines, byId, ctx } = await readDraftTimeLines(tx, inv, { lock: true });
     const outcomes: TimeLineRefreshOutcome[] = [];
     for (const line of lines) {
       const plan = planTimeLineRefresh(line, line.sourceId ? byId.get(line.sourceId) : undefined, ctx);
@@ -730,6 +742,45 @@ export async function refreshDraftTimeLines(invoiceId: string, actor: InvoiceAct
     const summary = summarizeRefresh(outcomes);
     if (summary.refreshed > 0) await tx.update(invoices).set({ updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
     return { invoiceId, orgId: inv.orgId, summary, lines: outcomes };
+  });
+}
+
+/** The time lines of a draft whose entry now bills other hours (#15335). An issued invoice has none to ask about. */
+export async function getInvoiceTimeChanges(invoiceId: string, actor: InvoiceActor): Promise<InvoiceTimeChange[]> {
+  const inv = await getOwnedInvoiceOr404(invoiceId);
+  requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
+  if (inv.status !== 'draft') return [];
+  const { lines, byId, ctx } = await readDraftTimeLines(db, inv, { lock: false });
+  return invoiceTimeChanges(lines, byId, ctx);
+}
+
+/**
+ * Takes the hours of the timesheet over into the named lines of a draft, at the
+ * price of each line, with the rest of what the refresh copies (#15335). The
+ * caller names the hours it saw: when the entry says something else by now,
+ * nothing is written (409 TIME_ENTRY_CHANGED), so nobody agrees to one number
+ * and gets another.
+ */
+export async function takeOverTimeHours(
+  invoiceId: string, wanted: ReadonlyArray<{ lineId: string; entryQuantity: string }>, actor: InvoiceActor,
+): Promise<{ invoiceId: string; orgId: string; lines: InvoiceTimeChange[] }> {
+  return db.transaction(async (tx) => {
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
+    const { lines, byId, ctx } = await readDraftTimeLines(tx, inv, { lock: true });
+    const changes = new Map(invoiceTimeChanges(lines, byId, ctx).map((change) => [change.lineId, change]));
+    const taken: InvoiceTimeChange[] = [];
+    for (const { lineId, entryQuantity } of wanted) {
+      const change = changes.get(lineId);
+      if (!change || Number(change.entryQuantity) !== Number(entryQuantity)) {
+        throw new InvoiceServiceError('The hours of a time entry changed again. Read the differences once more.', 409, 'TIME_ENTRY_CHANGED');
+      }
+      const line = lines.find((l) => l.id === lineId)!;
+      const { set } = planTimeLineRefresh({ ...line, quantity: change.entryQuantity }, byId.get(change.timeEntryId), ctx);
+      await tx.update(invoiceLines).set({ ...set, quantity: change.entryQuantity, lineTotal: change.entryTotal }).where(eq(invoiceLines.id, lineId));
+      taken.push(change);
+    }
+    await recomputeInvoiceTotals(invoiceId, undefined, tx);
+    return { invoiceId, orgId: inv.orgId, lines: taken };
   });
 }
 
@@ -1675,7 +1726,9 @@ export interface IssueInvoiceOptions {
   underDraftLock?: () => Promise<void>;
 }
 
-export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts: IssueInvoiceOptions = {}) {
+export async function issueInvoice(
+  invoiceId: string, actor: InvoiceActor, opts: IssueInvoiceOptions = {},
+): Promise<InvoiceRow & { timeEntryChanges?: InvoiceTimeChange[] }> {
   // Fast-fail pre-checks only. NOT authoritative: everything is re-checked on
   // the LOCKED row inside the system transaction below (B10) — this read runs
   // under the caller's RLS scope purely to 404/409 cheaply before opening a
@@ -1789,14 +1842,13 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
     // #8972 W0: the source rows' tickets, after the contracts and before the
     // ticket child rows (lockInvoiceSourceTickets has the order).
     await lockInvoiceSourceTickets(timeIds, partIds);
+    let lockedTimeById = new Map<string, RefreshEntry>();
     if (timeIds.length) {
       const lockedTime = await db
-        .select({
-          id: timeEntries.id, orgId: timeEntries.orgId, billingStatus: timeEntries.billingStatus, currencyCode: timeEntries.currencyCode,
-          isBillable: timeEntries.isBillable, endedAt: timeEntries.endedAt,
-        })
+        .select(refreshEntryColumns())
         .from(timeEntries).where(inArray(timeEntries.id, timeIds)).orderBy(timeEntries.id).for('update');
       validateBillable('Time entries', timeIds, lockedTime);
+      lockedTimeById = new Map(lockedTime.map((r) => [r.id, r]));
       // #8970: assembly and refresh hold block-covered time, but a draft built
       // before the hold applied (block line added later, contract paused at
       // assembly, void-and-reissue) can still carry it. Billing it here would
@@ -1975,7 +2027,12 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
     await planAutopayForInvoice(db, invoiceId);
     // The accounting push is owed from here on; the job below is only a nudge.
     await oweInvoicePush(db, invoiceId, inv.partnerId);
-    return inv;
+    // Issued with the hours on the invoice; the answer names the lines whose
+    // entry says something else (#15335). Held time was refused above.
+    const timeEntryChanges = invoiceTimeChanges(lines.filter((l) => l.sourceType === 'time_entry'), lockedTimeById, {
+      orgId: inv.orgId, currencyCode: inv.currencyCode, timeZone: partner?.timezone || 'UTC', isHeld: () => false,
+    });
+    return { inv, timeEntryChanges };
   }));
 
   // Single retry on a transient lock error (40P01 deadlock / 40001
@@ -1985,7 +2042,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
   // fresh TOP-LEVEL system transaction (runOutsideDbContext), so the helper's
   // nested-savepoint caveat does not apply — a failed attempt rolls back
   // cleanly and the retry starts a brand-new transaction.
-  const inv = await retryOnTransientLockError('issueInvoice', issueTx, { attempts: 2 });
+  const { inv, timeEntryChanges } = await retryOnTransientLockError('issueInvoice', issueTx, { attempts: 2 });
 
   await emitInvoiceEvent({ type: 'invoice.issued', invoiceId, orgId: inv.orgId, partnerId: inv.partnerId, actorUserId: actor.userId });
   // Async PDF render (worker stores invoice_documents). enqueueInvoicePdfRender is
@@ -2011,7 +2068,8 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
     console.error('[invoiceService] accounting auto-push failed (issuance already committed)', `invoiceId=${invoiceId}`, err instanceof Error ? err.message : err);
     captureException(err instanceof Error ? err : new Error(String(err)));
   }
-  return getOwnedInvoiceOr404(invoiceId);
+  const issued = await getOwnedInvoiceOr404(invoiceId);
+  return timeEntryChanges.length > 0 ? { ...issued, timeEntryChanges } : issued;
 }
 
 // ---------------------------------------------------------------------------

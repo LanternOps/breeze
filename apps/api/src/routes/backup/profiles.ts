@@ -25,7 +25,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { pgErrorCode, isPgForeignKeyViolationCode } from '../../utils/pgErrors';
-import { PERMISSIONS } from '../../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   canManagePartnerWidePolicies,
 } from '../../services/partnerWideAccess';
@@ -34,6 +34,7 @@ import {
   updateBackupProfileSchema,
 } from '@breeze/shared';
 import { resolveScopedOrgId } from './helpers';
+import { readablePoliciesByProfile } from './readablePolicies';
 
 export const profilesRoutes = new Hono();
 
@@ -129,11 +130,20 @@ profilesRoutes.get(
         .map((row) => [row.profileId as string, Number(row.count)])
     );
 
+    // The names beside that number: only policies the caller may read, so there
+    // can be fewer names than the number says.
+    const policiesByProfile = await readablePoliciesByProfile(
+      auth,
+      c.get('permissions') as UserPermissions | undefined,
+      rows.map(({ profile }) => profile.id).filter((id) => countByProfile.has(id)),
+    );
+
     return c.json({
       data: rows.map(({ profile, orgName }) => ({
         ...profile,
         orgName,
         inUseByPolicies: countByProfile.get(profile.id) ?? 0,
+        policies: policiesByProfile.get(profile.id) ?? [],
       })),
       canWrite: canMutateOrgWideGovernance(auth),
     });

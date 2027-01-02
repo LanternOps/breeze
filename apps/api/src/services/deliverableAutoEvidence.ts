@@ -57,7 +57,7 @@ import {
 import { organizationScope } from './reportScope';
 import { previousOccurrenceBaselineFor } from './evidenceBaseline';
 import { isManagedEvidenceType, type ManagedEvidenceType } from './managedEvidenceRegistry';
-import { isMspStaffReportType } from './reportRegistry';
+import { isDeliverableEvidenceReportType } from '@breeze/shared';
 import { captureException } from './sentry';
 import {
   decodeSiteScope, intersectSiteScopes, persistedSiteScopeValues, persistedSystemSiteScopeValues,
@@ -209,7 +209,7 @@ export async function generateAutoEvidenceForOccurrence(args: AutoEvidenceOccurr
   // #3198 W02 ruling F1: business types (registry audience 'msp_staff') are
   // internal to the MSP, and evidence can be customer-visible (portal). Refused
   // before any run row or authority lookup; the deliverable loop logs it.
-  if (isMspStaffReportType(definition.type)) return recordRefusal('internal_report_type');
+  if (!isDeliverableEvidenceReportType(definition.type)) return recordRefusal('internal_report_type');
   // #3198 W01: the WHERE above already pins this row to `reports.orgId =
   // args.orgId` (a non-null `string`), so use `args.orgId` below instead of
   // `definition.orgId`, which Drizzle still types `string | null` on the

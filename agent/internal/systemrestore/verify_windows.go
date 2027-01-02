@@ -11,6 +11,8 @@ import (
 	"github.com/yusufpapurcu/wmi"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
 // This package must stay a leaf above backup/vss: patching imports it today
@@ -79,7 +81,7 @@ func listRestorePoints() ([]restorePointRow, error) {
 		out = append(out, restorePointRow{
 			SequenceNumber: r.SequenceNumber,
 			Description:    r.Description,
-			CreationTime:   parseWMIDateTime(r.CreationTime),
+			CreationTime:   vss.ParseWMIDateTime(r.CreationTime),
 		})
 	}
 	return out, nil

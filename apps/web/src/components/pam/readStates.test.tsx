@@ -19,7 +19,11 @@ import type { PamRule, PamRuleDraft } from './types';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, deferred, FAULTS, reads, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
 
-beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  // The Requests tab keeps its filters in the address.
+  window.location.hash = '';
+});
 
 const REQUESTS = '/pam/elevation-requests';
 const ORGS = '/orgs/organizations';

@@ -18,6 +18,7 @@ import { getTestDb } from './setup';
 
 const dbCases = it.runIf(!!process.env.DATABASE_URL);
 const WITHOUT_FORM = DR_STEP_TYPES.filter((type) => !(DR_REHEARSAL_STEP_TYPES as readonly string[]).includes(type));
+const MINUTE = 60_000;
 const LEGS = ['heartbeat', 'push'] as const;
 
 describe('a DR restore command at the claim, on real PostgreSQL', () => {
@@ -92,7 +93,7 @@ describe('a DR restore command at the claim, on real PostgreSQL', () => {
       });
 
       const outcome = await withSystemDbAccessContext(() => reconcileDrExecution(executionId));
-      expect(outcome).toMatchObject({ nextDelayMs: null, pending: [] });
+      expect(outcome).toMatchObject({ nextDelayMs: null, deliveries: [] });
       expect(outcome.execution).toMatchObject({
         status: 'failed',
         results: {
@@ -123,6 +124,45 @@ describe('a DR restore command at the claim, on real PostgreSQL', () => {
       expect(await commandRow(commandId)).toMatchObject({
         status: 'cancelled', executedAt: null, result: { reason: 'dr_run_stopped', cancelledBy: 'claim_eligibility' },
       });
+    },
+  );
+
+  // The deadline on the row is one limit. This one holds for a row without it,
+  // and for a row that a longer setting gave more time.
+  dbCases.each(LEGS.flatMap((leg) => WITHOUT_FORM.flatMap((type) => ([null, 60] as const).map((deadline) => [leg, type, deadline] as const))))(
+    '%s: %s is not delivered 15 minutes after it was written (deadline: %s)', async (leg, type, deadline) => {
+      const { executionId, commandId } = await seedRun('failover', type);
+      const written = (minutes: number) => getTestDb().update(deviceCommands).set({
+        createdAt: new Date(Date.now() - minutes * MINUTE), deliverBy: deadline === null ? null : new Date(Date.now() + deadline * MINUTE),
+      }).where(eq(deviceCommands.id, commandId));
+
+      await written(16);
+      expect(await claim(leg, commandId)).toEqual([]);
+      expect(await commandRow(commandId)).toMatchObject({
+        status: 'cancelled', executedAt: null,
+        result: { reason: 'dr_command_too_late', cancelledBy: 'claim_eligibility', error: expect.stringContaining('within 15 minutes') },
+      });
+      const { execution } = await withSystemDbAccessContext(() => reconcileDrExecution(executionId));
+      expect(execution).toMatchObject({ status: 'failed' });
+
+      const young = await seedRun('failover', type);
+      await getTestDb().update(deviceCommands).set({ createdAt: new Date(Date.now() - 14 * MINUTE), deliverBy: null }).where(eq(deviceCommands.id, young.commandId));
+      expect(await claim(leg, young.commandId)).toEqual([young.commandId]);
+    },
+  );
+
+  dbCases.each(LEGS.flatMap((leg) => ([true, false] as const).map((ofRun) => [leg, ofRun] as const)))(
+    '%s: a rebuild that waited 16 minutes, of a run: %s', async (leg, ofRun) => {
+      const { executionId, commandId } = await seedRun('failover', 'bare_metal_rebuild');
+      const [recovery] = await getTestDb().insert(bareMetalRecoveries).values({
+        orgId: world.orgId, deviceId: world.deviceId, identity: 'new', executingDeviceId: world.deviceId, drExecutionId: ofRun ? executionId : null,
+        codeHash: randomUUID(), nonceHash: randomUUID(), codeExpiresAt: new Date(Date.now() + 60 * MINUTE),
+      }).returning({ id: bareMetalRecoveries.id });
+      await getTestDb().update(deviceCommands).set({
+        payload: { recoveryId: recovery!.id }, createdAt: new Date(Date.now() - 16 * MINUTE), deliverBy: null,
+      }).where(eq(deviceCommands.id, commandId));
+      expect(await claim(leg, commandId)).toEqual(ofRun ? [] : [commandId]);
+      expect(await commandRow(commandId)).toMatchObject(ofRun ? { status: 'cancelled', result: { reason: 'dr_command_too_late' } } : { status: 'sent' });
     },
   );
 

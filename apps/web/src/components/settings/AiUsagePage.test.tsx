@@ -3,18 +3,20 @@ import { fireEvent, render, within, waitFor, act } from '@testing-library/react'
 
 const fetchWithAuth = vi.fn();
 const viewer = vi.hoisted(() => ({ user: { id: 'viewer', name: 'Sam Reed', permissions: [{ resource: 'users', action: 'read' }] } }));
+// Who may open an organization has its own test (recordLinks.test.tsx).
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (select: (s: typeof viewer) => unknown) => select(viewer),
+  useAuthStore: Object.assign((select: (s: typeof viewer) => unknown) => select(viewer), { getState: () => viewer, subscribe: () => () => {} }),
 }));
 const orgState: { currentOrgId: string | null } = { currentOrgId: null };
-vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (select?: (state: unknown) => unknown) => {
-    const state = { currentOrgId: orgState.currentOrgId, organizations: [{ id: 'org-9', name: 'Acme' }] };
-    return select ? select(state) : state;
-  },
-}));
+vi.mock('../../stores/orgStore', () => {
+  const now = () => ({ currentOrgId: orgState.currentOrgId, organizations: [{ id: 'org-9', name: 'Acme' }] });
+  return { useOrgStore: Object.assign((select?: (state: unknown) => unknown) => (select ? select(now()) : now()), { getState: now, subscribe: () => () => {} }) };
+});
+// Each session is also a card for a phone: aiUsageSessions.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 
 import AiUsagePage from './AiUsagePage';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -513,57 +515,6 @@ describe('AiUsagePage says what it shows', () => {
     expect(within(await findByTestId('ai-usage-organization')).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-9');
   });
 
-  it('shows 50 conversations and says that older ones are left out', async () => {
-    orgState.currentOrgId = 'org-9';
-    mockSessions(51);
-    const { findByTestId, queryByTestId } = renderPage();
-    expect(await findByTestId('ai-usage-sessions-truncated')).toHaveTextContent('Only the 50 newest conversations are listed.');
-    expect(queryByTestId('ai-usage-session-title-s49')).toBeInTheDocument();
-    expect(queryByTestId('ai-usage-session-title-s50')).not.toBeInTheDocument();
-  });
-
-  it('does not say so when all 50 are there', async () => {
-    orgState.currentOrgId = 'org-9';
-    mockSessions(50);
-    const { findByTestId, queryByTestId } = renderPage();
-    await findByTestId('ai-usage-session-title-s49');
-    expect(queryByTestId('ai-usage-sessions-truncated')).not.toBeInTheDocument();
-    expect(queryByTestId('ai-usage-sessions-more')).not.toBeInTheDocument();
-  });
-
-  /** Serves `total` conversations by `limit` and `offset`, as the route does. */
-  const servePages = (total: number, answer?: (offset: number) => Promise<Response> | undefined) =>
-    fetchWithAuth.mockImplementation((url: string) => {
-      if (url === '/ai/usage') return Promise.resolve(jsonRes(usageBody()));
-      if (!url.startsWith('/ai/admin/sessions')) return Promise.resolve(jsonRes({ data: [] }));
-      const query = new URL(url, 'http://x').searchParams;
-      const offset = Number(query.get('offset') ?? 0);
-      return answer?.(offset) ?? Promise.resolve(jsonRes({ data: rows(total).slice(offset, offset + Number(query.get('limit'))) }));
-    });
-
-  it('loads older conversations until all of them are listed', async () => {
-    orgState.currentOrgId = 'org-9';
-    servePages(70);
-    const { findByTestId, getByTestId, queryByTestId, container } = renderPage();
-    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
-    await findByTestId('ai-usage-session-title-s69');
-    expect(getByTestId('ai-usage-session-title-s0')).toBeInTheDocument();
-    expect(container.querySelectorAll('[data-testid^="ai-usage-session-title-"]')).toHaveLength(70);
-    expect(queryByTestId('ai-usage-sessions-truncated')).not.toBeInTheDocument();
-  });
-
-  it('goes on from where the last part ended', async () => {
-    orgState.currentOrgId = 'org-9';
-    servePages(130);
-    const { findByTestId, container, queryByTestId } = renderPage();
-    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
-    await findByTestId('ai-usage-session-title-s99');
-    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
-    await findByTestId('ai-usage-session-title-s129');
-    expect(container.querySelectorAll('[data-testid^="ai-usage-session-title-"]')).toHaveLength(130);
-    expect(queryByTestId('ai-usage-sessions-more')).not.toBeInTheDocument();
-  });
-
   it.each([[403, false], [500, true]])('says that the names could not be loaded only when Retry can help (%i)', async (status, said) => {
     orgState.currentOrgId = 'org-9';
     fetchWithAuth.mockImplementation((url: string) => Promise.resolve(
@@ -572,41 +523,6 @@ describe('AiUsagePage says what it shows', () => {
     const { findByText, queryByTestId } = renderPage();
     await findByText('Name not available');
     expect(queryByTestId('ai-usage-people-failed') !== null).toBe(said);
-  });
-
-  it('lists a conversation once, also when a new one moved the others down', async () => {
-    orgState.currentOrgId = 'org-9';
-    servePages(70, (offset) => (offset > 0 ? Promise.resolve(jsonRes({ data: rows(70).slice(offset - 1, offset + 50) })) : undefined));
-    const { findByTestId, container } = renderPage();
-    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
-    await findByTestId('ai-usage-session-title-s69');
-    expect(container.querySelectorAll('[data-testid^="ai-usage-session-title-"]')).toHaveLength(70);
-  });
-
-  it('keeps the list when the older ones cannot be read, and tries again', async () => {
-    orgState.currentOrgId = 'org-9';
-    let broken = true;
-    servePages(70, (offset) => (offset > 0 && broken ? Promise.resolve(jsonRes({}, 500)) : undefined));
-    const { findByTestId, getByTestId } = renderPage();
-    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
-    expect(await findByTestId('ai-usage-sessions-more-failed')).toHaveTextContent('The older conversations could not be loaded');
-    expect(getByTestId('ai-usage-session-title-s0')).toBeInTheDocument();
-    broken = false;
-    fireEvent.click(within(getByTestId('ai-usage-sessions-more-failed')).getByRole('button'));
-    expect(await findByTestId('ai-usage-session-title-s69')).toBeInTheDocument();
-  });
-
-  it('never adds older conversations of the list shown before', async () => {
-    orgState.currentOrgId = 'org-9';
-    let release: (r: Response) => void = () => {};
-    servePages(70, (offset) => (offset > 0 ? new Promise((resolve) => { release = resolve; }) : undefined));
-    const { findByTestId, getByRole, queryByTestId } = renderPage();
-    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
-    fireEvent.click(getByRole('checkbox'));
-    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => String(url).includes('flagged=true'))).toBe(true));
-    await findByTestId('ai-usage-session-title-s0');
-    await act(async () => { release(jsonRes({ data: rows(70).slice(50) })); });
-    expect(queryByTestId('ai-usage-session-title-s69')).not.toBeInTheDocument();
   });
 
   it('says whose conversation it is', async () => {

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { memo, useEffect, useMemo, useRef } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { useShallow } from 'zustand/react/shallow';
 import { useChatStore } from '../../stores/chatStore';
 import ChatFileCard, {
   openWorkspaceFile,
@@ -22,6 +23,11 @@ import { greetingName, useOsAccount } from '../../home/osAccount';
 // Citation token the model is instructed to emit for every passage it cites
 // (see workspaceChatTools.ts's get_file_passages description): [file:<id>|<relPath>].
 const CITATION_RE = /\[file:([^|\]]+)\|([^\]]+)\]/g;
+
+// Every stream delta re-renders the whole chat. Finished answers are skipped as
+// long as each prop passed here keeps its identity.
+const Markdown = memo(ReactMarkdown);
+const REMARK_PLUGINS = [remarkGfm];
 
 interface FileResolution {
   relPath: string;
@@ -234,7 +240,19 @@ export default function ChatView({
   const uiContext = useUiContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const fileResolutionMap = useMemo(() => buildFileResolutionMap(messages), [messages]);
+  // Same array until a tool result itself is added, replaced or removed.
+  const toolResults = useChatStore(useShallow((s) => s.messages.filter((m) => m.role === 'tool_result')));
+  const markdownComponents = useMemo<Components>(() => {
+    const files = buildFileResolutionMap(toolResults);
+    return {
+      p: ({ children }) => <p>{withCitations(children, files, username)}</p>,
+      li: ({ children }) => <li>{withCitations(children, files, username)}</li>,
+      // AI-authored markdown images must never auto-load —
+      // see lib/safeMarkdown.tsx for why.
+      img: ({ src, alt }) => <SafeMarkdownImage src={src} alt={alt} />,
+      a: ({ href, children }) => <SafeMarkdownLink href={href}>{children}</SafeMarkdownLink>,
+    };
+  }, [toolResults, username]);
   const toolCallStates = useMemo(
     () => buildToolCallStates(messages, isStreaming),
     [messages, isStreaming],
@@ -314,19 +332,9 @@ export default function ChatView({
               <div className="helper-message-content">
                 {msg.role === 'assistant' ? (
                   <>
-                    <ReactMarkdown
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        p: ({ children }) => <p>{withCitations(children, fileResolutionMap, username)}</p>,
-                        li: ({ children }) => <li>{withCitations(children, fileResolutionMap, username)}</li>,
-                        // AI-authored markdown images must never auto-load —
-                        // see lib/safeMarkdown.tsx for why.
-                        img: ({ src, alt }) => <SafeMarkdownImage src={src} alt={alt} />,
-                        a: ({ href, children }) => <SafeMarkdownLink href={href}>{children}</SafeMarkdownLink>,
-                      }}
-                    >
+                    <Markdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents}>
                       {msg.content}
-                    </ReactMarkdown>
+                    </Markdown>
                     {msg.isStreaming && <span className="helper-cursor" />}
                   </>
                 ) : (

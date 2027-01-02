@@ -1,0 +1,35 @@
+{
+  "title": "Minacce",
+  "description": "Ciò che le scansioni di Breeze e i tuoi prodotti di sicurezza hanno trovato, in un unico elenco.",
+  "search": "Cerca minacce per nome, file o dispositivo",
+  "columns": {
+    "process": "Processo",
+    "site": "Sito",
+    "closed": "Chiusura"
+  },
+  "incident": {
+    "column": "Incidente",
+    "view": "Vedi incidente",
+    "exists": "Ha un incidente"
+  },
+  "sent": {
+    "quarantine": "Quarantena inviata",
+    "remove": "Rimozione inviata",
+    "restore": "Ripristino inviato",
+    "kill": "Arresto inviato",
+    "rollback": "Rollback inviato",
+    "create_incident": "Creazione dell’incidente in corso"
+  },
+  "disconnected": "Disconnessa",
+  "filter": {
+    "open": "Aperta o in corso",
+    "critical": "Critiche",
+    "noIncident": "Nessun incidente",
+    "allStates": "Tutte le situazioni",
+    "showAllStates": "Mostra tutte le situazioni",
+    "organizationIs": "L’organizzazione è {{name}}",
+    "oneOrganization": "Un’organizzazione",
+    "deviceIs": "Il dispositivo è {{name}}",
+    "oneDevice": "Un dispositivo"
+  }
+}

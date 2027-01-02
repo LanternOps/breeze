@@ -38,6 +38,9 @@ const PROBE_ID_PREFIX = 'probe-';
 /** `probe-<uuid>-<epochMillis>[-<nonce>]`; ids minted before the nonce have none. */
 const PROBE_ID = /^probe-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-\d+(?:-[0-9a-f]{16})?$/i;
 
+/** Runs `fn` in one short transaction with the caller's own access. */
+export type ProbeDbPhase = <T>(fn: () => Promise<T>) => Promise<T>;
+
 export type ProbeOutcome = { status: 'ok' | 'failed'; responseMs: number | null; error: string | null };
 
 /**
@@ -64,16 +67,22 @@ const waiters = createClusterWaiters<ProbeOutcome>('asset-probe', { remoteResolv
 
 /**
  * Wait for the probe `commandId`. Registers synchronously, so call it before
- * the dispatch. Answers the outcome, or null at the timeout.
+ * the dispatch. Answers the outcome, or null at the timeout. `inDb` opens the
+ * caller's DB context for the re-read after a remote answer; without it the
+ * re-read uses the context the caller holds.
  */
-export function awaitProbeResult(commandId: string, timeoutMs: number): Promise<ProbeOutcome | null> {
+export function awaitProbeResult(
+  commandId: string,
+  timeoutMs: number,
+  inDb: ProbeDbPhase = (fn) => fn(),
+): Promise<ProbeOutcome | null> {
   // The `then` runs in the caller's async context, so a re-read after a remote
   // answer uses the caller's DB context, never the subscriber's.
   return new Promise<ClusterWaitOutcome<ProbeOutcome>>((resolve) => {
     waiters.register(commandId, timeoutMs, resolve);
   }).then((outcome) => {
     if (outcome.kind === 'local') return outcome.value;
-    if (outcome.kind === 'remote') return readAppliedProbeOutcome(commandId);
+    if (outcome.kind === 'remote') return readAppliedProbeOutcome(commandId, inDb);
     return null;
   });
 }
@@ -85,15 +94,15 @@ export function awaitProbeResult(commandId: string, timeoutMs: number): Promise<
  * null too (the route answers 202 and the page re-fetches); with a context
  * held it runs in a nested transaction, so the caller's transaction lives on.
  */
-async function readAppliedProbeOutcome(commandId: string): Promise<ProbeOutcome | null> {
+async function readAppliedProbeOutcome(commandId: string, inDb: ProbeDbPhase): Promise<ProbeOutcome | null> {
   const assetId = parseProbeCommandId(commandId);
   if (!assetId) return null;
   try {
-    const [row] = await withDbTransactionIfHeld(() => db
+    const [row] = await inDb(() => withDbTransactionIfHeld(() => db
       .select({ status: discoveredAssets.lastProbeStatus, responseMs: discoveredAssets.lastProbeResponseMs })
       .from(discoveredAssets)
       .where(and(eq(discoveredAssets.id, assetId), eq(discoveredAssets.lastProbeRef, commandId)))
-      .limit(1));
+      .limit(1)));
     if (!row || (row.status !== 'ok' && row.status !== 'failed')) return null;
     return { status: row.status, responseMs: row.responseMs, error: null };
   } catch (err) {

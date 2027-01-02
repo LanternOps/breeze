@@ -76,8 +76,7 @@ const UNLISTED_PAGES: readonly PaletteView[] = [
   { parent: '/organizations', href: '/partner', name: 'Partner overview', labelKey: 'pages:titles.partner', keywords: ['partner dashboard', 'portfolio', 'all customers', 'customer overview', 'monthly recurring revenue'], requiredPermission: devicesRead },
   { parent: '/reports', href: '/reports/templates', name: 'Report Templates', labelKey: 'pages:titles.reportsTemplates', keywords: ['report library', 'ready-made reports'] },
   { parent: '/reports', href: '/reports/adhoc', name: 'Ad-hoc Report', labelKey: 'pages:titles.reportsAdhoc', keywords: ['ad hoc report', 'adhoc report', 'adhoc', 'ad hoc', 'one-off report', 'run a report'], requiredPermission: { resource: 'reports', action: 'export' } },
-  { parent: '/reports', href: '/reports/builder', name: 'Report Builder', labelKey: 'pages:titles.reportsBuilder', keywords: ['build a report', 'custom report', 'design report'], requiredPermission: reportsWrite },
-  { parent: '/reports', href: '/reports/new', name: 'Create Report', labelKey: 'pages:titles.reportsNew', keywords: ['new report', 'add report', 'schedule report'], requiredPermission: reportsWrite },
+  { parent: '/reports', href: '/reports/new', name: 'Create Report', labelKey: 'pages:titles.reportsNew', keywords: ['new report', 'add report', 'schedule report', 'report builder', 'build a report', 'custom report', 'design report'], requiredPermission: reportsWrite },
   // AI
   { parent: '/settings/ai-agents', href: '/ai-agents/fix-memory', name: 'Fix memory', labelKey: 'pages:titles.aiAgentsFixMemory', keywords: ['known fixes', 'remembered fixes', 'reviewed steps'] },
   { parent: '/settings/ai-agents', href: '/ai-agents/fleet-design', name: 'Fleet Design', labelKey: 'pages:titles.aiAgentsFleetDesign', keywords: ['designer', 'fleet designer', 'monitoring design'] },
@@ -304,7 +303,7 @@ const DEVICE_TABS: readonly PaletteRecordTab[] = [
   device('system-restore', 'systemRestore', 'System Restore'),
   device('scripts', 'scripts', 'Scripts'),
   device('management', 'management', 'Management', ['agent settings', 'agent version']),
-  device('effective-config', 'config', 'Configuration', ['effective configuration', 'effective policy', 'resultant policy', 'rsop']),
+  device('effective-config', 'config', 'Applied policies', ['configuration', 'effective configuration', 'effective policy', 'resultant policy', 'rsop']),
   { hash: 'onedrive', name: 'OneDrive', labelKey: 'nav.oneDrive' },
   device('security', 'security', 'Security'),
   device('playbooks', 'playbooks', 'Playbooks', ['remediation playbooks'], { feature: 'playbooks' }),

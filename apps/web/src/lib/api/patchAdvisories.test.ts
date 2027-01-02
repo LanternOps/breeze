@@ -3,29 +3,35 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
 
-import { activatePatchAdvisory, AdvisoryListError, listPatchAdvisories, withdrawPatchAdvisory } from './patchAdvisories';
+import { activatePatchAdvisory, AdvisoryListRefused, listPatchAdvisories, withdrawPatchAdvisory } from './patchAdvisories';
 
 const res = (status: number, body: unknown = {}) => ({ ok: status < 300, status, json: async () => body }) as unknown as Response;
+
+const FIRST = { limit: 50, offset: 0 };
 
 describe('patch advisories API', () => {
   beforeEach(() => fetchWithAuth.mockReset());
 
-  it('reads the list without the ambient orgId (the route rejects unknown query keys)', async () => {
-    fetchWithAuth.mockResolvedValue(res(200, { data: [] }));
-    await listPatchAdvisories();
-    expect(fetchWithAuth).toHaveBeenCalledWith('/admin/patch-advisories', { skipOrgIdInjection: true });
+  it('reads one page without the ambient orgId (the route rejects unknown query keys)', async () => {
+    fetchWithAuth.mockResolvedValue(res(200, { data: [{ id: 'a1' }], pagination: { total: 731, limit: 50, offset: 50 } }));
+    const { signal } = new AbortController();
+    await expect(listPatchAdvisories({ limit: 50, offset: 50, search: 'a&b', state: undefined, sort: 'version', order: 'desc' }, signal))
+      .resolves.toEqual({ rows: [{ id: 'a1' }], total: 731 });
+    expect(fetchWithAuth).toHaveBeenCalledWith('/admin/patch-advisories?limit=50&offset=50&search=a%26b&sort=version&order=desc', { skipOrgIdInjection: true, signal });
   });
 
-  it.each([[401], [403]])('a %s read is "unauthorized"', async (status) => {
+  it.each([[401], [403]])('a %s read is a refusal', async (status) => {
     fetchWithAuth.mockResolvedValue(res(status));
-    await expect(listPatchAdvisories()).rejects.toMatchObject({ kind: 'unauthorized' });
+    await expect(listPatchAdvisories(FIRST)).rejects.toBeInstanceOf(AdvisoryListRefused);
   });
 
-  it('a 500 and a body with no list are both errors, not "no advisories"', async () => {
-    fetchWithAuth.mockResolvedValueOnce(res(500));
-    await expect(listPatchAdvisories()).rejects.toBeInstanceOf(AdvisoryListError);
-    fetchWithAuth.mockResolvedValueOnce(res(200, {}));
-    await expect(listPatchAdvisories()).rejects.toMatchObject({ kind: 'error' });
+  it('a 500, a body with no list and one with no total are errors, not "no advisories"', async () => {
+    for (const answer of [res(500), res(200, {}), res(200, { data: [] })]) {
+      fetchWithAuth.mockResolvedValueOnce(answer);
+      const failure = await listPatchAdvisories(FIRST).then(() => null, (err: unknown) => err);
+      expect(failure).not.toBeNull();
+      expect(failure).not.toBeInstanceOf(AdvisoryListRefused);
+    }
   });
 
   it('activate and withdraw post to the id, withdraw with the reason', async () => {

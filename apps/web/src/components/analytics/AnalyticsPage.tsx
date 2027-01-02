@@ -43,6 +43,7 @@ import { visibleMetricHref, type DashboardData, type MetricKey } from '../dashbo
 import { utcWeekStart } from './weekBucket';
 import { AccessDenied, ErrorState, loadErrorFromThrown, LoadErrorState, MissingValue, type LoadError } from '../shared/states';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { HttpError, throwIfNotOk } from '@/lib/httpError';
 import { FilterSelect } from '../shared/FilterSelect';
 import { cn, formatNumber } from '@/lib/utils';
@@ -67,7 +68,7 @@ const SLA_AGREEMENT_LIMIT = 100;
 /** Floors of the compliance gauge, the ones the dashboard's patch compliance tile uses. */
 const COMPLIANCE_FLOORS = { warning: 90, critical: 70 };
 
-/** The reads of this page, named as its error line names them. */
+/** The reads of this page; its error line names them by `analyticsPage.sources`. */
 const READ_SOURCES = ['metrics', 'analytics', 'performance', 'os', 'alerts', 'compliance', 'sla', 'devices'] as const;
 type ReadSource = (typeof READ_SOURCES)[number];
 
@@ -131,6 +132,8 @@ type SlaSummary = {
   target?: number;
   /** Name of the SLA definition the figures belong to. */
   name?: string;
+  /** Whose definition it is. */
+  orgId?: string;
   exclusions?: SlaExclusions;
 };
 
@@ -452,6 +455,9 @@ type FleetSummary = {
   trendLabel: string;
 };
 
+/** The one series the API names, in English (`GET /analytics/executive-summary`); any other name is shown as sent. */
+const WEEKLY_ENROLLMENTS = 'Weekly enrollments';
+
 const SEVERITY_TONES: Record<AlertSeverityKey, string> = {
   critical: 'bg-destructive',
   high: 'bg-warning-strong',
@@ -598,6 +604,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   // The SLA listing loaded and holds no definition (#9940) — distinct from a
   // load failure, which the error banner reports instead.
   const [slaEmpty, setSlaEmpty] = useState(false);
+  const organizations = useOrgStore(state => state.organizations);
+  const allOrgs = useOrgStore(state => state.allOrgs);
   const [slaAgreements, setSlaAgreements] = useState<SlaAgreement[]>([]);
   const [slaTotal, setSlaTotal] = useState(0);
   const [selectedSlaId, setSelectedSlaId] = useState<string | null>(null);
@@ -708,7 +716,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       failure = loadErrorFromThrown(err) ?? UNREAD;
     }
     if (seq !== slaSeq.current) return true;
-    setSlaSummary(summary);
+    setSlaSummary(summary && { ...summary, orgId: agreement.orgId });
     setSlaFailure(summary === null ? failure : null);
     setSlaLoading(false);
     return summary !== null;
@@ -980,12 +988,13 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       });
 
       if (errors.length > 0) {
-        setError(stableT('analytics.analyticsPage.errors.unableToLoad', { sources: errors.join(', ') }));
+        setError(stableT('analytics.analyticsPage.errors.unableToLoad', { sources: errors.map((source) => stableT(/* i18n-dynamic */ `analytics.analyticsPage.sources.${source}`)).join(', ') }));
       }
 
       setLastUpdated(new Date());
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('analytics.analyticsPage.errors.failedToLoadAnalytics'));
+      console.error('[analytics] the page could not be read', err);
+      setError(stableT('analytics.analyticsPage.errors.failedToLoadAnalytics'));
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
@@ -1230,7 +1239,11 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const trendCard = (
     <div className="flex h-full flex-col rounded-lg border bg-card p-5 shadow-xs" data-testid="analytics-trend-card">
       <div className="mb-4 flex flex-col gap-0.5">
-        <h3 className="text-sm font-semibold">{fleetSummary.trendLabel}</h3>
+        <h3 className="text-sm font-semibold">
+          {fleetSummary.trendLabel === WEEKLY_ENROLLMENTS
+            ? t('analytics.analyticsPage.trend.weeklyEnrollments')
+            : fleetSummary.trendLabel}
+        </h3>
         <p className="text-xs text-muted-foreground">{t('analytics.executiveSummary.weeklyTrend')}</p>
       </div>
       {failureOf('analytics') ?? (trendWeeks.length === 0 ? (
@@ -1282,11 +1295,14 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     if (agreement) void loadSlaFigure(agreement);
   };
 
+  const slaOrg = allOrgs ? organizations.find(entry => entry.id === slaSummary?.orgId) : undefined;
+
   const slaFigure = slaSummary ? (
     <SLAComplianceCard
       uptime={slaSummary.uptime}
       target={slaSummary.target}
       definitionName={slaSummary.name}
+      organization={slaOrg}
       exclusions={slaSummary.exclusions}
     />
   ) : slaFailure?.kind === 'forbidden' ? (

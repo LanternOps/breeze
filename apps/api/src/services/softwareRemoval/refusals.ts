@@ -4,24 +4,25 @@
  * queries, never one query per device, and runs in the request's DB context.
  *
  *  - managed: a policy generated from a Security Agents link installs the
- *    title on that device (#6960); removing it would fight the config policy.
+ *    title on that device (#6960); removing it would fight the config policy
+ *    (findManagedDevices, softwareManagedTitles.ts).
  *  - approved / installed_by_policy: the device's governing software policy
- *    is an allowlist that lists the title (installed_by_policy when that
- *    policy also installs it), or the organization's Default Allowlist lists
- *    it. Install and uninstall must never alternate on one device.
+ *    allows the title (installed_by_policy when that policy also installs it),
+ *    or an active default list of the organization does. Install and uninstall
+ *    must never alternate on one device. A denial is asked before an approval:
+ *    an approved title that a wildcard denies is removed.
  *  - already_queued: an uninstall of that name and version is already pending
  *    or sent to the device, from any source, unless it is an automatic one a
  *    maintenance window holds: a person's removal replaces that (#14841).
  */
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { deviceCommands, devices, organizations, softwarePolicies } from '../../db/schema';
 import type { SoftwarePolicyRuleDefinition } from '../../db/schema';
+import { DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME } from '../softwareInventoryDefaultLists';
 import { CommandTypes } from '../commandQueue';
-import {
-  resolveSecurityAgentsLinksForDevices,
-  resolveSoftwarePolicyWinnersForDevices,
-} from '../featureConfigResolver';
+import { resolveSoftwarePolicyWinnersForDevices } from '../featureConfigResolver';
+import { SOFTWARE_RULE_LISTS, type SoftwareRuleList } from '@breeze/shared';
 import {
   matchesSoftwareRule,
   normalizeSoftwarePolicyRules,
@@ -29,6 +30,8 @@ import {
 } from '../softwarePolicyService';
 import { heldAutomaticUninstalls } from '../softwareUninstallClaimHold';
 import type { RemovalCandidate } from './scope';
+
+export { findManagedDevices } from '../softwareManagedTitles';
 
 const CHUNK = 500;
 
@@ -43,25 +46,22 @@ type PolicyRow = {
   orgId: string | null;
   partnerId: string | null;
   name: string;
-  managedByLinkId: string | null;
+  mode: string;
   remediationOptions: unknown;
-  rules: SoftwarePolicyRuleDefinition[];
+  rules: Record<SoftwareRuleList, SoftwarePolicyRuleDefinition[]>;
 };
 
-/** The rules of `policy` that match one of the device's rows for the title. */
-function matchingRules(policy: PolicyRow, candidate: RemovalCandidate): SoftwarePolicyRuleDefinition[] {
-  return policy.rules.filter((rule) => candidate.rows.some((row) => matchesSoftwareRule(row, rule)));
+/** The rules of one list of `policy` that match one of the device's rows for the title. */
+function matchingRules(policy: PolicyRow, candidate: RemovalCandidate, list: SoftwareRuleList = 'software'): SoftwarePolicyRuleDefinition[] {
+  return policy.rules[list].filter((rule) => candidate.rows.some((row) => matchesSoftwareRule(row, rule)));
 }
 
 /**
- * Active policies that can reach the candidates' organizations (owned by one
+ * Active allowlists and blocklists that can reach the candidates' organizations (owned by one
  * of them, or partner-wide for their partner) and have at least one rule that
  * matches one candidate. Read under RLS, as the caller sees them.
  */
-async function loadMatchingPolicies(
-  candidates: readonly RemovalCandidate[],
-  filter: 'allowlist' | 'managed',
-): Promise<PolicyRow[]> {
+async function loadMatchingPolicies(candidates: readonly RemovalCandidate[]): Promise<PolicyRow[]> {
   const orgIds = Array.from(new Set(candidates.map((c) => c.orgId)));
   const orgRows = await db
     .select({ id: organizations.id, partnerId: organizations.partnerId })
@@ -79,79 +79,86 @@ async function loadMatchingPolicies(
       orgId: softwarePolicies.orgId,
       partnerId: softwarePolicies.partnerId,
       name: softwarePolicies.name,
-      managedByLinkId: softwarePolicies.managedByLinkId,
+      mode: softwarePolicies.mode,
       remediationOptions: softwarePolicies.remediationOptions,
       rules: softwarePolicies.rules,
     })
     .from(softwarePolicies)
     .where(and(
       eq(softwarePolicies.isActive, true),
-      filter === 'managed' ? isNotNull(softwarePolicies.managedByLinkId) : eq(softwarePolicies.mode, 'allowlist'),
+      isNull(softwarePolicies.managedByLinkId),
+      inArray(softwarePolicies.mode, ['allowlist', 'blocklist']),
       ownership,
     ));
 
-  const policies = rows.map((row) => ({ ...row, rules: normalizeSoftwarePolicyRules(row.rules).software }));
-  return policies.filter((policy) => candidates.some((c) => matchingRules(policy, c).length > 0));
-}
-
-/** Devices where a Security Agents generated policy installs the title. */
-export async function findManagedDevices(candidates: readonly RemovalCandidate[]): Promise<Set<string>> {
-  const managed = new Set<string>();
-  if (candidates.length === 0) return managed;
-  const policies = await loadMatchingPolicies(candidates, 'managed');
-  if (policies.length === 0) return managed;
-
-  const byLink = new Map<string, PolicyRow[]>();
-  for (const policy of policies) {
-    const list = byLink.get(policy.managedByLinkId!) ?? [];
-    list.push(policy);
-    byLink.set(policy.managedByLinkId!, list);
-  }
-  const winners = await resolveSecurityAgentsLinksForDevices(candidates.map((c) => c.deviceId));
-  for (const candidate of candidates) {
-    const linkId = winners.get(candidate.deviceId);
-    if (!linkId) continue;
-    if ((byLink.get(linkId) ?? []).some((policy) => matchingRules(policy, candidate).length > 0)) {
-      managed.add(candidate.deviceId);
-    }
-  }
-  return managed;
+  const policies = rows.map((row) => {
+    const { software, approved = [], denied = [] } = normalizeSoftwarePolicyRules(row.rules);
+    return { ...row, rules: { software, approved, denied } };
+  });
+  return policies.filter((policy) => candidates.some((c) =>
+    SOFTWARE_RULE_LISTS.some((list) => matchingRules(policy, c, list).length > 0)));
 }
 
 export type PolicySkipReason = 'approved' | 'installed_by_policy';
 
+/** What one policy says about the title on the device. A denial is asked before an approval; null: it names the title in no list. */
+function policyAnswer(policy: PolicyRow, candidate: RemovalCandidate): 'denied' | PolicySkipReason | null {
+  const allowlist = policy.mode === 'allowlist';
+  if (matchingRules(policy, candidate, allowlist ? 'denied' : 'software').length > 0) return 'denied';
+  const approvals = matchingRules(policy, candidate, allowlist ? 'software' : 'approved');
+  if (approvals.length === 0) return null;
+  return allowlist && readSoftwarePolicyAutoInstall(policy.remediationOptions) && approvals.some((rule) => !!rule.catalogId)
+    ? 'installed_by_policy' : 'approved';
+}
+
+/** An active default list of an organization, as the inventory writes it. */
+const isDefaultList = (policy: PolicyRow) => policy.orgId !== null && (
+  (policy.mode === 'allowlist' && policy.name === DEFAULT_ALLOWLIST_NAME)
+  || (policy.mode === 'blocklist' && policy.name === DEFAULT_BLOCKLIST_NAME));
+
 /**
- * Devices an allowlist keeps the title on: the device's governing software
- * policy lists it (installed_by_policy when that policy has autoInstall and
- * the matching rule names a catalog item to install), or the organization's
- * Default Allowlist lists it.
+ * Devices a policy keeps the title on. The device's governing software policy
+ * answers first: `installed_by_policy` when it has autoInstall and the matching
+ * rule names a catalog item to install. Where it says nothing, or is a default
+ * list itself, the organization's active default lists answer together, whatever
+ * policy governs the device, and a denial on either comes before an approval on
+ * the other.
  */
 export async function findPolicySkips(candidates: readonly RemovalCandidate[]): Promise<Map<string, PolicySkipReason>> {
   const skips = new Map<string, PolicySkipReason>();
   if (candidates.length === 0) return skips;
-  const policies = (await loadMatchingPolicies(candidates, 'allowlist')).filter((p) => p.managedByLinkId === null);
+  const policies = await loadMatchingPolicies(candidates);
   if (policies.length === 0) return skips;
 
-  const defaultAllowlistByOrg = new Map<string, PolicyRow>();
-  for (const policy of policies) {
-    if (policy.orgId && policy.name === 'Default Allowlist') defaultAllowlistByOrg.set(policy.orgId, policy);
+  const defaultsByOrg = new Map<string, PolicyRow[]>();
+  for (const policy of policies.filter(isDefaultList)) {
+    defaultsByOrg.set(policy.orgId!, [...(defaultsByOrg.get(policy.orgId!) ?? []), policy]);
   }
   const byId = new Map(policies.map((p) => [p.id, p]));
 
-  const winners = await resolveSoftwarePolicyWinnersForDevices(candidates.map((c) => c.deviceId));
-  for (const candidate of candidates) {
+  const skipOf = (governing: PolicyRow | undefined, candidate: RemovalCandidate): PolicySkipReason | null => {
+    const answer = governing ? policyAnswer(governing, candidate) : null;
+    if (answer === 'denied') return null;
+    if (governing && answer && (answer === 'installed_by_policy' || !isDefaultList(governing))) return answer;
+    const answers = (defaultsByOrg.get(candidate.orgId) ?? []).map((policy) => policyAnswer(policy, candidate));
+    return !answers.includes('denied') && answers.some((a) => a !== null) ? 'approved' : null;
+  };
+
+  // Each installed version on its own: a removal takes every version, so one that stays keeps the device out.
+  const versionsOf = (candidate: RemovalCandidate) => candidate.rows.map((row) => ({ ...candidate, rows: [row] }));
+  // The governing policy is read device by device, so only where a policy approves the title: nothing else is a skip.
+  const approvedSomewhere = candidates.filter((candidate) => versionsOf(candidate).some((version) => policies.some((policy) => {
+    const answer = policyAnswer(policy, version);
+    return answer !== null && answer !== 'denied';
+  })));
+  if (approvedSomewhere.length === 0) return skips;
+  const winners = await resolveSoftwarePolicyWinnersForDevices(approvedSomewhere.map((c) => c.deviceId));
+  for (const candidate of approvedSomewhere) {
     const winnerId = winners.get(candidate.deviceId)?.featurePolicyId ?? null;
     const governing = winnerId ? byId.get(winnerId) : undefined;
-    const rules = governing ? matchingRules(governing, candidate) : [];
-    if (governing && rules.length > 0) {
-      const installs = readSoftwarePolicyAutoInstall(governing.remediationOptions) && rules.some((rule) => !!rule.catalogId);
-      skips.set(candidate.deviceId, installs ? 'installed_by_policy' : 'approved');
-      continue;
-    }
-    const defaultAllowlist = defaultAllowlistByOrg.get(candidate.orgId);
-    if (defaultAllowlist && matchingRules(defaultAllowlist, candidate).length > 0) {
-      skips.set(candidate.deviceId, 'approved');
-    }
+    const reasons = versionsOf(candidate).map((version) => skipOf(governing, version));
+    const reason = reasons.includes('installed_by_policy') ? 'installed_by_policy' : reasons.find((r) => r !== null);
+    if (reason) skips.set(candidate.deviceId, reason);
   }
   return skips;
 }

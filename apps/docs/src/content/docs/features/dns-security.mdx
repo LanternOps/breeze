@@ -550,9 +550,9 @@ Control D endpoints that you delete in the Control D dashboard also uninstall th
 After creating an integration, an initial sync job is enqueued via BullMQ. If the sync scheduling fails, the creation response includes a `warning` field explaining the issue. Verify that Redis and BullMQ workers are running. Check the integration's `lastSyncStatus` and `lastSyncError` fields via `GET /dns-security/integrations` to see if the sync completed or encountered an error. Also confirm that the API key and provider configuration are correct.
 
 **Policy sync stuck in `pending` status.**
-Policy syncs are dispatched through BullMQ. If BullMQ is down or backlogged, the sync will remain in `pending` state. Restart the DNS sync worker and check the `syncError` field on the policy for specific error details. If the provider API returns an authentication error, verify the integration's API credentials.
+A change is sent to the provider right after it is saved. If that did not happen, the regular DNS sync (every 15 minutes) sends every policy that is still `pending`. A policy that stays `pending` for longer means that the DNS sync worker is not running, or that the integration is disabled. Check the `syncError` field on the policy for specific error details. If the provider API returns an authentication error, verify the integration's API credentials.
 
-Policy changes left `pending` by an earlier release are **not** pushed automatically after upgrading: only new edits queue a sync, and an edit pushes just its own additions and removals. To push domains that were pending before the upgrade, remove them from the policy and add them again (or re-create the policy).
+A change that has been `pending` for more than a day is not sent any more, so that the filter does not change at an unexpected moment. The policy then shows the status `error` and says so. To send the change, add or remove a domain: that also sends the earlier changes that the provider has not received.
 
 **Sync error: "Host resolves to a private/blocked address".**
 The integration's host (for example a Pi-hole address) resolves to a private or blocked network address that the Breeze server will not connect to. The integration's `lastSyncError` (or the policy's `syncError`) shows this message and the sync stops there. Use a host the Breeze server can reach on a public address.

@@ -11,8 +11,9 @@ import { createAuditLogAsync } from '../services/auditService';
 import { captureException } from '../services/sentry';
 import { TrustPageError } from '../services/trustPage/publication';
 import {
-  approveAccessRequest, denyAccessRequest, listAccessRequests, resendAccessGrant, revokeAccessGrant,
+  TRUST_ACCESS_REQUEST_SORTS, approveAccessRequest, denyAccessRequest, listAccessRequests, pageAccessRequests, resendAccessGrant, revokeAccessGrant,
 } from '../services/trustPage/access/requests';
+import { listSortParams } from '../utils/listSort';
 
 export const trustPageAccessRoutes = new Hono();
 trustPageAccessRoutes.use('*', authMiddleware);
@@ -21,7 +22,15 @@ const orgRead = requirePermission(PERMISSION_GRANTS.ORGS_READ.resource, PERMISSI
 const orgWrite = requirePermission(PERMISSION_GRANTS.ORGS_WRITE.resource, PERMISSION_GRANTS.ORGS_WRITE.action);
 const orgParam = z.object({ orgId: z.string().guid() });
 const requestParam = z.object({ orgId: z.string().guid(), requestId: z.string().guid() });
-const listQuery = z.object({ status: trustAccessRequestStatusSchema.optional() });
+const DEFAULT_PAGE_SIZE = 50;
+const listQuery = z.object({
+  status: trustAccessRequestStatusSchema.optional(),
+  // With any of these the answer is one page and the total. Without them it is the newest 100, as an older client asks.
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
+  search: z.string().trim().max(200).optional(),
+  ...listSortParams(TRUST_ACCESS_REQUEST_SORTS),
+});
 
 const notFound = (c: Context) => c.json({ error: 'Not found', code: 'NOT_FOUND' }, 404);
 /** Partner users reach only their accessible orgs; RLS and the org-scoped request lookup back this up. */
@@ -48,7 +57,12 @@ trustPageAccessRoutes.get('/:orgId/trust-page/access-requests', scopes, orgRead,
   const { orgId } = c.req.valid('param');
   if (!canAccess(c, orgId)) return notFound(c);
   try {
-    return c.json({ data: { requests: await listAccessRequests(orgId, c.req.valid('query').status, new Date()) } });
+    const { status, ...page } = c.req.valid('query');
+    if (Object.values(page).every((value) => value === undefined)) {
+      return c.json({ data: { requests: await listAccessRequests(orgId, status, new Date()) } });
+    }
+    const { limit = DEFAULT_PAGE_SIZE, offset = 0 } = page;
+    return c.json({ data: { ...await pageAccessRequests(orgId, { status, ...page, limit, offset }, new Date()), limit, offset } });
   } catch (err) { return handleError(c, err); }
 });
 

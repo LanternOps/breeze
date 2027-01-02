@@ -126,7 +126,8 @@ import { reportScheduleDetailSchema } from './reportConfigSchemas';
 import { ScheduleTimeZoneError, triggerTimeZoneIsUnknown } from './scheduleTimeZone';
 import { GENERATE_REPORT_TYPES, isBusinessReportType, type GenerateReportType } from './aiReportTypes';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
-import { deleteAutomation } from './automationDelete';
+import { deleteAutomation, JOB_FLOW_STILL_ON_MESSAGE } from './automationDelete';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { checkJobTargetFilter } from './targetFilterRefusal';
 import { filterWindowsToSiteScope, scopeWindowForRead } from './maintenanceSiteScope';
 import { listPolicyMaintenanceWindows } from './policyMaintenanceWindows';
@@ -144,11 +145,6 @@ import {
   resolveAutomationTargetDeviceIds,
 } from './automationRuntime';
 import { scanProjectedAutomationRuns } from './automationReadProjection';
-import {
-  AutomationTenantInactiveError,
-  assertAutomationOwnerAcceptsWork,
-  automationTargetsOfActiveTenants,
-} from './tenantWorkEligibility';
 import { assertReportExecutionPreflight } from './reportGenerationService';
 import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from './deviceGroupDelete';
 import { validateManualMembershipDevices } from './groupMembership';
@@ -183,6 +179,8 @@ import { resolveReadableToolOrgScope, resolveWritableToolOrgId, type ToolReadOrg
 import { listFleetFindings } from './fleetFindings/query';
 import { techFacingDeviceConditions } from './deviceStats';
 import { countPatchScannedDevices } from './patchScanEvidence';
+import { summarizeRingCompliance } from './patchCompliance/ringCompliance';
+import { loadDeviceRingFacts } from './patchCompliance/standings';
 import {
   AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE,
   MANAGED_AUTOMATION_ERROR_CODE,
@@ -190,6 +188,7 @@ import {
   isManagedAutomation,
   managedAutomationOwnerIsLive,
 } from './aiAgents/managedAutomation';
+import { withoutWebhookDelivery } from './automationRunResponse';
 import { MANAGED_BY_MONITOR_ERROR } from './monitors/managedRowGuard';
 import { conversionSummariesFor } from './flows/conversion/ledger';
 import type {
@@ -1577,6 +1576,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (allowed && allowed.length === 0) {
           return JSON.stringify({
             snapshot: { totalDevices: 0, scannedDevices: 0, notScannedDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
+            ringCompliance: summarizeRingCompliance([]),
             approvals: approvalStats[0],
             scope: complianceScope,
           });
@@ -1617,6 +1617,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
             missingPatches: Number(patchStats?.missing ?? 0),
             ...(siteScoped ? { siteScoped: true } : {}),
           },
+          // The same devices against their update rings' deadlines.
+          ringCompliance: summarizeRingCompliance(await loadDeviceRingFacts(populationConds)),
           approvals: approvalStats[0],
           scope: complianceScope,
         });
@@ -2791,15 +2793,15 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   registerTool({
     tier: 1,
     domain: 'scripts',
-    searchHint: 'automations: list, get, history, enable, disable, run',
+    searchHint: 'automations: list, get, history, enable, disable',
     definition: {
       name: 'manage_automations',
-      description: 'Query and operate on automations: list, get details, view run history, enable/disable, or manually trigger a run. To create, update, or delete automations, use manage_policy_feature_link with featureType "automation".',
+      description: 'Query and operate on automations: list, get details, view run history, enable/disable. This tool cannot start a run: a person does that with Run now on the Jobs page. To create, update, or delete automations, use manage_policy_feature_link with featureType "automation".',
       input_schema: {
         type: 'object' as const,
         properties: {
-          action: { type: 'string', enum: ['list', 'get', 'history', 'enable', 'disable', 'run'], description: 'The action to perform. To create/update/delete automations, use manage_policy_feature_link with featureType "automation".' },
-          automationId: { type: 'string', description: 'Automation UUID (required for get/history/update/delete/enable/disable/run)' },
+          action: { type: 'string', enum: ['list', 'get', 'history', 'enable', 'disable'], description: 'The action to perform. To create/update/delete automations, use manage_policy_feature_link with featureType "automation".' },
+          automationId: { type: 'string', description: 'Automation UUID (required for get/history/update/delete/enable/disable)' },
           name: { type: 'string', description: 'Automation name (for create/update)' },
           description: { type: 'string', description: 'Automation description' },
           trigger: { type: 'object', description: 'Trigger config (for create/update)' },
@@ -2846,6 +2848,10 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           ? 'Site-restricted users cannot operate on automations that target all devices in the organization'
           : 'Access to one or more target sites denied';
       };
+
+      // The same rule as in checkGuardrails.
+      const refused = refusedToolAction('manage_automations', action);
+      if (refused) return JSON.stringify({ error: refused });
 
       if (action === 'create' || action === 'update' || action === 'delete') {
         return JSON.stringify({
@@ -2954,15 +2960,16 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (historyDenied) return JSON.stringify({ error: historyDenied });
 
         const limit = Math.min(Math.max(1, Number(input.limit) || 25), 100);
-        const page = auth.allowedSiteIds === undefined
-          ? await db.select()
+        const page = !isScopeNarrowedCaller(auth)
+          ? (await db.select()
             .from(automationRuns)
             .where(eq(automationRuns.automationId, auto.id))
             .orderBy(desc(automationRuns.startedAt))
-            .limit(limit)
+            .limit(limit)).map(withoutWebhookDelivery)
           : (await scanProjectedAutomationRuns({
             automationId: auto.id,
             allowedSiteIds: auth.allowedSiteIds,
+            allowedDeviceIds: auth.allowedDeviceIds,
             limit,
           })).rows;
 
@@ -3051,6 +3058,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // The REST delete route's transaction. A Job that still runs as a flow is frozen here too.
         const deletion = await deleteAutomation(auth, existing.id);
         if (!deletion.deleted) {
+          if (deletion.refused) return JSON.stringify({ error: JOB_FLOW_STILL_ON_MESSAGE });
           const [now] = await db.select({ flowId: automations.convertedToFlowId }).from(automations).where(eq(automations.id, existing.id)).limit(1);
           return JSON.stringify(now?.flowId ? { error: 'automation_converted', flowId: now.flowId } : { error: 'Automation not found or access denied' });
         }
@@ -3130,64 +3138,6 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         }
 
         return JSON.stringify({ success: true, message: `Automation "${existing.name}" ${enabled ? 'enabled' : 'disabled'}` });
-      }
-
-      if (action === 'run') {
-        if (!input.automationId) return JSON.stringify({ error: 'automationId is required' });
-        const conditions: SQL[] = [eq(automations.id, input.automationId as string)];
-        const oc = automationWhere(auth);
-        if (oc) conditions.push(oc);
-
-        const [auto] = await db.select().from(automations).where(and(...conditions)).limit(1);
-        if (!auto) return JSON.stringify({ error: 'Automation not found or access denied' });
-        // W06 (#5221, Decision 9): see the enable/disable branch above.
-        if (auto.convertedToFlowId) {
-          return JSON.stringify({ error: 'automation_converted', flowId: auto.convertedToFlowId });
-        }
-        if (isManagedAutomation(auto)) {
-          return JSON.stringify({ error: MANAGED_AUTOMATION_ERROR_CODE, agentId: auto.managedByAgentId });
-        }
-        // #5289 — see the guard in the enable/disable branch above.
-        if (auto.managedByMonitorId) {
-          return JSON.stringify({ error: MANAGED_BY_MONITOR_ERROR.automations, monitorId: auto.managedByMonitorId });
-        }
-
-        // Running a partner-wide automation fans actions out across every org
-        // under the partner (#2133) — requires the partner-wide capability.
-        if (auto.orgId === null && !canManagePartnerWidePolicies(auth)) {
-          return JSON.stringify({ error: 'Running a partner-wide automation requires full partner org access' });
-        }
-
-        // Re-validate against the CURRENT resolved target set (mirrors the REST
-        // run path, routes/automations.ts:815) in case devices/sites drifted.
-        const runDenied = await automationSiteDenied(auto);
-        if (runDenied) return JSON.stringify({ error: runDenied });
-
-        // An automation runs only for a tenant that is active: no run record
-        // for an organization or partner that is not, nor for a partner-wide
-        // automation none of whose target organizations is.
-        try {
-          const owner = { orgId: auto.orgId, partnerId: auto.partnerId };
-          await assertAutomationOwnerAcceptsWork(owner);
-          if (!auto.orgId) {
-            await automationTargetsOfActiveTenants(owner, await resolveAutomationTargetDeviceIds(auto));
-          }
-        } catch (err) {
-          if (!(err instanceof AutomationTenantInactiveError)) throw err;
-          return JSON.stringify({ error: err.message, code: err.code });
-        }
-
-        const [run] = await db.insert(automationRuns).values({
-          automationId: auto.id,
-          triggeredBy: `ai-user:${auth.user.id}`,
-          status: 'running',
-        }).returning();
-
-        await db.update(automations)
-          .set({ lastRunAt: new Date(), runCount: sql`${automations.runCount} + 1` })
-          .where(eq(automations.id, auto.id));
-
-        return JSON.stringify({ success: true, runId: run?.id, message: `Automation "${auto.name}" triggered` });
       }
 
       return JSON.stringify({ error: `Unknown action: ${action}` });

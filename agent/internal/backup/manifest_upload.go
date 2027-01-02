@@ -54,46 +54,70 @@ func (s *fileSpool) withManifestUpload(ctx context.Context, reader *os.File, dig
 		return errors.New("manifest staging file size changed")
 	}
 	need := uint64(digest.Size)
-	parent := backupScratch(ctx)
-	if parent == "" {
-		parent = os.TempDir()
-	}
-	dir, err := os.MkdirTemp(parent, "breeze-manifest-*")
+	dir, err := privateManifestDir(ctx, need)
 	if err != nil {
-		return extsort.WriteError(parent, need, err)
+		return err
 	}
 	defer func() {
 		if removeErr := os.RemoveAll(dir); removeErr != nil {
 			err = errors.Join(err, removeErr)
 		}
 	}()
-	// Restrict inherited ACLs on Windows before writing any data.
-	if err := securefs.EnsurePrivateDir(dir); err != nil {
-		return extsort.WriteError(dir, need, err)
-	}
-	if err := securefs.CheckPrivateDir(dir); err != nil {
-		return err
-	}
 	if err := extsort.CheckSpace(dir, need, s.free); err != nil {
 		return err
 	}
-	out, err := os.CreateTemp(dir, "manifest-*.json")
+	upload, err := stagePrivateFile(dir, "manifest-*.json", digest, func(out io.Writer) error {
+		_, err := io.Copy(out, &ctxReader{ctx: ctx, r: io.NewSectionReader(reader, 0, digest.Size)})
+		return err
+	})
 	if err != nil {
-		return extsort.WriteError(dir, need, err)
-	}
-	upload := manifestUpload{path: out.Name(), digest: digest}
-	upload.identity, err = out.Stat()
-	if err == nil {
-		_, err = io.Copy(out, &ctxReader{ctx: ctx, r: io.NewSectionReader(reader, 0, digest.Size)})
-	}
-	if err = errors.Join(err, out.Close()); err != nil {
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
-		return extsort.WriteError(dir, need, err)
+		return err
 	}
 	if err := checkManifestPath(reader.Name(), held); err != nil {
 		return err
 	}
 	return publish(&upload)
+}
+
+// privateManifestDir creates the folder a provider reads manifest files from,
+// in the run's scratch area. The caller removes it.
+func privateManifestDir(ctx context.Context, need uint64) (string, error) {
+	parent := backupScratch(ctx)
+	if parent == "" {
+		parent = os.TempDir()
+	}
+	dir, err := os.MkdirTemp(parent, "breeze-manifest-*")
+	if err != nil {
+		return "", extsort.WriteError(parent, need, err)
+	}
+	// Restrict inherited ACLs on Windows before writing any data.
+	if err = extsort.WriteError(dir, need, securefs.EnsurePrivateDir(dir)); err == nil {
+		err = securefs.CheckPrivateDir(dir)
+	}
+	if err != nil {
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			err = errors.Join(err, removeErr)
+		}
+		return "", err
+	}
+	return dir, nil
+}
+
+// stagePrivateFile creates a file in a private directory and binds the upload
+// to it. Callers that learn the digest while writing set it afterwards.
+func stagePrivateFile(dir, pattern string, digest providers.UploadDigest, write func(io.Writer) error) (manifestUpload, error) {
+	need := uint64(max(digest.Size, 1))
+	out, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return manifestUpload{}, extsort.WriteError(dir, need, err)
+	}
+	upload := manifestUpload{path: out.Name(), digest: digest}
+	upload.identity, err = out.Stat()
+	if err == nil {
+		err = write(out)
+	}
+	return upload, extsort.WriteError(dir, need, errors.Join(err, out.Close()))
 }

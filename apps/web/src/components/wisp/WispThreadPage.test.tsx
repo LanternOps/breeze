@@ -22,7 +22,7 @@ vi.mock('@/stores/orgStore', () => ({
   useOrgStore: (sel: (s: unknown) => unknown) => sel({ organizations: [{ id: 'org-a', name: 'Greenwood' }] }),
 }));
 // Wide viewport by default: the rail sits in the aside beside the column.
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
 vi.mock('@/lib/wispConcernsApi', () => ({ loadWispConcerns: (...a: unknown[]) => h.loadWispConcerns(...a) }));
 vi.mock('./wispActivity', () => ({ fetchWispActivity: (...a: unknown[]) => h.fetchActivity(...a) }));
 vi.mock('./WispRail', () => ({

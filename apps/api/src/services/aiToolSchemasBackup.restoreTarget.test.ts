@@ -21,12 +21,24 @@ describe('restore_snapshot targetPath (#12638)', () => {
 
   // #12671: the cases shared with the backup helper's tests. The tool can
   // never confirm, so every target any kind of device would need
-  // confirmation for is refused; no ordinary folder is refused as a root.
+  // confirmation for is refused; no ordinary folder is refused as a root. What
+  // only macOS reads as a root is left to the handler, which knows the device (#12747).
   const vectors: Array<{ target: string; expect: Record<string, string> }> = JSON.parse(
     readFileSync(join(__dirname, '../../../../packages/shared/src/fixtures/restore-target-root-vectors.json'), 'utf8'),
   ).cases;
 
-  it.each(vectors.filter((v) => Object.values(v.expect).some((c) => c !== 'not-root')).map((v) => v.target))(
+  const macOnly = (v: { expect: Record<string, string> }) =>
+    v.expect.windows === 'not-root' && v.expect.posix === 'not-root' && v.expect.darwin !== 'not-root';
+  it('leaves the macOS-only cases to the handler', () => {
+    const cases = vectors.filter(macOnly);
+    expect(cases.length).toBeGreaterThan(5);
+    for (const { target } of cases) {
+      const issues = JSON.stringify(schema.safeParse({ ...base, targetPath: target }).error?.issues ?? []);
+      expect(issues, target).not.toContain(VOLUME_ROOT_TARGET_REFUSAL.slice(0, 40));
+    }
+  });
+
+  it.each(vectors.filter((v) => !macOnly(v) && Object.values(v.expect).some((c) => c !== 'not-root')).map((v) => v.target))(
     'refuses shared case %j',
     (targetPath) => {
       const result = schema.safeParse({ ...base, targetPath });

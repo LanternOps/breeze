@@ -137,6 +137,8 @@ vi.mock('../db', () => {
   dbMock.transaction = vi.fn((fn: (tx: unknown) => unknown) => Promise.resolve(fn(dbMock)));
   return {
     withSystemDbAccessContext: hoisted.withSystemDbAccessContextMock,
+    // The real one waits for the commit; with no context held it runs the work at once, as here.
+    runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); },
     runOutsideDbContext: (fn: () => unknown) => fn(),
     db: dbMock,
   };

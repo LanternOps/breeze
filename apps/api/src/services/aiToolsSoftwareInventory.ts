@@ -33,30 +33,37 @@
  *    list's queued automatic uninstalls of it; the title stays blocked. Also
  *    AGENT_HUMAN_ONLY_ACTIONS.
  *
- * Approve permits a title (an allowlist rule marked permitted, not required)
- * and takes it off the default blocklist; deny takes it off the default
- * allowlist; clear removes it from both (#7947). The two default lists stay
- * exclusive. No partner-wide row is ever written
+ * Approve records that a title may stay: permitted on the active default
+ * allowlist, and off its own denials on the active default lists. It creates no
+ * list, link or assignment, and refuses an answer that no active list can hold
+ * (#15430). Deny puts it on the default blocklist and takes it off the default
+ * allowlist; clear removes it from both (#7947). No partner-wide row is ever written
  * (W12-D9): partner-wide allowlists stay with `manage_software_policy`.
  */
 import { withDbTransactionIfHeld } from '../db';
+import { approvalFactorEnum } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
+import { isAutomationPrincipal } from '../middleware/principalKind';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
-import { ERROR_CODES } from '@breeze/shared';
+import type { ToolExecutionContext } from './toolExecutionContext';
+import { ERROR_CODES, type SoftwareListConfirm } from '@breeze/shared';
 import { normalizeTitleKey } from '@breeze/shared/validators';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { commandAuditDetails } from './commandAudit';
 import { CommandTypes } from './commandTypes';
-import { keepRemovingTitles, rulesStillKeepRemoving, stopRemovingTitles } from './softwareKeepRemoving';
+import { keepRemovingTitles, rulesStillKeepRemoving, stopRemovingTitles, undoneWhenHeld } from './softwareKeepRemoving';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 import { buildRemovalPreview } from './softwareRemoval/preview';
 import { createRemovalRuns, type KeepRemovingStep, type QueueFn } from './softwareRemoval/run';
 import { resolveRemovalScope } from './softwareRemoval/scope';
 import { listRemovalRuns, stopRemovalRuns } from './softwareRemoval/stop';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
+import { SOFTWARE_DENY_OTHER_VENDORS, SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED } from './softwareInventoryDenial';
+import { SOFTWARE_DEFAULT_LIST_OFF, SOFTWARE_MANAGED_BY_POLICY } from './softwareInventoryDefaultLists';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY } from './softwarePolicyCoverage';
+import { SOFTWARE_POLICY_CHANGED_CODE } from './softwarePolicyRemovalArming';
 import {
   approveInventorySoftware, clearInventorySoftware, denyInventorySoftware, listInventory, listInventoryDevices,
   searchInventoryNames,
@@ -67,6 +74,60 @@ import {
   auditToolWrite, bounded, clampLimit, clampOffset, deviceBoundDenied, httpResult, jsonError, notFound, orgWideWriteDenied, requireFields, str,
   thrown, verifiedUserIdOrNull,
 } from './aiToolsSoftwareShared';
+
+/** The refusals of approve and deny that go to the model with their code and details. */
+const EXPLAINED_REFUSALS: ReadonlySet<string> = new Set([
+  SOFTWARE_POLICY_WOULD_NOT_APPLY, SOFTWARE_DEFAULT_LIST_OFF, ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE,
+  SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED, SOFTWARE_DENY_OTHER_VENDORS, ERROR_CODES.SOFTWARE_TITLE_REQUIRED, SOFTWARE_MANAGED_BY_POLICY,
+  SOFTWARE_POLICY_CHANGED_CODE,
+]);
+
+const ASK_THE_PERSON = 'Tell the person what it changes. If they agree, repeat the same call with';
+/**
+ * The service's sentence is for the page, and may hold names that people or
+ * devices gave. The model gets what to do next from here, as `message`, without
+ * names: those are in the fields beside it. They and every `error` of this tool
+ * are fenced as untrusted data (aiToolOutput.ts).
+ */
+const MODEL_GUIDANCE: Record<string, string> = {
+  [SOFTWARE_POLICY_WOULD_NOT_APPLY]:
+    'The default list would apply to no device of this organization: each device follows one software policy, and the policies in "winners" win. '
+    + 'If "sameMode" is true and the winner has a name, the title belongs on that policy in Software Policies; otherwise the assignment of the winning configuration policy has to be changed or removed first.',
+  [SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED]:
+    `This would change which software policy decides devices, or start stored removals ("takeover"). ${ASK_THE_PERSON} `
+    + 'confirm.takeover set to confirmCode; it is approved again, by a person.',
+  [SOFTWARE_DENY_OTHER_VENDORS]:
+    `An entry without a vendor also denies the applications in "titles". ${ASK_THE_PERSON} `
+    + 'confirm.otherVendors set to confirmCode, or name the vendor; it is approved again, by a person.',
+  [ERROR_CODES.SOFTWARE_TITLE_REQUIRED]: 'Another rule on the Default Allowlist ("rule") requires this application. A person has to remove or narrow it first.',
+  [SOFTWARE_MANAGED_BY_POLICY]: 'Breeze installs this application on devices of this organization, by a configuration policy ("configPolicyName", when the person may see it). '
+    + 'A person has to change the security agents setting of that policy first.',
+};
+const forModel = (body: Record<string, unknown>): Record<string, unknown> => {
+  const message = typeof body.code === 'string' ? MODEL_GUIDANCE[body.code] : undefined;
+  return message ? { ...body, error: 'Nothing was saved.', message } : body;
+};
+
+/** A person's own decision on the approval that released this call. A policy, a plan or a reviewer is none. */
+const PERSON_DECISIONS: ReadonlySet<string> = new Set(approvalFactorEnum.enumValues);
+
+/**
+ * The codes of the questions in the tool's input. The model can send any, so
+ * they count only when this call is the release of an approval that a person
+ * decided, which pinned them (effectDigest.ts), and never for an agent or a flow.
+ */
+function confirmOf(
+  input: Record<string, unknown>, auth: AuthContext, context: ToolExecutionContext | undefined,
+): { confirm?: SoftwareListConfirm } | { refused: string } {
+  const confirm = input.confirm as SoftwareListConfirm | undefined;
+  if (!confirm?.takeover && !confirm?.otherVendors) return {};
+  const decidedVia = context?.actionIntentId ? context.releaseDecision?.decidedVia : null;
+  if (isAutomationPrincipal(auth) || !decidedVia || !PERSON_DECISIONS.has(decidedVia)) {
+    return { refused: jsonError('A confirmation is accepted only from an approval by a person. Nothing was saved.', 'ACCESS_DENIED') };
+  }
+  return { confirm };
+}
+
 
 type Action = (typeof SOFTWARE_INVENTORY_ACTIONS)[number];
 const TOOL = 'manage_software_inventory';
@@ -81,7 +142,7 @@ const OUTSIDE_SITES_MESSAGE = 'One or more devices are outside the sites you can
 
 /** A removal service's refusal: its own code when it has one (SOFTWARE_POLICY_CHANGED and the like), else the HTTP class. */
 function serviceRefusal(status: number, body: Record<string, unknown>): string {
-  return typeof body.code === 'string' && typeof body.error === 'string' ? bounded(body) : httpResult({ status, body });
+  return typeof body.code === 'string' && typeof body.error === 'string' ? bounded(forModel(body)) : httpResult({ status, body });
 }
 
 /**
@@ -89,7 +150,9 @@ function serviceRefusal(status: number, body: Record<string, unknown>): string {
  * filed in and, for remove, pinned to) and hands the caller's site ceiling to the removal services, which own
  * every site, organization, protected-title and skip rule.
  */
-async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal', input: Record<string, unknown>, auth: AuthContext): Promise<string> {
+async function handleRemoval(
+  action: 'remove_preview' | 'remove' | 'stop_removal', input: Record<string, unknown>, auth: AuthContext, context?: ToolExecutionContext,
+): Promise<string> {
   // The services apply the site axis only; a session bound to exact devices gets no removal.
   const deviceBound = deviceBoundDenied(auth, 'Software removal');
   if (deviceBound) return deviceBound;
@@ -161,9 +224,12 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
     if (denied) return denied;
     const managed = await managedOrgRefusal(orgId);
     if (managed) return jsonError(managed.error, managed.code);
+    const answered = confirmOf(input, auth, context);
+    if ('refused' in answered) return answered.refused;
     keepRemoving = async () => {
       const outcome = await keepRemovingTitles({
         auth, orgId, titles: [{ name: softwareName, vendor: vendor ?? null }], actorUserId, actor: 'ai', audit, deferFinish: true,
+        confirm: answered.confirm,
       });
       if (!outcome.ok) return outcome;
       if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
@@ -173,9 +239,10 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
 
   const queue: QueueFn = (deviceId, type, payload, options) =>
     aiQueueCommandForExecution(auth, TOOL, deviceId, type, payload, options);
-  const result = await createRemovalRuns({
+  const remove = () => createRemovalRuns({
     scope, title, deviceIds, userId: actorUserId, queue, ...(keepRemoving ? { keepRemoving } : {}),
   });
+  const result = keepRemoving ? await undoneWhenHeld(remove) : await remove();
   if (!result.ok) {
     if (result.reason === 'keep_removing_refused') return serviceRefusal(result.refusal.status, result.refusal.body);
     return result.reason === 'outside_sites'
@@ -298,6 +365,12 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           softwareName: { type: 'string', description: 'every action but list and names: exact software name' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'remove: the device UUIDs from remove_preview (1 to 500); the approval is for exactly these' },
           keepRemoving: { type: 'boolean', description: 'remove: also add the title to the default blocklist with automatic removal, so it is removed whenever found again' },
+          confirm: {
+            type: 'object',
+            properties: { takeover: { type: 'string' }, otherVendors: { type: 'string' } },
+            additionalProperties: false,
+            description: 'deny, remove with keepRemoving: the confirmCode of a question this tool returned, once the person agreed',
+          },
           query: { type: 'string', description: 'names: search text' },
           sortBy: { type: 'string', enum: ['name', 'vendor', 'deviceCount', 'lastSeen'], description: 'list sort' },
           sortOrder: { type: 'string', enum: ['asc', 'desc'], description: 'list sort order' },
@@ -310,7 +383,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
     },
     // remove: every approved id passes the central org + site + exact-device gate before the handler runs.
     deviceArgs: ['deviceIds'],
-    handler: async (input, auth) => {
+    handler: async (input, auth, context) => {
       const action = input.action as Action;
       if (!SOFTWARE_INVENTORY_ACTIONS.includes(action)) return jsonError(`Unknown action: ${String(action)}`);
       const mfa = mfaGatedToolError(TOOL, action, auth);
@@ -319,7 +392,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
       // Outside the try: a removal that fails part-way must throw, so the call's transaction rolls back its run,
       // targets and queued commands (the route's 500), rather than commit them behind an error answer.
       if (action === 'remove_preview' || action === 'remove' || action === 'stop_removal') {
-        return handleRemoval(action, input, auth);
+        return handleRemoval(action, input, auth, context);
       }
       try {
         if (action === 'list' || action === 'names' || action === 'devices') {
@@ -376,18 +449,21 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           return await turnKeepRemovingOff({ auth, orgId, softwareName, vendor, actorUserId, audit });
         }
         const params = { auth, orgId, softwareName, vendor, actorUserId, audit, actor: 'ai' as const, refuseForeignConfigLink: true };
+        const answered = action === 'deny' ? confirmOf(input, auth, context) : {};
+        if ('refused' in answered) return answered.refused;
         // Its own savepoint (the catch below is outside it): a database failure inside the tool call's transaction
         // would otherwise abort it, and the caught answer would fail when that transaction ends.
         const result = await withDbTransactionIfHeld(() => (action === 'approve'
           ? approveInventorySoftware(params)
           : action === 'deny'
-            ? denyInventorySoftware(params)
+            ? denyInventorySoftware({ ...params, confirm: answered.confirm })
             : clearInventorySoftware(params)));
         // #9635: keep the refusal's structure (which policy wins, same mode or
-        // not) so the model can explain it instead of a bare CONFLICT.
+        // not; which list is switched off) so the model can explain it instead
+        // of a bare CONFLICT.
         const body = result.body as { code?: unknown } | null;
-        if (result.status === 409 && body?.code === SOFTWARE_POLICY_WOULD_NOT_APPLY) {
-          return bounded(result.body);
+        if (result.status === 409 && typeof body?.code === 'string' && EXPLAINED_REFUSALS.has(body.code)) {
+          return bounded(forModel(result.body));
         }
         return httpResult(result);
       } catch (error) {

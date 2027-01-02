@@ -38,6 +38,17 @@
  * processes may run one). A tick that gave way is a skipped tick like the one
  * above: the next one probes what is due then, once.
  *
+ * EACH MONITOR AND EACH DEVICE ON ITS OWN: one tick serves every customer, so
+ * nothing a single monitor meets may cost another one its turn, and nothing a
+ * single device meets may cost the other devices of its monitor theirs (a
+ * partner-wide monitor runs with each organization's own values). Both run in a
+ * savepoint of their own (`isolated`): what throws leaves no rows and no
+ * delivery behind, counts as one error, and the tick goes on. So a check that
+ * was queued stays queued; its audit entry is written at once, on another
+ * connection, and would outlive a later rollback. Only the reads made once for
+ * all monitors (the monitors, their online devices' policies) can still end a
+ * tick, and those fail on the database, not on anything a customer stored.
+ *
  * OVERRIDES: a config-policy attachment can override `intervalMinutes` /
  * `timeoutSeconds` per device (scriptKind.overridableKeys) — see
  * `alertService.ts`'s own `applyOverrides(spec, base, effective.overrides)`
@@ -61,6 +72,10 @@ import * as dbModule from '../db';
 import { devices, monitorDefinitions, organizations, scriptExecutions, scripts } from '../db/schema';
 import { dispatchScriptToDevice } from '../services/scriptDispatch';
 import { resolveMonitorsForDevices } from '../services/monitors/monitorBatchResolver';
+import type { MonitorResolution } from '../services/monitors/monitorResolver';
+import { safeDbErrorDetail } from '../services/aiModels/safeDbError';
+import { scriptNeedsVariableScope } from '../services/sourcedParameters';
+import { loadTenantVariableScope } from '../services/tenantVariableResolution';
 import { applyOverrides } from '../services/monitors/kinds';
 import { scriptKind } from '../services/monitors/kinds/script';
 import { getBullMQConnection } from '../services/redis';
@@ -87,6 +102,11 @@ const PARTNER_FANOUT_ORG_LIMIT = 500;
 
 const LAST_PROBE_BATCH_SIZE = 500;
 
+const PROBLEM_LOG_EVERY_MS = 60 * 60_000;
+
+/** When a problem was last written to the log, by what it is about (`reportProblem`). */
+const problemLoggedAt = new Map<string, number>();
+
 export interface ScriptMonitorTickResult {
   /** Another tick was still running, so this one did nothing. */
   overlapped: boolean;
@@ -99,12 +119,64 @@ export interface ScriptMonitorTickResult {
   errors: number;
 }
 
+interface PendingDelivery {
+  commandId: string;
+  deviceId: string;
+  deliver: () => Promise<unknown>;
+}
+
+/** What one monitor did in a tick; added to the tick only when all of it stands. */
+interface MonitorProbeResult extends Pick<ScriptMonitorTickResult, 'devicesConsidered' | 'dispatched' | 'skipped' | 'errors'> {
+  deliveries: PendingDelivery[];
+}
+
 type ScriptCondition = ReturnType<(typeof scriptKind)['conditionSchema']['parse']>;
+
+interface MonitorPlan {
+  monitor: typeof monitorDefinitions.$inferSelect;
+  condition: ScriptCondition;
+  orgIds: string[];
+}
 
 type CandidateDevice = Pick<
   typeof devices.$inferSelect,
   'id' | 'orgId' | 'osType' | 'status' | 'agentId' | 'hostname' | 'siteId' | 'customFields'
 >;
+
+function firstStackFrame({ stack = '', message }: Error): string | undefined {
+  return /^ +at (.*)$/m.exec(stack.slice(stack.indexOf(message) + message.length))?.[1];
+}
+
+/**
+ * Logs a problem of one monitor, at most one line an hour for each `subject`:
+ * the tick meets the same problem again every minute. Ids and the kind of
+ * error only. A message can carry values (a failed query's holds its
+ * parameters), so the first frame of the stack says where instead.
+ */
+function reportProblem(subject: string, problem: string, ids: Record<string, string>, err?: unknown): void {
+  const now = Date.now();
+  if (now - (problemLoggedAt.get(subject) ?? -Infinity) < PROBLEM_LOG_EVERY_MS) return;
+  for (const [key, at] of problemLoggedAt) if (now - at >= PROBLEM_LOG_EVERY_MS) problemLoggedAt.delete(key);
+  problemLoggedAt.set(subject, now);
+  if (err === undefined) {
+    console.error(`[monitorScriptWorker] ${problem}`, ids);
+    return;
+  }
+  const { kind, code } = safeDbErrorDetail(err);
+  const at = err instanceof Error ? firstStackFrame(err) : undefined;
+  console.error(`[monitorScriptWorker] ${problem}`, { ...ids, error: kind, ...(code ? { code } : {}), ...(at ? { at } : {}) });
+  captureException(new Error(`[monitorScriptWorker] ${problem}: ${kind}${code ? ` (${code})` : ''}`), undefined, ids);
+}
+
+/** Runs the part of one monitor, or of one device of it, in a savepoint. Null when it threw: nothing of it was written. */
+async function isolated<T>(ids: { monitorId: string } & Record<string, string>, work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await dbModule.withDbTransaction(work);
+  } catch (err) {
+    reportProblem(ids.monitorId, 'a script monitor could not be checked', ids, err);
+    return null;
+  }
+}
 
 /**
  * The orgs a `script` monitor row must be evaluated against: itself, for an
@@ -122,9 +194,7 @@ async function resolveCandidateOrgIds(monitor: {
     // monitor_definitions_one_owner_chk is supposed to make this unreachable.
     // "Should never happen" is exactly the category this wave stopped trusting
     // silently: unlogged, the monitor would drop out of every tick forever.
-    console.warn(
-      `[monitorScriptWorker] Monitor ${monitor.id} has neither org nor partner owner; skipping`,
-    );
+    reportProblem(monitor.id, 'a script monitor has neither an organization nor a partner; skipping it', { monitorId: monitor.id });
     return [];
   }
 
@@ -139,8 +209,10 @@ async function resolveCandidateOrgIds(monitor: {
     .where(and(eq(organizations.partnerId, monitor.partnerId), excludeQuickSupportOrgs(), notHoldingOrgCondition()));
 
   if (rows.length > PARTNER_FANOUT_ORG_LIMIT) {
-    console.error(
-      `[monitorScriptWorker] Partner-wide monitor ${monitor.id} fans out to ${rows.length} orgs (> ${PARTNER_FANOUT_ORG_LIMIT}); skipping`,
+    reportProblem(
+      monitor.id,
+      `a partner-wide script monitor reaches ${rows.length} organizations (> ${PARTNER_FANOUT_ORG_LIMIT}); skipping it`,
+      { monitorId: monitor.id },
     );
     return [];
   }
@@ -211,6 +283,112 @@ async function onlineDevicesOf(orgIds: string[]): Promise<CandidateDevice[]> {
     ));
 }
 
+/** Sends one monitor's probe to every device it applies to and is due on. Runs inside the tick's transaction. */
+async function probeMonitor(
+  { monitor, condition: authoredCondition, orgIds }: MonitorPlan,
+  devicesByOrg: ReadonlyMap<string, CandidateDevice[]>,
+  resolutions: ReadonlyMap<string, MonitorResolution>,
+): Promise<MonitorProbeResult> {
+  const result: MonitorProbeResult = { devicesConsidered: 0, dispatched: 0, skipped: 0, errors: 0, deliveries: [] };
+
+  // The devices this monitor is the enabled winner for, with their
+  // effective condition. A disabled-for-this-device winner (an explicit
+  // override lower in the hierarchy) contributes no dispatch, same as it
+  // contributes no alert rule on the evaluation side. A device that
+  // vanished between the device read and the resolution (raced a delete)
+  // is `device_missing`, not a fabricated "zero monitors" — same
+  // no-dispatch outcome for this tick either way (#5677).
+  const targets: Array<{ device: CandidateDevice; effectiveCondition: ScriptCondition }> = [];
+  for (const device of orgIds.flatMap((id) => devicesByOrg.get(id) ?? [])) {
+    result.devicesConsidered++;
+    const resolution = resolutions.get(device.id);
+    const match =
+      resolution?.kind === 'resolved'
+        ? resolution.monitors.find((m) => m.monitorId === monitor.id)
+        : undefined;
+    if (!match || !match.enabled) {
+      result.skipped++;
+      continue;
+    }
+    try {
+      targets.push({ device, effectiveCondition: applyOverrides(scriptKind, authoredCondition, match.overrides) });
+    } catch (err) {
+      reportProblem(monitor.id, 'override merge failed validation', { monitorId: monitor.id, deviceId: device.id }, err);
+      result.errors++;
+    }
+  }
+  if (targets.length === 0) return result;
+
+  const lastProbes = await lastProbedAt(monitor.id, targets.map(({ device }) => device.id));
+  const due = targets.filter(({ device, effectiveCondition }) =>
+    isDue(lastProbes.get(device.id), effectiveCondition.intervalMinutes));
+  result.skipped += targets.length - due.length;
+  if (due.length === 0) return result;
+
+  // `scriptId` is not overridable per device (scriptKind.overridableKeys).
+  const [scriptRow] = await db.select().from(scripts).where(eq(scripts.id, authoredCondition.scriptId)).limit(1);
+  if (!scriptRow) {
+    reportProblem(monitor.id, 'monitor references a missing script', { monitorId: monitor.id, scriptId: authoredCondition.scriptId });
+    result.errors += due.length;
+    return result;
+  }
+
+  // On this transaction, which is system-scoped already: a second connection
+  // would be waited for while this one holds the tick's locks.
+  const variableScope = await loadTenantVariableScope(
+    scriptNeedsVariableScope(scriptRow) ? due.map(({ device }) => device.orgId) : [],
+    {
+      database: db,
+      onUnreadable: (tenantVariableId, err) =>
+        reportProblem(`variable ${tenantVariableId}`, 'a variable cannot be read', { tenantVariableId }, err),
+    },
+  );
+
+  for (const { device, effectiveCondition } of due) {
+    // Maintenance windows, decommissioning and a device that went offline
+    // since the device read are all handled inside dispatchScriptToDevice
+    // (which reads the live status) — never re-checked here. A refusal there
+    // (any `ok: false` code) is an ordinary skip from this worker's point
+    // of view, not an error.
+    //
+    // The offline check only happens because we pass `reject`: the SCRIPT
+    // default is the 7-day `standard` queue. A probe is periodic, and the
+    // due check above only looks at the newest execution's createdAt, so
+    // queueing would park a fresh probe for an offline device every
+    // interval (~288/day at 5 minutes) and replay that backlog when it
+    // comes back. Skipping is right: the next tick probes it once it is
+    // online again.
+    const dispatchResult = await isolated({ monitorId: monitor.id, deviceId: device.id }, () => dispatchScriptToDevice({
+      device,
+      source: { kind: 'saved', script: scriptRow },
+      parameters: effectiveCondition.parameters,
+      triggerType: 'monitor',
+      monitorId: monitor.id,
+      timeoutSeconds: effectiveCondition.timeoutSeconds,
+      deferDelivery: true,
+      offlinePolicy: { kind: 'reject' },
+      variableScope,
+    }));
+
+    if (!dispatchResult) {
+      result.errors++;
+    } else if (dispatchResult.ok) {
+      result.dispatched++;
+      if (dispatchResult.deliver) {
+        result.deliveries.push({
+          commandId: dispatchResult.commandId,
+          deviceId: device.id,
+          deliver: dispatchResult.deliver,
+        });
+      }
+    } else {
+      result.skipped++;
+    }
+  }
+
+  return result;
+}
+
 /**
  * One tick: dispatch the `script` monitor's probe to every device it
  * currently applies to and is due on. Exported bare (no BullMQ) so it is
@@ -224,7 +402,7 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
   // committed; sending inside it lets a fast agent answer against rows the
   // result path cannot see yet, which drops the result and strands the probe
   // until the stale reaper times it out.
-  const pendingDeliveries: Array<{ commandId: string; deviceId: string; deliver: () => Promise<unknown> }> = [];
+  const pendingDeliveries: PendingDelivery[] = [];
   const tick = await runWithSystemDbAccess(async () => {
     const result: ScriptMonitorTickResult = {
       overlapped: false,
@@ -251,7 +429,7 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
 
     // Which organizations each usable monitor runs for, then the online
     // devices of those organizations, each organization read once.
-    const plans: Array<{ monitor: (typeof monitorRows)[number]; condition: ScriptCondition; orgIds: string[] }> = [];
+    const plans: MonitorPlan[] = [];
     const readOrgIds = new Set<string>();
     // By id, the later read winning: a device moved between two of these reads
     // is in both, and must not be probed twice.
@@ -263,28 +441,26 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
       try {
         condition = scriptKind.conditionSchema.parse(monitor.condition);
       } catch (err) {
-        console.error('[monitorScriptWorker] invalid script monitor condition', {
-          monitorId: monitor.id,
-          error: err,
-        });
+        reportProblem(monitor.id, 'invalid script monitor condition', { monitorId: monitor.id }, err);
         result.errors++;
         continue;
       }
 
-      const orgIds = await resolveCandidateOrgIds(monitor);
-      if (orgIds.length === 0) {
-        // Either an ownerless row or a fan-out over the cap — both are logged
-        // above, and both are operational problems rather than "nothing to do",
+      const reach = await isolated({ monitorId: monitor.id }, async () => {
+        const orgIds = await resolveCandidateOrgIds(monitor);
+        const unread = orgIds.filter((id) => !readOrgIds.has(id));
+        return { orgIds, unread, online: unread.length > 0 ? await onlineDevicesOf(unread) : [] };
+      });
+      if (!reach || reach.orgIds.length === 0) {
+        // A failed read, an ownerless row or a fan-out over the cap — all are
+        // logged above, and all are operational problems rather than "nothing to do",
         // so the tick result must not report them as a clean zero.
         result.errors++;
         continue;
       }
-      plans.push({ monitor, condition, orgIds });
-
-      const unread = orgIds.filter((id) => !readOrgIds.has(id));
-      if (unread.length === 0) continue;
-      for (const id of unread) readOrgIds.add(id);
-      for (const device of await onlineDevicesOf(unread)) onlineDevices.set(device.id, device);
+      plans.push({ monitor, condition, orgIds: reach.orgIds });
+      for (const id of reach.unread) readOrgIds.add(id);
+      for (const device of reach.online) onlineDevices.set(device.id, device);
     }
     const devicesByOrg = new Map<string, CandidateDevice[]>();
     for (const device of onlineDevices.values()) {
@@ -297,94 +473,17 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
     // device for every monitor of this tick.
     const resolutions = await resolveMonitorsForDevices([...onlineDevices.keys()]);
 
-    for (const { monitor, condition: authoredCondition, orgIds } of plans) {
-      // The devices this monitor is the enabled winner for, with their
-      // effective condition. A disabled-for-this-device winner (an explicit
-      // override lower in the hierarchy) contributes no dispatch, same as it
-      // contributes no alert rule on the evaluation side. A device that
-      // vanished between the device read and the resolution (raced a delete)
-      // is `device_missing`, not a fabricated "zero monitors" — same
-      // no-dispatch outcome for this tick either way (#5677).
-      const targets: Array<{ device: CandidateDevice; effectiveCondition: ScriptCondition }> = [];
-      for (const device of orgIds.flatMap((id) => devicesByOrg.get(id) ?? [])) {
-        result.devicesConsidered++;
-        const resolution = resolutions.get(device.id);
-        const match =
-          resolution?.kind === 'resolved'
-            ? resolution.monitors.find((m) => m.monitorId === monitor.id)
-            : undefined;
-        if (!match || !match.enabled) {
-          result.skipped++;
-          continue;
-        }
-        try {
-          targets.push({ device, effectiveCondition: applyOverrides(scriptKind, authoredCondition, match.overrides) });
-        } catch (err) {
-          console.error('[monitorScriptWorker] override merge failed validation', {
-            monitorId: monitor.id,
-            deviceId: device.id,
-            error: err,
-          });
-          result.errors++;
-        }
-      }
-      if (targets.length === 0) continue;
-
-      const lastProbes = await lastProbedAt(monitor.id, targets.map(({ device }) => device.id));
-      const due = targets.filter(({ device, effectiveCondition }) =>
-        isDue(lastProbes.get(device.id), effectiveCondition.intervalMinutes));
-      result.skipped += targets.length - due.length;
-      if (due.length === 0) continue;
-
-      // `scriptId` is not overridable per device (scriptKind.overridableKeys).
-      const [scriptRow] = await db.select().from(scripts).where(eq(scripts.id, authoredCondition.scriptId)).limit(1);
-      if (!scriptRow) {
-        console.error('[monitorScriptWorker] monitor references a missing script', {
-          monitorId: monitor.id,
-          scriptId: authoredCondition.scriptId,
-        });
-        result.errors += due.length;
+    for (const plan of plans) {
+      const probed = await isolated({ monitorId: plan.monitor.id }, () => probeMonitor(plan, devicesByOrg, resolutions));
+      if (!probed) {
+        result.errors++;
         continue;
       }
-
-      for (const { device, effectiveCondition } of due) {
-        // Maintenance windows, decommissioning and a device that went offline
-        // since the device read are all handled inside dispatchScriptToDevice
-        // (which reads the live status) — never re-checked here. A refusal there
-        // (any `ok: false` code) is an ordinary skip from this worker's point
-        // of view, not an error.
-        //
-        // The offline check only happens because we pass `reject`: the SCRIPT
-        // default is the 7-day `standard` queue. A probe is periodic, and the
-        // due check above only looks at the newest execution's createdAt, so
-        // queueing would park a fresh probe for an offline device every
-        // interval (~288/day at 5 minutes) and replay that backlog when it
-        // comes back. Skipping is right: the next tick probes it once it is
-        // online again.
-        const dispatchResult = await dispatchScriptToDevice({
-          device,
-          source: { kind: 'saved', script: scriptRow },
-          parameters: effectiveCondition.parameters,
-          triggerType: 'monitor',
-          monitorId: monitor.id,
-          timeoutSeconds: effectiveCondition.timeoutSeconds,
-          deferDelivery: true,
-          offlinePolicy: { kind: 'reject' },
-        });
-
-        if (dispatchResult.ok) {
-          result.dispatched++;
-          if (dispatchResult.deliver) {
-            pendingDeliveries.push({
-              commandId: dispatchResult.commandId,
-              deviceId: device.id,
-              deliver: dispatchResult.deliver,
-            });
-          }
-        } else {
-          result.skipped++;
-        }
-      }
+      result.devicesConsidered += probed.devicesConsidered;
+      result.dispatched += probed.dispatched;
+      result.skipped += probed.skipped;
+      result.errors += probed.errors;
+      for (const delivery of probed.deliveries) pendingDeliveries.push(delivery);
     }
 
     return result;

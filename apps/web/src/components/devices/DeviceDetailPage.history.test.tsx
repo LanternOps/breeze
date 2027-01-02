@@ -14,7 +14,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: vi.fn(async (url: string) => {
     const id = /^\/devices\/(device-[ab])$/.exec(url)?.[1];
     if (id) return new Response(JSON.stringify({ id, hostname: `host-${id}`, osType: 'linux', status: 'online', orgId: 'org-1' }));
-    if (/\/scripts$/.test(url)) return new Response(JSON.stringify({ data: [] }));
+    if (/\/scripts\?output=excerpt$/.test(url)) return new Response(JSON.stringify({ data: [] }));
     return new Response('{}', { status: 404 });
   }),
 }));

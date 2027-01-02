@@ -549,6 +549,7 @@ func parseDesktopSessionPolicy(payload map[string]any) desktop.SessionPolicy {
 			policy.ClipboardViewerToHost = v
 		}
 	}
+	policy.KeepWallpaper = keepWallpaperFromPayload(payload)
 	// Clamp the lifetime fields defensively. The server already clamps these
 	// (remoteAccessPolicy.ts), but this direct-mode decoder must never trust a
 	// hostile/buggy value verbatim.
@@ -570,6 +571,14 @@ func parseDesktopSessionPolicy(payload map[string]any) desktop.SessionPolicy {
 	}
 	policy.RevocationLease = parseRevocationLease(payload)
 	return policy
+}
+
+// keepWallpaperFromPayload reads the policy's wallpaper choice from a desktop
+// start payload. Only an explicit blankWallpaper=false keeps the wallpaper, so
+// an older API that sends nothing gets the long-standing behavior.
+func keepWallpaperFromPayload(payload map[string]any) bool {
+	blank, ok := payload["blankWallpaper"].(bool)
+	return ok && !blank
 }
 
 // parseRevocationLease extracts the server-issued revocation lease from a
@@ -758,6 +767,7 @@ func handleDesktopStreamStart(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 
 	config := desktop.DefaultStreamConfig()
+	config.KeepWallpaper = keepWallpaperFromPayload(cmd.Payload)
 	if q, ok := cmd.Payload["quality"].(float64); ok && q >= 1 && q <= 100 {
 		config.Quality = int(q)
 	}

@@ -298,7 +298,8 @@ type PublicOutcome =
   | 'manifest_stale'
   | 'organization_probe_failed'
   | 'executor_unavailable'
-  | 'user_consent_blocked';
+  | 'user_consent_blocked'
+  | 'admin_roles_claim_missing';
 
 const PUBLIC_OUTCOMES = new Set<PublicOutcome>([
   'active', 'degraded', 'consent_expired', 'consent_state_mismatch',
@@ -307,6 +308,7 @@ const PUBLIC_OUTCOMES = new Set<PublicOutcome>([
   'application_token_invalid', 'grant_reconciliation_unavailable', 'grant_missing',
   'grant_unexpected', 'manifest_stale', 'organization_probe_failed', 'executor_unavailable',
   'conditional_access_blocked', 'consent_provider_error', 'user_consent_blocked',
+  'admin_roles_claim_missing',
 ]);
 
 const FAILURE_LOG_MESSAGE = '[m365ConsentCallback] consent verification failed';
@@ -1107,7 +1109,16 @@ export function createM365ConsentCallbackRoutes(
         return failAttempt('executor_unavailable', attempt, isUpgrade, actorId, classifyExecutorFailure(error));
       }
       if (!identity.success) {
-        return failAttempt(identity.errorCode, attempt, isUpgrade, actorId);
+        if (identity.errorCode !== 'identity_token_invalid') {
+          return failAttempt(identity.errorCode, attempt, isUpgrade, actorId);
+        }
+        // The browser learns the one reason it can act on; the log, the audit
+        // and the metric learn every one (#15047).
+        return failAttempt(
+          identity.reason === 'roles_claim_missing' ? 'admin_roles_claim_missing' : identity.errorCode,
+          attempt, isUpgrade, actorId,
+          { failureCause: identity.reason ? `identity_${identity.reason}` : 'identity_rejected' },
+        );
       }
       // The executor already enforces the pinned tenant; this is the belt.
       if (expectedTenantId !== null && identity.tenantId !== expectedTenantId) {

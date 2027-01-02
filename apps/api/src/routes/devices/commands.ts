@@ -9,7 +9,7 @@ import { deviceCommands, devices } from '../../db/schema';
 import { authMiddleware, requireInteractiveSession, requireMfa, requireScope, requirePermission, withAuthDbAccessContext, dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { lockOfflinePolicy, lockRefusal, type LockRefusalCode } from '../../services/deviceLock';
 import type { LockSkipReason } from '@breeze/shared';
-import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import { getPagination, getDeviceWithOrgCheck, canAccessDeviceSite, projectPublicDeviceForCaller } from './helpers';
 import { deviceCommandsInCurrentOrg } from './commandOrgScope';
 import { refuseBitLockerChoiceMisuse } from './bitLockerChoiceGuard';
@@ -1137,6 +1137,12 @@ commandsRoutes.post(
   }
 );
 
+/** Command history asks for `devices:read`; the details of a script run need `scripts:read` as well. */
+function callerCanReadScripts(c: Context): boolean {
+  const permissions = c.get('permissions') as UserPermissions | undefined;
+  return !!permissions && hasPermission(permissions, PERMISSIONS.SCRIPTS_READ.resource, PERMISSIONS.SCRIPTS_READ.action);
+}
+
 // GET /devices/:id/commands - Get command history
 commandsRoutes.get(
   '/:id/commands',
@@ -1183,8 +1189,9 @@ commandsRoutes.get(
       .limit(pagination.limit)
       .offset(pagination.offset);
 
+    const canReadScripts = callerCanReadScripts(c);
     return c.json({
-      data: commands.map((command) => sanitizeCommandForHistory(command)),
+      data: commands.map((command) => sanitizeCommandForHistory(command, { canReadScripts })),
       pagination: {
         page: pagination.page,
         limit: pagination.limit,
@@ -1230,7 +1237,10 @@ commandsRoutes.get(
 
     // allowRawStdout only takes effect for artifact-bearing command types
     // (capture_pprof profiles); everything else stays redacted (#2401).
-    return c.json({ data: sanitizeCommandForHistory(command, { allowRawStdout: true }) });
+    return c.json({ data: sanitizeCommandForHistory(command, {
+      allowRawStdout: true,
+      canReadScripts: callerCanReadScripts(c),
+    }) });
   }
 );
 

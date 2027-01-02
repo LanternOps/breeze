@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useState, useMemo } from "react";
-import { Search, XCircle, AlertTriangle } from "lucide-react";
+import { XCircle, AlertTriangle } from "lucide-react";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
+import { SearchBox } from "../shared/filter/SearchBox";
 import type { ActionRequest, ToolExecution, SecurityEvent } from "./AiRiskDashboard";
 import { ConversationName, type ConversationOf } from "./useConversations";
 import { useExecutionErrorText } from "./useExecutionErrorText";
@@ -118,6 +119,8 @@ export function RejectionDenialLog({
       result = result.filter(
         (e) =>
           e.tool.toLowerCase().includes(q) ||
+          // The row shows the name in words.
+          formatToolName(e.tool).toLowerCase().includes(q) ||
           e.errorMessage?.toLowerCase().includes(q) ||
           (e.errorMessage && errorText(e.errorMessage).toLowerCase().includes(q)) ||
           e.sessionId?.toLowerCase().includes(q) ||
@@ -156,18 +159,18 @@ export function RejectionDenialLog({
         <h2 className="text-lg font-semibold">
           {t("aiRiskRejectionDenialLog.rejectionsAndDenials")}
         </h2>
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+          <div className="flex min-h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:w-96">
+            {/* The rows are here already: the list follows each key. */}
+            <SearchBox
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("aiRiskRejectionDenialLog.search")}
-              className="h-8 rounded-lg border bg-card pl-8 pr-3 text-xs focus:outline-hidden focus:ring-1 focus:ring-primary"
+              onChange={setSearch}
+              scope={completeSince === null ? t("aiRiskRejectionDenialLog.search") : t("aiRiskRejectionDenialLog.searchNewest")}
+              wait={false}
+              testId="ai-risk-denials-search"
             />
           </div>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {filters.map((f) => (
               <button
                 key={f.value}
@@ -203,6 +206,7 @@ export function RejectionDenialLog({
       ) : filtered.length === 0 && search.trim() ? (
         <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs" data-testid="ai-risk-denials-no-match">
           {t("aiRiskRejectionDenialLog.noMatch")}
+          {completeSince !== null && ` ${t("aiRiskRejectionDenialLog.newestSearched")}`}
           {titlesIncomplete && ` ${t("aiRiskRejectionDenialLog.titlesIncomplete")}`}
         </div>
       ) : filtered.length === 0 && (incomplete || completeSince !== null) ? null : filtered.length === 0 ? (

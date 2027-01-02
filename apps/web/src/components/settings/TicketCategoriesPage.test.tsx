@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn()
 }));
 
@@ -19,7 +20,8 @@ type Claims = { scope: 'system' | 'partner' | 'organization' | null; orgId: stri
 const jwtClaims = vi.fn<() => Claims>(() => ({ scope: 'partner', orgId: null, partnerId: 'partner-1' }));
 vi.mock('../../lib/authScope', () => ({
   loginPathWithNext: () => '/login?next=%2Fsettings%2Ftickets',
-  getJwtClaims: () => jwtClaims()
+  getJwtClaims: () => jwtClaims(),
+  useJwtClaims: () => ({ status: 'resolved', claims: jwtClaims() })
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -190,6 +192,22 @@ describe('TicketCategoriesPage', () => {
       // p1 and r2 must have data-depth="0"
       const p1Row = screen.getByTestId(`ticket-category-row-${CAT_PARENT.id}`);
       expect(p1Row.getAttribute('data-depth')).toBe('0');
+    });
+
+    // Compact and Dense density override left padding on the cell's px-4 with
+    // !important, so the indent must live on an element of its own (#16108).
+    it('indents and marks a child on the name wrapper, not on the cell', async () => {
+      mockGetCategories([CAT_CHILD, CAT_PARENT]);
+      render(<TicketCategoriesPage />);
+
+      const childName = await screen.findByTestId(`ticket-category-name-${CAT_CHILD.id}`);
+      expect(childName).toHaveClass('pl-6');
+      expect(childName).toHaveTextContent('└');
+      expect(childName.closest('td')).not.toHaveClass('pl-10');
+
+      const parentName = screen.getByTestId(`ticket-category-name-${CAT_PARENT.id}`);
+      expect(parentName).not.toHaveClass('pl-6');
+      expect(parentName).not.toHaveTextContent('└');
     });
   });
 

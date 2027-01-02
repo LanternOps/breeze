@@ -1,48 +1,37 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { Plus } from 'lucide-react';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import SsoProviderList, { type SsoProvider } from './SsoProviderList';
 import SsoProviderForm, { type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
+import { changedSsoFields, storedFormValues } from './ssoProviderValues';
+import SsoLockoutDialog, { type EnforcementPreflight } from './SsoLockoutDialog';
+import SsoTestResult, { type SsoConnectionTest, type SsoTestAnswer } from './SsoTestResult';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForms } from './unsavedForms';
 import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
+import { useMayChange } from './PermissionFieldset';
 import { getOrgScope, useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { showToast } from '../shared/Toast';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { extractApiError } from '../../lib/apiError';
 import { replaceUrl } from '../../lib/replaceUrl';
 
 type ModalMode = 'closed' | 'add' | 'edit' | 'delete' | 'test';
 
-// #4068: lockout preflight for enabling Enforce SSO. Mirrors the API's
-// POST /sso/providers/enforcement-preflight response.
-type EnforcementPreflight = {
-  totalActiveUsers: number;
-  unlinkedCount: number;
-  selfLockedOut: boolean;
-  truncated: boolean;
-  loginProvider: { id: string; name: string; type: 'oidc' | 'saml' } | null;
-  unlinked: Array<{ id: string; email: string; name: string; isSelf: boolean; hasPasskey: boolean }>;
-};
-
 type PendingEnforceAction =
   | { kind: 'save'; values: SsoProviderFormValues }
   | { kind: 'activate'; provider: SsoProvider };
-
-type TestResult = {
-  success: boolean;
-  message?: string;
-  error?: string;
-  discovery?: {
-    issuer: string;
-    authorizationEndpoint: string;
-    tokenEndpoint: string;
-    userInfoEndpoint: string;
-  };
-};
 
 export default function SsoProvidersPage() {
   const { t } = useTranslation('settings');
@@ -51,6 +40,9 @@ export default function SsoProvidersPage() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // False when no organization was read: the list then says nothing about customers.
+  const [customersRead, setCustomersRead] = useState(true);
+  const [rolesRead, setRolesRead] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedProvider, setSelectedProvider] = useState<SsoProvider | null>(null);
   const [selectedProviderDetails, setSelectedProviderDetails] = useState<any>(null);
@@ -70,15 +62,27 @@ export default function SsoProvidersPage() {
   // The provider whose stored settings could not be read for editing.
   const [editLoadError, setEditLoadError] = useState<{ provider: SsoProvider; message?: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [testingConnection, setTestingConnection] = useState(false);
-  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
+  // The organization of the open form is gone. The ref is for answers that arrive later.
+  const [formOrgGone, setFormOrgGone] = useState(false);
+  const formOrgGoneRef = useRef(false);
+  const markFormOrgGone = (gone: boolean) => {
+    formOrgGoneRef.current = gone;
+    setFormOrgGone(gone);
+  };
+  // One activation or deactivation at a time: the answer of a second one could
+  // take the place of a question that is being read.
+  const [statusBusy, setStatusBusy] = useState(false);
+  // Shown in the open form, or in a window of its own from the list.
+  const [connectionTest, setConnectionTest] = useState<SsoConnectionTest | null>(null);
   // #4068: the lockout confirm renders as an OVERLAY on top of whatever is
   // open (the add/edit form keeps its state underneath; the activate toggle
   // has no modal at all), so it's independent of modalMode.
   const [enforcePreflight, setEnforcePreflight] = useState<EnforcementPreflight | null>(null);
   const [pendingEnforceAction, setPendingEnforceAction] = useState<PendingEnforceAction | null>(null);
-  const [lockoutAcknowledged, setLockoutAcknowledged] = useState(false);
-  // An edit that changes the issuer or type of a provider still on the shared
+  // Counts the lockout questions: the tick belongs to one of them.
+  const [lockoutQuestion, setLockoutQuestion] = useState(0);
+  // An edit that changes the issuer of a provider still on the shared
   // redirect URI moves it to its own redirect URI on save (the API does this in
   // the same write). Hold the values until the administrator confirms.
   const [pendingRepoint, setPendingRepoint] = useState<SsoProviderFormValues | null>(null);
@@ -93,11 +97,18 @@ export default function SsoProvidersPage() {
   // API is guaranteed to refuse.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
-  const fetchProviders = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
+  // Partner-wide providers also need the right to change what holds for every organization.
+  const mayChangeSso = useMayChange('sso', 'admin');
+  const mayChangeProvider = (provider: SsoProvider) => mayChangeSso && (!provider.partnerId || canManagePartnerWide);
 
+  // Only the latest read may answer: after a switch of the organization the
+  // former one can still be on its way. The list, and a form over it, stay on
+  // screen meanwhile; only `reload` shows the loading state.
+  const readSeq = useRef(0);
+  const fetchProviders = useCallback(async () => {
+    const seq = ++readSeq.current;
+    const isStale = () => seq !== readSeq.current;
+    try {
       // Track fetch failures separately from rows: a partial failure must still
       // render whatever loaded AND surface the error — never silently swallow it.
       let hadError = false;
@@ -106,7 +117,8 @@ export default function SsoProvidersPage() {
       // org-scoped list — the API is guaranteed to 400 — so don't fire the
       // request at all; the partner-wide providers below are the whole list.
       let orgProviders: SsoProvider[] = [];
-      if (getOrgScope().scope !== 'all') {
+      let readsCustomers = getOrgScope().scope !== 'all';
+      if (readsCustomers) {
         const response = await fetchWithAuth('/sso/providers');
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -117,8 +129,12 @@ export default function SsoProvidersPage() {
         } else if (isPartnerScope && response.status === 400) {
           // Expected: a partner viewer with no single-org context can't resolve an
           // org for the org-scoped list (API returns 400 "Organization ID
-          // required"). Their partner-wide providers still load below — not an
-          // error worth surfacing. Any OTHER non-ok status is a real failure.
+          // required"). Their partner-wide providers still load below — not a
+          // failure, but the page says that customers are not listed. Any OTHER
+          // non-ok status is a real failure.
+          readsCustomers = false;
+          // No customer could be chosen because their list was not read.
+          if (getOrgScope().status === 'error') hadError = true;
         } else {
           hadError = true;
         }
@@ -143,17 +159,28 @@ export default function SsoProvidersPage() {
 
       const byId = new Map<string, SsoProvider>();
       for (const p of [...orgProviders, ...partnerProviders]) byId.set(p.id, p);
+      if (isStale()) return;
       setProviders(Array.from(byId.values()));
-
-      if (hadError) {
-        setError(t('ssoProvidersPage.failedToFetchSSOProviders'));
-      }
+      setCustomersRead(readsCustomers);
+      setError(hadError ? t('ssoProvidersPage.failedToFetchSSOProviders') : undefined);
     } catch (err) {
+      if (isStale()) return;
       setError(err instanceof Error ? err.message : t('ssoProvidersPage.anErrorOccurred'));
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, [isPartnerScope]);
+
+  const reload = useCallback(() => {
+    setLoading(true);
+    void fetchProviders();
+  }, [fetchProviders]);
+
+  const retry = () => {
+    // The customers' providers hang on the list of organizations: read that again too.
+    if (orgScope.status === 'error') void useOrgStore.getState().fetchOrganizations();
+    reload();
+  };
 
   const fetchPresets = useCallback(async () => {
     try {
@@ -167,15 +194,22 @@ export default function SsoProvidersPage() {
     }
   }, []);
 
+  const rolesSeq = useRef(0);
   const fetchRoles = useCallback(async () => {
+    const seq = ++rolesSeq.current;
+    setRoles([]);
+    setRolesRead(false);
     try {
       const response = await fetchWithAuth('/roles');
-      if (response.ok) {
-        const data = await response.json();
-        setRoles(data.roles ?? data.data ?? []);
-      }
+      if (!response.ok) return;
+      const data = await response.json();
+      if (seq !== rolesSeq.current) return;
+      const read = data.roles ?? data.data;
+      if (!Array.isArray(read)) return;
+      setRoles(read);
+      setRolesRead(true);
     } catch {
-      // Roles are optional for form, don't show error
+      // The form works without them: a stored role stays, and says its name was not read.
     }
   }, []);
 
@@ -197,15 +231,66 @@ export default function SsoProvidersPage() {
   // org scope changes (loading → org, or a switch) so the org's providers and
   // org-scoped roles load without a manual reload.
   const orgScope = useOrgScope();
+  const shownScope = useRef<string | null>(null);
+  const shownOrg = useRef<string | null>(null);
   useEffect(() => {
-    fetchProviders();
+    const scope = orgScope.ready ? `${orgScope.scope}:${orgScope.orgId}` : null;
+    if (shownScope.current !== null && scope !== shownScope.current) {
+      // A refresh of the list can choose another organization by itself, without the
+      // question that a switch by the person asks.
+      const gone = shownOrg.current !== null
+        && !useOrgStore.getState().organizations.some(({ id }) => id === shownOrg.current);
+      leaveOrganization.current(gone);
+      setProviders([]);
+    }
+    if (scope !== null) {
+      shownScope.current = scope;
+      shownOrg.current = orgScope.orgId;
+    }
+    reload();
     fetchPresets();
     fetchRoles();
-  }, [fetchProviders, fetchPresets, fetchRoles, orgScope.scope, orgScope.orgId]);
+  }, [reload, fetchPresets, fetchRoles, orgScope.ready, orgScope.scope, orgScope.orgId]);
 
   // Counts what the user opened. The details of an Edit arrive later, and must
   // not change the target of a form that was opened since.
   const openSeq = useRef(0);
+  // Counts the switches of the organization, for answers that belong to no window.
+  const switchSeq = useRef(0);
+  // Whoever leaves the page has no window any more either.
+  useEffect(() => () => {
+    openSeq.current++;
+    switchSeq.current++;
+  }, []);
+
+  // An answer that comes after its window is gone names the provider it is about.
+  // `special` asks for a next step in that window: then only the failure is told.
+  const outcomeOf = (name: string, failed: string, isGone: () => boolean, special?: (code: string) => string | undefined) =>
+    (code: string, message: string) => {
+      const text = special?.(code);
+      if (!isGone()) return text;
+      return text ? failed : t('ssoProvidersPage.outcomeOf', { name, message });
+    };
+
+  // Only the latest request may end the busy state: after a switch of the
+  // organization the former one can still be on its way.
+  const submitSeq = useRef(0);
+  const startSubmit = () => {
+    const run = ++submitSeq.current;
+    setSubmitting(true);
+    return () => { if (run === submitSeq.current) setSubmitting(false); };
+  };
+  const statusSeq = useRef(0);
+  const statusRunning = useRef(false);
+  const startStatusChange = () => {
+    const run = ++statusSeq.current;
+    const set = (busy: boolean) => {
+      statusRunning.current = busy;
+      setStatusBusy(busy);
+    };
+    set(true);
+    return () => { if (run === statusSeq.current) set(false); };
+  };
 
   const handleAdd = () => {
     openSeq.current++;
@@ -231,29 +316,33 @@ export default function SsoProvidersPage() {
     setModalMode('edit');
   };
 
-  const handleTest = async (provider: SsoProvider) => {
+  const testConnection = async (provider: SsoProvider) => {
+    const seq = openSeq.current;
+    setConnectionTest({ issuer: null, answer: null });
+    // The server tests the issuer that is saved now, and somebody else may have
+    // saved another one since the page read it.
+    const read = await fetchProviderDetails(provider.id);
+    if (seq !== openSeq.current) return;
+    const issuer: string | null = ('details' in read && read.details.issuer) || null;
+    let answer: SsoTestAnswer;
+    try {
+      // runaction-exempt: read-only connection test — the outcome is drawn in
+      // the form or in the window it was started from, not as a toast.
+      const response = await fetchWithAuth(`/sso/providers/${provider.id}/test`, { method: 'POST' });
+      answer = await response.json();
+    } catch (err) {
+      answer = { success: false, error: err instanceof Error ? err.message : undefined };
+    }
+    // The window it was started from is gone.
+    if (seq !== openSeq.current) return;
+    setConnectionTest({ issuer, answer });
+  };
+
+  const handleTest = (provider: SsoProvider) => {
     openSeq.current++;
     setSelectedProvider(provider);
-    setTestResult(null);
-    setTestingConnection(true);
-
-    try {
-      // runaction-exempt: read-only connection test — the outcome renders
-      // inline in the Test Result modal below, not as a toast.
-      const response = await fetchWithAuth(`/sso/providers/${provider.id}/test`, {
-        method: 'POST'
-      });
-      const data = await response.json();
-      setTestResult(data);
-    } catch (err) {
-      setTestResult({
-        success: false,
-        error: err instanceof Error ? err.message : t('ssoProvidersPage.testFailed')
-      });
-    } finally {
-      setTestingConnection(false);
-      setModalMode('test');
-    }
+    setModalMode('test');
+    void testConnection(provider);
   };
 
   // #4068: who loses sign-in if enforcement goes live for this change.
@@ -292,31 +381,34 @@ export default function SsoProvidersPage() {
   const openLockoutConfirm = (preflight: EnforcementPreflight, action: PendingEnforceAction) => {
     setEnforcePreflight(preflight);
     setPendingEnforceAction(action);
-    setLockoutAcknowledged(false);
+    setLockoutQuestion((count) => count + 1);
   };
 
   const closeLockoutConfirm = () => {
     setEnforcePreflight(null);
     setPendingEnforceAction(null);
-    setLockoutAcknowledged(false);
   };
 
   const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean) => {
+    const seq = switchSeq.current;
+    const done = startStatusChange();
+    const failed = t('ssoProvidersPage.failedToUpdateProviderStatus', { name: provider.name });
     try {
       await runAction({
         request: () => fetchWithAuth(`/sso/providers/${provider.id}/status`, {
           method: 'POST',
           body: JSON.stringify({ status: newStatus, ...(acknowledgeLockout ? { acknowledgeLockout: true } : {}) })
         }),
-        errorFallback: t('ssoProvidersPage.failedToUpdateProviderStatus'),
+        errorFallback: failed,
         successMessage: newStatus === 'active'
-          ? t('ssoProvidersPage.providerEnabled')
-          : t('ssoProvidersPage.providerDisabled'),
+          ? t('ssoProvidersPage.providerEnabled', { name: provider.name })
+          : t('ssoProvidersPage.providerDisabled', { name: provider.name }),
         // Same softening as the save path: the raw 409 message is written for
         // API callers, the web user gets the confirm dialog instead (below).
-        friendly: (code) => code === 'sso_enforcement_lockout_confirmation_required'
-          ? t('ssoProvidersPage.enforceLockoutConfirmationNeeded')
-          : undefined,
+        friendly: outcomeOf(provider.name, failed, () => seq !== switchSeq.current, (code) =>
+          code === 'sso_enforcement_lockout_confirmation_required'
+            ? t('ssoProvidersPage.enforceLockoutConfirmationNeeded')
+            : undefined),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
@@ -327,20 +419,27 @@ export default function SsoProvidersPage() {
       // converge on the same confirm dialog, fed by the 409's own payload.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
+        if (seq !== switchSeq.current) return;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'activate', provider });
           return;
         }
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
+    } finally {
+      done();
     }
   };
 
   const handleToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive') => {
+    if (statusRunning.current) return;
     // Activating an enforcing provider is a lockout moment — preflight it.
     if (newStatus === 'active' && provider.enforceSSO) {
+      const seq = switchSeq.current;
+      const done = startStatusChange();
       const preflight = await fetchEnforcementPreflight({ providerId: provider.id });
-      if (preflight === 'aborted') return;
+      done();
+      if (preflight === 'aborted' || seq !== switchSeq.current) return;
       if (preflight !== 'unavailable' && preflight.unlinkedCount > 0) {
         openLockoutConfirm(preflight, { kind: 'activate', provider });
         return;
@@ -360,40 +459,46 @@ export default function SsoProvidersPage() {
     setModalMode('closed');
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
-    setTestResult(null);
+    setConnectionTest(null);
+    setFormDirty(false);
+    markFormOrgGone(false);
   };
 
-  const handleTestFromForm = async () => {
-    if (!selectedProvider) return;
-
-    setTestingConnection(true);
-    try {
-      // runaction-exempt: read-only connection test — the outcome renders
-      // inline in the Test Result modal below, not as a toast.
-      const response = await fetchWithAuth(`/sso/providers/${selectedProvider.id}/test`, {
-        method: 'POST'
-      });
-      const data = await response.json();
-      setTestResult(data);
-      setModalMode('test');
-    } catch (err) {
-      setTestResult({
-        success: false,
-        error: err instanceof Error ? err.message : t('ssoProvidersPage.testFailed')
-      });
-      setModalMode('test');
-    } finally {
-      setTestingConnection(false);
+  // Nothing of the former organization stays: a form left open would write to the
+  // new one. Only what was typed is kept when nobody was asked, so it can be copied.
+  const leaveOrganization = useRef((_gone: boolean) => {});
+  leaveOrganization.current = (gone) => {
+    switchSeq.current++;
+    statusSeq.current++;
+    statusRunning.current = false;
+    setStatusBusy(false);
+    closeLockoutConfirm();
+    setPendingRepoint(null);
+    setEditLoadError(null);
+    if (gone && formDirty && (modalMode === 'add' || modalMode === 'edit')) {
+      // A partner-wide provider does not hang on the organization: its form goes on.
+      if (!editsPartnerWide) markFormOrgGone(true);
+      return;
     }
+    submitSeq.current++;
+    setSubmitting(false);
+    handleCloseModal();
   };
+
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
+  useUnsavedForms({ dirty: formDirty });
+
+  const handleTestFromForm = () => {
+    if (selectedProvider) void testConnection(selectedProvider);
+  };
+
+  // A provider's owner is fixed; a new one has the owner chosen in the form.
+  const editsPartnerWide = modalMode === 'edit' && Boolean(selectedProviderDetails?.partnerId ?? selectedProvider?.partnerId);
 
   const handleSubmit = async (values: SsoProviderFormValues) => {
     const repointsSharedProvider = modalMode === 'edit'
       && selectedProviderDetails?.callback?.redirectUriMode === 'shared'
-      && (
-        (values.issuer || '') !== (selectedProviderDetails?.issuer || '')
-        || values.type !== selectedProviderDetails?.type
-      );
+      && (values.issuer || '') !== (selectedProviderDetails?.issuer || '');
     if (repointsSharedProvider) {
       setPendingRepoint(values);
       return;
@@ -422,10 +527,11 @@ export default function SsoProvidersPage() {
       && !selectedProviderDetails?.enforceSSO
       && (selectedProviderDetails?.status ?? selectedProvider?.status) === 'active';
     if (newlyEnforcing && selectedProvider) {
-      setSubmitting(true);
+      const seq = openSeq.current;
+      const done = startSubmit();
       const preflight = await fetchEnforcementPreflight({ providerId: selectedProvider.id });
-      setSubmitting(false);
-      if (preflight === 'aborted') return;
+      done();
+      if (preflight === 'aborted' || seq !== openSeq.current || formOrgGoneRef.current) return;
       if (preflight !== 'unavailable' && preflight.unlinkedCount > 0) {
         openLockoutConfirm(preflight, { kind: 'save', values });
         return;
@@ -435,31 +541,33 @@ export default function SsoProvidersPage() {
   };
 
   const submitProvider = async (values: SsoProviderFormValues, acknowledgeLockout: boolean) => {
-    setSubmitting(true);
-    try {
-      const url = modalMode === 'edit' && selectedProvider
-        ? `/sso/providers/${selectedProvider.id}`
-        : '/sso/providers';
-      const method = modalMode === 'edit' ? 'PATCH' : 'POST';
-
-      // Don't send empty client secret on edit
-      const payload: Record<string, unknown> = { ...values };
-      payload.stepUpAcr = values.stepUpAcr?.trim() || null;
-      if (modalMode === 'edit') {
-        if (!payload.clientSecret) delete payload.clientSecret;
-        // ownerScope is create-only (the update schema omits it); never PATCH it.
-        delete payload.ownerScope;
-        // New providers are always created as OIDC, and a provider's type is
-        // immutable, so it is never PATCHed. The form's value is always 'oidc',
-        // which would be refused for a provider stored as SAML before SAML
-        // setup was removed; omitting it keeps those providers editable.
-        delete payload.type;
-        // #4068: confirm-through for the API's lockout guard. Only PATCH (and
-        // the status route) accept it — a create can't lock anyone out because
-        // providers are born inactive.
-        if (acknowledgeLockout) payload.acknowledgeLockout = true;
+    const seq = openSeq.current;
+    const editing = modalMode === 'edit' && selectedProvider !== null;
+    let payload: Record<string, unknown>;
+    if (editing) {
+      payload = changedSsoFields(values, selectedProviderDetails);
+      if (Object.keys(payload).length === 0) {
+        showToast({ type: 'info', message: t('ssoProvidersPage.nothingToSave') });
+        handleCloseModal();
+        return;
       }
+      // #4068: confirm-through for the API's lockout guard. Only PATCH (and
+      // the status route) accept it — a create can't lock anyone out because
+      // providers are born inactive.
+      if (acknowledgeLockout) payload.acknowledgeLockout = true;
+    } else {
+      payload = { ...values, stepUpAcr: values.stepUpAcr?.trim() || null };
+      delete payload.renewDefaultRole;
+      // A partner-wide provider creates no accounts, so no choice about them is sent.
+      if (values.ownerScope === 'partner') {
+        delete payload.autoProvision;
+        delete payload.defaultRoleId;
+      }
+    }
 
+    const done = startSubmit();
+    const failed = t('ssoProvidersPage.failedToSaveProvider', { name: values.name });
+    try {
       // A blank optional field (e.g. defaultRoleId reset to "Select a role",
       // issuer backspaced out) is posted as '' here. The API normalizes ''
       // to an explicit NULL — clearing the column — rather than leaving it
@@ -467,15 +575,18 @@ export default function SsoProvidersPage() {
       // default role. Mutation outcome (success or failure) must always
       // reach the user — runAction is the repo convention for that.
       await runAction({
-        request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
-        errorFallback: t('ssoProvidersPage.failedToSaveProvider'),
-        successMessage: modalMode === 'edit'
-          ? t('ssoProvidersPage.providerUpdated')
-          : t('ssoProvidersPage.providerCreated'),
+        request: () => fetchWithAuth(
+          editing ? `/sso/providers/${selectedProvider.id}` : '/sso/providers',
+          { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(payload) }
+        ),
+        errorFallback: failed,
+        successMessage: editing
+          ? t('ssoProvidersPage.providerUpdated', { name: values.name })
+          : t('ssoProvidersPage.providerCreated', { name: values.name }),
         // The raw 409 message is written for API callers ("resend with
         // acknowledgeLockout: true") — the web user gets the confirm dialog
         // instead (below), so soften the toast to match.
-        friendly: (code) => {
+        friendly: outcomeOf(values.name, failed, () => seq !== openSeq.current || formOrgGoneRef.current, (code) => {
           if (code === 'sso_enforcement_lockout_confirmation_required') {
             return t('ssoProvidersPage.enforceLockoutConfirmationNeeded');
           }
@@ -485,12 +596,14 @@ export default function SsoProvidersPage() {
             return t('ssoProvidersPage.providerNeedsOrganization');
           }
           return undefined;
-        },
+        }),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      // Reads the organization that is selected now. After a switch too: a
+      // partner-wide provider stands in every organization's list.
       await fetchProviders();
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       // Server backstop refused an unconfirmed lockout (preflight was
       // unavailable, or the population changed between preflight and save):
@@ -498,6 +611,7 @@ export default function SsoProvidersPage() {
       // can actually proceed — never leave them looping on a toast.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
+        if (seq !== openSeq.current || formOrgGoneRef.current) return;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'save', values });
           return;
@@ -505,12 +619,12 @@ export default function SsoProvidersPage() {
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
     } finally {
-      setSubmitting(false);
+      done();
     }
   };
 
   const handleConfirmEnforceLockout = async () => {
-    if (!pendingEnforceAction || !lockoutAcknowledged) return;
+    if (!pendingEnforceAction) return;
     const action = pendingEnforceAction;
     closeLockoutConfirm();
     if (action.kind === 'save') {
@@ -522,74 +636,50 @@ export default function SsoProvidersPage() {
 
   const handleConfirmDelete = async () => {
     if (!selectedProvider) return;
-
-    setSubmitting(true);
+    const seq = openSeq.current;
+    const { name } = selectedProvider;
+    const done = startSubmit();
+    const failed = t('ssoProvidersPage.failedToDeleteProvider', { name });
     try {
       await runAction({
         request: () => fetchWithAuth(`/sso/providers/${selectedProvider.id}`, { method: 'DELETE' }),
-        errorFallback: t('ssoProvidersPage.failedToDeleteProvider'),
-        successMessage: t('ssoProvidersPage.providerDeleted'),
+        errorFallback: failed,
+        successMessage: t('ssoProvidersPage.providerDeleted', { name }),
+        friendly: outcomeOf(name, failed, () => seq !== openSeq.current),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      // Reads the organization that is selected now. After a switch too: a
+      // partner-wide provider stands in every organization's list.
       await fetchProviders();
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
     } finally {
-      setSubmitting(false);
+      done();
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('ssoProvidersPage.loadingSSOProviders')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && providers.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchProviders}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('ssoProvidersPage.tryAgain')}</button>
-      </div>
-    );
-  }
+  // The organization is still being chosen: what was read so far is not the answer.
+  const pending = loading || (isPartnerScope && !customersRead && orgScope.status === 'loading');
+  const addProvider = mayChangeSso && (
+    <button
+      type="button"
+      onClick={handleAdd}
+      className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+    >
+      <Plus className="h-4 w-4" aria-hidden="true" />
+      {t('ssoProvidersPage.addProvider')}
+    </button>
+  );
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('ssoProvidersPage.singleSignOn')}</h1>
-          <p className="text-muted-foreground">
-            {t('ssoProvidersPage.configureSSOProvidersForSecureAuthentication')}</p>
-        </div>
-        <button
-          type="button"
-          onClick={handleAdd}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-        >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-          </svg>
-          {t('ssoProvidersPage.addProvider')}</button>
-      </div>
-
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <PageHeader
+        title={t('ssoProvidersPage.singleSignOn')}
+        description={t('ssoProvidersPage.configureSSOProvidersForSecureAuthentication')}
+        actions={addProvider}
+      />
 
       {callbackTestResult && (
         <div
@@ -625,208 +715,130 @@ export default function SsoProvidersPage() {
         )}
       </StateRegion>
 
-      <SsoProviderList
-        providers={providers}
-        onEdit={handleEdit}
-        onTest={handleTest}
-        onToggleStatus={handleToggleStatus}
-        onDelete={handleDelete}
-      />
-
-      {/* Add/Edit Modal */}
-      {(modalMode === 'add' || modalMode === 'edit') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto">
-            <div className="mb-4">
-              <h2 className="text-lg font-semibold">
-                {modalMode === 'add' ? t('ssoProvidersPage.addSSOProvider') : t('ssoProvidersPage.editSSOProvider')}
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                {modalMode === 'add'
-                  ? t('ssoProvidersPage.configureANewSSOProviderForYourOrganization')
-                  : t('ssoProvidersPage.updateTheSSOProviderConfiguration')}
-              </p>
-            </div>
-            {modalMode === 'add' && (
-              <p className="mb-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                {t('ssoCallbackAddress.newProviderNote')}
+      <StateRegion label={t('ssoProviderList.sSOProviders')} className="space-y-6">
+        {pending ? (
+          <LoadingState layout="rows" columns={6} label={t('ssoProvidersPage.loadingSSOProviders')} testId="sso-providers-loading" />
+        ) : (
+          <>
+            {error && <ErrorState title={error} onRetry={retry} testId="sso-providers-error" />}
+            {!customersRead && orgScope.scope === 'all' && (
+              <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="sso-customers-not-shown">
+                {t('ssoProvidersPage.customersNotShown')}
               </p>
             )}
-            {modalMode === 'edit' && selectedProvider && selectedProviderDetails?.callback && (
-              <SsoCallbackAddressPanel
-                providerId={selectedProvider.id}
-                callback={selectedProviderDetails.callback}
-                onSwitched={(callback) => {
-                  setSelectedProviderDetails((prev: any) => (prev ? { ...prev, callback } : prev));
-                  void fetchProviders();
-                }}
+            {(!error || providers.length > 0) && (customersRead || isPartnerScope) && (
+              <SsoProviderList
+                mayChange={mayChangeProvider}
+                mayTest={mayChangeSso}
+                providers={providers}
+                partnerWideOnly={!customersRead}
+                onEdit={handleEdit}
+                onTest={handleTest}
+                onToggleStatus={handleToggleStatus}
+                onDelete={handleDelete}
+                statusBusy={statusBusy}
               />
             )}
-            <SsoProviderForm
-              key={selectedProvider?.id ?? 'new'}
-              onSubmit={handleSubmit}
-              onCancel={handleCloseModal}
-              onTestConnection={modalMode === 'edit' ? handleTestFromForm : undefined}
-              presets={presets}
-              roles={roles}
-              defaultValues={
-                selectedProviderDetails
-                  ? {
-                      name: selectedProviderDetails.name,
-                      preset: selectedProviderDetails.preset || '',
-                      issuer: selectedProviderDetails.issuer || '',
-                      clientId: selectedProviderDetails.clientId || '',
-                      clientSecret: '',
-                      scopes: selectedProviderDetails.scopes || 'openid profile email',
-                      attributeMapping: selectedProviderDetails.attributeMapping || {
-                        email: 'email',
-                        name: 'name'
-                      },
-                      autoProvision: selectedProviderDetails.autoProvision ?? true,
-                      defaultRoleId: selectedProviderDetails.defaultRoleId || '',
-                      allowedDomains: selectedProviderDetails.allowedDomains || '',
-                      enforceSSO: selectedProviderDetails.enforceSSO ?? false,
-                      trustsIdpMfa: selectedProviderDetails.trustsIdpMfa ?? false,
-                      stepUpAcr: selectedProviderDetails.stepUpAcr ?? ''
-                    }
-                  : undefined
-              }
-              submitLabel={modalMode === 'add'
-                ? t('ssoProvidersPage.createProvider')
-                : t('ssoProvidersPage.saveChanges')}
-              loading={submitting}
-              testingConnection={testingConnection}
-              isEditing={modalMode === 'edit'}
-              hasClientSecret={selectedProviderDetails?.hasClientSecret}
-              showOwnerScope={isPartnerScope}
-              noOrgSelected={orgScope.scope === 'all'}
-              canManagePartnerWide={canManagePartnerWide}
-            />
-          </div>
+          </>
+        )}
+      </StateRegion>
+
+      <Dialog
+        open={modalMode === 'add' || modalMode === 'edit'}
+        onClose={requestClose}
+        title={modalMode === 'add' ? t('ssoProvidersPage.addSSOProvider') : t('ssoProvidersPage.editSSOProvider')}
+        labelledBy="sso-provider-form-title"
+        maxWidth="3xl"
+        className="max-h-[90vh] overflow-y-auto p-6"
+      >
+        <div className="mb-4">
+          <h2 id="sso-provider-form-title" className="text-lg font-semibold">
+            {modalMode === 'add' ? t('ssoProvidersPage.addSSOProvider') : t('ssoProvidersPage.editSSOProvider')}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {modalMode === 'add'
+              ? t('ssoProvidersPage.configureANewSSOProviderForYourOrganization')
+              : t('ssoProvidersPage.updateTheSSOProviderConfiguration')}
+          </p>
         </div>
-      )}
+        {modalMode === 'add' && (
+          <p className="mb-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            {t('ssoCallbackAddress.newProviderNote')}
+          </p>
+        )}
+        {modalMode === 'edit' && selectedProvider && selectedProviderDetails?.callback && !formOrgGone && (
+          <SsoCallbackAddressPanel
+            providerId={selectedProvider.id}
+            callback={selectedProviderDetails.callback}
+            onSwitched={(callback) => {
+              setSelectedProviderDetails((prev: any) => (prev ? { ...prev, callback } : prev));
+              void fetchProviders();
+            }}
+          />
+        )}
+        <SsoProviderForm
+          key={selectedProvider?.id ?? 'new'}
+          onSubmit={handleSubmit}
+          onCancel={requestClose}
+          onTestConnection={modalMode === 'edit' ? handleTestFromForm : undefined}
+          presets={presets}
+          roles={roles}
+          defaultValues={selectedProviderDetails ? storedFormValues(selectedProviderDetails) : undefined}
+          submitLabel={modalMode === 'add'
+            ? t('ssoProvidersPage.createProvider')
+            : t('ssoProvidersPage.saveChanges')}
+          loading={submitting}
+          connectionTest={connectionTest}
+          onDirtyChange={setFormDirty}
+          partnerWide={editsPartnerWide}
+          rolesRead={rolesRead}
+          organizationGone={formOrgGone}
+          isEditing={modalMode === 'edit'}
+          hasClientSecret={selectedProviderDetails?.hasClientSecret}
+          showOwnerScope={isPartnerScope}
+          noOrgSelected={orgScope.status !== 'loading' && orgScope.scope !== 'org'}
+          canManagePartnerWide={canManagePartnerWide}
+        />
+      </Dialog>
+      {discardDialog}
 
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedProvider && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('ssoProvidersPage.deleteSSOProvider')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('ssoProvidersPage.areYouSureYouWantToDelete')}<span className="font-medium">{selectedProvider.name}</span>?
-            </p>
-            {selectedProvider.status === 'active' && (
-              <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950">
-                <p className="text-sm text-amber-700 dark:text-amber-300">
-                  <strong>{t('ssoProvidersPage.warning')}</strong> {t('ssoProvidersPage.thisProviderIsCurrentlyActiveUsersWhoRelyOnThisProviderF')}</p>
-              </div>
-            )}
-            <p className="mt-4 text-sm text-muted-foreground">
-              {t('ssoProvidersPage.thisWillAlsoRemoveAllLinkedSSOIdentitiesThisActionCannot')}</p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('ssoProvidersPage.cancel')}</button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('ssoProvidersPage.deleting') : t('ssoProvidersPage.deleteProvider')}
-              </button>
-            </div>
-          </div>
+      <ConfirmDialog
+        open={modalMode === 'delete'}
+        onClose={() => { if (!submitting) handleCloseModal(); }}
+        onConfirm={() => void handleConfirmDelete()}
+        title={t('ssoProvidersPage.deleteSSOProvider')}
+        message={t('ssoProvidersPage.deleteQuestion', { name: selectedProvider?.name })}
+        confirmLabel={t('ssoProvidersPage.deleteProvider')}
+        isLoading={submitting}
+        confirmTestId="sso-delete-confirm"
+      >
+        {selectedProvider?.status === 'active' && (
+          <p className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+            <strong>{t('ssoProvidersPage.warning')}</strong> {t('ssoProvidersPage.thisProviderIsCurrentlyActiveUsersWhoRelyOnThisProviderF')}</p>
+        )}
+        <p className="text-sm text-muted-foreground">
+          {t('ssoProvidersPage.thisWillAlsoRemoveAllLinkedSSOIdentitiesThisActionCannot')}</p>
+      </ConfirmDialog>
+
+      <Dialog
+        open={modalMode === 'test'}
+        onClose={handleCloseModal}
+        title={t('ssoProvidersPage.connectionTestResult')}
+        labelledBy="sso-test-title"
+        className="max-h-[90vh] overflow-y-auto p-6"
+      >
+        <h2 id="sso-test-title" className="text-lg font-semibold">{t('ssoProvidersPage.connectionTestResult')}</h2>
+        <p className="mb-4 mt-1 text-sm font-medium">{selectedProvider?.name}</p>
+        {connectionTest && <SsoTestResult test={connectionTest} />}
+        <div className="mt-6 flex justify-end">
+          <button
+            type="button"
+            onClick={handleCloseModal}
+            className="h-10 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
+          >
+            {t('ssoProvidersPage.close')}</button>
         </div>
-      )}
-
-      {/* Test Result Modal */}
-      {modalMode === 'test' && selectedProvider && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('ssoProvidersPage.connectionTestResult')}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('ssoProvidersPage.testing')}<span className="font-medium">{selectedProvider.name}</span>
-            </p>
-
-            <div className="mt-6">
-              {testResult?.success ? (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-3 rounded-md border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
-                    <svg
-                      className="h-6 w-6 shrink-0 text-green-600 dark:text-green-400"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                      />
-                    </svg>
-                    <div>
-                      <h3 className="font-medium text-green-800 dark:text-green-200">
-                        {t('ssoProvidersPage.connectionSuccessful')}</h3>
-                      <p className="text-sm text-green-700 dark:text-green-300">
-                        {testResult.message || t('ssoProvidersPage.providerConfigurationIsValid')}
-                      </p>
-                    </div>
-                  </div>
-
-                  {testResult.discovery && (
-                    <div className="space-y-2">
-                      <h4 className="text-sm font-medium">{t('ssoProvidersPage.discoveredEndpoints')}</h4>
-                      <div className="rounded-md border bg-muted/40 p-3 text-xs font-mono space-y-1">
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.issuer')}</span> {testResult.discovery.issuer}</p>
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.auth')}</span> {testResult.discovery.authorizationEndpoint}</p>
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.token')}</span> {testResult.discovery.tokenEndpoint}</p>
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.userInfo')}</span> {testResult.discovery.userInfoEndpoint}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-start gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4">
-                  <svg
-                    className="h-6 w-6 shrink-0 text-destructive"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <div>
-                    <h3 className="font-medium text-destructive">{t('ssoProvidersPage.connectionFailed')}</h3>
-                    <p className="mt-1 text-sm text-destructive/90">
-                      {testResult?.error || t('ssoProvidersPage.unableToConnectToTheIdentityProvider')}
-                    </p>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {t('ssoProvidersPage.pleaseVerifyYourIssuerURLAndCredentialsAreCorrect')}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-              >
-                {t('ssoProvidersPage.close')}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Dialog>
 
       <ConfirmDialog
         open={pendingRepoint !== null}
@@ -849,77 +861,13 @@ export default function SsoProvidersPage() {
         confirmTestId="sso-repoint-confirm"
       />
 
-      {/* #4068: Enforce-SSO lockout confirmation. Rendered ABOVE any open
-          modal (z-60 > z-50) so the add/edit form keeps its state when the
-          admin cancels. */}
       {enforcePreflight && pendingEnforceAction && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs" data-testid="enforce-lockout-modal">
-            <h2 className="text-lg font-semibold text-destructive">
-              {t('ssoProvidersPage.enforceLockoutTitle')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('ssoProvidersPage.enforceLockoutSummary', {
-                unlinked: enforcePreflight.unlinkedCount,
-                total: enforcePreflight.totalActiveUsers
-              })}
-            </p>
-
-            <ul className="mt-4 max-h-56 space-y-1 overflow-y-auto rounded-md border bg-muted/40 p-3 text-sm">
-              {enforcePreflight.unlinked.map(user => (
-                <li key={user.id} data-testid="enforce-lockout-user" className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{user.email}</span>
-                  {user.isSelf && (
-                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive">
-                      {t('ssoProvidersPage.enforceLockoutSelfBadge')}</span>
-                  )}
-                  {user.hasPasskey && (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                      {t('ssoProvidersPage.enforceLockoutHasPasskey')}</span>
-                  )}
-                </li>
-              ))}
-              {enforcePreflight.truncated && (
-                <li className="text-xs text-muted-foreground">{t('ssoProvidersPage.enforceLockoutTruncated')}</li>
-              )}
-            </ul>
-
-            {enforcePreflight.selfLockedOut && (
-              <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-                <p className="text-sm font-medium text-destructive">
-                  {t('ssoProvidersPage.enforceLockoutSelfWarning')}</p>
-              </div>
-            )}
-
-            <label className="mt-4 flex items-start gap-3">
-              <input
-                type="checkbox"
-                data-testid="enforce-lockout-ack"
-                checked={lockoutAcknowledged}
-                onChange={e => setLockoutAcknowledged(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary"
-              />
-              <span className="text-sm">{t('ssoProvidersPage.enforceLockoutAcknowledge')}</span>
-            </label>
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                data-testid="enforce-lockout-cancel"
-                onClick={closeLockoutConfirm}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('ssoProvidersPage.cancel')}</button>
-              <button
-                type="button"
-                data-testid="enforce-lockout-confirm"
-                onClick={handleConfirmEnforceLockout}
-                disabled={!lockoutAcknowledged || submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('ssoProvidersPage.enforceLockoutConfirm')}</button>
-            </div>
-          </div>
-        </div>
+        <SsoLockoutDialog
+          key={lockoutQuestion}
+          preflight={enforcePreflight}
+          onClose={closeLockoutConfirm}
+          onConfirm={() => void handleConfirmEnforceLockout()}
+        />
       )}
     </div>
   );

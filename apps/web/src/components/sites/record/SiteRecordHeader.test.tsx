@@ -148,9 +148,9 @@ describe('SiteRecordHeader', () => {
     const links = Array.from(crumbs.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]);
     expect(links).toEqual([
       ['Settings', '/settings'],
-      ['Sites', '/settings/sites'],
+      ['Sites', '/sites'],
     ]);
     expect(crumbs).toHaveTextContent('Main Office');
-    expect(screen.getByRole('link', { name: 'Back to sites' })).toHaveAttribute('href', '/settings/sites');
+    expect(screen.getByRole('link', { name: 'Back to sites' })).toHaveAttribute('href', '/sites');
   });
 });

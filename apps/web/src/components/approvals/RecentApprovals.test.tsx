@@ -28,7 +28,10 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-vi.mock('@/lib/utils', () => ({ formatRelativeTime: () => '2 minutes ago' }));
+vi.mock('@/lib/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/utils')>()),
+  formatRelativeTime: () => '2 minutes ago',
+}));
 
 import RecentApprovals from './RecentApprovals';
 import enApprovals from '../../locales/en/approvals.json';

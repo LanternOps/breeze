@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { and } from 'drizzle-orm';
+import { and, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 
@@ -21,7 +21,7 @@ vi.mock('./updateRingsHelpers', () => ({
   resolveRingDevicesByPolicy: vi.fn(),
 }));
 vi.mock('../db', () => ({
-  db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn(), execute: vi.fn() },
   runOutsideDbContext: vi.fn(),
   withDbAccessContext: vi.fn(),
   withSystemDbAccessContext: vi.fn(),
@@ -70,6 +70,7 @@ describe('update ring held-indefinitely routes', () => {
     });
     vi.mocked(resolveRingDevicesByPolicy).mockResolvedValue(new Map([[RING_ID, DEVICES]]));
     vi.mocked(loadRingHeldIndefinitely).mockResolvedValue({ patchIds: ['p1', 'p2'], deviceCount: 4 });
+    vi.mocked(db.execute).mockResolvedValue([{ nestloop: 'on', jit: 'off' }] as never);
   });
 
   it('answers a count per ring, on its own path and not as a ring id', async () => {
@@ -78,6 +79,27 @@ describe('update ring held-indefinitely routes', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: [{ ringId: RING_ID, patchCount: 2, deviceCount: 4 }] });
     expect(vi.mocked(loadRingHeldIndefinitely).mock.calls[0]![0]).toMatchObject({ ring, devicesByPolicy: DEVICES });
+  });
+
+  it('counts with the planner settings of a whole-ring read, and puts the prior ones back', async () => {
+    selectReturns([ring]);
+    await preview({ deferralDays: 7 });
+    const statements = vi.mocked(db.execute).mock.calls.map(([query]) => new PgDialect().sqlToQuery(query as SQL));
+    expect(statements).toHaveLength(2);
+    expect(statements[0]!.sql).toContain("set_config('enable_nestloop', 'off', true)");
+    expect(statements[1]!.params).toEqual(['on', 'off']);
+    const [before, after] = vi.mocked(db.execute).mock.invocationCallOrder;
+    const [count] = vi.mocked(loadRingHeldIndefinitely).mock.invocationCallOrder;
+    expect(before).toBeLessThan(count!);
+    expect(count).toBeLessThan(after!);
+  });
+
+  it('leaves the planner settings alone for a ring without devices', async () => {
+    selectReturns([ring]);
+    vi.mocked(resolveRingDevicesByPolicy).mockResolvedValue(new Map([[RING_ID, new Map()]]));
+    expect((await app.request('/update-rings/held-indefinitely')).status).toBe(200);
+    expect(loadRingHeldIndefinitely).toHaveBeenCalledTimes(1);
+    expect(db.execute).not.toHaveBeenCalled();
   });
 
   it('fails instead of answering 0 when the rings\' devices cannot be resolved', async () => {

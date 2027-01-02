@@ -164,6 +164,36 @@ describe('neighbour-cache corroboration over published baselines', () => {
     expect(classes).toMatchObject({ '10.1.2.0/24': 'overlay', '100.64.0.0/16': 'lan', '100.72.0.0/16': 'overlay' });
   });
 
+  it('shows devices only the caches know as rows on their LAN card, never as nodes (#7842)', async () => {
+    const site = await lanSite(2);
+    const other = await lanSite(1);
+    // Known by address and MAC, by MAC only (a new lease), by address only (a replaced card): all inventory, never listed.
+    const known = [printerRow, neighbor('nb-lease', '10.1.2.90', PRINTER_MAC), neighbor('nb-swap', PRINTER_IP, '00:11:22:33:44:99'), neighbor('nb-peer', '10.1.2.91', '02:00:00:00:00:01')];
+    await site.report(0, '1', [gatewayRow, ...known, neighbor('nb-camera', '10.1.2.60', '00:11:22:33:55:60', 'stale'), neighbor('nb-tv', '10.1.2.61', '00:11:22:33:55:61')]);
+    await site.report(1, '1', [gatewayRow, neighbor('nb-camera', '10.1.2.60', '00:11:22:33:55:60')]);
+    await other.report(0, '1', [gatewayRow, neighbor('nb-foreign', '10.1.2.62', '00:11:22:33:55:62')]);
+    await other.publish();
+    const lanCard = (body: GraphResponse) => body.presentation.nodes.find((node) => node.group?.kind === 'network' && node.group.prefix === '10.1.2.0/24');
+    expect(lanCard(await site.graph())?.group?.cacheOnly).toBeUndefined();
+    const stored = () => site.scoped(() => db.execute(sql`SELECT (SELECT count(*) FROM topology_nodes WHERE site_id=${site.siteId}::uuid AND kind='endpoint')::int AS endpoints,
+      (SELECT count(*) FROM topology_node_bindings WHERE site_id=${site.siteId}::uuid)::int AS bindings`));
+    const before = await stored();
+    await site.publish();
+    const body = await site.graph();
+    const card = lanCard(body)!;
+    expect(card.memberCount).toBe(3);
+    expect(card.group!.neighborCoverage).toBe('complete');
+    expect(card.group!.cacheOnly).toMatchObject({ deviceCount: 2, coverage: 'complete', rows: [
+      { mac: '00:11:22:33:55:60', addresses: ['10.1.2.60'], addressCount: 1, observerCount: 2, interfaceName: 'eth0' },
+      { mac: '00:11:22:33:55:61', addresses: ['10.1.2.61'], observerCount: 1, observerLabel: 'lan-observer-0', state: 'reachable' }] });
+    expect(await stored()).toEqual(before);
+
+    // The device enters the inventory (typed with another MAC spelling): it leaves the list.
+    await site.scoped(() => db.execute(sql`INSERT INTO discovered_assets (id,org_id,site_id,ip_address,mac_address,hostname,asset_type)
+      VALUES (${crypto.randomUUID()}::uuid,${site.orgId}::uuid,${site.siteId}::uuid,'10.1.2.99','00-11-22-33-55-61','tv','unknown')`));
+    expect(lanCard(await site.graph())!.group!.cacheOnly).toMatchObject({ deviceCount: 1, rows: [{ mac: '00:11:22:33:55:60' }] });
+  });
+
   it('reads only its own org and site', async () => {
     const a = await lanSite(1);
     const b = await lanSite(1);

@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
+  reads: 0,
+  /** Restart commands since the run ended. */
+  asked: [] as unknown[],
   updates: [] as Array<Record<string, unknown>>,
   updateWheres: [] as unknown[],
 }));
@@ -16,10 +19,15 @@ vi.mock('../../db', () => {
     from: () => chain,
     innerJoin: () => chain,
     where: () => chain,
-    limit: () => Promise.resolve(state.row ? [state.row] : []),
+    limit: () => {
+      state.reads += 1;
+      if (state.reads > 1) return Promise.resolve(state.asked);
+      return Promise.resolve(state.row ? [state.row] : []);
+    },
   };
   return {
     db: {
+      execute: vi.fn(async () => []),
       select: vi.fn(() => chain),
       update: vi.fn(() => ({
         set: (values: Record<string, unknown>) => ({
@@ -51,11 +59,23 @@ const RUN = { commandId: 'command-1', deviceId: 'device-1', orgId: 'org-1' };
 const STARTED = new Date('2027-01-20T01:20:00.000Z');
 const BEAT = new Date('2027-01-20T01:55:00.000Z');
 
+function storedResult(over: Record<string, unknown> = {}) {
+  return {
+    status: 'completed',
+    stdout: JSON.stringify({
+      lane: 'dell', outcome: 'success_reboot_required', toolVersion: '5.7.2', rawExitCode: 1, errorCode: null,
+      rebootRequired: true, shutdownRequired: false, items: [], skippedCategories: [], takeover: 'not_attempted', ...over,
+    }),
+  };
+}
+
 function row(over: Record<string, unknown> = {}) {
   return {
     orgId: 'org-1',
+    lane: 'dell',
     lastCommandId: 'command-1',
     rebootPendingSince: STARTED,
+    result: storedResult(),
     createdAt: new Date(STARTED.getTime() - 2_000),
     executedAt: STARTED,
     completedAt: new Date('2027-01-20T01:53:00.000Z'),
@@ -69,14 +89,17 @@ function row(over: Record<string, unknown> = {}) {
 const MONTH = 30 * 24 * 60 * 60;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: BEAT });
   state.row = row();
+  state.reads = 0;
+  state.asked = [];
   state.updates = [];
   state.updateWheres = [];
   vi.mocked(executeReboot).mockClear();
   vi.mocked(captureException).mockClear();
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('settleRebootWhenFinished', () => {
   it('the device restarted after the run started: the clock is cleared, and no restart is queued', async () => {
@@ -99,6 +122,22 @@ describe('settleRebootWhenFinished', () => {
     await expect(settleRebootWhenFinished(RUN)).resolves.toBe('settled');
     expect(executeReboot).toHaveBeenCalledTimes(1);
     expect(vi.mocked(executeReboot).mock.calls[0]![2]).toMatchObject({ expectedOrgId: 'org-1', source: 'oem_updates' });
+    expect(state.updates).toEqual([]);
+  });
+
+  it('a restart was asked for since the run ended: not a second one', async () => {
+    state.row = row({ uptimeSeconds: MONTH });
+    state.asked = [{ id: 'restart-1' }];
+    await expect(settleRebootWhenFinished(RUN)).resolves.toBe('settled');
+    expect(executeReboot).not.toHaveBeenCalled();
+  });
+
+  it('too long after the run: no restart, and the device keeps waiting for one', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.setSystemTime(new Date('2027-01-20T02:29:00.000Z'));
+    state.row = row({ uptimeSeconds: MONTH });
+    await expect(settleRebootWhenFinished(RUN)).resolves.toBe('settled');
+    expect(executeReboot).not.toHaveBeenCalled();
     expect(state.updates).toEqual([]);
   });
 
@@ -133,6 +172,19 @@ describe('settleRebootWhenFinished', () => {
     expect(executeReboot).not.toHaveBeenCalled();
     expect(state.updates).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(logged ? 1 : 0);
+  });
+
+  it.each([
+    ['the run was refused while a restart was pending', storedResult({ outcome: 'blocked_reboot_pending', errorCode: 'flash_guard_busy', rebootRequired: false })],
+    ['the run was interrupted, and the clock is from an earlier run', storedResult({ outcome: 'interrupted', rebootRequired: false })],
+    ['the run ended without a result', null],
+    ['the result does not parse', { status: 'completed', stdout: 'not json' }],
+    ['the result is for another vendor', storedResult({ lane: 'hp' })],
+  ])('%s: no restart, and the device keeps waiting for one', async (_name, result) => {
+    state.row = row({ uptimeSeconds: MONTH, result });
+    await expect(settleRebootWhenFinished(RUN)).resolves.toBe('settled');
+    expect(executeReboot).not.toHaveBeenCalled();
+    expect(state.updates).toEqual([]);
   });
 
   it('a device that is gone: nothing', async () => {

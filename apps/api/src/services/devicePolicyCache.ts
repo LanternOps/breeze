@@ -166,6 +166,50 @@ export async function writeDevicePolicyCache(
 }
 
 /**
+ * How long an invalidation keeps out {@link writeDeferredDevicePolicyCache}: as
+ * long as the entries themselves live. Far longer than a commit takes, and the
+ * device is only resolved again on each beat until then.
+ */
+const INVALIDATION_MARK_TTL_SECONDS = 120;
+
+export function devicePolicyCacheInvalidatedKey(deviceId: string): string {
+  return `policy-cache:invalidated:device:${deviceId}`;
+}
+
+/** One step on the server, so that no invalidation fits between the check and the write. */
+const WRITE_UNLESS_INVALIDATED = `
+if redis.call('exists', KEYS[2]) == 1 then return 0 end
+redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
+return 1`;
+
+/**
+ * {@link writeDevicePolicyCache} for a value that waited for its transaction to
+ * commit (#14574). An invalidation may have run while it waited, and the value
+ * may be older than that, so it is not written after a recent one.
+ */
+export async function writeDeferredDevicePolicyCache(
+  feature: DevicePolicyCacheFeature,
+  deviceId: string,
+  orgId: string | null,
+  settings: unknown,
+  ttlSeconds: number,
+): Promise<void> {
+  if (!orgId) return;
+  try {
+    const redis = getRedis();
+    if (!redis) return;
+    const entry: CacheEntry = { orgId, settings };
+    await redis.eval(
+      WRITE_UNLESS_INVALIDATED, 2,
+      devicePolicyCacheKey(feature, deviceId), devicePolicyCacheInvalidatedKey(deviceId),
+      JSON.stringify(entry), String(ttlSeconds),
+    );
+  } catch (cacheErr) {
+    console.warn(`[${feature}] Redis cache write failed for device ${deviceId}:`, cacheErr);
+  }
+}
+
+/**
  * Deletes every device-keyed policy cache entry for the device. Called after
  * an org move commits. Best-effort: a Redis error is logged, never thrown (the
  * org binding above still keeps a surviving entry from being served).
@@ -174,6 +218,9 @@ export async function invalidateDevicePolicyCaches(deviceId: string): Promise<vo
   try {
     const redis = getRedis();
     if (!redis) return;
+    // Mark first: a deferred write that got in before the mark is deleted below.
+    await redis.set(devicePolicyCacheInvalidatedKey(deviceId), '1', 'EX', INVALIDATION_MARK_TTL_SECONDS)
+      .catch((err) => console.warn(`[devicePolicyCache] failed to mark the invalidation for device ${deviceId}:`, err));
     await redis.del(...allDevicePolicyCacheKeys(deviceId));
   } catch (err) {
     console.warn(`[devicePolicyCache] failed to invalidate policy caches for device ${deviceId}:`, err);

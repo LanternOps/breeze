@@ -249,6 +249,21 @@ describe('softwarePolicyService', () => {
     expect(rules.software[0]?.name).toBe('Google Chrome');
   });
 
+  it('normalizeSoftwarePolicyRules reads approved, denied and since like software, and adds no empty list', () => {
+    const since = '2027-01-01T00:00:00.000Z';
+    expect(normalizeSoftwarePolicyRules({
+      software: [{ name: 'A', since }],
+      denied: [{ name: ' B ', vendor: 'Example', autoRemove: true, since, other: 1 }, { name: ' ' }, null],
+      approved: [{ name: 'C', since: 5 }],
+    })).toEqual({
+      software: [{ name: 'A', since }],
+      denied: [{ name: 'B', vendor: 'Example', autoRemove: true, since }],
+      approved: [{ name: 'C' }],
+      allowUnknown: false,
+    });
+    expect(normalizeSoftwarePolicyRules({ software: [], approved: [], denied: 'x' })).toEqual({ software: [], allowUnknown: false });
+  });
+
   it('normalizeSoftwarePolicyRules keeps autoRemove true and drops anything else (#8959)', () => {
     const rules = normalizeSoftwarePolicyRules({
       software: [
@@ -357,6 +372,7 @@ describe('SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS', () => {
     'compliance_check_requested',
     'compliance_check_failed',
     'violation_detected',
+    'violation_cleared',
     'remediation_requested',
     'remediation_scheduled',
     'remediation_denied',
@@ -422,14 +438,14 @@ describe('permittedOnly allowlist rules (#7947): permitted, not required', () =>
       allowUnknown: false,
     });
 
-    const { violations, matchedRuleNames } = evaluateSoftwareInventoryDetailed('allowlist', rules, [
+    const { violations, matchedRules } = evaluateSoftwareInventoryDetailed('allowlist', rules, [
       { name: 'Zoom Workplace', version: '6.0', vendor: 'Zoom', catalogId: null },
       { name: 'VLC Media Player', version: '3.0.20', vendor: 'VideoLAN', catalogId: null },
     ]);
 
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatchObject({ type: 'unauthorized', software: { name: 'VLC Media Player' } });
-    expect(matchedRuleNames.has('Zoom*')).toBe(true);
+    expect([...matchedRules].map((rule) => rule.name)).toEqual(['Zoom*']);
   });
 
   it('a required rule beside it still yields missing', () => {
@@ -600,5 +616,95 @@ describe('titleHasVersionRule', () => {
     expect(titleHasVersionRule(rules, { name: 'Plain' })).toBe(false);
     expect(titleHasVersionRule(rules, {})).toBe(false);
     expect(titleHasVersionRule({ software: [] }, { name: 'Foo' })).toBe(false);
+  });
+  it('counts a denial of an allowlist, and not an approval', () => {
+    const limited = [{ name: 'Foo', maxVersion: '1.9' }];
+    expect(titleHasVersionRule({ software: [], denied: limited }, { name: 'Foo' })).toBe(true);
+    expect(titleHasVersionRule({ software: [], approved: limited } as never, { name: 'Foo' })).toBe(false);
+  });
+});
+
+describe('evaluateSoftwareInventoryDetailed: denied and approved', () => {
+  const CATALOG = '88888888-8888-4888-8888-888888888888';
+  const installed = (name: string, over: Partial<{ version: string | null; vendor: string | null; catalogId: string | null }> = {}) =>
+    ({ name, version: '1.0', vendor: 'Example', catalogId: null, ...over });
+  const evaluate = (mode: 'allowlist' | 'blocklist' | 'audit', rules: unknown, inventory: ReturnType<typeof installed>[], isArmed?: (rule: { autoRemove?: boolean }) => boolean) =>
+    evaluateSoftwareInventoryDetailed(mode, normalizeSoftwarePolicyRules(rules), inventory, isArmed ? { isArmed } : undefined);
+
+  it.each([['strict', false], ['open', true]])('a denied title is critical, on a list that is %s', (_label, allowUnknown) => {
+    const { violations } = evaluate('allowlist', { software: [], denied: [{ name: 'Example Toolbar' }], allowUnknown }, [installed('Example Toolbar')]);
+    expect(violations).toEqual([expect.objectContaining({
+      type: 'unauthorized', severity: 'critical',
+      software: { name: 'Example Toolbar', version: '1.0', vendor: 'Example', catalogId: null },
+      rule: expect.objectContaining({ list: 'denied', name: 'Example Toolbar' }),
+    })]);
+  });
+
+  it('denied wins over a permitted and over a required rule, and the required one is still not missing', () => {
+    const { violations } = evaluate('allowlist', {
+      software: [{ name: 'Example Reader', permittedOnly: true }, { name: 'Example Toolbar' }],
+      denied: [{ name: 'Example*' }],
+    }, [installed('Example Reader'), installed('Example Toolbar')]);
+    expect(violations.map((v) => [v.type, v.severity, v.software?.name])).toEqual([
+      ['unauthorized', 'critical', 'Example Reader'], ['unauthorized', 'critical', 'Example Toolbar'],
+    ]);
+  });
+
+  it('a denial leaves the other titles as they were: unnamed ones are medium and name no rule', () => {
+    const { violations } = evaluate('allowlist', { software: [{ name: 'Allowed' }], denied: [{ name: 'Denied' }] },
+      [installed('Allowed'), installed('Denied'), installed('Unnamed', { catalogId: CATALOG })]);
+    expect(violations).toHaveLength(2);
+    expect(violations[1]).toMatchObject({ severity: 'medium', software: { name: 'Unnamed', catalogId: CATALOG } });
+    expect(violations[1]).not.toHaveProperty('rule');
+  });
+
+  it('approved on a blocklist changes nothing, and denied is not read there or on an audit policy', () => {
+    const inventory = [installed('Example Toolbar'), installed('Example Reader')];
+    const software = [{ name: 'Example Toolbar' }];
+    for (const mode of ['blocklist', 'audit'] as const) {
+      const bare = (rules: unknown) => evaluate(mode, rules, inventory).violations.map(({ detectedAt: _at, ...rest }) => rest);
+      expect(bare({ software, approved: [{ name: 'Example*' }], denied: [{ name: 'Example Reader' }] })).toEqual(bare({ software }));
+    }
+  });
+
+  it('a finding from a denial stores the whole rule', () => {
+    const rule = { name: 'Example * Bar', vendor: 'Example', minVersion: '0.5', maxVersion: '2.0', catalogId: CATALOG, literalName: true, reason: 'why', since: '2027-01-01T00:00:00.000Z' };
+    const row = installed('Example * Bar', { catalogId: CATALOG });
+    expect(evaluate('allowlist', { software: [], denied: [rule] }, [row]).violations[0]!.rule).toEqual({ ...rule, list: 'denied' });
+    expect(evaluate('blocklist', { software: [rule] }, [row]).violations[0]!.rule).toEqual({ ...rule, list: 'software' });
+  });
+
+  it('of several denials, an armed one is stored, and of several armed ones the latest', () => {
+    const rules = [
+      { name: 'Example*', reason: 'unarmed', since: '2027-03-01T00:00:00.000Z' },
+      { name: 'Example Tool*', reason: 'old', autoRemove: true, since: '2027-01-01T00:00:00.000Z' },
+      { name: 'Example Toolbar', reason: 'new', autoRemove: true, since: '2027-02-01T00:00:00.000Z' },
+      { name: 'Example Too*', reason: 'no since', autoRemove: true },
+    ];
+    const armed = (rule: { autoRemove?: boolean }) => rule.autoRemove === true;
+    for (const [mode, lists] of [['allowlist', { software: [], denied: rules }], ['blocklist', { software: rules }]] as const) {
+      expect(evaluate(mode, lists, [installed('Example Toolbar')], armed).violations.map((v) => v.rule?.reason)).toEqual(['new']);
+      expect(evaluate(mode, lists, [installed('Example Toolbar')], () => false).violations.map((v) => v.rule?.reason)).toEqual(['unarmed']);
+      expect(evaluate(mode, lists, [installed('Example Toolbar')]).violations.map((v) => v.rule?.reason)).toEqual(['unarmed']);
+    }
+  });
+
+  it('a since that is no time counts as the latest, so that it never shortens a wait', () => {
+    const rules = [{ name: 'Example*', reason: 'time', since: '2027-01-01T00:00:00.000Z' }, { name: 'Example T*', reason: 'damaged', since: 'soon' }];
+    expect(evaluate('blocklist', { software: rules }, [installed('Example Toolbar')], () => true).violations[0]!.rule?.reason).toBe('damaged');
+  });
+
+  it('matched rules are kept per rule, not per name', () => {
+    const rules = normalizeSoftwarePolicyRules({ software: [{ name: 'Reader', permittedOnly: true }, { name: 'Reader', minVersion: '2.0' }], denied: [{ name: 'Bar' }] });
+    const { matchedRules } = evaluateSoftwareInventoryDetailed('allowlist', rules, [installed('Reader')]);
+    expect(matchedRules.has(rules.software[0]!)).toBe(true);
+    expect(matchedRules.has(rules.software[1]!)).toBe(false);
+  });
+
+  it('a stored finding time survives the facts that this version adds', () => {
+    const previous = '2026-01-01T10:00:00.000Z';
+    const { violations } = evaluate('blocklist', { software: [{ name: 'Example Toolbar' }] }, [installed('Example Toolbar')]);
+    const stored = [{ type: 'unauthorized', software: { name: 'Example Toolbar', version: '1.0' }, rule: { name: 'Example Toolbar' }, detectedAt: previous }];
+    expect(withStableViolationTimestamps(violations, stored)[0]).toMatchObject({ detectedAt: previous, rule: { list: 'software' } });
   });
 });

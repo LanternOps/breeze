@@ -4,9 +4,11 @@ import { Download, Save, Search } from 'lucide-react';
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { toCsv } from '@/lib/csvExport';
+import { nameWithOrg } from '@/lib/nameWithOrg';
 import { usePermissions } from '@/lib/permissions';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -16,11 +18,14 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { ActionError, runAction } from '../../lib/runAction';
+import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
+import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
 import { formatNumber } from '@/lib/i18n/format';
 import { LogScopeFilters } from './LogScopeFilters';
 import { SaveLogSearchDialog } from './SaveLogSearchDialog';
@@ -68,7 +73,7 @@ type SearchResponse = {
 
 type IsoRange = { start?: string; end?: string };
 
-type SavedQuery = { id: string; name: string; filters?: SavedLogFilters };
+type SavedQuery = { id: string; name: string; orgId?: string | null; filters?: SavedLogFilters };
 
 const toggled = <T,>(list: T[], value: T): T[] =>
   list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
@@ -89,6 +94,9 @@ export default function LogSearch() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
   const scope = useOrgScope();
+  const opens = useOpensRecords();
+  const orgName = (orgId: string) => organizations?.find((org) => org.id === orgId)?.name;
+  const allOrgsInView = scope.scope === 'all';
 
   const { savedQueryId } = form;
   const saved = savedQueries?.find((entry) => entry.id === savedQueryId);
@@ -163,6 +171,11 @@ export default function LogSearch() {
     }
   }, []);
 
+  const setSearchFailed = useCallback((more: boolean, reason: string | null) => {
+    if (more) setMoreError(true);
+    else setSearchError(reason ?? stableT('longTail.logs.LogSearch.errors.searchFailed'));
+  }, [stableT]);
+
   const readLogs = useCallback(async (offset: number) => {
     searchRequest.current?.abort();
     const controller = new AbortController();
@@ -180,7 +193,9 @@ export default function LogSearch() {
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(typeof body.error === 'string' ? body.error : stableT('longTail.logs.LogSearch.errors.searchFailed'));
+        if (controller.signal.aborted) return;
+        setSearchFailed(more, typeof body.error === 'string' ? body.error : null);
+        return;
       }
 
       const data: SearchResponse = await response.json();
@@ -208,15 +223,16 @@ export default function LogSearch() {
       setHasMore(data.hasMore ?? (data.total !== null && offset + pageSize < data.total));
     } catch (err) {
       if (controller.signal.aborted) return;
-      if (more) setMoreError(true);
-      else setSearchError(err instanceof Error ? err.message : stableT('longTail.logs.LogSearch.errors.searchFailed'));
+      // The browser's own words ("Failed to fetch") are for the console.
+      console.error('[LogSearch] the search failed', err);
+      setSearchFailed(more, null);
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
         setLoadingMore(false);
       }
     }
-  }, [stableT]);
+  }, [setSearchFailed]);
 
   useEffect(() => {
     if (!asked) return undefined;
@@ -339,6 +355,55 @@ export default function LogSearch() {
   const offeredCategories = LOG_CATEGORIES.filter((category) =>
     category !== 'security' || can('devices', 'execute') || filters.categories.includes(category));
 
+  // The table and the file say them in the same words; one that is not known reads as itself.
+  const levelText = (level: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.levels.${level}`, { defaultValue: level });
+  const categoryText = (category: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.categories.${category}`, { defaultValue: category });
+
+  const columns: HistoryColumn<EventLogRow>[] = [
+    {
+      id: 'timestamp', label: t('longTail.logs.LogSearch.table.timestamp'), card: 'subtitle',
+      cell: ({ log }) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(log.timestamp)}</span>,
+    },
+    {
+      id: 'level', label: t('longTail.logs.LogSearch.table.level'),
+      cell: ({ log }) => <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium">{levelText(log.level)}</span>,
+    },
+    { id: 'category', label: t('longTail.logs.LogSearch.table.category'), cell: ({ log }) => categoryText(log.category) },
+    { id: 'source', label: t('longTail.logs.LogSearch.source'), cell: ({ log }) => log.source || <MissingValue reason="notReported" /> },
+    {
+      id: 'message', label: t('longTail.logs.LogSearch.table.message'), card: 'title',
+      cell: ({ log }) => <div className="max-w-[640px] text-xs leading-relaxed wrap-break-word">{log.message || <MissingValue reason="notReported" />}</div>,
+      cardCell: ({ log }) => log.message || <MissingValue reason="notReported" />,
+    },
+    {
+      id: 'device', label: t('common:labels.device'),
+      cell: ({ log, device, site }) => (
+        <div className="text-xs">
+          <DeviceCell
+            device={{
+              id: log.deviceId,
+              name: device?.displayName || device?.hostname || log.deviceId,
+              hostname: device?.hostname,
+              orgId: log.orgId,
+              orgName: log.orgId ? orgName(log.orgId) : undefined,
+            }}
+            // It draws the organization as a link only: for a person who may not open it, the name follows as text.
+            showOrg={opens.org ? undefined : false}
+            className="max-sm:justify-end [&_a]:text-xs"
+          />
+          {allOrgsInView && !opens.org && log.orgId && orgName(log.orgId) && (
+            <div className="truncate text-muted-foreground">{orgName(log.orgId)}</div>
+          )}
+          <div className="text-muted-foreground">
+            {site
+              ? <EntityLink kind="site" id={can('sites', 'read') ? site.id : ''} name={site.name} tone="muted" />
+              : t('longTail.logs.LogSearch.unknownSite')}
+          </div>
+        </div>
+      ),
+    },
+  ];
+
   const exportCsv = () => {
     if (results.length === 0) {
       setError(t('longTail.logs.LogSearch.errors.noRowsExport'));
@@ -346,25 +411,27 @@ export default function LogSearch() {
     }
 
     const header = [
-      'Timestamp',
-      'Level',
-      'Category',
-      'Source',
-      'Event ID',
-      'Message',
-      'Device',
-      'Site',
+      t('longTail.logs.LogSearch.table.timestamp'),
+      t('longTail.logs.LogSearch.table.level'),
+      t('longTail.logs.LogSearch.table.category'),
+      t('longTail.logs.LogSearch.source'),
+      t('longTail.logs.LogSearch.table.eventId'),
+      t('longTail.logs.LogSearch.table.message'),
+      t('common:labels.device'),
+      t('common:labels.site'),
+      ...(allOrgsInView ? [t('common:labels.organization')] : []),
     ];
 
     const rows = results.map((row) => [
       row.log.timestamp,
-      row.log.level,
-      row.log.category,
+      levelText(row.log.level),
+      categoryText(row.log.category),
       row.log.source,
       row.log.eventId ?? '',
       row.log.message,
       row.device?.displayName || row.device?.hostname || row.log.deviceId,
       row.site?.name ?? '',
+      ...(allOrgsInView ? [row.log.orgId ? orgName(row.log.orgId) ?? '' : ''] : []),
     ]);
 
     // Neutralize spreadsheet-formula injection from agent-supplied fields
@@ -409,7 +476,7 @@ export default function LogSearch() {
           >
             <option value="">{t('longTail.logs.LogSearch.customSearch')}</option>
             {filtersUnknown && <option value={savedQueryId}>{t('longTail.logs.LogSearch.savedQuery')}</option>}
-            {savedQueries?.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            {nameWithOrg(savedQueries ?? [], allOrgsInView ? orgName : undefined).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
           </select>
           {savedQueriesError && (
             <p className="mt-1 text-xs text-destructive" role="status">{t('longTail.logs.LogSearch.errors.savedQueriesFailed')}</p>
@@ -603,58 +670,18 @@ export default function LogSearch() {
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-3 py-2">{t('longTail.logs.LogSearch.table.timestamp')}</th>
-                <th className="px-3 py-2">{t('longTail.logs.LogSearch.table.level')}</th>
-                <th className="px-3 py-2">{t('longTail.logs.LogSearch.table.category')}</th>
-                <th className="px-3 py-2">{t('longTail.logs.LogSearch.source')}</th>
-                <th className="px-3 py-2">{t('longTail.logs.LogSearch.table.message')}</th>
-                <th className="px-3 py-2">{t('common:labels.device')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.map((row) => (
-                <tr key={row.log.id} className="border-t align-top">
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
-                    {formatDateTime(row.log.timestamp)}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span className="rounded px-2 py-0.5 text-xs font-medium bg-muted">
-                      {t(/* i18n-dynamic */ `longTail.logs.LogSearch.levels.${row.log.level}`, { defaultValue: row.log.level })}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2">{t(/* i18n-dynamic */ `longTail.logs.LogSearch.categories.${row.log.category}`, { defaultValue: row.log.category })}</td>
-                  <td className="px-3 py-2">{row.log.source}</td>
-                  <td className="max-w-[640px] px-3 py-2 text-xs leading-relaxed">{row.log.message}</td>
-                  <td className="px-3 py-2 text-xs">
-                    <DeviceCell
-                      device={{
-                        id: row.log.deviceId,
-                        name: row.device?.displayName || row.device?.hostname || row.log.deviceId,
-                        hostname: row.device?.hostname,
-                        orgId: row.log.orgId,
-                        orgName: organizations?.find((org) => org.id === row.log.orgId)?.name,
-                      }}
-                      className="[&_a]:text-xs"
-                    />
-                    <div className="text-muted-foreground">{row.site?.name ?? t('longTail.logs.LogSearch.unknownSite')}</div>
-                  </td>
-                </tr>
-              ))}
-
-              {results.length === 0 && !loading && answered && !searchError && (
-                <tr>
-                  <td colSpan={6} className="px-3 py-10 text-center text-sm text-muted-foreground">
-                    {t('longTail.logs.LogSearch.empty')}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <HistoryTable
+          label={t('longTail.logs.LogSearch.resultsTitle')}
+          columns={columns}
+          rows={results}
+          getRowId={(row) => row.log.id}
+          total={totalIsEstimate ? null : total}
+          empty={!loading && answered && !searchError && (
+            <p className="px-3 py-10 text-center text-sm text-muted-foreground">{t('longTail.logs.LogSearch.empty')}</p>
+          )}
+          className="max-sm:p-3 [&_td]:align-top"
+          testId="log-search"
+        />
         {searchError && (
           <ErrorState
             message={searchError}

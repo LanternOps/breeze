@@ -12,7 +12,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../db', async (importOriginal) =>
   (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
@@ -24,10 +24,13 @@ vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
 
 import type { KeepRemovingResult, SoftwareRemovalRunResult } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { devices, softwareComplianceStatus, softwareInventory, softwarePolicies, softwarePolicyAudit } from '../../db/schema';
+import { configPolicyFeatureLinks, devices, softwareComplianceStatus, softwareInventory, softwarePolicies, softwarePolicyAudit } from '../../db/schema';
+import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
+import { shutdownSoftwareRemediationWorker } from '../../jobs/softwareRemediationWorker';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
-import { recordSoftwarePolicyAudit } from '../../services/softwarePolicyService';
+import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
+import { recordSoftwarePolicyAudit, settlePolicyForce } from '../../services/softwarePolicyService';
 import { createDevice, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 import { afterPushes } from './softwareRemovalPushes.fixtures';
@@ -171,13 +174,13 @@ describe('Keep removing against the workers that write the same rows', () => {
     expect(await f.state(idle.rowId)).toEqual(['none', 0]);
   });
 
-  it('a compliance pass that has audited and then writes its rows: Keep removing waits for it and restarts what it wrote', async () => {
+  it('a compliance pass that holds the policy and then writes its rows: Keep removing waits for it and restarts what it wrote', async () => {
     const f = await seed();
     const rows = [await f.device('gave_up', 5), await f.device('failed', 5)];
     let kept: Promise<Kept> | undefined;
     await asSystem(async () => {
-      // As processCheckPolicy: the audits first, then every row.
-      await recordSoftwarePolicyAudit({ orgId: f.orgId, policyId: f.policyId, deviceId: rows[0]!.deviceId, action: 'violation_detected', actor: 'system' });
+      // As processCheckPolicy when no finding changed: no audit, the policy first, then every row.
+      await settlePolicyForce({ policyId: f.policyId, decidedDeviceIds: [], decidedAt: new Date(), markOthers: false });
       kept = f.keep('Fresh');
       kept.catch(() => {});
       await waitsForLock('%software_policies%');
@@ -202,5 +205,81 @@ describe('Keep removing against the workers that write the same rows', () => {
     });
     expect(await kept!).toMatchObject({ devicesRestarted: 1 });
     expect(await f.state(d.rowId)).toEqual(['none', 0]);
+  });
+});
+
+describe('who locks rows of a policy and refers to it later takes the policy first', () => {
+  afterAll(shutdownSoftwareRemediationWorker);
+
+  /** A device that no longer has Stubborn, whose stored finding names the title that is removed next: the removal resets that row. */
+  async function world() {
+    const f = await seed();
+    const d = await f.device('failed', 3);
+    await getTestDb().delete(softwareInventory).where(and(eq(softwareInventory.deviceId, d.deviceId), eq(softwareInventory.name, 'Stubborn')));
+    await getTestDb().update(softwareComplianceStatus)
+      .set({ violations: [{ type: 'unauthorized', software: { name: 'Fresh', version: '1.0' } }] as never })
+      .where(eq(softwareComplianceStatus.id, d.rowId));
+    const remediateNow = () => runOutsideDbContext(async () => {
+      const app = new Hono();
+      app.route('/software-policies', softwarePoliciesRoutes);
+      const res = await app.request(`/software-policies/${f.policyId}/remediate`, {
+        method: 'POST', headers: { Authorization: `Bearer ${f.env.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceIds: [d.deviceId] }),
+      });
+      return { status: res.status, body: await res.json() as Record<string, unknown> };
+    });
+    return { ...f, ...d, remediateNow };
+  }
+
+  const waiting = (count: number) => expect.poll(async () => ((await getTestDb().execute(sql`
+    SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) as unknown as unknown[]).length,
+  { timeout: 8000 }).toBe(count);
+
+  /** While another transaction holds the row: `writer` waits, then Remove from devices with keep removing. Then the row is let go. */
+  async function besideKeepRemoving<T>(f: Awaited<ReturnType<typeof world>>, writer: () => Promise<T>) {
+    let both: Promise<[PromiseSettledResult<T>, PromiseSettledResult<SoftwareRemovalRunResult>]> | undefined;
+    await asSystem(async () => {
+      await db.update(softwareComplianceStatus).set({ lastChecked: new Date() }).where(eq(softwareComplianceStatus.id, f.rowId));
+      const written = writer();
+      written.catch(() => {});
+      await waiting(1);
+      both = Promise.allSettled([written, f.post<SoftwareRemovalRunResult>('/remove', { name: 'Fresh', vendor: 'Example', deviceIds: [f.deviceId], keepRemoving: true })]);
+      await waiting(2);
+    });
+    const [written, removed] = await both!;
+    if (written.status === 'rejected') throw written.reason;
+    if (removed.status === 'rejected') throw removed.reason;
+    expect(removed.value.keepRemoving).toMatchObject({ policyId: f.policyId });
+    return written.value;
+  }
+
+  it('"remediate now", then a removal with keep removing on the same device: both succeed', async () => {
+    const f = await world();
+    expect(await besideKeepRemoving(f, f.remediateNow)).toMatchObject({ status: 200, body: { queued: 1 } });
+    expect(await f.state(f.rowId)).toEqual(['pending', 0]);
+  });
+
+  it('a pass that has written no audit, then a removal with keep removing: both succeed', async () => {
+    const f = await world();
+    // No finding, so no audit before its rows. The row of a device it sees for the first time refers to the policy.
+    const added = (await createDevice({ orgId: f.orgId, siteId: f.env.site.id })).id;
+    const [policy] = await getTestDb().select().from(softwarePolicies).where(eq(softwarePolicies.id, f.policyId));
+    const result = await besideKeepRemoving(f, () => asSystem(() =>
+      processCheckPolicy({ type: 'check-policy', policyId: f.policyId, generation: policy!.approvalGeneration })));
+    expect(result).toMatchObject({ devicesEvaluated: 2, violations: 0 });
+    expect(await getTestDb().select().from(softwareComplianceStatus).where(eq(softwareComplianceStatus.deviceId, added))).toMatchObject([{ status: 'compliant' }]);
+  });
+
+  it('"remediate now" answers 404 and queues nothing when the policy is gone once it has the lock', async () => {
+    const f = await world();
+    let clicked: ReturnType<typeof f.remediateNow> | undefined;
+    await getTestDb().transaction(async (tx) => {
+      await tx.delete(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.featurePolicyId, f.policyId));
+      await tx.delete(softwarePolicies).where(eq(softwarePolicies.id, f.policyId));
+      clicked = f.remediateNow();
+      clicked.catch(() => {});
+      await waiting(1);
+    });
+    expect(await clicked!).toEqual({ status: 404, body: { error: 'Policy not found' } });
   });
 });

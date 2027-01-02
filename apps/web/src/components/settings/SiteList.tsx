@@ -268,14 +268,14 @@ export default function SiteList({
       openRowOnEnter
       actions={actions}
       toolbar={(api) => (
-        <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
-          <SearchBox
-            value={api.search}
-            onChange={api.setSearch}
-            scope={showOrgColumn ? t('siteList.searchWithOrganization') : t('siteList.searchPlaceholder')}
-            testId="sites-list-search"
-          />
-        </div>
+        <SearchBox
+          value={api.search}
+          onChange={api.setSearch}
+          scope={showOrgColumn ? t('siteList.searchWithOrganization') : t('siteList.searchPlaceholder')}
+          testId="sites-list-search"
+          framed
+          className="sm:w-96"
+        />
       )}
       states={{ empty: <p className="py-6 text-center text-sm text-muted-foreground">{emptyMessage ?? t('siteList.empty')}</p> }}
       testId="sites-list"

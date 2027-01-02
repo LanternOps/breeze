@@ -3,6 +3,7 @@
   "description": "Kararınızı bekleyen yapay zeka işlemlerini ve diğer yüksek etkili talepleri inceleyin.",
   "loading": "Onaylar yükleniyor…",
   "loadError": "Onaylar yüklenemedi. Yeniden deneyin.",
+  "refreshFailed": "Liste yenilenemedi. Son okuma: {{when}}.",
   "retry": "Yeniden dene",
   "empty": {
     "title": "Bekleyen onay yok",
@@ -51,17 +52,23 @@
   "filters": {
     "orgLabel": "Kuruluş",
     "allOrganizations": "Tüm kuruluşlar ({{count}})",
+    "allOrganizationsLoaded": "Tüm kuruluşlar ({{formatted}} yüklendi)",
     "orgOption": "{{name}} ({{count}} bekliyor)",
+    "orgOptionLoaded": "{{name}} ({{formatted}} yüklendi)",
+    "everyOrganization": "Yalnızca {{name}} değil, tüm kuruluşların istekleri listeleniyor.",
+    "onlyOrganization": "Yalnızca {{name}} göster",
     "searchLabel": "Ara",
     "searchPlaceholder": "Eylem, cihaz veya aracıya göre ara…",
     "sortLabel": "Sıralama",
     "sortExpiringSoonest": "Süresi yakında doluyor",
     "sortNewest": "En yeni",
     "showingLoaded": "Yüklenen {{loaded}} kayıttan {{shown}} tanesi gösteriliyor",
+    "loadedOnly": "Yalnızca yüklenen {{loaded}} istekte arama yapılır. Bekleyen başka istekler var.",
     "clearFilters": "Filtreleri temizle",
     "noMatches": {
       "title": "Filtrelerinize uyan onay yok",
-      "description": "Farklı bir kuruluş veya arama terimi deneyin ya da filtrelerinizi temizleyin."
+      "description": "Farklı bir kuruluş veya arama terimi deneyin ya da filtrelerinizi temizleyin.",
+      "descriptionLoaded": "Yüklenen {{loaded}} isteğin hiçbiri eşleşmiyor. Bekleyen başka istekler var: onlara da bakmak için daha fazla yükleyin."
     }
   },
   "risk": {
@@ -164,6 +171,7 @@
     "retry": "Yeniden dene",
     "decisionReasonLabel": "Onaylayanın gerekçesi",
     "empty": "Son zamanlarda tamamlanan bir şey yok.",
+    "newestOnly": "Yalnızca en yeni {{formatted}} kayıt listelenir.",
     "status": {
       "failed": "Başarısız",
       "rejected": "Reddedildi",

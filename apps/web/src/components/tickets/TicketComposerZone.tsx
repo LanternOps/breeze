@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Sparkles, X } from 'lucide-react';
+import { useStore, type StoreApi } from 'zustand';
 import type { TicketTemplateVars } from '@breeze/shared';
 import type { CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
@@ -22,8 +23,7 @@ import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface ResolveFormState {
   open: boolean;
-  note: string;
-  setNote: (note: string) => void;
+  note: StoreApi<string>;
   noteRef: RefObject<HTMLTextAreaElement | null>;
   onCancel: () => void;
   onSubmit: () => void;
@@ -31,8 +31,7 @@ export interface ResolveFormState {
 
 export interface PendingFormState {
   open: 'pending' | 'on_hold' | null;
-  reason: string;
-  setReason: (reason: string) => void;
+  reason: StoreApi<string>;
   onCancel: () => void;
   onSubmit: () => void;
 }
@@ -66,6 +65,67 @@ interface Props {
 }
 
 const PANEL = 'rounded-md border bg-muted/30 p-2';
+
+function ResolveForm({ note, noteRef, onCancel, onSubmit }: ResolveFormState) {
+  const { t } = useTranslation('tickets');
+  const value = useStore(note);
+  return (
+    <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
+      <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
+      <textarea
+        ref={noteRef}
+        id="resolve-note"
+        value={value}
+        onChange={(e) => note.setState(e.target.value)}
+        rows={3}
+        className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+        data-testid="ticket-workbench-resolve-note"
+      />
+      <div className="mt-1.5 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="ticket-workbench-resolve-cancel">{t('common:actions.cancel')}</button>
+        <button
+          type="button"
+          onClick={onSubmit}
+          disabled={!value.trim()}
+          className="rounded-md bg-success px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          data-testid="ticket-workbench-resolve-submit"
+        >
+          {t('ticketWorkbench.resolve.submit')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
+  const { t } = useTranslation('tickets');
+  const value = useStore(reason);
+  return (
+    <div className="rounded-md border p-3" data-testid="ticket-workbench-pending-form">
+      <label className="text-xs font-medium" htmlFor="pending-reason">{t('ticketWorkbench.pending.reasonLabel')}</label>
+      <textarea
+        id="pending-reason"
+        value={value}
+        onChange={(e) => reason.setState(e.target.value)}
+        rows={2}
+        maxLength={500}
+        className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+        data-testid="ticket-workbench-pending-reason"
+      />
+      <div className="mt-1.5 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">{t('common:actions.cancel')}</button>
+        <button
+          type="button"
+          onClick={onSubmit}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+          data-testid="ticket-workbench-pending-submit"
+        >
+          {open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Everything that is about to be said or decided sits with the composer,
@@ -322,57 +382,8 @@ export default function TicketComposerZone({
           <TicketQuickTimeEntry key={ticket.id} ticketId={ticket.id} testIdPrefix="ticket-log-time" onLogged={(_logged, stillOpen) => { if (stillOpen) setLogTimeOpen(false); }} />
         </section>
       )}
-      {resolve.open && (
-        <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
-          <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
-          <textarea
-            ref={resolve.noteRef}
-            id="resolve-note"
-            value={resolve.note}
-            onChange={(e) => resolve.setNote(e.target.value)}
-            rows={3}
-            className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-            data-testid="ticket-workbench-resolve-note"
-          />
-          <div className="mt-1.5 flex justify-end gap-2">
-            <button type="button" onClick={resolve.onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="ticket-workbench-resolve-cancel">{t('common:actions.cancel')}</button>
-            <button
-              type="button"
-              onClick={resolve.onSubmit}
-              disabled={!resolve.note.trim()}
-              className="rounded-md bg-success px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-              data-testid="ticket-workbench-resolve-submit"
-            >
-              {t('ticketWorkbench.resolve.submit')}
-            </button>
-          </div>
-        </div>
-      )}
-      {pending.open && (
-        <div className="rounded-md border p-3" data-testid="ticket-workbench-pending-form">
-          <label className="text-xs font-medium" htmlFor="pending-reason">{t('ticketWorkbench.pending.reasonLabel')}</label>
-          <textarea
-            id="pending-reason"
-            value={pending.reason}
-            onChange={(e) => pending.setReason(e.target.value)}
-            rows={2}
-            maxLength={500}
-            className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-            data-testid="ticket-workbench-pending-reason"
-          />
-          <div className="mt-1.5 flex justify-end gap-2">
-            <button type="button" onClick={pending.onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">{t('common:actions.cancel')}</button>
-            <button
-              type="button"
-              onClick={pending.onSubmit}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
-              data-testid="ticket-workbench-pending-submit"
-            >
-              {pending.open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
-            </button>
-          </div>
-        </div>
-      )}
+      {resolve.open && <ResolveForm {...resolve} />}
+      {pending.open && <PendingForm {...pending} />}
     </>
   );
 

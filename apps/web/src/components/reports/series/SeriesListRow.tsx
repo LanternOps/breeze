@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, ChevronDown, ChevronRight, Layers, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import { handleActionError } from '@/lib/runAction';
+import { ActionMenu } from '../../shared/ActionMenu';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { useTranslation } from 'react-i18next';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { CoversCell } from '../CoversCell';
 import { SeriesDrilldown } from './SeriesDrilldown';
-import { SeriesPauseButton, SeriesPausedBadge } from './SeriesPauseButton';
+import { SeriesPausedBadge, useSeriesPause } from './SeriesPauseButton';
+import { useSeriesAccess } from './useSeriesAccess';
 import { TransferOwnerDialog } from './TransferOwnerDialog';
 import { deleteSeries } from './seriesApi';
 import { SAVED_REPORTS_COLUMN_COUNT, seriesCoveredOrgCount, summarizeSeriesDelivery } from './listModel';
@@ -30,6 +32,10 @@ export function SeriesListRow({ detail, expanded, onToggle, onChanged, timezone 
   const [transferOpen, setTransferOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const pause = useSeriesPause(detail, onChanged);
+  const { writeReason, deleteReason } = useSeriesAccess();
+  /** A refused action stays in the menu, with the reason. */
+  const refused = (reason: string | null) => (reason ? { disabled: true, description: reason } : {});
   const handleDelete = async () => {
     setDeleting(true);
     try {
@@ -97,39 +103,19 @@ export function SeriesListRow({ detail, expanded, onToggle, onChanged, timezone 
             t('reports.series.list.summaryNever')
           )}
         </td>
-        <td className="px-4 py-3">
-          <div className="flex items-center justify-end gap-1" data-testid={`report-series-actions-${series.id}`}>
-            <a
-              data-testid={`report-series-edit-${series.id}`}
-              href={`/reports/series/${series.id}`}
-              title={t('reports.series.list.actions.edit')}
-              aria-label={t('reports.series.list.actions.edit')}
-              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-            >
-              <Pencil className="h-4 w-4" />
-            </a>
-            <SeriesPauseButton detail={detail} onChanged={onChanged} testId={`report-series-pause-${series.id}`} />
-            <button
-              type="button"
-              data-testid={`report-series-transfer-${series.id}`}
-              title={t('reports.series.list.actions.transferOwner')}
-              aria-label={t('reports.series.list.actions.transferOwner')}
-              onClick={() => setTransferOpen(true)}
-              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-            >
-              <ArrowRightLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              data-testid={`report-series-delete-${series.id}`}
-              title={t('reports.series.list.actions.delete')}
-              aria-label={t('reports.series.list.actions.delete')}
-              disabled={deleting}
-              onClick={() => setConfirmDelete(true)}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-destructive hover:bg-muted disabled:opacity-50"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+        <td className="sticky right-0 bg-card px-4 py-3">
+          <div className="flex items-center justify-end">
+            <ActionMenu
+              label={t('reports.reportActions.menu', { name: series.name })}
+              testId={`report-series-actions-${series.id}`}
+              triggerClassName="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+              items={[
+                { id: 'edit', label: t('reports.series.list.actions.edit'), href: `/reports/series/${series.id}`, testId: `report-series-edit-${series.id}`, ...refused(writeReason) },
+                { id: 'pause', label: pause.label, disabled: pause.busy, onSelect: () => void pause.toggle(), testId: `report-series-pause-${series.id}`, ...refused(writeReason) },
+                { id: 'transfer', label: t('reports.series.list.actions.transferOwner'), onSelect: () => setTransferOpen(true), testId: `report-series-transfer-${series.id}`, ...refused(writeReason) },
+                { id: 'delete', label: t('reports.series.list.actions.delete'), tone: 'destructive', separatorBefore: true, disabled: deleting, onSelect: () => setConfirmDelete(true), testId: `report-series-delete-${series.id}`, ...refused(deleteReason) },
+              ]}
+            />
           </div>
         </td>
       </tr>

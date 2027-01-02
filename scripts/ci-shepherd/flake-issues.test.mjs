@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ingestRun } from './evidence.mjs';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { FLAKE_LABEL, MAX_BODY, accrueQuarantine, flakeKey, loadRecords, mergeSightings, neutralText, parseFlakeIssue, refreshIndex, renderFlakeIssue, trustedEdit, upsertFlakeIssues } from './flake-issues.mjs';
@@ -11,6 +10,7 @@ import { createWorld } from './fake-world.mjs';
 import { createGitHub } from './github.mjs';
 import { CLOSING_KEYWORD } from './markers.mjs';
 import { REPO_ROOT } from './shepherd.mjs';
+import { tempDir } from './test-temp.mjs';
 import { createWriter, readOnlyGitHub } from './writer.mjs';
 
 // One flaky-test issue per test, carrying its evidence (W06c C1, #10750).
@@ -466,7 +466,7 @@ test('refresh reports unreadable operator records and an over-cap listing', asyn
 });
 
 test('loadRecords drops entries that are not records', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ci-shepherd-records-'));
+  const dir = tempDir('records');
   const good = { runner: 'vitest-web', id: ID, file: FILE, total: { fail_pass: 1, fail_fail: 0, fail_other: 0 }, quarantine_days: 0, quarantine_through: null, sightings: [] };
   writeFileSync(join(dir, 'r.json'), JSON.stringify({ a: good, b: {}, c: { ...good, sightings: 'x' } }));
   assert.deepEqual(Object.keys(loadRecords(join(dir, 'r.json'))), ['a']);

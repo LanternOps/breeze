@@ -7,6 +7,7 @@ import { useHashState } from '@/lib/useHashState';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useFlowsGate } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
+import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -164,10 +165,7 @@ export default function FlowLimitsSettings() {
 
   return (
     <div className="max-w-3xl space-y-6 p-4" data-testid="flow-limits">
-      <header className="space-y-1">
-        <h1 className="text-xl font-semibold">{t('limits.title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('limits.subtitle')}</p>
-      </header>
+      <PageHeader title={t('limits.title')} description={t('limits.subtitle')} />
 
       {(partnerLevel ?? selected !== PARTNER) && (
         <label className="flex flex-col gap-1 text-sm sm:max-w-xs">

@@ -217,13 +217,15 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
   function wireUpdates() {
     mockDb.update.mockImplementation((() => ({
       set: (payload: Record<string, unknown>) => ({
-        where: async () => {
+        where: () => {
           const label =
-            payload.status === 'running' ? 'statusRunning'
+            'dispatchClaimedAt' in payload ? 'dispatchClaim'
+            : payload.status === 'running' ? 'statusRunning'
             : payload.status === 'failed' ? 'markFailed'
             : 'errorLog' in payload ? 'partialErrorLog'
             : 'update';
           ctxState.events.push(`${label}@depth${ctxState.depth}`);
+          return Object.assign(Promise.resolve([]), { returning: async () => [{ id: 'job-1' }] });
         },
       }),
     })) as never);
@@ -266,6 +268,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // send.
       'ctx:enter',
       'cancelledSelect@depth1',
+      'dispatchClaim@depth1',
       'jobSelect@depth1',
       'cancelledSelect@depth1',
       'cancelledSelect@depth1',
@@ -353,7 +356,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
     const payloads: Array<Record<string, unknown>> = [];
     mockDb.update.mockImplementation(((...args: unknown[]) => {
       const chain = (realUpdate as (...a: unknown[]) => { set: (p: Record<string, unknown>) => unknown })(...args);
-      return { set: (payload: Record<string, unknown>) => { payloads.push(payload); return chain.set(payload); } };
+      return { set: (payload: Record<string, unknown>) => { if (!('dispatchClaimedAt' in payload)) payloads.push(payload); return chain.set(payload); } };
     }) as never);
 
     await __testOnly.processDispatchBackup(DATA as any);
@@ -370,8 +373,8 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
     let updates = 0;
     mockDb.update.mockImplementation(((...args: unknown[]) => {
       updates += 1;
-      // The second UPDATE is the post-commit reason stamp (see the order above).
-      if (updates === 2) throw new Error('reason stamp failed');
+      // The third UPDATE is the post-commit reason stamp (see the order above).
+      if (updates === 3) throw new Error('reason stamp failed');
       return (realUpdate as (...a: unknown[]) => unknown)(...args);
     }) as never);
 
@@ -403,6 +406,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       'isAgentConnected@depth0',
       'ctx:enter',
       'cancelledSelect@depth1',
+      'dispatchClaim@depth1',
       'jobSelect@depth1',
       'cancelledSelect@depth1',
       'cancelledSelect@depth1',

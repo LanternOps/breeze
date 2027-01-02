@@ -48,6 +48,7 @@
       "selectedRing": "(sans nom)",
       "messageRingOne": "Approuver « {{patch}} » sur {{count}} appareil dans toutes les organisations de l’anneau {{ring}} ?",
       "messageRingMany": "Approuver « {{patch}} » sur {{count}} appareils dans toutes les organisations de l’anneau {{ring}} ?",
+      "messageRingUncounted": "Approuver « {{patch}} » pour tous les appareils de l’anneau {{ring}}, dans toutes les organisations ?",
       "messagePartnerWide": "Approuver « {{patch}} » pour toutes les organisations de votre partenaire ?"
     },
     "checkingAccess": "Vérification de votre accès..."
@@ -197,20 +198,18 @@
   "patchInstallHistory": {
     "title": "Historique des opérations Patch",
     "empty": "Aucune opération de patch trouvée.",
-    "emptyValue": "--",
+    "object": "opérations de correctifs",
+    "sortNotHere": "Les opérations les plus récentes sont en premier. Cette liste ne peut pas encore être triée autrement.",
+    "filterNotHere": "Cette liste accepte une opération et un statut à la fois.",
+    "filterFailed": "Échec ou sans réponse",
+    "changedWhileRead": "L’historique a changé pendant sa lecture ; une opération peut donc manquer ici. Actualisez pour le relire.",
     "unknownPatch": "Correctif inconnu",
-    "operationCountOne": "{{count}} opération",
-    "operationCountMany": "{{count}} opérations",
     "errors": {
       "fetchHistory": "Impossible de récupérer l’historique des correctifs"
     },
     "actions": {
       "refresh": "Actualiser",
       "refreshing": "Rafraîchissant..."
-    },
-    "filters": {
-      "allTypes": "Tous types",
-      "allStatus": "Tous les statuts"
     },
     "operationTypes": {
       "install": "Installation",
@@ -222,10 +221,21 @@
       "completed": "Terminée",
       "failed": "Échec",
       "pending": "En attente",
+      "sent": "Envoyé à l'appareil",
       "running": "En cours",
-      "timeout": "Temps mort",
+      "timeout": "Pas de réponse à temps",
+      "notDelivered": "Non livrée",
+      "markedFailed": "Marquée en échec",
       "cancelled": "Annulée",
+      "unknownNamed": "Inconnu ({{status}})",
       "unknown": "Inconnu"
+    },
+    "updateSkips": {
+      "already_current": "La version la plus récente était déjà installée.",
+      "already_installed": "La mise à jour était déjà installée.",
+      "not_offered": "La mise à jour n’était plus proposée à l’appareil. Elle a été remplacée ou retirée.",
+      "version_held": "La version proposée à l’appareil est retenue, elle n’a donc pas été installée.",
+      "version_unreadable": "Ce paquet a des versions retenues et l’appareil n’a pas pu lire quelle version lui était proposée ; il n’a donc rien installé."
     },
     "table": {
       "operation": "Fonctionnement",
@@ -234,23 +244,23 @@
       "duration": "Durée",
       "date": "Date"
     },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "pageStatus": "Page {{current}} de {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1",
       "seconds": "{{count}}s",
       "minutesSeconds": "{{minutes}}m {{seconds}}s"
     },
-    "relative": {
-      "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m il y a",
-      "hoursAgo": "{{count}}h",
-      "daysAgo": "{{count}}d"
-    },
     "detail": {
+      "object": "Opération",
+      "updates": "Mises à jour ({{count}})",
+      "updatesObject": "mises à jour",
+      "notHere": "Cette opération n’est ni sur cette page de l’historique, ni parmi les 100 plus récentes de cet appareil. Elle est peut-être plus ancienne.",
+      "lastKnown": "Voici le dernier état connu de l’opération. Elle n’a pas pu être relue.",
+      "timeoutNote": "L’appareil n’a pas répondu à temps, on ne sait donc pas ce qu’il a fait. Une réponse ultérieure remplacera cet état.",
+      "scanIncomplete": "L’analyse n’a pas tout couvert",
       "installed": "Installé",
+      "skipped": "Ignoré",
+      "downloaded": "Téléchargé",
+      "rolledBack": "Désinstallées",
       "failed": "Échec",
       "pending": "En attente",
       "scanned": "Numérisé",
@@ -259,7 +269,6 @@
       "started": "Démarré",
       "completed": "Terminée le",
       "error": "Erreur",
-      "patchResults": "Résultats des patchs",
       "reboot": "Redémarrage",
       "empty": "Aucun résultat détaillé des patchs n’est disponible.",
       "table": {
@@ -302,8 +311,14 @@
       "derivedNote": "Niveau déduit",
       "derivedTooltip": "L'éditeur n'a publié aucune évaluation pour cette mise à jour. Cette gravité a été déduite de sa classification et de son titre."
     },
+    "needed": {
+      "only": "Seulement les correctifs dont un appareil a besoin",
+      "emptyTitle": "Aucun appareil n'a besoin d'un correctif",
+      "emptyDescription": "Tous les correctifs signalés sont installés ou ne sont plus proposés.",
+      "showAll": "Afficher les correctifs dont aucun appareil n'a besoin"
+    },
     "approval": {
-      "pending": "En attente",
+      "pending": "Non approuvé",
       "approved": "Approuvé",
       "declined": "Refusé",
       "deferred": "Reporté",
@@ -474,7 +489,7 @@
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",
-      "ringCreated": "Anneau de mise à jour créé",
+      "ringCreatedNoPolicy": "Anneau de mise à jour créé. Il n’installe rien tant qu’une politique de configuration ne l’utilise pas comme anneau d’approbation.",
       "ringDeleted": "Anneau de mise à jour supprimé",
       "chooseDevicesForInstall": "Choisissez les appareils pour cette installation.",
       "bulkApproved_one": "{{count}} correctif approuvé",
@@ -526,6 +541,9 @@
   },
   "patchJobsList": {
     "empty": "Aucune tâche de correctif pour le moment. Les tâches créées par des politiques, des anneaux de mise à jour ou Breeze AI apparaîtront ici.",
+    "object": "tâches de correctifs",
+    "sortNotHere": "Les tâches les plus récentes sont en premier. Cette liste ne peut pas encore être triée autrement.",
+    "filterNotHere": "Cette liste ne peut être filtrée que par un statut à la fois.",
     "columns": {
       "name": "Tâche",
       "organization": "Organisation",
@@ -546,13 +564,7 @@
     "devicesSummary": "{{completed}}/{{total}} terminés",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} terminés, {{failed}} échoués",
     "createdBySystem": "Système",
-    "unknownOrganization": "Organisation inconnue",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Précédent",
-      "nextPage": "Suivant"
-    },
-    "pagination": "Page {{page}} sur {{totalPages}}"
+    "unknownOrganization": "Organisation inconnue"
   },
   "patchJobDetail": {
     "title": "Tâche de correctif",
@@ -560,45 +572,95 @@
     "notFound": "Cette tâche de correctif est introuvable.",
     "summary": {
       "status": "Statut",
-      "source": "Source",
       "scheduled": "Planifié",
       "started": "Démarré",
       "completed": "Terminé",
       "createdBy": "Créé par"
     },
-    "resultsTitle": "Résultats par appareil ({{count}})",
+    "resultsTitle": "Résultats ({{count}})",
+    "resultsLabel": "Résultats de la tâche de correctifs",
+    "resultsObject": "résultats",
+    "searchScope": "Rechercher des résultats par appareil ou correctif",
+    "filterNotHere": "Cette liste ne peut pas être filtrée ainsi.",
+    "restartNote": "Breeze n’enregistre pas ici le redémarrage des appareils : un appareil qui devait redémarrer a pu le faire depuis.",
     "resultsEmpty": "Aucun résultat par appareil pour le moment.",
     "columns": {
       "device": "Appareil",
       "patch": "Correctif",
       "status": "Statut",
       "started": "Démarré",
-      "completed": "Terminé",
-      "reboot": "Redémarrage"
+      "completed": "Terminé"
     },
-    "rebootRequired": "Requis",
-    "rebootDone": "Terminé",
-    "rebootNotRequired": "—",
+    "devicePatches": "Correctifs",
+    "patchesOf": "Correctifs de {{device}}",
+    "noSinglePatch": "Aucun correctif en particulier",
+    "states": {
+      "failed": "Échec",
+      "restartHeld": "Redémarrage retenu",
+      "restartNeeded": "Terminé, redémarrage nécessaire",
+      "other": "Inconnu",
+      "otherNamed": "Inconnu ({{status}})",
+      "running": "Installation en cours",
+      "queued": "En attente de l’appareil",
+      "pending": "Pas encore envoyé",
+      "skipped": "Ignoré",
+      "completed": "Terminé"
+    },
+    "dispatchFailed": "Breeze n’a pas pu lancer l’installation sur cet appareil : {{message}}",
+    "skipReasonNone": "Aucune raison n’a été enregistrée.",
+    "skipReasonUnknown": "Ignoré pour une raison qui n’a pas encore de texte ici : {{code}}",
     "skipReasons": {
-      "no_approved_patches": "Ignoré : aucune des mises à jour en attente sur cet appareil n'est approuvée.",
-      "ring_deleted": "Annulé avant l’envoi : l’anneau de mise à jour a été supprimé.",
-      "ring_disabled": "Annulé avant l’envoi : l’anneau de mise à jour a été désactivé.",
-      "ring_unavailable": "Ignoré : l’anneau de mise à jour a été supprimé ou désactivé avant l’envoi à cet appareil.",
-      "all_managed_by_vendor_updates": "Ignoré : toutes les mises à jour en attente sur cet appareil sont gérées par les mises à jour du fabricant ; aucune approbation n’est nécessaire.",
-      "requested_patches_not_eligible": "Ignoré : aucune des mises à jour sélectionnées pour cette tâche ne peut être installée sur cet appareil selon sa politique de mise à jour actuelle.",
-      "invalid_patch_ids": "Ignoré : la liste des mises à jour sélectionnées pour cette tâche n'était pas valide ; rien n'a été installé.",
-      "requested_patches_no_longer_eligible": "Annulé avant la livraison : au moins une des mises à jour sélectionnées pour cette tâche n’est plus éligible sur cet appareil. Relancez l’installation pour installer celles qui le sont encore.",
-      "held_version": "Ignoré : la version proposée à cet appareil est retenue, elle n'a donc pas été installée.",
-      "agent_too_old_for_held_package": "Ignoré : ce paquet a une version retenue et l'agent de l'appareil est trop ancien pour vérifier quelle version serait installée. Mettez l'agent à jour pour l'installer.",
-      "all_patches_held": "Ignoré : toutes les mises à jour approuvées pour cet appareil sont retenues ou nécessitent un agent plus récent pour vérifier les versions retenues.",
-      "held_versions_changed": "Annulé avant la livraison : une version d'un paquet de cette installation a été retenue après sa mise en file d'attente. Relancez l'installation pour envoyer les versions retenues actuelles.",
-      "deferred_by_decision": "Ignoré : quelqu'un a reporté ce correctif, qui attend sa date ou une nouvelle décision.",
-      "declined": "Ignoré : quelqu'un a refusé ce correctif.",
-      "all_patches_left_out_by_decision": "Ignoré : toutes les mises à jour de cet appareil ont été refusées ou reportées, donc rien n'a été installé."
+      "no_approved_patches": "Rien à installer : aucune mise à jour n’était en attente sur cet appareil, ou ses approbations et les règles de l’anneau ou de la stratégie n’en autorisaient aucune. Vérifiez ses mises à jour en attente et les approbations.",
+      "ring_deleted": "Non envoyé à l’appareil : l’anneau de mise à jour a été supprimé.",
+      "ring_disabled": "Non envoyé à l’appareil : l’anneau de mise à jour a été désactivé. Réactiver l’anneau ne rétablit pas cette installation ; relancez-la.",
+      "ring_unavailable": "Non envoyé à l’appareil : l’anneau de mise à jour avait été supprimé ou désactivé.",
+      "all_managed_by_vendor_updates": "Rien à installer : toutes les mises à jour en attente sur cet appareil sont gérées par les mises à jour du fabricant ; aucune approbation n’est nécessaire.",
+      "requested_patches_not_eligible": "Aucune des mises à jour sélectionnées pour cette tâche n’a pu être installée : elles étaient déjà installées, remplacées par de plus récentes ou non autorisées par les approbations et règles actuelles.",
+      "invalid_patch_ids": "La liste des mises à jour enregistrée avec cette tâche était illisible, donc rien n’a été installé. Créez une nouvelle tâche.",
+      "requested_patches_no_longer_eligible": "Non envoyé à l’appareil : au moins une mise à jour de cette installation était déjà installée, remplacée ou n’était plus autorisée. Relancez l’installation pour les mises à jour encore nécessaires.",
+      "held_version": "La version proposée à cet appareil est retenue, elle n’a donc pas été installée. Une exécution ultérieure pourra installer la mise à jour quand la retenue prendra fin ou qu’une version plus récente sera proposée.",
+      "agent_too_old_for_held_package": "Ce paquet a une version retenue et l’agent de l’appareil ne peut pas vérifier quelle version serait installée : il est trop ancien ou sa version est inconnue. Mettez l’agent à jour ou levez la retenue.",
+      "all_patches_held": "Toutes les mises à jour que cette tâche aurait installées sur cet appareil sont retenues ou exigent un agent plus récent pour vérifier les versions retenues. Levez la retenue ou mettez l’agent à jour.",
+      "held_versions_changed": "Non envoyé à l’appareil : cette installation ne correspondait pas aux versions retenues actuellement. Vérifiez les versions retenues, puis relancez l’installation.",
+      "deferred_by_decision": "Cette mise à jour a été reportée. Elle attend la fin du report ou une nouvelle décision.",
+      "declined": "Cette mise à jour a été refusée. Elle ne sera installée que si quelqu’un l’approuve.",
+      "all_patches_left_out_by_decision": "Toutes les mises à jour qui auraient été installées ont été refusées ou reportées, donc rien n’a été installé.",
+      "run_not_started_in_time": "Non envoyé : l’exécution n’a pas commencé dans les 30 minutes suivant son heure et a été fermée.",
+      "run_stopped_before_device": "Non envoyé : l’exécution s’est terminée ou a été interrompue avant le tour de cet appareil. Une exécution lance des installations pendant 6 heures au maximum, ou jusqu’à la prochaine exécution planifiée, 10 à la fois sur chaque site.",
+      "maintenance_window": "L’exécution a commencé en retard et une fenêtre de maintenance retenait les correctifs sur cet appareil.",
+      "policy_no_longer_applies": "Quand le tour de cet appareil est venu, la stratégie de correctifs de l’exécution ne s’appliquait plus à lui.",
+      "invalid_patch_sources": "Les sources de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les sources dans la stratégie de correctifs, puis relancez la tâche.",
+      "invalid_patch_app_rules": "Les règles d’applications enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les règles d’applications de l’anneau de mise à jour et de la stratégie de correctifs, puis relancez la tâche.",
+      "invalid_patch_categories": "Les catégories de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les catégories de l’anneau de mise à jour, puis relancez la tâche.",
+      "superseded_by_next_occurrence": "Non envoyé à l’appareil : l’exécution planifiée suivante a pris le relais avant que l’appareil ne récupère cette installation. Il n’y a rien à faire.",
+      "job_timed_out_device": "Non envoyé à l’appareil : cette exécution a été clôturée avant.",
+      "error_resolving_patches": "Breeze n’a pas pu déterminer quelles mises à jour installer sur cet appareil. Relancez la tâche.",
+      "error_resolving_restore_point": "Breeze n’a pas pu vérifier si un point de restauration est d’abord nécessaire, donc rien n’a été installé. Relancez la tâche.",
+      "command_creation_failed": "Non envoyé : Breeze n’a pas pu créer l’installation pour cet appareil. Relancez la tâche.",
+      "device_offline": "L’appareil n’était pas en ligne et cette tâche ne l’attend pas. Relancez la tâche quand l’appareil sera en ligne.",
+      "device_offline_deadline_stale": "L’appareil n’était pas en ligne et l’exécution planifiée suivante était déjà due, donc celle-ci ne l’a pas attendu.",
+      "device_not_found": "L’appareil n’était plus dans l’organisation de cette tâche. Installez ses mises à jour depuis l’organisation où il se trouve maintenant.",
+      "device_decommissioned": "Non envoyé : l’appareil était mis hors service.",
+      "device_pending_assignment": "Non envoyé : l’appareil n’était attribué à aucune organisation. Attribuez-le, puis relancez l’opération.",
+      "tenant_inactive": "Non envoyé : l’organisation de l’appareil ou son compte partenaire n’était pas actif.",
+      "trust_denied": "Non envoyé : le statut de confiance de votre compte partenaire ne le permettait pas sur les appareils. Relancez l’opération une fois le compte approuvé.",
+      "cancelled": "Cette installation a été annulée. Si l’appareil l’avait déjà reçue, on ne sait pas ce qu’il a fait. L’historique des correctifs de l’appareil en donne la raison.",
+      "user_cancelled": "Annulé par une personne avant que l'appareil ne le reçoive.",
+      "device_moved_org": "Non envoyé : l’appareil a été déplacé vers une autre organisation. Relancez l’opération depuis celle-ci.",
+      "tenant_offboarding": "Annulé : l’organisation ou son compte partenaire était en cours de fermeture. Si l’appareil avait déjà reçu l’opération, on ne sait pas ce qu’il a fait.",
+      "partner_suspended_for_abuse": "Annulé : le compte partenaire a été suspendu. Si l’appareil avait déjà reçu l’opération, on ne sait pas ce qu’il a fait.",
+      "device_lifecycle": "Non envoyé : l’appareil était mis hors service ou en quarantaine.",
+      "requester_inactive": "Non envoyé : la personne à l’origine de la demande n’était plus active ou n’avait plus accès. Quelqu’un d’autre peut relancer l’opération.",
+      "authorization_revoked": "Non envoyé : la personne à l’origine de la demande n’avait plus l’autorisation nécessaire sur cet appareil. Quelqu’un qui a cette autorisation peut relancer l’opération.",
+      "submitter_org_erased": "Non envoyé : l’organisation d’où venait la demande a été supprimée.",
+      "scope_changed": "Non envoyé : la personne à l’origine de la demande ne pouvait plus lancer cette opération sur cet appareil. Quelqu’un qui a cette autorisation peut la relancer.",
+      "authority_unavailable": "Non envoyé : Breeze n’a pas pu vérifier si cette opération était encore autorisée. Relancez-la.",
+      "superseded_by_reattach": "Annulé : l’agent a été réinstallé sur cet appareil. Si l’appareil avait déjà reçu l’opération, on ne sait pas ce qu’il a fait. Vérifiez ses mises à jour, puis relancez-la."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Redémarrage retenu : l’agent est trop ancien pour suspendre BitLocker. Mettez l’agent à jour ou redémarrez l’appareil sans suspendre BitLocker.",
       "bitlocker_suspend_failed": "Redémarrage retenu : BitLocker n’a pas pu être suspendu, l’appareil n’a donc pas été redémarré.",
+      "install_recorded_late": "Redémarrage retenu : l’installation s’est terminée plus de 15 minutes avant l’enregistrement de son résultat, l’appareil n’a donc pas été redémarré en retard. Redémarrez-le au moment qui convient.",
       "unknown": "Redémarrage retenu."
     },
     "errors": {
@@ -611,6 +673,10 @@
     "allRings": "Tous les anneaux",
     "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)",
     "unknownRing": "Anneau sélectionné (nom non chargé)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Aucune politique n’utilise cet anneau : il n’installe donc rien.",
+    "link": "Choisir une politique"
   },
   "updateRingForm": {
     "discardChanges": {
@@ -729,15 +795,12 @@
   },
   "updateRingList": {
     "title": "Anneaux de mise à jour",
-    "summary": "{{shown}} de {{total}} anneaux",
     "searchPlaceholder": "Rechercher des anneaux...",
     "empty": "Aucun anneau de mise à jour trouvé.",
-    "emptyValue": "—",
     "none": "Aucun",
     "days": "{{count}} jours",
     "editRing": "Modifier {{name}}",
     "deleteRing": "Supprimer {{name}}",
-    "pageStatus": "Page {{current}} de {{total}}",
     "table": {
       "order": "Ordre",
       "ring": "Anneau",
@@ -745,7 +808,6 @@
       "deadline": "Échéance",
       "devices": "Dispositifs",
       "updated": "Mise à jour",
-      "actions": "Actions",
       "autoApprove": "Approbation auto",
       "heldIndefinitely": "Retenus indéfiniment"
     },
@@ -788,6 +850,8 @@
     "heading": "Détails du correctif",
     "object": "correctif",
     "loadFailed": "Impossible de charger le correctif.",
+    "notInCatalog": "Ce correctif n’est pas dans votre catalogue : aucun appareil que vous pouvez voir ne l’a signalé, ou le lien n’est plus à jour.",
+    "backToJob": "Retour à la tâche de correctifs",
     "source": "Origine",
     "packageId": "KB / ID de paquet",
     "severity": "Gravité",
@@ -921,12 +985,12 @@
   "heldVersions": {
     "loading": "Chargement des versions suspendues",
     "loadFailed": "Impossible de charger les versions suspendues.",
-    "refreshFailed": "Impossible d'actualiser la liste. Le dernier résultat est affiché.",
     "description": "Versions que Breeze n'installera pas. Une version concerne tous les appareils de votre compte partenaire, sauf s'il est indiqué qu'elle est suspendue pour une seule organisation.",
+    "search": "Rechercher des versions suspendues...",
+    "object": "versions suspendues",
     "onlyFor": "Uniquement pour {{organization}}. Suspendue pour toutes si une deuxième organisation la signale.",
     "oneOrganization": "une seule organisation",
     "holdForAll": "Suspendre pour toutes",
-    "holdForAllRow": "Suspendre {{packageId}} {{version}} pour toutes les organisations",
     "holdButton": "Suspendre une version",
     "empty": "Aucune version suspendue.",
     "release": "Lever",
@@ -937,7 +1001,7 @@
       "version": "Version",
       "why": "Motif",
       "until": "Jusqu'au",
-      "actions": "Actions"
+      "type": "Origine"
     },
     "why": {
       "removesApp_one": "A supprimé l'application sur {{count}} de vos appareils",
@@ -953,7 +1017,7 @@
     },
     "releaseConfirm": {
       "title": "Lever la suspension de cette version ?",
-      "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous les appareils de votre compte partenaire."
+      "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous vos appareils, dans toutes les organisations."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} est désormais suspendue pour toutes les organisations jusqu'à ce que vous la libériez.",
@@ -978,7 +1042,12 @@
       "notePlaceholder": "Pourquoi cette version est suspendue",
       "submit": "Suspendre la version"
     },
-    "releaseRow": "Lever la suspension de {{packageId}} {{version}}"
+    "releaseRow": "Lever la suspension de {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automatique",
+      "manual": "Manuelle",
+      "advisory": "Avis Breeze"
+    }
   },
   "missingPatch": {
     "heading": "Appareils auxquels il manque {{patch}}",

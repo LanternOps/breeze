@@ -16,7 +16,7 @@ import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { deviceCommands, devices } from '../../db/schema';
+import { deviceCommands, devices, elevationRequests, pamActuations } from '../../db/schema';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { resolvePamTechnicianName } from '../../services/pamTechnicianName';
 import { createDevice, createOrganization, createPartner, createSite, createUser, deviceAgentId } from './db-utils';
@@ -56,10 +56,29 @@ describe.skipIf(!RUN)('resolvePamTechnicianName in the caller\'s transaction (re
     const org = await createOrganization({ partnerId: partner.id });
     const site = await createSite({ orgId: org.id });
     const device = await createDevice({ orgId: org.id, siteId: site.id });
-    const payload = { protocolVersion: 2, requestId: randomUUID(), decidedBy: { technicianName: 'Integration Tech' } };
+    const actuationId = randomUUID();
+    const expiresAt = new Date(Date.now() + 15 * 60_000);
+    const target = {
+      targetExecutablePath: 'C:\\Program Files\\Fixture\\fixture.exe',
+      targetExecutableHash: 'a'.repeat(64),
+      subjectUsername: 'CORP\\operator',
+    };
+    const [request] = await sys(() => db.insert(elevationRequests).values({
+      orgId: org.id, siteId: site.id, partnerId: partner.id, deviceId: device.id, deviceEpoch: 1, flowType: 'uac_intercept',
+      reason: 'claim fixture', status: 'approved', approvedAt: new Date(), expiresAt, ...target,
+    }).returning({ id: elevationRequests.id }));
+    const payload = {
+      protocolVersion: 2, actuationId, requestId: request!.id, decidedBy: { technicianName: 'Integration Tech' },
+    };
     const [cmd] = await sys(() => db.insert(deviceCommands)
       .values({ deviceId: device.id, type: 'pam_apply_v2', payload, status: 'pending', submittedOrgId: org.id })
       .returning({ id: deviceCommands.id }));
+    // An apply is only delivered for the elevation it belongs to.
+    await sys(() => db.insert(pamActuations).values({
+      id: actuationId, orgId: org.id, deviceId: device.id, deviceEpoch: 1, elevationRequestId: request!.id,
+      requestRevision: 1, generation: 1, desiredState: 'active', observedState: 'dispatched',
+      currentCommandId: cmd!.id, expiresAt, ...target,
+    }));
 
     const claimed = await sys(async () => claimPendingCommandsForDevice(
       { deviceId: device.id, agentId: await deviceAgentId(device.id), installIncarnation: 1 }, 10, 'agent', undefined,

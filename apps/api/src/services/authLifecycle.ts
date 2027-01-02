@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { users } from '../db/schema';
 import { refreshTokenFamilies } from '../db/schema/refreshTokenFamilies';
@@ -166,6 +166,7 @@ export async function revokeMobileDeviceRefreshFamilies(
   userId: string,
   mobileDeviceId: string,
   reason: string,
+  options: Readonly<{ createdAtOrBefore?: Date }> = {},
 ): Promise<string[]> {
   const r = truncateReason(reason);
   const rows = await tx
@@ -178,6 +179,9 @@ export async function revokeMobileDeviceRefreshFamilies(
       eq(refreshTokenFamilies.userId, userId),
       eq(refreshTokenFamilies.mobileDeviceId, mobileDeviceId),
       isNull(refreshTokenFamilies.revokedAt),
+      options.createdAtOrBefore
+        ? lte(refreshTokenFamilies.createdAt, options.createdAtOrBefore)
+        : undefined,
     ))
     .returning({ familyId: refreshTokenFamilies.familyId });
   return rows.map((row) => row.familyId);

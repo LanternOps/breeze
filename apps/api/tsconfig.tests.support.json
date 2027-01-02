@@ -1,0 +1,20 @@
+{
+  // Test helpers and fixtures: test-only files that are not tests themselves.
+  // Used by tests in several parts, so they are checked once here and the parts
+  // read the emitted .d.ts. They must not import a *.test.ts file: that is
+  // reported here as TS6307.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "rootDir": "../..",
+    "outDir": "./.tsbuild/tests-support",
+    "tsBuildInfoFile": "./.tsbuild/tests-support.tsbuildinfo"
+  },
+  "include": ["src/**/__tests__/**/*", "src/**/__tests__/**/*.json", "src/**/*.fixtures.ts"],
+  "exclude": ["node_modules", "dist", "src/**/*.test.ts", "src/**/*.test.tsx"],
+  "references": [{ "path": "./tsconfig.src.json" }]
+}

@@ -26,8 +26,8 @@ import { canManagePartnerWidePolicies } from './partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import {
   resolvePeripheralPolicyDeviceIds,
-  schedulePeripheralPolicyDevices,
 } from '../jobs/peripheralJobs';
+import { schedulePeripheralPolicyDevicesAfterCommit } from './peripheralPolicyDelivery';
 import {
   deviceScopeCondition,
   resolveSiteAllowedDeviceIds,
@@ -300,15 +300,7 @@ export function registerPeripheralTools(aiTools: Map<string, AiTool>): void {
       ): Promise<string | undefined> => {
         let warning: string | undefined;
 
-        try {
-          await schedulePeripheralPolicyDevices(affectedDeviceIds, reason);
-        } catch (error) {
-          console.error(`[aiTools] Failed to schedule peripheral policy reconciliation for policy ${distributedPolicyId}:`, error);
-          warning = combineWarning(
-            warning,
-            `policy reconciliation scheduling failed for ${affectedDeviceIds.length} device(s)`
-          );
-        }
+        schedulePeripheralPolicyDevicesAfterCommit(affectedDeviceIds, reason);
 
         const eventFailures: string[] = [];
         for (const targetOrgId of targetOrgIds) {
@@ -387,7 +379,7 @@ export function registerPeripheralTools(aiTools: Map<string, AiTool>): void {
         try {
           // AI-tool creates are always org-owned (resolveWritableToolOrgId).
           const affectedDeviceIds = await resolvePeripheralPolicyDeviceIds(created);
-          await schedulePeripheralPolicyDevices(affectedDeviceIds, 'ai-tool-create');
+          schedulePeripheralPolicyDevicesAfterCommit(affectedDeviceIds, 'ai-tool-create');
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           warning = combineWarning(warning, `policy distribution scheduling failed: ${message}`);

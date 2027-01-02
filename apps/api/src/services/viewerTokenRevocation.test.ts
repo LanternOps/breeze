@@ -7,7 +7,13 @@ vi.mock('./redis', () => ({
 
 import { getRedis } from './redis';
 import { VIEWER_ACCESS_TOKEN_EXPIRY_SECONDS } from './jwt';
-import { isViewerJtiRevoked, isViewerSessionRevoked, revokeViewerJti, revokeViewerSession } from './viewerTokenRevocation';
+import {
+  isViewerJtiRevoked,
+  isViewerSessionRevoked,
+  lookupViewerSessionRevocation,
+  revokeViewerJti,
+  revokeViewerSession,
+} from './viewerTokenRevocation';
 
 const mockGetRedis = vi.mocked(getRedis);
 
@@ -137,5 +143,21 @@ describe('viewerTokenRevocation', () => {
     expect(outstanding).toBe(0);
     expect(connection.disconnect).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it('tells a session flag that is set, not set, and not readable apart; admission treats the last as set', async () => {
+    const fakeRedis = makeRedisStore();
+    mockGetRedis.mockReturnValue(fakeRedis as any);
+    expect(await lookupViewerSessionRevocation('s-1')).toBe('clear');
+    await revokeViewerSession('s-1');
+    expect(await lookupViewerSessionRevocation('s-1')).toBe('revoked');
+    expect(await isViewerSessionRevoked('s-1')).toBe(true);
+
+    fakeRedis._connection.get.mockRejectedValueOnce(new Error('READONLY'));
+    expect(await lookupViewerSessionRevocation('s-2')).toBe('unavailable');
+    mockGetRedis.mockReturnValue(null);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await lookupViewerSessionRevocation('s-2')).toBe('unavailable');
+    expect(await isViewerSessionRevoked('s-2')).toBe(true);
   });
 });

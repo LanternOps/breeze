@@ -1,7 +1,7 @@
 /**
- * #14640: the organization's name for the approval text of the two software
+ * #14640: the organization's name for the approval text of the software
  * inventory actions that name one title in one organization and no devices
- * (`stop_removal`, `keep_removing_off`). Used for the stored summary and for
+ * (`stop_removal`, `keep_removing_off`, `deny`). Used for the stored summary and for
  * the chat card, so both name the same organization.
  *
  * Pinned to the intent's org and read only when that org is in the caller's
@@ -22,7 +22,7 @@ export async function resolveInventoryActionOrgName(
   orgId: string | null,
   reach: Pick<AuthContext, 'canAccessOrg'>,
 ): Promise<string | null> {
-  if (toolName !== 'manage_software_inventory' || !isTitleInOrgAction(input.action) || !orgId) return null;
+  if (toolName !== 'manage_software_inventory' || !(isTitleInOrgAction(input.action) || input.action === 'deny') || !orgId) return null;
   try {
     if (typeof reach.canAccessOrg !== 'function' || !reach.canAccessOrg(orgId)) return null;
     return await runOutsideDbContext(() =>

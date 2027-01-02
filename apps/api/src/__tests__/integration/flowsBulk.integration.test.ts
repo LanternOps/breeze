@@ -133,7 +133,7 @@ describe('POST /flows/bulk on real Postgres (#7947 W6a)', () => {
     expect(await flowState([good, later])).toEqual({ [good]: 'disabled', [later]: undefined });
   });
 
-  it('a site-limited caller is refused enable per flow (the delegation ceiling), and disables as the row route lets it', async () => {
+  it('a site-limited caller is refused enable and disable per flow (the delegation ceiling)', async () => {
     const env = await orgEnv();
     const a = await seedFlow({ orgId: env.organization.id });
     const b = await seedFlow({ orgId: env.organization.id });
@@ -146,10 +146,10 @@ describe('POST /flows/bulk on real Postgres (#7947 W6a)', () => {
     const en = await bulk(env.token, { action: 'enable', items: [{ id: a, expectedVersion: 1 }] });
     expect(en.status).toBe(200);
     expect(outcomes(en.body)).toEqual({ [a]: 'skipped:DELEGATION_SCOPE_RESTRICTED' });
-    // The row route checks no site ceiling on disable; the bulk action keeps that.
+    // The flow runs for the whole organization, so stopping it is no decision of one site.
     const dis = await bulk(env.token, { action: 'disable', items: [{ id: b }] });
-    expect(outcomes(dis.body)).toEqual({ [b]: 'succeeded' });
-    expect(await flowState([a, b])).toEqual({ [a]: 'draft', [b]: 'disabled' });
+    expect(outcomes(dis.body)).toEqual({ [b]: 'skipped:DELEGATION_SCOPE_RESTRICTED' });
+    expect(await flowState([a, b])).toEqual({ [a]: 'draft', [b]: 'enabled' });
   });
 
   it('an organization-limited partner caller: a flow of an organization it does not reach is NOT_FOUND, a partner-wide flow PARTNER_WIDE_FORBIDDEN', async () => {
