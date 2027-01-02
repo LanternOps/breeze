@@ -247,11 +247,11 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
   );
 }
 
-/** Create/edit modal for a signer group. */
-/** The rows as they are sent: an empty one is none. */
+/** The signers of the form without the empty rows. */
 const filledSigners = (signers: PamSigner[]) =>
   signers.map((s) => (typeof s === 'string' ? s.trim() : s)).filter((s) => s !== '');
 
+/** Create/edit modal for a signer group. */
 function PamSignerGroupModal({
   group,
   onClose,

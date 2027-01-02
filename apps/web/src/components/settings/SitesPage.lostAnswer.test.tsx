@@ -126,9 +126,9 @@ describe('SitesPage: a new site without an answer', () => {
   });
 
   it('a refusal stays as it was', async () => {
-    create = async () => json({ error: 'Site limit reached' }, 403);
+    create = async () => json({ error: 'Access to this organization denied' }, 403);
     await send();
-    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Site limit reached' })));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Access to this organization denied' })));
     expect(toast).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('site-form-lost')).toBeNull();
   });
