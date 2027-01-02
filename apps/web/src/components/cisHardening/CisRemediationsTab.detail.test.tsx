@@ -64,8 +64,8 @@ beforeEach(() => {
 describe('CisRemediationsTab evidence detail row (#9606)', () => {
   it('shows the display name (hostname fallback) in the table', async () => {
     render(<CisRemediationsTab refreshKey={0} />);
-    expect(await screen.findByText('Reception PC')).toBeInTheDocument();
-    expect(screen.getByText('bare-host')).toBeInTheDocument();
+    expect(await screen.findByText('Reception PC', { selector: 'table *' })).toBeInTheDocument();
+    expect(screen.getByText('bare-host', { selector: 'table *' })).toBeInTheDocument();
   });
 
   it('expands to approver, approval time, before/after and rollback hint', async () => {

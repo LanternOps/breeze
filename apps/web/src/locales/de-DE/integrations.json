@@ -1088,7 +1088,7 @@
     "stripeDisconnected": "Stripe getrennt",
     "onlinePayments": "Online-Zahlungen",
     "pasteYourStripeSecretKeyToLetCustomers": "Fügen Sie Ihren geheimen Stripe-Schlüssel ein, damit Kunden Rechnungen online bezahlen können. Die Belastung erfolgt direkt über Ihr eigenes Stripe-Konto – Gelder berühren nie Breeze. Erstellen Sie einen eingeschränkten Schlüssel (oder verwenden Sie Ihren geheimen Schlüssel) in Ihrem",
-    "stripeDashboard": "Stripe-Dashboard ",
+    "stripeDashboard": "Stripe-Dashboard",
     "loadingStripeConnection": "Stripe-Verbindung wird geladen…",
     "couldNotLoadStripeConnection": "Die Stripe-Verbindung konnte nicht geladen werden.",
     "key": "Schlüssel •••• {{last4}}",

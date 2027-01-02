@@ -75,12 +75,12 @@ describe('CisRemediationsTab status labels (#9929)', () => {
 
   it('labels row badges with the same text as the matching filter option', async () => {
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-1');
+    await screen.findByText('host-1', { selector: 'table *' });
     const select = screen.getByRole('combobox', { name: 'Status' });
     const optionText = (value: string) =>
       within(select).getAllByRole('option').find((o) => (o as HTMLOptionElement).value === value)?.textContent;
 
-    const rowOf = (host: string) => screen.getByText(host).closest('tr') as HTMLElement;
+    const rowOf = (host: string) => screen.getByText(host, { selector: 'table *' }).closest('tr') as HTMLElement;
     expect(within(rowOf('host-1')).getByText(optionText('pending_approval')!)).toBeInTheDocument();
     expect(within(rowOf('host-2')).getByText(optionText('in_progress')!)).toBeInTheDocument();
     expect(within(rowOf('host-3')).getByText(optionText('queued')!)).toBeInTheDocument();

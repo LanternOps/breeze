@@ -1063,6 +1063,7 @@
     "scoringQuality_other": "Puanlamanın isabeti, son {{count}} gün",
     "switchedOff": {
       "onServer": "Kullanıcı riski bu Breeze sunucusunda tüm kuruluşlar için kapalı. Sunucuyu işleten kişi açabilir.",
+      "title": "Kullanıcı risk puanlaması kapalı.",
       "inSettings": "Kullanıcı riski, bu kuruluş için geçerli olan ayarlarda kapalı. Hiçbir ayar sayfasında bu anahtar yok: Breeze sunucunuzu işleten kişiden açmasını isteyin."
     },
     "judgement": {
@@ -2627,7 +2628,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Düzeltmeler",
-    "searchPlaceholder": "Kontrol, cihaz veya taban çizgisi arayın...",
+    "searchPlaceholder": "Kontrol, cihaz, taban çizgisi ara",
     "tooltip": "Başarısız CIS kontrolleri için otomatik düzeltmeler. Hedef cihazda yürütülmeden önce her birinin onaylanması gerekir.",
     "filters": {
       "allStatuses": "Tüm durumlar",
@@ -2658,7 +2659,7 @@
       "rollback": "geri alma"
     },
     "table": {
-      "checkId": "Kimliği Kontrol Et",
+      "checkId": "Kontrol kimliği",
       "device": "Cihaz",
       "baseline": "Temel",
       "action": "Eylem",

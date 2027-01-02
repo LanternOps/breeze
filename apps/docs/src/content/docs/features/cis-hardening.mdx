@@ -34,7 +34,7 @@ A partner-scope user can own a baseline **partner-wide** so it applies across ev
 
 To request a remediation in the console, open a baseline from its name, open the devices of a failed check, select the devices and choose **Request remediation**. This needs the `devices:execute` permission and MFA, and changes nothing on a device until the request is approved. A device whose request for the check already waits for approval, or whose operating system the baseline is not for, is left out. The failed checks come from the results that have a score, at most the 100 with the lowest, and the page says so when there are more. A failed scan has no score, so its device is not among them. The [API](#requesting-remediation) takes several checks of one device in one request.
 
-The **Remediations** tab lists the resulting queue, and gives people with the `devices:execute` permission **Approve** and **Reject** on each request that waits for a decision. A person can approve or reject their own request. To decide several at once, tick them and choose **Approve** or **Reject** in the bar above the list. The question names the checks and the number of devices. A request that could not be decided says why on its row, and stays ticked while it still waits for approval.
+The **Remediations** tab lists the resulting queue, and gives people with the `devices:execute` permission **Approve** and **Reject** on each request that waits for a decision. A person can approve or reject their own request. To decide several at once, tick them and choose **Approve** or **Reject** in the bar above the list. The question names the checks and the number of devices. A request that could not be decided says why under its row, and stays ticked while it still waits for approval.
 
 ---
 

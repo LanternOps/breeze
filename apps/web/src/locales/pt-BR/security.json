@@ -1063,6 +1063,7 @@
     "scoringQuality_other": "Qualidade da pontuação, últimos {{count}} dias",
     "switchedOff": {
       "onServer": "O risco do usuário está desativado neste servidor Breeze, para todas as organizações. A pessoa que administra o servidor pode ativá-lo.",
+      "title": "A pontuação de risco do usuário está desativada.",
       "inSettings": "O risco do usuário está desativado nas configurações que se aplicam a esta organização. Nenhuma página de configurações tem essa opção: peça à pessoa que administra o seu servidor Breeze para ativá-lo."
     },
     "judgement": {
@@ -2627,7 +2628,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediações",
-    "searchPlaceholder": "Pesquisar verificação, dispositivo ou linha de base...",
+    "searchPlaceholder": "Verificação, dispositivo, linha base",
     "tooltip": "Correções automatizadas para verificações CIS com falha. Cada uma deve ser aprovada antes da execução no dispositivo de destino.",
     "filters": {
       "allStatuses": "Todos os status",

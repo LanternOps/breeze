@@ -1063,6 +1063,7 @@
     "scoringQuality_other": "How well the scoring did, last {{count}} days",
     "switchedOff": {
       "onServer": "User risk is switched off on this Breeze server, for every organization. The person who runs the server can switch it on.",
+      "title": "User risk scoring is switched off.",
       "inSettings": "User risk is switched off in the settings that apply to this organization. No settings page has this switch: ask the person who runs your Breeze server to switch it on."
     },
     "judgement": {

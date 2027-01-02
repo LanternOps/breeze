@@ -632,16 +632,19 @@ export default function UserRiskPage() {
   );
   if (loading || (!startKnown && !userRiskDisabled)) return framed(<LoadingState layout="cards" testId="user-risk-loading" />);
   if (userRiskDisabled) {
+    const onServer = mlFlags.flags["ml.user_risk_v0.enabled"]?.source === "global_kill_switch";
     return framed(
       <section className="rounded-lg border bg-card p-6" data-testid="user-risk-disabled">
         <div className="flex items-start gap-3">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
           <div>
             <h2 className="text-sm font-semibold">
-              {t("securityUserRiskPage.userRiskScoringIsDisabledForThis")}
+              {onServer
+                ? t("securityUserRiskPage.switchedOff.title")
+                : t("securityUserRiskPage.userRiskScoringIsDisabledForThis")}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {mlFlags.flags["ml.user_risk_v0.enabled"]?.source === "global_kill_switch"
+              {onServer
                 ? t("securityUserRiskPage.switchedOff.onServer")
                 : t("securityUserRiskPage.switchedOff.inSettings")}
             </p>
@@ -654,7 +657,7 @@ export default function UserRiskPage() {
   // so show the access-denied panel (no Retry button) instead of the transient
   // failure banner below (#2429).
   if (errorKind === "denied") return framed(<AccessDenied testId="user-risk-denied" />);
-  if (error) return framed(<ErrorState title={error} onRetry={() => void loadScores()} testId="user-risk-error" />);
+  if (error) return framed(<ErrorState title={error} onRetry={() => { void loadPolicy(); void loadBands(); void loadScores(); }} testId="user-risk-error" />);
   return framed(
     <div className="space-y-5" data-testid="user-risk-page">
       <section className="grid gap-3 sm:grid-cols-3">

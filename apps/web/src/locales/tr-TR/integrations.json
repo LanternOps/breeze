@@ -1088,7 +1088,7 @@
     "stripeDisconnected": "Stripe bağlantısı kesildi",
     "onlinePayments": "Çevrimiçi ödemeler",
     "pasteYourStripeSecretKeyToLetCustomers": "Müşterilerin faturalarını çevrimiçi ödemelerine olanak sağlamak için Stripe gizli anahtarınızı yapıştırın. Ücretler doğrudan kendi Stripe hesabınızdan gerçekleştirilir; fonlar hiçbir zaman Breeze'ye dokunmaz. Kısıtlı bir anahtar oluşturun (veya gizli anahtarınızı kullanın)",
-    "stripeDashboard": "Stripe kontrol paneli ",
+    "stripeDashboard": "Stripe kontrol paneli",
     "loadingStripeConnection": "Stripe bağlantısı yükleniyor…",
     "couldNotLoadStripeConnection": "Stripe bağlantısı yüklenemedi.",
     "key": "tuşu •••• {{last4}}",

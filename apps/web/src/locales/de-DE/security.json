@@ -1063,6 +1063,7 @@
     "scoringQuality_other": "Güte der Bewertung, letzte {{count}} Tage",
     "switchedOff": {
       "onServer": "Das Benutzerrisiko ist auf diesem Breeze-Server für alle Organisationen ausgeschaltet. Einschalten kann es die Person, die den Server betreibt.",
+      "title": "Die Benutzerrisikobewertung ist ausgeschaltet.",
       "inSettings": "Das Benutzerrisiko ist in den Einstellungen ausgeschaltet, die für diese Organisation gelten. Keine Einstellungsseite hat diesen Schalter: Bitten Sie die Person, die Ihren Breeze-Server betreibt, es einzuschalten."
     },
     "judgement": {
@@ -2627,7 +2628,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Abhilfemaßnahmen",
-    "searchPlaceholder": "Prüfung, Gerät oder Baseline suchen...",
+    "searchPlaceholder": "Prüfung, Gerät, Baseline suchen",
     "tooltip": "Automatisierte Korrekturen für fehlgeschlagene CIS-Prüfungen. Jedes muss vor der Ausführung auf dem Zielgerät genehmigt werden.",
     "filters": {
       "allStatuses": "Alle Status",
@@ -2658,7 +2659,7 @@
       "rollback": "Rollback"
     },
     "table": {
-      "checkId": "Ausweis prüfen",
+      "checkId": "Prüfungs-ID",
       "device": "Gerät",
       "baseline": "Baseline",
       "action": "Aktion",

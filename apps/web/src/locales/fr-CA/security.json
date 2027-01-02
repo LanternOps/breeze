@@ -1063,6 +1063,7 @@
     "scoringQuality_other": "Qualité du score, {{count}} derniers jours",
     "switchedOff": {
       "onServer": "Le risque utilisateur est désactivé sur ce serveur Breeze, pour toutes les organisations. La personne qui gère le serveur peut l’activer.",
+      "title": "Le score de risque utilisateur est désactivé.",
       "inSettings": "Le risque utilisateur est désactivé dans les paramètres qui s’appliquent à cette organisation. Aucune page de paramètres ne propose cette option : demandez à la personne qui gère votre serveur Breeze de l’activer."
     },
     "judgement": {
@@ -2627,7 +2628,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
-    "searchPlaceholder": "Rechercher un contrôle, un appareil ou une référence CIS...",
+    "searchPlaceholder": "Contrôle, appareil ou référence",
     "tooltip": "Corrections automatisées pour les échecs des vérifications CIS. Chacun doit être approuvé avant l’exécution sur l’appareil cible.",
     "filters": {
       "allStatuses": "Tous les statuts",
