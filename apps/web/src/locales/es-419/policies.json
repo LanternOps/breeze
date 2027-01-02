@@ -1042,8 +1042,6 @@
         "newRing": "nuevo anillo",
         "hold": "Retener:",
         "deadline": "Fecha límite:",
-        "rebootGrace": "Reiniciar gracia:",
-        "h": "h",
         "patchSources": "Fuentes de parches",
         "patchSourcesDescription": "Las actualizaciones del sistema operativo (Windows, macOS y Linux) siempre se incluyen. Habilite las actualizaciones de terceros para aplicar parches también a aplicaciones como Chrome, Firefox y Zoom.",
         "includeThirdPartySoftwareUpdates": "Incluir actualizaciones de software de terceros",
