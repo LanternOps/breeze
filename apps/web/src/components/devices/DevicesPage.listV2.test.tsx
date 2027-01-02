@@ -501,8 +501,6 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
   });
 
-  // #14531: a manual row's name opens its edit dialog, as the earlier list's row did,
-  // on the asset's full record: the list row has no notes, purchase date or contact.
   it('reads quietly again when a removal that was confirmed on another page has succeeded', async () => {
     render(<DevicesPage />);
     const list = await screen.findByTestId('device-list-v2-stub');
@@ -512,6 +510,8 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(Number(list.dataset.refreshKey)).toBe(before + 1);
   });
 
+  // #14531: a manual row's name opens its edit dialog, as the earlier list's row did,
+  // on the asset's full record: the list row has no notes, purchase date or contact.
   describe('opening a manual row (#14531)', () => {
     const MANUAL = '33333333-3333-4333-8333-333333333333';
     const manualRow = (): DeviceSummary => ({ ...summary(MANUAL, 'UPS closet'), rowId: `manual:${MANUAL}`, class: 'manual', agentId: null });
