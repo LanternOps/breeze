@@ -133,7 +133,8 @@ export default function DockShell() {
   useEffect(() => {
     if (chatHears || !composerRequests) return;
     useAiStore.setState({ composerFocusRequest: 0 });
-    requestDockFocus();
+    // On a page that holds the chat itself the dock can show another tool.
+    if (useAiStore.getState().isOpen) requestDockFocus();
   }, [chatHears, composerRequests]);
 
   useLayoutEffect(() => {

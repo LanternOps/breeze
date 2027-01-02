@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { claimDock, useDockStore } from '@/stores/dockStore';
 import { useAiStore } from '@/stores/aiStore';
+import { useHelpStore } from '@/stores/helpStore';
 import { resetTicketSessionStoreForTests, useTicketSessionStore } from '@/stores/ticketSessionStore';
+import WispRailStrip from '@/components/wisp/WispRailStrip';
 import DockShell from './DockShell';
 
 // A plain list: the configuration clears the counts of a mock before each test, and with them a load at import.
@@ -32,6 +34,7 @@ afterEach(() => {
   resetTicketSessionStoreForTests();
   vi.restoreAllMocks();
   useAiStore.setState(useAiStore.getInitialState());
+  useHelpStore.setState(useHelpStore.getInitialState());
   useDockStore.setState(useDockStore.getInitialState());
 });
 
@@ -71,6 +74,18 @@ describe('the code of the tools in the dock', () => {
     act(() => claimDock('ticketReply'));
     expect(screen.getByTestId('reply')).toBeVisible();
     expect(code.loaded).toEqual(['reply', 'reply']);
+  });
+
+  it('a question that the page takes itself leaves the focus where it is, also with another tool in the dock', () => {
+    render(<DockShell />);
+    render(<textarea data-testid="on the page" />);
+    act(() => useHelpStore.getState().open());
+    screen.getByTestId('on the page').focus();
+    // As "Discuss" on a Wisp page: the store asks for the field, and the page holds the chat, so it stays closed.
+    act(() => useAiStore.setState((state) => ({ composerFocusRequest: state.composerFocusRequest + 1 })));
+    expect(useAiStore.getState().isOpen).toBe(false);
+    expect(screen.getByTestId('on the page')).toHaveFocus();
+    expect(code.loaded.filter((name) => name === 'chat')).toEqual([]);
   });
 
   it('a question from the page waits at the dock for the field, and is not kept for a later look', async () => {
