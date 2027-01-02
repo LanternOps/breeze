@@ -455,6 +455,25 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     };
   }, [ticketId, stableT, resolutionNote, pendingReason]);
 
+  // The move deletes the drafts of the assistant. They are read when its window
+  // opens: those on the page can be from a while ago. 0 until that is known.
+  const moveOpen = moveOrgOpen && canMove;
+  const [draftsToMove, setDraftsToMove] = useState(0);
+  useEffect(() => {
+    setDraftsToMove(0);
+    if (!moveOpen) return;
+    let current = true;
+    void fetchWithAuth(`/tickets/${ticketId}/ai-drafts`)
+      .then(async (res) => (res.ok ? ((await res.json()) as { data?: unknown } | null)?.data : null))
+      .catch(() => null)
+      .then((drafts) => {
+        if (!current) return;
+        if (Array.isArray(drafts)) setDraftsToMove(drafts.length);
+        else showToast({ type: 'warning', message: stableT('ticketWorkbench.move.draftsUnknown') });
+      });
+    return () => { current = false; };
+  }, [moveOpen, ticketId, stableT]);
+
   // Opens the resolve form and, when an active `resolution_note` AI draft
   // exists, prefills the note field from it and remembers its id so
   // submitResolve can pass `aiDraftId`. Reads aiDraftsRef rather than
@@ -1148,11 +1167,11 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       </div>
 
       <TicketMoveOrgDialog
-        open={moveOrgOpen && canMove}
+        open={moveOpen}
         onClose={() => setMoveOrgOpen(false)}
         ticket={ticket}
         orgs={orgs}
-        draftCount={ai.aiDrafts.length}
+        draftCount={draftsToMove}
         onMoved={() => afterMutation()}
       />
       {canEdit && mergeOpen && (

@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useState, type ReactNode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './Dialog';
 
@@ -258,6 +258,77 @@ describe('Dialog', () => {
       render(view(<p>Text</p>, <><button type="button">First</button><button type="button" aria-busy="true"><i className="animate-spin" /></button></>));
       await frame();
       expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+    });
+  });
+
+  describe('whose first control stands far down', () => {
+    const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    /** Where the browser would draw each part; everything else is at 0. */
+    const drawnAt = (places: Record<string, [top: number, bottom: number]>) =>
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const [top, bottom] = places[this.dataset.testid ?? ''] ?? [0, 0];
+        return { top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      });
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ['a button', <button key="b" type="button" data-testid="first">Accept</button>],
+      ['a field', <input key="i" data-testid="first" />],
+    ])('below the window: the panel has the focus, and Tab goes on from it (%s)', async (_what, control) => {
+      drawnAt({ first: [window.innerHeight + 200, window.innerHeight + 240] });
+      render(<Dialog open onClose={vi.fn()} title="Terms"><p>Long text</p>{control}</Dialog>);
+      await frame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
+      await userEvent.tab();
+      expect(screen.getByTestId('first')).toHaveFocus();
+    });
+
+    it('a high field that begins in view has the focus as ever', async () => {
+      drawnAt({ first: [window.innerHeight - 100, window.innerHeight + 200] });
+      render(<Dialog open onClose={vi.fn()} title="Note"><textarea data-testid="first" /></Dialog>);
+      await frame();
+      expect(screen.getByTestId('first')).toHaveFocus();
+    });
+
+    // `dialog-panel-in` begins at 95 %: in the first frame the button is still drawn inside the window.
+    it('below the window once the panel has its full size: the panel has the focus', async () => {
+      const height = window.innerHeight * 2;
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
+      // Around the middle of a panel that ends with the window: 20 px too far down, drawn smaller.
+      const top = -window.innerHeight, middle = top + height / 2;
+      const drawn = (y: number) => middle + (y - middle) * 0.95;
+      const end = window.innerHeight + 20;
+      expect(drawn(end)).toBeLessThan(window.innerHeight);
+      const places = { first: [drawn(end - 30), drawn(end)] } as Record<string, [number, number]>;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const [from, to] = this.getAttribute('role') === 'dialog' ? [drawn(top), drawn(top + height)] : places[this.dataset.testid ?? ''] ?? [0, 0];
+        return { top: from, bottom: to, left: 0, right: 0, width: 0, height: to - from, x: 0, y: from, toJSON: () => ({}) } as DOMRect;
+      });
+      render(<Dialog open onClose={vi.fn()} title="Terms"><p>Long text</p><button type="button" data-testid="first">Accept</button></Dialog>);
+      await frame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
+    });
+
+    it('below the part that scrolls in the window: the panel has the focus', async () => {
+      drawnAt({ body: [50, 300], first: [350, 380] });
+      render(
+        <Dialog open onClose={vi.fn()} title="Terms">
+          <div data-testid="body" style={{ overflowY: 'auto' }}><p>Long text</p><button type="button" data-testid="first">Accept</button></div>
+        </Dialog>,
+      );
+      await frame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
+    });
+
+    it('in view: it has the focus as ever', async () => {
+      drawnAt({ body: [50, 300], first: [260, 300] });
+      render(
+        <Dialog open onClose={vi.fn()} title="Terms">
+          <div data-testid="body" style={{ overflowY: 'auto' }}><p>Text</p><button type="button" data-testid="first">Accept</button></div>
+        </Dialog>,
+      );
+      await frame();
+      expect(screen.getByTestId('first')).toHaveFocus();
     });
   });
 

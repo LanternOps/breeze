@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -236,5 +236,50 @@ describe('AiApprovalDialog — critical re-auth (#13279)', () => {
     await screen.findByTestId('approval-reauth-unavailable-ap-1');
     expect(screen.queryByTestId('approval-reauth-field-ap-1')).toBeNull();
     expect(screen.getByTestId('ai-approval-approve')).toBeDisabled();
+  });
+
+  describe('where the focus goes', () => {
+    /** Presses Approve; the answer comes when the test says so. */
+    function pressApprove() {
+      let refuse: (err: unknown) => void = () => {};
+      decideIntentApproval.mockImplementationOnce((...args: unknown[]) => {
+        (args[4] as { onCodeSent?: () => void } | undefined)?.onCodeSent?.();
+        return new Promise((_resolve, reject) => { refuse = reject; });
+      });
+      const approve = screen.getByTestId('ai-approval-approve');
+      approve.focus();
+      fireEvent.click(approve);
+      return (err: unknown) => act(async () => { refuse(err); });
+    }
+    const field = () => screen.getByTestId('approval-reauth-password-ap-1');
+
+    it('into the field once the password is asked for', async () => {
+      render(<AiApprovalDialog {...props} />);
+      await pressApprove()(REAUTH_REQUIRED());
+      expect(field()).toHaveFocus();
+    });
+
+    it('back into the field after a password that was not accepted', async () => {
+      render(<AiApprovalDialog {...props} />);
+      await pressApprove()(REAUTH_REQUIRED());
+      fireEvent.change(field(), { target: { value: 'wrong' } });
+      await pressApprove()(CREDENTIALS_REFUSED());
+      expect(field()).toHaveFocus();
+    });
+
+    it('nowhere when the person went on meanwhile', async () => {
+      render(<><AiApprovalDialog {...props} /><textarea data-testid="composer" /></>);
+      const refuse = pressApprove();
+      act(() => screen.getByTestId('composer').focus());
+      await refuse(REAUTH_REQUIRED());
+      expect(field()).toBeInTheDocument();
+      expect(screen.getByTestId('composer')).toHaveFocus();
+    });
+
+    it('nowhere after an error that asks for nothing', async () => {
+      render(<AiApprovalDialog {...props} />);
+      await pressApprove()(new ActionError('boom', 500));
+      expect(screen.getByTestId('ai-approval-approve')).toHaveFocus();
+    });
   });
 });

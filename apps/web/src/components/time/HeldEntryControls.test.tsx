@@ -210,6 +210,31 @@ describe('AwaitingApprovalChip', () => {
     await waitFor(() => expect(chip()).toHaveTextContent('Not approved'));
   });
 
+  it('reads again when the person comes back to the window: once for the ticket, and Write off is there', async () => {
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'pending']));
+    render(<>
+      <AwaitingApprovalChip entry={entry()} /><WriteOffHeldButton entry={entry()} />
+      <AwaitingApprovalChip entry={entry({ id: 'te-2' })} /><WriteOffHeldButton entry={entry({ id: 'te-2' })} />
+    </>);
+    await settled();
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
+    // The browser says it twice, and not in the same moment.
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(chip()).toHaveTextContent('Not approved'));
+    expect(chip('te-2')).toHaveTextContent('Not approved');
+    expect(button()).toBeInTheDocument();
+    expect(button('te-2')).toBeInTheDocument();
+    expect(reads()).toBe(2);
+    // A read that fails takes nothing away.
+    fetchWithAuth.mockRejectedValue(new Error('offline'));
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await settled();
+    expect(reads()).toBe(3);
+    expect(chip()).toHaveTextContent('Not approved');
+    expect(button()).toBeInTheDocument();
+  });
+
   it('asks anew for another request: what the old one said is not for it', async () => {
     fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
     const { rerender } = render(<AwaitingApprovalChip entry={entry()} />);

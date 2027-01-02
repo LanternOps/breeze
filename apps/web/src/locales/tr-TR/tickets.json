@@ -728,7 +728,8 @@
       "losesDeviceUnnamed": "Bağlantılı cihaz",
       "losesContact": "Talep sahibinin kişi kaydı. Adı ve e-postası bilette kalır.",
       "losesLinks": "İlişkili biletlerle bağlantılar: {{count}}",
-      "losesLinksUnknown": "Varsa ilişkili biletlerle bağlantılar"
+      "losesLinksUnknown": "Varsa ilişkili biletlerle bağlantılar",
+      "draftsUnknown": "Yapay zeka taslağı olup olmadığı denetlenemedi. Varsa taşıma bunları siler."
     },
     "merge": {
       "open": "Birleştir…",

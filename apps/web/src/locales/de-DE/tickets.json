@@ -728,7 +728,8 @@
       "losesDeviceUnnamed": "Das verknüpfte Gerät",
       "losesContact": "Den Kontakt des Antragstellers. Name und E-Mail-Adresse bleiben im Ticket.",
       "losesLinks": "Verknüpfungen mit anderen Tickets: {{count}}",
-      "losesLinksUnknown": "Verknüpfungen mit anderen Tickets, falls vorhanden"
+      "losesLinksUnknown": "Verknüpfungen mit anderen Tickets, falls vorhanden",
+      "draftsUnknown": "Es konnte nicht geprüft werden, ob es KI-Entwürfe gibt. Falls ja, löscht das Verschieben sie."
     },
     "merge": {
       "open": "Zusammenführen mit …",

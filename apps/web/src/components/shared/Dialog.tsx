@@ -37,18 +37,42 @@ const TYPED_IN = 'textarea,input:not([type="checkbox"],[type="radio"],[type="but
 /** `LoadingState` draws nothing for its first 300 ms: until then only the body that comes tells. */
 const BODY_COMES_MS = 1000;
 
+/** So much of a control that is high, such as a text area, is enough to be in view. */
+const IN_VIEW_PX = 48;
+
+/**
+ * Whether a control stands below what one sees before anything scrolls: the
+ * window, or a part of the panel that scrolls by itself.
+ */
+function standsBelowView(control: HTMLElement, panel: HTMLElement): boolean {
+  const box = panel.getBoundingClientRect();
+  // The panel opens a little smaller (`dialog-panel-in`): places are read as it will stand.
+  const scale = box.height / panel.offsetHeight || 1;
+  const middle = box.top + box.height / 2;
+  const asItWillStand = (y: number) => middle + (y - middle) / scale;
+  let viewEnd = window.innerHeight;
+  for (let el = control.parentElement; el && panel.contains(el); el = el.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) viewEnd = Math.min(viewEnd, asItWillStand(el.getBoundingClientRect().bottom));
+  }
+  const { top, bottom } = control.getBoundingClientRect();
+  // Half a pixel is rounding.
+  return asItWillStand(Math.min(bottom, top + IN_VIEW_PX)) > viewEnd + 0.5;
+}
+
 /**
  * Puts the first focus in a dialog that opens: on its first control, or on the
  * panel, which has the dialog's name, while the body is still loading. The first
  * control then stands below what is to come, such as the pager of a list. A field
- * to type in keeps the focus: it is ready whatever loads beside it.
+ * to type in keeps the focus: it is ready whatever loads beside it. A control that
+ * stands further down than one sees leaves it to the panel, too: the window would
+ * open scrolled, past what is to be read first.
  * Returns what ends the watch.
  */
 function placeFirstFocus(panel: HTMLElement): () => void {
   const toPanel = () => panel.focus({ preventScroll: true });
   const first = panel.querySelector<HTMLElement>(FOCUSABLE);
   const typedIn = first?.matches(TYPED_IN) ?? false;
-  if (!first || (!typedIn && panel.querySelector(LOADING))) {
+  if (!first || (!typedIn && panel.querySelector(LOADING)) || standsBelowView(first, panel)) {
     toPanel();
     return () => {};
   }

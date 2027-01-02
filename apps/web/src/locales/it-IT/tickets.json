@@ -728,7 +728,8 @@
       "losesDeviceUnnamed": "Il dispositivo collegato",
       "losesContact": "Il contatto del richiedente. Nome ed email restano sul ticket.",
       "losesLinks": "Collegamenti a ticket correlati: {{count}}",
-      "losesLinksUnknown": "Collegamenti a ticket correlati, se presenti"
+      "losesLinksUnknown": "Collegamenti a ticket correlati, se presenti",
+      "draftsUnknown": "Impossibile verificare se ci sono bozze dell’IA. Se ci sono, lo spostamento le elimina."
     },
     "merge": {
       "open": "Unisci a…",
