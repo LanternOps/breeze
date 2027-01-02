@@ -21,6 +21,7 @@ const NO = {
 const MOVED = 6;
 const UPSERT_MOVED = 7;
 const MULTI = { A: 61, B: 62 } as const;
+const MERGED = 200;
 const BLIND = 70;
 const NEW = { A: 71, B: 72 } as const;
 const ABC: Tenant[] = ['A', 'B', 'C'];
@@ -28,6 +29,7 @@ const deviceNo = (n: number) => fixedId(NO.devices, n);
 const DEVICE_ROWS: Array<[number, Tenant]> = [
   ...ABC.flatMap((k) => [1, 2, 3, 4, 5, MOVED, UPSERT_MOVED].map((n): [number, Tenant] => [TENANT_OFFSET[k] + n, k])),
   ...AB.flatMap((k) => [MULTI, NEW].map((x): [number, Tenant] => [x[k as 'A' | 'B'], k])),
+  [MERGED, 'A'],
 ];
 const seedDevices = (t: Tenants) =>
   'INSERT INTO public.devices (id, org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version) VALUES '
@@ -35,9 +37,11 @@ const seedDevices = (t: Tenants) =>
     `(${u(deviceNo(n))}, ${u(t.org[k])}, ${u(t.site[k])}, 'ppd-agent-${deviceNo(n)}', 'ppd-detail-${n}', 'windows', '11', 'amd64', '2.0.0')`).join(', ');
 
 // The device the devices script moves to the other organization.
-const MOVED_DEVICE = (k: Tenant) => rowId(6, k, 'move');
+export const MOVED_DEVICE = (k: Tenant) => rowId(6, k, 'move');
+// The device of organization A that the merge script moves to B.
+export const MERGED_DEVICE = deviceNo(MERGED);
 
-interface DeviceTable {
+export interface DeviceTable {
   name: string;
   no: number;
   // One row per device; `id` identifies the row unless the device does.
@@ -45,6 +49,11 @@ interface DeviceTable {
   keyedByDevice?: boolean;
   cols: string;
   row(t: Tenants, id: string, device: string, k: Tenant, label: string): string;
+  // Policies that call the helper; four when absent.
+  policies?: number;
+  // For a table with no org_id column, whose rows belong to their device's organization.
+  byDevice?: Pick<Target, 'tenantOf' | 'orgOf'>;
+  immovable?: boolean;
   // What a move sets beside org_id and device_id.
   moveToo?(to: Tenant): string;
   inPlaceSet: string;
@@ -52,10 +61,12 @@ interface DeviceTable {
   // What an agent's report overwrites when the device already has a row.
   reportSet?: string;
   before?(t: Tenants): string[];
-  extra?(insert: (n: number, k: Tenant) => string): Step[];
+  // Also seed a row on MERGED_DEVICE.
+  onMergedDevice?: boolean;
+  extra?(insert: (n: number, k: Tenant) => string, t: Tenants): Step[];
 }
 
-function deviceTarget(d: DeviceTable): Target {
+export function deviceTarget(d: DeviceTable): Target {
   const table = `public.${d.name}`;
   const key = d.keyedByDevice ? 'device_id' : 'id';
   const id = (n: number) => (d.keyedByDevice ? deviceNo(n) : fixedId(d.no, n));
@@ -63,7 +74,7 @@ function deviceTarget(d: DeviceTable): Target {
   const row = (t: Tenants, n: number, k: Tenant, label: string) => d.row(t, id(n), device(t, n, k), k, label);
   const insertInto = `INSERT INTO ${table} (${d.cols}) VALUES `;
   const moveTo = (t: Tenants, to: Tenant, n: number) =>
-    `org_id = ${u(t.org[to])}, device_id = ${u(device(t, TENANT_OFFSET[to] + n, to))}${d.moveToo ? `, ${d.moveToo(to)}` : ''}`;
+    `${d.byDevice ? '' : `org_id = ${u(t.org[to])}, `}device_id = ${u(device(t, TENANT_OFFSET[to] + n, to))}${d.moveToo ? `, ${d.moveToo(to)}` : ''}`;
   const upsert = (t: Tenants, what: string, rowNo: number, k: Tenant, n: number, set = d.reportSet!): Step => ({
     name: `upsert ${what}`, kind: 'upsert',
     sql: `${insertInto}${d.row(t, fixedId(d.no, rowNo), deviceNo(n), k, 'upserted')} ON CONFLICT (device_id) DO UPDATE SET ${set} RETURNING ${d.cols}`,
@@ -73,14 +84,17 @@ function deviceTarget(d: DeviceTable): Target {
     no: d.no,
     key,
     cols: d.cols,
-    policies: 4,
+    policies: d.policies ?? 4,
     id: (tenant, role) => (d.keyedByDevice ? rowId(NO.devices, tenant, role) : rowId(d.no, tenant, role)),
     tenantOf: ORG_TENANT,
+    ...d.byDevice,
+    immovable: d.immovable,
     seed: (t) => [
       ...(d.before?.(t) ?? []),
       insertInto
       + SEEDED.map(([k, r]) => row(t, Number(rowId(d.no, k, r).slice(-8)), k, `${k} ${r}`)).join(', ')
-      + AB.map((k) => `, ${d.row(t, special(d.no, 101, k), MOVED_DEVICE(k), k, `${k} on moved device`)}`).join(''),
+      + AB.map((k) => `, ${d.row(t, special(d.no, 101, k), MOVED_DEVICE(k), k, `${k} on moved device`)}`).join('')
+      + (d.onMergedDevice ? `, ${d.row(t, fixedId(d.no, MERGED), MERGED_DEVICE, 'A', 'A on merged device')}` : ''),
     ],
     insert: (t, rowKey, k) => insertInto + row(t, Number(rowKey.slice(-8)), k, `inserted ${k}`),
     moveSet: (t, to) => moveTo(t, to, MOVED),
@@ -94,7 +108,7 @@ function deviceTarget(d: DeviceTable): Target {
         upsert(t, 'new A key', 54, 'A', NEW.A),
         upsert(t, 'new B key', 55, 'B', NEW.B),
       ] : []),
-      ...(d.extra?.((n, k) => insertInto + row(t, n, k, 'added')) ?? []),
+      ...(d.extra?.((n, k) => insertInto + row(t, n, k, 'added'), t) ?? []),
       {
         name: 'multi-row insert into A and B', kind: 'insert',
         sql: `${insertInto}${row(t, MULTI.A, 'A', 'multi A')}, ${row(t, MULTI.B, 'B', 'multi B')} RETURNING ${d.cols}`,
@@ -104,7 +118,7 @@ function deviceTarget(d: DeviceTable): Target {
         sql: `WITH u AS (UPDATE ${table} SET ${d.againSet} RETURNING ${d.cols}) SELECT * FROM u ORDER BY ${key}`,
       },
       ...blindSteps(t, table, (rowKey, k) => insertInto + row(t, Number(rowKey.slice(-8)), k, 'blind'), id(BLIND),
-        d.inPlaceSet, `org_id = ${u(t.org.B)}`),
+        d.inPlaceSet, d.byDevice ? `device_id = ${u(t.device.B)}` : `org_id = ${u(t.org.B)}`),
     ],
   };
 }

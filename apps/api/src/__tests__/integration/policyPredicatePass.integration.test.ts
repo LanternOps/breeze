@@ -122,6 +122,10 @@ describe('start-up policy pass', () => {
       'public.device_vulnerabilities', 'public.device_hardware', 'public.device_network', 'public.device_group_memberships',
       'public.remote_sessions', 'public.security_status', 'public.script_executions', 'public.device_reliability',
       'public.user_notifications',
+      'public.security_posture_snapshots', 'public.security_threats', 'public.backup_jobs',
+      'public.elevation_requests', 'public.sensitive_data_findings', 'public.security_agent_device_status',
+      'public.automation_policy_compliance', 'public.device_patch_compliance', 'public.ai_agent_runs',
+      'public.device_software_inventory_state',
     ]));
     expect(await remainingIn(scratch.owner, listed)).toBeGreaterThan(0);
   });
@@ -211,6 +215,13 @@ describe('start-up policy pass', () => {
     ['script_executions', 'writer', 'ROW EXCLUSIVE'],
     ['device_hardware', 'writer', 'ROW EXCLUSIVE'],
     ['remote_sessions', 'reader', 'ACCESS SHARE'],
+    // A backup in progress, a device's inventory report and a compliance check.
+    ['backup_jobs', 'writer', 'ROW EXCLUSIVE'],
+    ['device_software_inventory_state', 'writer', 'ROW EXCLUSIVE'],
+    ['automation_policy_compliance', 'writer', 'ROW EXCLUSIVE'],
+    ['security_posture_snapshots', 'reader', 'ACCESS SHARE'],
+    // The pass leaves a fifth policy on this table alone.
+    ['elevation_requests', 'reader', 'ACCESS SHARE'],
   ] as const)('%s held by a %s: it is skipped and logged, a later run converts it', async (name, _who, mode) => {
     const table = `public.${name}`;
     await perRowCanary();
@@ -260,6 +271,9 @@ describe('start-up policy pass', () => {
     ['script_executions', 'ROW EXCLUSIVE', 'UPDATE public.script_executions SET status = status WHERE false'],
     ['device_hardware', 'ROW EXCLUSIVE', 'UPDATE public.device_hardware SET model = model WHERE false'],
     ['remote_sessions', 'ACCESS SHARE', 'UPDATE public.remote_sessions SET status = status WHERE false'],
+    ['backup_jobs', 'ROW EXCLUSIVE', 'UPDATE public.backup_jobs SET status = status WHERE false'],
+    ['ai_agent_runs', 'ROW EXCLUSIVE', 'UPDATE public.ai_agent_runs SET status = status WHERE false'],
+    ['elevation_requests', 'ACCESS SHARE', 'UPDATE public.elevation_requests SET reason = reason WHERE false'],
   ] as const)('a write that queues behind the pass on %s completes while the table is still held', async (name, mode, write) => {
     // Every limit the procedure sets; the last one puts the caller's back.
     const [procedure] = await scratch.owner<{ src: string }[]>`

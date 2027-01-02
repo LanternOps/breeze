@@ -1588,16 +1588,21 @@ describe('converge procedure', () => {
     expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
   });
 
-  describe('the listed organizations, device custom field value, device patch, network asset, alert, ticket, device vulnerability, device detail and notification tables', () => {
+  describe('the listed tables other than devices and the time series', () => {
     const REAL_NAMES = [
-      'alerts', 'device_custom_field_values', 'device_group_memberships', 'device_hardware', 'device_network',
-      'device_patches', 'device_reliability', 'device_vulnerabilities', 'discovered_assets', 'discovery_jobs',
-      'discovery_profiles', 'network_monitors', 'organizations', 'remote_sessions', 'script_executions',
-      'security_status', 'sites', 'snmp_devices', 'tickets', 'user_notifications',
+      'ai_agent_runs', 'alerts', 'automation_policy_compliance', 'backup_jobs', 'device_custom_field_values',
+      'device_group_memberships', 'device_hardware', 'device_network', 'device_patch_compliance', 'device_patches',
+      'device_reliability', 'device_software_inventory_state', 'device_vulnerabilities', 'discovered_assets',
+      'discovery_jobs', 'discovery_profiles', 'elevation_requests', 'network_monitors', 'organizations',
+      'remote_sessions', 'script_executions', 'security_agent_device_status', 'security_posture_snapshots',
+      'security_status', 'security_threats', 'sensitive_data_findings', 'sites', 'snmp_devices', 'tickets',
+      'user_notifications',
     ];
     const REAL = REAL_NAMES.map((n) => `public.${n}`);
-    // Four policies on each table call the helper, on network_monitors and user_notifications one.
-    const REAL_POLICIES = (REAL.length - 2) * 4 + 2;
+    // Four policies on each table call the helper, on network_monitors, user_notifications and ai_agent_runs one.
+    const REAL_POLICIES = (REAL.length - 3) * 4 + 3;
+    // The policies on these tables that do not call it, so the pass leaves them alone.
+    const UNCHANGED = ['network_monitors_partner_wide_select', 'breeze_merged_lineage_select'];
     const oneArg = (col: string) => `public.breeze_has_org_access(${col})`;
     const threeArg = (col: string) => `public.breeze_has_org_access(${col}, ( SELECT public.breeze_current_scope() AS breeze_current_scope), ( SELECT public.breeze_accessible_org_ids() AS breeze_accessible_org_ids))`;
     // Every policy of each table, as pg_get_expr prints them under a pinned search path.
@@ -1616,9 +1621,21 @@ describe('converge procedure', () => {
         const e = `((public.breeze_current_scope() = 'system'::text) OR ((user_id = public.breeze_current_user_id()) AND ((org_id IS NULL) OR ${form('org_id')})))`;
         return [{ tbl, name: 'user_notifications_user_isolation', qual: e, with_check: e }];
       }
-      const e = form(tbl === 'public.organizations' ? 'id' : 'org_id');
+      if (tbl === 'public.ai_agent_runs') {
+        const e = `((public.breeze_current_scope() = 'system'::text) OR ${form('org_id')})`;
+        return [{ tbl, name: 'ai_agent_runs_isolation', qual: e, with_check: e }];
+      }
+      // A compliance row has no organization of its own; its device has one.
+      const e = tbl === 'public.automation_policy_compliance'
+        ? `(EXISTS ( SELECT 1\n   FROM public.devices d\n  WHERE ((d.id = automation_policy_compliance.device_id) AND ${form('d.org_id')})))`
+        : form(tbl === 'public.organizations' ? 'id' : 'org_id');
       const prefix = tbl === 'public.device_vulnerabilities' ? 'device_vulnerabilities' : 'breeze_org_isolation';
       return [
+        // The merged-organization history policy, which stays as it is.
+        ...(tbl === 'public.elevation_requests' ? [{
+          tbl, name: 'breeze_merged_lineage_select', with_check: null,
+          qual: '(org_id = ANY (( SELECT public.breeze_merged_lineage_org_ids() AS breeze_merged_lineage_org_ids)::uuid[]))',
+        }] : []),
         { tbl, name: `${prefix}_delete`, qual: e, with_check: null },
         { tbl, name: `${prefix}_insert`, qual: null, with_check: e },
         { tbl, name: `${prefix}_select`, qual: e, with_check: null },
@@ -1665,7 +1682,7 @@ describe('converge procedure', () => {
       expect(ledger.map((r) => ({
         table: r.table_name, policy: r.policy_name, state: r.state, qual: r.original_qual,
         withCheck: r.original_with_check, hashed: /^[0-9a-f]{64}$/.test(r.installed_hash ?? ''), sqlstate: r.last_sqlstate,
-      }))).toEqual(textOf(oneArg).filter((t) => t.name !== 'network_monitors_partner_wide_select').map((t) => ({
+      }))).toEqual(textOf(oneArg).filter((t) => !UNCHANGED.includes(t.name)).map((t) => ({
         table: t.tbl.replace('public.', ''), policy: t.name, state: 'per_statement', qual: t.qual,
         withCheck: t.with_check, hashed: true, sqlstate: null,
       })).sort((a, b) => (a.table + a.policy).localeCompare(b.table + b.policy)));

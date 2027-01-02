@@ -64,10 +64,14 @@ export interface Target {
   policies: number;
   id(tenant: Tenant, role: Role): string;
   tenantOf(row: Row, t: Tenants): Tenant | 'other';
+  // SQL for the organization of row x, for a table with no org_id column.
+  orgOf?: string;
   // The owner's rows for the run, inserted inside the run's transaction.
   seed(t: Tenants): string[];
   insert(t: Tenants, id: string, tenant: Tenant): string;
   moveSet(t: Tenants, to: Tenant): string;
+  // A trigger refuses every move of a row: the move steps are policy-only.
+  immovable?: boolean;
   inPlaceSet: string;
   extra?(t: Tenants): Step[];
   // Replaces the generic script for a table whose tenant column is its key.

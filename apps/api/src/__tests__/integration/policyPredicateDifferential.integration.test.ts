@@ -20,6 +20,10 @@ import {
   fixedId, ORG_TENANT, rowId, SEEDED, TENANT_OFFSET, u,
   type Kind, type Role, type Row, type Step, type Target, type Tenant, type Tenants,
 } from './policyPredicateDifferentialModel';
+import {
+  AI_AGENT_RUNS, AUTOMATION_POLICY_COMPLIANCE, DEVICE_PATCH_COMPLIANCE, ELEVATION_REQUESTS, MERGE_STEP, runClauseControls,
+  SECURITY_TARGETS, SEED_MERGED_HISTORY, SOFTWARE_INVENTORY_STATE,
+} from './policyPredicateSecurityTargets';
 import { DEVICE_HARDWARE, DEVICE_RELIABILITY, DEVICE_TARGETS, onMovedDevice, SECURITY_STATUS } from './policyPredicateDeviceTargets';
 import {
   DISCOVERED_ASSETS, DISCOVERY_PROFILES, DROPPED_ASSET, DROPPED_ASSET_MONITOR, MERGED, monitorClauseControls, MOVED_ASSET,
@@ -431,7 +435,7 @@ const ORGANIZATIONS: Target = {
 
 const TARGETS: Target[] = [
   PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES, CUSTOM_FIELD_VALUES, DEVICE_PATCHES, ORGANIZATIONS,
-  ...NETWORK_TARGETS, ...SERVICE_TARGETS, ...DEVICE_TARGETS,
+  ...NETWORK_TARGETS, ...SERVICE_TARGETS, ...DEVICE_TARGETS, ...SECURITY_TARGETS,
 ];
 // The targets the generic script runs on.
 const GENERIC_TARGETS = TARGETS.filter((x) => x.steps === undefined);
@@ -455,8 +459,8 @@ function script(target: Target, t: Tenants): Step[] {
     ...(['A', 'B', 'C'] as Tenant[]).map((k): Step => ({
       name: `insert ${k}`, kind: 'insert', sql: `${target.insert(t, id(k, 'insert'), k)} RETURNING ${cols}`,
     })),
-    { name: 'move A row to B', kind: 'update', sql: `UPDATE ${table} SET ${target.moveSet(t, 'B')} WHERE ${key} = ${u(id('A', 'move'))} RETURNING ${cols}` },
-    { name: 'move B row to A', kind: 'update', sql: `UPDATE ${table} SET ${target.moveSet(t, 'A')} WHERE ${key} = ${u(id('B', 'move'))} RETURNING ${cols}` },
+    { name: 'move A row to B', kind: 'update', policyOnly: target.immovable, sql: `UPDATE ${table} SET ${target.moveSet(t, 'B')} WHERE ${key} = ${u(id('A', 'move'))} RETURNING ${cols}` },
+    { name: 'move B row to A', kind: 'update', policyOnly: target.immovable, sql: `UPDATE ${table} SET ${target.moveSet(t, 'A')} WHERE ${key} = ${u(id('B', 'move'))} RETURNING ${cols}` },
     { name: 'update A row in place', kind: 'update', sql: `UPDATE ${table} SET ${target.inPlaceSet} WHERE ${key} = ${u(id('A', 'update'))} RETURNING ${cols}` },
     { name: 'update B row in place', kind: 'update', sql: `UPDATE ${table} SET ${target.inPlaceSet} WHERE ${key} = ${u(id('B', 'update'))} RETURNING ${cols}` },
     { name: 'delete A row', kind: 'delete', sql: `DELETE FROM ${table} WHERE ${key} = ${u(id('A', 'delete'))} RETURNING ${key}` },
@@ -545,6 +549,10 @@ const CLAUSE_CONTROLS = [
   ...SERVICE_TARGETS.map((x) => [x, orgClauseControls(x.table, wrongPolicy('org_id'),
     x === DEVICE_VULNERABILITIES ? 'device_vulnerabilities' : undefined)] as const),
   ...DEVICE_TARGETS.map((x) => [x, orgClauseControls(x.table, wrongPolicy('org_id'))] as const),
+  // Row security on devices also applies inside the compliance policies and
+  // hides the same rows, so their wrong clause does not look the device up.
+  ...SECURITY_TARGETS.map((x) => [x, x === AI_AGENT_RUNS ? runClauseControls(wrongPolicy('org_id'))
+    : orgClauseControls(x.table, wrongPolicy(x === AUTOMATION_POLICY_COMPLIANCE ? 'device_id' : 'org_id'))] as const),
 ].map(([target, controls]) => ({ name: target.table, target, controls }));
 
 // ---------------------------------------------------------------------------
@@ -576,7 +584,7 @@ async function tableState(tx: TransactionSql, target: Target): Promise<Row[]> {
   return plain(await tx.unsafe(`SELECT ${list.join(', ')} FROM ${table} ORDER BY ${keyOf(target)}`));
 }
 
-async function dependents(tx: TransactionSql, fn: string): Promise<Record<string, number>> {
+async function dependents(tx: TransactionSql, fn: string, targets: Target[]): Promise<Record<string, number>> {
   const rows = await tx<{ tbl: string; n: number }[]>`
     SELECT format('%I.%I', n.nspname, c.relname) AS tbl, count(DISTINCT p.oid)::int AS n
       FROM pg_catalog.pg_policy p
@@ -584,7 +592,7 @@ async function dependents(tx: TransactionSql, fn: string): Promise<Record<string
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
      WHERE d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = ${fn}::regprocedure
-       AND c.oid = ANY (${TARGETS.map((x) => x.table)}::regclass[])
+       AND c.oid = ANY (${targets.map((x) => x.table)}::regclass[])
      GROUP BY 1
   `;
   return Object.fromEntries(rows.map((r) => [r.tbl, r.n]));
@@ -605,7 +613,7 @@ async function runStep(tx: TransactionSql, target: Target, step: Step): Promise<
         await sp`RESET ROLE`;
         await sp`SET LOCAL session_replication_role = replica`;
         present = plain(await sp.unsafe(`
-          SELECT to_jsonb(x)->>'org_id' AS "orgId", to_jsonb(x)->>'partner_id' AS "partnerId", count(*)::int AS n
+          SELECT ${target.orgOf ?? "to_jsonb(x)->>'org_id'"} AS "orgId", to_jsonb(x)->>'partner_id' AS "partnerId", count(*)::int AS n
             FROM ${target.table} x GROUP BY 1, 2 ORDER BY 1, 2`)) as unknown as Present[];
         await sp.unsafe(`SET LOCAL ROLE ${APP_ROLE}`);
       }
@@ -658,9 +666,13 @@ interface RunOptions {
   control?: Control;
   // A statement that makes one policy clause wrong.
   wrongClause?: string;
+  // Bring this target alone to the form and run its script alone; all are seeded.
+  only?: Target;
   // SECURITY DEFINER functions run as a role that row security applies to, as
   // on a server where the migration role is no superuser.
   definersUnderRls?: boolean;
+  // Organization C was merged into B, which then reads C's elevation requests.
+  mergedHistory?: boolean;
 }
 
 const DEFINER_ROLE = 'ppd_definer';
@@ -689,6 +701,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
   const form: Form = opts.convert ? 'per_statement' : 'per_row';
   let result: RunResult | undefined;
   const allowedStates = new Map<string, string[]>();
+  const targets = opts.only ? [opts.only] : TARGETS;
   try {
     await owner.begin('isolation level read committed', async (tx) => {
       await tx`SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '60s', true)`;
@@ -696,22 +709,22 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
       // Bring every target to the run's form, through per_row first: a table
       // may start in either form (the start-up pass converts some tables
       // before any test runs).
-      for (const target of TARGETS) {
+      for (const target of targets) {
         await tx`SELECT public.breeze_policy_predicates_set(${target.table}::regclass, 'per_row')`;
       }
       const changed: Record<string, number> = {};
-      for (const target of TARGETS) {
+      for (const target of targets) {
         const [row] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_set(${target.table}::regclass, ${form}) AS n`;
         changed[target.table] = row!.n;
       }
       if (opts.convert) {
-        expect(changed).toEqual(Object.fromEntries(TARGETS.map((x) => [x.table, x.policies])));
+        expect(changed).toEqual(Object.fromEntries(targets.map((x) => [x.table, x.policies])));
       }
       if (opts.control) await tx.unsafe(CONTROLS[opts.control]);
       if (opts.wrongClause) await tx.unsafe(opts.wrongClause);
 
-      const all = Object.fromEntries(TARGETS.map((x) => [x.table, x.policies]));
-      expect({ one: await dependents(tx, ONE_ARG), three: await dependents(tx, THREE_ARG) })
+      const all = Object.fromEntries(targets.map((x) => [x.table, x.policies]));
+      expect({ one: await dependents(tx, ONE_ARG, targets), three: await dependents(tx, THREE_ARG, targets) })
         .toEqual(opts.convert ? { one: {}, three: all } : { one: all, three: {} });
 
       // A device write takes its organization's partner-export lock and an
@@ -723,6 +736,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
       await tx`SELECT public.breeze_partner_export_lock_orgs_under_exclusive_partners(
         ${[t.org.A, t.org.B, t.org.C].sort()}::uuid[], ${[t.partner1, t.partner2].sort()}::uuid[])`;
       for (const target of TARGETS) for (const s of target.seed(t)) await tx.unsafe(s);
+      if (opts.mergedHistory) for (const s of SEED_MERGED_HISTORY(t)) await tx.unsafe(s);
       const initial = await readState(tx);
       if (opts.definersUnderRls) await tx.unsafe(DEFINERS_UNDER_RLS);
 
@@ -737,7 +751,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
         ? (await tx<{ n: number }[]>`SELECT public.ppd_definer_probe() AS n`)[0]!.n : null;
 
       const steps: StepOutcome[] = [];
-      for (const target of TARGETS) {
+      for (const target of targets) {
         for (const step of script(target, t)) {
           // A write a wrong clause lets through can still be refused by the
           // triggers and foreign keys behind it.
@@ -1088,8 +1102,8 @@ describe('org-access policy forms on two tenants', () => {
   it('system scope sees every row and every write succeeds on every target', async () => {
     const run = await runScript('system', { convert: false });
     for (const target of GENERIC_TARGETS) {
-      // Org C has its factory device and site, and one seeded discovery profile.
-      const withC = [DEVICES, SITES, DISCOVERY_PROFILES].includes(target);
+      // Org C has its factory device and site, one seeded discovery profile and one elevation request.
+      const withC = [DEVICES, SITES, DISCOVERY_PROFILES, ELEVATION_REQUESTS].includes(target);
       expect(tenantsSeen(run, target), target.table).toEqual(withC ? ['A', 'B', 'C'] : ['A', 'B']);
     }
     const generic = new Set(GENERIC_TARGETS.map((x) => x.table));
@@ -1133,6 +1147,8 @@ describe('org-access policy forms on two tenants', () => {
     ['device_hardware', DEVICE_HARDWARE],
     ['security_status', SECURITY_STATUS],
     ['device_reliability', DEVICE_RELIABILITY],
+    ['device_patch_compliance', DEVICE_PATCH_COMPLIANCE],
+    ['device_software_inventory_state', SOFTWARE_INVENTORY_STATE],
   ] as const)('%s: an upsert onto a row the caller cannot see is refused', async (_name, target) => {
     const run = await runScript('org A', { convert: false });
     expect(stepOf(run, target, 'upsert onto own A row')).toMatchObject({ sqlstate: null, rowCount: 1 });
@@ -1144,9 +1160,9 @@ describe('org-access policy forms on two tenants', () => {
   });
 
   it.each(CLAUSE_CONTROLS)('the comparison detects each wrong clause of $name on its own', async ({ target, controls }) => {
-    const oldRun = await runScript('org A', { convert: false });
+    const oldRun = await runScript('org A', { convert: false, only: target });
     for (const { clause, install, step, outcome } of controls) {
-      const wrongRun = await runScript('org A', { convert: true, wrongClause: install });
+      const wrongRun = await runScript('org A', { convert: true, wrongClause: install, only: target });
       const right = stepOf(oldRun, target, step);
       const wrong = stepOf(wrongRun, target, step);
       if (outcome === 'others too') {
@@ -1173,7 +1189,7 @@ describe('org-access policy forms on two tenants', () => {
     }
   }, 120_000);
 
-  it('network asset, alert, ticket, device vulnerability and device detail tables: statements that read no column reach exactly the caller\'s own rows', async () => {
+  it('network asset, alert, ticket, device vulnerability, device detail, security and backup tables: statements that read no column reach exactly the caller\'s own rows', async () => {
     const at = (run: RunResult, target: Target, name: string) => {
       const x = stepOf(run, target, `${name} reading no column`);
       return x.sqlstate ?? x.rowCount;
@@ -1185,7 +1201,7 @@ describe('org-access policy forms on two tenants', () => {
       ['system', ['A', 'B', 'C'], ['partner1', 'partner2']],
     ] as Array<[ContextName, Tenant[], Array<'partner1' | 'partner2'>]>) {
       const run = await runScript(ctx, { convert: false });
-      for (const target of [...NETWORK_TARGETS, ...SERVICE_TARGETS, ...DEVICE_TARGETS]) {
+      for (const target of [...NETWORK_TARGETS, ...SERVICE_TARGETS, ...DEVICE_TARGETS, ...SECURITY_TARGETS]) {
         const label = `${ctx} ${target.table}`;
         // The caller's rows, as the owner counts them just before the step.
         const ids = [...orgs.map((k) => tenants.org[k]), ...partners.map((p) => tenants[p])];
@@ -1333,6 +1349,66 @@ describe('org-access policy forms on two tenants', () => {
     for (const convert of [false, true]) {
       expect(owners(await runScript('partner list {A,B}', { convert }))).toEqual({ ...all('B'), 'public.device_group_memberships': 'absent' });
       expect(owners(await runScript('org A', { convert }))).toEqual(all('A'));
+    }
+  });
+
+  it('the security and backup rows of a moved device follow it, except its agent runs and elevation requests', async () => {
+    const at = (run: RunResult) => Object.fromEntries(SECURITY_TARGETS.filter((x) => x !== AUTOMATION_POLICY_COMPLIANCE)
+      .map((x) => [x.table, stateTenant(run, x, onMovedDevice(x, 'A'))]));
+    const all = (k: Tenant) => Object.fromEntries(SECURITY_TARGETS.filter((x) => x !== AUTOMATION_POLICY_COMPLIANCE).map((x) => [x.table, k]));
+    for (const convert of [false, true]) {
+      expect(at(await runScript('partner list {A,B}', { convert })))
+        .toEqual({ ...all('B'), [AI_AGENT_RUNS.table]: 'A', [ELEVATION_REQUESTS.table]: 'A' });
+      expect(at(await runScript('org A', { convert }))).toEqual(all('A'));
+    }
+  });
+
+  it('an organization merge takes the security and backup rows along in both forms, a refused one takes none', async () => {
+    const merge = async (ctx: ContextName, convert: boolean) => {
+      const s = stepOf(await runScript(ctx, { convert }), SOFTWARE_INVENTORY_STATE, MERGE_STEP);
+      return s.sqlstate ?? Object.fromEntries(s.rows.filter((r) => r.tbl).map((r) => [r.tbl,
+        r.org_id === tenants.org.A ? 'A' : r.org_id === tenants.org.B ? 'B' : r.org_id]));
+    };
+    const all = (k: Tenant) => Object.fromEntries(SECURITY_TARGETS.map((x) => [x.table, k]));
+    for (const convert of [false, true]) {
+      // Agent runs stay with the merged organization.
+      for (const ctx of ['system', 'partner list {A,B}'] as const) expect(await merge(ctx, convert), ctx).toEqual({ ...all('B'), [AI_AGENT_RUNS.table]: 'A' });
+      expect(await merge('org A', convert)).toBe('42501');
+      expect(await merge('org B', convert)).toEqual({});
+    }
+  });
+
+  it('elevation_requests: the surviving organization of a merge reads the merged one\'s requests and writes none of them, in both forms', async () => {
+    const C_ROW = ELEVATION_REQUESTS.id('C', 'keep');
+    for (const [ctx, sees] of [
+      ['org B', true], ['partner 2 list {B}', true], ['two partners {A,B}', true], ['partner list {A,B}', true],
+      ['org A', false], ['partner list {A}', false], ['scope none', false], ['malformed list', false], ['partner empty list', false],
+    ] as Array<[ContextName, boolean]>) {
+      const oldRun = await runScript(ctx, { convert: false, mergedHistory: true, only: ELEVATION_REQUESTS });
+      const newRun = await runScript(ctx, { convert: true, mergedHistory: true, only: ELEVATION_REQUESTS });
+      expect(newRun, ctx).toEqual(oldRun);
+      const at = (name: string) => stepOf(newRun, ELEVATION_REQUESTS, name);
+      expect(at('read before').rows.some((r) => r.id === C_ROW), ctx).toBe(sees);
+      for (const name of ['update C row in place', 'delete C row']) expect(at(name), `${ctx} ${name}`).toMatchObject({ sqlstate: null, rowCount: 0 });
+      expect(newRun.state[ELEVATION_REQUESTS.table]!.find((r) => r.id === C_ROW), ctx)
+        .toEqual(newRun.initial[ELEVATION_REQUESTS.table]!.find((r) => r.id === C_ROW));
+    }
+  }, 120_000);
+
+  it('automation_policy_compliance: a row is visible and writable exactly while its device is in the caller\'s organizations', async () => {
+    const steps = ['read the moved devices\' rows', 'multi-row update the moved devices\' rows'];
+    const reached = async (ctx: ContextName, convert: boolean) => {
+      const run = await runScript(ctx, { convert });
+      return steps.map((x) => stepOf(run, AUTOMATION_POLICY_COMPLIANCE, x).rows.map((r) => r.config_item_name));
+    };
+    for (const convert of [false, true]) {
+      // Each of these callers moved the A device to B and the B device to A, or was refused.
+      for (const ctx of ['system', 'partner list {A,B}'] as const) {
+        expect(await reached(ctx, convert), ctx).toEqual(steps.map(() => ['A on moved device', 'B on moved device']));
+      }
+      expect(await reached('org A', convert)).toEqual(steps.map(() => ['A on moved device']));
+      expect(await reached('org B', convert)).toEqual(steps.map(() => ['B on moved device']));
+      expect(await reached('scope none', convert)).toEqual(steps.map(() => []));
     }
   });
 

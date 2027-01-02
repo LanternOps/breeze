@@ -40,6 +40,16 @@ const LISTED_ROOTS = [
   'public.script_executions',
   'public.device_reliability',
   'public.user_notifications',
+  'public.security_posture_snapshots',
+  'public.security_threats',
+  'public.backup_jobs',
+  'public.elevation_requests',
+  'public.sensitive_data_findings',
+  'public.security_agent_device_status',
+  'public.automation_policy_compliance',
+  'public.device_patch_compliance',
+  'public.ai_agent_runs',
+  'public.device_software_inventory_state',
 ];
 const METRIC_ROOT = 'public.metric_rollups';
 const SAMPLE_ROOT = 'public.topology_interface_samples';
