@@ -1,13 +1,16 @@
-import { useId, type InputHTMLAttributes } from 'react';
+import { useId, useMemo, type InputHTMLAttributes } from 'react';
+import { optionsOrgInit, useListOptionsOrgId } from '../devices/listOptionsOrg';
 import { useSoftwareNameOptions } from '../devices/useSoftwareNameOptions';
 
 /**
  * A text box for the name of one program that offers the full names in the inventory which contain
  * what is typed: a version is compared only for the full name, so "Chrome" alone finds no device.
  * A name that is not offered can be typed all the same, also when the names cannot be read.
+ * The names come from the organization of the list or group that the filter belongs to.
  */
 export function SoftwareNameInput({ onChange, ...input }: InputHTMLAttributes<HTMLInputElement>) {
-  const { softwareOptions, onSoftwareSearch } = useSoftwareNameOptions();
+  const orgId = useListOptionsOrgId();
+  const { softwareOptions, onSoftwareSearch } = useSoftwareNameOptions(useMemo(() => optionsOrgInit(orgId), [orgId]));
   const listId = useId();
   return (
     <>

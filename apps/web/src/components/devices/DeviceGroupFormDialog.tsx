@@ -36,6 +36,7 @@ import { Dialog } from "../shared/Dialog";
 import { ErrorState } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { FilterBuilder } from "../filters/FilterBuilder";
+import { ListOptionsOrgContext } from "./listOptionsOrg";
 import { FilterPreview } from "../filters/FilterPreview";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
@@ -837,12 +838,14 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                   {t("deviceGroupsPage.devicesMatchingTheseConditionsWillAutomatically")}
                 </p>
               </div>
-              <FilterBuilder
-                value={form.filterConditions}
-                onChange={(conditions) => setForm((prev) => ({ ...prev, filterConditions: conditions }))}
-                filterFields={ruleFields}
-                showPreview={false}
-              />
+              <ListOptionsOrgContext.Provider value={readOrgId ?? null}>
+                <FilterBuilder
+                  value={form.filterConditions}
+                  onChange={(conditions) => setForm((prev) => ({ ...prev, filterConditions: conditions }))}
+                  filterFields={ruleFields}
+                  showPreview={false}
+                />
+              </ListOptionsOrgContext.Provider>
               {showLagHint && (
                 <p data-testid="group-rule-lag-hint" className="text-xs text-muted-foreground">
                   {t("deviceGroupForm.lagHint", { minutes: TIME_RELATIVE_LAG_MINUTES })}
