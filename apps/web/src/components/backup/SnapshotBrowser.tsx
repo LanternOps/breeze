@@ -831,7 +831,7 @@ export default function SnapshotBrowser() {
   if (pageError && snapshots.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{pageError}</p>
+        <p role="alert" className="text-sm text-destructive">{pageError}</p>
         <button
           type="button"
           ref={readButton}

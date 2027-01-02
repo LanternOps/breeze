@@ -150,6 +150,7 @@ describe('Refresh', () => {
     button.focus();
     fireEvent.click(button);
     const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('alert')).toHaveTextContent('The snapshots could not be loaded.');
     expect(retry).toHaveFocus();
     list = () => json({ data: [snapshot] });
     fireEvent.click(retry);

@@ -772,6 +772,18 @@ describe('HypervDashboard: the focus stays while a host is asked', () => {
     expect(button).toBeInTheDocument();
   });
 
+  it('the empty page has the region too, and it is the same one when the first machines are found', async () => {
+    vms = [];
+    await press(/Run discovery/);
+    const region = screen.getByTestId('hyperv-results');
+    expect(region).toBeEmptyDOMElement();
+    vms = [vm];
+    await act(async () => answer.answer(stored()));
+    await screen.findByRole('heading', { name: 'Hyper-V Backup' });
+    expect(screen.getByTestId('hyperv-results')).toBe(region);
+    await waitFor(() => expect(region).toHaveTextContent('Hyper-V discovery completed.'));
+  });
+
   it('leaves a person alone who went on meanwhile', async () => {
     await press(/Discover VMs/);
     const refresh = screen.getByRole('button', { name: 'Refresh' });

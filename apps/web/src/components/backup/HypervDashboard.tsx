@@ -299,6 +299,23 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
     );
   };
 
+  // There before its text, or a screen reader may miss it. The key keeps it the
+  // same one when the first machines replace the empty page.
+  const results = (
+    <div key="results" role="status" className="space-y-6 empty:sr-only" data-testid="hyperv-results">
+      {error && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+          {error}
+        </div>
+      )}
+      {message && (
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
+          {message}
+        </div>
+      )}
+    </div>
+  );
+
   if (loading && vms.length === 0) {
     return (
       <div className="flex items-center justify-center py-16">
@@ -313,7 +330,7 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
   if (error && vms.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p role="alert" className="text-sm text-destructive">{error}</p>
         <button
           type="button"
           onClick={fetchData}
@@ -343,7 +360,8 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
 
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
-        <Monitor className="h-12 w-12 text-muted-foreground/40" />
+        {results}
+        <Monitor className="mt-4 h-12 w-12 text-muted-foreground/40" />
         <h3 className="mt-4 text-base font-semibold text-foreground">{emptyStateTitle}</h3>
         {canExecute && (
           <p className="mt-1 text-sm text-muted-foreground">
@@ -460,19 +478,7 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
         </div>
       </div>
 
-      {/* There before its text, or a screen reader may miss it. */}
-      <div role="status" className="space-y-6 empty:sr-only" data-testid="hyperv-results">
-        {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-            {error}
-          </div>
-        )}
-        {message && (
-          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
-            {message}
-          </div>
-        )}
-      </div>
+      {results}
 
       {linkNotice}
       {staleHosts.length > 0 && (
