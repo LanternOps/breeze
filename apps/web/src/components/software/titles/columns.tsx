@@ -41,7 +41,7 @@ function knownStatus(status: string): PolicyStatus {
 }
 
 const VERSIONS_SHOWN = 3;
-const VERSION_CLASS = 'inline-flex items-center rounded-full border bg-muted/30 px-2 py-0.5 text-xs';
+const VERSION_CLASS = 'inline-flex max-w-full items-center rounded-full border bg-muted/30 px-2 py-0.5 text-xs';
 
 /** The most frequent versions, and on request all of them; each opens the devices that have it. */
 function VersionsCell({ row, onOpen }: { row: SoftwareTitleRow; onOpen: SoftwareTitleColumnOptions['onOpen'] }) {
@@ -53,7 +53,8 @@ function VersionsCell({ row, onOpen }: { row: SoftwareTitleRow; onOpen: Software
     <div className="flex flex-wrap gap-1">
       {(all ? versions : versions.slice(0, VERSIONS_SHOWN)).map(({ version, count }) => {
         const formatted = formatNumber(count);
-        const text = <>{version}<span className="ml-1 text-muted-foreground">({formatted})</span></>;
+        // The card of a phone keeps the words of a chip whole, except under `break-words` (ResponsiveTable.tsx).
+        const text = <><span className="min-w-0 break-words">{version}</span><span className="ml-1 text-muted-foreground">({formatted})</span></>;
         return withList.has(version) ? (
           <button
             key={version}

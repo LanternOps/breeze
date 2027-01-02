@@ -80,7 +80,7 @@ export function JobsMigrationBanner({
           data-testid="jobs-migration-convert-all"
           disabled={busy}
           onClick={convertAll}
-          className="h-9 shrink-0 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:opacity-60"
+          className="min-h-9 shrink-0 rounded-md border bg-background px-3 py-1 text-sm font-medium hover:bg-muted disabled:opacity-60"
         >
           {busy ? t('jobs.migration.converting') : t('jobs.migration.convertAll')}
         </button>

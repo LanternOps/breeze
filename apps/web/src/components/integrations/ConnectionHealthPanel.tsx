@@ -141,7 +141,7 @@ export default function ConnectionHealthPanel({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">{inc.displayName}</span>
+                        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{inc.displayName}</span>
                         {scope ? (
                           <span
                             data-testid="connection-health-row-scope"

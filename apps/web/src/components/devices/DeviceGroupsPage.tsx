@@ -241,9 +241,9 @@ function GroupDashboardToggle({ dashboard, groupId }: { dashboard: DashboardGrou
       onClick={() => void dashboard.toggle(groupId)}
       disabled={blocked || dashboard.pendingId === groupId}
       title={blocked ? t("deviceGroupsPage.dashboard.limit", { count: MAX_DASHBOARD_GROUPS }) : undefined}
-      className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex min-h-9 items-center gap-2 rounded-md border px-3 py-1 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <LayoutDashboard className="h-4 w-4" />
+      <LayoutDashboard className="h-4 w-4 shrink-0" />
       {shown ? t("deviceGroupsPage.dashboard.remove") : t("deviceGroupsPage.dashboard.show")}
     </button>
   );

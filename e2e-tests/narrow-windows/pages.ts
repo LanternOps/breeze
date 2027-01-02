@@ -1,3 +1,4 @@
+import { IN_GERMAN } from './language';
 import { COMPOUND, EMAIL, FOUR_WORDS, ID, URL_60, WORD } from './names';
 
 export type PageUnderTest = {
@@ -15,6 +16,22 @@ export type PageUnderTest = {
   opensDialog?: true;
 };
 
+/** The words of `shows` that come from the page's language or its way to write a number, and not from an answer alone. */
+const GERMAN: Record<string, string> = {
+  'revealed the key': 'hat den Schlüssel angezeigt',
+  'Key baseline recorded': 'Referenzschlüssel gespeichert',
+  '2 legacy rules could not be converted': '2 alte Regeln konnten nicht',
+  [`Policy violations: ${COMPOUND}`]: `Richtlinienverstöße: ${COMPOUND}`,
+  '87% confidence': '87 % Konfidenz',
+  'AI-drafted reply': 'KI-Antwortentwurf',
+  'Bank transfer': 'Banküberweisung',
+  [`Assign ${WORD}`]: `${WORD} zuweisen`,
+  'Custom Fields': 'Benutzerdefinierte Felder',
+  '98.77': '98,77',
+  '12.50': '12,50',
+  '12,496.14': '12.496,14',
+};
+
 const pages = (shows: string[], ...paths: string[]): PageUnderTest[] => paths.map((path) => ({ path, shows }));
 /** The panel of this very tab (overflowPanelId in OverflowTabs.tsx), not one that is still open. */
 export const panelOf = (name: string): string => `main [role="tabpanel"][id$="-${name}-panel"]`;
@@ -30,7 +47,7 @@ const text = `${WORD} ${COMPOUND}`, description = `${text} ${URL_60}`;
  * stand in many answers. So each entry waits for words that only the answers of its own parts hold.
  * One long name is enough where a single answer fills the page.
  */
-export const PAGES: PageUnderTest[] = [
+const IN_ENGLISH: PageUnderTest[] = [
   ...pages(['Disk is nearly full on the file server', 'Baseline for the harbour office', 'harbour-03', 'Kiosks of the harbour'], '/'),
   ...pages(['harbour-03'], '/devices', '/patches'),
   ...pages(['Kiosks of the harbour', `${WORD} ${URL_60}`], '/devices/groups'),
@@ -98,3 +115,6 @@ export const PAGES: PageUnderTest[] = [
   { path: '/profile', shows: ['Key of the harbour office', 'Sign-in of the harbour office'], leadsTo: '/settings/profile' },
   { path: '/login', shows: [COMPOUND], signedOut: true },
 ];
+
+export const PAGES: PageUnderTest[] = !IN_GERMAN ? IN_ENGLISH
+  : IN_ENGLISH.map((page) => ({ ...page, shows: page.shows.map((words) => GERMAN[words] ?? words) }));

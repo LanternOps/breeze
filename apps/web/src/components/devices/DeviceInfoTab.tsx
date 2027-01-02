@@ -345,8 +345,8 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
       role="status"
       className={
         cleared || lastKnown
-          ? `rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm ${NEUTRAL_CHIP_TEXT}`
-          : "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+          ? `rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm [overflow-wrap:anywhere] ${NEUTRAL_CHIP_TEXT}`
+          : "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere]"
       }
     >
       <p className="font-medium">{title}</p>
@@ -623,7 +623,7 @@ function GpuInfoRow({ value }: { value: string | null | undefined }) {
       <dt className="text-sm text-muted-foreground">
         {t("deviceInfoTab.gpu")}
       </dt>
-      <dd className="space-y-1 text-sm font-medium text-right">
+      <dd className="min-w-0 space-y-1 text-sm font-medium text-right [overflow-wrap:anywhere]">
         {gpuModels.length > 0
           ? gpuModels.map((model, index) => (
               <div key={`${model}-${index}`}>{model}</div>
