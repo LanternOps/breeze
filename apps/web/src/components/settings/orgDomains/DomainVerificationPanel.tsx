@@ -292,7 +292,7 @@ export function DomainVerificationPanel({ orgId, domain, availability, onChanged
       )}
 
       {!domain.isActive && (
-        <p className="text-xs text-amber-700" data-testid="domain-verify-inactive">{t('orgDomains.verify.inactive')}</p>
+        <p className="text-xs text-warning-ink" data-testid="domain-verify-inactive">{t('orgDomains.verify.inactive')}</p>
       )}
 
       {/* Always mounted, so screen readers announce a result that appears in it. */}

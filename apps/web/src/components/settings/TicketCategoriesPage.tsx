@@ -570,7 +570,7 @@ export default function TicketCategoriesPage() {
                           ))}
                         </select>
                       </div>
-                      <p className="col-span-2 text-xs text-amber-700" data-testid="ticket-category-sla-direction-note">
+                      <p className="col-span-2 text-xs text-warning-ink" data-testid="ticket-category-sla-direction-note">
                         {t('ticketCategoriesPage.categorySlaOverridesOrgNote')}
                       </p>
                       {SLA_FIELDS.map(({ field, id, testId, label }) => {

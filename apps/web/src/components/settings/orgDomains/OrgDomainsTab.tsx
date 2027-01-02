@@ -236,7 +236,7 @@ export default function OrgDomainsTab({ orgId }: Props) {
           {stateLabel(t, row)}
         </span>
         {row.state === 'verified' && !row.usableForSignIn && (
-          <p className="mt-1 text-xs text-amber-700" data-testid={`${id}-not-current-${row.id}`}>
+          <p className="mt-1 text-xs text-warning-ink" data-testid={`${id}-not-current-${row.id}`}>
             {row.isActive ? t('orgDomains.notCurrent') : t('orgDomains.inactiveSuspended')}
           </p>
         )}

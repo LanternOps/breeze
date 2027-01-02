@@ -174,7 +174,7 @@ function ActionLine({ row, t }: { row: PortalDirectoryActionRow; t: TFunction })
           {row.keepsPassword && (
             <span
               data-testid={`portal-directory-tag-keeps-password-${row.identityId}`}
-              className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700"
+              className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
             >
               {t('portalDirectory.tags.keepsPassword')}
             </span>

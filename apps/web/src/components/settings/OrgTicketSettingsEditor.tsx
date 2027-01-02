@@ -416,7 +416,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
         <p className="mt-1 text-sm text-muted-foreground">
           {t('orgTicketSettingsEditor.sla.description')}
         </p>
-        <p className="mt-1 text-xs text-amber-700" data-testid="org-ticket-sla-direction-note">
+        <p className="mt-1 text-xs text-warning-ink" data-testid="org-ticket-sla-direction-note">
           {t('orgTicketSettingsEditor.sla.categoryOverridesNote')}
         </p>
         <PermissionFieldset allowed={mayChange} note={false} className="mt-4 overflow-x-auto">
