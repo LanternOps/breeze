@@ -1419,6 +1419,7 @@
     "loadingProviderStatus": "{{provider}} durumu yükleniyor… ",
     "reconnectRequired": "Yeniden bağlanma gerekli ",
     "environment": "Çevre",
+    "connectedSince": "Bağlantı tarihi",
     "invoicePush": "Fatura aktarma",
     "controlWhenIssuedInvoicesAreSentToProvider": "Düzenlenen faturaların {{provider}} hizmetine ne zaman gönderileceğini kontrol edin. ",
     "disconnect": "Bağlantıyı kes ",

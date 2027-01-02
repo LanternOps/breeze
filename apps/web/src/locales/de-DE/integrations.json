@@ -1419,6 +1419,7 @@
     "loadingProviderStatus": "{{provider}}-Status wird geladen…",
     "reconnectRequired": "Erneute Verbindung erforderlich",
     "environment": "Umwelt",
+    "connectedSince": "Verbunden seit",
     "invoicePush": "Rechnungs-Push",
     "controlWhenIssuedInvoicesAreSentToProvider": "Kontrollieren Sie, wann ausgestellte Rechnungen an {{provider}} gesendet werden.",
     "disconnect": "Trennen",

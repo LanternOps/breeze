@@ -1398,6 +1398,7 @@
     "loadingProviderStatus": "Loading {{provider}} status… ",
     "reconnectRequired": "Reconnect required ",
     "environment": "Environment",
+    "connectedSince": "Connected since",
     "invoicePush": "Invoice push",
     "controlWhenIssuedInvoicesAreSentToProvider": "Control when issued invoices are sent to {{provider}}. ",
     "disconnect": "Disconnect ",

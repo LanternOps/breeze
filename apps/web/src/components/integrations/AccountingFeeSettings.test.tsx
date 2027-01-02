@@ -16,3 +16,8 @@ it('saves one nullable provider-specific ref and reports failure without losing 
   await waitFor(()=>expect(onSaved).toHaveBeenCalledWith({feeIncomeItemRef:'fee-item',feeIncomeAccountRef:null}));
   expect(JSON.parse(vi.mocked(fetchWithAuth).mock.calls[1]![1]!.body as string)).toEqual({feeIncomeItemRef:'fee-item'});
 });
+
+it('Save looks like the button Refresh on the same page',()=>{
+  render(<AccountingFeeSettings provider="quickbooks" itemRef={null} accountRef={null} disabled={false} onSaved={vi.fn()}/>);
+  expect(screen.getByTestId('autopay-accounting-fee-save')).toHaveClass('inline-flex','h-9','rounded-md','border','px-3','text-sm','font-medium');
+});

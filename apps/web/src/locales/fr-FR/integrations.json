@@ -1419,6 +1419,7 @@
     "loadingProviderStatus": "Chargement du statut de {{provider}}... ",
     "reconnectRequired": "Reconnexion requise ",
     "environment": "Environnement",
+    "connectedSince": "Connecté depuis",
     "invoicePush": "Push de factures",
     "controlWhenIssuedInvoicesAreSentToProvider": "Contrôlez quand les factures émises sont envoyées à {{provider}}. ",
     "disconnect": "Déconnecter ",
