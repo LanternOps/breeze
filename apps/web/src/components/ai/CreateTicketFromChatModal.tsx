@@ -53,6 +53,7 @@ export default function CreateTicketFromChatModal({
   );
   const [billableOverride, setBillableOverride] = useState<boolean | undefined>(undefined);
   const titleId = useId();
+  const about = [orgName ?? draft?.orgName, deviceHostname ?? draft?.deviceHostname].filter(Boolean).join(" - ");
 
   const resolutionMissing =
     status === "resolved" && resolutionNote.trim().length === 0;
@@ -86,12 +87,11 @@ export default function CreateTicketFromChatModal({
         <h3 id={titleId} className="text-base font-semibold">
           {t("createTicketFromChatModal.title")}
         </h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {orgName ?? draft?.orgName ?? t("common:labels.organization")}
-          {(deviceHostname ?? draft?.deviceHostname)
-            ? ` - ${deviceHostname ?? draft?.deviceHostname}`
-            : ""}
-        </p>
+        {about && (
+          <p className="mt-1 text-xs text-muted-foreground" data-testid="create-ticket-from-chat-about">
+            {about}
+          </p>
+        )}
 
         <div className="mt-4 space-y-3">
           <label className="block text-sm">

@@ -439,3 +439,25 @@ describe('WorkspaceChatPanel - Create ticket', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });
+
+describe('WorkspaceChatPanel - the ticket form after the draft failed', () => {
+  const openForm = async (orgId: string | null) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    store.draftTicketFromChat.mockReset().mockRejectedValue(new Error('no draft'));
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme Dental' }] as never });
+    render(<WorkspaceChatPanel tab={baseTab({ orgId, messages: [{ role: 'assistant', content: 'done' }] }) as any} />);
+    fireEvent.click(screen.getByRole('button', { name: /create ticket/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled());
+  };
+  afterEach(() => { useOrgStore.setState({ organizations: [] }); });
+
+  it('names the organization of the conversation', async () => {
+    await openForm('o1');
+    expect(screen.getByTestId('create-ticket-from-chat-about')).toHaveTextContent(/^Acme Dental$/);
+  });
+
+  it.each([null, 'o-unknown'])('has no line for an organization without a name (%s)', async (orgId) => {
+    await openForm(orgId);
+    expect(screen.queryByTestId('create-ticket-from-chat-about')).toBeNull();
+  });
+});
