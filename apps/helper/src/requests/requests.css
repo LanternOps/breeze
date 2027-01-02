@@ -1,0 +1,53 @@
+/* Requests: what an ended conversation, the reply box and the send form say. */
+
+.ws-request-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px var(--ws-shell-gutter);
+  border-top: 1px solid var(--ws-border-subtle);
+  font-size: var(--ws-text-13);
+}
+
+.ws-request-ended .ws-request-error {
+  margin: 0;
+}
+
+.ws-request-hint {
+  margin: 6px 0 0;
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+}
+
+/* Cancel and Delete draft go to a second line before they get too narrow. */
+.ws-request-form .ws-request-actions {
+  flex-wrap: wrap;
+}
+
+.ws-request-delete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  font-size: var(--ws-text-13);
+  color: var(--ws-ink);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-control);
+}
+
+.ws-request-delete p {
+  flex: 1 1 200px;
+  margin: 0;
+}
+
+/* On New request while a draft is kept. */
+.ws-request-draft {
+  margin-left: 4px;
+  padding: 0 6px;
+  font-size: var(--ws-text-11);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}

@@ -368,6 +368,12 @@ describe('the request proposal card', () => {
     expect(requests.view).toEqual({ kind: 'form' });
     expect(requests.draft).toMatchObject({ text: 'It stopped printing after the update.', wantsPerson: true });
     expect(posts()).toHaveLength(1);
+    // Cancel keeps the draft: the same button again does not put the summary in twice.
+    act(() => useRequestsStore.getState().setDraft({ text: 'It stopped printing after the update. Room 4.' }));
+    act(() => useRequestsStore.getState().show({ kind: 'list' }));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Send a request: Printer offline' }));
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'form' });
+    expect(useRequestsStore.getState().draft.text).toBe('It stopped printing after the update. Room 4.');
   });
 
   it('a summary that imitates a disclosure line stays inside the quoted block', async () => {

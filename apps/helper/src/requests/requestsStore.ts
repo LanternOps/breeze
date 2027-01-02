@@ -334,6 +334,11 @@ export function canSend(draft: RequestDraft): boolean {
 }
 
 
+/** The person put something in the form: what Delete draft deletes and the list marks as a draft. */
+export function hasDraft(draft: RequestDraft, image: PreparedImage | null): boolean {
+  return !!draft.text || draft.blocking !== null || !!draft.contactHint || !!image;
+}
+
 /** Errors that mean the server refused the request, or that it was never sent. */
 const NOT_FILED = new Set<RequestErrorKind>(['rate_limited', 'unavailable', 'service_off', 'reconnecting', 'gone']);
 
@@ -382,6 +387,8 @@ export interface RequestsState {
   thread: RequestThreadView | null;
   threadLoading: boolean;
   threadError: RequestErrorKind | null;
+  /** The last refresh of the thread shown did not succeed: what is shown, `live` included, may be out of date. */
+  threadStale: boolean;
   /** The thread view is mounted and the page is visible (set by RequestThread). */
   threadOnScreen: boolean;
   draft: RequestDraft;
@@ -391,6 +398,11 @@ export interface RequestsState {
   sendError: RequestErrorKind | null;
   replyDrafts: Record<string, ReplyDraft>;
   replyState: Record<string, ReplyState>;
+  /**
+   * Requests with an accepted reply that no refresh has shown yet: `checking`
+   * while the refresh after it runs, `unseen` once that did not bring it.
+   */
+  repliesUnseen: Record<string, 'checking' | 'unseen'>;
   /** The screenshot attached on the send form, not yet sent (memory only). */
   draftImage: PreparedImage | null;
   /** Screenshots per request: approved in a reply box, or waiting to be sent after the form. */
@@ -438,6 +450,8 @@ export interface RequestsState {
 
 /** The highest sequence acknowledged (or being acknowledged) per request in this window. */
 let acknowledged = new Map<string, bigint>();
+/** Where the view went when the server answered for another request, while a reply to the first was on its way. */
+const followed = new Map<string, string>();
 let loading: Promise<void> | null = null;
 /** Bumped by every navigation; a thread answer for an older one is not shown. */
 let viewToken = 0;
@@ -473,6 +487,16 @@ export function isLive(live: { name: string } | null | undefined): boolean {
 export function liveName(live: { name: string } | null | undefined): string | null {
   const name = typeof live?.name === 'string' ? live.name.trim() : '';
   return name || null;
+}
+
+/** The request on screen is gone, or requests are turned off: nothing more arrives and nothing can be sent. */
+export function threadEnded(error: RequestErrorKind | null): error is 'gone' | 'unavailable' {
+  return error === 'gone' || error === 'unavailable';
+}
+
+/** A list error that the connection or the server coming back can end, so trying again by itself makes sense. */
+export function worthRetrying(error: RequestErrorKind | null): boolean {
+  return error === 'network' || error === 'failed';
 }
 
 function sameFields(a: object, b: object): boolean {
@@ -563,20 +587,80 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
   /**
    * Fetch a thread and, if `wanted()` still holds when it arrives, display
    * it. The view follows the request the server returned (the head of a
-   * moved request).
+   * moved request). A thread already shown stays when the fetch fails, marked
+   * stale; that it has ended stays said until an answer says otherwise.
    */
   const fetchThread = async (id: string, wanted: () => boolean): Promise<RequestThreadView | null> => {
-    set({ threadLoading: true, threadError: null });
+    const shownError = () => {
+      const { thread, threadError } = get();
+      return thread && thread.request.id === viewingId() && threadEnded(threadError) ? threadError : null;
+    };
+    set({ threadLoading: true, threadError: shownError() });
     const res = await call<unknown>(`/${encodeURIComponent(id)}`, 'GET');
     if (!wanted()) return null;
     if (!res.ok || !isThread(res.body)) {
-      set({ threadLoading: false, threadError: res.ok ? 'failed' : res.error });
+      const error = res.ok ? 'failed' : res.error;
+      set({
+        threadLoading: false,
+        threadError: threadEnded(error) ? error : (shownError() ?? error),
+        // A 429 is an answer: the server is there, and asks for a pause.
+        ...(error === 'rate_limited' ? {} : { threadStale: true }),
+      });
       return null;
     }
     const thread = res.body;
-    set({ thread, threadLoading: false, view: { kind: 'thread', id: thread.request.id } });
+    const from = viewingId();
+    if (from && from !== thread.request.id) carryUnsent(from, thread.request.id);
+    refreshed(from, thread.request.id);
+    set({ thread, threadLoading: false, threadError: null, threadStale: false, view: { kind: 'thread', id: thread.request.id } });
     syncListLine(thread);
     return thread;
+  };
+
+  /**
+   * A refresh worked: what it shows holds every accepted reply. After one that
+   * did not, the connection is back, so a list that could not be read is read,
+   * once.
+   */
+  const refreshed = (...ids: Array<string | null>) => {
+    const { repliesUnseen, threadStale, listError } = get();
+    if (ids.some((id) => id && repliesUnseen[id])) {
+      set({ repliesUnseen: Object.fromEntries(Object.entries(repliesUnseen).filter(([id]) => !ids.includes(id))) });
+    }
+    if (threadStale && worthRetrying(listError)) void get().load();
+  };
+
+  /**
+   * The view goes from one request to the one it was merged into: what was
+   * typed and attached but not sent goes along. While a reply is on its way
+   * its text is not known to be unsent; `reply` carries the rest when it ends.
+   */
+  const carryUnsent = (from: string, to: string) => {
+    if (get().replyState[from]?.replying) {
+      followed.set(from, to);
+      return;
+    }
+    const draft = get().replyDrafts[from];
+    if (draft?.body.trim()) settleReplyDraft(from, draft, to, false);
+    const shot = get().shots[from];
+    if (shot && !shot.busy) moveShot(from, to, shot.error);
+  };
+  /** The reply to `id` ended: carry what it left, and why it was refused, to where the view went meanwhile. */
+  const carryAfterReply = (id: string) => {
+    const to = followed.get(id);
+    if (!to) return;
+    followed.delete(id);
+    const error = get().replyState[id]?.error ?? null;
+    carryUnsent(id, to);
+    if (error) {
+      setReplyState(id, IDLE);
+      setReplyState(to, { replying: false, error });
+    }
+  };
+
+  /** Written only when it changes: an unchanged tick writes nothing. */
+  const setStale = (threadStale: boolean) => {
+    if (get().threadStale !== threadStale) set({ threadStale });
   };
 
   /** Keep the list's line for this request in step without reordering it. */
@@ -800,6 +884,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     thread: null,
     threadLoading: false,
     threadError: null,
+    threadStale: false,
     threadOnScreen: false,
     draft: readDraft(),
     formFocus: false,
@@ -807,6 +892,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     sendError: null,
     replyDrafts: readReplyDrafts(),
     replyState: {},
+    repliesUnseen: {},
     draftImage: null,
     shots: {},
     shotsNotMoved: {},
@@ -833,7 +919,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       forgetFailedThumbnails();
       const token = ++viewToken;
       set({ view: { kind: 'thread', id } });
-      if (get().thread?.request.id !== id) set({ thread: null });
+      if (get().thread?.request.id !== id) set({ thread: null, threadStale: false });
       await fetchThread(id, () => token === viewToken && viewingId() === id);
     },
 
@@ -841,7 +927,10 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       viewToken++;
       const view: RequestsView = shown.kind === 'form' ? { kind: 'form' } : shown;
       const formFocus = shown.kind === 'form' && 'focus' in shown && shown.focus === true;
-      set({ view, formFocus, sendError: null, threadError: null });
+      // Choosing the request on screen again does not take back that it has ended.
+      const { view: before, thread, threadError } = get();
+      const same = before.kind === 'thread' && view.kind === 'thread' && before.id === view.id && thread?.request.id === view.id;
+      set({ view, formFocus, sendError: null, threadError: same && threadEnded(threadError) ? threadError : null });
       if (view.kind === 'thread') void get().open(view.id);
     },
 
@@ -982,6 +1071,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       const draft = get().replyDrafts[id];
       if (get().replyState[id]?.replying || own?.busy || waiting(own ?? undefined)) return;
       if (!draft?.body.trim() && !own) return;
+      followed.delete(id);
       setReplyState(id, { replying: true, error: null });
       /** The request moved: the text and the screenshot go to the head together, and stop there. */
       const moveWithShot = async (to: RequestSummary, kept: ReplyDraft) => {
@@ -1002,6 +1092,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         if (!attachmentId) {
           // Nothing is sent without the screenshot; the text and image stay.
           setReplyState(id, IDLE);
+          carryAfterReply(id);
           return;
         }
         patchShot(id, { busy: false });
@@ -1041,6 +1132,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         const error: RequestErrorKind = head && movedTo(res.body) ? 'moved' : conflict ? 'maybe_sent' : res.error;
         settleReplyDraft(id, sent, target, false);
         setReplyState(target, { replying: false, error });
+        carryAfterReply(id);
         // Show the conversation the kept draft now belongs to, or the one
         // that may already hold this reply.
         if (head || conflict) await refreshShown(id, target);
@@ -1048,9 +1140,16 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       }
       settleReplyDraft(id, sent, target, true);
       setReplyState(target, IDLE);
+      const shownId = followed.get(id) ?? id;
+      carryAfterReply(id);
       // A reply on a closed request starts a linked one: show that thread.
       if (isSummary(continuation)) upsert(continuation);
-      await refreshShown(id, isSummary(continuation) ? continuation.id : target);
+      // The box is empty now: when the refresh does not bring the reply, the
+      // thread says that it was sent, or it would be typed again.
+      set({ repliesUnseen: { ...get().repliesUnseen, [shownId]: 'checking' } });
+      await refreshShown(shownId, isSummary(continuation) ? continuation.id : target);
+      const { repliesUnseen } = get();
+      if (repliesUnseen[shownId]) set({ repliesUnseen: { ...repliesUnseen, [shownId]: 'unseen' } });
     },
 
     markRead: (id, throughSeq) => acknowledge(id, throughSeq, false),
@@ -1123,19 +1222,25 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       const stillShown = now?.request.id === shown?.request.id && now?.cursor === shown?.cursor;
       if (token !== viewToken || viewingId() !== id || !stillShown || get().threadLoading) return { kind: 'ok' };
       if (!res.ok) {
-        if (res.error === 'gone' || res.error === 'unavailable') {
-          set({ threadError: res.error });
+        if (threadEnded(res.error)) {
+          set({ threadError: res.error, threadStale: true });
           return { kind: 'stop' };
         }
+        setStale(true);
         return { kind: 'failed' };
       }
-      if (!isThread(res.body)) return { kind: 'failed' };
+      if (!isThread(res.body)) {
+        setStale(true);
+        return { kind: 'failed' };
+      }
       // Another request answered (this one continues as a new request): its
       // messages follow another cursor, so show its whole window instead.
       if (res.body.request.id !== id) {
         await refreshShown(id, res.body.request.id);
         return { kind: 'ok' };
       }
+      refreshed(id);
+      setStale(false);
       if (now && unchanged(now, res.body)) return { kind: 'ok' };
       const thread = mergeThread(now, res.body);
       set({ thread, ...(now ? {} : { threadError: null }) });
@@ -1208,6 +1313,7 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     }
   }
   acknowledged = new Map();
+  followed.clear();
   loading = null;
   viewToken = 0;
   polledId = null;
@@ -1221,6 +1327,7 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     thread: null,
     threadLoading: false,
     threadError: null,
+    threadStale: false,
     threadOnScreen: false,
     draft: readDraft(),
     formFocus: false,
@@ -1228,6 +1335,7 @@ export function resetRequestsForTests({ keepStorage = false }: { keepStorage?: b
     sendError: null,
     replyDrafts: readReplyDrafts(),
     replyState: {},
+    repliesUnseen: {},
     draftImage: null,
     shots: {},
     shotsNotMoved: {},

@@ -3,15 +3,18 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useT, useUiContext } from '../i18n/uiContext';
 import { MessageMarkdown } from '../lib/messageMarkdown';
 import { usePartnerName } from '../shell/identity';
+import { trayOsFor } from '../welcome/TrayHint';
+import { focusLost } from './focusLost';
 import { useFollowScroll } from './followScroll';
 import { LiveLine } from './LiveLine';
 import { RequestError } from './RequestError';
-import { REQUEST_TEXT_MAX, useRequestsStore, type RequestMessage } from './requestsStore';
+import { REQUEST_TEXT_MAX, threadEnded, useRequestsStore, type RequestMessage } from './requestsStore';
 import { ScreenshotPicker } from './ScreenshotPicker';
 import { MessageShots, ShotNotMoved, ShotProblem, ShotRetry, useWaitUntil } from './ThreadScreenshots';
 import { stateClass, stateLabelKey } from './stateLabel';
 import { useThreadPoll } from './threadPoll';
 import { onWindowShown, windowFocused } from './windowShowing';
+import './requests.css';
 
 /** "10:09" today, else "7 Dec, 10:09", in the session locale. */
 export function formatWhen(iso: string, locale: string, now: Date = new Date()): string {
@@ -27,6 +30,8 @@ export function formatWhen(iso: string, locale: string, now: Date = new Date()):
     return new Intl.DateTimeFormat('en', options).format(when);
   }
 }
+
+const onMac = () => trayOsFor(navigator.platform ?? '', navigator.userAgent ?? '') === 'macos';
 
 const isVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
 
@@ -46,13 +51,16 @@ export function RequestThread({ id }: { id: string }) {
   const thread = useRequestsStore((s) => (s.thread?.request.id === id ? s.thread : null));
   const loadingThread = useRequestsStore((s) => s.threadLoading);
   const threadError = useRequestsStore((s) => s.threadError);
+  const stale = useRequestsStore((s) => s.threadStale);
   const onScreen = useRequestsStore((s) => s.threadOnScreen);
-  const { setThreadOnScreen, markRead, open, show } = useRequestsStore.getState();
+  const { setThreadOnScreen, markRead, open } = useRequestsStore.getState();
   const [visible, setVisible] = useState(isVisible);
   // Bumped when the native window is shown again, to re-run the read check.
   const [shownTick, setShownTick] = useState(0);
   // Fresh while on screen: every 3 s while a technician is here, else 20 s (W08).
-  useThreadPoll(id);
+  // A thread that has ended is not asked for again until an answer opens it up.
+  const ended = threadEnded(threadError) ? threadError : null;
+  useThreadPoll(id, !!ended);
   const follow = useFollowScroll(thread?.messages[thread.messages.length - 1]?.id ?? null);
 
   // On screen = this view is mounted and the page is visible (the store adds
@@ -83,25 +91,27 @@ export function RequestThread({ id }: { id: string }) {
 
   // When a thread arrives and focus is nowhere useful (the list it came from
   // is hidden on a narrow window, or the page body), move it to the title.
+  // The same when it ends, which can take the reply box away.
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!shownId) return;
-    const active = document.activeElement as HTMLElement | null;
-    const lost = !active || active === document.body || !active.isConnected || active.getClientRects().length === 0;
-    if (lost) title.current?.focus({ preventScroll: true });
-  }, [shownId]);
+    if (focusLost()) title.current?.focus({ preventScroll: true });
+  }, [shownId, ended]);
 
   if (!thread) {
     return (
       <div className="ws-request-thread-empty">
         {loadingThread ? (
           <p role="status">{t('shell.loading')}</p>
-        ) : threadError === 'gone' ? (
+        ) : ended ? (
           <>
-            <p role="alert">{t('requests.thread.gone')}</p>
-            <button type="button" className="ws-link" onClick={() => show({ kind: 'list' })}>
-              {t('requests.thread.backToList')}
-            </button>
+            <RequestError kind={ended} />
+            {ended === 'unavailable' && (
+              <button type="button" className="ws-link" onClick={() => void open(id)}>
+                {t('requests.error.retry')}
+              </button>
+            )}
+            <BackToList />
           </>
         ) : threadError ? (
           <>
@@ -160,7 +170,7 @@ export function RequestThread({ id }: { id: string }) {
           <Message key={m.id} message={m} partner={partner} locale={locale} requestId={request.id} />
         ))}
         {threadError === 'moved' && <RequestError kind="moved" />}
-        <ShotRetry id={request.id} />
+        <ShotRetry id={request.id} ended={!!ended} />
       </div>
       {follow.cue && (
         <button
@@ -177,10 +187,50 @@ export function RequestThread({ id }: { id: string }) {
           {t('requests.thread.newMessage')}
         </button>
       )}
-      <LiveLine live={thread.live ?? null} closed={request.state === 'done'} />
+      {ended ? (
+        <div className="ws-request-ended">
+          <RequestError kind={ended} />
+          <BackToList />
+        </div>
+      ) : (
+        <LiveLine live={thread.live ?? null} closed={request.state === 'done'} lost={stale} />
+      )}
+      <ReplySent id={request.id} />
       <ShotNotMoved id={request.id} />
-      <ReplyBox id={request.id} />
+      <ReplyBox id={request.id} ended={!!ended} />
     </section>
+  );
+}
+
+/**
+ * "Your reply was sent.", when the refresh after it did not bring it. A live
+ * region of its own, so a change of the line above does not read it out again.
+ */
+function ReplySent({ id }: { id: string }) {
+  const t = useT();
+  const unseen = useRequestsStore((s) => s.repliesUnseen[id] === 'unseen');
+  return (
+    <div role="status" data-testid="request-reply-sent">
+      {unseen && <p className="ws-request-live-line">{t('requests.thread.replySent')}</p>}
+    </div>
+  );
+}
+
+/** The way out of a request that is no longer there; the list is asked for again, as it may still name it. */
+function BackToList() {
+  const t = useT();
+  const { show, load } = useRequestsStore.getState();
+  return (
+    <button
+      type="button"
+      className="ws-link"
+      onClick={() => {
+        show({ kind: 'list' });
+        void load();
+      }}
+    >
+      {t('requests.thread.backToList')}
+    </button>
   );
 }
 
@@ -235,10 +285,12 @@ function Message({
 
 /**
  * The reply box. Its draft (text and nonce) is the store's, per request, and
- * survives a failed send. Enter adds a line; Ctrl+Enter or Cmd+Enter sends;
- * Tab leaves the box as usual.
+ * survives a failed send. Enter adds a line; Ctrl+Enter or Cmd+Enter sends,
+ * and a line under the box says so; Tab leaves the box as usual. On a request
+ * that has ended, what was typed stays to be read and copied, and nothing
+ * can be sent; with nothing typed there is no box.
  */
-function ReplyBox({ id }: { id: string }) {
+function ReplyBox({ id, ended }: { id: string; ended: boolean }) {
   const t = useT();
   const fieldId = useId();
   const partner = usePartnerName();
@@ -251,7 +303,7 @@ function ReplyBox({ id }: { id: string }) {
   // A follow-up screenshot from the send form has its own line in the log.
   const own = shot && !shot.followUp ? shot : null;
   const waiting = useWaitUntil(own?.retryAt ?? null);
-  const ready = (!!body.trim() || !!own) && !replying && !own?.busy && !waiting;
+  const ready = !ended && (!!body.trim() || !!own) && !replying && !own?.busy && !waiting;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -261,9 +313,11 @@ function ReplyBox({ id }: { id: string }) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
   };
 
+  if (ended && !body && !own) return null;
   return (
     <form className="ws-request-reply" onSubmit={submit} data-testid="request-reply">
-      <RequestError kind={error} />
+      {/* That the request has ended is already said above. */}
+      <RequestError kind={ended && threadEnded(error) ? null : error} />
       {draft?.earlierSent && (
         <p className="ws-request-sys" role="status">
           {t('requests.thread.earlierSent')}
@@ -281,6 +335,8 @@ function ReplyBox({ id }: { id: string }) {
           dir="auto"
           maxLength={REQUEST_TEXT_MAX}
           value={body}
+          readOnly={ended}
+          aria-describedby={ended ? undefined : `${fieldId}-keys`}
           placeholder={
             partner
               ? t('requests.thread.replyPlaceholder', { partnerName: partner })
@@ -293,7 +349,12 @@ function ReplyBox({ id }: { id: string }) {
           {t('requests.thread.send')}
         </button>
       </div>
-      {!shot?.followUp && (
+      {!ended && (
+        <p id={`${fieldId}-keys`} className="ws-request-hint">
+          {t(onMac() ? 'requests.thread.keysMac' : 'requests.thread.keys')}
+        </p>
+      )}
+      {!shot?.followUp && (!ended || own) && (
         // Keyed by request: a capture still open when another request is
         // shown never lands in that request's reply (#13495).
         <ScreenshotPicker
@@ -301,7 +362,7 @@ function ReplyBox({ id }: { id: string }) {
           attached={own?.image ?? null}
           onAttach={(image) => setShot(id, image)}
           onRemove={() => setShot(id, null)}
-          disabled={replying || !!own?.busy}
+          disabled={ended || replying || !!own?.busy}
         />
       )}
     </form>

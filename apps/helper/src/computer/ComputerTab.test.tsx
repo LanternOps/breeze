@@ -173,4 +173,39 @@ describe('This computer', () => {
     expect(screen.getByText('10.0.4.23')).toBeInTheDocument();
     expect(await screen.findByText('Offline')).toBeInTheDocument();
   });
+
+  it('does not say Offline before the server answered', async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === 'get_this_computer' ? Promise.resolve(LOCAL) : new Promise(() => {}),
+    );
+    render(wrap(<ComputerTab />));
+    await screen.findByRole('heading', { name: 'DANA-LT-042' });
+    const footer = screen.getByTestId('computer-footer');
+    expect(footer).toHaveTextContent('Connection not known yet');
+    expect(footer).not.toHaveTextContent('Offline');
+  });
+
+  it('a copy that failed is said, and goes when the next one works', async () => {
+    render(wrap(<ComputerTab />));
+    const button = await screen.findByRole('button', { name: 'Copy name' });
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    await act(async () => void fireEvent.click(button));
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't copy.");
+    expect(screen.queryByText('Copied')).toBeNull();
+    await act(async () => void fireEvent.click(button));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('computer-copy-status')).toHaveTextContent('Copied');
+  });
+
+  it('a first copy that fails late does not hide that the second one worked', async () => {
+    render(wrap(<ComputerTab />));
+    const button = await screen.findByRole('button', { name: 'Copy name' });
+    let fail!: (e: Error) => void;
+    writeText.mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+    fireEvent.click(button);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Copy all details' })));
+    await act(async () => fail(new Error('denied')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('computer-copy-status')).toHaveTextContent('Copied');
+  });
 });

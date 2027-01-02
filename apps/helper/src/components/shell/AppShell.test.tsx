@@ -505,6 +505,13 @@ describe('Request Support from the session pill', () => {
     expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem mit der Remotesitzung ${SESSION}: `);
     expect(screen.queryByTestId('chat-view')).not.toBeInTheDocument();
     expect(window.location.hash).toBe('');
+    // Cancel keeps the draft: reporting the same session again adds nothing.
+    act(() => useRequestsStore.getState().show({ kind: 'list' }));
+    await act(async () => {
+      window.history.replaceState(null, '', `#request-support/de-DE/${SESSION}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByLabelText('What do you need help with?')).toHaveValue(`Problem mit der Remotesitzung ${SESSION}: `);
     localStorage.removeItem('breeze-assist-capabilities');
     resetCapabilitiesForTests();
     resetRequestsForTests();

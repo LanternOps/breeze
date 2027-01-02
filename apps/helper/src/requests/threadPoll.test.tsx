@@ -72,14 +72,16 @@ const msg = (id: string, body: string): RequestMessage => ({
 let threadAnswers: Array<Answer | Error | Promise<Answer>> = [];
 let lastThread: RequestThreadView;
 let replyAnswer: Answer;
+let listAnswer: () => Answer;
 function stub(first: RequestThreadView) {
   replyAnswer = res(404);
+  listAnswer = () => res(200, { requests: [summary()] });
   threadAnswers = [res(200, first)];
   lastThread = first;
   vi.mocked(helperRequest).mockImplementation(async (_c, url, opts) => {
     const path = url.replace(API, '') || '/';
     const method = opts.method ?? 'GET';
-    if (method === 'GET' && path === '/') return res(200, { requests: [summary()] });
+    if (method === 'GET' && path === '/') return listAnswer();
     if (method === 'POST' && path.endsWith('/read')) return res(200, { readSeq: JSON.parse(opts.body!).throughSeq });
     if (method === 'POST' && path.endsWith('/replies')) return replyAnswer;
     if (method === 'GET') {
@@ -815,5 +817,292 @@ describe('a whole window', () => {
     expect(useRequestsStore.getState().thread!.messages).toEqual(whole.messages);
     expect(screen.queryByText('Will be removed')).toBeNull();
     expect(screen.getByText('Are you near the printer?')).toBeInTheDocument();
+  });
+});
+
+describe('a conversation that can no longer be refreshed', () => {
+  const live = () => screen.getByTestId('request-live');
+
+  it('"is here now" goes with the first failed refresh, the conversation says so, and it comes back', async () => {
+    await openThread(view({ live: SAM }));
+    expect(live()).toHaveTextContent('Sam Rivera is here now.');
+    threadAnswers = [new Error('offline'), new Error('offline')];
+    await advance(3_000);
+    expect(live()).not.toHaveTextContent('is here now');
+    expect(live()).toHaveTextContent("Couldn't refresh this conversation.");
+    await advance(3_000);
+    expect(live()).toHaveTextContent("Couldn't refresh this conversation.");
+    await advance(3_000); // the same answer as before, with nothing new
+    expect(live()).toHaveTextContent('Sam Rivera is here now.');
+    expect(live()).not.toHaveTextContent("Couldn't refresh");
+  });
+
+  it('says so with no technician here too, and never that someone left', async () => {
+    await openThread(view());
+    threadAnswers = [res(500)];
+    await advance(20_000);
+    expect(live()).toHaveTextContent("Couldn't refresh this conversation.");
+    await advance(20_000);
+    expect(live()).toBeEmptyDOMElement();
+  });
+
+  it('a technician who left while the connection was lost has left when it is back', async () => {
+    await openThread(view({ live: SAM }));
+    threadAnswers = [new Error('offline'), res(200, view({ messages: [] }))];
+    await advance(6_000);
+    expect(live()).toHaveTextContent('Sam Rivera has left.');
+  });
+
+  it('a failed refresh after an unread update says so, and is not carried to another request', async () => {
+    await openThread(view());
+    threadAnswers = [new Error('offline')];
+    await act(async () => useRequestsStore.getState().syncFromUnread());
+    expect(live()).toHaveTextContent("Couldn't refresh this conversation.");
+    threadAnswers = [res(200, view({ id: B }))];
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: B }));
+    await flush();
+    expect(live()).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['gone', res(404, { error: 'Request not found' }), 'This request is no longer available.'],
+    ['off', res(403, { code: 'requests_unavailable' }), "Requests aren't available right now."],
+  ])('a request that is %s is said once, with the way back; what was typed stays and cannot be sent', async (_n, answer, message) => {
+    await openThread(view({ live: SAM }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your reply' }), { target: { value: 'Orange light' } });
+    threadAnswers = [answer];
+    await advance(3_000);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText(/is here now/)).toBeNull();
+    expect(screen.queryByText(/has left/)).toBeNull();
+    expect(screen.getByText('Are you near it?')).toBeInTheDocument();
+    const box = screen.getByRole('textbox', { name: 'Your reply' });
+    expect(box).toHaveValue('Orange light');
+    expect(box).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await flush();
+    expect(vi.mocked(helperRequest).mock.calls.filter(([, u]) => u.endsWith('/replies'))).toHaveLength(0);
+
+    const before = listGets();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back to your requests' })));
+    expect(useRequestsStore.getState().view).toEqual({ kind: 'list' });
+    expect(listGets()).toBe(before + 1);
+    expect(useRequestsStore.getState().replyDrafts[A]?.body).toBe('Orange light');
+    expect(screen.getByRole('button', { name: 'New request' })).toHaveFocus();
+  });
+
+  it('with nothing typed there is no reply box, and focus is not lost', async () => {
+    await openThread(view({ live: SAM }));
+    screen.getByRole('textbox', { name: 'Your reply' }).focus();
+    threadAnswers = [res(404)];
+    await advance(3_000);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Printer offline' })).toHaveFocus();
+  });
+
+  it('when requests are turned on again the conversation opens up and is refreshed again', async () => {
+    await openThread(view({ live: SAM }));
+    threadAnswers = [res(403, { code: 'requests_unavailable' })];
+    await advance(3_000);
+    // A failed try in between does not take the message away.
+    threadAnswers = [new Error('offline')];
+    await act(async () => useRequestsStore.getState().syncFromUnread());
+    expect(screen.getByRole('alert')).toHaveTextContent("Requests aren't available right now.");
+    threadAnswers = [res(200, view({ live: SAM }))];
+    await act(async () => useRequestsStore.getState().syncFromUnread());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Your reply' })).not.toHaveAttribute('readonly');
+    const n = polls().length;
+    await advance(3_000);
+    expect(polls()).toHaveLength(n + 1);
+  });
+
+  it('a request that opens as switched off says so, and is refreshed once Try again opens it', async () => {
+    stub(view({ live: SAM }));
+    threadAnswers = [res(403, { code: 'requests_unavailable' })];
+    render(wrap(<RequestsTab />));
+    await flush();
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent("Requests aren't available right now.");
+    expect(screen.getByRole('button', { name: 'Back to your requests' })).toBeInTheDocument();
+    await advance(60_000);
+    threadAnswers = [res(200, view({ live: SAM }))];
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })));
+    await flush();
+    expect(live()).toHaveTextContent('Sam Rivera is here now.');
+    const n = polls().length;
+    await advance(3_000);
+    expect(polls()).toHaveLength(n + 1);
+  });
+
+  it('choosing a request that is gone again never brings "is here now" back', async () => {
+    await openThread(view({ live: SAM }));
+    threadAnswers = [res(404)];
+    await advance(3_000);
+    const hang = () => [new Promise<Answer>(() => {})];
+    threadAnswers = hang();
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    expect(screen.getByRole('alert')).toHaveTextContent('This request is no longer available.');
+    await act(async () => useRequestsStore.getState().show({ kind: 'list' }));
+    threadAnswers = hang();
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    expect(screen.queryByText(/is here now/)).toBeNull();
+  });
+
+  it('a screenshot left behind on a request that is gone can only be removed', async () => {
+    await openThread(view());
+    const shot = { image: {} as never, attachmentId: null, followUp: true, nonce: null, busy: false, error: 'network' as const, retryAt: null };
+    act(() => useRequestsStore.setState({ shots: { [A]: shot } }));
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    threadAnswers = [res(404)];
+    await advance(20_000);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
+});
+
+describe('a reply that was accepted while the refresh after it failed', () => {
+  const SENT = 'Your reply was sent.';
+  const sent = () => screen.getByTestId('request-reply-sent');
+  async function sendReply(body = 'Orange light') {
+    replyAnswer = res(201, { comment: { id: 'c9' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your reply' }), { target: { value: body } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    await flush();
+  }
+
+  it('says that it was sent until a refresh works, in a region of its own', async () => {
+    await openThread(view({ live: SAM }));
+    expect(sent()).toBeEmptyDOMElement();
+    expect(sent()).toHaveAttribute('role', 'status');
+    threadAnswers = [new Error('offline'), new Error('offline'), res(200, view({ live: SAM, cursor: 'c9', messages: [{ ...msg('c9', 'Orange light'), from: 'you' }] }))];
+    await sendReply();
+    expect(screen.getByRole('textbox', { name: 'Your reply' })).toHaveValue('');
+    expect(sent()).toHaveTextContent(SENT);
+    const line = sent().firstElementChild;
+    await advance(3_000); // fails again: the same line, so it is not read out again
+    expect(sent().firstElementChild).toBe(line);
+    await advance(3_000);
+    expect(sent()).toBeEmptyDOMElement();
+    expect(screen.getByText('Orange light')).toBeInTheDocument();
+  });
+
+  it('says nothing when the refresh works', async () => {
+    await openThread(view());
+    await sendReply();
+    expect(sent()).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['asks for a pause', res(429)],
+    ['says the request is gone', res(404)],
+  ])('says so too when the server %s', async (_n, answer) => {
+    await openThread(view());
+    threadAnswers = [answer];
+    await sendReply();
+    expect(sent()).toHaveTextContent(SENT);
+  });
+
+  it('a reply that was refused is not called sent', async () => {
+    await openThread(view());
+    await sendReply();
+    replyAnswer = res(500);
+    threadAnswers = [new Error('offline')];
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your reply' }), { target: { value: 'Again' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(sent()).toBeEmptyDOMElement();
+  });
+});
+
+describe('the list when the connection returns', () => {
+  const FAILED = 'Your requests could not be refreshed.';
+  const note = () => screen.queryByText(FAILED, { exact: false });
+  async function failList() {
+    listAnswer = () => res(502);
+    await act(async () => useRequestsStore.getState().load());
+    expect(note()).toBeInTheDocument();
+    listAnswer = () => res(200, { requests: [summary()] });
+    vi.mocked(helperRequest).mockClear();
+  }
+
+  it('is read once when the open conversation can be refreshed again', async () => {
+    await openThread(view({ live: SAM }));
+    threadAnswers = [new Error('offline')];
+    await advance(3_000);
+    await failList();
+    await advance(3_000);
+    expect(note()).toBeNull();
+    await advance(60_000);
+    expect(listGets()).toBe(1);
+  });
+
+  it('is read when the network is back, and focus on Try again is not lost', async () => {
+    stub(view());
+    render(wrap(<RequestsTab />));
+    await flush();
+    await failList();
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    await flush();
+    expect(note()).toBeNull();
+    expect(screen.getByRole('button', { name: 'New request' })).toHaveFocus();
+    await advance(120_000);
+    expect(listGets()).toBe(1);
+  });
+
+  it('is tried about every 30 seconds while the window shows, and at once when it is shown again', async () => {
+    stub(view());
+    render(wrap(<RequestsTab />));
+    await flush();
+    await failList();
+    listAnswer = () => res(502);
+    await advance(29_900);
+    expect(listGets()).toBe(0);
+    await advance(10_200);
+    expect(listGets()).toBe(1);
+    win.showing = false;
+    await advance(300_000);
+    expect(listGets()).toBe(1);
+    listAnswer = () => res(200, { requests: [] });
+    await showWindow();
+    expect(listGets()).toBe(2);
+    expect(note()).toBeNull();
+  });
+});
+
+describe('a request that staff merge into another while the person types', () => {
+  const OTHER = { ...view({ id: B }), request: { ...view({ id: B }).request, subject: 'Merged request' } };
+  const box = () => screen.getByRole('textbox', { name: 'Your reply' });
+
+  it('the typed text goes along, below what was already typed there', async () => {
+    await openThread(view({ live: SAM }));
+    act(() => useRequestsStore.getState().setReplyDraft(B, 'Earlier text'));
+    fireEvent.change(box(), { target: { value: 'Orange light' } });
+    threadAnswers = [res(200, OTHER), res(200, OTHER)];
+    await advance(3_000);
+    expect(screen.getByRole('heading', { name: 'Merged request' })).toBeInTheDocument();
+    expect(box()).toHaveValue('Earlier text\n\nOrange light');
+    expect(useRequestsStore.getState().replyDrafts[A]).toBeUndefined();
+  });
+
+  it.each([
+    ['accepted', res(201, { comment: { id: 'c9' } }), ''],
+    ['refused', res(500), 'Orange light'],
+  ])('a reply on its way while it merges and %s leaves the right text', async (_n, answer, left) => {
+    await openThread(view({ live: SAM }));
+    fireEvent.change(box(), { target: { value: 'Orange light' } });
+    let done!: (a: Answer) => void;
+    replyAnswer = new Promise<Answer>((r) => (done = r)) as never;
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    threadAnswers = [res(200, OTHER), res(200, OTHER)];
+    await advance(3_000);
+    expect(screen.getByRole('heading', { name: 'Merged request' })).toBeInTheDocument();
+    await act(async () => done(answer));
+    await flush();
+    expect(box()).toHaveValue(left);
+    expect(screen.queryAllByRole('alert')).toHaveLength(left ? 1 : 0);
   });
 });

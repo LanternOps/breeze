@@ -10,6 +10,9 @@ import { isLive, liveName } from './requestsStore';
  * (a poll that brings the same state changes no text), including when the
  * thread opens with someone already here. The name is text from the server:
  * rendered as a text node, isolated for bidi in <bdi>, and capped in CSS.
+ *
+ * While the thread cannot be refreshed (`lost`) nobody can be said to be here
+ * or gone: the region says that instead, and the line comes back after it.
  */
 
 /** `name` null: a technician with no name to show (the generic wording). */
@@ -32,11 +35,14 @@ function withName(text: string, name: string): ReactNode {
   );
 }
 
-export function LiveLine({ live, closed }: { live: { name: string } | null; closed: boolean }) {
+export function LiveLine({ live, closed, lost }: { live: { name: string } | null; closed: boolean; lost: boolean }) {
   const t = useT();
   const present = isLive(live);
   const name = liveName(live);
   const [line, setLine] = useState<Line>(null);
+  // Filled after mount like the line, so it is announced on a thread reopened while lost too.
+  const [sayLost, setSayLost] = useState(false);
+  useEffect(() => setSayLost(lost), [lost]);
 
   // `here` while someone is live; `left` once they go, until the thread
   // closes (this view is keyed by request) or a new live session starts. A
@@ -59,7 +65,8 @@ export function LiveLine({ live, closed }: { live: { name: string } | null; clos
 
   return (
     <div className="ws-request-live" role="status" aria-live="polite" data-testid="request-live">
-      {line?.kind === 'here' && (
+      {lost && sayLost && <p className="ws-request-live-line">{t('requests.live.lost')}</p>}
+      {!lost && line?.kind === 'here' && (
         <p className="ws-request-live-line" key={`here:${line.name ?? ''}:${line.name === null}`}>
           <span className="ws-request-live-dot" aria-hidden="true">
             ●
@@ -67,7 +74,7 @@ export function LiveLine({ live, closed }: { live: { name: string } | null; clos
           {here()}
         </p>
       )}
-      {line?.kind === 'left' && (
+      {!lost && line?.kind === 'left' && (
         <p className="ws-request-live-line ws-request-live-left" key={`left:${line.name ?? ''}:${line.name === null}`}>
           {left()}
         </p>

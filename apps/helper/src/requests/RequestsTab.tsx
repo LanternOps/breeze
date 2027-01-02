@@ -6,6 +6,7 @@ import { usePartnerName } from '../shell/identity';
 import { Reconnecting } from '../shell/Reconnecting';
 import { usePrincipal } from '../shell/usePrincipal';
 import { noteThumbnailOwner } from './attachments';
+import { focusLost } from './focusLost';
 import { RequestList } from './RequestList';
 import { RequestThread } from './RequestThread';
 import { listenForUnreadUpdates, useRequestsStore } from './requestsStore';
@@ -42,17 +43,22 @@ export function RequestsTab() {
   const contact = useSupportContact();
   const reconnecting = principal.status === 'unavailable' || listError === 'reconnecting';
   const detail = useRef<HTMLDivElement>(null);
+  const listPane = useRef<HTMLDivElement>(null);
 
   // Opening the form moves focus into its text box (a thread focuses its
   // title when it arrives, RequestThread), so keyboard and screen-reader
   // users land where the content changed. A button elsewhere that opened the
   // form asks once (`formFocus`); a tab opened on a remembered form does not.
+  // Back on the list, the button that led there is gone: New request takes it.
   const viewKey = view.kind === 'thread' ? `thread:${view.id}` : view.kind;
   const formFocus = useRequestsStore((s) => s.formFocus);
   const first = useRef(true);
   useEffect(() => {
     const isFirst = first.current;
     first.current = false;
+    if (view.kind === 'list' && !isFirst && focusLost()) {
+      listPane.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    }
     if (view.kind !== 'form' || (isFirst && !formFocus)) return;
     const target = detail.current?.querySelector<HTMLElement>('textarea');
     target?.focus({ preventScroll: true });
@@ -68,7 +74,7 @@ export function RequestsTab() {
 
   return (
     <div className="ws-requests" data-testid="requests-tab" data-view={view.kind}>
-      <div className="ws-requests-list-pane">{reconnecting ? reconnectingView : <RequestList />}</div>
+      <div className="ws-requests-list-pane" ref={listPane}>{reconnecting ? reconnectingView : <RequestList />}</div>
       <div className="ws-requests-detail" ref={detail}>
         {view.kind !== 'list' && (
           <button
