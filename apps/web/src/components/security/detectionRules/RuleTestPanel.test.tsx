@@ -11,6 +11,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../../shared/Toast', () => ({ showToast }));
 
+import { held } from '@/testUtils/waitingButton';
 import RuleTestPanel from './RuleTestPanel';
 
 const json = (status: number, payload: unknown) =>
@@ -307,6 +308,51 @@ describe('RuleTestPanel (W04-2, D1)', () => {
       await act(async () => answers[1]!(json(200, { data: { ...RESULT, filename: 'other.txt' } })));
       await settle();
       expect(status).toHaveTextContent('other.txt');
+      expect(run).not.toHaveAttribute('aria-disabled');
+    });
+
+    /** As `fetch`: a request whose signal is aborted is rejected with the signal's reason. */
+    const obeysTheSignal = (_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      const signal = init!.signal!;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+
+    it('another file ends the running test without an error message: nothing failed', async () => {
+      fetchWithAuth.mockImplementation(obeysTheSignal);
+      const { user, run, alertText } = await start();
+      await user.keyboard('{Enter}');
+      pick(new File(['other'], 'other.txt'));
+      await settle();
+      expect((fetchWithAuth.mock.calls[0]![1] as RequestInit).signal?.aborted).toBe(true);
+      expect(showToast).not.toHaveBeenCalled();
+      expect(alertText()).toBe('');
+      expect(run).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('a failed answer about the former file that arrives late says nothing either', async () => {
+      const { promise, answer } = held<Response>();
+      fetchWithAuth.mockReturnValue(promise);
+      const { user } = await start();
+      await user.keyboard('{Enter}');
+      pick(new File(['other'], 'other.txt'));
+      await act(async () => answer(json(500, { error: 'raw' })));
+      await settle();
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('a test that took too long still says that it did not finish', async () => {
+      const timeout = new AbortController();
+      const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      fetchWithAuth.mockImplementation(obeysTheSignal);
+      const { user, run } = await start();
+      await user.keyboard('{Enter}');
+      await act(async () => timeout.abort(new DOMException('timed out', 'TimeoutError')));
+      await settle();
+      spy.mockRestore();
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'error', message: 'The test did not finish. Check your connection and try again.',
+      }));
       expect(run).not.toHaveAttribute('aria-disabled');
     });
 

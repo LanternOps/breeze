@@ -358,7 +358,8 @@ export function testSample(
         signal: testSignal(opts.signal),
       }),
     errorFallback: i18n.t('security:detectionRules.test.requestFailed'),
-    suppressErrorToast: (status) => TEST_INLINE_STATUSES.has(status),
+    // What becomes of a test that the caller ended is no news; `opts.signal` is not the timeout's, which is.
+    suppressErrorToast: (status) => TEST_INLINE_STATUSES.has(status) || opts.signal?.aborted === true,
     onUnauthorized,
   });
 }

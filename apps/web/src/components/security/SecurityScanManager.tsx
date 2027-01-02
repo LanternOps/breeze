@@ -70,7 +70,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
   const showAllScans = () => { window.location.hash = allScansHash(window.location.hash); };
   const startScan = async () => {
-    if (!optionsKnown || chosenIds.length === 0) return;
+    if (runningScan || !optionsKnown || chosenIds.length === 0) return;
     if (scanType === "custom" && customPath.trim() === "") {
       setPathMissing(true);
       pathRef.current?.focus();
@@ -216,13 +216,17 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const moreDevices = deviceOptions.page?.hasMore ? deviceOptions.page.total : null;
   return (
     <div className="space-y-6">
-      {managerHeader}
-
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
+      <div>
+        {managerHeader}
+        {/* Always there, so that an error that appears in it is read out. */}
+        <div role="alert" data-testid="scan-start-error">
+          {error && (
+            <div className="mt-6 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              {error}
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {canScan && (
         <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="scan-start">
@@ -346,8 +350,11 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                 <button
                   type="button"
                   onClick={startScan}
-                  disabled={!optionsKnown || chosenIds.length === 0 || runningScan}
-                  className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={!runningScan && (!optionsKnown || chosenIds.length === 0)}
+                  // Not `disabled`: the button keeps its focus while the requests are sent.
+                  aria-disabled={runningScan || undefined}
+                  aria-busy={runningScan || undefined}
+                  className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                 >
                   {runningScan ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

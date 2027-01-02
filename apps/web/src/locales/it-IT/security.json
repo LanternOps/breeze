@@ -580,6 +580,8 @@
     "impact": "Impatto: {{value}}",
     "markComplete": "Segna come completato",
     "reopen": "Riapri",
+    "actionNamed": "{{action}}: “{{title}}”",
+    "actionNamedOrg": "{{action}}: “{{title}}” per {{org}}",
     "reopenDone": "\"{{title}}\" è di nuovo aperto per {{org}}.",
     "reopensOnReading": "Un consiglio completato si riapre quando una lettura successiva mostra ancora il problema. Uno ignorato resta tale finché non lo riapri.",
     "loadFailed": "Impossibile caricare le raccomandazioni",

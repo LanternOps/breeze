@@ -580,6 +580,8 @@
     "impact": "Impacto: {{value}}",
     "markComplete": "Marcar como concluída",
     "reopen": "Reabrir",
+    "actionNamed": "{{action}}: “{{title}}”",
+    "actionNamedOrg": "{{action}}: “{{title}}” para {{org}}",
     "reopenDone": "\"{{title}}\" está aberta novamente para {{org}}.",
     "reopensOnReading": "Uma recomendação concluída reabre quando uma leitura posterior ainda mostra o problema. Uma dispensada continua assim até você reabri-la.",
     "loadFailed": "Não foi possível carregar as recomendações",

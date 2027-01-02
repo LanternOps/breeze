@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { usePageHistory } from "@/lib/usePageHistory";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -19,7 +19,9 @@ import { FilterBar } from "../shared/filter/FilterBar";
 import { UnreadableFilterState } from "../shared/filter/UnreadableFilterState";
 import { useListFilterHash } from "../shared/filter/useListFilterHash";
 import { ListPager } from "../shared/list";
+import { useListFocus } from "../shared/list/useListFocus";
 import ReadFailed from "../shared/ReadFailed";
+import { useFocusAfterAction } from "../shared/record/useFocusAfterAction";
 import {
   AccessDenied,
   EmptyState,
@@ -98,6 +100,7 @@ const impactColor: Record<string, string> = {
 };
 const ADDRESS_KEYS = ["page"] as const;
 const PAGE_SIZE = 50;
+const READ_LIMIT_MS = 30_000;
 const PAGE_SIZES = [PAGE_SIZE] as const;
 const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
 type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
@@ -163,7 +166,8 @@ export default function RecommendationsPage() {
     const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
     filters.forEach((value, name) => params.set(name, value));
     const json = await readBody<{ data?: Recommendation[]; pagination?: Pagination; summary?: Summary }>(
-      await fetchWithAuth(`/security/recommendations?${params}`, { signal }),
+      // With a limit of its own: the actions wait for this read, and a signal replaces the limit of `fetchWithAuth`.
+      await fetchWithAuth(`/security/recommendations?${params}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) }),
     );
     if (!Array.isArray(json.data))
       throw new Error("[RecommendationsPage] the answer holds no list");
@@ -199,12 +203,26 @@ export default function RecommendationsPage() {
     : (loading || held) && lastSummary.current.orgId === currentOrgId
       ? lastSummary.current.summary
       : null;
+  // A card that leaves the list hands the focus to the one that took its place.
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t("securityRecommendationsPage.securityRecommendations"));
+  // The pager goes when the list shrinks to one page, pressed or not: the heading then takes its focus.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const keepPagerFocus = useFocusAfterAction(pageRef);
   const { can } = usePermissions();
   // What POST /security/recommendations/:id/{complete,dismiss,reopen} asks for.
   const canAct = can("devices", "write");
   const organizations = useOrgStore((s) => s.organizations);
   const orgName = (orgId: string) =>
     organizations.find((o) => o.id === orgId)?.name ?? orgId.slice(0, 8);
+
+  // The organization's row in a card takes one action at a time: until the answer, and
+  // after it ("sent") until the list is read again and shows what was done.
+  const [waiting, setWaiting] = useState<ReadonlyMap<string, "sending" | "sent">>(new Map());
+  const waitKey = (id: string, orgId: string) => `${id}|${orgId}`;
+  useEffect(() => {
+    setWaiting((rows) => new Map([...rows].filter(([, state]) => state === "sending")));
+  }, [data, error]);
 
   // Always acts on ONE explicit org — the row's — never "all orgs". In the
   // All-organizations view there is no ambient org, so the API 400s without it.
@@ -213,6 +231,10 @@ export default function RecommendationsPage() {
     orgId: string,
     action: "complete" | "dismiss" | "reopen",
   ) => {
+    const key = waitKey(id, orgId);
+    if (waiting.has(key)) return;
+    setWaiting((rows) => new Map(rows).set(key, "sending"));
+    let done = false;
     try {
       await runAction({
         request: () =>
@@ -223,12 +245,19 @@ export default function RecommendationsPage() {
         errorFallback: t("securityRecommendationsPage.actionFailed"),
         successMessage: t(/* i18n-dynamic */ `securityRecommendationsPage.${ACTION_DONE[action]}`, { title, org: orgName(orgId) }),
       });
+      done = true;
     } catch (err) {
       // runAction already toasted the failure (#2472: it must be visible even
       // though the list is read again below); 401 is the auth redirect's.
       handleActionError(err, t("securityRecommendationsPage.actionFailed"));
       console.error(`[RecommendationsPage] ${action} error:`, err);
     }
+    setWaiting((rows) => {
+      const next = new Map(rows);
+      if (done) next.set(key, "sent");
+      else next.delete(key);
+      return next;
+    });
     reload();
   };
   const toggleExpand = (id: string) => {
@@ -263,7 +292,7 @@ export default function RecommendationsPage() {
   const listHref = (status: string) =>
     counts ? addressWithKeys("/security/recommendations", { priority: "", category: "", status, page: "" }) : undefined;
   return (
-    <div className="space-y-6" data-testid="recommendations-page">
+    <div ref={pageRef} className="space-y-6" data-testid="recommendations-page">
       <SecurityPageHeader
         title={t("securityRecommendationsPage.securityRecommendations")}
         subtitle={t(
@@ -335,6 +364,7 @@ export default function RecommendationsPage() {
         {t("securityRecommendationsPage.linksDiffer")}
       </p>
 
+      <div ref={listRef}>
       <StateRegion label={t("securityRecommendationsPage.securityRecommendations")}>
         {data !== null && !error && urgent.error && (
           <ReadFailed
@@ -388,6 +418,7 @@ export default function RecommendationsPage() {
               <div
                 key={rec.id}
                 data-testid={`recommendation-card-${rec.id}`}
+                data-focus-row={rec.id}
                 className="rounded-lg border bg-card p-4 shadow-xs"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -413,7 +444,8 @@ export default function RecommendationsPage() {
                         {categoryLabels[rec.category] ?? rec.category}
                       </span>
                     </div>
-                    <p className="text-sm font-medium">{rec.title}</p>
+                    {/* Takes the focus for its card: on a button, one more Enter would act on the next recommendation. */}
+                    <p className="text-sm font-medium" tabIndex={-1} data-focus-first="">{rec.title}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {rec.description}
                     </p>
@@ -496,12 +528,19 @@ export default function RecommendationsPage() {
                     })}
                   </p>
                 )}
-                {(rec.orgs ?? []).map((o) => (
+                {(rec.orgs ?? []).map((o) => {
+                  const showsOrg = (rec.orgs ?? []).length > 1 || !currentOrgId;
+                  const named = (action: string) =>
+                    showsOrg
+                      ? t("securityRecommendationsPage.actionNamedOrg", { action, title: rec.title, org: orgName(o.orgId) })
+                      : t("securityRecommendationsPage.actionNamed", { action, title: rec.title });
+                  const busy = waiting.has(waitKey(rec.id, o.orgId)) || undefined;
+                  return (
                   <div
                     key={o.orgId}
                     className="mt-2 flex flex-wrap items-center gap-2"
                   >
-                    {((rec.orgs ?? []).length > 1 || !currentOrgId) && (
+                    {showsOrg && (
                       <span className="text-xs font-medium">
                         {orgName(o.orgId)} · {recommendationStatusLabel(o.status, t)}
                       </span>
@@ -510,7 +549,10 @@ export default function RecommendationsPage() {
                       <button
                         type="button"
                         onClick={() => handleAction(rec, o.orgId, "reopen")}
-                        className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
+                        // Not `disabled`: the button keeps its focus.
+                        aria-disabled={busy}
+                        aria-label={named(t("securityRecommendationsPage.reopen"))}
+                        className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                       >
                         {t("securityRecommendationsPage.reopen")}
                       </button>
@@ -519,7 +561,10 @@ export default function RecommendationsPage() {
                         <button
                           type="button"
                           onClick={() => handleAction(rec, o.orgId, "complete")}
-                          className="inline-flex items-center gap-1 rounded-md border bg-success/10 px-2.5 py-1 text-xs font-medium text-success-ink hover:bg-success/20"
+                          // Not `disabled`: the button keeps its focus.
+                          aria-disabled={busy}
+                          aria-label={named(t("securityRecommendationsPage.markComplete"))}
+                          className="inline-flex items-center gap-1 rounded-md border bg-success/10 px-2.5 py-1 text-xs font-medium text-success-ink hover:bg-success/20 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
                           <Check className="h-3 w-3" />
                           {t("securityRecommendationsPage.markComplete")}
@@ -527,7 +572,10 @@ export default function RecommendationsPage() {
                         <button
                           type="button"
                           onClick={() => handleAction(rec, o.orgId, "dismiss")}
-                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
+                          // Not `disabled`: the button keeps its focus.
+                          aria-disabled={busy}
+                          aria-label={named(t("securityRecommendationsPage.dismiss"))}
+                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
                           <X className="h-3 w-3" />
                           {t("securityRecommendationsPage.dismiss")}
@@ -535,7 +583,8 @@ export default function RecommendationsPage() {
                       </>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })
@@ -543,8 +592,11 @@ export default function RecommendationsPage() {
       </div>
         )}
       </StateRegion>
+      </div>
 
       {totalPages > 1 && total !== null && (
+        // The click as well: a press ends the watch, and a button that has the focus gets none.
+        <div onFocus={keepPagerFocus} onClick={keepPagerFocus}>
         <ListPager
           page={page}
           pageSize={PAGE_SIZE}
@@ -558,6 +610,7 @@ export default function RecommendationsPage() {
           busy={data === null && loading}
           testId="recommendations-pager"
         />
+        </div>
       )}
     </div>
   );

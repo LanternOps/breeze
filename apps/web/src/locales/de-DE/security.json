@@ -580,6 +580,8 @@
     "impact": "Auswirkungen: {{value}}",
     "markComplete": "Als abgeschlossen markieren",
     "reopen": "Wieder öffnen",
+    "actionNamed": "{{action}}: „{{title}}“",
+    "actionNamedOrg": "{{action}}: „{{title}}“ für {{org}}",
     "reopenDone": "„{{title}}“ ist für {{org}} wieder offen.",
     "reopensOnReading": "Eine erledigte Empfehlung wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt. Eine verworfene bleibt verworfen, bis Sie sie wieder öffnen.",
     "loadFailed": "Die Empfehlungen konnten nicht geladen werden",
