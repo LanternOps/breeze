@@ -32,6 +32,7 @@ import {
 } from './ScriptFormSchema';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useListFocus } from '../shared/list/useListFocus';
 import ReadFailed from '../shared/ReadFailed';
 import PermissionFieldset from '../settings/PermissionFieldset';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
@@ -408,6 +409,12 @@ export default function ScriptForm({
   } = useFieldArray({ control, name: 'exitCodeSeverityMapping' });
 
   const [severityOpen, setSeverityOpen] = useState(false);
+
+  // After a row is removed: the button that removes the next one, and without any the button that adds one.
+  const parameterRows = useRef<HTMLDivElement>(null);
+  const severityRows = useRef<HTMLDivElement>(null);
+  useListFocus(parameterRows, t('scriptForm.sections.parameters'));
+  useListFocus(severityRows, t('scriptForm.sections.exitCodeSeverity'));
 
   // Auto-expand sections when editing a script that has existing data
   useEffect(() => {
@@ -1105,6 +1112,7 @@ export default function ScriptForm({
           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{fields.length}</span>
         ) : undefined}
       >
+        <div ref={parameterRows}>
         <PermissionFieldset allowed={!locked} note={false} className="space-y-3">
           {fields.length === 0 && (
             <p className="text-sm text-muted-foreground">
@@ -1133,7 +1141,7 @@ export default function ScriptForm({
               return message && <p id={`${fieldId(name)}-error`} className="text-xs text-destructive">{message}</p>;
             };
             return (
-            <div key={field.id} role="group" aria-label={t('scriptForm.parameters.rowLabel', { index: index + 1 })} className="rounded-md border bg-muted/20 p-4">
+            <div key={field.id} data-focus-row={field.id} role="group" aria-label={t('scriptForm.parameters.rowLabel', { index: index + 1 })} className="rounded-md border bg-muted/20 p-4">
               <div className="flex items-start gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground mt-2">{index + 1}</span>
                 <div className="flex-1 grid gap-4 sm:grid-cols-2 md:grid-cols-4">
@@ -1292,19 +1300,22 @@ export default function ScriptForm({
                     </p>
                   )}
                 </div>
-                {!locked && <button type="button" onClick={() => remove(index)} className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
+                {!locked && <button type="button" data-focus-first="" onClick={() => remove(index)} className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
                   <Trash2 className="h-4 w-4" />
                 </button>}
               </div>
             </div>
             );
           })}
+          <div data-focus-row={fields.length === 0 ? 'add' : undefined}>
           {!locked && <button type="button" onClick={addParameter} data-field="parameters" aria-describedby={parametersError ? 'script-parameters-error' : undefined} className="inline-flex items-center gap-1.5 rounded-md border border-dashed px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition">
             <Plus className="h-4 w-4" />
             {t('scriptForm.actions.addParameter')}
           </button>}
+          </div>
           {parametersError && <p id="script-parameters-error" className="text-sm text-destructive">{parametersError}</p>}
         </PermissionFieldset>
+        </div>
       </CollapsibleSection>
 
       {/* Execution Settings */}
@@ -1344,6 +1355,7 @@ export default function ScriptForm({
           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{severityFields.length}</span>
         ) : undefined}
       >
+        <div ref={severityRows}>
         <PermissionFieldset allowed={!locked} note={false} className="space-y-3">
           {severityFields.length === 0 && (
             <p className="text-sm text-muted-foreground">
@@ -1353,7 +1365,7 @@ export default function ScriptForm({
             </p>
           )}
           {severityFields.map((field, index) => (
-            <div key={field.id} className="flex items-start gap-3 rounded-md border bg-muted/20 p-3">
+            <div key={field.id} data-focus-row={field.id} className="flex items-start gap-3 rounded-md border bg-muted/20 p-3">
               <div className="grid flex-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label htmlFor={`script-exit-${index}-code`} className="text-xs font-medium text-muted-foreground">{t('scriptForm.fields.exitCode')}</label>
@@ -1391,6 +1403,7 @@ export default function ScriptForm({
               </div>
               {!locked && <button
                 type="button"
+                data-focus-first=""
                 onClick={() => removeSeverity(index)}
                 className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
                 title={t('scriptForm.actions.removeMapping')}
@@ -1400,6 +1413,7 @@ export default function ScriptForm({
               </button>}
             </div>
           ))}
+          <div data-focus-row={severityFields.length === 0 ? 'add' : undefined}>
           {!locked && <button
             type="button"
             onClick={() => appendSeverity({ exitCode: '', severity: 'medium' })}
@@ -1408,7 +1422,9 @@ export default function ScriptForm({
             <Plus className="h-4 w-4" />
             {t('scriptForm.actions.addExitCode')}
           </button>}
+          </div>
         </PermissionFieldset>
+        </div>
       </CollapsibleSection>
 
       {/* Form Actions */}
