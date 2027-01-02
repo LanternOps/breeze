@@ -2758,12 +2758,20 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         {/* Quiet sync indicator: "Saving…" while any mutation is in flight, else
             "Saved 2:41 PM" once this session has saved at least once. Purely
             informational — never disables Send or any other control. */}
-        {canWrite && (pending.size > 0 || lastSavedAt !== null) && (
-          <p className="text-xs text-muted-foreground" data-testid="quote-editor-last-saved">
-            {pending.size > 0
-              ? t('quotes.editor.lastSaved.saving')
-              : t('quotes.editor.lastSaved.saved', { time: formatTime(lastSavedAt as number, { hour: '2-digit', minute: '2-digit' }) })}
-          </p>
+        {canWrite && (
+          // Its line is there before the first save: nothing below moves when the words come.
+          <div className="grid text-xs text-muted-foreground *:col-start-1 *:row-start-1">
+            <span aria-hidden="true" className="invisible" data-testid="quote-editor-last-saved-room">
+              {t('quotes.editor.lastSaved.saved', { time: formatTime(0, { hour: '2-digit', minute: '2-digit' }) })}
+            </span>
+            {(pending.size > 0 || lastSavedAt !== null) && (
+              <p data-testid="quote-editor-last-saved">
+                {pending.size > 0
+                  ? t('quotes.editor.lastSaved.saving')
+                  : t('quotes.editor.lastSaved.saved', { time: formatTime(lastSavedAt as number, { hour: '2-digit', minute: '2-digit' }) })}
+              </p>
+            )}
+          </div>
         )}
         {canWrite && (
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" data-testid="quote-cover-page">

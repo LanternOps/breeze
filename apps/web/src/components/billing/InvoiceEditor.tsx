@@ -736,13 +736,19 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
           {/* "Saving…" while any mutation is in flight, else "Saved 2:41 PM" once
               this session has saved at least once. Purely informational — never
               disables Issue or any other control. */}
-          {(pending.size > 0 || lastSavedAt !== null) && (
-            <p className="text-xs text-muted-foreground" data-testid="invoice-editor-last-saved">
-              {pending.size > 0
-                ? t('invoiceEditor.lastSaved.saving')
-                : t('invoiceEditor.lastSaved.saved', { time: formatTime(lastSavedAt as number, { hour: '2-digit', minute: '2-digit' }) })}
-            </p>
-          )}
+          {/* Its line is there before the first save: nothing below moves when the words come. */}
+          <div className="grid text-xs text-muted-foreground *:col-start-1 *:row-start-1">
+            <span aria-hidden="true" className="invisible" data-testid="invoice-editor-last-saved-room">
+              {t('invoiceEditor.lastSaved.saved', { time: formatTime(0, { hour: '2-digit', minute: '2-digit' }) })}
+            </span>
+            {(pending.size > 0 || lastSavedAt !== null) && (
+              <p data-testid="invoice-editor-last-saved">
+                {pending.size > 0
+                  ? t('invoiceEditor.lastSaved.saving')
+                  : t('invoiceEditor.lastSaved.saved', { time: formatTime(lastSavedAt as number, { hour: '2-digit', minute: '2-digit' }) })}
+              </p>
+            )}
+          </div>
         </div>
       )}
       {unapprovedCount > 0 && (

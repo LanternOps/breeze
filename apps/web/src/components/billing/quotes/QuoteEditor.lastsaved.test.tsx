@@ -76,6 +76,11 @@ describe('QuoteEditor — last-saved indicator', () => {
     // Nothing has saved yet this session — the indicator renders nothing at all
     // (never an empty "Saved" line) rather than blocking anything.
     expect(screen.queryByTestId('quote-editor-last-saved')).not.toBeInTheDocument();
+    // Its room is there all the same, unseen and unsaid, so that the first save moves nothing below it.
+    const room = screen.getByTestId('quote-editor-last-saved-room');
+    expect(room).toHaveClass('invisible');
+    expect(room).toHaveAttribute('aria-hidden', 'true');
+    expect(room).toHaveTextContent(/^Saved .*\d/);
 
     const textarea = screen.getByTestId('quote-terms');
     fireEvent.change(textarea, { target: { value: 'Net 30' } });
@@ -86,6 +91,7 @@ describe('QuoteEditor — last-saved indicator', () => {
     resolvePatch(json({ data: {} }));
 
     await waitFor(() => expect(screen.getByTestId('quote-editor-last-saved')).toHaveTextContent(/Saved/));
+    expect(screen.getByTestId('quote-editor-last-saved').parentElement).toBe(room.parentElement);
     expect(screen.getByTestId('quote-editor-last-saved')).not.toHaveTextContent('Saving');
   });
 });
