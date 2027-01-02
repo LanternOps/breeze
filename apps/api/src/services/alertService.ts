@@ -51,7 +51,7 @@ import {
   type MonitorObservation,
 } from './monitors/episodeService';
 import { fireEscalationLatch } from './monitors/escalationLatch';
-import { hasOwnEvaluationPass } from './monitors/monitorEvaluationPass';
+import { hasOwnEvaluationPass, OFFLINE_BACKUP_CHECK } from './monitors/monitorEvaluationPass';
 import { isSubjectMonitorKind } from './monitors/subjectMonitorKinds';
 import { evaluateSubjectAlerts } from './alertSubjects';
 import { isDeviceEligibleForAlertEvaluation } from './alertSweepEligibility';
@@ -1356,7 +1356,8 @@ type DeviceEvaluationMode =
     /** Filled with the checks whose rule failed (each already reported). */
     failedMonitorIds: Set<string>;
   }
-  | { kind: 'disk_runway' };
+  | { kind: 'disk_runway' }
+  | { kind: 'offline_backup' };
 
 /**
  * What one pass does with one applicable rule. `count_only` skips the
@@ -1371,7 +1372,7 @@ type RuleDisposition = 'evaluate' | 'count_only' | 'skip';
 export function ruleDisposition(
   mode: DeviceEvaluationMode,
   rule: Pick<RuleWithTemplate['rule'], 'managedByMonitorId'>,
-  monitor: Pick<NonNullable<RuleWithTemplate['monitor']>, 'kind'> | null,
+  monitor: (Pick<NonNullable<RuleWithTemplate['monitor']>, 'kind'> & { condition?: unknown }) | null,
 ): RuleDisposition {
   const kind = monitor?.kind;
   switch (mode.kind) {
@@ -1383,8 +1384,15 @@ export function ruleDisposition(
         : 'skip';
     case 'disk_runway':
       return kind === 'disk_runway' ? 'evaluate' : 'skip';
+    case 'offline_backup':
+      // The other checks of the kind are counted, so that the detach scan leaves them alone.
+      if (kind !== 'backup_continuity') return 'skip';
+      return (monitor?.condition as { check?: unknown } | null | undefined)?.check === OFFLINE_BACKUP_CHECK ? 'evaluate' : 'count_only';
   }
 }
+
+/** The passes that see every monitor of the kinds they look at, and so can tell which no longer apply. */
+const scansForDetached = (mode: DeviceEvaluationMode) => mode.kind === 'device_sweep' || mode.kind === 'offline_backup';
 
 /**
  * Evaluate all rules for a device and create alerts as needed
@@ -1392,6 +1400,16 @@ export function ruleDisposition(
  */
 export async function evaluateDeviceAlerts(deviceId: string): Promise<string[]> {
   return evaluateDeviceAlertsInMode(deviceId, { kind: 'device_sweep' });
+}
+
+/**
+ * #13899 — evaluate only the age check of the `backup_continuity` monitors, for
+ * a device the per-device sweep leaves out because it is not online. Same
+ * pipeline; the detach scan looks at the episodes of that kind only, because no
+ * other rule was looked at.
+ */
+export async function evaluateOfflineBackupAlertsForDevice(deviceId: string): Promise<string[]> {
+  return evaluateDeviceAlertsInMode(deviceId, { kind: 'offline_backup' });
 }
 
 /**
@@ -1500,8 +1518,8 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     // #13610 — the detach scan's open-episode read rides in this context, so a
     // device with no rules and no open episode costs one transaction per sweep.
     // `null` = not read (suppressed, or another mode) or the read failed.
-    const openEpisodes = mode.kind === 'device_sweep' && !suppressAlerts
-      ? await readOpenMonitorEpisodes(deviceId)
+    const openEpisodes = scansForDetached(mode) && !suppressAlerts
+      ? await readOpenMonitorEpisodes(deviceId, mode.kind === 'offline_backup' ? 'backup_continuity' : undefined)
       : null;
 
     if (applicableRules.length === 0) {
@@ -1627,13 +1645,14 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     }
   }
 
-  // Only the per-device sweep saw every monitor that resolves to this device;
-  // the network_check and disk_runway passes saw a subset and must not detach
-  // the rest.
+  // Only the per-device sweep saw every monitor that resolves to this device.
+  // The offline_backup pass saw every backup monitor, and its open episodes are
+  // those of that kind; the network_check and disk_runway passes saw a subset
+  // and must not detach the rest.
   // The open episodes come from the prelude's snapshot (#13610): a monitor
   // evaluated above is skipped whatever its episode did meanwhile, and
   // detachMonitorFromDevice is a no-op on an episode closed since.
-  if (mode.kind === 'device_sweep' && !suppressAlerts && openEpisodes) {
+  if (scansForDetached(mode) && !suppressAlerts && openEpisodes) {
     await detachUnresolvedMonitors(deviceId, evaluatedMonitorIds, openEpisodes);
   }
 
@@ -1888,14 +1907,17 @@ async function evaluateRuleForDevice(input: {
  * catch sits outside `withDbTransaction` so a SQL error stops at its
  * savepoint instead of poisoning the prelude.
  */
-async function readOpenMonitorEpisodes(deviceId: string): Promise<Array<{ monitorId: string }> | null> {
+async function readOpenMonitorEpisodes(deviceId: string, kind?: MonitorKind): Promise<Array<{ monitorId: string }> | null> {
   try {
     return await withDbTransaction(
       () => db
         .select({ monitorId: monitorDeviceState.monitorId })
         .from(monitorDeviceState)
         // Shared with the sweep's chunk read (#13616).
-        .where(openMonitorEpisodeCondition(deviceId)),
+        .where(and(
+          openMonitorEpisodeCondition(deviceId),
+          kind ? inArray(monitorDeviceState.monitorId, db.select({ id: monitorDefinitions.id }).from(monitorDefinitions).where(eq(monitorDefinitions.kind, kind))) : undefined,
+        )),
     );
   } catch (error) {
     console.error(`[AlertService] Failed to read open monitor episodes for device ${deviceId}:`, error);

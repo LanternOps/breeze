@@ -138,6 +138,9 @@ export const devices = pgTable('devices', {
   // row (deviceInstallBoundary). NULL = no such report yet, for example an
   // agent that does not send one; see services/patchScanEvidence.ts.
   lastPatchScanAt: timestamp('last_patch_scan_at', { withTimezone: true }),
+  // Since when a backup schedule has covered this device without any backup job
+  // (#13899); see services/backupCoverage.ts. NULL = not so, or not looked at yet.
+  backupCoveredSince: timestamp('backup_covered_since', { withTimezone: true }),
   enrolledAt: timestamp('enrolled_at').defaultNow().notNull(),
   // #8318 wave T2: when the CURRENT install enrolled. enrolled_at is the row's
   // first enrollment and never moves; a re-enroll onto this row (the agent

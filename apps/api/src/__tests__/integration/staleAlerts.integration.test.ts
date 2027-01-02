@@ -149,6 +149,24 @@ describe('which alerts are stale (#13532)', () => {
     expect(await staleSummary(client)).toBe(stale.length);
   });
 
+  // #13899: the offline sweep evaluates the age check, and servers only.
+  it('a backup alert is stale unless the offline sweep evaluates it', async () => {
+    const client = await orgClient();
+    const { organization: org, site } = client.env;
+    const owner: Owner = { orgId: org.id, partnerId: null };
+    const server = await insertDevice(org.id, site.id);
+    await getTestDb().update(devices).set({ deviceRole: 'server' }).where(eq(devices.id, server));
+    const laptop = await insertDevice(org.id, site.id);
+    const age = await insertMonitor(owner, 'backup_continuity', { check: 'no_successful_backup', maxAgeHours: 48 });
+    const failures = await insertMonitor(owner, 'backup_continuity', { check: 'consecutive_failures', failureCount: 2 });
+    await insertAlert({ orgId: org.id, deviceId: server, ...age });
+    const stale = [
+      await insertAlert({ orgId: org.id, deviceId: server, ...failures }),
+      await insertAlert({ orgId: org.id, deviceId: laptop, ...age }),
+    ];
+    expect(idsOf(await list(client, 'stale=true'))).toEqual(stale.sort());
+  });
+
   it('a composite with an "offline" child is not stale; one without is', async () => {
     const client = await orgClient();
     const { organization: org, site } = client.env;

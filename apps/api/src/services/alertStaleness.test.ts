@@ -18,6 +18,7 @@ const NOT_STALE_WHILE_OFFLINE: Partial<Record<MonitorKind, MonitorEvaluationPass
   offline: 'offline_transition',
   network_check: 'network_check',
   disk_runway: 'disk_runway',
+  backup_continuity: 'device_sweep_and_offline',
 };
 
 const MONITOR_ID = '11111111-1111-4111-8111-111111111111';
@@ -40,12 +41,19 @@ describe('stale while offline, per monitor kind', () => {
     const inOfflinePasses = [
       ruleDisposition({ kind: 'network_check', monitorIds: new Set([MONITOR_ID]), failedMonitorIds: new Set() }, rule, { kind }),
       ruleDisposition({ kind: 'disk_runway' }, rule, { kind }),
+      ruleDisposition({ kind: 'offline_backup' }, rule, { kind, condition: { check: 'no_successful_backup' } }),
     ];
     if (STALE_WHILE_OFFLINE_MONITOR_KINDS.includes(kind)) {
       expect(inSweep).toBe('evaluate');
-      expect(inOfflinePasses).toEqual(['skip', 'skip']);
+      expect(inOfflinePasses).toEqual(['skip', 'skip', 'skip']);
     } else if (kind === 'offline') {
       expect(inSweep).toBe('evaluate');
+    } else if (kind === 'backup_continuity') {
+      // Both: the sweep takes the device while it is online, the other pass while it is not.
+      expect(inSweep).toBe('evaluate');
+      expect(inOfflinePasses).toEqual(['skip', 'skip', 'evaluate']);
+      // Only the age check; another one is counted, or the detach scan would close its episode.
+      expect(ruleDisposition({ kind: 'offline_backup' }, rule, { kind, condition: { check: 'consecutive_failures' } })).toBe('count_only');
     } else {
       expect(inSweep).toBe('count_only');
       expect(inOfflinePasses).toContain('evaluate');
@@ -64,7 +72,7 @@ describe('staleAlertCondition (compiled SQL)', () => {
     expect(sql).toContain('"stale_device"."id" = "alerts"."device_id"');
     expect(sql).toContain('"stale_device"."org_id" = "alerts"."org_id"');
     expect(sql).toContain('"stale_rule"."id" = "alerts"."rule_id"');
-    expect(params).toEqual(['active', 'acknowledged', 'device', 'offline', ...STALE_WHILE_OFFLINE_MONITOR_KINDS]);
+    expect(params).toEqual(['active', 'acknowledged', 'device', 'offline', ...STALE_WHILE_OFFLINE_MONITOR_KINDS, 'backup_continuity', 'no_successful_backup', 'server']);
   });
 
   it('stale=false is the exact negation', () => {

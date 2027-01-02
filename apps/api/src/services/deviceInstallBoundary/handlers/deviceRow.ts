@@ -69,6 +69,7 @@ export const INSTALL_BOUNDARY_RESET_COLUMNS = {
   editionMigrationDispatchedAt: null,
   uninstallIntentAt: null,
   lastPatchScanAt: null,
+  backupCoveredSince: null,
 } as const satisfies Partial<typeof devices.$inferInsert>;
 
 export const deviceRowHandler: BoundaryHandler = {

@@ -8,10 +8,11 @@
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { devices, organizations } from '../db/schema';
-import { eq, and, gte, gt, desc, asc, inArray } from 'drizzle-orm';
+import { eq, and, gt, desc, asc, inArray } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import {
   evaluateDeviceAlerts,
+  evaluateOfflineBackupAlertsForDevice,
   checkAllAutoResolve,
 } from '../services/alertService';
 import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
@@ -29,7 +30,8 @@ import { evaluateDiskRunwayAlertsForOrg } from '../services/monitors/diskRunway/
 import { recoverAlertNotices } from '../services/alertNotices/recovery';
 import { drainSubjectAlertOutbox } from '../services/subjectAlertOutbox';
 import { alertEligibleDeviceCondition, alertEligibleOrgCondition } from '../services/alertSweepEligibility';
-import { selectDevicesWithAlertWork } from '../services/alertSweepScope';
+import { selectDevicesWithAlertWork, selectOfflineDevicesWithBackupMonitor, sweptOnlineDeviceCondition } from '../services/alertSweepScope';
+import { clearEndedBackupCoverage } from '../services/backupCoverage';
 import { trackAlertOutboxStaging } from '../services/alertOutboxStaging';
 
 const { db } = dbModule;
@@ -101,6 +103,12 @@ export function evaluateDeviceStaggerDelayMs(deviceId: string, windowMs: number)
   return (hash >>> 0) % windowMs;
 }
 
+/** An online device that was not seen for this long is not evaluated by the per-minute sweep. */
+const RECENT_CONTACT_MS = 5 * 60 * 1000;
+const OFFLINE_BACKUP_SWEEP_MS = 15 * 60 * 1000;
+/** Done well before the next sweep. */
+const OFFLINE_BACKUP_SPREAD_MS = 10 * 60 * 1000;
+
 // Singleton queue instance
 let alertQueue: Queue | null = null;
 
@@ -162,7 +170,20 @@ interface EvaluateDiskRunwayJobData {
   today: string;
 }
 
+/** #13899 — the sweep over devices that are not online, for backup monitors only. */
+interface EvaluateOfflineBackupsJobData {
+  type: 'evaluate-offline-backups';
+}
+
+/** A type of its own, so that a worker of an older release never runs every rule on an offline device. */
+interface EvaluateOfflineBackupDeviceJobData {
+  type: 'evaluate-offline-backup-device';
+  deviceId: string;
+}
+
 type AlertJobData =
+  | EvaluateOfflineBackupsJobData
+  | EvaluateOfflineBackupDeviceJobData
   | EvaluateAllJobData
   | EvaluateDeviceJobData
   | AutoResolveJobData
@@ -210,6 +231,16 @@ export function createAlertWorker(): Worker<AlertJobData> {
           // `drainOutbox` and this job drains its device regardless.
           if (staged || data.drainOutbox) await drainSubjectAlertOutbox(data.deviceId);
           return result;
+        }
+
+        // Neither is wrapped, like their counterparts above.
+        case 'evaluate-offline-backups':
+          return await processEvaluateOfflineBackups();
+
+        case 'evaluate-offline-backup-device': {
+          const { result, staged } = await trackAlertOutboxStaging(() => evaluateOfflineBackupAlertsForDevice(data.deviceId));
+          if (staged) await drainSubjectAlertOutbox(data.deviceId);
+          return { deviceId: data.deviceId, alertsCreated: result.length };
         }
 
         case 'auto-resolve':
@@ -337,7 +368,7 @@ export async function processEvaluateAll(_data: EvaluateAllJobData): Promise<{
   const orgIds = orgs.map(o => o.id);
 
   // Devices considered "active" for evaluation: online + reported metrics in the last 5 min
-  const recentThreshold = new Date(Date.now() - 5 * 60 * 1000);
+  const recentThreshold = new Date(Date.now() - RECENT_CONTACT_MS);
 
   // Paginate through eligible devices using id as a stable cursor. This avoids the
   // silent 100-device truncation that was the prior shape and lets the worker
@@ -375,8 +406,7 @@ export async function processEvaluateAll(_data: EvaluateAllJobData): Promise<{
     const conditions = [
       inArray(devices.orgId, orgIds),
       alertEligibleDeviceCondition(),
-      eq(devices.status, 'online'),
-      gte(devices.lastSeenAt, recentThreshold)
+      sweptOnlineDeviceCondition(recentThreshold)
     ];
     if (cursor) conditions.push(gt(devices.id, cursor));
 
@@ -489,6 +519,47 @@ export async function processEvaluateAll(_data: EvaluateAllJobData): Promise<{
     pendingFromPreviousTick,
     durationMs: Date.now() - startTime
   };
+}
+
+/**
+ * #13899 — a backup monitor is about what did NOT happen, so it must also hold
+ * for a server that is switched off. Pages through the servers the per-minute
+ * sweep leaves out and queues a backup-only evaluation for each. Same #1105
+ * contract as `processEvaluateAll`: no context is held across the enqueue.
+ */
+export async function processEvaluateOfflineBackups(): Promise<{ queued: number }> {
+  const recentThreshold = new Date(Date.now() - RECENT_CONTACT_MS);
+  const limit = Math.max(1, envInt('ALERT_WORKER_CHUNK_SIZE', 500));
+  const queue = getAlertQueue();
+  // The evaluations below and the per-minute sweep read what this clears.
+  await clearEndedBackupCoverage().catch((error) => {
+    console.error('[AlertWorker] Clearing ended backup coverage failed:', error);
+    captureException(error, undefined, { errorId: 'backup-coverage-clear-failed' });
+  });
+  let queued = 0;
+  let after: string | null = null;
+  for (;;) {
+    const page: Array<{ id: string }> = await runWithSystemDbAccess(
+      () => selectOfflineDevicesWithBackupMonitor(recentThreshold, { after, limit }),
+      'alertSweep.offlineBackups',
+    );
+    if (page.length > 0) {
+      await queue.addBulk(page.map((device) => ({
+        name: 'evaluate-offline-backup-device',
+        data: { type: 'evaluate-offline-backup-device' as const, deviceId: device.id },
+        opts: {
+          // Keyed by device and freed at the end, as the per-minute sweep does.
+          jobId: bullmqJobId('alert-offline-backup', device.id),
+          delay: evaluateDeviceStaggerDelayMs(device.id, OFFLINE_BACKUP_SPREAD_MS),
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      })));
+      queued += page.length;
+    }
+    if (page.length < limit) return { queued };
+    after = page[page.length - 1]!.id;
+  }
 }
 
 /**
@@ -678,6 +749,17 @@ async function scheduleAlertJobs(): Promise<void> {
       repeat: {
         every: 60 * 1000 // Every 60 seconds
       },
+      removeOnComplete: { count: 10 },
+      removeOnFail: { count: 50 }
+    }
+  );
+
+  // The thresholds of a backup monitor are hours.
+  await queue.add(
+    'evaluate-offline-backups',
+    { type: 'evaluate-offline-backups' },
+    {
+      repeat: { every: OFFLINE_BACKUP_SWEEP_MS },
       removeOnComplete: { count: 10 },
       removeOnFail: { count: 50 }
     }

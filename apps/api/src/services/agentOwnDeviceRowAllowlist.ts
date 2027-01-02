@@ -181,6 +181,12 @@ export const AGENT_OWN_DEVICE_ROW_ALLOWLIST: readonly OwnDeviceRowAllowlistEntry
     reason: 'POST /:id/deny is a user-session (JWT + MFA) route that decommissions a quarantined device.',
   },
   {
+    file: 'src/services/backupCoverage.ts',
+    marker: 'backup-covered-since',
+    kind: 'non_agent_path',
+    reason: 'The alert worker notes since when a backup schedule covers a device (#13899); it reads only the policy and the backup jobs, never what an agent sent.',
+  },
+  {
     file: 'src/services/aiToolsDevice.ts',
     marker: 'ai-tool-device-tags',
     kind: 'non_agent_path',

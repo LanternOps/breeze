@@ -22,6 +22,10 @@ vi.mock('../../../db/schema', () => ({
   },
 }));
 
+/** Since when a backup schedule covers the device; not at all unless a test sets it. */
+const coverage = vi.hoisted(() => ({ since: vi.fn() }));
+vi.mock('../../backupCoverage', () => ({ backupCoveredSince: coverage.since }));
+
 import { backupContinuityHandler } from './backupContinuity';
 
 const DEVICE_ID = 'device-1';
@@ -54,6 +58,7 @@ function hoursAgo(h: number): Date {
 describe('backupContinuityHandler', () => {
   beforeEach(() => {
     mockDb.select.mockReset();
+    coverage.since.mockReset().mockResolvedValue(null);
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
   });
@@ -117,6 +122,17 @@ describe('backupContinuityHandler', () => {
 
       expect(result.passed).toBe(false);
       expect(result.description).toMatch(/no backup configured/i);
+    });
+
+    // #13899: covered by a schedule, and still no job at all.
+    it.each([[100, true], [48, false], [0, false]])('a device without any job, covered for %ih, breaches 48h: %s', async (hours, passed) => {
+      setJobs([]);
+      coverage.since.mockResolvedValue(hoursAgo(hours));
+      const result = await backupContinuityHandler.evaluate(
+        { type: 'backup_continuity', check: 'no_successful_backup', maxAgeHours: 48 }, DEVICE_ID,
+      );
+      expect(result).toMatchObject({ passed, actualValue: hours });
+      expect(result.description).toContain(`a backup schedule has covered this device for ${hours}h`);
     });
 
     it('passes when jobs exist but none of them ever succeeded (distinct from never-backed-up)', async () => {

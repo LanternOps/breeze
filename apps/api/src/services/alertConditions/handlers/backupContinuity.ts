@@ -21,6 +21,7 @@ import { intentionalSeedStop } from '../../backupSeedOutcome';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupJobs } from '../../../db/schema';
+import { backupCoveredSince } from '../../backupCoverage';
 import type { ConditionHandler } from '../registry';
 import type { ConditionResult } from '../types';
 
@@ -72,11 +73,10 @@ export const backupContinuityHandler: ConditionHandler = {
       .orderBy(order)
       .limit(jobLimit(cond));
 
-    // A device that has never had a backup job at all is a "no backup
-    // configured" state, not a breach: a fleet-wide backup_continuity
-    // monitor must not page someone at 3am for a device that was simply
-    // never set up to back up in the first place. That's a job for a
-    // backup-config presence check, not this monitor.
+    // A device without any backup job is a breach of the age check only when a
+    // backup schedule has covered it for longer than the threshold (#13899). A
+    // fleet-wide monitor must not page someone at 3am for a device that was
+    // simply never set up to back up.
     if (jobs.length === 0) {
       // Only deliberate seed stops so far: backups are configured, and none
       // has succeeded.
@@ -89,6 +89,19 @@ export const backupContinuityHandler: ConditionHandler = {
           .limit(1);
         if (stopped) {
           return { passed: true, description: 'No successful backup found: every backup so far was deferred or stopped' };
+        }
+        const maxAgeHours = cond.maxAgeHours ?? 24;
+        const coveredSince = await backupCoveredSince(deviceId);
+        if (coveredSince) {
+          const coveredHours = Math.floor((Date.now() - coveredSince.getTime()) / MS_PER_HOUR);
+          const passed = coveredHours > maxAgeHours;
+          return {
+            passed,
+            description: passed
+              ? `No backup has run although a backup schedule has covered this device for ${coveredHours}h (threshold: ${maxAgeHours}h)`
+              : `No backup has run yet; a backup schedule has covered this device for ${coveredHours}h`,
+            actualValue: coveredHours,
+          };
         }
       }
       return { passed: false, description: 'No backup jobs found for this device (no backup configured)' };
