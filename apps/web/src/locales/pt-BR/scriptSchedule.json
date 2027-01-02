@@ -11,6 +11,19 @@
     "elevated": "Um agendamento não pode executar um script com privilégios elevados. Escolha outra identidade.",
     "identity": "Você não pode mais escolher a identidade. Use a do próprio script."
   },
+  "osMismatch": {
+    "title": "Alguns dispositivos não podem executar este script",
+    "question_one": "{{count}} dispositivo escolhido tem um sistema que {{script}} não aceita:",
+    "question_other": "{{count}} dispositivos escolhidos têm um sistema que {{script}} não aceita:",
+    "more_one": "e mais {{count}}",
+    "more_other": "e mais {{count}}",
+    "unknown_one": "O sistema de mais {{count}} dispositivo não é conhecido aqui. Ele permanece no agendamento e também pode falhar.",
+    "unknown_other": "O sistema de mais {{count}} dispositivos não é conhecido aqui. Eles permanecem no agendamento e também podem falhar.",
+    "result": "Se você os mantiver, cada execução do agendamento será marcada como falha para esses dispositivos.",
+    "leaveOut": "Deixá-los fora do agendamento",
+    "keep": "Mantê-los",
+    "notice": "Cada execução de um agendamento é marcada como falha para os dispositivos cujo sistema o script não aceita."
+  },
   "limitPerOrganization": "O limite de 500 vale para cada organização no momento da execução.",
   "checking": "Lendo a organização dos dispositivos…",
   "checkFailed": "Não foi possível ler a organização dos dispositivos. Tente novamente.",

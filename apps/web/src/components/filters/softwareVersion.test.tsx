@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterCondition, FilterValue } from '@breeze/shared';
 import { ValueInput } from './ValueInput';
 import { ConditionRow } from './ConditionRow';
@@ -13,6 +13,12 @@ import { ConditionEditor } from '../shared/filter/ConditionEditor';
 import { conditionIsReady } from '../shared/filter/conditionIsReady';
 import { defaultConditionForField as defaultCondition, defaultFilterValue } from './defaultFilterValue';
 import { filterValueLabel } from './filterValueLabels';
+
+const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth,
+}));
 
 const versionField = () => FILTER_FIELDS.find(f => f.key === 'software.version')!;
 
@@ -31,11 +37,11 @@ describe('software version filters', () => {
     expect(screen.getByTestId('software-version-value-input')).toHaveAttribute('maxLength', '100');
   });
 
-  it('offers exactly below, at least and equals for version rules', () => {
+  it('offers exactly is, at least and below for version rules, and starts at is', () => {
     const field = versionField();
     render(<OperatorSelector value="below" operators={field.operators} fieldType={field.type} onChange={vi.fn()} />);
     expect(screen.getAllByRole('option').map(o => [o.getAttribute('value'), o.textContent])).toEqual([
-      ['below', 'below'], ['atLeast', 'at least'], ['equals', 'is']
+      ['equals', 'is'], ['atLeast', 'at least'], ['below', 'below']
     ]);
     expect(FILTER_FIELDS.find(f => f.key === 'software.vendor')?.operators).toEqual(['contains', 'equals']);
     expect(FILTER_FIELDS.filter(f => f.operators.some(op => op === 'below' || op === 'atLeast')).map(f => f.key)).toEqual(['software.version']);
@@ -50,10 +56,10 @@ describe('software version filters', () => {
     render(<Row />);
     fireEvent.click(screen.getByRole('button', { name: /Hostname/ }));
     fireEvent.click(screen.getByText('Software Version'));
-    expect(changed).toHaveBeenLastCalledWith({ field: 'software.version', operator: 'below', value: { name: '', version: '' } });
+    expect(changed).toHaveBeenLastCalledWith({ field: 'software.version', operator: 'equals', value: { name: '', version: '' } });
     fireEvent.change(screen.getByTestId('software-version-name-input'), { target: { value: 'Chrome' } });
     fireEvent.change(screen.getByTestId('software-version-value-input'), { target: { value: '130' } });
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'atLeast' } });
+    fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: 'atLeast' } });
     expect(changed).toHaveBeenLastCalledWith({ field: 'software.version', operator: 'atLeast', value: { name: 'Chrome', version: '130' } });
     fireEvent.click(screen.getByRole('button', { name: /Software Version/ }));
     fireEvent.click(screen.getByText('Software Vendor'));
@@ -64,11 +70,11 @@ describe('software version filters', () => {
 
   it('supports the chip editor and displays compound values without object stringification', () => {
     const field = versionField();
-    expect(defaultConditionForField(field)).toEqual({ field: 'software.version', operator: 'below', value: { name: '', version: '' } });
+    expect(defaultConditionForField(field)).toEqual({ field: 'software.version', operator: 'equals', value: { name: '', version: '' } });
     const condition: FilterCondition = { field: field.key, operator: 'below', value: { name: 'Chrome', version: '130' } };
     render(<FilterValueEditor field={field} condition={condition} onChange={vi.fn()} />);
     expect(screen.getByTestId('software-version-name-input')).toHaveValue('Chrome');
-    expect(within(screen.getByTestId('filter-operator-select')).getAllByRole('option').map(o => o.textContent)).toEqual(['below', 'at least', 'is']);
+    expect(within(screen.getByTestId('filter-operator-select')).getAllByRole('option').map(o => o.textContent)).toEqual(['is', 'at least', 'below']);
     expect(summarizeCondition(field, condition)).toBe('Software Version below Chrome 130');
   });
 
@@ -94,7 +100,7 @@ describe('a list that names a device field its own way (baseKey)', () => {
     const changed = vi.fn();
     render(<ConditionEditor field={version} condition={half} onChange={changed} onApply={vi.fn()} ready testId="e" />);
     expect(screen.getByTestId('software-version-name-input')).toHaveValue('Chrome');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'equals' } });
+    fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: 'equals' } });
     expect(changed).toHaveBeenLastCalledWith({ ...half, operator: 'equals' });
   });
 
@@ -103,7 +109,7 @@ describe('a list that names a device field its own way (baseKey)', () => {
     render(<ConditionRow value={{ field: 'hostname', operator: 'contains', value: 'x' }} filterFields={[FILTER_FIELDS.find((f) => f.key === 'hostname')!, version]} onChange={changed} onRemove={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Hostname/ }));
     fireEvent.click(screen.getByText('Software Version'));
-    expect(changed).toHaveBeenLastCalledWith({ field: 'device.software.version', operator: 'below', value: { name: '', version: '' } });
+    expect(changed).toHaveBeenLastCalledWith({ field: 'device.software.version', operator: 'equals', value: { name: '', version: '' } });
   });
 
   it('reads fixed values with the base field’s labels', () => {
@@ -111,5 +117,54 @@ describe('a list that names a device field its own way (baseKey)', () => {
     const site = { ...field('siteId'), type: 'enum' as const, enumValues: ['s1'], enumLabels: { s1: 'Head office' } };
     render(<ValueInput field={site} operator="equals" value="gone" onChange={vi.fn()} />);
     expect(screen.getByRole('option', { name: 'Unknown site' })).toBeInTheDocument();
+  });
+});
+
+describe('the name of the program', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    fetchWithAuth.mockReset().mockImplementation(async () => new Response(JSON.stringify({ data: ['Google Chrome', 'Chrome Remote Desktop'] })));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const changed = vi.fn();
+  function Editor() {
+    const [value, setValue] = useState<FilterValue>({ name: '', version: '' });
+    return <ValueInput field={versionField()} operator="equals" value={value} onChange={(next) => { setValue(next); changed(next); }} />;
+  }
+  const box = () => screen.getByTestId('software-version-name-input') as HTMLInputElement;
+  const type = async (name: string) => {
+    fireEvent.change(box(), { target: { value: name } });
+    await act(() => vi.advanceTimersByTimeAsync(300));
+  };
+  const offered = () => [...(box().list?.options ?? [])].map((option) => option.value);
+
+  it('offers the full names in the inventory that contain what is typed', async () => {
+    render(<Editor />);
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(box()).toHaveAttribute('placeholder', 'e.g., Google Chrome');
+    await type('Chrome');
+    expect(fetchWithAuth).toHaveBeenCalledExactlyOnceWith('/software-inventory/names?q=Chrome', expect.anything());
+    expect(offered()).toEqual(['Google Chrome', 'Chrome Remote Desktop']);
+    await type('Google Chrome');
+    expect(changed).toHaveBeenLastCalledWith({ name: 'Google Chrome', version: '' });
+    expect(screen.getByLabelText('Software name')).toBe(box());
+  });
+
+  it('a name can be typed when the names cannot be read', async () => {
+    fetchWithAuth.mockImplementation(async () => new Response('{}', { status: 403 }));
+    render(<Editor />);
+    await type('Chrome');
+    expect(offered()).toEqual([]);
+    expect(box()).toHaveValue('Chrome');
+    expect(changed).toHaveBeenLastCalledWith({ name: 'Chrome', version: '' });
+  });
+
+  it('a condition that is stored keeps its comparison', () => {
+    const stored: FilterCondition = { field: 'software.version', operator: 'below', value: { name: 'Google Chrome', version: '130' } };
+    const onChange = vi.fn();
+    render(<ConditionEditor field={versionField()} condition={stored} onChange={onChange} onApply={vi.fn()} ready testId="e" />);
+    expect(screen.getAllByRole('combobox')[0]).toHaveValue('below');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

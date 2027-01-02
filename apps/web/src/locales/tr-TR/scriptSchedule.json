@@ -11,6 +11,19 @@
     "elevated": "Bir zamanlama, betiği yükseltilmiş yetkiyle çalıştıramaz. Başka bir kimlik seçin.",
     "identity": "Kimliği artık seçemezsiniz. Betiğin kendi kimliğini kullanın."
   },
+  "osMismatch": {
+    "title": "Bazı cihazlar bu betiği çalıştıramaz",
+    "question_one": "Seçilen {{count}} cihazın sistemi {{script}} tarafından desteklenmiyor:",
+    "question_other": "Seçilen {{count}} cihazın sistemi {{script}} tarafından desteklenmiyor:",
+    "more_one": "ve {{count}} tane daha",
+    "more_other": "ve {{count}} tane daha",
+    "unknown_one": "Diğer {{count}} cihazın sistemi burada bilinmiyor. Zamanlamada kalır ve o da başarısız olabilir.",
+    "unknown_other": "Diğer {{count}} cihazın sistemi burada bilinmiyor. Zamanlamada kalırlar ve onlar da başarısız olabilir.",
+    "result": "Onları tutarsanız zamanlamanın her çalışması bu cihazlar için başarısız olarak işaretlenir.",
+    "leaveOut": "Zamanlamanın dışında bırak",
+    "keep": "Listede tut",
+    "notice": "Bir zamanlamanın her çalışması, sistemi betik tarafından desteklenmeyen cihazlar için başarısız olarak işaretlenir."
+  },
   "limitPerOrganization": "500 sınırı, çalıştırma sırasında her kuruluş için ayrı sayılır.",
   "checking": "Cihazların kuruluşu okunuyor…",
   "checkFailed": "Cihazların kuruluşu okunamadı. Yeniden deneyin.",

@@ -624,6 +624,7 @@
       "macExample": "örneğin, AA:BB:CC",
       "hostnameExample": "örneğin, srv-web-01",
       "softwareExample": "örneğin Chrome",
+      "softwareFullNameExample": "örneğin Google Chrome",
       "enterValue": "Değeri girin",
       "selectValue": "Bir değer seçin",
       "unknownGroup": "Bilinmeyen grup",

@@ -2062,7 +2062,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "API belirteci ile Sıfır Güven → Ağ Geçidi → Okuma kapsamı.",
+        "helpText": "İki izne sahip API belirteci: “Account Analytics: Read” (DNS olaylarını okumak için) ve “Zero Trust: Edit” (engelleme ve izin listelerini değiştirmek için).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "Cloudflare kontrol panelinden 32 karakterlik hex"
       },
@@ -2075,7 +2075,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Pi-hole API bitiş noktası + API anahtarı. LAN tarafından yönlendirilebilen ana bilgisayar adını kullanın.\n/admin'den ",
+        "helpText": "Pi-hole API adresi ve anahtarı. Barındırılan Breeze, internetten erişilebilen bir adres ister; yerel ağdaki adları ve adresleri reddeder. Bunları yalnızca kendi sunucunuzda çalışan Breeze kullanabilir.",
         "apiKeyPlaceholder": "pihole API anahtarı",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Pi-hole’unuzun ana sürümünü seçin. v6, uygulama parolasıyla oturum açar.",
@@ -2235,6 +2235,7 @@
     },
     "coverage": {
       "with": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
+      "withFailed": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}, senkronizasyonu başarısız olan: {{failed}}",
       "sites": "Bir entegrasyon kuruluşun tamamı için kurulur. Tek bir siteyle sınırlandırılamaz.",
       "without": "Etkin DNS entegrasyonu olmayan kuruluşlar: {{total}}"
     },

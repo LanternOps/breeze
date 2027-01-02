@@ -11,6 +11,19 @@
     "elevated": "Una pianificazione non può eseguire uno script con privilegi elevati. Scegli un’altra identità.",
     "identity": "Non puoi più scegliere l’identità. Usa quella dello script."
   },
+  "osMismatch": {
+    "title": "Alcuni dispositivi non possono eseguire questo script",
+    "question_one": "{{count}} dispositivo scelto ha un sistema che {{script}} non supporta:",
+    "question_other": "{{count}} dispositivi scelti hanno un sistema che {{script}} non supporta:",
+    "more_one": "e {{count}} altro",
+    "more_other": "e altri {{count}}",
+    "unknown_one": "Il sistema di {{count}} altro dispositivo non è noto qui. Resta nella pianificazione e può anch’esso non riuscire.",
+    "unknown_other": "Il sistema di altri {{count}} dispositivi non è noto qui. Restano nella pianificazione e possono anch’essi non riuscire.",
+    "result": "Se li mantieni, ogni esecuzione della pianificazione viene contrassegnata come non riuscita per questi dispositivi.",
+    "leaveOut": "Escludili dalla pianificazione",
+    "keep": "Mantienili",
+    "notice": "Ogni esecuzione di una pianificazione viene contrassegnata come non riuscita per i dispositivi il cui sistema non è supportato dallo script."
+  },
   "limitPerOrganization": "Il limite di 500 vale per ogni organizzazione al momento dell’esecuzione.",
   "checking": "Lettura dell’organizzazione dei dispositivi…",
   "checkFailed": "Impossibile leggere l’organizzazione dei dispositivi. Riprova.",

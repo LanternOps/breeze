@@ -2062,7 +2062,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "Jeton API avec portée Zero Trust → Gateway → Lecture.",
+        "helpText": "Jeton d’API avec deux autorisations : « Account Analytics: Read » (pour lire les événements DNS) et « Zero Trust: Edit » (pour modifier les listes de blocage et d’autorisation).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "hexagone de 32 caractères provenant du tableau de bord Cloudflare"
       },
@@ -2075,7 +2075,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Point de terminaison de l’API Pi-hole et clé API. Utilisez le nom d’hôte accessible sur le LAN.",
+        "helpText": "Adresse de l’API Pi-hole et sa clé. Breeze hébergé a besoin d’une adresse accessible depuis Internet ; il refuse les noms et les adresses du réseau local. Seul un Breeze auto-hébergé peut les utiliser.",
         "apiKeyPlaceholder": "clé API pihole à partir de /admin",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Choisissez la version majeure de votre Pi-hole. La v6 s’authentifie avec un mot de passe d’application.",
@@ -2235,6 +2235,7 @@
     },
     "coverage": {
       "with": "Organisations avec une intégration DNS active : {{covered}} sur {{total}}",
+      "withFailed": "Organisations avec une intégration DNS active : {{covered}} sur {{total}}, {{failed}} avec une synchronisation échouée",
       "sites": "Une intégration est configurée pour toute une organisation. Elle ne peut pas être limitée à un site.",
       "without": "Organisations sans intégration DNS active : {{total}}"
     },

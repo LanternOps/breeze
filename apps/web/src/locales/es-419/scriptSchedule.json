@@ -11,6 +11,19 @@
     "elevated": "Una programación no puede ejecutar un script con privilegios elevados. Elija otra identidad.",
     "identity": "Ya no puede elegir la identidad. Use la del propio script."
   },
+  "osMismatch": {
+    "title": "Algunos dispositivos no pueden ejecutar este script",
+    "question_one": "{{count}} dispositivo elegido tiene un sistema que {{script}} no admite:",
+    "question_other": "{{count}} dispositivos elegidos tienen un sistema que {{script}} no admite:",
+    "more_one": "y {{count}} más",
+    "more_other": "y {{count}} más",
+    "unknown_one": "Aquí no se conoce el sistema de {{count}} dispositivo más. Permanece en la programación y también puede fallar.",
+    "unknown_other": "Aquí no se conoce el sistema de {{count}} dispositivos más. Permanecen en la programación y también pueden fallar.",
+    "result": "Si los conserva, cada ejecución de la programación se marca como fallida para estos dispositivos.",
+    "leaveOut": "Dejarlos fuera de la programación",
+    "keep": "Conservarlos",
+    "notice": "Cada ejecución de una programación se marca como fallida para los dispositivos cuyo sistema el script no admite."
+  },
   "limitPerOrganization": "El límite de 500 se cuenta por cada organización al ejecutarse.",
   "checking": "Leyendo la organización de los dispositivos…",
   "checkFailed": "No se pudo leer la organización de los dispositivos. Inténtelo de nuevo.",
