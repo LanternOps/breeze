@@ -459,7 +459,7 @@ The eight actions beyond reset and disable are new in v0.124.0 and are **four-ey
 
 ## Administration
 
-`capture_agent_pprof` requires approval and captures heap/goroutine profiles to diagnose agent memory growth or goroutine leaks. The tool returns metadata (sizes, capture time, and runtime gauges such as goroutine count). Download raw profiles from the device command API and analyze them with `go tool pprof`.
+`capture_agent_pprof` requires approval and captures heap, goroutine, or CPU profiles to diagnose agent memory growth, goroutine leaks, or CPU use. On Windows, CPU samples are mostly syscall wait, not CPU use. The tool returns metadata (sizes, capture time, and runtime gauges such as goroutine count). Download raw profiles from the device command API and analyze them with `go tool pprof`.
 
 `trigger_agent_restart` targets the watchdog to recover an “Agent silent · watchdog OK” device even when the main agent is unresponsive. The watchdog acts while supervising/failing over the agent; a healthy agent is left untouched.
 

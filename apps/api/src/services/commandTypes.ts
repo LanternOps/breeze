@@ -262,6 +262,9 @@ export const CommandTypes = {
 } as const;
 
 
+/** `capture_pprof` profile values; `all` = heap + goroutine (never cpu). */
+export const CAPTURE_PPROF_PROFILES = ['heap', 'goroutine', 'cpu', 'all'] as const;
+
 export type CommandType = typeof CommandTypes[keyof typeof CommandTypes];
 
 /**

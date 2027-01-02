@@ -67,6 +67,12 @@ func (p *Pool) Context() context.Context {
 	return p.ctx
 }
 
+// Stopping is closed when Drain starts, while tasks are still running. A long
+// task selects on it so shutdown does not wait for it.
+func (p *Pool) Stopping() <-chan struct{} {
+	return p.stopChan
+}
+
 // Submit enqueues a task. Returns false if the pool is stopped or the queue is full.
 // A task it accepts is one that Drain waits for; a task it refuses never runs.
 func (p *Pool) Submit(task Task) bool {
