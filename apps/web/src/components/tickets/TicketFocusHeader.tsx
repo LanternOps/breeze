@@ -7,6 +7,7 @@ import { TICKET_STATUS_TRANSITIONS } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import ReadFailedLine from '../shared/ReadFailedLine';
 import type { RecordAction, RecordHeaderSpec } from '../shared/record';
+import { ticketStatusName } from './ticketStatusName';
 import { activeStatusesByCore, type TicketConfig } from '../../lib/ticketConfigApi';
 import SlaChip from './SlaChip';
 import WantsPersonChip from './WantsPersonChip';
@@ -241,7 +242,7 @@ export function TicketTriageControls({ ticket, config, assignees, onReadAssignee
         {!canWrite ? (
           <span className={cn(VALUE, statusConfig[ticket.status].color)} data-testid="ticket-workbench-status-value">
             <span className="sr-only">{t('common:labels.status')}: </span>
-            {ticket.statusName ?? t(/* i18n-dynamic */ `ticketWorkbench.status.${ticket.status}`)}
+            {ticketStatusName(t, ticket.status, ticket.statusName, config)}
           </span>
         ) : config ? (
           // Config path: optgroup per core state with the active custom
@@ -258,7 +259,7 @@ export function TicketTriageControls({ ticket, config, assignees, onReadAssignee
               const statuses = reachable(coreStatus) ? all : all.filter((s) => s.id === statusValue);
               return statuses.length > 0 ? (
                 <optgroup key={coreStatus} label={t(/* i18n-dynamic */ `ticketWorkbench.status.${coreStatus}`)}>
-                  {statuses.map((s) => <option key={s.id} value={s.id} data-core-status={coreStatus}>{s.name}</option>)}
+                  {statuses.map((s) => <option key={s.id} value={s.id} data-core-status={coreStatus}>{ticketStatusName(t, coreStatus, s.name)}</option>)}
                 </optgroup>
               ) : null;
             })}

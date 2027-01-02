@@ -165,6 +165,7 @@ const FOCUS_ROOM = 8;
  * content passes behind the block and not beside it. The negative `top` does the same
  * above: a sticky offset counts from inside that padding. `-mt-4` is the distance a
  * notice of the frame keeps below it (`mb-4`): more would lie over that notice.
+ * On a phone it would take half the window, so there it scrolls away with the page.
  */
 function Top({ pinned, activeTab, testId, children }: { pinned: boolean; activeTab: string | undefined; testId: string; children: ReactNode }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
@@ -177,12 +178,16 @@ function Top({ pinned, activeTab, testId, children }: { pinned: boolean; activeT
   }, [pinned, activeTab]);
   // The browser brings a focused element into view, and under this block is not view:
   // the scroller leaves out as much as the block covers. Measured, because the block
-  // wraps to two and three times its height on a narrow screen and with a hint.
+  // wraps to two and three times its height on a narrow screen and with a hint. Where
+  // the block scrolls away it covers nothing. Its size changes with the window's width.
   useEffect(() => {
     const block = ref.current;
     const scroller = block?.closest('main');
     if (!pinned || !block || !scroller) return;
-    const measure = () => { scroller.style.scrollPaddingTop = `${block.offsetHeight + FOCUS_ROOM}px`; };
+    const measure = () => {
+      const stays = getComputedStyle(block).position === 'sticky';
+      scroller.style.scrollPaddingTop = stays ? `${block.offsetHeight + FOCUS_ROOM}px` : '';
+    };
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(block, { box: 'border-box' });
@@ -196,7 +201,7 @@ function Top({ pinned, activeTab, testId, children }: { pinned: boolean; activeT
     <div
       ref={ref}
       data-testid={`${testId}-pinned`}
-      className="sticky -top-4 z-20 -mx-4 -mt-4 space-y-2 bg-background px-4 pt-4 md:-top-6 md:-mx-6 md:px-6"
+      className="sticky -top-4 z-20 -mx-4 -mt-4 space-y-2 bg-background px-4 pt-4 max-sm:static md:-top-6 md:-mx-6 md:px-6"
     >
       {children}
     </div>

@@ -3,6 +3,8 @@ import '@/lib/i18n';
 import { formatDateTime, formatTime } from '../../lib/dateTimeFormat';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { localDayOf } from '../time/timeEntryDay';
+import { ticketStatusName } from './ticketStatusName';
+import type { TicketStatus } from './ticketConfig';
 
 /**
  * Above the reply box: another person answered, the customer wrote, or the
@@ -27,7 +29,7 @@ export default function TicketOthersLine({ ticketId, shown }: { ticketId: string
           {news.answer && news.customer && ' '}
           {news.customer && t('ticketComposer.others.customerWrote', { time: timeOf(news.customer.at) })}
           {(news.answer || news.customer) && news.status && ' '}
-          {news.status && t('ticketComposer.others.status', { status: news.status.name || t(/* i18n-dynamic */ `ticketWorkbench.status.${news.status.status}`) })}
+          {news.status && t('ticketComposer.others.status', { status: ticketStatusName(t, news.status.status as TicketStatus, news.status.name) })}
         </p>
       )}
     </div>

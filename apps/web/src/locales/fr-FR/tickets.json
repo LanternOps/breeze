@@ -692,6 +692,7 @@
     "source": "Source",
     "dueDate": "Date d’échéance",
     "dueDateRefused": "Saisissez une date complète avec une année comprise entre 2000 et 9999.",
+    "dueDateNotSaved": "Cette date n’est pas encore enregistrée.",
     "waitingOn": "En attente",
     "resolution": "Résolution",
     "linkedAlerts": "Alertes liées",

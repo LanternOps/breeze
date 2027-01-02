@@ -393,9 +393,10 @@ export default function QuoteDetail({ detail, onChanged, actionsInHeader }: Prop
               )}
             </dl>
             <div className="mt-3 border-t pt-3">
-              <div className="flex items-end justify-between gap-2">
-                <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('quotes.detail.totals.dueOnAcceptance')}</span>
-                <span className="min-w-0 break-words text-right text-2xl font-semibold tabular-nums" data-testid="quote-detail-due-on-acceptance">{formatMoney(quote.dueOnAcceptanceTotal ?? quote.oneTimeTotal, currency)}</span>
+              {/* An amount never breaks inside the number: without room beside the label it goes below it. */}
+              <div className="flex flex-wrap items-end justify-between gap-x-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('quotes.detail.totals.dueOnAcceptance')}</span>
+                <span className="ml-auto whitespace-nowrap text-right text-xl font-semibold tabular-nums sm:text-2xl" data-testid="quote-detail-due-on-acceptance">{formatMoney(quote.dueOnAcceptanceTotal ?? quote.oneTimeTotal, currency)}</span>
               </div>
               {/* Deposit as a child of Due on acceptance — the same shape the editor
                   rail uses, and the row the Totals card previously dropped even

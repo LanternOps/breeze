@@ -42,6 +42,7 @@ import { hasPermission, usePermissions } from '../../lib/permissions';
 import { useReadRights } from '../dashboard/useReadRights';
 import { useQueueKeyboard } from './useQueueKeyboard';
 import { formatRelative, NEUTRAL_CHIP_TEXT, slaState, ticketDisplayNumber, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { onTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { useUiStore } from '../../stores/uiStore';
@@ -106,11 +107,6 @@ function queueAnnouncement(ticket: TicketSummary, config: TicketConfig | null, t
   return slaText
     ? t('ticketsPage.announce.ticketWithSla', { ...parts, sla: slaText })
     : t('ticketsPage.announce.ticket', parts);
-}
-
-function translatedStatusLabel(config: TicketConfig | null, status: TicketStatus, t: TFunction): string {
-  const systemRow = config?.statuses.find((s) => s.coreStatus === status && s.isSystem);
-  return systemRow?.name ?? t(/* i18n-dynamic */ `ticketsPage.status.${status}`);
 }
 
 const isClosedStatus = (status: TicketStatus): boolean => status === 'resolved' || status === 'closed';
@@ -1342,7 +1338,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 <p role="status" className="flex items-center gap-2 text-sm" data-testid="tickets-moved-to-closed">
                   <span>
                     {t('ticketsPage.movedToClosed.message', {
-                      status: focused.statusName || translatedStatusLabel(config, focused.status, t),
+                      status: ticketStatusName(t, focused.status, focused.statusName, config),
                       tab: t('ticketsPage.tabs.closed'),
                     })}
                   </span>

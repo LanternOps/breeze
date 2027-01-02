@@ -82,6 +82,16 @@ describe('InboundReviewQueue', () => {
     expect(screen.getByTestId('inbound-convert-org-r-1')).toHaveClass('w-40', 'sm:w-56');
   });
 
+  it('draws both actions of a row as buttons, high enough for a finger', async () => {
+    routeFetch([ROW]);
+    render(<InboundReviewQueue />);
+    await screen.findByTestId('inbound-dismiss-r-1');
+    for (const action of ['convert', 'dismiss']) {
+      expect(screen.getByTestId(`inbound-${action}-r-1`)).toHaveClass('border', 'pointer-coarse:min-h-11');
+      expect(screen.getByTestId(`inbound-${action}-r-1`)).not.toHaveClass('text-muted-foreground');
+    }
+  });
+
   it('reports the pending total via onTotalChange', async () => {
     routeFetch([ROW]);
     const onTotalChange = vi.fn();

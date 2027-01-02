@@ -692,6 +692,7 @@
     "source": "Kaynak",
     "dueDate": "Son tarih",
     "dueDateRefused": "2000 ile 9999 arasında bir yıl içeren tam bir tarih girin.",
+    "dueDateNotSaved": "Bu tarih henüz kaydedilmedi.",
     "waitingOn": "Bekliyoruz",
     "resolution": "Çözüm",
     "linkedAlerts": "Bağlantılı uyarılar",
