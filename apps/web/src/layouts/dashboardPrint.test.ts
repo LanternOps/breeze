@@ -64,6 +64,47 @@ describe('the frame of a page on paper', () => {
   });
 });
 
+describe('the content of a page on paper', () => {
+  /** What the print rules say about one element of a page: the last rule that meets it wins here. */
+  const printed = (html: string, property: string) => {
+    document.body.innerHTML = `<main data-frame="page">${html}</main>`;
+    const target = document.querySelector('[data-target]')!;
+    return [...css.replace(/^\s*@media print \{/, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector]) => target.matches(selector!.trim()))
+      .map(([, , declarations]) => new RegExp(`(?:^|;|\\s)${property}: ([^;]+);`).exec(declarations!)?.[1])
+      .filter(Boolean).at(-1);
+  };
+  const row = (cell: string) => `<table><tbody><tr><td>a</td>${cell}</tr></tbody></table>`;
+
+  it('a box that scrolls shows all it holds, and a folded one stays folded', () => {
+    expect(printed(`<div class="overflow-hidden" data-target>${row('')}</div>`, 'overflow')).toBe('visible');
+    expect(printed(`<div inert aria-hidden="true"><div class="overflow-hidden" data-target>${row('')}</div></div>`, 'overflow')).toBeUndefined();
+    // A strip of tabs or filters would run over what stands beside it.
+    expect(printed('<div class="overflow-x-auto" data-target><button>a</button></div>', 'overflow')).toBeUndefined();
+  });
+
+  it.each(['sticky right-0', 'sm:sticky sm:right-0'])('the buttons of a row go (%s), a switch that says how the row stands does not', (pinned) => {
+    expect(printed(row(`<td class="${pinned}" data-target><button>Edit</button></td>`), 'display')).toBe('none');
+    expect(printed(row(`<td class="${pinned}" data-target><button role="switch" aria-checked="false"></button></td>`), 'display')).toBeUndefined();
+  });
+
+  it('beside a document that is printed alone nothing is left', () => {
+    const page = (title: string, paper: string) => `<h1 ${title}>Q-1</h1><div><button>PDF</button><div data-print-alone><header ${paper}>A</header></div></div>`;
+    expect(printed(page('data-target', ''), 'display')).toBe('none');
+    expect(printed(page('', 'data-target'), 'display')).toBeUndefined();
+  });
+
+  it('a compact or dense page has the same distances, which its rules would force with !important', () => {
+    const source = read('../styles/globals.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
+    const start = source.indexOf('@media not print {\n\n');
+    let depth = 0;
+    let end = source.indexOf('{', start);
+    do { if (source[end] === '{') depth++; if (source[end] === '}') depth--; end++; } while (depth > 0);
+    expect(source.slice(start, end)).toContain("[data-density='dense'] main");
+    expect(source.slice(0, start) + source.slice(end)).not.toContain('[data-density=');
+  });
+});
+
 describe('the dark theme on paper', () => {
   it('is left out: neither its colours nor a dark: class are printed', async () => {
     const built = (await compile(read('../styles/globals.css'), { base: join(import.meta.dirname, '../styles'), onDependency: () => {} })).build(['dark:bg-card']);

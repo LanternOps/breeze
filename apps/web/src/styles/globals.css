@@ -34694,6 +34694,8 @@
    ordering have made bare specificity unreliable before.
    --------------------------------------------------------------------------- */
 
+/* For the screen: print.css sets the distances on paper, and could not beat `!important`. */
+@media not print {
 /* Compact ------------------------------------------------------------------ */
 
 /* Main content wrapper: p-4 md:p-6 → p-3 md:p-4 */
@@ -34846,6 +34848,7 @@
 }
 [data-density='dense'] [data-nav-brand]:not([data-document-root], [data-document-root] *) {
   height: 3rem !important;
+}
 }
 
 /* Toast bottom anchor (#2151). ToastContainer reads --breeze-toast-bottom; a

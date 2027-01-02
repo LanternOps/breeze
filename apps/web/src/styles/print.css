@@ -46,19 +46,21 @@
 
   /* A box that scrolls inside the page shows all that it holds. Of the boxes that
      scroll sideways only those with a table: a strip of tabs or filters would run
-     over what stands beside it. */
-  [data-frame='page'] :is([class*='overflow-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-y-scroll'], [class*='overflow-']:has(table)) {
+     over what stands beside it. What is folded up (`inert`) stays folded. */
+  [data-frame='page'] :is([class*='overflow-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-y-scroll'], [class*='overflow-']:has(table)):not([inert], [inert] *, [aria-hidden='true'], [aria-hidden='true'] *) {
     max-height: none;
     overflow: visible;
   }
 
   /* Nothing sticks to the edge of a window that is not there. */
-  [data-frame='page'] .sticky {
+  [data-frame='page'] [class*='sticky'] {
     position: relative;
     inset: auto;
   }
+
   /* A sheet is narrower than a window and does not scroll sideways, so the cells
-     of a table stand closer and their words wrap. A name keeps room for a few words. A document has set its own columns for paper. */
+     of a table stand closer and their words wrap. A name keeps room for a few
+     words. A document has set its own columns for paper. */
   [data-frame='page'] table:not([data-document-root] *) {
     min-width: 0;
   }
@@ -72,8 +74,9 @@
     white-space: normal;
   }
 
-  /* The column that is pinned to the right edge holds the buttons of a row. */
-  [data-frame='page'] :is(th, td).sticky.right-0 {
+  /* The column that is pinned to the right edge holds the buttons of a row. One
+     with a switch or a field says something about the row, and stays. */
+  [data-frame='page'] table:not(:has(td[class*='right-0'] :is([role='switch'], input, select))) :is(th, td)[class*='sticky'][class*='right-0'] {
     display: none;
   }
 
