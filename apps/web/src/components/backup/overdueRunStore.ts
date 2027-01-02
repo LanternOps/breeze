@@ -5,7 +5,7 @@ import { i18n } from '../../lib/i18n';
 import { sessionMayReturn, wasNeverSent } from '../../lib/neverSent';
 import { registerLogoutHook, registerSignOutPressedHook } from '../../stores/logoutHooks';
 import { showToast } from '../shared/Toast';
-import { type BackupRunOutcome, groupNotStarted, isRunReason, overdueText, partlyText, startedAll } from './BackupRunResult';
+import { type BackupRunOutcome, groupNotStarted, idsByName, isRunReason, overdueText, partlyText, startedAll } from './BackupRunResult';
 import { fetchOverduePage, type OverdueCounts, type OverdueRow } from './overdueDevices';
 
 /**
@@ -285,6 +285,7 @@ async function startRun(orgId: string, { rows, total }: OverdueRead, until: numb
   finish(orgId, {
     started: jobs,
     notStarted: groupNotStarted(refused),
+    deviceIds: idsByName(rows),
     overdue: {
       started, partly, refused: refused.length, unknown, notSent, left: Math.max(0, total - rows.length),
       // An end after the last device was asked ended nothing.

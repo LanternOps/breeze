@@ -374,6 +374,12 @@ audit log as `alert_rule.update`. Through the API, send
 `PATCH /alerts/rules/:id/active` with `{ "isActive": false }`. Any other legacy rule
 returns `410 Gone`.
 
+Search the built-in alerts by name or organization, filter them by severity and
+status, and sort them by any column. **Severity** is in the column chooser. Without
+`alerts:write` the **Active** column shows the status as text. The legacy rules under
+**Needs conversion** have the same search and filters. Each list keeps its own search,
+filters and page in the address, apart from those of the monitors above.
+
 ## Device Monitoring and recurrence
 
 Open a device's **Monitoring** tab (`#monitoring`) to see effective monitor, kind,

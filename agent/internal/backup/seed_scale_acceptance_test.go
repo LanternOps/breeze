@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -90,12 +91,37 @@ func seedScaleWorkspaceBytes(workspace string) (int64, error) {
 				size += info.Size()
 			}
 		}
-		if os.IsNotExist(err) {
+		if seedScaleEntryGone(err, runtime.GOOS) {
 			return nil
 		} // a just-merged run
 		return err
 	})
 	return size, probeErr
+}
+
+// seedScaleEntryGone: the backup removed the entry during the probe, or, on
+// Windows, is removing or replacing it at this moment (#14864).
+func seedScaleEntryGone(err error, goos string) bool {
+	return os.IsNotExist(err) || goos == "windows" && errors.Is(err, syscall.Errno(winErrSharingViolation))
+}
+
+func TestSeedScaleEntryGone(t *testing.T) {
+	sharing := &fs.PathError{Op: "open", Path: "run", Err: syscall.Errno(winErrSharingViolation)}
+	for _, tc := range []struct {
+		err  error
+		goos string
+		want bool
+	}{
+		{&fs.PathError{Op: "open", Path: "run", Err: fs.ErrNotExist}, "linux", true},
+		{sharing, "windows", true},
+		{sharing, "linux", false}, // another error has this number there
+		{&fs.PathError{Op: "open", Path: "run", Err: fs.ErrPermission}, "windows", false},
+		{nil, "windows", false},
+	} {
+		if got := seedScaleEntryGone(tc.err, tc.goos); got != tc.want {
+			t.Errorf("%v on %s: %v, want %v", tc.err, tc.goos, got, tc.want)
+		}
+	}
 }
 
 func measureSeedScalePhase(t *testing.T, workspace string, run func()) seedScalePhase {

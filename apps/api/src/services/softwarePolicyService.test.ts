@@ -372,6 +372,7 @@ describe('SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS', () => {
     'compliance_check_requested',
     'compliance_check_failed',
     'violation_detected',
+    'violation_cleared',
     'remediation_requested',
     'remediation_scheduled',
     'remediation_denied',

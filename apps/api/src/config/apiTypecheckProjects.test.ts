@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 
 /**
- * The api type check is one command, `tsc -b apps/api/tsconfig.tests.json`, over
+ * The api type check is one command, `pnpm --filter @breeze/api typecheck`, over
  * several projects that are checked one after another:
  *
  * - tsconfig.src.json: runtime code, emits .d.ts (#6270).
@@ -14,7 +14,9 @@ import { afterAll, describe, expect, it } from 'vitest';
  * - tsconfig.tests.<part>.json: the test files, in parts. One program with all of
  *   them ran out of memory at 14 GB in CI (2026-12-31).
  *
- * Memory is freed between projects: all parts together pass with a 6 GB heap.
+ * Runtime code is checked in a process of its own, then the test projects one at a time.
+ * Measured 2027-01-01 with TypeScript 7 on 4 CPUs: 7.9 GB for the runtime code and 3.9 GB
+ * for the tests, which need 11.3 GB when the compiler checks several parts at once.
  *
  * This proves from the real files that every file is checked exactly once and that
  * no part grows back to that size. It does not run the type check itself, and does
@@ -165,6 +167,13 @@ describe('api type-check projects cover every file once', () => {
 });
 
 describe('api type-check projects check the same way', () => {
+  it('the typecheck script runs the TypeScript 7 compiler by its file, runtime code first and one test project at a time', () => {
+    const manifest = JSON.parse(readFileSync(path.join(API_ROOT, 'package.json'), 'utf8'));
+    const tsc = 'node node_modules/typescript-native/bin/tsc --build';
+    expect(manifest.scripts.typecheck).toBe(`${tsc} ${SRC} && ${tsc} ${SOLUTION} --builders 1`);
+    expect(manifest.devDependencies['typescript-native']).toMatch(/^npm:typescript@7\./);
+  });
+
   it('every test project sees every addition to a shared type', () => {
     const additions = sourceFiles.filter(
       (file) => file !== ADDITIONS && !isTestFile(file)

@@ -34,7 +34,7 @@ let total: number | undefined;
 const mayDo = (...actions: string[]) =>
   useAuthStore.setState({ user: { id: 'u1', permissions: actions.map((action) => ({ resource: 'scripts', action })) } } as never);
 const urls = () => fetchMock.mock.calls.map(([url]) => String(url));
-const listReads = () => urls().filter((url) => /^\/scripts\/s1\/executions\?|^\/devices\/d1\/scripts$/.test(url));
+const listReads = () => urls().filter((url) => /^\/scripts\/s1\/executions\?|^\/devices\/d1\/scripts\?output=excerpt$/.test(url));
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
@@ -46,7 +46,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input: string) => {
     const url = String(input);
     if (url.startsWith('/scripts/s1/executions?')) return json({ data: rows.map(({ stdout: _, ...row }) => row), pagination: { total: total ?? rows.length } });
-    if (url === '/devices/d1/scripts') return json({ data: rows.map(({ deviceId: _, deviceHostname: __, deviceStatus: ___, ...row }) => row) });
+    if (url === '/devices/d1/scripts?output=excerpt') return json({ data: rows.map(({ deviceId: _, deviceHostname: __, deviceStatus: ___, ...row }) => row) });
     if (url.startsWith('/scripts/executions/')) {
       const id = url.split('/')[3];
       return json(id === 'far' ? run('far') : rows.find((row) => row.id === id) ?? {}, 200);
@@ -139,7 +139,7 @@ describe('the runs of a script', () => {
 describe('the runs of a device', () => {
   it('reads the newest 50 runs for the organization of the device, and nothing else', async () => {
     await showDevice();
-    expect(urls()).toEqual(['/devices/d1/scripts']);
+    expect(urls()).toEqual(['/devices/d1/scripts?output=excerpt']);
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ orgIdOverride: 'o1' });
   });
 

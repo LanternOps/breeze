@@ -1,6 +1,6 @@
 // The update rings as the shared list: order, sort, search, pages, the row's actions and the address.
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -42,6 +42,15 @@ describe('the list of update rings', () => {
     fireEvent.click(screen.getByTestId('update-rings-table-sort-devices'));
     expect(names()).toEqual(['Broad', 'Pilot', 'Critical']);
     expect(window.location.hash).toContain('rings.sort=devices.asc');
+  });
+
+  it('the header "Held indefinitely" says what is counted, and so does the choice of columns', () => {
+    render(<UpdateRingList rings={RINGS} />);
+    const help = screen.getByRole('button', { name: 'About Held indefinitely' });
+    act(() => help.focus());
+    expect(help).toHaveAccessibleDescription(/^Pending patches with no release date/);
+    fireEvent.click(screen.getByTestId('update-rings-columns-trigger'));
+    expect(screen.getByTestId('update-rings-columns-option-heldIndefinitely')).toHaveTextContent(/Pending patches with no release date/);
   });
 
   it('finds a ring by its name or its description, and keeps the text in the address', async () => {
