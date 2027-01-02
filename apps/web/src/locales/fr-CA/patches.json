@@ -990,7 +990,8 @@
       "alreadyQueued": "Une réinstallation ou une revérification précédente de cette application n’est pas encore terminée sur l’appareil. Attendez son résultat.",
       "notSent": "Non envoyé, car votre session n’a pas pu être renouvelée à l’instant. Vous êtes toujours connecté : réessayez dans un moment."
     },
-    "refreshFailed": "Impossible d'actualiser cette liste. L'affichage peut être obsolète."
+    "refreshFailed": "Impossible d'actualiser cette liste. L'affichage peut être obsolète.",
+    "region": "Applications manquantes"
   },
   "heldVersions": {
     "loading": "Chargement des versions suspendues",

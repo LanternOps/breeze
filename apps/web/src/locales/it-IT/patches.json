@@ -990,7 +990,8 @@
       "alreadyQueued": "Una reinstallazione o un ricontrollo precedente di questa app non è ancora terminato sul dispositivo. Attendi il risultato.",
       "notSent": "Non inviato, perché al momento non è stato possibile rinnovare la sessione. L’accesso è ancora attivo: riprova tra poco."
     },
-    "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato."
+    "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato.",
+    "region": "App mancanti"
   },
   "heldVersions": {
     "loading": "Caricamento delle versioni bloccate",

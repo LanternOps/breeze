@@ -303,3 +303,36 @@ describe('BrokenInstallBanner when nothing was queued', () => {
     await waitFor(() => expect(screen.getByTestId('broken-install-reinstall-r1')).toBeEnabled());
   });
 });
+
+describe('BrokenInstallBanner: Retry', () => {
+  it('reads the records again after a failed read, once for two presses', async () => {
+    api.list.mockRejectedValueOnce(new Error('boom')).mockResolvedValue([record()]);
+    render(<BrokenInstallBanner deviceId="d1" />);
+    const retry = await screen.findByTestId('broken-install-load-retry');
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('broken-install-banner-r1')).toBeTruthy();
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('broken-install-load-failed')).toBeNull();
+  });
+
+  it('keeps the focus in its place when it turns out that nothing is missing', async () => {
+    api.list.mockRejectedValueOnce(new Error('boom')).mockResolvedValue([]);
+    render(<BrokenInstallBanner deviceId="d1" />);
+    const retry = await screen.findByTestId('broken-install-load-retry');
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId('broken-install-load-failed')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-label', 'Missing apps'));
+  });
+
+  it('reads again after a failed refresh as well', async () => {
+    api.list.mockResolvedValueOnce([record()]).mockRejectedValueOnce(new Error('boom')).mockResolvedValue([record()]);
+    api.recheck.mockResolvedValue(ok());
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-recheck-r1'));
+    fireEvent.click(await screen.findByTestId('broken-install-refresh-retry'));
+    await waitFor(() => expect(screen.queryByTestId('broken-install-refresh-failed')).toBeNull());
+    expect(screen.getByTestId('broken-install-banner-r1')).toBeTruthy();
+  });
+});

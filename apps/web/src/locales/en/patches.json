@@ -990,7 +990,8 @@
       "alreadyQueued": "An earlier reinstall or re-check of this app has not finished on the device yet. Wait for its result.",
       "notSent": "Not sent, because your session could not be renewed just now. You are still signed in: try again in a moment."
     },
-    "refreshFailed": "Could not refresh this list. What is shown may be out of date."
+    "refreshFailed": "Could not refresh this list. What is shown may be out of date.",
+    "region": "Missing apps"
   },
   "heldVersions": {
     "loading": "Loading held versions",

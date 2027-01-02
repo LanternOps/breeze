@@ -990,7 +990,8 @@
       "alreadyQueued": "Bu uygulamanın önceki yeniden yükleme veya yeniden denetleme işlemi cihazda henüz bitmedi. Sonucu bekleyin.",
       "notSent": "Oturumunuz şu anda yenilenemediği için gönderilmedi. Oturumunuz hâlâ açık: Biraz sonra yeniden deneyin."
     },
-    "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
+    "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir.",
+    "region": "Eksik uygulamalar"
   },
   "heldVersions": {
     "loading": "Bekletilen sürümler yükleniyor",
