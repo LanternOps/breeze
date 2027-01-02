@@ -13,6 +13,8 @@ import { usePermissions } from '../../lib/permissions';
 import { useHashTab } from '../../lib/useHashState';
 import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
 import AccessDenied from '../shared/AccessDenied';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import BillingDefaultsTab from './BillingDefaultsTab';
 import BillingDocumentsTab from './BillingDocumentsTab';
 import BillingConnectionsTab from './BillingConnectionsTab';
@@ -114,17 +116,18 @@ export default function PartnerBillingSettingsPage() {
   const [inheritedWebsite, setInheritedWebsite] = useState<string | null>(null);
   const [inheritedAddress, setInheritedAddress] = useState<ReturnType<typeof parseCompanyAddress> | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(false);
-    setDenied(false);
-    setLoadedForm(null);
+  // `loading` is the first read only. A later one leaves the page as it is, with the
+  // focus in it, and when it fails the page shows what it knows: what was just saved.
+  const load = useCallback(async (later = false) => {
     try {
       const res = await fetchWithAuth('/orgs/partners/me');
       if (res.status === 401) return UNAUTHORIZED();
       if (res.status === 403) { setDenied(true); return; }
       if (!res.ok) throw new Error('load failed');
       const p = (await res.json()) as PartnerBilling;
+      setLoadError(false);
+      // The fields below are the new start of "changed here".
+      setLoadedForm(null);
       setCurrencyCode(p.currencyCode ?? 'USD');
       setTaxPercent(pctFromFraction(p.defaultTaxRate ?? null));
       setPrefix(p.invoiceNumberPrefix ?? 'INV');
@@ -159,7 +162,7 @@ export default function PartnerBillingSettingsPage() {
       setInheritedWebsite(companyContact.website);
       setInheritedAddress(isCompanyAddressBlank(companyAddress) ? null : companyAddress);
     } catch {
-      setLoadError(true);
+      if (!later) setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -201,7 +204,7 @@ export default function PartnerBillingSettingsPage() {
     billingTermsAndConditions: terms.trim() === '' ? null : terms,
     ...(agreementsValid ? agreementDefaultsPatch(agreementDefaults) : {}),
   };
-  if (!loading && loadedForm === null) {
+  if (!loading && !loadError && loadedForm === null) {
     setLoadedForm(formState);
     setLoadedFields(fields);
   }
@@ -271,7 +274,10 @@ export default function PartnerBillingSettingsPage() {
         suppressErrorToast: (status) => status === 400,
       });
       resetPartnerCurrencyCache();
-      void load();
+      // Saved, whatever the read says; until it has answered, the fields take nothing that it would replace.
+      setLoadedForm(formState);
+      setLoadedFields(fields);
+      await load(true);
     } catch (err) {
       if (err instanceof ActionError && err.status === 400) {
         const mapped = extractBillingDefaultsFieldErrors(err.body);
@@ -289,15 +295,17 @@ export default function PartnerBillingSettingsPage() {
     }
   };
 
-  if (loading) return <p className="text-sm text-muted-foreground">{t('partnerBillingSettings.loading')}</p>;
+  const regionLabel = t('pages:settingsBillingPage.heading');
+  if (loading) return <StateRegion label={regionLabel}><p className="text-sm text-muted-foreground">{t('partnerBillingSettings.loading')}</p></StateRegion>;
   // A 403 is a permission state, not a transient failure — no Retry.
   if (denied) return <AccessDenied testId="partner-billing-denied" />;
   if (loadError) {
     return (
-      <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="partner-billing-load-error">
-        {t('partnerBillingSettings.loadError')}{' '}
-        <button type="button" onClick={() => void load()} className="underline hover:text-foreground">{t('common:actions.retry')}</button>
-      </div>
+      <StateRegion label={regionLabel}>
+        <div className="rounded-lg border bg-card p-6">
+          <ReadFailed testId="partner-billing-load-error" message={t('partnerBillingSettings.loadError')} onRetry={load} />
+        </div>
+      </StateRegion>
     );
   }
 
@@ -319,6 +327,7 @@ export default function PartnerBillingSettingsPage() {
   }));
 
   return (
+    <StateRegion label={regionLabel}>
     <div className="space-y-6" data-testid="partner-billing-settings">
       <div data-testid="billing-settings-tabs">
         <OverflowTabs
@@ -398,14 +407,15 @@ export default function PartnerBillingSettingsPage() {
 
       {canWrite && activeTab !== 'rates' && activeTab !== 'connections' && activeTab !== 'payments' && <div className="flex justify-end">
         <button
-          type="button" onClick={() => void save()} disabled={saving}
+          type="button" onClick={() => void save()} aria-disabled={saving}
           data-testid="partner-billing-save"
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:opacity-50"
         >
           {saving ? t('common:states.saving') : t('partnerBillingSettings.saveButton')}
         </button>
       </div>}
       {leaveViewDialog}
     </div>
+    </StateRegion>
   );
 }
