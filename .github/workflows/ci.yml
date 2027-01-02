@@ -6028,18 +6028,16 @@ jobs:
       # multi-currency.spec.ts is the only `waitForHydration` caller whose flow
       # reaches the portal — its `public-quote-accept` step is the exact
       # assertion #3906 broke and #4540 fixed.
-      # `quote-contract-proposal.spec.ts` is the only other `waitForHydration`
-      # caller and is EXCLUDED on purpose: it has a known, unrelated
-      # pre-existing failure earlier in the WEB flow (AuthOverlay /
-      # session-expired on the contracts tab) and never gets as far as its
-      # portal step. Add it here once that is fixed.
+      # The other specs are the pull request set: one or two for each main page.
+      # All specs run at night (e2e-nightly.yml). Two workers: the dev server
+      # builds each page at its first visit, and four workers wait for it too long.
       # portal-visibility.spec.ts (#4562 W10) also waits for hydration (its
       # login island), and this is the only job that stands up Caddy fronting
       # the portal, so it is the only place the customer-facing portal is
       # exercised at all. It depends on the portal rows in
       # e2e-tests/seed-fixtures.sql.
       - name: Run the portal hydration specs
-        run: ./e2e-tests/node_modules/.bin/tsx scripts/dev/wt-stack/cli.ts test -- tests/multi-currency.spec.ts tests/portal-visibility.spec.ts tests/ai-agents.spec.ts tests/partner-sending-domains.spec.ts
+        run: ./e2e-tests/node_modules/.bin/tsx scripts/dev/wt-stack/cli.ts test -- tests/login.spec.ts tests/devices-list.spec.ts tests/device-record-groups.spec.ts tests/device-hardware-health.spec.ts tests/tickets.spec.ts tests/document-renderer.spec.ts tests/quote-contract-proposal.spec.ts tests/organization-record.spec.ts tests/config-policy-create.spec.ts tests/config-policy-applies-to.spec.ts tests/alerts-filter.spec.ts tests/org-subject-alerts.spec.ts tests/software_deploy_ui.spec.ts tests/partner-settings-save-model.spec.ts tests/multi-currency.spec.ts tests/portal-visibility.spec.ts tests/ai-agents.spec.ts tests/partner-sending-domains.spec.ts --workers=2
 
       # Playwright replaces both output directories on each invocation. Upload
       # this slice before the approval run can erase its failed traces.
