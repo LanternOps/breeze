@@ -19,6 +19,8 @@ interface Search<Row> {
   onFound: (row: Row) => void;
   /** It is not in the list: the page shows that list anew. */
   onMissing: () => void;
+  /** "Not known" was said: not twice. */
+  told?: boolean;
 }
 
 /** What a clock that is a little fast may be off by, where the answer does not say the server's time. */
@@ -33,11 +35,14 @@ export const gotNoAnswer = (err: unknown): boolean =>
  * that a second press does not make a second one. `waiting` holds the button
  * until a read has answered; a failed read is repeated (`useReadAgain`).
  * `missing`: the list was read and does not have it, and the person decides.
+ * `shown`: the notice is on the screen; where it is not, a message says it.
  */
-export function useLostDraft<Row extends DraftRow>(userId: string | undefined) {
+export function useLostDraft<Row extends DraftRow>(userId: string | undefined, shown = true) {
   const [phase, setPhase] = useState<'reading' | 'failed' | 'missing' | null>(null);
   const search = useRef<Search<Row> | null>(null);
   const onPage = useRef(true);
+  const noticeShown = useRef(shown);
+  noticeShown.current = shown;
   useEffect(() => {
     onPage.current = true;
     return () => { onPage.current = false; };
@@ -56,11 +61,12 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined) {
       serverNow = Date.parse(res.headers?.get('date') ?? '');
     } catch { /* not read */ }
     if (search.current !== current) return;
-    // The page was left, and its notice with it: a message says what is known.
-    const say = (message: string) => { if (!onPage.current) showToast({ type: 'warning', message }); };
+    // The page was left or the window closed, and the notice with it: a message says what is known.
+    const say = (message: string) => { if (!onPage.current || !noticeShown.current) showToast({ type: 'warning', message }); };
     if (!rows) {
       setPhase('failed');
-      say(i18n.t('billing:billingUi.lostDraft.notKnown'));
+      if (!current.told) say(i18n.t('billing:billingUi.lostDraft.notKnown'));
+      current.told = true;
       return;
     }
     // The row has the server's time, so the press is put on that clock too.

@@ -232,13 +232,14 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const [onDraft, setOnDraft] = useState<{ drafts: WorkOnDrafts; request: AssembleRequest } | null>(null);
   // Counts the openings of the dialog: a question is for the one it was pressed in.
   const assembleTurn = useRef(0);
-  const lostBlank = useLostDraft<InvoiceSummary>(useAuthStore((s) => s.user?.id));
+  const lostBlank = useLostDraft<InvoiceSummary>(useAuthStore((s) => s.user?.id), assembleOpen && mode === 'blank');
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
-  useEffect(() => () => { refreshRef.current = () => undefined; }, []);
   // What the dialog shows now: a draft that is found late is only opened from the form that asked for it.
   const formNow = useRef('');
   formNow.current = assembleOpen ? [mode, assembleOrgId, assembleSiteId].join('|') : '';
+  // The page was left: nothing found later opens over the next one.
+  useEffect(() => () => { refreshRef.current = () => undefined; formNow.current = ''; }, []);
   const blankWaits = mode === 'blank' && lostBlank.waiting;
   const closeAssemble = useCallback(() => { assembleTurn.current += 1; setAssembleOpen(false); }, []);
   const assembleWork = [assembleOrgId, assembleSiteId, assembleFrom, assembleTo].join('|');

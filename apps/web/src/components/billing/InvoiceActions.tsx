@@ -397,13 +397,13 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     } catch (err) {
       // Leave the composer open on a failure so the typed recipients and note
       // survive for a retry.
-      reportActionError(err, t('invoiceDetail.requestPayment.sendError'));
+      const unknown = reportActionError(err, t('invoiceDetail.requestPayment.sendError'));
       // It was emailed in the meantime, or is being emailed: this message is over.
       const elsewhere = err instanceof ActionError && (err.code === 'ALREADY_EMAILED' || err.code === 'EMAIL_IN_PROGRESS');
       if (elsewhere) setResendOpen(false);
       // Read first whether it was sent after all, before the same button is
       // offered again.
-      if (elsewhere || mayHaveHappened(err)) await refresh();
+      if (elsewhere || unknown || mayHaveHappened(err)) await refresh();
     } finally {
       setResending(false);
     }

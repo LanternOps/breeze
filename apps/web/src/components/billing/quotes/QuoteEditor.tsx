@@ -564,7 +564,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   }, [resync]);
 
   /** Terms sent without an answer that could not be read since. */
-  const lostTerms = useRef<string | null>(null);
+  const lostTerms = useRef<{ sent: string; typed: string } | null>(null);
   const saveTerms = useCallback(async () => {
     if (!termsDirty) return;
     lostTerms.current = null;
@@ -588,7 +588,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         if (!held) {
           showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotKnown') });
           // The page says that it may be old and reads again. Ours when it comes: not someone else's change.
-          lostTerms.current = terms;
+          lostTerms.current = { sent: terms, typed: terms };
           markTermsSaved(terms);
           editTerms(terms);
           refresh();
@@ -606,10 +606,12 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   }, [termsDirty, terms, quote.id, refresh, runScoped, flashTermsSaved, markTermsSaved, editTerms, t]);
   // The quote was read at last: say what is true of the terms that had no answer.
   useEffect(() => {
-    const sent = lostTerms.current;
-    if (sent === null) return;
+    if (!lostTerms.current) return;
+    const { sent, typed } = lostTerms.current;
     lostTerms.current = null;
     if ((quote.termsAndConditions ?? '') !== sent) {
+      // Someone else's terms may have come with that read: the typed text stays, as the message says.
+      editTerms(typed);
       showToast({ type: 'warning', message: stableT('quotes.editor.errors.termsNotSaved') });
     } else if (terms === sent) {
       markTermsSaved(sent);
@@ -3407,7 +3409,10 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             <textarea
               id="quote-terms"
               value={terms}
-              onChange={(e) => editTerms(e.target.value)}
+              onChange={(e) => {
+                if (lostTerms.current) lostTerms.current.typed = e.target.value;
+                editTerms(e.target.value);
+              }}
               onBlur={() => { if (canWrite) void saveTerms(); }}
               disabled={!canWrite || isPending('terms')}
               data-testid="quote-terms"

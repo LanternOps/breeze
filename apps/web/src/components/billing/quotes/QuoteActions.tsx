@@ -338,6 +338,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   useReadAgain(stale, refresh);
   // The open message was sent and no answer came. Send waits until the quote was read again.
   const [lostSend, setLostSend] = useState(false);
+  const scheduledBefore = useRef<string | null>(null);
   // Why Send is held, if it is. 'saving' resolves on its own and a click queues
   // behind it; 'unsaved' never will, so a click refuses and names the field.
   // 'stale' comes first: nothing is sent before a successful read.
@@ -563,11 +564,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       // and the window-expiry send WILL fire — "could not send" here would
       // assert the exact opposite of what happens next.
       let canceled = false;
+      // Pressed: from here on "you can still undo" is no longer what happens.
+      undoNotice.current?.finish();
       try {
         const result = await runAction<{ data?: { canceled?: boolean } }>({
           request: () => cancelScheduledSend(quote.id),
           errorFallback: t('quotes.actions.sendNowCancelError'),
           suppressErrorToast: isUnknownOutcome,
+          parseSuccess: requireApiAnswer,
           onUnauthorized: UNAUTHORIZED,
         });
         canceled = result?.data?.canceled === true;
@@ -576,7 +580,6 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         if (reportActionError(err, t('quotes.actions.sendNowCancelError'))) await refresh();
         return;
       }
-      undoNotice.current?.finish();
       if (!canceled) {
         // The window fired server-side first; the worker owns the send.
         // Acknowledge the click — the draft→sent flip can land 5-10s later
@@ -699,6 +702,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       // rather than emailing immediately — the quote stays a draft with the
       // window stamped, and the header offers Undo until it fires. The real
       // send (and its emailed:false honesty path) runs in the worker.
+      // Kept before the answer: when it is lost and the quote shows the send, "Send now" sends this one.
+      setLastSendOpts(opts);
+      scheduledBefore.current = quote.sendScheduledAt ?? null;
       await runAction<{ data?: { sendScheduledAt?: string } }>({
         request: () => scheduleQuoteSend(quote.id, opts),
         errorFallback: t('quotes.actions.sendError'),
@@ -706,7 +712,6 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
-      setLastSendOpts(opts);
       setSendOpen(false);
       setSendMessage('');
       undoNotice.current = startUndoClock(UNDO_NOTICE_MS);
@@ -719,7 +724,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       else handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
       // Read first whether it was sent after all, before the same button is
       // offered again.
-      if (mayHaveHappened(err)) await refresh();
+      if (gotNoAnswer(err) || mayHaveHappened(err)) await refresh();
     } finally {
       setSending(false);
     }
@@ -1013,7 +1018,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
 
   // The read after a send without an answer found that it was sent: close the
   // open message, so that the next press is not a second one.
-  const sentAlready = !isDraft || scheduleLive;
+  // A new schedule counts also where a fast clock here takes it for over.
+  const sentAlready = !isDraft || scheduleLive
+    || (lostSend && quote.sendScheduledAt != null && quote.sendScheduledAt !== scheduledBefore.current);
   const sentAlreadyRef = useRef(sentAlready);
   useEffect(() => {
     const before = sentAlreadyRef.current;
@@ -1145,11 +1152,12 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               <button
                 type="button"
                 onClick={() => void sendNow()}
-                disabled={sendingNow || undoing || stale}
+                disabled={sendingNow || undoing}
+                aria-disabled={stale || undefined}
                 aria-describedby={stale ? `quote-send-held-hint-${variant}` : undefined}
                 title={stale ? t('quotes.actions.staleHint') : undefined}
                 data-testid="quote-send-now"
-                className={`${btnBase} border font-medium hover:bg-muted disabled:opacity-50`}
+                className={`${btnBase} border font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
               >
                 {sendingNow ? t('quotes.actions.sending') : t('quotes.actions.sendNow')}
               </button>

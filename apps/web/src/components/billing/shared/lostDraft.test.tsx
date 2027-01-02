@@ -3,7 +3,7 @@
  * before the same button may be pressed again. Each button is pressed twice after
  * each kind of answer, and the server counts what was made.
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from '../InvoicesPage';
@@ -213,6 +213,51 @@ describe.each(surfaces)('$name without an answer', ({ name, submit, notice, url,
     made2 = { ...made2, ...over };
     press();
     await waitFor(() => expect(screen.getByTestId(notice)).toHaveTextContent('there is no new draft in it'));
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it.each([['New quote', 0], ['Blank invoice', 2]] as const)('%s: left while the answer was on its way, a draft that is found opens over nothing', async (_n, index) => {
+    const surface = surfaces[index]!;
+    await surface.open();
+    answers = ['lost after'];
+    let list!: () => void;
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const answer = await before(url, init);
+      if (url.includes('status=draft')) await new Promise<void>((r) => { list = r; });
+      return answer;
+    });
+    fireEvent.click(screen.getByTestId(surface.submit));
+    await waitFor(() => expect(list).toBeTypeOf('function'));
+    cleanup();
+    list();
+    await settle();
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(messages().map((m) => m.message)).toEqual([surface.success]);
+  });
+
+  it('Blank invoice: the window closed before the answer, so a message says what is known, each thing once', async () => {
+    const surface = surfaces[2]!;
+    await surface.open();
+    let lose!: () => void;
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'POST'
+      ? new Promise<Response>((_, reject) => { lose = () => reject(new TypeError('Failed to fetch')); })
+      : before(url, init)));
+    fireEvent.click(screen.getByTestId(surface.submit));
+    await settle();
+    fireEvent.keyDown(screen.getByTestId(surface.submit).closest('[role="dialog"]')!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId(surface.submit)).toBeNull());
+    listWorks = false;
+    lose();
+    await settle();
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await settle();
+    expect(messages().map((m) => m.message)).toEqual([expect.stringContaining('not known')]);
+    listWorks = true;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await settle();
+    expect(messages()).toHaveLength(2);
     expect(navigateTo).not.toHaveBeenCalled();
   });
 

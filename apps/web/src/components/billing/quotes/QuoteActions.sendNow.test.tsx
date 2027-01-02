@@ -41,6 +41,8 @@ let dispatch: () => Promise<Response> | Response;
 const onChanged = vi.fn();
 const calls = (method: string, end: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([u, i]) => i?.method === method && String(u).endsWith(end)).length;
 const toasts = () => screen.queryAllByText(UNDO_TEXT).filter((el) => !el.closest('[data-testid="quote-send-countdown-sr"]'));
+/** The visible messages. */
+const shown = () => screen.queryAllByTestId('toast').map((el) => el.textContent);
 const sends = () => calls('POST', '/send');
 
 beforeEach(() => {
@@ -87,25 +89,25 @@ describe('the 30 seconds in which a send can be undone', () => {
     expect(toasts()).toHaveLength(0);
   });
 
-  it('it stays while the send can still be undone: the cancellation was refused', async () => {
+  it('a refused cancellation says that it is sent as scheduled, and dispatches nothing', async () => {
     cancel = () => json({ error: 'no' }, 409);
     await schedule();
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(screen.getByTestId('quote-send-now')).toBeEnabled());
-    expect(toasts()).toHaveLength(1);
+    expect(shown()).toEqual(['no']);
     expect(sends()).toBe(0);
   });
 });
 
 describe('"Send now": what each answer does', () => {
-  it('no answer to the cancellation: nothing is dispatched, one message, and the quote is read', async () => {
-    cancel = lost;
+  it.each([['no answer', lost], ['a page of a gateway', () => json('<html>')]])('%s to the cancellation: nothing is dispatched, one message, and the quote is read', async (_n, answer) => {
+    cancel = answer;
     await schedule();
     onChanged.mockClear();
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(sends()).toBe(0);
-    expect(screen.queryByText(/could not/i)).toBeNull();
+    expect(shown()).toEqual([expect.stringContaining('the result is not known')]);
   });
 
   it('no answer to the send: does not say that it failed, and reads the quote', async () => {
@@ -114,7 +116,7 @@ describe('"Send now": what each answer does', () => {
     onChanged.mockClear();
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText(/could not send/i)).toBeNull();
+    expect(shown()).toEqual([expect.stringContaining('the result is not known')]);
     expect(sends()).toBe(1);
   });
 

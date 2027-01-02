@@ -162,7 +162,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   const [newSites, setNewSites] = useState<Site[]>([]);
   const [creating, setCreating] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
-  const lostNew = useLostDraft<Quote>(userId);
+  const lostNew = useLostDraft<Quote>(userId, createOpen);
   // What the dialog shows now: a draft that is found late is only opened from the form that asked for it.
   const formNow = useRef('');
   formNow.current = createOpen ? [newOrgId, newSiteId, newSource?.id, newTitle].join('|') : '';
@@ -244,7 +244,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   useEffect(() => () => { visit.current += 1; }, [scope]);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
-  useEffect(() => () => { refreshRef.current = () => undefined; }, []);
+  // The page was left: nothing found later opens over the next one.
+  useEffect(() => () => { refreshRef.current = () => undefined; formNow.current = ''; }, []);
 
   const submitCreate = useCallback(async () => {
     if (creating || lostNew.waiting || !newOrgId) return;

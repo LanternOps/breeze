@@ -125,6 +125,39 @@ describe('a quote whose send has no answer', () => {
     expect(screen.queryByTestId('quote-send-stale')).toBeNull();
   });
 
+  it('a page of a gateway with 200: the quote is read before it says anything', async () => {
+    server.write = () => { server.doc = scheduled(); return json('<html>'); };
+    await compose();
+    expect(await screen.findByTestId('quote-send-undo')).toBeInTheDocument();
+    expect(screen.queryByTestId('quote-send-lost')).toBeNull();
+    expect(posts()).toBe(1);
+  });
+
+  it('a clock here that is a minute fast: a send that waits is not denied', async () => {
+    server.write = () => { server.doc = document_({ sendScheduledAt: new Date(Date.now() - 30_000).toISOString() }); return lost(); };
+    await compose();
+    await waitFor(() => expect(screen.queryByTestId('quote-send-confirm')).toBeNull());
+    expect(messages()).toEqual([expect.stringContaining('nothing was sent again')]);
+  });
+
+  it('"Send now" after a lost answer sends this message, not one that was taken back before', async () => {
+    server.write = () => { server.doc = scheduled(); return json({ data: {} }); };
+    await compose();
+    fireEvent.click(await screen.findByTestId('quote-send-undo'));
+    server.doc = document_();
+    fireEvent.click(await screen.findByTestId('quote-send'));
+    fireEvent.change(await screen.findByTestId('quote-send-to'), { target: { value: 'other@example.com' } });
+    server.write = () => { server.doc = scheduled(); return lost(); };
+    await waitFor(() => expect(confirm()).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(confirm());
+    const now = await screen.findByTestId('quote-send-now');
+    server.write = () => json({ data: { canceled: true } });
+    fireEvent.click(now);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/send'))).toBe(true));
+    const sent = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/send'))![1]!;
+    expect(JSON.parse(String(sent.body))).toMatchObject({ to: ['other@example.com'] });
+  });
+
   it('says it once when the customer has the quote already', async () => {
     server.write = () => { server.doc = document_({ status: 'sent', sentAt: '2026-06-02T00:00:00Z' }); return lost(); };
     await compose();

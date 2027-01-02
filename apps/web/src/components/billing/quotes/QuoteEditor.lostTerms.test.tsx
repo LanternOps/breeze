@@ -124,6 +124,19 @@ describe('terms of a quote whose save has no answer', () => {
     expect(card().getByText('Unsaved')).toBeInTheDocument();
   });
 
+  it('keeps the typed text when the read brings the terms of someone else', async () => {
+    write = () => { read = async () => lost(); return lost(); };
+    await type();
+    await screen.findByTestId('quote-stale');
+    fireEvent.change(field(), { target: { value: 'Net 30, no discount' } });
+    held = 'Net 60';
+    readable();
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(messages()).toHaveLength(2));
+    expect(field()).toHaveValue('Net 30, no discount');
+    expect(card().getByText('Unsaved')).toBeInTheDocument();
+  });
+
   it('a refusal: one message with the reason, and the text stays', async () => {
     write = () => json({ error: 'This quote is not a draft' }, 409);
     await type();
