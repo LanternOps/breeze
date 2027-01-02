@@ -71,3 +71,57 @@ describe('the review list of a partner-wide group', () => {
     if (links) expect(found[0]).toHaveAttribute('href', reviewListHref('g-all', 'proposed'));
   });
 });
+
+describe('the policies on offer', () => {
+  const offered = (select: HTMLSelectElement) =>
+    within(select).getAllByRole('option').map((option) => option.textContent).slice(1);
+  const ALL = 'MSP policy · All organizations';
+
+  it.each([
+    ['a group of all organizations', [ofAll], [ALL]],
+    ['a group of one organization', [ofAlpha], ['Alpha only policy · Alpha', ALL]],
+    ['groups of two organizations', [ofAlpha, ofBeta], [ALL]],
+    ['a group of all organizations beside one of an organization', [ofAlpha, ofAll], [ALL]],
+  ] as Array<[string, Groups, string[]]>)('%s: only those that fit, with their owner', async (_name, groups, expected) => {
+    expect(offered(await open(...groups))).toEqual(expected);
+  });
+
+  it('says so when there are policies and none fits', async () => {
+    policies = [POLICIES[0]];
+    expect(offered(await open(ofAll))).toEqual([]);
+    expect(screen.getByText(/^None of the active configuration policies fits/)).toBeInTheDocument();
+    expect(screen.queryByText('There is no active configuration policy to apply.')).toBeNull();
+  });
+
+  it('keeps the sentence for no active policy at all', async () => {
+    policies = [];
+    await open(ofAll);
+    expect(screen.getByText('There is no active configuration policy to apply.')).toBeInTheDocument();
+    expect(screen.queryByText(/^None of the active configuration policies fits/)).toBeNull();
+  });
+
+  it('does not offer, nor name, a policy that only the MSP assigns', async () => {
+    signedInAs('organization');
+    policies = [POLICIES[0], { ...POLICIES[1], access: { canEdit: false, reason: 'msp_managed_read_only' } }];
+    const select = await open(ofAlpha);
+    expect(offered(select)).toEqual(['Alpha only policy · Alpha']);
+    expect(screen.queryByText(/MSP policy/)).toBeNull();
+  });
+
+  it('names a policy without its owner when the owner is not known', async () => {
+    policies = [{ ...POLICIES[0], orgName: null }];
+    expect(offered(await open(ofAlpha))).toEqual(['Alpha only policy']);
+  });
+
+  it('describes the choice with the priority the policy gets, which is the one sent', async () => {
+    const select = await open(ofAlpha);
+    expect(select).toHaveAccessibleDescription(
+      'At the same level, the lower number wins. This policy gets priority 0. Among policies with the same number, the one assigned first wins.',
+    );
+    fireEvent.change(select, { target: { value: 'p-alpha' } });
+    fireEvent.click(screen.getByRole('button', { name: /^apply configuration policy$/i }));
+    await waitFor(() => expect(mockFetch.mock.calls.some(([url]) => url.endsWith('/assignments/apply'))).toBe(true));
+    const [, init] = mockFetch.mock.calls.find(([url]) => url.endsWith('/assignments/apply'))!;
+    expect(JSON.parse(String(init!.body)).add).toEqual([{ level: 'device_group', targetId: 'g-alpha', priority: 0 }]);
+  });
+});

@@ -1749,7 +1749,9 @@
       "assigned_other": "Criteri di configurazione:",
       "othersNotRead": "Impossibile leggere gli altri criteri di configurazione di questo gruppo.",
       "choicesFailed": "Impossibile caricare i criteri di configurazione",
-      "noneActive": "Non ci sono criteri di configurazione attivi da applicare."
+      "noneActive": "Non ci sono criteri di configurazione attivi da applicare.",
+      "noneFits": "Nessuno dei criteri di configurazione attivi è adatto a tutti questi gruppi. I gruppi di tutte le organizzazioni, o di più organizzazioni, ricevono un criterio per tutte le organizzazioni.",
+      "priorityNote": "Questo criterio riceve la priorità 0. Tra criteri con lo stesso numero, vince quello assegnato per primo."
     },
     "selectAPolicy": "Seleziona un criterio di configurazione",
     "applying": "Applicazione...",

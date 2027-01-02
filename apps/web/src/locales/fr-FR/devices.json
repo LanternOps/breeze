@@ -1749,7 +1749,9 @@
       "assigned_other": "Politiques de configuration :",
       "othersNotRead": "Impossible de lire les autres politiques de configuration de ce groupe.",
       "choicesFailed": "Impossible de charger les politiques de configuration",
-      "noneActive": "Il n’y a aucune politique de configuration active à appliquer."
+      "noneActive": "Il n’y a aucune politique de configuration active à appliquer.",
+      "noneFits": "Aucune des politiques de configuration actives ne convient à tous ces groupes. Les groupes de toutes les organisations, ou de plusieurs organisations, reçoivent une politique pour toutes les organisations.",
+      "priorityNote": "Cette politique reçoit la priorité 0. Entre des politiques ayant le même numéro, celle attribuée en premier l’emporte."
     },
     "selectAPolicy": "Sélectionnez une politique de configuration",
     "applying": "En postulant...",

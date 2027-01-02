@@ -1749,7 +1749,9 @@
       "assigned_other": "Konfigurationsrichtlinien:",
       "othersNotRead": "Weitere Konfigurationsrichtlinien dieser Gruppe konnten nicht gelesen werden.",
       "choicesFailed": "Die Konfigurationsrichtlinien konnten nicht geladen werden",
-      "noneActive": "Es gibt keine aktive Konfigurationsrichtlinie, die angewendet werden kann."
+      "noneActive": "Es gibt keine aktive Konfigurationsrichtlinie, die angewendet werden kann.",
+      "noneFits": "Keine der aktiven Konfigurationsrichtlinien passt zu allen diesen Gruppen. Gruppen für alle Organisationen oder aus mehreren Organisationen erhalten eine Richtlinie für alle Organisationen.",
+      "priorityNote": "Diese Richtlinie erhält die Priorität 0. Bei Richtlinien mit derselben Zahl gewinnt die zuerst zugewiesene."
     },
     "selectAPolicy": "Wählen Sie eine Konfigurationsrichtlinie aus",
     "applying": "Wird angewendet...",

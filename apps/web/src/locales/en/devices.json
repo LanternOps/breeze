@@ -1749,7 +1749,9 @@
       "assigned_other": "Configuration policies:",
       "othersNotRead": "Other configuration policies of this group could not be read.",
       "choicesFailed": "The configuration policies could not be loaded",
-      "noneActive": "There is no active configuration policy to apply."
+      "noneActive": "There is no active configuration policy to apply.",
+      "noneFits": "None of the active configuration policies fits all of these groups. Groups of all organizations, or of more than one organization, take a policy for all organizations.",
+      "priorityNote": "This policy gets priority 0. Among policies with the same number, the one assigned first wins."
     },
     "selectAPolicy": "Select a configuration policy",
     "applying": "Applying...",
