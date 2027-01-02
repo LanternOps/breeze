@@ -112,4 +112,33 @@ describe('PartnerSettingsPage: the agent versions', () => {
     expect(await screen.findAllByRole('option', { name: /1\.2\.3/ })).not.toHaveLength(0);
     expect(asked()).toBe(1);
   });
+
+  it('a saved pin is called unregistered only by an answer', async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+      if (url === '/orgs/partners/me') return json({ ...PARTNER, settings: { ...PARTNER.settings, defaults: { agentVersionPins: { agent: '1.2.3', watchdog: 'latest' } } } });
+      if (url === '/agent-versions/pinnable') return new Promise<Response>((resolve) => { answer = resolve; });
+      return json({ data: [] });
+    });
+    window.location.hash = '#defaults';
+    render(<PartnerSettingsPage />);
+    const pin = await screen.findByTestId('agent-pin-partner-agent');
+    expect(pin).toHaveValue('1.2.3');
+    expect(pin).toHaveTextContent('1.2.3');
+    expect(pin).not.toHaveTextContent(/unregistered/i);
+    expect(screen.getByTestId('agent-pin-partner-watchdog')).toHaveValue('');
+    await act(async () => answer(json({ components: { agent: { versions: ['4.5.6'], promoted: [] }, watchdog: { versions: [], promoted: [] } } })));
+    expect(pin).toHaveTextContent(/1\.2\.3 \(unregistered\)/i);
+  });
+
+  it('are read for the partner of now also after an address without a tab, which leaves Defaults open', async () => {
+    window.location.hash = '#defaults';
+    const { rerender } = render(<PartnerSettingsPage />);
+    await settle();
+    await act(async () => { window.location.hash = ''; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    version = '4.5.6';
+    inHeader('partner-2');
+    rerender(<PartnerSettingsPage />);
+    expect(await screen.findAllByRole('option', { name: /4\.5\.6/ })).not.toHaveLength(0);
+  });
 });

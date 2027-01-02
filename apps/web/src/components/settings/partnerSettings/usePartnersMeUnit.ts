@@ -536,8 +536,14 @@ export function usePartnersMeUnit() {
   // Best-effort: registered versions for the pin selectors (#2124), which stand on
   // Defaults alone: read once for each load, when that tab is opened. On failure
   // the dropdowns offer "Latest promoted" only.
-  const [defaultsOpen] = useHashState(false, hash => tabFromHash(hash) === 'defaults');
+  const tabShown = useRef<TabKey | null>(null);
+  const [defaultsOpen] = useHashState(false, hash => {
+    // An address that names no tab leaves the page on the one it shows.
+    tabShown.current = tabFromHash(hash) ?? tabShown.current;
+    return tabShown.current === 'defaults';
+  });
   const versionsAskedFor = useRef(0);
+  const [versionsAnsweredFor, setVersionsAnsweredFor] = useState(0);
   useEffect(() => {
     if (!defaultsOpen || loadedGeneration === 0 || versionsAskedFor.current === loadedGeneration) return;
     versionsAskedFor.current = loadedGeneration;
@@ -545,8 +551,17 @@ export function usePartnersMeUnit() {
     fetchWithAuth('/agent-versions/pinnable')
       .then(r => (r.ok ? r.json() : Promise.reject(new Error('pinnable fetch failed'))))
       .then((p: PinnableVersions) => { if (isCurrent()) setPinnableVersions(p); })
-      .catch(() => { if (isCurrent()) setPinnableVersions(null); });
+      .catch(() => { if (isCurrent()) setPinnableVersions(null); })
+      .finally(() => { if (isCurrent()) setVersionsAnsweredFor(loadedGeneration); });
   }, [defaultsOpen, loadedGeneration]);
+
+  // Until the answer is there a saved pin stands for itself: only an answer can call it unregistered.
+  const savedPins = baseline?.defaults.agentVersionPins;
+  const offeredVersions = useMemo<PinnableVersions | null>(() => {
+    if (versionsAnsweredFor === loadedGeneration) return pinnableVersions;
+    const own = (pin: string | undefined) => ({ versions: pin && pin !== 'latest' ? [pin] : [], promoted: [] });
+    return { components: { agent: own(savedPins?.agent), watchdog: own(savedPins?.watchdog) } };
+  }, [versionsAnsweredFor, loadedGeneration, pinnableVersions, savedPins]);
 
   /** Ends the loading state for a confirmed non-partner user (nothing to load). */
   const markNoPartner = useCallback(() => setLoading(false), []);
@@ -653,7 +668,7 @@ export function usePartnersMeUnit() {
     ipStatus,
     ipStatusUnavailable,
     ipQuestion,
-    pinnableVersions,
+    pinnableVersions: offeredVersions,
     sendingDomainsCapability,
     sendingDomainsChecked,
   };
