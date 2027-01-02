@@ -581,7 +581,8 @@ async function hasExistingOccurrenceJob(
     const targets = (job.targets ?? {}) as Record<string, unknown>;
     return (
       targets.scheduleOccurrenceKey === occurrenceKey &&
-      targets.resolvedTimezone === timezone
+      // A job from before the zone was translated holds its former name.
+      canonicalizeTimezone(targets.resolvedTimezone) === timezone
     );
   });
 }
