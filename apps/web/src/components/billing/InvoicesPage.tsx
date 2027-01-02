@@ -13,10 +13,10 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
 import { Dialog } from '../shared/Dialog';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
 import BillablesExportCard from './BillablesExportCard';
+import { BulkDeleteQuestion } from './BulkDeleteQuestion';
 import { BulkIssueQuestion, type TimeChangesAnswer } from './BulkIssueQuestion';
 import { ApproximateMoneyLine } from './shared/ApproximateMoneyLine';
 import AccessDenied from '../shared/AccessDenied';
@@ -701,17 +701,12 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         onIssue={issueSelected}
       />
 
-      <ConfirmDialog
-        open={asked?.kind === 'delete'}
+      <BulkDeleteQuestion
+        asked={asked?.kind === 'delete' ? asked : null}
+        records={askedRecords}
         onClose={close}
-        onConfirm={() => { close(); void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb'), asked?.ids ?? []); }}
-        title={t('invoicesPage.bulkDelete.title')}
-        message={t('invoicesPage.bulkDelete.message', { count: asked?.ids.length ?? 0 })}
-        confirmLabel={t('invoicesPage.bulk.deleteDrafts')}
-        confirmTestId="invoices-bulk-delete-confirm"
-      >
-        {askedRecords}
-      </ConfirmDialog>
+        onDelete={(ids) => void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb'), ids)}
+      />
 
       {/* Export billables dialog (M5) */}
       <Dialog

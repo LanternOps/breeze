@@ -837,6 +837,11 @@ describe('invoice assembly routes', () => {
     expect(svc.assembleDraftFromTicket).toHaveBeenCalledWith(TICKET_ID, expect.anything(), { currencyCode: 'EUR' });
   });
 
+  it('the read of contract drafts refuses malformed ids', async () => {
+    expect((await invoiceAssemblyRoutes.request('/invoices/drafts/of-contracts?ids=nope')).status).toBe(400);
+    expect((await invoiceAssemblyRoutes.request(`/invoices/drafts/of-contracts?ids=${Array(51).fill(INV_ID).join(',')}`)).status).toBe(400);
+  });
+
   it('POST /tickets/:ticketId/invoice?currencyCode=ZZZ → 400, no service call', async () => {
     const res = await invoiceAssemblyRoutes.request(`/tickets/${TICKET_ID}/invoice?currencyCode=ZZZ`, { method: 'POST' });
     expect(res.status).toBe(400);

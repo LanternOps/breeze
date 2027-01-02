@@ -2567,7 +2567,9 @@
     },
     "bulkDelete": {
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",
-      "title": "Eliminar borradores de facturas"
+      "title": "Eliminar borradores de facturas",
+      "contractNote": "Estos borradores cobran un contrato: {{names}}. Eliminarlos no libera el período de facturación del contrato: sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrige el borrador en lugar de eliminarlo.",
+      "contractUnknown": "No se pudo comprobar si alguno de estos borradores cobra un contrato. Si es así, el período de facturación del contrato sigue facturado después de eliminarlo y no se crea una factura nueva para él."
     },
     "bulkIssue": {
       "title": "¿Emitir las facturas seleccionadas?",

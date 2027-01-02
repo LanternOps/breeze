@@ -2567,7 +2567,9 @@
     },
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
-      "title": "Taslak faturaları sil"
+      "title": "Taslak faturaları sil",
+      "contractNote": "Bu taslaklar bir sözleşmeyi faturalandırıyor: {{names}}. Silmek sözleşmenin fatura dönemini serbest bırakmaz: dönem faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için taslağı silmek yerine düzeltin.",
+      "contractUnknown": "Bu taslaklardan birinin bir sözleşmeyi faturalandırıp faturalandırmadığı denetlenemedi. Öyleyse, silme işleminden sonra sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz."
     },
     "bulkIssue": {
       "title": "Seçilen faturalar düzenlensin mi?",

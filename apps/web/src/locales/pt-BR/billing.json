@@ -2567,7 +2567,9 @@
     },
     "bulkDelete": {
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
-      "title": "Excluir faturas em rascunho"
+      "title": "Excluir faturas em rascunho",
+      "contractNote": "Estes rascunhos cobram um contrato: {{names}}. Excluí-los não libera o período de faturamento do contrato: ele continua faturado e nenhuma fatura nova é criada para ele. Para faturar o período, corrija o rascunho em vez de excluí-lo.",
+      "contractUnknown": "Não foi possível verificar se algum destes rascunhos cobra um contrato. Se for o caso, o período de faturamento do contrato continua faturado após a exclusão e nenhuma fatura nova é criada para ele."
     },
     "bulkIssue": {
       "title": "Emitir as faturas selecionadas?",

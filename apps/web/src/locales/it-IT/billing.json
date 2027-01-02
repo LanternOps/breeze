@@ -2567,7 +2567,9 @@
     },
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
-      "title": "Elimina fatture in bozza"
+      "title": "Elimina fatture in bozza",
+      "contractNote": "Queste bozze riguardano un contratto: {{names}}. Eliminarle non libera il periodo di fatturazione del contratto: resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi la bozza invece di eliminarla.",
+      "contractUnknown": "Non è stato possibile verificare se una di queste bozze riguarda un contratto. In tal caso, dopo l'eliminazione il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura."
     },
     "bulkIssue": {
       "title": "Emettere le fatture selezionate?",
