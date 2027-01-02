@@ -85,6 +85,8 @@ export default function FleetStatusCard({
     .slice(0, 5);
 
   const allOnline = stats.online === stats.total;
+  // Only devices in another state: nothing stands beside the bar.
+  const sideBySide = wide && (allOnline || offlineExact > 0 || offlineDevices.length > 0 || (offline.error != null && !offline.data));
   // Counts of the organization the user has just left, or kept from before a
   // refresh that failed, prove nothing here.
   const open = alerts.staleScope || alerts.error ? undefined : alerts.data?.openBySeverity;
@@ -103,7 +105,7 @@ export default function FleetStatusCard({
         </span>
       </div>
 
-      <div data-testid="dashboard-fleet-parts" className={cn(wide && 'md:grid md:grid-cols-2 md:items-start md:gap-8')}>
+      <div data-testid="dashboard-fleet-parts" className={cn(sideBySide && 'md:grid md:grid-cols-2 md:items-start md:gap-8')}>
         <SegmentedBar
           data={{ devices: stats }}
           ariaLabel={t('dashboard.fleetStatus.onlineCount', { online: stats.online, total: stats.total })}
@@ -120,7 +122,7 @@ export default function FleetStatusCard({
         />
 
         {allOnline ? (
-          <div className={cn('flex flex-col items-center py-5 text-center', wide && 'md:py-0')}>
+          <div className={cn('flex flex-col items-center py-5 text-center', sideBySide && 'md:py-0')}>
             <div className="mb-2.5 rounded-full bg-success/10 p-2.5">
               <CheckCircle2 className="h-5 w-5 text-success" />
             </div>
@@ -132,7 +134,7 @@ export default function FleetStatusCard({
             )}
           </div>
         ) : (
-          <div className={cn('mt-4 min-w-0 space-y-0.5', wide && 'md:mt-0')}>
+          <div className={cn('mt-4 min-w-0 space-y-0.5', sideBySide && 'md:mt-0')}>
             {offline.error != null && !offline.data && (
               <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('dashboard.stats.loadFailed')}</p>
             )}

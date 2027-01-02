@@ -88,6 +88,21 @@ describe('the dashboard asks for alerts and tickets only with the right to read 
     expect(screen.getByTestId('dashboard-fleet-parts')).not.toHaveClass('md:grid-cols-2');
   });
 
+  it('the card of the devices has one column when it has nothing to stand beside the bar', async () => {
+    signIn('devices:read');
+    accountHolds('devices:read');
+    const answers = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (...args) => {
+      const url = String(args[0]);
+      if (url.startsWith('/devices/stats')) return answer({ data: { total: 4, online: 3, byStatus: { online: 3, maintenance: 1 } } });
+      if (url.startsWith('/devices/query')) return answer({ data: [] });
+      return answers(...args);
+    });
+    render(<DashboardPage />);
+    await settle();
+    expect(screen.getByTestId('dashboard-fleet-parts')).not.toHaveClass('md:grid-cols-2');
+  });
+
   it.each([
     ['alerts:read', ['/alerts/summary', '/alerts?']],
     ['tickets:read', ['/tickets/stats']],
