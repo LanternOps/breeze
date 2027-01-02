@@ -1021,7 +1021,8 @@
       "empty": "Keine Messwerte in diesem Zeitraum",
       "truncated": "Ein Teil dieses Berichts wird angezeigt.",
       "error": "Der Nutzungsbericht konnte nicht geladen werden",
-      "tooLarge": "Dieser Bericht ist zu groß. Wählen Sie einen kürzeren Zeitraum (höchstens 366 Tage) oder beschränken Sie ihn auf eine Organisation oder einen Standort."
+      "tooLarge": "Dieser Bericht ist zu groß. Wählen Sie einen kürzeren Zeitraum (höchstens 366 Tage) oder beschränken Sie ihn auf eine Organisation oder einen Standort.",
+      "total": "Insgesamt: {{figures}}"
     },
     "csv": {
       "organization": "Organisation",

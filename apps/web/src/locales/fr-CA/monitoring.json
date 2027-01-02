@@ -1021,7 +1021,8 @@
       "empty": "Aucun relevé sur cette période",
       "truncated": "Affichage d’une partie de ce rapport.",
       "error": "Impossible de charger le rapport d’utilisation",
-      "tooLarge": "Ce rapport est trop volumineux. Choisissez une période plus courte (366 jours au plus) ou limitez-le à une organisation ou à un emplacement."
+      "tooLarge": "Ce rapport est trop volumineux. Choisissez une période plus courte (366 jours au plus) ou limitez-le à une organisation ou à un emplacement.",
+      "total": "Au total : {{figures}}"
     },
     "csv": {
       "organization": "Organisation",

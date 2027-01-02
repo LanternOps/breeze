@@ -1021,7 +1021,8 @@
       "empty": "No hay lecturas en este período",
       "truncated": "Se muestra parte de este informe.",
       "error": "No se pudo cargar el informe de uso",
-      "tooLarge": "Este informe es demasiado grande. Elige un período más corto (366 días como máximo) o limítalo a una organización o un sitio."
+      "tooLarge": "Este informe es demasiado grande. Elige un período más corto (366 días como máximo) o limítalo a una organización o un sitio.",
+      "total": "En total: {{figures}}"
     },
     "csv": {
       "organization": "Organización",

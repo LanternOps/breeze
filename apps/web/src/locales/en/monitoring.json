@@ -1021,7 +1021,8 @@
       "empty": "No readings in this period",
       "truncated": "Showing part of this report.",
       "error": "Could not load the usage report",
-      "tooLarge": "This report is too large. Choose a shorter period (at most 366 days), or narrow it to one organization or site."
+      "tooLarge": "This report is too large. Choose a shorter period (at most 366 days), or narrow it to one organization or site.",
+      "total": "In total: {{figures}}"
     },
     "csv": {
       "organization": "Organization",

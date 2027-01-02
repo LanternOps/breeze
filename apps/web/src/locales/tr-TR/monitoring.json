@@ -1021,7 +1021,8 @@
       "empty": "Bu dönemde okuma yok",
       "truncated": "Bu raporun bir kısmı gösteriliyor.",
       "error": "Kullanım raporu yüklenemedi",
-      "tooLarge": "Bu rapor çok büyük. Daha kısa bir dönem seçin (en fazla 366 gün) veya raporu tek bir kuruluş ya da konumla sınırlayın."
+      "tooLarge": "Bu rapor çok büyük. Daha kısa bir dönem seçin (en fazla 366 gün) veya raporu tek bir kuruluş ya da konumla sınırlayın.",
+      "total": "Toplam: {{figures}}"
     },
     "csv": {
       "organization": "Kuruluş",

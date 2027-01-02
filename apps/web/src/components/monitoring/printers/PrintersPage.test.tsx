@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterCondition, FilterConditionGroup, PrinterFleetResponse, PrinterFleetRow, PrinterUsageResponse } from '@breeze/shared';
@@ -416,6 +416,68 @@ describe('PrintersPage — usage', () => {
     await userEvent.selectOptions(screen.getByTestId('printers-usage-period'), 'lastMonth');
     expect(window.location.hash).toContain('period=lastMonth');
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/monitoring/printers/usage'))).toHaveLength(2));
+  });
+
+  describe('with more rows than fit on a page', () => {
+    // 30 + 40 + 1 rows; the second organization goes on over the end of the first page.
+    const LONG: PrinterUsageResponse = { ...USAGE, orgs: [['a', 30], ['b', 40], ['c', 1]].map(([id, count]) => ({
+      orgId: `org-${id}`, orgName: `Customer ${id}`, totalPages: Number(count) * 10, printerCount: Number(count), replacements: 0,
+      printers: Array.from({ length: Number(count) }, (_, i) => usageRow({ assetId: `${id}-${i}`, name: `${id === 'b' ? 'Ricoh' : 'Canon'} ${id}${i}`, pages: 10, replaced: [] })),
+    })) };
+    const rows = () => desktop().queryAllByTestId(/^printer-usage-row-/).length;
+    const total = () => screen.getByTestId('printers-usage-total').textContent;
+    const range = () => screen.getByTestId('printers-usage-pager-range').textContent;
+    const open = async (hash: string) => { openAt(hash); renderPage({ fleet: FLEET, usage: LONG }); await screen.findByTestId('printers-usage-total'); };
+
+    it('shows fifty at a time, with the sum of all above and the page in the address', async () => {
+      await open('#usage');
+      expect(rows()).toBe(50);
+      expect(range()).toBe('1–50 of 71');
+      expect(total()).toBe('In total: 710 pages, 71 printers, 0 supplies replaced');
+      await userEvent.click(screen.getByTestId('printers-usage-pager-next'));
+      expect(rows()).toBe(21);
+      expect(window.location.hash).toBe('#usage&usage.page=2');
+      expect(total()).toBe('In total: 710 pages, 71 printers, 0 supplies replaced');
+      // An organization that goes on here is named again, with the sum of all its rows.
+      expect(within(desktop().getByTestId('printers-usage-org-org-b')).getByText('400 pages, 40 printers, 0 supplies replaced')).toBeInTheDocument();
+      expect(desktop().queryByTestId('printers-usage-org-org-a')).toBeNull();
+    });
+
+    it('opens the page of the address, and a search, or another period starts at the first', async () => {
+      await open('#usage&usage.page=2');
+      expect(rows()).toBe(21);
+      await userEvent.type(screen.getByTestId('printers-search'), 'canon');
+      expect(rows()).toBe(31);
+      expect(window.location.hash).toBe('#usage&q=canon');
+      expect(total()).toContain('310 pages, 31 printers');
+      await userEvent.clear(screen.getByTestId('printers-search'));
+      await userEvent.click(screen.getByTestId('printers-usage-pager-next'));
+      await userEvent.selectOptions(screen.getByTestId('printers-usage-period'), 'lastMonth');
+      await waitFor(() => expect(rows()).toBe(50));
+      await userEvent.click(screen.getByTestId('printers-usage-pager-next'));
+      // The other tab has its own page, and a visit there keeps this one.
+      await userEvent.click(screen.getByTestId('printers-tab-supplies'));
+      await userEvent.click(screen.getByTestId('printers-tab-usage'));
+      await waitFor(() => expect(rows()).toBe(21));
+      expect(window.location.hash).toBe('#usage&period=lastMonth&usage.page=2');
+    });
+
+    it('draws every row on paper', async () => {
+      await open('#usage&usage.page=2');
+      fireEvent(window, new Event('beforeprint'));
+      expect(rows()).toBe(71);
+      expect(screen.queryByTestId('printers-usage-pager-range')).toBeNull();
+      fireEvent(window, new Event('afterprint'));
+      expect(rows()).toBe(21);
+    });
+  });
+
+  it('shows neither pages nor a second sum for the few printers of one organization', async () => {
+    window.location.hash = '#usage';
+    renderPage({ fleet: FLEET, usage: USAGE });
+    await desktop().findByText(/Readings begin/);
+    expect(screen.queryByTestId('printers-usage-total')).toBeNull();
+    expect(screen.queryByTestId('printers-usage-pager-range')).toBeNull();
   });
 
   it('shows the empty usage state', async () => {
@@ -1312,7 +1374,7 @@ describe('PrintersPage — pages of the supplies', () => {
     view.rerender(<PrintersPage />);
     await waitFor(() => expect(linked().page).toBe(1));
     cleanup();
-    openAt('#usage&page=2');
+    openAt('#usage&usage.page=2');
     renderPage({ fleet: { ...MANY, truncated: true, printers: [...MANY.printers, ...PRINTERS] } });
     await userEvent.selectOptions(await screen.findByTestId('printers-filter-site'), SITE_WH);
     expect(window.location.hash).toBe(`#usage&site=${SITE_WH}`);
