@@ -116,6 +116,25 @@ describe('the work is on a draft already', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'No invoice was created: this work is on a draft already.' }));
   });
 
+  it.each([
+    ['whole', {}, 'success', 'Draft invoice created'],
+    ['missing some work', { leftOut: { older: none, waiting: none, running: { count: 1, entries: [] } } }, 'warning', /left out of it and is still unbilled/],
+    ['missing a rate', { missingRate: [{ timeEntryId: 'te-1' }] }, 'warning', /left out of it and is still unbilled/],
+  ])('a draft (%s) that is made after the ticket left the screen takes nobody away; its message opens it', async (_what, extra, type, message) => {
+    let answer!: (r: Response) => void;
+    post = () => new Promise((resolve) => { answer = resolve; });
+    const { unmount } = show(); press();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    unmount();
+    await act(async () => { answer(ok({ ...made, ...extra })); });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast).toMatchObject({ type, message: expect.stringMatching(message), action: { label: 'Open the draft' } });
+    toast.action.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-new');
+  });
+
   it('closes the question when the second press fails for another reason', async () => {
     post = () => onDraft([D1], 0, 'a'.repeat(64));
     show(); press();
