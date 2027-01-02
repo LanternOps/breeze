@@ -121,6 +121,25 @@ describe('SiteOverviewTab', () => {
     expect(screen.getByTestId('record-jump-off-tickets')).toHaveTextContent('Organization tickets');
   });
 
+  it('a destination that never has a number is a plain link under the tiles, not a tile', () => {
+    for (const grant of ['devices:read', 'tickets:read', 'alerts:read', 'topology:read']) granted.add(grant);
+    render(<SiteOverviewTab site={site} />);
+    const tiles = within(screen.getByTestId('record-jump-offs'));
+    const links = within(screen.getByTestId('site-overview-links'));
+    for (const id of ['tickets', 'networkMap', 'customFields']) {
+      expect(tiles.queryByTestId(`record-jump-off-${id}`)).toBeNull();
+      expect(links.getByTestId(`record-jump-off-${id}`)).toHaveAttribute('href');
+    }
+    expect(links.getAllByRole('link')).toHaveLength(3);
+    expect(tiles.getByTestId('record-jump-off-devices')).toBeInTheDocument();
+  });
+
+  it('draws no row of links when none of them may be opened', () => {
+    granted.add('alerts:read');
+    render(<SiteOverviewTab site={site} />);
+    expect(screen.queryByTestId('site-overview-links')).toBeNull();
+  });
+
   it('an entry whose permission is missing is absent, not disabled', () => {
     render(<SiteOverviewTab site={site} />);
     expect(screen.queryByTestId('record-jump-off-devices')).toBeNull();

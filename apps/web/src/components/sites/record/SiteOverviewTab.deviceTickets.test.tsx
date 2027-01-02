@@ -30,14 +30,13 @@ describe('SiteOverviewTab — tickets on this site\'s devices', () => {
     expect(screen.getByTestId('record-jump-off-tickets')).toHaveAttribute('href', `/organizations/${ORG_ID}#tickets`);
   });
 
-  it('sits directly before the organization tickets entry', () => {
+  it('sits directly after the policies, among the tiles', () => {
     granted.add('tickets:read');
     granted.add('devices:read');
     render(<SiteOverviewTab site={site} />);
     const ids = screen.getAllByTestId(/^record-jump-off-/).map((el) => el.getAttribute('data-testid'));
     const at = ids.indexOf('record-jump-off-siteDeviceTickets');
     expect(at).toBeGreaterThan(-1);
-    expect(ids[at + 1]).toBe('record-jump-off-tickets');
     expect(ids[at - 1]).toBe('record-jump-off-policies');
   });
 
