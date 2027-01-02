@@ -1109,7 +1109,7 @@ export default function DeviceGroupsPage() {
                         handleDropDevice(group.id, payload);
                       }}
                     >
-                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span>{t("deviceGroupsPage.devices")}</span>
                         {mayWrite && <span>
                           {t("deviceGroupsPage.dragDevicesBetweenGroups")}
