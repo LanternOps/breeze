@@ -220,6 +220,9 @@ it('the number of values is said only once they are read', async () => {
   expect(screen.queryByText(/^\d+ values?$/)).toBeNull();
   await act(async () => { answer.resolve(listed([text('Shell', 'explorer'), text('Theme', 'dark')])); });
   expect(screen.getByText('2 values')).toBeInTheDocument();
+  // Above the values on a phone, below them from `sm` on.
+  expect(screen.getByTestId('registry-status-bar')).toHaveClass('max-sm:order-1');
+  expect(screen.getByRole('table').parentElement).toHaveClass('max-sm:order-2');
 });
 
 it('no number of values stands beside a failed read', async () => {

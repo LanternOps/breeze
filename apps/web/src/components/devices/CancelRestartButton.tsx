@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { canonicalizeTimezone } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import type { Device } from './deviceTypes';
-import { useDeviceTimezone } from './deviceTimezone';
+import { isOtherZone, useDeviceTimezone } from './deviceTimezone';
 
 /**
  * "Cancel restart" beside the badge of a booked restart (#12848). Only while the
@@ -21,6 +22,8 @@ export default function CancelRestartButton({ device, name }: { device: Pick<Dev
   const [sending, setSending] = useState(false);
   const at = device.rebootScheduledAt;
   if (!at || !(new Date(at).getTime() > Date.now()) || device.status !== 'online' || !can('devices', 'execute')) return null;
+
+  const time = formatDateTime(at, { timeZone: timezone });
 
   const cancel = async () => {
     setSending(true);
@@ -56,7 +59,7 @@ export default function CancelRestartButton({ device, name }: { device: Pick<Dev
         isLoading={sending}
         variant="warning"
         title={t('deviceDetails.cancelRestart.title')}
-        message={t('deviceDetails.cancelRestart.message', { device: name, time: formatDateTime(at, { timeZone: timezone }) })}
+        message={t('deviceDetails.cancelRestart.message', { device: name, time: isOtherZone(timezone) ? `${time} (${canonicalizeTimezone(timezone)})` : time })}
         cancelLabel={t('deviceDetails.cancelRestart.keep')}
         confirmLabel={t('deviceDetails.cancelRestart.action')}
         confirmTestId="device-cancel-restart-confirm"

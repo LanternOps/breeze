@@ -453,6 +453,8 @@ describe('ScriptBundleExportModal: the scripts that are exported', () => {
   it('says how many are chosen of how many, and how many a bundle holds', async () => {
     await open(203);
     const chosen = () => screen.getByTestId('bundle-export-chosen');
+    // On a line of its own, so that the list stays where it is when the number grows.
+    expect(chosen().parentElement).toBe(all().closest('.space-y-2'));
     expect(chosen()).toHaveTextContent('0 of 203 chosen. A bundle holds 200 scripts at most.');
     fireEvent.click(all());
     expect(chosen()).toHaveTextContent('200 of 203 chosen. A bundle holds 200 scripts at most.');

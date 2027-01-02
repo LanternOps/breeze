@@ -68,6 +68,26 @@ describe('German words that are right elsewhere', () => {
   ])('%s %s: %s', (ns, key, word) => expect(read('de-DE', ns, key)).toBe(word));
 });
 
+describe('words of the device pages and of their neighbours (#14905)', () => {
+  const column = 'devicePatchStatusTab.copy';
+  it.each([
+    // Boots of a computer, not of a foot.
+    ['devices', 'deviceBootPerformanceTab.bootsTracked', { 'de-DE': 'Systemstarts erfasst', 'es-419': 'Arranques registrados', 'fr-CA': 'Démarrages enregistrés', 'fr-FR': 'Démarrages enregistrés', 'tr-TR': 'Kaydedilen önyüklemeler' }],
+    // A thing in a column and in a field, not what a button does.
+    ...['macos.installed', 'macos.pending', 'windows.installed', 'windows.pending'].map((list) =>
+      ['devices', `${column}.${list}NativePrimaryColumn`, { 'de-DE': 'Update', 'es-419': 'Actualización', 'tr-TR': 'Güncelleme' }] as const),
+    ...['addPackageModal', 'softwareVersionManager'].map((form) =>
+      ['policies', `software.${form}.downloadURL`, { 'de-DE': 'Download-URL', 'es-419': 'URL de descarga', 'fr-CA': 'URL de téléchargement', 'fr-FR': 'URL de téléchargement' }] as const),
+    ['devices', 'deviceInfoTab.noTags', { 'de-DE': 'Keine Schlagworte' }],
+    ['devices', 'deviceInfoTab.editTags', { 'de-DE': 'Schlagworte bearbeiten' }],
+  ] as const)('%s %s', (ns, key, words) => {
+    for (const [locale, word] of Object.entries(words)) expect(read(locale, ns, key), locale).toBe(word);
+  });
+
+  it.each(LOCALES)('%s keeps the number of further recipients off the name before it', (locale) =>
+    expect(read(locale, 'alerts', 'notificationChannelList.moreCount')).toMatch(/^ \+/));
+});
+
 describe('the reported values of the time section', () => {
   const values = [
     ...TIME_SYNC_AUTO_UPDATE, ...TIME_SYNC_DOMAIN_ROLES, ...TIME_SYNC_JOIN_TYPES,

@@ -37,11 +37,11 @@ vi.mock('./ExternalBackupCard', () => ({
   },
 }));
 
-/** Devices only; a test about less or more rights says so, and sets this back. */
-const devicesOnly = vi.hoisted(() => (resource: string, action: string) => resource === 'devices' && action === 'execute');
+/** Reads backups and runs commands; a test about less or more rights says so, and sets this back. */
+const commandsToo = vi.hoisted(() => (resource: string, action: string) => ['devices:execute', 'backup:read'].includes(`${resource}:${action}`));
 const can = vi.hoisted(() => vi.fn<(resource: string, action: string) => boolean>());
-beforeEach(() => { can.mockImplementation(devicesOnly); });
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can }) }));
+beforeEach(() => { can.mockImplementation(commandsToo); });
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can }) }));
 vi.mock('./SeedSeriesRow', () => ({
   SeedSeriesRow: ({ series, canExecute }: { series: { id: string }; canExecute: boolean }) => (
     <div data-testid="mock-series">{series.id} {canExecute ? 'control' : 'read'}</div>
@@ -1357,7 +1357,7 @@ describe('DeviceBackupTab', () => {
     it.each([true, false])('polls open selections between jobs and forwards execute permission %s', async allowed => {
       vi.useFakeTimers();
       externalPresent = false;
-      can.mockReturnValue(allowed);
+      can.mockImplementation((resource) => allowed || resource === 'backup');
       let reads = 0;
       fetchMock.mockImplementation(async input => {
         if (input === '/backup/status/device-1') return makeJsonResponse({ data: { protected: false } });

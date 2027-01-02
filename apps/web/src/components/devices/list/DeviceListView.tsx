@@ -58,9 +58,11 @@ import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingRes
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import type { ListToolbarSelection } from '../../shared/list/ObjectList';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
+import type { SettledRows } from '../../shared/list/useListSelection';
 import { useListSetChange } from '../../shared/list/useListSetChange';
 import { completeConditionsOnly } from '../../shared/filter/completeConditionsOnly';
 import type { FilterSupports } from '../../shared/filter/types';
+import { loadErrorFromThrown } from '../../shared/states/loadError';
 import { showToast } from '../../shared/Toast';
 import {
   combinePresetFilter,
@@ -71,6 +73,7 @@ import {
 } from '../../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 import { withoutIncompleteConditions } from '../../../lib/filterConditionCompleteness';
+import { wasReplaced } from '../../../hooks/requestLimit';
 import { formatNumber } from '../../../lib/i18n/format';
 import { usePermissions } from '../../../lib/permissions';
 import { ENABLE_NETWORK_DEVICES_IN_LIST } from '../../../lib/featureFlags';
@@ -98,6 +101,7 @@ import { knownWebPages } from './networkRowFacts';
 import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
+import { goneRows } from './goneRows';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
 import { useLinkGroupLayout } from './linkGroupLayout';
 import { withRemovedInHash } from './removedDevices';
@@ -588,6 +592,42 @@ export function DeviceListView(props: DeviceListViewProps) {
   const [listChanged, setListChanged] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // Read again in place: the rows, the page, the scroll and an open menu stay.
+  const refreshToken = refreshKey + reloadKey;
+  // Rows that lose their tick while every other one stays.
+  const [settledRows, setSettledRows] = useState<SettledRows<DeviceListQuery> | null>(null);
+  const [nextSelection, setNextSelection] = useState<{ snapshot: unknown } | null>(null);
+  /** What the last action was run on; `bulk` when that was the selection itself. */
+  const acted = useRef<{ ids: readonly string[]; bulk: boolean; query?: DeviceListQuery } | null>(null);
+  /** The page as last read, by which a read of the same page knows which rows are gone. */
+  const lastRead = useRef<{ key: string; total: number | null; rowIds: string[] } | null>(null);
+  // A read that failed with nothing to show in its place. A quiet re-read only follows a page that
+  // is there, so the next refresh builds the list again, which reads it.
+  const nothingRead = useRef(false);
+  const [rebuilt, setRebuilt] = useState(0);
+  const firstToken = useRef(refreshToken);
+  // Before paint: no frame shows the rows ticked beside the result of their action.
+  useIsomorphicLayoutEffect(() => {
+    if (firstToken.current === refreshToken) return;
+    firstToken.current = refreshToken;
+    if (nothingRead.current) {
+      nothingRead.current = false;
+      setRebuilt((n) => n + 1);
+    } else {
+      // What the action left undone stays ticked; a list that is built again asks for it by itself.
+      const snapshot = selectionStore?.takeNext?.() ?? null;
+      if (snapshot !== null) {
+        acted.current = null;
+        setNextSelection({ snapshot });
+        return;
+      }
+    }
+    // The list is read again after an action on the ticked rows: they are done with.
+    const done = acted.current;
+    if (!done?.bulk) return;
+    acted.current = null;
+    setSettledRows({ rowIds: done.ids, ...(done.query ? { matching: { query: done.query, whole: true } } : {}) });
+  }, [refreshToken]);
   const refreshAfterChange = () => {
     setListChanged(false);
     setLivePatches({});
@@ -708,11 +748,28 @@ export function DeviceListView(props: DeviceListViewProps) {
         // with another query, which ends this one.
         if (waitsForFacts(query)) return untilAborted(signal);
         onRequest(query);
-        const page = await loadDevicePage(query, signal);
+        const { includeTotal: _includeTotal, ...asked } = query;
+        const readKey = JSON.stringify([listKey, asked]);
+        const page = await loadDevicePage(query, signal).catch((err: unknown) => {
+          // After a refusal the list reads by itself at the next refresh.
+          if (!(signal && wasReplaced(signal)) && lastRead.current?.key !== readKey && loadErrorFromThrown(err)?.retryable) {
+            lastRead.current = null;
+            nothingRead.current = true;
+          }
+          throw err;
+        });
         // A superseded read is not on screen.
         const current = !signal?.aborted;
         if (current) reviewRef.current.onRows(query, page.rows);
         if (current) setLoadedRows(page.rows);
+        if (current) {
+          nothingRead.current = false;
+          const rowIds = page.rows.map((row) => row.rowId);
+          const before = lastRead.current?.key === readKey ? lastRead.current : null;
+          lastRead.current = { key: readKey, total: page.total ?? before?.total ?? null, rowIds };
+          const gone = before ? goneRows(before, { total: page.total, rowIds, page: query.page }, acted.current?.ids ?? []) : [];
+          if (gone.length > 0) setSettledRows({ rowIds: gone });
+        }
         if (current && page.classCounts) {
           setClassCountsFor({ key: listKey, counts: page.classCounts as Record<DeviceRowClass, number> });
         }
@@ -926,6 +983,16 @@ export function DeviceListView(props: DeviceListViewProps) {
     [hasMatchingHandler],
   );
 
+  /** Keeps what an action was run on, for the read that follows it: the ticked rows, or one row by its own menu. */
+  const noteRun = useCallback((targets: ActionTargets<DeviceListQuery>) => {
+    if (targets.mode === 'matching') {
+      acted.current = { ids: [], bulk: true, query: targets.query };
+      return;
+    }
+    const ticked = selectionNow.current?.mode === 'ids' ? selectionNow.current.rowIds : [];
+    acted.current = { ids: targets.ids, bulk: targets.ids.length === ticked.length && targets.ids.every((id) => ticked.includes(id)) };
+  }, []);
+
   const actions = useMemo<ObjectAction<DeviceRow, DeviceListQuery>[]>(() => {
     const byId = new Map<string, DeviceAction>();
     const wrap = (id: DeviceActionId) => async (targets: ActionTargets<DeviceListQuery>) => {
@@ -954,7 +1021,11 @@ export function DeviceListView(props: DeviceListViewProps) {
         showToast({ type: 'error', message: t('common:list.actionFailed') });
         return;
       }
-      if (rows.length === 0) return;
+      if (rows.length === 0) {
+        // The menu counted the rows as they were when ticked; they were read again since.
+        showToast({ type: 'warning', message: t('common:list.bulk.noneEligible', { action: byId.get(id)?.label ?? '' }) });
+        return;
+      }
       await handler(rows);
     };
     const wrapped: Partial<Record<DeviceActionId, (targets: ActionTargets<DeviceListQuery>) => Promise<void>>> = {};
@@ -991,7 +1062,14 @@ export function DeviceListView(props: DeviceListViewProps) {
     // A row has one inline place and the first primary action takes it: the page's own before Connect.
     const leads = (a: DeviceAction) => a.primary === true && !a.surfaces.includes('bulk');
     const own = extra.filter((a) => !reviewIds.has(a.id));
-    return [...extra.filter((a) => reviewIds.has(a.id)), ...own.filter(leads), ...standard, ...own.filter((a) => !leads(a))];
+    const ordered = [...extra.filter((a) => reviewIds.has(a.id)), ...own.filter(leads), ...standard, ...own.filter((a) => !leads(a))];
+    return ordered.map((action): DeviceAction => ({
+      ...action,
+      run: (targets, rows) => {
+        noteRun(targets);
+        return action.run(targets, rows);
+      },
+    }));
     // `can` is rebuilt every render; `permissions` is what it reads.
   }, [t, permissions, handlerKey, messagingEnabled, pageActions, review.actions]);
 
@@ -1330,7 +1408,10 @@ export function DeviceListView(props: DeviceListViewProps) {
     {review.dialog}
     {review.bar}
     <ObjectList<DeviceRow, DeviceListQuery>
-      key={`${refreshKey}:${reloadKey}`}
+      key={rebuilt}
+      refreshToken={refreshToken}
+      settledRows={settledRows}
+      nextSelection={nextSelection}
       listId={listId}
       hashPrefix={hashPrefix}
       label={label}

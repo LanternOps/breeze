@@ -46,9 +46,9 @@ async function readRows(query: DeviceListQuery, total: number, ids: ReadonlySet<
 
 /**
  * After an action on ticked devices, exactly the refused ones stay ticked, so
- * that the person sees them and can go on with them. The list mounts again for
- * that, as on every refresh, and reads its ticks from `store`, which stands in
- * front of `base` (the ticks that come back from the flow editor).
+ * that the person sees them and can go on with them. The list takes them from
+ * `store` at the refresh that follows, which stands in front of `base` (the
+ * ticks that come back from the flow editor).
  *
  * `begin` when the action starts; `keep` with its answer. `done` hears what is
  * ticked now, at once for ticked rows, and after the rows were read for "all
@@ -74,27 +74,31 @@ export function useRefusedTicks({ base, hosted, reload }: {
     return () => controller.abort();
   }, []);
 
-  const store = useMemo<SelectionStore | undefined>(() => (hosted || base) && {
-    ref,
-    read: () => {
+  const store = useMemo<SelectionStore | undefined>(() => {
+    if (!hosted && !base) return undefined;
+    const takeKept = () => {
       const kept = pending.current;
       pending.current = null;
       mine.current = kept !== null;
-      if (!kept) return base?.read() ?? null;
-      base?.onChanged?.();
+      if (kept) base?.onChanged?.();
       return kept;
-    },
-    // Under another filter than they were made in, they do not come back later.
-    stillStored: () => !mine.current && base?.stillStored?.() !== false,
-    onRestored: (snapshot) => {
-      if (!mine.current) return base?.onRestored?.(snapshot);
-      // The button that was pressed went with the former list.
-      requestAnimationFrame(() => {
-        if (document.activeElement && document.activeElement !== document.body) return;
-        document.querySelector<HTMLElement>('[data-selection-bar] button')?.focus({ preventScroll: true });
-      });
-    },
-    onChanged: () => base?.onChanged?.(),
+    };
+    return {
+      ref,
+      read: () => takeKept() ?? base?.read() ?? null,
+      takeNext: takeKept,
+      // Under another filter than they were made in, they do not come back later.
+      stillStored: () => !mine.current && base?.stillStored?.() !== false,
+      onRestored: (snapshot) => {
+        if (!mine.current) return base?.onRestored?.(snapshot);
+        // The button that was pressed can be gone, with a menu or a list that was built again.
+        requestAnimationFrame(() => {
+          if (document.activeElement && document.activeElement !== document.body) return;
+          document.querySelector<HTMLElement>('[data-selection-bar] button')?.focus({ preventScroll: true });
+        });
+      },
+      onChanged: () => base?.onChanged?.(),
+    };
   }, [base, hosted, ref]);
 
   const selectionNow = () => (ref.current?.() ?? null) as Snapshot | null;

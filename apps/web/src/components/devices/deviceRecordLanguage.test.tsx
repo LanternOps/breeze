@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { i18n, loadLocale } from '../../lib/i18n';
 import { formatTimeAgo } from '../../lib/formatTime';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleSourceLabel } from '../../lib/deviceRoles';
 import { familyLabel } from './anomalyEpisodeSentence';
 import DeviceActivityFeed from './DeviceActivityFeed';
@@ -16,6 +16,7 @@ import DeviceIpHistoryTab from './DeviceIpHistoryTab';
 import DeviceLogsTab from './DeviceLogsTab';
 import DeviceOneDriveTab from './DeviceOneDriveTab';
 import DeviceManagementTab from './DeviceManagementTab';
+import DevicePatchStatusTab from './DevicePatchStatusTab';
 import DeviceOverviewState from './DeviceOverviewState';
 import DevicePeripheralsTab from './DevicePeripheralsTab';
 import DeviceTimeSection from './time/DeviceTimeSection';
@@ -153,7 +154,20 @@ describe('the device record speaks the operator language', () => {
     expect(text).not.toMatch(/critical|medium/i);
   });
 
+  it.each([[1, '1 Protokoll'], [12, '12 Protokolle'], [12345, '12.345 Protokolle']])('Logs: the number of them (%s)', async (total, words) => {
+    answer({ '/eventlogs': { data: [], pagination: { page: 1, limit: 50, total, totalPages: 1 } } });
+    render(<DeviceLogsTab deviceId="d1" />);
+    await waitFor(() => expect(screen.getByTestId('device-logs-count').textContent).toBe(words));
+  });
+
+  it.each([['completed', 'Abgeschlossen'], ['sent', 'Läuft'], ['pending', 'Wartet'], ['timeout', 'Zeitüberschreitung']])('Patches: how the last scan went (%s)', async (lastPatchScanStatus, word) => {
+    answer({ '/patches': { data: { lastPatchScanAt: HOUR_AGO, lastPatchScanStatus, pending: [], installed: [], missing: [], patches: [] } } });
+    const text = await shown(<DevicePatchStatusTab deviceId="d1" osType="windows" />, /Letzter Scan: \d/);
+    expect(text).toContain(`(${word})`);
+  });
+
   it('Backup: how a job was started and what a check was', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'backup', action: 'read' }] } as never });
     const job = { deviceId: 'd1', status: 'completed', startedAt: HOUR_AGO, completedAt: HOUR_AGO, totalSize: 1, errorCount: 0 };
     answer({
       '/backup/status/d1': { data: { protected: true, lastSuccessAt: HOUR_AGO } },

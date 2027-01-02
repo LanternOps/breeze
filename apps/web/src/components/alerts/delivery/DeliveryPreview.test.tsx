@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -42,6 +42,17 @@ describe('DeliveryPreview', () => {
     expect(result).toHaveTextContent('Low → Inbox only');
     expect(result).toHaveTextContent('Everything else');
     expect(result).not.toHaveTextContent('Do not notify');
+  });
+  it.each([['partner', 'Partnerstandard: Alles andere'], ['org', 'Organisationsstandard: Alles andere']])('names the default row in the language of the person (%s)', async (owner, text) => {
+    fetchMock.mockResolvedValue(json({ ...answer, source: 'default_row', routingRuleName: 'Everything else', description: { ...answer.description, owner } }));
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<DeliveryPreview orgId="org-1" severity="low" />);
+      expect(await screen.findByTestId('delivery-preview-result')).toHaveTextContent(text);
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
   });
   it('keeps Do not notify for a monitor set to no delivery', async () => {
     fetchMock.mockResolvedValue(json({ ...answer, source: 'monitor_none', channelIds: [], escalationPolicyId: null,

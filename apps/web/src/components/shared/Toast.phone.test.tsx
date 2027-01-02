@@ -36,6 +36,15 @@ const windowOf = (open = true) => (
 );
 
 describe('messages on a phone', () => {
+  it('a wide message leaves the same room on the left as on the right', () => {
+    render(<ToastContainer />);
+    say();
+    const room = 'calc(100vw - var(--breeze-toast-right, 1.5rem) - 1.5rem)';
+    const message = screen.getByText('Saved').closest<HTMLElement>('.shadow-lg')!;
+    expect(message.style.maxWidth).toBe(`min(400px, ${room})`);
+    expect(message.style.minWidth).toBe(`min(280px, ${room})`);
+  });
+
   it('stand above a window that leaves room there', async () => {
     panel = { top: 290, bottom: 450 };
     render(windowOf());
