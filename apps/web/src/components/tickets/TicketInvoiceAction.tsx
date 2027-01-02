@@ -86,7 +86,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setOnDraft(null);
       setInvoicesMade((n) => n + 1);
       const newId = result?.data?.invoice?.id;
-      const leftOut = (result?.data as { leftOut?: LeftOutWork } | undefined)?.leftOut;
+      const leftOut = result?.data?.leftOut;
       const blocked = result?.data?.blockedByCurrency ?? [];
       const missing = result?.data?.missingRate ?? [];
       // Entries inside a block-hours window are held until the block period closes (#4547).
