@@ -62,7 +62,7 @@
       "pausedLeft": "En pausa · quedan {{relative}}",
       "left": "Quedan {{relative}}"
     },
-    "clockPaused": "Reloj en pausa mientras el ticket es {{status}}.",
+    "clockPaused": "Reloj en pausa mientras el ticket está {{status}}.",
     "status": {
       "onHold": "en espera",
       "pending": "pendiente"

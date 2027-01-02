@@ -29,10 +29,10 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung/,
-  'es-419': /Historial de Trabajo\b|estilo de copia/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID/,
+  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung|\(gefälscht\)|\(imitiert\)|^Passt$|\{\{status\}\} kostet|Nachbestellung|Unbekannte Standort/,
+  'es-419': /Historial de Trabajo\b|estilo de copia|\(suplantado\)|el ticket es \{\{/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b/,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b/,
   'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|^haydut$|^Sahtekar$|^Çevre$|kopyalama stili/,
 };
 
@@ -64,6 +64,8 @@ describe('words taken in the wrong sense', () => {
     ['de-DE', 'Genehmigungen', ['security:aiRiskAiRiskDashboard.approvals', 'security:auditBaselinesAuditBaselinesPage.tabs.approvals']],
     ['tr-TR', 'Başlangıç', ['security:pamPamAuditTab.filters.from', 'billing:invoicesPage.dialog.from', 'policies:software.deploymentList.from', 'settings:billablesExport.from', 'ai:sessionsTab.from']],
     ['tr-TR', 'Bitiş', ['security:pamPamAuditTab.filters.to', 'billing:invoicesPage.dialog.to', 'policies:software.deploymentList.to', 'settings:billablesExport.to', 'ai:sessionsTab.to']],
+    ['de-DE', 'Einpassen', ['discovery:networkTopologyMap.actions.fit']],
+    ['tr-TR', 'Sığdır', ['discovery:networkTopologyMap.actions.fit']],
   ])('%s says "%s" where it is meant', (locale, text, keys) => {
     expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
   });

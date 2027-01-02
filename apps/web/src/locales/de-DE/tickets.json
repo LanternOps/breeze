@@ -62,7 +62,7 @@
       "pausedLeft": "Pausiert · {{relative}} übrig",
       "left": "{{relative}} übrig"
     },
-    "clockPaused": "Die Uhr wurde angehalten, während das Ticket {{status}} kostet.",
+    "clockPaused": "Die Uhr ist angehalten, solange das Ticket {{status}} ist.",
     "status": {
       "onHold": "in der Warteschleife",
       "pending": "ausstehend"
