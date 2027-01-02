@@ -41,26 +41,30 @@ export default function CreateTicketFromChatModal({
   const { t } = useTranslation("ai");
   const { can } = usePermissions();
   const canManageBilling = can("time_entries", "manage_billing");
-  const [subject, setSubject] = useState(draft?.subject ?? "");
-  const [description, setDescription] = useState(draft?.problemSummary ?? "");
-  const [resolutionNote, setResolutionNote] = useState(
-    draft?.resolutionSummary ?? "",
-  );
-  const [status, setStatus] = useState<"open" | "resolved">(
-    draft?.suggestedStatus ?? "open",
-  );
-  const [timeMinutes, setTimeMinutes] = useState(
-    String(draft?.suggestedTimeMinutes ?? 0),
-  );
+  // The window opens while Wisp still writes the draft. Kept here is only what a
+  // person entered; every other field shows the draft as soon as there is one.
+  const proposed = {
+    subject: draft?.subject ?? "",
+    description: draft?.problemSummary ?? "",
+    resolutionNote: draft?.resolutionSummary ?? "",
+    timeMinutes: String(draft?.suggestedTimeMinutes ?? 0),
+  };
+  const [entered, setEntered] = useState<Partial<typeof proposed>>({});
+  const { subject, description, resolutionNote, timeMinutes } = { ...proposed, ...entered };
+  const enter = (field: keyof typeof proposed, value: string) =>
+    setEntered(({ [field]: _before, ...others }) =>
+      value === proposed[field] ? others : { ...others, [field]: value });
+  const proposedStatus = draft?.suggestedStatus ?? "open";
+  const [chosenStatus, setStatus] = useState<"open" | "resolved" | null>(null);
+  const status = chosenStatus ?? proposedStatus;
   const [billableOverride, setBillableOverride] = useState<boolean | undefined>(undefined);
-  // A draft that arrives later mounts the form anew, so `draft` is what these fields opened with.
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty:
-      subject !== (draft?.subject ?? "") ||
-      description !== (draft?.problemSummary ?? "") ||
-      resolutionNote !== (draft?.resolutionSummary ?? "") ||
-      status !== (draft?.suggestedStatus ?? "open") ||
-      timeMinutes !== String(draft?.suggestedTimeMinutes ?? 0) ||
+      subject !== proposed.subject ||
+      description !== proposed.description ||
+      resolutionNote !== proposed.resolutionNote ||
+      timeMinutes !== proposed.timeMinutes ||
+      status !== proposedStatus ||
       (billableOverride ?? true) !== true,
     busy,
     onClose: onCancel,
@@ -113,7 +117,7 @@ export default function CreateTicketFromChatModal({
             <input
               aria-label={t("createTicketFromChatModal.subject")}
               value={subject}
-              onChange={(e) => setSubject(e.target.value)}
+              onChange={(e) => enter("subject", e.target.value)}
               maxLength={255}
               className={INPUT}
             />
@@ -126,7 +130,7 @@ export default function CreateTicketFromChatModal({
             <textarea
               aria-label={t("createTicketFromChatModal.problem")}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => enter("description", e.target.value)}
               rows={3}
               className={INPUT}
             />
@@ -166,7 +170,7 @@ export default function CreateTicketFromChatModal({
               <textarea
                 aria-label={t("createTicketFromChatModal.resolution")}
                 value={resolutionNote}
-                onChange={(e) => setResolutionNote(e.target.value)}
+                onChange={(e) => enter("resolutionNote", e.target.value)}
                 rows={3}
                 className={INPUT}
               />
@@ -188,7 +192,7 @@ export default function CreateTicketFromChatModal({
                 type="number"
                 min={0}
                 value={timeMinutes}
-                onChange={(e) => setTimeMinutes(e.target.value)}
+                onChange={(e) => enter("timeMinutes", e.target.value)}
                 className={`${INPUT} w-24`}
               />
             </label>
