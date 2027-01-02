@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { MAX_IMPORT_ROWS, MAX_IMPORT_VALUES, type CustomFieldType } from '@breeze/shared';
@@ -154,6 +154,9 @@ function targetTypeFor(target: MappingTarget, fieldTypeByKey: Record<string, Cus
   return fieldTypeByKey[target.fieldKey] ?? 'text';
 }
 
+/** How long Preview waits for the field list. */
+const FIELD_LIST_WAIT_MS = 10_000;
+
 interface Props {
   /** The organization every row resolves within, unless a column maps organizationId. */
   organizationId: string | null;
@@ -183,9 +186,12 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
   const [fieldTypeByKey, setFieldTypeByKey] = useState<Record<string, CustomFieldType>>({});
   const [conflictingFieldKeys, setConflictingFieldKeys] = useState<Set<string>>(new Set());
   // Existing definitions (incl. the ones step 1 just created) — used to pre-map columns (#9679).
-  const [knownFields, setKnownFields] = useState<Array<{ fieldKey: string; name: string }>>([]);
+  // Null while Preview waits for them: they decide what the preview is made with.
+  const [knownFields, setKnownFields] = useState<Array<{ fieldKey: string; name: string }> | null>(null);
   useEffect(() => {
     let cancelled = false;
+    const stopWaiting = () => setKnownFields((prev) => prev ?? []);
+    const timer = setTimeout(stopWaiting, FIELD_LIST_WAIT_MS);
     fetchWithAuth('/custom-fields')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`GET /custom-fields → ${r.status}`))))
       .then((data) => {
@@ -219,9 +225,11 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
         // otherwise invisible to anyone debugging a "why is this a type-error"
         // report.
         console.error('[CustomFieldValueImportStep] field-type lookup failed', err);
+        if (!cancelled) stopWaiting();
       });
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, []);
 
@@ -260,7 +268,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
     setFileName(file.name);
     setHeaders(parsed.headers);
     setCsvRows(parsed.rows);
-    const guessed = guessValueColumnRoles(parsed.headers, knownFields);
+    const guessed = guessValueColumnRoles(parsed.headers, knownFields ?? []);
     setRoles(guessed.roles);
     setFieldKeys(guessed.fieldKeys);
     setPreviewRows(null);
@@ -273,8 +281,9 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
 
   // The field list can land after the file did; fill in guesses for columns the
   // operator hasn't touched (any explicit choice, including "ignore", is a key in `roles`).
-  useEffect(() => {
-    if (headers.length === 0 || knownFields.length === 0) return;
+  // A layout effect, so that Preview is never on before the guesses are in.
+  useLayoutEffect(() => {
+    if (headers.length === 0 || !knownFields?.length) return;
     const guessed = guessValueColumnRoles(headers, knownFields);
     const fresh = headers.filter((h) => guessed.roles[h] !== undefined);
     if (fresh.length === 0) return;
@@ -613,7 +622,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
               type="button"
               data-testid="cf-val-preview"
               onClick={preview}
-              disabled={previewing || committing || importRows.length === 0}
+              disabled={knownFields === null || previewing || committing || importRows.length === 0}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {previewing

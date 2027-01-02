@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -39,8 +39,14 @@ async function openPreview() {
   const file = new File([csv], 'values.csv', { type: 'text/csv' });
   Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) });
   fireEvent.change(screen.getByTestId('cf-val-file-input'), { target: { files: [file] } });
-  fireEvent.click(await screen.findByTestId('cf-val-preview'));
+  await pressPreview();
   await screen.findByTestId('cf-import-table');
+}
+
+/** Preview is off until the field list was read. */
+async function pressPreview() {
+  await waitFor(() => expect(screen.getByTestId('cf-val-preview')).toBeEnabled());
+  fireEvent.click(screen.getByTestId('cf-val-preview'));
 }
 
 const box = (index: number) => screen.getByTestId(`cf-import-select-${index}`);
@@ -197,7 +203,7 @@ describe('work that is not finished', () => {
       fireEvent.change(screen.getByTestId('cf-val-file-input'), { target: { files: [file] } });
     };
     load('a.csv', 'Hostname,Owner\nH0,x\n');
-    fireEvent.click(await screen.findByTestId('cf-val-preview'));
+    await pressPreview();
     load('b.csv', 'Hostname,Owner\nH4,x\n');
     await screen.findByText('b.csv');
     await act(async () => { answer(); await held; await new Promise((r) => setTimeout(r, 20)); });
@@ -272,4 +278,78 @@ it('a row that has its result cannot be ticked again until the next preview', as
   await waitFor(() => expect(box(0)).toBeEnabled());
   await waitFor(() => expect(commit()).toBeEnabled());
   expect(await pressImport()).toEqual([['H0', 'H2', 'H4']]);
+});
+
+describe('a field list that is late', () => {
+  let answerFields: (status?: number) => Promise<void>;
+
+  beforeEach(() => {
+    cleanup();
+    const former = fetchWithAuthMock.getMockImplementation()!;
+    let answer!: (r: Response) => void;
+    const held = new Promise<Response>((done) => { answer = done; });
+    fetchWithAuthMock.mockImplementation((url: string, init?: { body: string }) =>
+      (url === '/custom-fields' ? held.then((r) => r.clone()) : former(url, init)) as Promise<Response>);
+    answerFields = (status = 200) => act(async () => {
+      answer(await json([{ fieldKey: 'owner', name: 'Owner', type: 'text' }], status));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    render(<CustomFieldValueImportStep organizationId="org-1" source="csv" />);
+  });
+
+  async function loadAndPressPreview() {
+    await act(async () => {
+      const csv = 'Hostname,Owner\nH0,x\n';
+      const file = new File([csv], 'values.csv', { type: 'text/csv' });
+      Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) });
+      fireEvent.change(screen.getByTestId('cf-val-file-input'), { target: { files: [file] } });
+    });
+    await act(async () => { fireEvent.click(screen.getByTestId('cf-val-preview')); });
+  }
+
+  const importedValues = () => fetchWithAuthMock.mock.calls
+    .filter(([url]) => url === '/devices/custom-fields/import')
+    .map(([, init]) => (JSON.parse((init as { body: string }).body) as { rows: Array<{ values: unknown[] }> }).rows.map((r) => r.values));
+
+  it('does not make a preview stale that the user did not change', async () => {
+    await loadAndPressPreview();
+    await answerFields();
+    expect(screen.queryByTestId('cf-val-preview-stale')).toBeNull();
+    fireEvent.click(screen.getByTestId('cf-val-preview'));
+    await screen.findByTestId('cf-import-table');
+    await pressImport();
+    expect(importedValues()).toEqual([[[{ target: { kind: 'customField', fieldKey: 'owner' }, value: 'x' }]]]);
+  });
+
+  it('leaves Preview usable when the list cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await loadAndPressPreview();
+    expect(screen.getByTestId('cf-val-preview')).toBeDisabled();
+    await answerFields(500);
+    fireEvent.click(screen.getByTestId('cf-val-preview'));
+    await screen.findByTestId('cf-import-table');
+    expect(await pressImport()).toEqual([['H0']]);
+  });
+
+  it('stops waiting after ten seconds, and a list that then changes the mapping makes the preview stale', async () => {
+    cleanup();
+    vi.useFakeTimers();
+    try {
+      render(<CustomFieldValueImportStep organizationId="org-1" source="csv" />);
+      await loadAndPressPreview();
+      await act(() => vi.advanceTimersByTimeAsync(9_999));
+      expect(screen.getByTestId('cf-val-preview')).toBeDisabled();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(screen.getByTestId('cf-val-preview')).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(screen.getByTestId('cf-val-preview'));
+    await screen.findByTestId('cf-import-table');
+    await waitFor(() => expect(commit()).toBeEnabled());
+    await answerFields();
+    expect(screen.getByTestId('cf-val-map-Owner')).toHaveValue('customField');
+    expect(screen.getByTestId('cf-val-preview-stale')).toBeInTheDocument();
+    expect(commit()).toBeDisabled();
+  });
 });

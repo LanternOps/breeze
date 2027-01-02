@@ -180,6 +180,7 @@ describe('CustomFieldValueImportStep', () => {
     fireEvent.change(screen.getByTestId('cf-val-fieldkey-Seats'), { target: { value: 'seat_count' } });
 
     fetchWithAuthMock.mockImplementationOnce(() => jsonResponse({ rows: [] }));
+    await waitFor(() => expect(screen.getByTestId('cf-val-preview')).toBeEnabled());
     fireEvent.click(screen.getByTestId('cf-val-preview'));
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(
       '/devices/custom-fields/import/preview',
@@ -224,6 +225,7 @@ describe('CustomFieldValueImportStep', () => {
         ],
       }),
     );
+    await waitFor(() => expect(screen.getByTestId('cf-val-preview')).toBeEnabled());
     fireEvent.click(screen.getByTestId('cf-val-preview'));
     await waitFor(() => expect(screen.getByTestId('cf-import-row-0')).toBeInTheDocument());
     expect(screen.getByTestId('cf-import-row-0')).toHaveAttribute('aria-disabled', 'true');
@@ -250,6 +252,7 @@ describe('CustomFieldValueImportStep', () => {
         ],
       }),
     );
+    await waitFor(() => expect(screen.getByTestId('cf-val-preview')).toBeEnabled());
     fireEvent.click(screen.getByTestId('cf-val-preview'));
     await waitFor(() => screen.getByTestId('cf-val-commit'));
 
@@ -286,6 +289,7 @@ describe('CustomFieldValueImportStep', () => {
         ],
       }),
     );
+    await waitFor(() => expect(screen.getByTestId('cf-val-preview')).toBeEnabled());
     fireEvent.click(screen.getByTestId('cf-val-preview'));
     await waitFor(() => screen.getByTestId('cf-val-commit'));
 
