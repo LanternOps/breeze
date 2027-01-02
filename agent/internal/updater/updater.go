@@ -963,11 +963,21 @@ func (m *updateMarkerTxn) write(version string) {
 // abandonOnError removes the marker when err is non-nil and this update wrote
 // one. A marker it did not write (another component's update) is left alone.
 func (m *updateMarkerTxn) abandonOnError(err error) {
-	if err != nil && m.written {
+	if err != nil {
+		m.abandon()
+	}
+}
+
+// abandon removes the marker if this update wrote one.
+func (m *updateMarkerTxn) abandon() {
+	if m.written {
 		removeUpdateMarker()
 		m.written = false
 	}
 }
+
+// restartAgent is a test seam.
+var restartAgent = Restart
 
 // removeUpdateMarker clears a marker written for an update that then refused to
 // proceed. The marker tells the next agent start to skip its heartbeat jitter,
@@ -1045,6 +1055,10 @@ func (u *Updater) UpdateToWithOptions(version string, opts UpdateOptions) error 
 func (u *Updater) updateTo(version string, opts UpdateOptions) (retErr error) {
 	var marker updateMarkerTxn
 	defer func() { marker.abandonOnError(retErr) }()
+	// The marker tells the next AGENT start that its own binary was replaced. An
+	// update of another component must not write it: the agent would come back on
+	// the version it had, count that as a failed update and hold off its own (#14425).
+	replacesAgent := u.component() == "agent"
 	if err := checkIsolationCompanions(opts); err != nil {
 		return err
 	}
@@ -1097,7 +1111,9 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) (retErr error) {
 			removeCleanup(tempPath)
 			return err
 		}
-		marker.write(version)
+		if replacesAgent {
+			marker.write(version)
+		}
 		// User-helper and backup swaps are wired in by the heartbeat-layer
 		// caller (heartbeat.doUpgrade), not here — the updater package is
 		// component-agnostic, and downloading a second component requires
@@ -1139,6 +1155,7 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) (retErr error) {
 	//    root. (issue: macOS update RCE.)
 	if runtime.GOOS == "darwin" {
 		defer removeCleanup(tempPath)
+		// For every component: the .pkg brings a new agent too.
 		marker.write(version)
 		pkgUpdater := u.withVerifiedPkgSize(manifestPayload)
 		pkgChecksum, pkgErr := pkgAssetChecksum(manifestPayload, version)
@@ -1161,6 +1178,9 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) (retErr error) {
 				removeCleanup(opts.Backup.Temp)
 			}
 			return nil // .pkg install handles binary replacement + restart
+		}
+		if !replacesAgent {
+			marker.abandon()
 		}
 	} else {
 		defer removeCleanup(tempPath)
@@ -1206,8 +1226,13 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) (retErr error) {
 		}
 	}
 
+	if !replacesAgent {
+		// The agent has nothing to pick up. The caller restarts its own service.
+		return nil
+	}
+
 	marker.write(version)
-	if err := Restart(); err != nil {
+	if err := restartAgent(); err != nil {
 		if rbErr := u.Rollback(); rbErr != nil {
 			log.Error("rollback also failed after restart error", "restartError", err, "rollbackError", rbErr)
 			return fmt.Errorf("failed to restart: %w (rollback also failed: %v)", err, rbErr)
