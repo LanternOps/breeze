@@ -528,6 +528,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
           format: 'pdf',
           reportType: payload.type ?? run.reportType ?? 'report',
           timezone: effectiveTimezone,
+          generatedAt: run.completedAt,
           // #12048: branding the API resolved for the run's org; used only when
           // the partner branding is unreadable here (org-scoped staff).
           serverBranding: serverBrandingFrom(payload.branding),

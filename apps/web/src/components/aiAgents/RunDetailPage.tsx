@@ -1572,11 +1572,13 @@ function RunRecord({ runId }: RunDetailPageProps) {
         type?: string;
         data?: { rows?: unknown[]; summary?: unknown };
       };
+      const summary = payload.data?.summary as OrgNarrativeReportSummary | undefined;
       await exportReport(payload.data?.rows ?? [], {
         format: 'pdf',
         reportType: payload.type ?? 'ai_org_narrative',
         timezone: getBrowserTimezone(),
-        summary: payload.data?.summary as OrgNarrativeReportSummary | undefined,
+        generatedAt: summary?.narrative?.generatedAt ?? run?.finishedAt,
+        summary,
       });
     } catch {
       setNarrativeDownloadError(t('aiAgentsPage.runs.narrative.downloadFailed'));
@@ -1607,11 +1609,13 @@ function RunRecord({ runId }: RunDetailPageProps) {
         type?: string;
         data?: { rows?: unknown[]; summary?: unknown };
       };
+      const summary = payload.data?.summary as FleetDesignReportSummary | undefined;
       await exportReport(payload.data?.rows ?? [], {
         format: 'pdf',
         reportType: payload.type ?? 'ai_fleet_design',
         timezone: getBrowserTimezone(),
-        summary: payload.data?.summary as FleetDesignReportSummary | undefined,
+        generatedAt: summary?.fleetDesign?.generatedAt ?? run?.finishedAt,
+        summary,
       });
     } catch {
       setFleetDesignDownloadError(t('aiAgentsPage.runs.fleetDesign.downloadFailed'));

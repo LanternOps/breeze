@@ -28,6 +28,9 @@ vi.mock('../../stores/orgStore', () => ({
     }),
 }));
 
+const exportReportMock = vi.hoisted(() => vi.fn());
+vi.mock('../reports/reportExport', () => ({ exportReport: exportReportMock, getBrowserTimezone: () => 'UTC' }));
+
 const listDesignsMock = vi.fn();
 const getDesignMock = vi.fn();
 const listAppliedMock = vi.fn();
@@ -650,6 +653,16 @@ describe('FleetDesignPage', () => {
     for (const id of ['fleet-design-review-apply', 'fleet-design-download', 'fleet-design-file-document']) {
       expect(screen.queryByTestId(id)).not.toBeInTheDocument();
     }
+  });
+
+  it('downloads the design with the day it was made, not the day of the download', async () => {
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    const button = await screen.findByTestId('fleet-design-download');
+    const summary = { fleetDesign: { generatedAt: '2026-11-04T09:30:00.000Z' } };
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({ ok: true, json: async () => ({ type: 'ai_fleet_design', data: { rows: [], summary } }) } as Response);
+    fireEvent.click(button);
+    await waitFor(() => expect(exportReportMock).toHaveBeenCalledWith([], expect.objectContaining({ generatedAt: '2026-11-04T09:30:00.000Z', summary })));
   });
 
   it('does not carry the open Apply drawer over to the next design', async () => {

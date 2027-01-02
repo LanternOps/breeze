@@ -14,6 +14,7 @@ import type { PostureSummary, ExecutiveSummary, OrgNarrativeReportSummary, Fleet
 import { isTicketSlaPerformanceSummary, reportTooLargeForPdf, rowsToXlsx, sheetsToXlsx, ticketSlaPerformanceSheets, XLSX_MIME_TYPE } from '@breeze/shared';
 import { escapeCsvCell, escapeTsvCell, neutralizeSpreadsheetFormula, rowsToCsv } from '@/lib/csvExport';
 import { downloadBlob } from '@/lib/downloadBlob';
+import { fileDay } from '@/lib/downloadFilename';
 import { i18n } from '@/lib/i18n';
 import { sanitizeImageSrc } from '@/lib/safeImageSrc';
 import { fetchWithAuth } from '../../stores/auth';
@@ -54,6 +55,9 @@ export async function exportReport(
     format: 'csv' | 'pdf' | 'excel';
     reportType: string;
     timezone: string;
+    /** When the data was made, for a stored run: the PDF prints it and the file
+     *  name carries its day, in `timezone`. Now, when absent. */
+    generatedAt?: string | null;
     /** Stored run snapshot consumed by the designed cover/body renderers
      * (posture scorecard, executive summary, AI org narrative, Fleet
      * Design); the generic table path ignores it. */
@@ -89,8 +93,9 @@ export async function exportReport(
     ? i18n.t('reports:reports.reportExport.deviceGroups', { names: deviceGroups.map((group) => group.name).join(', ') })
     : null;
   const format = opts.format === 'pdf' && reportTooLargeForPdf(reportType, rows.length) ? 'csv' : opts.format;
-  const dateStr = new Date().toISOString().split('T')[0];
-  const baseFilename = `${reportType}-report-${dateStr}`;
+  const madeAt = opts.generatedAt ? new Date(opts.generatedAt) : new Date();
+  const generatedAt = Number.isNaN(madeAt.getTime()) ? new Date() : madeAt;
+  const baseFilename = `${reportType}-report-${fileDay(generatedAt, timezone)}`;
 
   if (format === 'csv') {
     if (rows.length === 0) throw new Error(i18n.t('reports:reports.reportExport.noData'));
@@ -125,7 +130,6 @@ export async function exportReport(
   // PDF — branded scorecard cover (posture) or branded generic table. The
   // renderer prints the generation instant in the partner's date format with
   // its timezone, the same on every report path (#12048).
-  const generatedAt = new Date();
   // Org-scoped staff cannot read /orgs/partners/me, so the partner load comes
   // back unbranded for them; the server-resolved branding that rode along with
   // the run download fills in (#12048). Partner-scoped staff keep the richer

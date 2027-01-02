@@ -1,3 +1,5 @@
+import { localDateInputValue } from './localDate';
+
 // RFC 5987: filename*=<charset>'<lang>'<percent-encoded-value>. Lang is optional.
 const FILENAME_STAR_PREFIX = /^[\w-]+'[^']*'/i;
 
@@ -28,6 +30,23 @@ export function filenameFromContentDisposition(header: string | null): string | 
 
 export function fallbackInstallerFilename(platform: 'windows' | 'macos'): string {
   return platform === 'windows' ? 'breeze-agent-windows.zip' : 'breeze-agent-macos.zip';
+}
+
+/**
+ * The day in a file name, `2027-01-02`: the calendar day of the person, never the
+ * UTC one. With a zone it is the day there, for a page that shows its times in it.
+ */
+export function fileDay(at: Date = new Date(), timeZone?: string): string {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
+      const part = (type: string) => parts.find((p) => p.type === type)!.value;
+      return `${part('year')}-${part('month')}-${part('day')}`;
+    } catch {
+      // Not a zone this browser knows: the browser's own day.
+    }
+  }
+  return localDateInputValue(at);
 }
 
 function unquote(value: string): string {

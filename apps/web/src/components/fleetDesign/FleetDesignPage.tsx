@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { Download, DraftingCompass, FileText, Loader2, Play, Power, RotateCcw } from "lucide-react";
-import { FLEET_DESIGNER_ENABLE_ERROR_CODES, type FleetDesignOutcome, type FleetDesignLedgerItem, type FleetDesignRollbackResult, type FleetDesignerSetup } from "@breeze/shared";
+import { FLEET_DESIGNER_ENABLE_ERROR_CODES, type FleetDesignOutcome, type FleetDesignReportSummary, type FleetDesignLedgerItem, type FleetDesignRollbackResult, type FleetDesignerSetup } from "@breeze/shared";
 import { useOrgStore } from "../../stores/orgStore";
 import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllSites } from "@/lib/fetchAllSites";
@@ -459,12 +459,13 @@ export default function FleetDesignPage() {
     try {
       const res = await fetchWithAuth(`/reports/runs/${selectedRunId}/download`);
       if (!res.ok) throw new Error("download_failed");
-      const payload = (await res.json()) as { type?: string; data?: { rows?: unknown[]; summary?: unknown } };
+      const payload = (await res.json()) as { type?: string; data?: { rows?: unknown[]; summary?: FleetDesignReportSummary } };
       await exportReport(payload.data?.rows ?? [], {
         format: "pdf",
         reportType: payload.type ?? "ai_fleet_design",
         timezone: getBrowserTimezone(),
-        summary: payload.data?.summary as never,
+        generatedAt: payload.data?.summary?.fleetDesign?.generatedAt,
+        summary: payload.data?.summary,
       });
     } catch {
       showToast({ type: "error", message: t("page.downloadFailed") });

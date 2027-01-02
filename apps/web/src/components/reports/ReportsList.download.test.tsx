@@ -148,7 +148,8 @@ describe('ReportsList download', () => {
     await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(1));
     expect(exportReport).toHaveBeenCalledWith(
       [{ hostname: 'pc-1' }],
-      expect.objectContaining({ format: 'pdf', reportType: 'device_inventory' }),
+      // The day of the run as the list shows it, not the day of the download.
+      expect.objectContaining({ format: 'pdf', reportType: 'device_inventory', generatedAt: '2026-06-28T00:01:00Z' }),
     );
     expect(downloadBlob).not.toHaveBeenCalled();
   });

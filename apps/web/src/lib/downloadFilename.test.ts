@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fallbackInstallerFilename, filenameFromContentDisposition } from './downloadFilename';
+import { fallbackInstallerFilename, fileDay, filenameFromContentDisposition } from './downloadFilename';
 
 describe('filenameFromContentDisposition', () => {
   afterEach(() => {
@@ -68,5 +68,21 @@ describe('fallbackInstallerFilename', () => {
 
   it('uses macOS zip fallback', () => {
     expect(fallbackInstallerFilename('macos')).toBe('breeze-agent-macos.zip');
+  });
+});
+
+describe('fileDay', () => {
+  // 03:30 UTC on Nov 5 is still Nov 4 in New York.
+  const at = new Date('2026-11-05T03:30:00Z');
+
+  it('is the calendar day in the zone it is given', () => {
+    expect(fileDay(at, 'America/New_York')).toBe('2026-11-04');
+    expect(fileDay(at, 'UTC')).toBe('2026-11-05');
+  });
+
+  it("is the day of the browser without a zone, or with one it does not know", () => {
+    const local = new Date(2026, 10, 5, 23, 59);
+    expect(fileDay(local)).toBe('2026-11-05');
+    expect(fileDay(local, 'Pacific Standard Time')).toBe('2026-11-05');
   });
 });
