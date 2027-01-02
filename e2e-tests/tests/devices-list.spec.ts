@@ -4,6 +4,7 @@ import { clearRefreshState } from '../test-helpers';
 import { DevicesPage } from '../pages/DevicesPage';
 import {
   TEMPLATE_AGENT_ID,
+  deleteDevices,
   hashParams,
   pinTemplateOrg,
   sql,
@@ -35,7 +36,7 @@ function seed(): void {
 }
 
 function cleanup(): void {
-  sql(`DELETE FROM devices WHERE agent_id LIKE '${SEED_PREFIX}%';`);
+  sql(deleteDevices(`agent_id LIKE '${SEED_PREFIX}%'`));
 }
 
 /** Opens /devices with `hash` and waits for the list's table. */

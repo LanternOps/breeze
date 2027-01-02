@@ -4,6 +4,7 @@ import { clearRefreshState } from '../test-helpers';
 import {
   DEVICES_LIST_TESTID as LIST,
   TEMPLATE_AGENT_ID,
+  deleteDevices,
   hashParams,
   pinTemplateOrg,
   sql,
@@ -28,7 +29,7 @@ function seed(): void {
 }
 
 function cleanup(): void {
-  sql(`DELETE FROM devices WHERE agent_id LIKE '${SEED_PREFIX}%';`);
+  sql(deleteDevices(`agent_id LIKE '${SEED_PREFIX}%'`));
 }
 
 /** Rows carry `devices-list-v2-table-row-<deviceId>`; the id is data, so match the stable prefix. */

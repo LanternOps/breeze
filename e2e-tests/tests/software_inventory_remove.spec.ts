@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
-import { againAfterDeadlock, pgContainer, pinTemplateOrg } from '../helpers/devicesListPreview';
+import { againAfterDeadlock, deleteDevices, pgContainer, pinTemplateOrg } from '../helpers/devicesListPreview';
 import { execFileSync } from 'node:child_process';
 
 // Software Inventory: remove an application from the devices in its drawer
@@ -59,7 +59,7 @@ function removeSpecData() {
     DELETE FROM software_removal_runs WHERE software_name = ${sqlLiteral(TITLE)};
     DELETE FROM device_commands WHERE type = 'software_uninstall' AND device_id IN (${idList});
     DELETE FROM software_inventory WHERE device_id IN (${idList});
-    DELETE FROM devices WHERE id IN (${idList});
+    ${deleteDevices(`id IN (${idList})`)}
   `);
 }
 

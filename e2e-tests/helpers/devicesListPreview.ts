@@ -51,6 +51,21 @@ export function sql(statement: string): void {
   }));
 }
 
+/**
+ * The SQL that deletes a spec's own devices (`where` picks them from `devices`), with what the background jobs can
+ * write for any device at any time: posture snapshots (every hour) and dynamic group memberships. The rows are
+ * locked first, so that a job cannot write another one in between. Other rows of the spec go before this.
+ */
+export function deleteDevices(where: string): string {
+  const own = `(SELECT id FROM devices WHERE ${where})`;
+  return `
+    DO $lock$ BEGIN PERFORM 1 FROM devices WHERE ${where} FOR UPDATE; END $lock$;
+    DELETE FROM security_posture_snapshots WHERE device_id IN ${own};
+    DELETE FROM group_membership_log WHERE device_id IN ${own};
+    DELETE FROM device_group_memberships WHERE device_id IN ${own};
+    DELETE FROM devices WHERE ${where};`;
+}
+
 /** Runs `query` at system scope and returns its single value (the last line psql prints). */
 export function sqlValue(query: string): string {
   const out = execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',

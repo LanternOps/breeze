@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
-import { TEMPLATE_AGENT_ID, hashParams, pinTemplateOrg, sql } from '../helpers/devicesListPreview';
+import { TEMPLATE_AGENT_ID, deleteDevices, hashParams, pinTemplateOrg, sql } from '../helpers/devicesListPreview';
 import { DevicesPage } from '../pages/DevicesPage';
 import { DeviceGroupsCardPage } from '../pages/DeviceGroupsCardPage';
 
@@ -31,7 +31,7 @@ function cleanup(): void {
   sql(`
     DELETE FROM device_group_memberships WHERE group_id = '${groupId}';
     DELETE FROM device_groups WHERE id = '${groupId}';
-    DELETE FROM devices WHERE id = '${deviceId}';
+    ${deleteDevices(`id = '${deviceId}'`)}
   `);
 }
 

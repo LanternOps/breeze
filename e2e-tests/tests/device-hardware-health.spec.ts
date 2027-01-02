@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { sql } from '../helpers/devicesListPreview';
+import { deleteDevices, sql } from '../helpers/devicesListPreview';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceHardwarePage } from '../pages/DeviceHardwarePage';
 import { randomUUID } from 'node:crypto';
@@ -55,7 +55,7 @@ function cleanup(id: string): void {
     DELETE FROM device_hardware_components WHERE device_id=${literal(id)}::uuid;
     DELETE FROM device_hardware_health WHERE device_id=${literal(id)}::uuid;
     DELETE FROM device_hardware WHERE device_id=${literal(id)}::uuid;
-    DELETE FROM devices WHERE id=${literal(id)}::uuid;
+    ${deleteDevices(`id=${literal(id)}::uuid`)}
   `);
 }
 test.describe.configure({ mode: 'serial' });

@@ -18,7 +18,7 @@ import type { Page } from '@playwright/test';
  * apps/api/src/__tests__/integration/deviceReattachRoute.integration.test.ts.
  */
 import { test, expect } from '../fixtures';
-import { sql, sqlValue } from '../helpers/devicesListPreview';
+import { deleteDevices, sql, sqlValue } from '../helpers/devicesListPreview';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceReattachPage } from '../pages/DeviceReattachPage';
 import { randomUUID } from 'node:crypto';
@@ -44,7 +44,7 @@ function cleanup(ids: string[]): void {
   sql(`
     UPDATE devices SET possible_replacement_of_device_id=NULL,possible_replacement_reason=NULL,
       possible_replacement_detected_at=NULL WHERE id IN (${ids.map((id) => `${literal(id)}::uuid`).join(',')});
-    DELETE FROM devices WHERE id IN (${ids.map((id) => `${literal(id)}::uuid`).join(',')});
+    ${deleteDevices(`id IN (${ids.map((id) => `${literal(id)}::uuid`).join(',')})`)}
   `);
 }
 

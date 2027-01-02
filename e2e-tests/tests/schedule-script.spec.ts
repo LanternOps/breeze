@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test as base, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
-import { TEMPLATE_AGENT_ID, pinTemplateOrg, sql, sqlValue, waitForDevicesList } from '../helpers/devicesListPreview';
+import { TEMPLATE_AGENT_ID, deleteDevices, pinTemplateOrg, sql, sqlValue, waitForDevicesList } from '../helpers/devicesListPreview';
 import { DevicesPage } from '../pages/DevicesPage';
 import { FlowEditorPage } from '../pages/FlowEditorPage';
 
@@ -62,18 +62,14 @@ function cleanup({ scriptId, deviceIds, groupId }: Seeded): void {
   const devices = `('${deviceIds.join("', '")}')`;
   // The enabled flow first and by itself: it is gone also when a later statement fails.
   sql(`DELETE FROM flows WHERE definition::text LIKE '%${scriptId}%';`);
-  // Besides the seeded rows: what a run would leave (a test that found one fails, and must still clean up), and
-  // what the background jobs can write for any device: dynamic group memberships and posture snapshots.
+  // Besides the seeded rows: what a run would leave (a test that found one fails, and must still clean up).
   sql(`
     DELETE FROM device_commands WHERE device_id IN ${devices};
     DELETE FROM script_executions WHERE script_id = '${scriptId}' OR device_id IN ${devices};
     DELETE FROM script_execution_batches WHERE script_id = '${scriptId}';
     DELETE FROM scripts WHERE id = '${scriptId}';
-    DELETE FROM group_membership_log WHERE device_id IN ${devices};
-    DELETE FROM device_group_memberships WHERE device_id IN ${devices};
+    ${deleteDevices(`id IN ${devices}`)}
     DELETE FROM device_groups WHERE id = '${groupId}';
-    DELETE FROM security_posture_snapshots WHERE device_id IN ${devices};
-    DELETE FROM devices WHERE id IN ${devices};
   `);
 }
 
