@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SendingDomainDto } from '@breeze/shared';
+import { CHIP_TONE } from '../../shared/chipTones';
 import { useListFocus } from '../../shared/list/useListFocus';
 import DnsRecordsTable from './DnsRecordsTable';
 import { failureCopySuffix, firstUnhealthyRecord, isInsideRetryWindow, isProvisioningSlow } from './domainView';
@@ -36,7 +37,7 @@ const STATUS_CLASS: Record<SendingDomainDto['status'], string> = {
   at_risk: 'border-amber-500/40 text-warning-ink',
   failed: 'border-destructive/40 text-destructive',
   suspended: 'border-destructive/40 text-destructive',
-  removing: 'border-muted text-muted-foreground',
+  removing: CHIP_TONE.neutral,
 };
 
 /**
@@ -80,7 +81,7 @@ export default function DomainStatusPanel({
   return (
     <section
       ref={root}
-      className={`rounded-lg border p-4 ${removing ? 'opacity-60' : ''}`}
+      className="rounded-lg border p-4"
       aria-busy={removing || undefined}
       data-testid={`sending-domain-row-${domain.id}`}
     >

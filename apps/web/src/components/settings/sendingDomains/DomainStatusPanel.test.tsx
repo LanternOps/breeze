@@ -3,6 +3,8 @@ import { createEvent, fireEvent, render, screen, waitFor } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { SendingDomainDto } from '@breeze/shared';
 import DomainStatusPanel from './DomainStatusPanel';
+import { CHIP_TONE } from '../../shared/chipTones';
+import { expectReadable, PANE_BASES } from '@/testUtils/themeContrast';
 import { expectReady, expectWaiting } from '@/testUtils/waitingButton';
 
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -156,6 +158,14 @@ describe('DomainStatusPanel — failed, suspended, removing', () => {
     expect(screen.getByTestId('sending-domain-row-d-1').getAttribute('aria-busy')).toBe('true');
     expect(screen.getByTestId('sending-domain-d-1-status').textContent).toBe('Removing…');
     expect(screen.queryByTestId('sending-domain-d-1-remove')).toBeNull();
+  });
+
+  it('keeps the words of a domain that is being removed as strong as those of any other', () => {
+    const { container } = renderPanel(domain({ status: 'removing', dnsRecords: RECORDS, lastSendError: '550 5.7.60 sender not allowed' }));
+    expect(container.querySelector('[class*="opacity-"]')).toBeNull();
+    const badge = screen.getByTestId('sending-domain-d-1-status');
+    expect(badge).toHaveClass(...CHIP_TONE.neutral.split(' '));
+    expectReadable('removing', badge.className, [], PANE_BASES);
   });
 
   it('disables the actions while the tab is busy', () => {
