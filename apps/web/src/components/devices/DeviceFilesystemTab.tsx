@@ -134,7 +134,11 @@ export default function DeviceFilesystemTab({
       // errors and resolve regardless, so a toast placed after them would
       // claim success while the refresh banner reported a failure. This
       // placement keeps the claim to what was actually established.
-      showToast({ type: 'success', message: t('deviceFilesystemTab.filesystemScanFinished') });
+      // One scan at a time for each device: the one that ran can be of another disk.
+      const scanned = started.inFlight && started.scanPath && started.scanPath !== (started.requestedScanPath ?? scanPath) ? started.scanPath : null;
+      showToast(scanned
+        ? { type: 'warning', message: t('deviceFilesystemTab.coverage.otherFinished', { volume: scanned, chosen: volumeName }) }
+        : { type: 'success', message: t('deviceFilesystemTab.filesystemScanFinished') });
       setPreview(null);
       await snapshotState.reload({ silent: true });
       if (!isCurrent()) return;
@@ -155,7 +159,7 @@ export default function DeviceFilesystemTab({
     } finally {
       if (isCurrent()) setBusy(null);
     }
-  }, [deviceId, scanPath, scanPoll, snapshotState, t, volumes]);
+  }, [deviceId, scanPath, scanPoll, snapshotState, t, volumeName, volumes]);
 
   const runCleanupPreview = useCallback(async () => {
     if (!scanPath) return;

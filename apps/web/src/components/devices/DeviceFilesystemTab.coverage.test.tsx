@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceFilesystemTab from './DeviceFilesystemTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -21,10 +22,12 @@ let nextScan: unknown;
 let hasCheckpoint: boolean | null;
 let snapshot: Record<string, unknown> | null;
 let scanAnswer: Record<string, unknown>;
+let commandStatus: string;
 
 beforeEach(() => {
   vi.clearAllMocks();
   perms.execute = true;
+  commandStatus = 'pending';
   hasCheckpoint = false;
   nextScan = { mode: 'incremental', resumes: false, directories: 12 };
   snapshot = { scanMode: 'baseline', partial: false };
@@ -39,7 +42,7 @@ beforeEach(() => {
         latestSnapshot: null, ...(nextScan ? { nextScan } : {}),
       }] });
     }
-    if (url.includes('/commands/cmd-1')) return json({ data: { id: 'cmd-1', status: 'pending' } });
+    if (url.includes('/commands/cmd-1')) return json({ data: { id: 'cmd-1', status: commandStatus, result: { status: 'completed' } } });
     if (url.includes('/filesystem?path=')) {
       return json({ data: snapshot && { id: 's', capturedAt: hoursAgo(3), trigger: 'on_demand', scanPath: 'C:\\', summary: {}, ...snapshot } });
     }
@@ -117,6 +120,19 @@ describe('while it runs', () => {
 });
 
 describe('after it', () => {
+  it.each([
+    ['another disk', { inFlight: true, scanPath: 'D:\\', requestedScanPath: 'C:\\' }, { type: 'warning', message: 'The scan of D:\\ that was running already has finished. C:\\ was not scanned.' }],
+    ['the chosen disk', { inFlight: true, scanPath: 'C:\\', requestedScanPath: 'C:\\' }, { type: 'success', message: 'Filesystem scan finished' }],
+    ['the chosen disk, started now', {}, { type: 'success', message: 'Filesystem scan finished' }],
+  ])('names what was scanned when the scan was of %s', async (_name, answer, toast) => {
+    commandStatus = 'completed';
+    scanAnswer = { ...scanAnswer, ...answer };
+    await open();
+    fireEvent.click(screen.getByTestId('filesystem-analyze-button'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(showToast).toHaveBeenCalledWith(toast);
+  }, 10_000);
+
   it('a picture of some folders is never shown as the whole volume', async () => {
     snapshot = { scanMode: 'incremental', partial: false };
     await open();

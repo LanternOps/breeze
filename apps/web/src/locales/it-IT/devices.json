@@ -1589,6 +1589,7 @@
       "runningWhole": "Viene letto tutto {{volume}}.",
       "runningFolders": "Vengono lette solo le cartelle più grandi di {{volume}}.",
       "runningOther": "Era già in corso una scansione di {{volume}}, quindi non ne è stata avviata un'altra.",
+      "otherFinished": "La scansione di {{volume}} già in corso è terminata. {{chosen}} non è stato analizzato.",
       "pictureWhole": "Scansionato {{when}}: tutto {{volume}}.",
       "pictureIncomplete": "Scansionato {{when}}: {{volume}}, ma non è stato possibile leggere tutto.",
       "pictureFolders": "Scansionato {{when}}: solo le cartelle più grandi di {{volume}}, non tutto il volume. L'anteprima della pulizia riguarda solo queste cartelle.",
@@ -3170,8 +3171,8 @@
     "emptyDescription": "Inizia aggiungendo il primo dispositivo. Il programma di installazione e la chiave di registrazione vengono generati automaticamente.",
     "emptyNoAccess": "Ancora nessun dispositivo che puoi vedere. Chiedi a un amministratore di aggiungerne uno.",
     "addDeviceNoAccess": "Non hai l'autorizzazione per aggiungere un dispositivo. Chiedi a un amministratore di aggiungerne uno.",
-    "filterChoices": {
     "addAgentNoAccess": "Non hai l'autorizzazione per installare un agente. Chiedi a un amministratore di installarlo. Puoi aggiungere altre risorse con “{{add}}”.",
+    "filterChoices": {
       "failed": "Impossibile caricare queste opzioni di filtro: {{names}}.",
       "denied": "Non hai l’autorizzazione per visualizzare queste opzioni di filtro: {{names}}.",
       "orgs": "organizzazioni",

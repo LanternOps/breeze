@@ -1589,6 +1589,7 @@
       "runningWhole": "La totalité de {{volume}} est lue.",
       "runningFolders": "Seuls les plus gros dossiers de {{volume}} sont lus.",
       "runningOther": "Un scan de {{volume}} était déjà en cours ; aucun autre n'a été lancé.",
+      "otherFinished": "Le scan de {{volume}} déjà en cours est terminé. {{chosen}} n'a pas été scanné.",
       "pictureWhole": "Analysé {{when}} : la totalité de {{volume}}.",
       "pictureIncomplete": "Analysé {{when}} : {{volume}}, mais tout n'a pas pu être lu.",
       "pictureFolders": "Analysé {{when}} : seulement les plus gros dossiers de {{volume}}, pas tout le volume. L'aperçu du nettoyage ne couvre que ces dossiers.",
@@ -3165,8 +3166,8 @@
     "emptyDescription": "Commencez par ajouter votre premier appareil. L’installateur et la clé d’inscription sont générés automatiquement.",
     "emptyNoAccess": "Aucun appareil que vous puissiez voir pour l’instant. Demandez à un administrateur d’en ajouter un.",
     "addDeviceNoAccess": "Vous n’avez pas l’autorisation d’ajouter un appareil. Demandez à un administrateur d’en ajouter un.",
-    "filterChoices": {
     "addAgentNoAccess": "Vous n’avez pas l’autorisation d’installer un agent. Demandez à un administrateur de l’installer. Vous pouvez ajouter d’autres actifs avec « {{add}} ».",
+    "filterChoices": {
       "failed": "Impossible de charger ces choix de filtre : {{names}}.",
       "denied": "Vous n’avez pas l’autorisation de voir ces choix de filtre : {{names}}.",
       "orgs": "organisations",

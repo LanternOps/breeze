@@ -1589,6 +1589,7 @@
       "runningWhole": "The whole of {{volume}} is read.",
       "runningFolders": "Only the largest folders of {{volume}} are read.",
       "runningOther": "A scan of {{volume}} was running already, so no new one was started.",
+      "otherFinished": "The scan of {{volume}} that was running already has finished. {{chosen}} was not scanned.",
       "pictureWhole": "Scanned {{when}}: the whole of {{volume}}.",
       "pictureIncomplete": "Scanned {{when}}: {{volume}}, but not everything could be read.",
       "pictureFolders": "Scanned {{when}}: only the largest folders of {{volume}}, not the whole volume. Cleanup Preview covers only these folders.",
@@ -3171,8 +3172,8 @@
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
     "emptyNoAccess": "No devices you can see yet. Ask an administrator to add one.",
     "addDeviceNoAccess": "You don't have permission to add a device. Ask an administrator to add one.",
-    "filterChoices": {
     "addAgentNoAccess": "You don't have permission to install an agent. Ask an administrator to install it. You can add other assets with “{{add}}”.",
+    "filterChoices": {
       "failed": "These filter choices could not be loaded: {{names}}.",
       "denied": "You don't have permission to view these filter choices: {{names}}.",
       "orgs": "organizations",
