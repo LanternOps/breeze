@@ -48,7 +48,7 @@ export function invoiceColumns(t: TFunction<'billing'>, orgName: (id: string) =>
     },
     {
       id: 'organization', label: t('common:labels.organization'), available: () => showOrg,
-      cell: (inv) => <EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" />,
+      cell: (inv) => <div className="sm:max-w-48 2xl:max-w-sm"><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></div>,
     },
     { id: 'issued', label: t('billing:invoicesPage.table.issued'), sortKey: 'issued', cell: (inv) => <span className="text-muted-foreground">{formatDate(inv.issueDate)}</span> },
     {
