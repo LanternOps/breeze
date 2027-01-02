@@ -172,18 +172,18 @@ const openIncidents = [
 ];
 const recentIncidents = [incident(3, 'pax8', COMPOUND, { orgId: null, fixHref: '/integrations#pax8', resolvedAt: NOW, resolution: 'recovered' })];
 const webhook = (n: number, name: string, more: Record<string, unknown> = {}) => ({
-  id: uid(410 + n), orgId: ID.org, partnerId: null, name, url: URL_60, events: ['alert.triggered', 'device.offline', 'ticket.created'],
+  id: uid(410 + n), orgId: ID.org, partnerId: null, ownerScope: 'organization', name, url: URL_60, events: ['alert.triggered', 'device.offline', 'ticket.created'],
   status: 'active', payloadVersion: 2, hasSecret: true, authType: 'hmac', headers: [], lastDeliveryAt: EARLIER, successCount: 1284, failureCount: 962,
   ...stamps, ...more,
 });
 const webhooks = [
   webhook(1, `${WORD} ${COMPOUND}`),
-  webhook(2, WORD, { orgId: null, partnerId: ID.partner, status: 'paused' }),
+  webhook(2, WORD, { orgId: null, partnerId: ID.partner, ownerScope: 'partner', status: 'paused' }),
   webhook(3, 'Relay of the harbour office', { lastDeliveryAt: null, successCount: 0, failureCount: 0, events: [] }),
 ];
 const delivery = (n: number, more: Record<string, unknown> = {}) => ({
   id: uid(420 + n), webhookId: uid(411), orgId: ID.org, event: 'alert.triggered', status: 'delivered', responseStatus: 200, attempt: 1,
-  errorMessage: null, nextRetryAt: null, createdAt: EARLIER, ...more,
+  eventId: uid(430 + n), errorMessage: null, nextAttemptAt: null, createdAt: EARLIER, deliveredAt: EARLIER, ...more,
 });
 // ---- Settings ----
 const person = (n: number, name: string, email: string, more: Record<string, unknown> = {}) => ({
