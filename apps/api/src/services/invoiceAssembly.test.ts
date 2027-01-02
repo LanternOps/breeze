@@ -226,7 +226,7 @@ describe('mergeAssembly', () => {
   });
 
   it('concatenates included and merges blocked keys across parts', () => {
-    const gap = (id: string) => ({ sourceType: 'time_entry' as const, sourceId: id, ticketId: null, description: id, quantity: '1.00', currencyCode: 'USD' });
+    const gap = (id: string) => ({ sourceType: 'time_entry' as const, sourceId: id, ticketId: null, description: id, quantity: '1.00', currencyCode: 'USD', isApproved: false });
     const merged = mergeAssembly(
       { included: [spec('a')], blockedByCurrency: { USD: [spec('b')], GBP: [spec('c')] }, missingRate: [gap('m1')], heldForHourBlock: { count: 0, hours: 0 } },
       { included: [spec('d')], blockedByCurrency: { USD: [spec('e')] }, missingRate: [], heldForHourBlock: { count: 0, hours: 0 } },
