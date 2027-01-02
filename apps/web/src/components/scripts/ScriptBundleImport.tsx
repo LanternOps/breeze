@@ -156,14 +156,15 @@ export function ScriptBundleExportModal({
         {scripts.length > 0 && (
           <div className="space-y-2 border-b px-6 py-2">
             <SearchBox framed className="sm:w-full" value={search} onChange={setSearch} scope={t('bundle.exportSearch')} testId="bundle-export-search" />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div>
               <SelectPageBox selection={ticks} testId="bundle-export-select-all" label={t('common:list.selection.selectAll')} disabled={shown.length === 0} />
-              {scripts.length > MAX_BUNDLE_SCRIPTS && (
-                <p className="text-sm text-muted-foreground" data-testid="bundle-export-chosen">
-                  {t('bundle.exportChosen', { chosen: formatNumber(chosen.length), total: formatNumber(scripts.length), max: formatNumber(MAX_BUNDLE_SCRIPTS) })}
-                </p>
-              )}
             </div>
+            {/* A line of its own: beside the box it wrapped as the number grew, and the list moved. */}
+            {scripts.length > MAX_BUNDLE_SCRIPTS && (
+              <p className="text-sm text-muted-foreground" data-testid="bundle-export-chosen">
+                {t('bundle.exportChosen', { chosen: formatNumber(chosen.length), total: formatNumber(scripts.length), max: formatNumber(MAX_BUNDLE_SCRIPTS) })}
+              </p>
+            )}
             <span role="status" className="sr-only">{selection.announcement}</span>
           </div>
         )}
