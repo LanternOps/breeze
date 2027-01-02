@@ -1,4 +1,4 @@
-components/admin/LlmProviderCatalog.tsx LlmProviderCatalog field 4
+components/admin/LlmProviderCatalog.tsx LlmProviderCatalog field 3
 components/ai/ScriptProposalApprovalCard.tsx ProposalCard field 1
 components/ai/WispConcernsPanel.tsx WispConcernsPanel field 1
 components/aiOperator/StartRecipeForm.tsx OffboardingStartRecipeForm field 1
