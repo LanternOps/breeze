@@ -933,6 +933,7 @@
       "loadFailed": "Could not load device groups.",
       "retry": "Retry",
       "empty": "No device groups found.",
+      "allOrganizationsHint": "Groups of all organizations appear when the header shows All organizations.",
       "tooManyGroups": "A run can target at most {{max}} groups.",
       "countingMembers": "Counting members...",
       "countFailed": "Could not count the members of the selected groups. The server checks the limit when you run.",

@@ -95,6 +95,8 @@ export default function GroupTargetPicker({
   const { t } = useTranslation('scripts');
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [listState, setListState] = useState<ListState>('loading');
+  // The list leaves out the partner's own groups only because the header shows one organization.
+  const [hiddenByHeader, setHiddenByHeader] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   // Bumped by Retry so the membership effect re-runs for groups that failed.
   const [membersReloadKey, setMembersReloadKey] = useState(0);
@@ -114,7 +116,9 @@ export default function GroupTargetPicker({
   useEffect(() => {
     let cancelled = false;
     setListState('loading');
-    const offerPartnerGroups = !orgId && partnerScope && canManagePartnerWide && getAmbientOrgId() === null;
+    const mayRunOnPartnerGroups = !orgId && partnerScope && canManagePartnerWide;
+    const offerPartnerGroups = mayRunOnPartnerGroups && getAmbientOrgId() === null;
+    setHiddenByHeader(mayRunOnPartnerGroups && !offerPartnerGroups);
     // The partner-wide request carries no orgId, so each row's device count covers every organization.
     const request = orgId
       ? fetchWithAuth(`/device-groups?orgId=${encodeURIComponent(orgId)}`)
@@ -332,6 +336,10 @@ export default function GroupTargetPicker({
             );
           })}
         </div>
+      )}
+
+      {listState === 'ready' && hiddenByHeader && (
+        <p className="text-xs text-muted-foreground">{t('scriptExecutionModal.groups.allOrganizationsHint')}</p>
       )}
 
       {atGroupLimit && (

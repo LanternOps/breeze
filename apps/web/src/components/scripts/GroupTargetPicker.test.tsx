@@ -424,4 +424,43 @@ describe('GroupTargetPicker partner groups', () => {
     expect(fetchMock.mock.calls[0]).toEqual(['/device-groups']);
     expect(screen.queryByText('All workstations')).toBeNull();
   });
+
+  const HINT = 'Groups of all organizations appear when the header shows All organizations.';
+  const ORG = '22222222-2222-4222-8222-222222222222';
+
+  it.each([
+    ['its groups', groups],
+    ['no group', []],
+  ])('says where the other groups are when the header shows an organization with %s', async (_name, rows) => {
+    authState.user = { canManagePartnerWide: true };
+    authState.tokens = tokenWithScope('partner');
+    authState.ambientOrgId = ORG;
+    fetchMock.mockImplementation(async () => respond({ data: rows }));
+    render(<Harness />);
+    expect(await screen.findByText(HINT)).toBeTruthy();
+  });
+
+  it.each([
+    ['the header shows all organizations', { canManagePartnerWide: true }, 'partner', null, undefined],
+    ['the run belongs to one organization', { canManagePartnerWide: true }, 'partner', ORG, ORG],
+    ['the person has no access to all organizations', { canManagePartnerWide: false }, 'partner', ORG, undefined],
+    ['the person belongs to one organization', null, 'organization', ORG, undefined],
+  ] as const)('does not say so when %s', async (_name, user, scope, ambientOrgId, orgId) => {
+    authState.user = user;
+    authState.tokens = tokenWithScope(scope);
+    authState.ambientOrgId = ambientOrgId;
+    render(<Harness orgId={orgId} />);
+    expect(await screen.findByText('Front desk')).toBeTruthy();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('does not say so beside a list that could not be read', async () => {
+    authState.user = { canManagePartnerWide: true };
+    authState.tokens = tokenWithScope('partner');
+    authState.ambientOrgId = ORG;
+    fetchMock.mockImplementation(async () => respond({}, 500));
+    render(<Harness />);
+    await screen.findByTestId('group-list-error');
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
 });

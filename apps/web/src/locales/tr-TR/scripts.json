@@ -933,6 +933,7 @@
       "loadFailed": "Cihaz grupları yüklenemedi.",
       "retry": "Yeniden dene",
       "empty": "Cihaz grubu bulunamadı.",
+      "allOrganizationsHint": "Tüm kuruluşların grupları, üst bilgide Tüm kuruluşlar gösterildiğinde görünür.",
       "tooManyGroups": "Bir çalıştırma en fazla {{max}} grubu hedefleyebilir.",
       "countingMembers": "Üyeler sayılıyor...",
       "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı denetler.",

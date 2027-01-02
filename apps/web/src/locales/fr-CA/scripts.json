@@ -933,6 +933,7 @@
       "loadFailed": "Impossible de charger les groupes d'appareils.",
       "retry": "Réessayer",
       "empty": "Aucun groupe d'appareils trouvé.",
+      "allOrganizationsHint": "Les groupes de toutes les organisations apparaissent lorsque l’en-tête affiche Toutes les organisations.",
       "tooManyGroups": "Une exécution peut cibler au plus {{max}} groupes.",
       "countingMembers": "Dénombrement des membres...",
       "countFailed": "Impossible de dénombrer les membres des groupes sélectionnés. Le serveur vérifie la limite lors de l'exécution.",

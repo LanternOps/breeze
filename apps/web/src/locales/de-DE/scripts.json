@@ -933,6 +933,7 @@
       "loadFailed": "Gerätegruppen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
       "empty": "Keine Gerätegruppen gefunden.",
+      "allOrganizationsHint": "Gruppen für alle Organisationen erscheinen, wenn in der Kopfzeile „Alle Organisationen“ steht.",
       "tooManyGroups": "Ein Lauf kann höchstens {{max}} Gruppen als Ziel haben.",
       "countingMembers": "Mitglieder werden gezählt...",
       "countFailed": "Die Mitglieder der ausgewählten Gruppen konnten nicht gezählt werden. Der Server prüft das Limit beim Ausführen.",
