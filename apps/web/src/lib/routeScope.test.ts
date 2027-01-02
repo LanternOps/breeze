@@ -80,7 +80,8 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/scripts')).toBe('catalog');
     expect(getRouteScope('/backup')).toBe('org-required');
     expect(getRouteScope('/settings/organizations')).toBe('partner-settings');
-    expect(getRouteScope('/settings/organizations/abc-123')).toBe('org-required');
+    // The organization is in the address: the line that asks to choose one would contradict the page.
+    expect(getRouteScope('/settings/organizations/abc-123')).toBe('org-record');
     // #9794: the Sites list and a site's detail work fleet-wide or in one org,
     // not as MSP-level settings (which would hide the fleet scope line).
     expect(getRouteScope('/sites')).toBe('org-or-all');
