@@ -33166,6 +33166,22 @@
   & .recharts-tooltip-item {
     font-size: 12px;
   }
+
+  /* recharts writes the words in the colour of the series; a dark one cannot be read on the dark card. */
+  & .recharts-tooltip-item > span {
+    color: hsl(var(--card-foreground));
+  }
+
+  & .recharts-tooltip-item::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border: 1px solid hsl(var(--border));
+    border-radius: 2px;
+    background-color: currentcolor;
+  }
 }
 
 @utility recharts-default-tooltip {
