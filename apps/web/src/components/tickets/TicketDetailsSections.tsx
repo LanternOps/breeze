@@ -158,6 +158,9 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, canWrit
   const [approvals, setApprovals] = useState<{ available: boolean; pending: number }>({ available: true, pending: 0 });
 
   const type = ticket.ticketType ?? 'incident';
+  // The row stays after a Retry that found no category, with the keyboard focus in it.
+  const categoriesFailed = useRef(false);
+  if (onReadCategoriesAgain) categoriesFailed.current = true;
   const categoryName = ticket.categoryId ? categories.find((c) => c.id === ticket.categoryId)?.name ?? null : null;
   const propertiesFact = [t(/* i18n-dynamic */ ticketTypeLabelKey(type)), categoryName].filter(Boolean).join(' · ');
 
@@ -189,7 +192,7 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, canWrit
               )}
             </dd>
           </div>
-          {(categories.length > 0 || onReadCategoriesAgain) && (
+          {(categories.length > 0 || categoriesFailed.current) && (
             <div>
               <dt className="text-xs text-muted-foreground">{t('ticketWorkbench.categoryLabel')}</dt>
               <dd className="mt-0.5">

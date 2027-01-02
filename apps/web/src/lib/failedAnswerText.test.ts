@@ -3,7 +3,7 @@ import { i18n, loadLocale } from '@/lib/i18n';
 import { failedAnswerText, unreadableAnswerText } from './failedAnswerText';
 import { listFlows } from '../components/flows/api';
 import { listConversions } from '../components/automations/conversion/conversionApi';
-import { deleteToolSource } from '../components/toolSources/api';
+import { deleteToolSource, testSourceTool } from '../components/toolSources/api';
 import { listDeliverables } from './api/serviceDeliverables';
 
 const fetchWithAuth = vi.fn();
@@ -42,9 +42,11 @@ describe('the clients that had "Request failed (500)"', () => {
     ['flows', (answer) => { fetchWithAuth.mockResolvedValueOnce(answer()); return listFlows(); }],
     ['conversions', (answer) => { fetchWithAuth.mockResolvedValueOnce(answer()); return listConversions(); }],
     ['tool sources', (answer) => deleteToolSource(async () => answer(), 's-1')],
+    ['the test of a tool', (answer) => testSourceTool(async () => answer(), 's-1', 't-1', {})],
   ];
   it.each(clients)('%s: 500', async (_name, call) => {
-    await expect(call(() => new Response(PAGE, { status: 500 }))).rejects.toMatchObject({ message: failedAnswerText(500), status: 500 });
+    await expect(call(() => new Response('{}', { status: 500 }))).rejects.toMatchObject({ message: failedAnswerText(500), status: 500 });
+    await expect(call(() => new Response(PAGE, { status: 500 }))).rejects.toMatchObject({ message: expect.not.stringMatching(/\(500\)|Malformed/), status: 500 });
   });
   it.each(clients.slice(0, 3))('%s: 200 that is not JSON, or has another shape', async (_name, call) => {
     await expect(call(() => new Response(PAGE, { status: 200 }))).rejects.toMatchObject({ message: unreadableAnswerText(), status: 200 });

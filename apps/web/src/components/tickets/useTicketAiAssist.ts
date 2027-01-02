@@ -124,12 +124,15 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
   const ticketIdRef = useRef(ticketId);
   useEffect(() => { ticketIdRef.current = ticketId; }, [ticketId]);
 
+  // Only the newest read says whether it failed: a late one may be followed by a good one.
+  const draftsRead = useRef(0);
   const refetchAiDrafts = useCallback(async (forTicketId: string) => {
+    const mine = ++draftsRead.current;
     try {
       const res = await fetchWithAuth(`/tickets/${forTicketId}/ai-drafts`);
       const body = res.ok ? await res.json() : null;
       if (ticketIdRef.current !== forTicketId) return; // ticket switched mid-flight
-      markRead('drafts', countsAsFailed(res));
+      if (mine === draftsRead.current) markRead('drafts', countsAsFailed(res));
       if (!res.ok) return;
       const drafts: TicketAiDraft[] = Array.isArray(body?.data) ? body.data : [];
       setAiDrafts(drafts);
@@ -143,7 +146,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
     } catch {
       // Best-effort — leave the existing (possibly stale) list rather than
       // clearing it out from under an in-progress edit on a network blip.
-      if (ticketIdRef.current === forTicketId) markRead('drafts', true);
+      if (ticketIdRef.current === forTicketId && mine === draftsRead.current) markRead('drafts', true);
     }
   }, [markRead]);
 
@@ -165,7 +168,9 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
   // is now on the feed; there's nothing left to "post as me").
   const [aiProposal, setAiProposal] = useState<{ runId: string; proposal: AiAgentRunTicketProposalDto } | null>(null);
 
+  const proposalRead = useRef(0);
   const refetchAiProposal = useCallback(async (forTicketId: string) => {
+    const mine = ++proposalRead.current;
     // #4211 review: same "best-effort, never clear on failure" contract as
     // refetchAiDrafts above — the guard against a stale response applies to
     // EVERY exit path (not just the success one), and a failed fetch/parse
@@ -174,27 +179,31 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
       const res = await fetchWithAuth(`/tickets/${forTicketId}/ai-proposal`);
       if (ticketIdRef.current !== forTicketId) return; // ticket switched mid-flight
       if (!res.ok) {
-        markRead('proposal', countsAsFailed(res));
+        if (mine === proposalRead.current) markRead('proposal', countsAsFailed(res));
         return;
       }
       const body = await res.json();
       if (ticketIdRef.current !== forTicketId) return; // switched while awaiting .json()
-      markRead('proposal', false);
+      if (mine === proposalRead.current) markRead('proposal', false);
       setAiProposal(body?.data ?? null);
     } catch {
       // Best-effort — leave the existing (possibly stale) card rather than
       // clearing it out from under an in-progress "post as note" action on
       // a network blip.
-      if (ticketIdRef.current === forTicketId) markRead('proposal', true);
+      if (ticketIdRef.current === forTicketId && mine === proposalRead.current) markRead('proposal', true);
     }
   }, [markRead]);
 
-  /** Given while one of the three could not be read: reads those again. */
-  const readFailedAgain = useMemo(() => (failedReads.size === 0 ? undefined : () => Promise.all([
-    failedReads.has('triage') && refetchTriage(ticketId),
-    failedReads.has('drafts') && refetchAiDrafts(ticketId),
-    failedReads.has('proposal') && refetchAiProposal(ticketId),
-  ])), [failedReads, refetchTriage, refetchAiDrafts, refetchAiProposal, ticketId]);
+  // A card that is still shown from an earlier read is not missing.
+  const noTriage = failedReads.has('triage');
+  const noDrafts = failedReads.has('drafts') && aiDrafts.length === 0;
+  const noProposal = failedReads.has('proposal') && aiProposal === null;
+  /** Given while one of the three is missing because it could not be read: reads those again. */
+  const readFailedAgain = useMemo(() => (noTriage || noDrafts || noProposal ? () => Promise.all([
+    noTriage && refetchTriage(ticketId),
+    noDrafts && refetchAiDrafts(ticketId),
+    noProposal && refetchAiProposal(ticketId),
+  ]) : undefined), [noTriage, noDrafts, noProposal, refetchTriage, refetchAiDrafts, refetchAiProposal, ticketId]);
 
   useEffect(() => {
     if (!ticket || ticket.mergedIntoTicketId) {

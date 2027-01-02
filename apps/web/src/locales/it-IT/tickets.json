@@ -682,7 +682,7 @@
     "noCategory": "Nessuna categoria",
     "currentCategory": "Categoria corrente",
     "assignee": "Assegnatario",
-    "assigneesNotRead": "Impossibile leggere l’elenco delle persone, quindi ora l’assegnatario non può essere cambiato.",
+    "assigneesNotRead": "Impossibile leggere l’elenco delle persone, quindi ora non si può scegliere nessun altro.",
     "unassigned": "Non assegnato",
     "mspStaff": "Staff MSP",
     "assigneeValue": "Assegnatario: {{assignee}}",

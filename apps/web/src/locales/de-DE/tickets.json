@@ -682,7 +682,7 @@
     "noCategory": "Keine Kategorie",
     "currentCategory": "Aktuelle Kategorie",
     "assignee": "Bevollmächtigter",
-    "assigneesNotRead": "Die Liste der Personen konnte nicht gelesen werden. Die Zuweisung lässt sich deshalb gerade nicht ändern.",
+    "assigneesNotRead": "Die Liste der Personen konnte nicht gelesen werden. Es lässt sich deshalb gerade niemand anderes auswählen.",
     "unassigned": "Nicht zugewiesen",
     "mspStaff": "MSP Personal",
     "assigneeValue": "Zugewiesen an: {{assignee}}",

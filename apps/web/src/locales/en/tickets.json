@@ -682,7 +682,7 @@
     "noCategory": "No category",
     "currentCategory": "Current category",
     "assignee": "Assignee",
-    "assigneesNotRead": "The list of people could not be read, so the assignee cannot be changed now.",
+    "assigneesNotRead": "The list of people could not be read, so nobody else can be chosen now.",
     "unassigned": "Unassigned",
     "mspStaff": "MSP staff",
     "assigneeValue": "Assignee: {{assignee}}",

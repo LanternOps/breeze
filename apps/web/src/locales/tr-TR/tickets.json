@@ -682,7 +682,7 @@
     "noCategory": "Kategori yok",
     "currentCategory": "Mevcut kategori",
     "assignee": "Vekil",
-    "assigneesNotRead": "Kişi listesi okunamadı, bu yüzden atanan kişi şu anda değiştirilemiyor.",
+    "assigneesNotRead": "Kişi listesi okunamadı, bu yüzden şu anda başka biri seçilemiyor.",
     "unassigned": "Atanmamış",
     "mspStaff": "MSP personel",
     "assigneeValue": "Atanan: {{assignee}}",

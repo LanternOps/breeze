@@ -682,7 +682,7 @@
     "noCategory": "Aucune catégorie",
     "currentCategory": "Catégorie actuelle",
     "assignee": "Assigné",
-    "assigneesNotRead": "Impossible de lire la liste des personnes. La personne assignée ne peut donc pas être changée pour le moment.",
+    "assigneesNotRead": "Impossible de lire la liste des personnes. Personne d’autre ne peut donc être choisi pour le moment.",
     "unassigned": "Non attribué",
     "mspStaff": "MSP personnel",
     "assigneeValue": "Responsable : {{assignee}}",

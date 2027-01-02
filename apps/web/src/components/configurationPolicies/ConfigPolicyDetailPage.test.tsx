@@ -987,7 +987,7 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
   });
 
   it.each([
-    ['500', () => json({ error: 'Internal Server Error' }, 500)],
+    ['500', () => json({ error: 'Internal Server Error' }, false)],
     ['no JSON', () => ({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('<')) }) as unknown as Response],
   ])('a reach that could not be read (%s) is said beside Save, and Retry brings it', async (_name, fault) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

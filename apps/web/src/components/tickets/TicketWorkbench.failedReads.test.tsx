@@ -102,7 +102,7 @@ describe('TicketWorkbench — reads beside the ticket that failed', () => {
     broken = { '/users': fault };
     render(<TicketWorkbench ticketId="tk-1" />);
     const notice = await screen.findByTestId('ticket-workbench-assignees-failed');
-    expect(notice).toHaveTextContent('The list of people could not be read, so the assignee cannot be changed now.');
+    expect(notice).toHaveTextContent('The list of people could not be read, so nobody else can be chosen now.');
     expect(screen.getByTestId('ticket-workbench-assignee-name')).toHaveTextContent('Robin Example');
     broken = {};
     await userEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
@@ -125,6 +125,32 @@ describe('TicketWorkbench — reads beside the ticket that failed', () => {
     view.rerender(<TicketWorkbench ticketId="tk-1" assignees={null} categories={[{ id: 'cat-1', name: 'Hardware' }]} readListAgain={{ assignees: again.assignees }} />);
     expect(screen.getByTestId('ticket-workbench-category')).toHaveValue('cat-1');
     expect(screen.queryByTestId('ticket-workbench-categories-failed')).toBeNull();
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+  });
+
+  it('a late failure of an earlier read does not speak over the newer one', async () => {
+    let failLate!: () => void;
+    let asked = 0;
+    broken = { [DRAFTS]: () => (++asked === 1
+      ? new Promise<Response>((_resolve, reject) => { failLate = () => reject(new Error('timeout')); })
+      : json({ data: [] })) };
+    const view = render(<TicketWorkbench ticketId="tk-1" refreshToken={0} />);
+    await settle();
+    broken['/tickets/tk-1'] = () => json({ data: { ...TICKET, subject: 'Printer is still down' } });
+    view.rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />);
+    await waitFor(() => expect(reads(DRAFTS)).toBe(2));
+    failLate();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(failures()).toEqual([]);
+  });
+
+  it('a Retry that finds no category leaves the row and the focus in it', async () => {
+    const again = vi.fn(async () => undefined);
+    const view = render(<TicketWorkbench ticketId="tk-1" assignees={[]} categories={[]} readListAgain={{ categories: again }} />);
+    const notice = await screen.findByTestId('ticket-workbench-categories-failed');
+    await userEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    view.rerender(<TicketWorkbench ticketId="tk-1" assignees={[]} categories={[]} readListAgain={{}} />);
+    await waitFor(() => expect(screen.queryByTestId('ticket-workbench-categories-failed')).toBeNull());
     await waitFor(() => expect(document.body).not.toHaveFocus());
   });
 

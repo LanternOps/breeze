@@ -347,7 +347,8 @@ export function TicketTriageControls({ ticket, config, assignees, onReadAssignee
         label={t('ticketWorkbench.assignee')}
         message={t('ticketWorkbench.assigneesNotRead')}
         onReadAgain={canWrite && !merged && assignees === null ? onReadAssigneesAgain : undefined}
-        className="basis-full"
+        // Under the row with More, whose width the sentence leaves alone; no row of its own once it is gone.
+        className="order-last contain-inline-size [&:not(:empty)]:basis-full"
         testId="ticket-workbench-assignees-failed"
       />
     </>

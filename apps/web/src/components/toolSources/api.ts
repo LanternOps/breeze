@@ -219,7 +219,7 @@ export async function testSourceTool(
   const result = envelope.data as ToolTestResult | undefined;
   if (!res.ok) {
     throw new ActionError(
-      typeof envelope.error === 'string' ? envelope.error : `Request failed (${res.status})`,
+      failedAnswerText(res.status, body),
       res.status,
       typeof envelope.code === 'string' ? envelope.code : undefined,
       body,

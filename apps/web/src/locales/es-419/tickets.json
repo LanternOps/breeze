@@ -682,7 +682,7 @@
     "noCategory": "Sin categoría",
     "currentCategory": "Categoría actual",
     "assignee": "Responsable",
-    "assigneesNotRead": "No se pudo leer la lista de personas, así que ahora no se puede cambiar el responsable.",
+    "assigneesNotRead": "No se pudo leer la lista de personas, así que ahora no se puede elegir a nadie más.",
     "unassigned": "No asignado",
     "mspStaff": "personal del MSP",
     "assigneeValue": "Asignado a: {{assignee}}",
