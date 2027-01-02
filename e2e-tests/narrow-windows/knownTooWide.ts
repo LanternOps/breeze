@@ -42,7 +42,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     '/login': { px: 119, headCut: true },
     '/organizations': 85,
     [`/organizations/${ID.org}#billing`]: 95,
-    [`/organizations/${ID.org}#overview`]: 58,
     [`/organizations/${ID.org}#tickets`]: 26,
     [`/organizations/${ID.org}#trust`]: 135,
     '/profile': 219,
@@ -59,7 +58,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
   ...at(1280, {
     '/backup': 108,
     [`/billing/invoices/${ID.invoice}`]: 142,
-    [`/organizations/${ID.org}#overview`]: 63,
     '/security': 32,
     [`/tickets/${ID.ticket}`]: 103,
   }),
