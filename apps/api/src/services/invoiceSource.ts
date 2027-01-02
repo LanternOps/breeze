@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { contracts, invoiceLines, invoices, quotes } from '../db/schema';
+import { contractBillingPeriods, contracts, invoiceLines, invoices, quotes } from '../db/schema';
 
 type InvoiceRow = typeof invoices.$inferSelect;
 /** The ambient handle or a transaction that holds the invoice row. */
@@ -36,18 +36,17 @@ export async function cameFromQuote(
 /**
  * What the customer signed, for the draft of a reissued quote invoice: it
  * replaces the rate, the exemption and the footer of today. Null for every
- * other invoice. A draft whose stored rate is not that of the invoice it
- * replaces was reissued before the values were kept; it goes on as it was, so
- * that no amount moves by an upgrade.
+ * other invoice. Only the reissue puts `terms` on a draft (voidInvoice never
+ * leaves it null there): a draft without them was reissued before the values
+ * were kept. It goes on as it was, so that no amount moves by an upgrade.
  */
 export async function signedValuesOf(
-  dbc: Reader, draft: Pick<InvoiceRow, 'id' | 'orgId' | 'replacesInvoiceId' | 'taxRate'>,
+  dbc: Reader, draft: Pick<InvoiceRow, 'id' | 'orgId' | 'replacesInvoiceId' | 'terms'>,
 ): Promise<Pick<InvoiceRow, 'taxRate' | 'billToTaxExempt'> | null> {
-  if (!draft.replacesInvoiceId) return null;
+  if (!draft.replacesInvoiceId || draft.terms === null) return null;
   const [replaced] = await dbc.select({ taxRate: invoices.taxRate, billToTaxExempt: invoices.billToTaxExempt }).from(invoices)
     .where(and(eq(invoices.id, draft.replacesInvoiceId), eq(invoices.orgId, draft.orgId))).limit(1);
-  if (!replaced || Number(replaced.taxRate ?? 0) !== Number(draft.taxRate ?? 0)) return null;
-  return await cameFromQuote(dbc, draft) ? replaced : null;
+  return replaced && await cameFromQuote(dbc, draft) ? replaced : null;
 }
 
 type LiveInvoice = Pick<InvoiceRow, 'id' | 'invoiceNumber' | 'status' | 'siteId'>;
@@ -87,6 +86,8 @@ export interface InvoiceSource {
   quote: { id: string; quoteNumber: string | null } | null;
   /** Says that a quote is behind it, also to a reader who may not open that quote. */
   fromQuote: boolean;
+  /** A contract's billing period is claimed by it, directly or through the reissue: a contract line alone does not say so. */
+  billsPeriod: boolean;
   /** The void invoice that this one was reissued from, and the one that replaced it. */
   replaces: ReissuedInvoice | null;
   replacedBy: ReissuedInvoice | null;
@@ -103,7 +104,7 @@ export interface ReissuedInvoice { id: string; invoiceNumber: string | null }
 export async function readInvoiceSource(
   invoice: Pick<InvoiceRow, 'id' | 'orgId' | 'replacesInvoiceId' | 'replacedByInvoiceId'>, reader: InvoiceSourceReader,
 ): Promise<InvoiceSource> {
-  const from: InvoiceSource = { contracts: [], quote: null, fromQuote: false, replaces: null, replacedBy: null };
+  const from: InvoiceSource = { contracts: [], quote: null, fromQuote: false, billsPeriod: false, replaces: null, replacedBy: null };
   if (reader.contractReadable) {
     from.contracts = await db.select({ id: contracts.id, name: contracts.name }).from(contracts)
       .where(and(
@@ -133,6 +134,9 @@ export async function readInvoiceSource(
       .limit(1);
     from.quote = quote ?? null;
   }
+  const [period] = await db.select({ id: contractBillingPeriods.id }).from(contractBillingPeriods)
+    .where(and(inArray(contractBillingPeriods.invoiceId, chain), eq(contractBillingPeriods.orgId, invoice.orgId))).limit(1);
+  from.billsPeriod = !!period;
   from.fromQuote = !!from.quote || await cameFromQuote(db, invoice, chain);
   return from;
 }

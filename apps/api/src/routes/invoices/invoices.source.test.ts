@@ -39,7 +39,7 @@ import { invoiceCrudRoutes } from './invoices';
 const INV = '11111111-1111-4111-8111-111111111111';
 const CONTRACTS = { resource: 'contracts', action: 'read' };
 const QUOTES = { resource: 'quotes', action: 'read' };
-const NOT_REISSUED = { replaces: null, replacedBy: null };
+const NOT_REISSUED = { billsPeriod: false, replaces: null, replacedBy: null };
 const sqlOf = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
 async function source() {
   const res = await invoiceCrudRoutes.request(`/${INV}`);
@@ -80,10 +80,10 @@ describe('GET /invoices/:id source', () => {
     h.permissions = [];
     h.wheres = [];
     expect(await source()).toEqual({ contracts: [], quote: null, fromQuote: false, ...NOT_REISSUED });
-    // Only whether there is a quote at all: the void dialog needs that to say what voiding releases.
-    expect(h.wheres).toHaveLength(1);
-    h.queued = [[{ id: 'q1' }]];
-    expect(await source()).toEqual({ contracts: [], quote: null, fromQuote: true, ...NOT_REISSUED });
+    // Only whether there is a quote or a billed period at all: the questions before voiding and deleting need that to say what voiding releases.
+    expect(h.wheres).toHaveLength(2);
+    h.queued = [[{ id: 'period' }], [{ id: 'q1' }]];
+    expect(await source()).toEqual({ contracts: [], quote: null, fromQuote: true, ...NOT_REISSUED, billsPeriod: true });
   });
 
   it('links the two invoices of a reissue, and finds the quote through the void one', async () => {
@@ -91,7 +91,7 @@ describe('GET /invoices/:id source', () => {
     h.invoice = { id: INV, orgId: 'o1', replacesInvoiceId: 'old', replacedByInvoiceId: 'new' };
     h.queued = [[{ id: 'old', replacesInvoiceId: null }], [{ id: 'new', invoiceNumber: null }, { id: 'old', invoiceNumber: 'INV-1' }], [{ id: 'q1', quoteNumber: 'Q-0007' }]];
     expect(await source()).toEqual({
-      contracts: [], quote: { id: 'q1', quoteNumber: 'Q-0007' }, fromQuote: true,
+      contracts: [], quote: { id: 'q1', quoteNumber: 'Q-0007' }, fromQuote: true, billsPeriod: false,
       replaces: { id: 'old', invoiceNumber: 'INV-1' }, replacedBy: { id: 'new', invoiceNumber: null },
     });
     const ofQuote = sqlOf(h.wheres.find((w) => sqlOf(w).sql.includes('"quotes"."converted_invoice_id"')));

@@ -34,7 +34,7 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasSourceLines, ca
   hasSourceLines: boolean;
   canEdit: boolean;
   refresh: InvoiceReload;
-}): { ask: (then: Then) => void; checking: boolean; dialog: ReactNode } {
+}): { ask: (then: Then, again?: boolean) => void; checking: boolean; dialog: ReactNode } {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t);
   const [checking, setChecking] = useState(false);
@@ -45,7 +45,8 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasSourceLines, ca
   const shownInvoice = useRef(invoiceId);
   shownInvoice.current = invoiceId;
 
-  const ask = useCallback((then: Then) => {
+  // `again`: the server just refused because something changed. Without a new answer nothing goes on then.
+  const ask = useCallback((then: Then, again = false) => {
     if (!hasSourceLines) { then(); return; }
     if (busy.current) return;
     busy.current = true;
@@ -64,6 +65,7 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasSourceLines, ca
       setChecking(false);
       if (shownInvoice.current !== invoiceId) return;
       if (lines === null) showToast({ type: 'warning', message: stableT('invoiceActions.timeChanges.notChecked') });
+      if (lines === null && again) return;
       if (!lines?.length) { then(checked ? { kept: [], taken: [] } : undefined); return; }
       setLeft(new Set());
       setQuestion({ invoiceId, lines, checked, then });
@@ -101,7 +103,7 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasSourceLines, ca
       handleActionError(err, t('invoiceActions.timeChanges.error'));
       if (err instanceof ActionError && err.code === 'TIME_ENTRY_CHANGED') {
         setQuestion(null);
-        ask(question.then);
+        ask(question.then, true);
       }
     } finally {
       setSaving(false);

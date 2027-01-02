@@ -285,6 +285,13 @@ async function effectiveRateForOrg(inv: { orgId: string; partnerId: string }, db
     throw err;
   }
 }
+
+/** The footer that a document whose footer was never frozen prints now: an invoice issued before #7216. */
+async function footerOfToday(inv: { orgId: string; partnerId: string }): Promise<string> {
+  const [partner] = await db.select({ footer: partners.invoiceFooter }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
+  const [branding] = await db.select({ footer: portalBranding.footerText }).from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
+  return freezeDocumentFooter({ documentTerms: null, partnerFooter: partner?.footer ?? null, brandingFooter: branding?.footer ?? null });
+}
 const NO_TAX_RATE = resolveEffectiveTaxRate({ taxExempt: true, orgRate: null, partnerRate: null });
 
 /** Recompute subtotal/tax/total/balance from the invoice's current lines. Draft-time
@@ -1209,7 +1216,8 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
       // In a savepoint, or a failed query would end the request with it.
       effectiveTaxRate = await withDbTransactionIfHeld(async () => {
         const signed = await signedValuesOf(db, inv);
-        return signed ? signed.taxRate : resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
+        // A signed "no tax" is a known rate; null would read as still open.
+        return signed ? signed.taxRate ?? NO_TAX_RATE : resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
       });
     } catch (err) {
       if (!(err instanceof OrgNotVisibleForTaxError)) {
@@ -1952,7 +1960,7 @@ export async function issueInvoice(
       const held = ids.filter((id) => byId.get(id)!.billingStatus === 'awaiting_approval');
       if (held.length) {
         throw new InvoiceServiceError(
-          `${label} are awaiting customer approval and cannot be invoiced yet: ${held.join(', ')}`, 409, 'SOURCE_AWAITING_APPROVAL');
+          `${label} are awaiting customer approval and cannot be invoiced yet: ${nameLines(type, held).names}`, 409, 'SOURCE_AWAITING_APPROVAL');
       }
       const billed = ids.filter((id) => byId.get(id)!.billingStatus !== 'not_billed');
       if (billed.length) {
@@ -2000,7 +2008,7 @@ export async function issueInvoice(
         .map((r) => r.id);
       if (held.length) {
         throw new InvoiceServiceError(
-          `Time entries are held for a block of hours and bill when its period closes; remove them from this draft to issue it: ${held.join(', ')}`,
+          `Time entries are held for a block of hours and bill when its period closes; remove them from this draft to issue it: ${nameLines('time_entry', held).names}`,
           409, 'SOURCE_HELD_FOR_HOUR_BLOCK', { heldEntryIds: held });
       }
     }
@@ -3062,8 +3070,9 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
       // What the customer signed with the quote (acceptQuote put it on the
       // invoice). Applied payments refuse the void above, so the deposit is
       // open in full. '' means "no terms": null would take the partner's of today.
+      // `terms` also marks the draft as one that keeps the signed values (signedValuesOf).
       ...(await cameFromQuote(db, inv) ? {
-        depositDue: inv.depositDue, taxRate: inv.taxRate, terms: inv.terms, termsAndConditions: inv.termsAndConditions ?? '',
+        depositDue: inv.depositDue, taxRate: inv.taxRate, terms: inv.terms ?? await footerOfToday(inv), termsAndConditions: inv.termsAndConditions ?? '',
       } : {}),
     }).returning();
     draftId = draft!.id;

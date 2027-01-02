@@ -26,10 +26,10 @@ vi.mock('../../services/taxRateResolver', async (original) => {
 });
 
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { accountingConnections, accountingEntityMappings } from '../../db/schema';
+import { accountingConnections, accountingEntityMappings, contractBillingPeriods, contracts } from '../../db/schema';
 import { dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { invoiceCrudRoutes } from '../../routes/invoices/invoices';
-import { createManualInvoice } from '../../services/invoiceService';
+import { addManualLine, createManualInvoice, issueInvoice, voidInvoice } from '../../services/invoiceService';
 import { seedGateOrg, type GateOrgFixture } from './multiCurrencyWave6GateFixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -79,5 +79,20 @@ describe('GET /invoices/:id', () => {
     expect(await inBooks()).toBe(true);
     await sys(() => db.update(accountingConnections).set({ status: 'disconnected' }).where(eq(accountingConnections.id, conn!.id)));
     expect(await inBooks()).toBe(false);
+  });
+
+  runDb('says whether the period of a contract is claimed by the invoice, also after a reissue', async () => {
+    const { f, id } = await draft();
+    const billsPeriod = async (of: string) => (await (await app.request(`/${of}`)).json()).data.source.billsPeriod;
+    expect(await billsPeriod(id)).toBe(false);
+    const [contract] = await sys(() => db.insert(contracts).values({
+      partnerId: f.partnerId, orgId: f.orgId, name: 'Managed services', intervalMonths: 1, startDate: '2026-07-01', currencyCode: 'USD',
+    }).returning());
+    await sys(() => db.insert(contractBillingPeriods).values({ contractId: contract!.id, orgId: f.orgId, periodStart: '2026-07-01', periodEnd: '2026-08-01', invoiceId: id }));
+    expect(await billsPeriod(id)).toBe(true);
+    await sys(() => addManualLine(id, { description: 'July', quantity: 1, unitPrice: 100, taxable: false, customerVisible: true } as never, f.actor));
+    await sys(() => issueInvoice(id, f.actor));
+    const again = (await sys(() => voidInvoice(id, 'x', { reissue: true }, f.actor))).invoice.id;
+    expect(await billsPeriod(again)).toBe(true);
   });
 });

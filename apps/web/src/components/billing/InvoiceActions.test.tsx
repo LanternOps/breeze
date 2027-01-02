@@ -643,6 +643,22 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
       expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'raw server text' }));
     });
 
+    it('a failed check after that refusal does not go on to the confirmation', async () => {
+      let reads = 0;
+      fetchMock.mockImplementation(async (input: string) => {
+        if (input === '/invoices/inv-1/time-changes') return ++reads === 1 ? changes() : json({}, false, 500);
+        if (input === '/invoices/inv-1/issue') return json({ error: 'raw', code: 'TIME_ENTRY_CHANGED' }, false, 409);
+        return json({ data: {} });
+      });
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      await issueNow();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+      await waitFor(() => expect(screen.getByTestId('invoice-issue')).toBeEnabled());
+      expect(screen.queryByTestId('invoice-issue-confirm')).toBeNull();
+      expect(posted('/invoices/inv-1/issue')).toHaveLength(1);
+    });
+
     it.each([['SOURCE_ALREADY_BILLED', /already billed on another invoice/], ['SOURCE_NOT_FOUND', /was deleted or moved/]])('%s names the line and links its ticket for who may open it', async (code, words) => {
       const refuse = () => fetchMock.mockImplementation(async (input: string) => {
         if (input === '/invoices/inv-1/time-changes') return changes();
@@ -687,6 +703,12 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     fireEvent.click(screen.getByTestId('invoice-delete-open'));
     expect(screen.getByRole('dialog')).toHaveTextContent("the contract's billing period stays billed and no new invoice is made for it");
     unmount();
+    // A contract line that was added by hand claims no period: the next run still bills it.
+    const byHand = { contracts: [], quote: null, billsPeriod: false };
+    const second = render(<InvoiceActions detail={{ ...detail([visibleLine, contractLine]), source: byHand }} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('billing period');
+    second.unmount();
     render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
     fireEvent.click(screen.getByTestId('invoice-delete-open'));
     expect(screen.getByRole('dialog')).toHaveTextContent('This permanently deletes the draft invoice. This cannot be undone.');

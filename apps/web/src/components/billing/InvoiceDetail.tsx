@@ -348,7 +348,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
 
   // Voiding releases time and parts, never the period of a contract: only the
   // reissue in the same dialog bills that again.
-  const madeByContract = detail.lines.some((l) => l.sourceType === 'contract');
+  const madeByContract = source?.billsPeriod ?? detail.lines.some((l) => l.sourceType === 'contract');
 
   // Client-side mirror of the server's OVERPAYMENT check (kept server-side too):
   // compare in whole cents so 0.1 + 0.2 style float noise can't misfire.

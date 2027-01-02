@@ -155,8 +155,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     canEdit: can('invoices', 'write'),
     refresh,
   });
-  const askIssue = useCallback(() => askTimeChanges((answer) => { sourceAnswer.current = answer; setIssueAskedFor(invoice.id); }), [askTimeChanges, invoice.id]);
-  const askIssueSend = useCallback(() => askTimeChanges((answer) => { sourceAnswer.current = answer; void openIssueSendComposer(); }), [askTimeChanges, openIssueSendComposer]);
+  const askIssue = useCallback((again = false) => askTimeChanges((answer) => { sourceAnswer.current = answer; setIssueAskedFor(invoice.id); }, again), [askTimeChanges, invoice.id]);
+  const askIssueSend = useCallback((again = false) => askTimeChanges((answer) => { sourceAnswer.current = answer; void openIssueSendComposer(); }, again), [askTimeChanges, openIssueSendComposer]);
 
   const issue = useCallback(async (alsoSend: boolean, opts?: ComposedInvoiceEmail) => {
     if (issuing) return;
@@ -231,7 +231,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       setIssuing(false);
     }
     // Something changed after the question: it is asked once more, with what is so now.
-    if (askAgain) (alsoSend ? askIssueSend : askIssue)();
+    if (askAgain) (alsoSend ? askIssueSend : askIssue)(true);
   }, [issuing, invoice.id, lines, refresh, onDocumentDone, stableT, askIssue, askIssueSend]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
@@ -741,7 +741,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         isLoading={deleting}
         title={t('invoiceActions.deleteConfirm.title')}
         // As with a void: the period of a contract is not released with its draft.
-        message={lines.some((l) => l.sourceType === 'contract')
+        message={(detail.source?.billsPeriod ?? lines.some((l) => l.sourceType === 'contract'))
           ? t('invoiceActions.deleteConfirm.contractMessage') : t('invoiceActions.deleteConfirm.message')}
         confirmLabel={t('invoiceActions.deleteDraft')}
         confirmTestId="invoice-delete-confirm"

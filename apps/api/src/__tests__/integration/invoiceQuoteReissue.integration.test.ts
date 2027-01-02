@@ -59,7 +59,7 @@ const signIn = (f: GateOrgFixture, grants = [{ resource: '*', action: '*' }]) =>
 const get = async (path: string) => (await (await app.request(path)).json() as { data: Record<string, any> }).data;
 
 const row = async (id: string) => (await sys(() => db.select().from(invoices).where(eq(invoices.id, id))))[0]!;
-const setRate = (f: GateOrgFixture, taxRate: string, taxExempt = false) =>
+const setRate = (f: GateOrgFixture, taxRate: string | null, taxExempt = false) =>
   sys(() => db.update(organizations).set({ taxRate, taxExempt }).where(eq(organizations.id, f.orgId)));
 const signed = async (id: string) => {
   const i = await row(id);
@@ -68,10 +68,10 @@ const signed = async (id: string) => {
 };
 
 /** Quote of 1 × price at 10 %, half of it as a deposit, accepted; afterwards every default changes. */
-async function accepted(currency: string, price: number, over: { deposit?: boolean; terms?: string | null } = {}) {
+async function accepted(currency: string, price: number, over: { deposit?: boolean; terms?: string | null; rate?: string | null } = {}) {
   const f = await seedGateOrg(currency);
   const actor = { userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId] };
-  await setRate(f, '0.10000');
+  await setRate(f, over.rate === undefined ? '0.10000' : over.rate);
   const quote = await sys(() => createQuote({ orgId: f.orgId, currencyCode: currency }, actor));
   await sys(() => addManualLine(quote.id, { sourceType: 'manual', description: 'Setup', quantity: 1, unitPrice: price, taxable: true, customerVisible: true, recurrence: 'one_time' } as never, actor));
   await sys(() => updateQuote(quote.id, {
@@ -176,6 +176,32 @@ describe('reissuing the invoice of an accepted quote', () => {
     await as(m.f, () => updateLine(draftId, line!.id, { description: 'Setup, corrected' } as never, m.f.actor));
     await issue(m, draftId);
     expect(await signed(draftId)).toMatchObject({ total: '1200.00', deposit: null, terms: 'Terms of today' });
+  });
+
+  runDb('such a draft takes the rate of today also when both rates were the same at the reissue', async () => {
+    const m = await accepted('USD', 1000);
+    const draftId = await reissue(m, m.invoiceId);
+    await sys(() => db.update(invoices).set({ depositDue: null, terms: null, termsAndConditions: null }).where(eq(invoices.id, draftId)));
+    expect((await row(draftId)).total).toBe('1100.00');
+    await issue(m, draftId);
+    expect(await signed(draftId)).toMatchObject({ rate: 0.2, total: '1200.00', deposit: null });
+  });
+
+  runDb('a quote without tax stays without tax, and the draft says so', async () => {
+    const m = await accepted('USD', 1000, { rate: null });
+    expect((await row(m.invoiceId)).total).toBe('1000.00');
+    const draftId = await reissue(m, m.invoiceId);
+    expect(Number((await as(m.f, () => getInvoice(draftId, m.f.actor))).effectiveTaxRate ?? NaN)).toBe(0);
+    await issue(m, draftId);
+    expect((await row(draftId)).total).toBe('1000.00');
+  });
+
+  runDb('an invoice whose footer was never frozen keeps its signed rate, and gets the footer that it prints now', async () => {
+    const m = await accepted('USD', 1000);
+    await sys(() => db.update(invoices).set({ terms: null }).where(eq(invoices.id, m.invoiceId)));
+    const draftId = await reissue(m, m.invoiceId);
+    await issue(m, draftId);
+    expect(await signed(draftId)).toMatchObject({ total: '1100.00', deposit: '550.00', footer: 'Footer of today' });
   });
 
   runDb('a payment on the old invoice still blocks the void', async () => {
