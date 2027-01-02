@@ -4302,7 +4302,8 @@
     "reattach": "Neu verknüpfen",
     "reattachPending": "Eine Neuverknüpfung mit dem alten Eintrag steht aus: Die neue Installation schließt sie ab, sobald sich ihr Agent meldet. Die Anfrage läuft am {{expiresAt}} ab.",
     "reviewPending": "Eine mögliche Neuinstallation wartet auf die Prüfung durch den Partner.",
-    "reattachPendingOther": "Eine Neuverknüpfung dieses Geräts steht aus. Die Anfrage läuft am {{expiresAt}} ab."
+    "reattachPendingOther": "Eine Neuverknüpfung dieses Geräts steht aus. Die Anfrage läuft am {{expiresAt}} ab.",
+    "oldDeviceUnread": "Der alte Geräteeintrag konnte nicht geladen werden."
   },
   "fleetPosture": {
     "securityUnavailable": "Sicherheitsbefunde zum Fernzugriff konnten für diese Ansicht nicht geladen werden.",

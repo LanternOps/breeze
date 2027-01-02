@@ -4302,7 +4302,8 @@
     "reattach": "Rattacher",
     "reattachPending": "Un rattachement à l’ancienne fiche est en attente : la nouvelle installation le termine lorsque son agent se connecte. La demande expire le {{expiresAt}}.",
     "reviewPending": "Une réinstallation possible attend l’examen du partenaire.",
-    "reattachPendingOther": "Un rattachement de cet appareil est en attente. La demande expire le {{expiresAt}}."
+    "reattachPendingOther": "Un rattachement de cet appareil est en attente. La demande expire le {{expiresAt}}.",
+    "oldDeviceUnread": "Impossible de charger la fiche de l’ancien appareil."
   },
   "fleetPosture": {
     "securityUnavailable": "Impossible de charger les constats de sécurité d'accès distant pour cette vue.",

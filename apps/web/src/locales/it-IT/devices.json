@@ -4302,7 +4302,8 @@
     "reattach": "Ricollega",
     "reattachPending": "Un ricollegamento al vecchio record è in sospeso: la nuova installazione lo completa quando il suo agente si collega. La richiesta scade il {{expiresAt}}.",
     "reviewPending": "Una possibile reinstallazione attende la revisione del partner.",
-    "reattachPendingOther": "Un ricollegamento di questo dispositivo è in sospeso. La richiesta scade il {{expiresAt}}."
+    "reattachPendingOther": "Un ricollegamento di questo dispositivo è in sospeso. La richiesta scade il {{expiresAt}}.",
+    "oldDeviceUnread": "Impossibile caricare la scheda del vecchio dispositivo."
   },
   "fleetPosture": {
     "securityUnavailable": "Impossibile caricare i rilievi di sicurezza sull'accesso remoto per questa vista.",

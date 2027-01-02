@@ -4302,7 +4302,8 @@
     "reattach": "Volver a vincular",
     "reattachPending": "Hay una revinculación pendiente con el registro anterior: la nueva instalación la completa cuando su agente se conecte. La solicitud vence el {{expiresAt}}.",
     "reviewPending": "Una posible reinstalación espera la revisión del socio.",
-    "reattachPendingOther": "Hay una revinculación pendiente de este dispositivo. La solicitud vence el {{expiresAt}}."
+    "reattachPendingOther": "Hay una revinculación pendiente de este dispositivo. La solicitud vence el {{expiresAt}}.",
+    "oldDeviceUnread": "No se pudo cargar el registro del dispositivo antiguo."
   },
   "fleetPosture": {
     "securityUnavailable": "No se pudieron cargar los hallazgos de seguridad de acceso remoto para esta vista.",

@@ -4302,7 +4302,8 @@
     "reattach": "Yeniden bağla",
     "reattachPending": "Eski kayda bekleyen bir yeniden bağlama var: yeni kurulum, ajanı bağlandığında işlemi tamamlar. İstek {{expiresAt}} tarihinde sona erer.",
     "reviewPending": "Olası bir yeniden kurulum iş ortağı incelemesini bekliyor.",
-    "reattachPendingOther": "Bu cihaz için bekleyen bir yeniden bağlama var. İstek {{expiresAt}} tarihinde sona erer."
+    "reattachPendingOther": "Bu cihaz için bekleyen bir yeniden bağlama var. İstek {{expiresAt}} tarihinde sona erer.",
+    "oldDeviceUnread": "Eski cihaz kaydı yüklenemedi."
   },
   "fleetPosture": {
     "securityUnavailable": "Bu görünüm için uzaktan erişim güvenliği bulguları yüklenemedi.",

@@ -255,3 +255,26 @@ describe('PossibleReplacementBanner (#2764)', () => {
     expect(screen.queryByTestId('possible-replacement-decommission')).toBeNull();
   });
 });
+
+describe('PossibleReplacementBanner, when the old device cannot be read', () => {
+  it.each([
+    ['a 500', () => Promise.resolve(jsonResponse({}, false, 500))],
+    ['a 403', () => Promise.resolve(jsonResponse({}, false, 403))],
+    ['an answer that is not JSON', () => Promise.resolve(new Response('<!doctype html>', { status: 200 }))],
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('%s is not "no longer available", and Retry reads it again and keeps the focus in the banner', async (_what, answer) => {
+    fetchWithAuthMock.mockImplementationOnce(answer);
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ hostname: 'OLD-PC', status: 'offline' }));
+    render(<PossibleReplacementBanner possibleReplacementOfDeviceId={OLD_DEVICE_ID} />);
+    const retry = await screen.findByTestId('possible-replacement-unread-retry');
+    expect(screen.queryByTestId('possible-replacement-unavailable')).toBeNull();
+    expect(screen.queryByTestId('possible-replacement-decommission')).toBeNull();
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('possible-replacement-decommission')).toBeInTheDocument();
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('possible-replacement-unread')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('possible-replacement-banner')).toContainElement(document.activeElement as HTMLElement));
+  });
+});

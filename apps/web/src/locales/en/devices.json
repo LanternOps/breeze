@@ -4325,7 +4325,8 @@
     "reattach": "Reattach",
     "reattachPending": "A reattach onto the old record is pending: the new install completes it when its agent checks in. The request expires {{expiresAt}}.",
     "reviewPending": "A possible reinstall awaits partner review.",
-    "reattachPendingOther": "A reattach of this device is pending. The request expires {{expiresAt}}."
+    "reattachPendingOther": "A reattach of this device is pending. The request expires {{expiresAt}}.",
+    "oldDeviceUnread": "The old device record could not be loaded."
   },
   "fleetPosture": {
     "securityUnavailable": "Remote-access security findings could not be loaded for this view.",
