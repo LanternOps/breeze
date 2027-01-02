@@ -574,6 +574,33 @@ describe('Request Support from the session pill', () => {
     });
   });
 
+  it('the hash waits in the address while Assist is still connecting, and is taken once that is settled', async () => {
+    setChatState({ connectionState: 'connecting' });
+    window.history.replaceState(null, '', `#request-support/en/${SESSION}`);
+    const view = render(<AppShell />);
+    await act(async () => {});
+    expect(window.location.hash).not.toBe('');
+    setChatState({ connectionState: 'connected' });
+    view.rerender(<AppShell />);
+    await act(async () => {});
+    expect(window.location.hash).toBe('');
+    expect(box().value).toBe(`Problem with remote session ${SESSION}: `);
+  });
+
+  it('a request opened from a notice before there is a connection is loaded once there is one', async () => {
+    resetRequestsForTests();
+    const open = vi.fn(async () => {});
+    useRequestsStore.setState({ view: { kind: 'thread', id: 'r1' }, thread: null, open });
+    setChatState({ connectionState: 'connecting' });
+    const view = render(<AppShell />);
+    expect(open).not.toHaveBeenCalled();
+    setChatState({ connectionState: 'connected' });
+    view.rerender(<AppShell />);
+    await act(async () => {});
+    expect(open).toHaveBeenCalledWith('r1');
+    resetRequestsForTests();
+  });
+
   it('ignores any other hash, a malformed locale and a malformed session id', async () => {
     for (const hash of [
       '#request-support/en/bad<id>',

@@ -1,7 +1,8 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useId, useMemo, useRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useShallow } from 'zustand/react/shallow';
+import { chatBusy } from '../../stores/chatBusy';
 import { useChatStore } from '../../stores/chatStore';
 import ChatFileCard, {
   openWorkspaceFile,
@@ -180,16 +181,16 @@ function buildToolCallStates(
   return states;
 }
 
-function ToolCallIndicator({ toolName, state }: { toolName?: string; state: ToolCallState }) {
+function ToolCallIndicator({ state }: { state: ToolCallState }) {
   const t = useT();
-  const name = toolName?.replace(/_/g, ' ');
-  // The label carries the outcome; the status glyph below is aria-hidden.
+  // The label carries the outcome; the status glyph below is aria-hidden. The
+  // step's own name is the program's, and says nothing to the person.
   const label =
     state === 'running'
-      ? name ? t('chat.tool.running', { tool: name }) : t('chat.tool.runningGeneric')
+      ? t('chat.tool.runningGeneric')
       : state === 'failed'
-        ? name ? t('chat.tool.failed', { tool: name }) : t('chat.tool.failedGeneric')
-        : name ? t('chat.tool.done', { tool: name }) : t('chat.tool.doneGeneric');
+        ? t('chat.tool.failedGeneric')
+        : t('chat.tool.doneGeneric');
   return (
     <div
       className="helper-tool-indicator text-ws-secondary"
@@ -229,7 +230,9 @@ export default function ChatView({
   draft: string;
   setDraft: (value: string) => void;
 }) {
-  const { messages, isStreaming, username, sendMessage, approvalNeeded } = useChatStore();
+  const chat = useChatStore();
+  const { messages, isStreaming, username, sendMessage, retryMessage, readAgain, reading, returnedText, approvalNeeded } = chat;
+  const busy = chatBusy(chat);
   // The same name Home and Welcome greet by; the chat's own username (the OS
   // username) is the last fallback, while the account is still loading.
   const greetName = greetingName(useOsAccount()) ?? username;
@@ -238,6 +241,7 @@ export default function ChatView({
   const requestsOn = useCapabilitiesStore((s) => s.server?.requests === 'on');
   const t = useT();
   const uiContext = useUiContext();
+  const fieldId = useId();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   // Same array until a tool result itself is added, replaced or removed.
@@ -262,11 +266,24 @@ export default function ChatView({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  // A question the server refused comes back into the box, ahead of anything
+  // typed meanwhile. Taken from the store at once, so it comes back only once.
+  useEffect(() => {
+    const back = useChatStore.getState().returnedText;
+    if (!back) return;
+    useChatStore.setState({ returnedText: null });
+    setDraft(draft.trim() ? `${back}\n\n${draft}` : back);
+  }, [returnedText, draft, setDraft]);
+
+  // The pressed button goes away or is switched off: the focus stays in the chat.
+  const focusBox = () => composerRef.current?.focus({ preventScroll: true });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim() || isStreaming) return;
-    sendMessage(draft);
+    if (!draft.trim() || busy) return;
     setDraft('');
+    void sendMessage(draft);
+    focusBox();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -288,91 +305,137 @@ export default function ChatView({
                 : t('chat.greeting', { name: productName(uiContext) })}
             </p>
             <p>{t('chat.greetingHint')}</p>
-            <SuggestedPrompts onPick={(text) => void sendMessage(text)} />
+            <SuggestedPrompts
+              onPick={(text) => {
+                void sendMessage(text);
+                focusBox();
+              }}
+            />
           </div>
         )}
 
-        {messages.map((msg) => {
-          if (msg.role === 'request_proposal') {
-            return requestsOn && msg.proposalId ? (
-              <RequestProposalCard
-                key={msg.id}
-                proposalId={msg.proposalId}
-                onDismissed={() => composerRef.current?.focus()}
-              />
-            ) : null;
-          }
-
-          if (msg.role === 'tool_use') {
-            return (
-              <ToolCallIndicator
-                key={msg.id}
-                toolName={msg.toolName}
-                state={toolCallStates.get(msg.id) ?? 'done'}
-              />
-            );
-          }
-
-          if (msg.role === 'tool_result') {
-            // Only search_workspace_files results render as cards (duck-typed
-            // via an output `files` array — get_file_passages and any other
-            // tool result stay internal, today's behavior, rendering nothing).
-            const output = msg.toolOutput as { files?: WorkspaceFileSummary[] } | undefined;
-            if (Array.isArray(output?.files)) {
-              return <ChatFileCard key={msg.id} files={output.files} />;
+        {/* Announced as a whole once the answer is done, not piece by piece. */}
+        <div role="log" aria-label={t('shell.tab.assistant')} aria-busy={isStreaming} className="flex flex-col gap-2">
+          {messages.map((msg) => {
+            if (msg.role === 'request_proposal') {
+              return requestsOn && msg.proposalId ? (
+                <RequestProposalCard
+                  key={msg.id}
+                  proposalId={msg.proposalId}
+                  onDismissed={() => composerRef.current?.focus()}
+                />
+              ) : null;
             }
-            return null; // Tool results are internal, not shown to end users
-          }
 
-          return (
-            <div
-              key={msg.id}
-              className={`helper-message helper-message-${msg.role} bg-ws-surface rounded-surface`}
-            >
-              <div className="helper-message-content">
-                {msg.role === 'assistant' ? (
-                  <>
-                    <Markdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents}>
-                      {msg.content}
-                    </Markdown>
-                    {msg.isStreaming && <span className="helper-cursor" />}
-                  </>
-                ) : (
-                  msg.content
+            if (msg.role === 'tool_use') {
+              return (
+                <ToolCallIndicator
+                  key={msg.id}
+                  state={toolCallStates.get(msg.id) ?? 'done'}
+                />
+              );
+            }
+
+            if (msg.role === 'tool_result') {
+              // Only search_workspace_files results render as cards (duck-typed
+              // via an output `files` array — get_file_passages and any other
+              // tool result stay internal, today's behavior, rendering nothing).
+              const output = msg.toolOutput as { files?: WorkspaceFileSummary[] } | undefined;
+              if (Array.isArray(output?.files)) {
+                return <ChatFileCard key={msg.id} files={output.files} />;
+              }
+              return null; // Tool results are internal, not shown to end users
+            }
+
+            return (
+              <div
+                key={msg.id}
+                className={`helper-message helper-message-${msg.role} relative bg-ws-surface rounded-surface`}
+              >
+                <span className="ws-sr-only">
+                  {msg.role === 'user' ? t('chat.youSaid') : `${productName(uiContext)}:`}
+                </span>
+                <div className="helper-message-content">
+                  {msg.role === 'assistant' ? (
+                    <>
+                      <Markdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents}>
+                        {msg.content}
+                      </Markdown>
+                      {msg.isStreaming && <span className="helper-cursor" />}
+                    </>
+                  ) : (
+                    msg.content
+                  )}
+                </div>
+                {msg.unsent && (
+                  <p className="ws-request-error">
+                    {t(msg.uncertain ? 'chat.sentUnknown' : 'chat.notSent')}{' '}
+                    {msg.uncertain && !isStreaming && (
+                      <>
+                        <button
+                          type="button"
+                          className="ws-link"
+                          aria-disabled={reading}
+                          onClick={() => {
+                            void readAgain();
+                            focusBox();
+                          }}
+                        >
+                          {t('chat.readAgain')}
+                        </button>{' '}
+                      </>
+                    )}
+                    {!busy && (
+                      <button
+                        type="button"
+                        className="ws-link"
+                        onClick={() => {
+                          retryMessage(msg.id);
+                          focusBox();
+                        }}
+                      >
+                        {t(msg.uncertain ? 'chat.sendAgain' : 'requests.error.retry')}
+                      </button>
+                    )}
+                  </p>
                 )}
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
 
-        {approvalNeeded && (
-          <p className="ws-approval-line" role="status">
-            {partner ? t('chat.approvalNeeded', { partnerName: partner }) : t('chat.approvalNeededGeneric')}
-          </p>
-        )}
-
-        {isStreaming && messages[messages.length - 1]?.role !== 'assistant' && (
-          <ThinkingIndicator />
-        )}
+        <div role="status" className="flex flex-col gap-2">
+          {approvalNeeded && (
+            <p className="ws-approval-line">
+              {partner ? t('chat.approvalNeeded', { partnerName: partner }) : t('chat.approvalNeededGeneric')}
+              {!busy && <span> {t('chat.sendEndsWait')}</span>}
+            </p>
+          )}
+          {/* Text being written shows its own cursor. */}
+          {isStreaming && !messages[messages.length - 1]?.isStreaming && <ThinkingIndicator />}
+        </div>
 
         <div ref={messagesEndRef} />
       </div>
 
       {/* Input */}
       <form onSubmit={handleSubmit} className="helper-input-form bg-ws-surface border-ws-border-subtle">
+        <label htmlFor={fieldId} className="ws-sr-only">
+          {t('chat.inputLabel')}
+        </label>
         <textarea
+          id={fieldId}
           ref={composerRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={t('chat.placeholder')}
-          disabled={isStreaming}
           rows={1}
           className="helper-input bg-ws-canvas text-ws-ink"
         />
         <button
           type="submit"
-          disabled={isStreaming || !draft.trim()}
+          disabled={busy || !draft.trim()}
           className="helper-btn helper-btn-send bg-ws-accent text-[var(--ws-accent-contrast)]"
         >
           {t('chat.send')}

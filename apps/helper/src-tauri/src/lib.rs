@@ -711,6 +711,26 @@ const CLIENT_CERTIFICATE_REJECTED_ERROR: &str =
     "Cannot connect to the Breeze server: the server rejected this computer's TLS client \
      certificate. The Breeze agent may need to be re-enrolled.";
 
+/// The request may have arrived: the connection stood, and no answer came.
+const NO_ANSWER_ERROR: &str =
+    "The Breeze server did not answer. It is not known whether the request arrived.";
+
+/// What the webview gets for a request without an answer. Only a failed
+/// connect (`reqwest::Error::is_connect`) or a refused certificate says that
+/// the server never got it, and only when no earlier attempt of the same call
+/// may have arrived.
+fn request_failure_message(
+    err: &(dyn std::error::Error + 'static),
+    connect_failed: bool,
+    earlier_may_have_arrived: bool,
+) -> String {
+    let message = transport_error_message(err);
+    if earlier_may_have_arrived || (!connect_failed && message == GENERIC_CONNECT_ERROR) {
+        return NO_ANSWER_ERROR.to_string();
+    }
+    message
+}
+
 /// User-facing message for a request that failed before a response arrived
 /// (#7550). TLS failures surface as connect errors whose cause chain ends in a
 /// rustls error; name the certificate problem instead of blaming the network.
@@ -1865,8 +1885,12 @@ async fn helper_fetch(
         {
             // Transport failure — the agent may have swapped server_url.
             // Re-read agent.yaml and retry exactly once.
+            let may_have_arrived = !error.is_connect();
+            let unless_arrived = |message: String| {
+                if may_have_arrived { NO_ANSWER_ERROR.to_string() } else { message }
+            };
             invalidate_http_state().await;
-            ensure_http_state().await?;
+            ensure_http_state().await.map_err(unless_arrived)?;
 
             let (fresh_client, fresh_file_token, fresh_api_url) = {
                 let lock = get_http_state_lock();
@@ -1884,20 +1908,20 @@ async fn helper_fetch(
             match send_once(fresh_client, fresh_file_token, fresh_api_url).await {
                 Ok(response) => response,
                 Err(SendError::Url(message)) | Err(SendError::NoToken(message)) => {
-                    return Err(message)
+                    return Err(unless_arrived(message))
                 }
                 Err(SendError::Request { error, url }) => {
                     // Debug includes the source chain (hyper/io/rustls cause),
                     // which Display omits.
                     log_helper_error(&format!("HTTP request to {} failed: {:?}", url, error));
-                    return Err(transport_error_message(&error));
+                    return Err(request_failure_message(&error, error.is_connect(), may_have_arrived));
                 }
             }
         }
         Err(SendError::Url(message)) | Err(SendError::NoToken(message)) => return Err(message),
         Err(SendError::Request { error, url }) => {
             log_helper_error(&format!("HTTP request to {} failed: {:?}", url, error));
-            return Err(transport_error_message(&error));
+            return Err(request_failure_message(&error, error.is_connect(), false));
         }
     };
 
@@ -2943,6 +2967,44 @@ mod tests {
             transport_error_message(&err),
             "Cannot connect to the Breeze server. Check your network connection."
         );
+    }
+
+    // Whether the server was never reached decides between "not sent" and "not
+    // known" for a question in the assistant: real reqwest errors, no stand-in.
+    #[tokio::test]
+    async fn only_a_failed_connect_says_the_server_was_never_reached() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            // Takes the request and closes without an answer.
+            use tokio::io::AsyncReadExt;
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let _ = sock.read(&mut [0u8; 1024]).await;
+        });
+        let url = format!("http://{addr}/x");
+        let unanswered = Client::new().post(&url).body("q").send().await.unwrap_err();
+        assert!(!unanswered.is_connect());
+        assert_eq!(request_failure_message(&unanswered, unanswered.is_connect(), false), NO_ANSWER_ERROR);
+
+        // The listener is gone now: the connection itself is refused.
+        let refused = Client::new().post(&url).body("q").send().await.unwrap_err();
+        assert!(refused.is_connect());
+        assert_eq!(request_failure_message(&refused, refused.is_connect(), false), GENERIC_CONNECT_ERROR);
+        // An earlier attempt of the same call may have arrived.
+        assert_eq!(request_failure_message(&refused, refused.is_connect(), true), NO_ANSWER_ERROR);
+    }
+
+    #[test]
+    fn a_refused_certificate_keeps_its_reason() {
+        let err = ChainErr {
+            msg: "error sending request",
+            source: Some(Box::new(ChainErr {
+                msg: "received fatal alert: CertificateRequired",
+                source: None,
+            })),
+        };
+        assert_eq!(request_failure_message(&err, false, false), CLIENT_CERTIFICATE_REJECTED_ERROR);
+        assert_eq!(request_failure_message(&err, false, true), NO_ANSWER_ERROR);
     }
 
     // #8138: the tray icon is no longer optional. A config written by an older

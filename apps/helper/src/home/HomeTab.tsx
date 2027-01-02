@@ -5,6 +5,7 @@ import { stateLabelKey } from '../requests/stateLabel';
 import { useCapabilities } from '../shell/capabilities';
 import { usePartnerName } from '../shell/identity';
 import { useShellNav } from '../shell/nav';
+import { useChatStore } from '../stores/chatStore';
 import { useWelcome } from '../welcome/Welcome';
 import { ActionTile, TileIcons } from './ActionTile';
 import { ComputerCard } from './ComputerCard';
@@ -14,7 +15,7 @@ import { ContactCard } from '../computer/ContactCard';
  * Home (spec §3.1): what this is and whose it is. The band (greeting and the
  * partner line) sits in the shell header, below the tabs; this is the body: a tile for each
  * thing that is available, the computer card, the MSP's contact card when
- * requests are unavailable, and who provides the app. The computer card and
+ * requests are unavailable or cannot be reached, and who provides the app. The computer card and
  * the contact card work with no connection (#13240 W02).
  */
 export function HomeTab() {
@@ -26,6 +27,8 @@ export function HomeTab() {
   const { locale } = useUiContext();
   const requests = useRequestsStore((s) => s.requests);
   const showRequests = useRequestsStore((s) => s.show);
+  // The last attempt to get access failed (kept while the next one runs).
+  const notConnected = useChatStore((s) => !!s.connectionError);
   const active = requests?.filter((r) => r.state !== 'done').length ?? 0;
   const latest: RequestSummary | undefined = requests?.[0];
   // The latest line names a person only for a reply from the provider's
@@ -82,7 +85,7 @@ export function HomeTab() {
         <div className="ws-home-side">
           <ComputerCard />
           {/* With requests unavailable, the MSP's contact card takes their place (§5.6). */}
-          {caps.requests !== 'on' && <ContactCard />}
+          {(caps.requests !== 'on' || notConnected) && <ContactCard />}
         </div>
       </div>
       <footer className="ws-home-footer">

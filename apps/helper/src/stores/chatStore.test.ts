@@ -341,6 +341,7 @@ describe('initialize — helper token availability', () => {
   };
 
   async function initializeWithTokenReady(ready: boolean) {
+    useChatStore.setState({ agentConfig: null });
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     const invoke = vi.fn(async (cmd: string) => {
       if (cmd === 'read_agent_config') return TAURI_CONFIG;
@@ -443,17 +444,42 @@ describe('initialize — helper token availability', () => {
     }
   });
 
-  it('stops in an error state with a retryable explanation when no token ever arrives', async () => {
+  it('stops in an error state with a reason when no token ever arrives', async () => {
     const invoke = await initializeWithTokenReady(false);
     const state = useChatStore.getState();
     expect(state.connectionState).toBe('error');
-    expect(state.connectionError).toMatch(/Breeze agent is running, then retry/);
-    // The same text the Rust side returns from helper_fetch, and accurate on
-    // every platform: only Windows limits Assist to the console session.
-    expect(state.connectionError).toMatch(/contact your administrator/);
-    expect(state.connectionError).not.toMatch(/console session/);
+    // A kind: the shell has the words for it in every language.
+    expect(state.connectionError).toBe('agent');
+    // Nothing may ask the server before there is access.
+    expect(state.agentConfig).toBeNull();
     // It kept polling for the whole window rather than giving up at once.
     expect(invoke.mock.calls.filter(([cmd]) => cmd === 'helper_token_ready').length).toBeGreaterThan(1);
+  });
+});
+
+describe('initialize — the reason it failed', () => {
+  it('settings that cannot be read are the kind settings, kept while it tries again, gone once connected', async () => {
+    vi.stubGlobal('localStorage', { removeItem: () => {} });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let read: () => Promise<unknown> = async () => {
+      throw 'Agent configuration is corrupt.';
+    };
+    vi.mocked(getTauriInvoke).mockResolvedValue((async (cmd: string) =>
+      cmd === 'read_agent_config' ? read() : cmd === 'helper_token_ready') as never);
+    useChatStore.setState({ connectionState: 'disconnected', connectionError: null, agentConfig: null });
+    try {
+      await useChatStore.getState().initialize();
+      expect(useChatStore.getState()).toMatchObject({ connectionState: 'error', connectionError: 'settings' });
+      read = async () => AGENT_CONFIG;
+      const again = useChatStore.getState().initialize();
+      expect(useChatStore.getState()).toMatchObject({ connectionState: 'connecting', connectionError: 'settings' });
+      await again;
+      expect(useChatStore.getState()).toMatchObject({ connectionState: 'connected', connectionError: null, agentConfig: AGENT_CONFIG });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      vi.mocked(getTauriInvoke).mockResolvedValue(null);
+    }
   });
 });
 
@@ -565,6 +591,12 @@ describe('per-person credential — reconnecting', () => {
     expect(state.isStreaming).toBe(false);
     expect(state.messages.map((m) => m.content)).toEqual(['my printer is offline']);
 
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { forEach: () => {} },
+      body: null,
+    })) as unknown as typeof fetch;
     helperRequestMock.mockResolvedValueOnce(ok({ id: 'sess-2' }));
     useChatStore.getState().principalChanged('ready');
     await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));
@@ -589,11 +621,11 @@ describe('per-person credential — reconnecting', () => {
     expect(useChatStore.getState().principalBlocked).toBe(false);
   });
 
-  it('not_supported keeps today’s behaviour: other errors still show', async () => {
+  it('not_supported: any other error still shows, as a kind and not its raw text', async () => {
     helperRequestMock.mockRejectedValueOnce(new Error('network down'));
     await useChatStore.getState().loadSession('s1');
     expect(useChatStore.getState().principalBlocked).toBe(false);
-    expect(useChatStore.getState().error).toBe('network down');
+    expect(useChatStore.getState().error).toBe('failed');
   });
 });
 

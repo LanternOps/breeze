@@ -43,6 +43,7 @@ vi.mock('./stores/workspaceStore', () => {
 });
 
 import App from './App';
+import { resetCapabilitiesForTests, useCapabilitiesStore } from './shell/capabilitiesStore';
 import { useChatStore } from './stores/chatStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
 import { setUiContext } from './i18n/uiContext';
@@ -138,13 +139,92 @@ it.each([true, false])('opens on Home once connected (workspace available: %s)',
   expect(screen.queryByTestId('workspace-panel')).not.toBeInTheDocument();
 });
 
-it('shows a Retry button when the connection errors', () => {
-  setChatState({ connectionState: 'error', connectionError: 'boom', username: 'todd' });
-  setWorkspaceState({ available: null });
+describe('without the agent', () => {
+  const contact = { partnerName: 'Northwind IT', support: { phone: '+1 555 0100', email: null, hours: null } };
+  const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
+  beforeEach(() => {
+    localStorage.setItem('breeze-assist-contact', JSON.stringify(contact));
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+  });
+  afterEach(() => {
+    localStorage.clear();
+    resetCapabilitiesForTests();
+  });
 
-  render(<App />);
+  it.each(['disconnected', 'connecting', 'waiting-for-token', 'error'])('%s: the window opens on Home', (connectionState) => {
+    setChatState({ connectionState });
+    const ws = setWorkspaceState();
+    render(<App />);
+    expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+    expect(ws.probe).not.toHaveBeenCalled();
+  });
 
-  expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  it('Home and This computer show the phone number, also where requests would take its place', () => {
+    setChatState({ connectionState: 'error', connectionError: 'agent' });
+    render(<App />);
+    expect(screen.getByText('+1 555 0100')).toBeInTheDocument();
+    fireEvent.click(tab('This computer'));
+    expect(screen.getByTestId('computer-tab')).toBeInTheDocument();
+    expect(screen.getByText('+1 555 0100')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Assistant', "The assistant isn't available right now."],
+    ['Requests', "Requests aren't available right now."],
+  ])('%s says that it is not available, why, and whom to call', (name, title) => {
+    const state = setChatState({ connectionState: 'error', connectionError: 'agent' });
+    render(<App />);
+    fireEvent.click(tab(name));
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(title);
+    expect(status).toHaveTextContent("The support program that looks after this computer isn't answering.");
+    expect(status).toHaveTextContent('You can still call +1 555 0100.');
+    expect(screen.queryByTestId('chat-view')).toBeNull();
+    expect(screen.queryByTestId('requests-tab')).toBeNull();
+    state.initialize.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(state.initialize).toHaveBeenCalledTimes(1);
+  });
+
+  it('damaged settings have their own reason', () => {
+    setChatState({ connectionState: 'error', connectionError: 'settings' });
+    render(<App />);
+    fireEvent.click(tab('Assistant'));
+    expect(screen.getByRole('status')).toHaveTextContent('are missing or damaged');
+  });
+
+  it('while it tries again the reason and the button stay, and a second press does nothing', () => {
+    const state = setChatState({ connectionState: 'waiting-for-token', connectionError: 'agent' });
+    render(<App />);
+    fireEvent.click(tab('Assistant'));
+    state.initialize.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(state.initialize).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to Breeze…');
+    expect(screen.getByRole('status')).toHaveTextContent('You can still call +1 555 0100.');
+  });
+
+  it('a normal start only says that it is connecting', () => {
+    setChatState({ connectionState: 'connecting' });
+    render(<App />);
+    fireEvent.click(tab('Assistant'));
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to Breeze…');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('asks the server what Assist may offer only once connected, and then at once', () => {
+    const refresh = vi.fn(async () => {});
+    const loadLocal = vi.fn(async () => {});
+    useCapabilitiesStore.setState({ refresh, loadLocal });
+    setChatState({ connectionState: 'connecting' });
+    const view = render(<App />);
+    expect(loadLocal).toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    setChatState({ connectionState: 'connected' });
+    view.rerender(<App key="again" />);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });
 
 // #13240 W01 Task 5: the name prompt is gone; the first open shows Welcome.
