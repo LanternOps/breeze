@@ -377,7 +377,7 @@ describe('ListTable: the fixed cell of the row buttons', () => {
 
   it('carries the tint of a ticked row to the end, over the colour of the card', () => {
     const { ticked, plain } = draw();
-    expect(ticked).toHaveClass('sticky', 'bg-card', 'group-data-ticked/row:group-not-hover/row:from-primary/5', 'group-data-ticked/row:group-not-hover/row:to-primary/5');
+    expect(ticked).toHaveClass('sticky', 'bg-card', 'group-data-ticked/row:not-group-hover/row:from-primary/5', 'group-data-ticked/row:not-group-hover/row:to-primary/5');
     expect(ticked.parentElement).toHaveAttribute('data-ticked');
     expect(plain.className).toBe(ticked.className);
     expect(plain.parentElement).not.toHaveAttribute('data-ticked');

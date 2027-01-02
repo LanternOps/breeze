@@ -113,7 +113,7 @@ const ROW_HOVER_END = 'group-hover/row:bg-linear-to-r group-hover/row:from-muted
  */
 const TICKED_ROW = 'data-ticked:not-hover:bg-primary/5';
 const TICKED_ROW_END =
-  'group-data-ticked/row:bg-linear-to-r group-data-ticked/row:group-not-hover/row:from-primary/5 group-data-ticked/row:group-not-hover/row:to-primary/5';
+  'group-data-ticked/row:bg-linear-to-r group-data-ticked/row:not-group-hover/row:from-primary/5 group-data-ticked/row:not-group-hover/row:to-primary/5';
 
 interface TableRowProps<Row> extends Pick<ListTableProps<Row>, 'columns' | 'renderRowActions' | 'testId'> {
   row: Row;
