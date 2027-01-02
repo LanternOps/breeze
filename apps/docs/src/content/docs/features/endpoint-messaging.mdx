@@ -16,7 +16,7 @@ Neither one grants remote access.
 
 ## Requirements
 
-Turn on **Endpoint messaging** in the device's policy for either action. You need `endpoint_messages:send` to send, retract or resend and `endpoint_messages:read` to see history. Org Admin, Org Technician and Partner Technician have both.
+Turn on **Endpoint messaging** in the device's policy for either action. You need `endpoint_messages:send` to send, retract or resend and `endpoint_messages:read` to see history. Org Admin, Org Technician and Partner Technician have both. Sending, resending and starting a chat also need MFA.
 
 - **Send message** needs agent 0.128.0 or later. To see the card, the user must be signed in at the Windows console with Breeze Assist running. A user in a Remote Desktop session or a disconnected session does not get a card.
 - **Start chat** requires `endpoint_messages:send` and `tickets:write`, agent 0.132.0 or later and [requests in Breeze Assist](/agents/helper/#what-requests-need). Choose an OS account that used Breeze Assist on this device in the last 30 days. The person can be signed out when you send.
@@ -26,8 +26,8 @@ Turn on **Endpoint messaging** in the device's policy for either action. You nee
 
 On a Windows Remote Desktop session host, delivery of a one-way message depends on the session.
 
-- **Messages** show as a card to the console user only. With the default helper mode on session hosts (on-demand), RDP users get nothing, and a message sent when nobody is at the console fails with "no helper".
-- With `helper_lifecycle_mode: always-on` set in the agent configuration, RDP users get the message as a Windows notification instead of a card. There is no Acknowledge button on a notification.
+- **Messages** show as a card to the console user only. With the default helper mode on session hosts (on-demand), RDP users normally get nothing; a notification reaches an RDP session only while a Breeze helper runs in it. If nobody is at the console and no helper runs in any session, the message is shown as **Failed** with the reason `no_helper`.
+- With **Assist lifecycle on RD Session Hosts** set to **Always on (helper per session)** in the policy's **Breeze Assist** tab, RDP users get the message as a Windows notification instead of a card. There is no Acknowledge button on a notification. `helper_lifecycle_mode` in the device's agent configuration overrides the policy.
 
 The status shown for a session host is the console user's status, not every user's.
 
@@ -42,11 +42,13 @@ A device picks the setting up at its next check-in, usually within a minute. The
 
 ## Send a message
 
-Use **Send message** from the Devices list (bulk action), an organization header or a site header.
+Use **Send message** from a device's action menu, the Devices list (bulk action), an organization header or a site header. One message reaches at most 5,000 devices. For more than 100 devices Breeze asks you to confirm.
 
-- Set a title, body, severity, whether the user must acknowledge it, and when it expires.
-- **Fleet → Messages** lists what was sent, with a status per device: queued, displayed, acknowledged, retracted, expired or failed.
-- **Retract** takes a card off the user's screen if it is still showing. A device counts as retracted once it answered. Until then the message says that the retract was sent, and if the device could not remove the card, that it may still be on screen.
+- Fill in **Title** (up to 120 characters) and **Message** (up to 2,000), choose the **Severity** (**Info**, **Warning** or **Critical**), and switch on **Require acknowledgement** if the person must confirm it.
+- **Expires** is 24 hours by default. You can choose 1 hour, 4 hours, 72 hours or **Until closed (max 7 days)**.
+- **Fleet → Messages** lists what was sent. Open a message for the status per device: queued, delivered, displayed, acknowledged, dismissed, expired, retracted, failed or superseded.
+- **Resend to failed or expired** sends the message again to those devices only.
+- **Retract** asks for confirmation, then takes a card off the user's screen if it is still showing. A device counts as retracted once it answered. Until then the message says that the retract was sent, and if the device could not remove the card, that it may still be on screen.
 
 Links in a card are shown as text. Clicking one does not open a browser.
 

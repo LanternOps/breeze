@@ -57,7 +57,7 @@ Separately, every asset carries an **online/offline** indicator based on whether
 
 `camera`, `phone`, and `iot` are only ever assigned by the MAC vendor (OUI) lookup -- there's no port or SNMP signature for them. This is the weakest classifier in the precedence order below, so a stronger signal (an agent scan or UniFi controller record) can still override one of these three if it disagrees.
 
-When several detection sources disagree about a device's type, the better-informed source wins: a UniFi controller record outranks an agent network scan, which outranks a MAC/OUI vendor guess — so a lower-confidence source can no longer flip a device's type back and forth between scans (e.g. a UniFi switch flapping to `access_point`). A manual **Asset Type** override always beats all three, and **Reset to auto-detected** restores the best available machine classification, not simply the last one written.
+When several detection sources disagree about a device's type, the better-informed source wins: a UniFi controller record outranks an agent network scan, which outranks a MAC/OUI vendor guess — so a lower-confidence source can no longer flip a device's type back and forth between scans (e.g. a UniFi switch flapping to `access_point`). A manual **Asset Type** override always beats all three, and **Reset to detected** restores the best available machine classification, not simply the last one written.
 
 ### Network Topology
 
@@ -201,6 +201,7 @@ Authorization: Bearer <token>
 | `resolveHostnames` | boolean | No | Perform reverse DNS lookups. Default `false` |
 | `timeout` | integer | No | Per-probe timeout in seconds. Default `2` |
 | `concurrency` | integer | No | Number of concurrent workers. Default `128` |
+| `pinnedDeviceId` | UUID | No | Agent that runs the profile's scans (**Scan agent** in the form). If that agent is offline, the scan fails |
 
 ### Schedule Types
 
@@ -210,7 +211,7 @@ Authorization: Bearer <token>
 | `cron` | `cron` | Standard cron expression for recurring scans. Accepts an optional `timezone` (IANA identifier, e.g. `America/New_York`; defaults to `UTC`) so the expression evaluates in that zone rather than UTC |
 | `interval` | `intervalMinutes` | Run every N minutes |
 
-In the profile form, the **Schedule** cadence dropdown offers **Manual**, **Hourly**, **Custom interval**, **Daily**, **Weekly**, and **Monthly**. Daily, Weekly, and Monthly (which compile to a `cron` schedule) show a **Timezone** field alongside the time picker; Hourly and Custom interval don't need one since they aren't clock-aligned. A new profile's **Custom interval** cadence defaults to running every 60 minutes until you change it.
+In the profile form, **Schedule cadence** offers **Manual (only when started by hand)**, **Hourly**, **Custom interval**, **Daily**, **Weekly**, and **Monthly**. Daily, Weekly, and Monthly (which compile to a `cron` schedule) show a **Timezone** field alongside the time picker; Hourly and Custom interval don't need one since they aren't clock-aligned. A new profile's **Custom interval** cadence defaults to running every 60 minutes until you change it.
 
 <Aside>
   A profile with a subnet larger than a /16 (65,536 hosts) is refused on save with `400` (*Subnet "…" is too large: the agent skips subnets over 65,536 addresses (larger than a /16). Split it into smaller ranges.*) unless `deepScan` is `true`. The check runs when a profile is created and whenever an update changes its subnets or `deepScan`. This prevents accidental full-class-B scans that could take a long time and generate significant network traffic. `deepScan` is set through the API.
@@ -257,7 +258,7 @@ Authorization: Bearer <token>
 }
 ```
 
-If `agentId` is omitted, the system automatically selects an online agent from the profile's site. The scan is dispatched through a background queue to the discovery worker, which sends a `network_discovery` command to the agent via WebSocket.
+If `agentId` is omitted, the system uses the profile's **Scan agent**, or selects an online agent from the profile's site. While a job of the profile is scheduled or running, a new request returns `409`. The scan is dispatched through a background queue to the discovery worker, which sends a `network_discovery` command to the agent via WebSocket.
 
 <Aside type="tip">
   The response returns a discovery job object with status `scheduled`. The scan transitions to `running` once the agent receives the command, and to `completed` when results have been processed.
@@ -295,7 +296,7 @@ The detail endpoint returns the job record plus all discovered assets associated
 
 ### Cancelling a Job
 
-Jobs with status `scheduled` or `running` can be cancelled:
+Jobs with status `scheduled` or `running` can be cancelled. On the **Jobs** tab choose **Cancel job** and confirm with **Cancel scan**. Through the API:
 
 ```bash
 POST /discovery/jobs/:id/cancel
@@ -359,7 +360,7 @@ An asset's name opens its page. The row menu also has **View details**, a short 
 
 ### Adding a Network Asset Manually
 
-Not every network asset can be discovered by a scan — a hosted website, a SaaS endpoint, or a device on a segment the agent can't reach still needs to show up alongside everything else in the unified **Devices** list. Use the **Add network asset** option from the Devices page's add-asset menu to hand-enter one.
+Not every network asset can be discovered by a scan — a hosted website, a SaaS endpoint, or a device on a segment the agent can't reach still needs to show up alongside everything else in the unified **Devices & Assets** list. To enter one by hand, open **Devices & Assets** and choose **Add network asset…** in the **Add** menu. **Fleet → Network** has the same button.
 
 A manually-added asset is a real discovered-asset row (`source: manual`) — it gets the same list presentation, monitors, alerts, and topology treatment as a scan-discovered one, it's just born without a first sighting (`status: unknown` until something actually reaches it).
 
@@ -374,33 +375,33 @@ A manually-added asset is a real discovered-asset row (`source: manual`) — it 
 
 ### Network Asset Detail Page
 
-Clicking a network-discovered device in the unified **Devices** list opens a dedicated detail page (`/devices/network/:id`) instead of a popup. The page has breadcrumbs back to **Devices** and a working back button, so you can navigate in and out without losing your place.
+Clicking a network-discovered device in the unified **Devices & Assets** list opens a dedicated detail page (`/devices/network/:id`) instead of a popup. The page has breadcrumbs back to **Devices & Assets** and a working back button, so you can navigate in and out without losing your place.
 
-The page has two tabs — **Overview** (identity, IP/MAC, manufacturer/model, SNMP data, ping, open ports) and **Monitoring** (poll configuration, OIDs, and history). The selected tab is reflected in the URL hash (e.g. `#monitoring`), so you can bookmark or share a link directly to a specific tab. The time range and the values you choose in the history charts are kept in the address too, so a reload or a shared link shows the same charts.
+The page has the tabs **Overview** (identity, IP/MAC, manufacturer/model, SNMP data, open ports) and **Monitoring** (poll configuration, OIDs, history, network checks, and threshold alerts). An asset with a site also has a **Topology** tab. The selected tab is reflected in the URL hash (e.g. `#monitoring`), so you can bookmark or share a link directly to a specific tab. The time range and the values you choose in the history charts are kept in the address too, so a reload or a shared link shows the same charts.
 
-From the **Overview** tab you can override the auto-detected asset type using the **Asset type** dropdown. If the type was set manually, a **Reset to auto-detected** link appears so you can revert to the type the scan originally detected.
+To override the detected asset type, open **Settings → Identity**, choose the **Asset type** and save. If the type was set manually, **Reset to detected** returns to the type the scan detected.
 
-**Reachability header.** The header always shows a reachability badge, never a bare "Online" — it names both the state and where that state came from: **Responding**, **Not responding**, or **Unverified**, followed by the source (**Network check**, **Probe**, **Scan**, **UniFi**, or **SNMP**) and how long ago, e.g. "Responding · Network check 2m ago." If nothing has ever reported on the device, it shows **"Nothing has reported on this asset."** A **Check now** button triggers an on-demand probe.
+**Reachability header.** The header always shows a reachability badge, never a bare "Online" — it names both the state and where that state came from: **Responding**, **Not responding**, or **Unverified**, followed by the source (**Network check**, **Probe**, **Scan**, **UniFi**, or **SNMP**) and how long ago, e.g. "Responding · Network check 2m ago." If nothing has ever reported on the device, the badge says **Unverified · never observed**. **Check now** in the **Reachability** card starts an on-demand probe; it needs the `devices:write` permission and MFA.
 
-**Health and Reachability cards.** The **Reachability** card breaks the headline status down by source, with its own detail line per check type. A stat strip below it shows **Reachability**, **Last poll**, and a device-type-specific slot (for example **Lowest supply** for a printer, or **Ports up** for a switch). An **Asset health** or **Printer health** card (depending on the detected device type) surfaces the metrics most relevant to that device type, with a **View all N OIDs** link into the full collection and a **Choose a template** prompt if no SNMP template is assigned yet.
+**Health and Reachability cards.** The **Reachability** card breaks the headline status down by source, with its own detail line per check type. A strip above the tabs shows **Open ports** and a device-type-specific value (for example **Lowest supply** for a printer, or **Ports up** for a switch). An **Asset health** or **Printer health** card (depending on the detected device type) surfaces the metrics most relevant to that device type, with a **View all N OIDs** link into the full collection and a **Choose a template** prompt if no SNMP template is assigned yet.
 
-**Monitoring tab.** The Monitoring tab shows a poll configuration summary, an OID table, and metric history charts. Each row in the OID table reports its own state: **Collecting**, **Unsupported**, **Stale**, or **Never polled**. A failed poll always says why — for example, an OID the device doesn't support reports the exact code it returned; a table value that needs a newer agent says so explicitly ("update the agent on the bridging device"); a walk that hit its row limit is marked **Partial**. The poll configuration summary itself reports overall collection status as **Polling**, **Failing**, **No template**, **No agent in site**, **Asset moved**, **Never polled**, or **Paused**.
+**Monitoring tab.** The Monitoring tab shows a poll configuration summary, an OID table, and metric history charts. Each row in the OID table reports its own state: **Collecting**, **Unsupported**, **Stale**, **Never polled**, or **Unknown**. A failed poll always says why — for example, an OID the device doesn't support reports the exact code it returned; a table value that needs a newer agent says so explicitly ("update the agent on the bridging device"); a walk that hit its row limit is marked **Partial**. The poll configuration summary itself reports overall collection status as **Polling**, **Failing**, **No template**, **No agent in site**, **Asset moved**, **Never polled**, **Paused**, or **Not configured**.
 
-**Template suggestion.** When Breeze recognizes a device's identity (from its SNMP `sysObjectID`), the Overview and Monitoring tabs show a suggested SNMP template with the reason it was suggested (e.g. "Suggested: Xerox Printer — matched by device identity"). Click **Use suggestion** to apply it. If no template is assigned at all, a warning explains that nothing is being polled until one is set.
+**Template suggestion.** When Breeze recognizes a device's identity (from its SNMP `sysObjectID`), **Settings → Monitoring** shows a suggested SNMP template with the reason it was suggested (e.g. "Suggested: Xerox Printer — Detected Xerox printer, using Xerox Printer"). Click **Use suggestion** to apply it. If no template is assigned at all, a warning explains that nothing is being polled until one is set.
 
-All asset-level settings — identity, monitoring configuration, and the manual link to an enrolled Breeze device — are consolidated in a single **Settings** modal, opened from the button in the page header.
+All asset-level settings — identity, monitoring configuration, and the manual link to an enrolled Breeze device — are consolidated in a single **Settings** modal, opened from the button in the page header. Its sections are **Identity**, **Monitoring**, **Link** and **Danger**. **Move to site…** is in **Identity**.
 
 <Aside type="note">
   SNMPv1 devices are polled using SNMP version 1 rather than being treated as v2c.
 </Aside>
 
-From the Settings modal's **Link** section you can see the asset's link state and **Unlink** it from its enrolled Breeze device. Unlinking is **durable** regardless of how the link was made: future scans will not silently re-link the asset — auto-linking is suppressed for it until you deliberately re-link. The network device detail page is also where you link (or re-link) an asset to an enrolled device manually.
+From the Settings modal's **Link** section you can see the asset's link state and **Unlink** it from its enrolled Breeze device; Breeze asks you to confirm. Unlinking is **durable** regardless of how the link was made: future scans will not silently re-link the asset — auto-linking is suppressed for it until you deliberately re-link. While the asset has no link, the section shows **Link manually…**, where you pick an enrolled device of the same site.
 
 ### Asset-to-Device Linking
 
 Linking records which enrolled Breeze device corresponds to a discovered asset — it also sets the asset's approval status to `approved` as a side effect, and is used for **identity and asset tracking only**. Linking alone does not open remote access; see [Connecting to a discovered device's web UI](#connecting-to-a-discovered-devices-web-ui) below for proxy access.
 
-Linking is **automatic and hidden**: during scan result processing, the worker matches assets to enrolled devices by MAC address or IP address within the same organization, with no action needed from you. The only manual acts are **overriding** a link (pointing the asset at a different enrolled device from its network device detail page) and **unlinking**. A manual unlink is permanent until you re-link — the next scan will not undo it.
+Linking is **automatic and hidden**: during scan result processing, the worker matches assets to enrolled devices of the same site by MAC address, with no action needed from you. The only manual acts are **overriding** a link (**Unlink** first, then **Link manually…** to a different device of the same site) and **unlinking**. A manual unlink is permanent until you re-link — the next scan will not undo it.
 
 The API equivalent:
 
@@ -421,7 +422,7 @@ A scan that is still queued when its profile is moved to another site is not sen
 
 ### Connecting to a discovered device's web UI
 
-Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. In the discovered assets list and in **Fleet → Network → Assets**, a row has the same button when the network scan found a web page on that asset, or has not looked for one yet. The printer list does not know the pages, so there the button is on each row with an address. Where no web page is known, the button tells you so after you click. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. The panel lists the online agents of the asset's site; when a site has more than the list holds, the panel says how many are listed, and you can type a name to find another. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
+Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. For a port the scan does not cover, use **Other port** in the page header. In the discovered assets list and in **Fleet → Network → Assets**, a row has the same button when the network scan found a web page on that asset, or has not looked for one yet. The printer list does not know the pages, so there the button is on each row with an address. Where no web page is known, the button tells you so after you click. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. The panel lists the online agents of the asset's site; when a site has more than the list holds, the panel says how many are listed, and you can type a name to find another. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
 
 ### Approving and Dismissing Assets
 
@@ -463,7 +464,7 @@ Each bulk request accepts up to 200 asset IDs.
 DELETE /discovery/assets/:id
 ```
 
-Deleting an asset also removes its SNMP polling configuration with the metrics and alert thresholds, and its saved position on the topology map, in a single transaction. An asset with network checks cannot be deleted: the request returns **409** `asset_has_retained_network_checks` while any check is bound to it, including retired checks, because their results are kept. Dismiss the asset instead to take it off the device lists.
+On the asset's page, open **Settings → Danger**, choose **Delete asset** and type the asset's name to confirm. Deleting an asset also removes its SNMP polling configuration with the metrics and alert thresholds, and its saved position on the topology map, in a single transaction. An asset with network checks cannot be deleted: the request returns **409** `asset_has_retained_network_checks` while any check is bound to it, including retired checks, because their results are kept. Dismiss the asset instead to take it off the device lists.
 
 ---
 
@@ -478,8 +479,8 @@ Network alerting is off by default. In the profile's create/edit form, open the 
 | Setting | Fires when |
 |---|---|
 | New assets | A device this profile hasn't seen before shows up in a scan |
-| Disappeared assets | A device this profile previously saw no longer responds |
-| Changed assets | A known device's MAC address changes |
+| Disappeared assets | An approved asset this profile previously saw no longer responds |
+| Changed assets | A scan finds a different MAC address at the IP address of a known asset. The asset also goes back to **Pending**. Dismissed assets, known guests and assets linked to a managed device do not alert and keep their status |
 
 **Retain change log (days)** sets how long detected-change records are kept before they're pruned (1-365, default 90).
 
@@ -489,7 +490,7 @@ Network alerting is off by default. In the profile's create/edit form, open the 
 
 ### Viewing detected changes
 
-Open **Fleet → Network Discovery** and switch to the **Changes** tab to see detected changes across your organization. Each row shows the event type, the device's identity (IP/hostname/MAC), and when it was detected, with the newest first. The tab opens on the changes that nobody has acknowledged; **Show acknowledged too** adds the others. Filter by site, discovery profile, event type, status, or start time. The filters are kept in the address, so a copied link opens the same changes. **Load more** reads older ones.
+Open **Fleet → Network Discovery** and switch to the **Network changes** tab to see detected changes across your organization. Each row shows the event type, the device's identity (IP/hostname/MAC), and when it was detected, with the newest first. The tab opens on the changes that nobody has acknowledged; **Show acknowledged too** adds the others. Filter by site, discovery profile, event type, status, or start time. The filters are kept in the address, so a copied link opens the same changes. **Load more** reads older ones.
 
 Click **Details** on a row to see what changed. The row's menu has **Acknowledge**, which marks the change as reviewed, and **Link**, which links it to an enrolled device. To acknowledge several changes, tick their checkboxes and choose **Acknowledge** in the bar that appears; Breeze names the changes and asks for an optional note before it sends them. Acknowledged changes are kept, but leave the default view.
 
@@ -519,15 +520,15 @@ Uplink ports carrying many MAC addresses are filtered out of host-attachment so 
 
 <Steps>
 
-1. **Explore.** Pan and zoom the map, click a node to inspect its type, status, addresses, and the provenance of its connections, and use the full-screen view for large networks.
+1. **Explore.** Pan and zoom the map, click a node to inspect its type, status, addresses, and the provenance of its connections, and use **Expand** for a full-screen view of large networks.
 
-2. **Switch on Edit.** With the `topology:write` permission you get an **Edit** toggle. In edit mode, dragging a node saves its position so your layout persists across reloads.
+2. **Edit the map.** With the `topology:write` permission you get an **Edit map** button; **Done editing** ends it. In edit mode, dragging a node saves its position so your layout persists across reloads.
 
-3. **Add what discovery can't see.** Drop a manual placeholder node for unmanaged gear -- a patch panel, an unmanaged switch, a wiring closet -- choosing a role (switch, router, access point, firewall, patch panel, or other).
+3. **Add what discovery can't see.** Select a single site first. Then drop a manual placeholder node for unmanaged gear -- a patch panel, an unmanaged switch, a wiring closet -- choosing a role (switch, router, access point, firewall, patch panel, or other).
 
-4. **Connect nodes.** Tap one node, then another, to draw a manual link between them. Manual links and nodes are never altered by future scans; remove them with the delete control when they no longer apply.
+4. **Connect nodes.** Tap one node, then another, to draw a manual link between them. Manual links and nodes are never altered by future scans; remove them with the delete control (click it a second time to confirm) when they no longer apply.
 
-5. **Tidy up.** Use auto-arrange to lay out unplaced nodes (pinned nodes stay put) and fit-to-content to reset the view.
+5. **Tidy up.** In edit mode, use **Auto-arrange** to lay out unplaced nodes (pinned nodes stay put). **Fit** resets the view.
 
 </Steps>
 
@@ -544,7 +545,7 @@ Where it's enabled, the **Topology** tab shows a per-site **Site Map** instead o
 The physical view, per-connection evidence and coverage, link health and port history, recurring monitoring policies, the routed path trace, impact analysis and the **Explain this** AI investigation are covered in [Network Topology Explorer](/features/network-topology/).
 
 <Aside type="caution">
-  Site Map needs agents running **v0.115.0 or later** to collect the passive network evidence it's built from. Sites with older agents keep showing the classic Topology view (or an emptier map) until their agents are updated.
+  Site Map needs agents running **v0.115.0 or later** to collect the passive network evidence it's built from. Sites with older agents show an emptier map until their agents are updated. The classic view shows only while Network Topology is off.
 </Aside>
 
 ### Turning it on
@@ -557,29 +558,29 @@ Network Topology (Beta) is off for every partner by default. A partner admin ena
 
 ### Exploring a site's map
 
-Pick a site from the site selector at the top of the tab (it's skipped if you only manage one site). The map opens on the **Overview** view; switch to **Logical** for the addressing-and-routing picture, or **Physical** where interface-level detail has been observed. A **List** toggle swaps the diagram for a searchable table of the same nodes -- useful on a large site or for keyboard-only navigation.
+Pick a site from the site selector at the top of the tab (with only one site, it is already chosen). The map opens on the **Overview** view; under **View**, choose **Logical** for the addressing-and-routing picture, or **Physical** where interface-level detail has been observed. **Show accessible list** swaps the diagram for a searchable table of the same nodes -- useful on a large site or for keyboard-only navigation.
 
-Click any node or connection to open its **Inspector**, which shows what it is, its health, how confidently Breeze knows about it (measured evidence vs. an inferred placeholder), and how recently it was last observed. A node that resolves to an enrolled device or discovered asset links straight to its inventory page. Large or partially-scoped sites show a frontier control you can expand to pull in more of the map on demand.
+Click any node or connection to open its **Inspector**, which shows what it is, its health, how confidently Breeze knows about it (measured evidence vs. an inferred placeholder), and how recently it was last observed. A node that resolves to an enrolled device or discovered asset links straight to its inventory page. Large or partially-scoped sites show groups as buttons above the map; click one to pull in more of the map on demand.
 
 ### Automatic layout
 
-The map lays itself out automatically -- **Arrange** nudges new nodes into place, and **Reflow** rebuilds the whole layout from scratch. If you have edit access, drag a node to reposition it, use **Pin** to hold a node in place through future auto-layouts, and **Save layout** to persist your arrangement; **Fit** resets the view to frame everything. If someone else saves a layout change while you're mid-edit, you're prompted to reload rather than silently overwriting their work.
+The map lays itself out automatically -- **Arrange new devices** puts new nodes into place, and **Reflow unpinned** rebuilds the layout of every node that is not pinned. If you have edit access, drag a node to reposition it, use **Pin** to hold a node in place through future auto-layouts, and **Save shared layout** to keep your arrangement for everyone; **Fit map** resets the view to frame everything. If someone else saves a layout change while you're mid-edit, you're prompted to reload rather than silently overwriting their work.
 
 ### On-demand diagnostics
 
-Select a node or connection and click **Diagnose** to run an on-demand, ping/traceroute-style check without leaving the map. Choose what to test against -- the device's reported gateway, its configured DNS server, general internet reachability, a target you've configured explicitly, or a bounded routed path trace -- pick an agent to run it from, and start the check. Results stream back step by step (each hop's method, outcome, and round-trip detail), and you can cancel a run that's still in progress. Diagnostics require the **Diagnostics** module toggle, the `topology:execute` and `devices:execute` permissions, and an eligible agent at the site. See [Diagnostics and routed path trace](/features/network-topology/#diagnostics-and-routed-path-trace) for each check and the trace limits.
+Select a node or connection and click **Diagnose** to run an on-demand, ping/traceroute-style check without leaving the map. Choose what to test against -- the device's reported gateway, its configured DNS server, general internet reachability, a target you've configured explicitly, or a bounded routed path trace -- pick an agent to run it from under **Origin**, and click **Run diagnostic**. Results stream back step by step (each hop's method, outcome, and round-trip detail), and **Stop** cancels a run that's still in progress. Diagnostics require the **Diagnostics** module toggle, the `topology:execute` and `devices:execute` permissions, and an eligible agent at the site. See [Diagnostics and routed path trace](/features/network-topology/#diagnostics-and-routed-path-trace) for each check and the trace limits.
 
 ### Shared configuration templates
 
-Instead of configuring passive collection and diagnostic targets one site at a time, build a **configuration template** once -- at the partner level (applies across all your managed organizations) or the organization level -- and pin sites to a version of it. From the map's **Configuration** panel you can:
+Instead of configuring passive collection and diagnostic targets one site at a time, build a **configuration template** once through the API (`POST /topology/templates`) -- at the partner level (applies across all your managed organizations) or the organization level -- and pin sites to a version of it. From the map's **Configuration** panel you can:
 
 - See which template version (partner and/or organization) a site is currently pinned to, and where each effective setting is coming from.
-- **Preview changes** before committing: the preview shows exactly what will change on every selected site, flags any site with a conflicting revision, and expires a few minutes after it's generated so you're never applying a stale preview.
-- **Apply** the previewed change across up to 500 sites at once, then watch each site's apply status resolve individually.
+- **Preview changes** before committing: the preview shows exactly what will change on every selected site, flags any site with a conflicting revision, and expires 10 minutes after it's generated so you're never applying a stale preview.
+- **Apply reviewed changes** across up to 500 sites at once, then watch each site's apply status resolve individually.
 - Add per-site overrides on top of the pinned template -- for example, an explicit HTTPS or DNS diagnostic target -- without forking the whole template.
 
 <Aside type="note">
-  Recurring (scheduled) template application isn't available yet -- **Apply** runs once, immediately, against the sites you select.
+  Recurring (scheduled) template application isn't available yet -- **Apply reviewed changes** runs once, immediately, against the sites you select.
 </Aside>
 
 ---
@@ -627,6 +628,9 @@ The asset list endpoint (`GET /discovery/assets`) includes `snmpMonitoringEnable
 | GET | `/discovery/assets` | List assets (`?orgId=&approvalStatus=&assetType=`) |
 | GET | `/discovery/assets/:id` | Get single asset detail (identity, monitoring status, discovery metadata) |
 | POST | `/discovery/assets/:id/link` | Link asset to enrolled device |
+| DELETE | `/discovery/assets/:id/link` | Unlink asset from its enrolled device |
+| PATCH | `/discovery/assets/:id` | Update an asset's `label`, `notes`, `tags`, `assetType` or `siteId`; `resetTypeToAuto: true` returns to the detected type |
+| POST | `/discovery/assets/:id/probe` | Run an on-demand reachability probe |
 | PATCH | `/discovery/assets/:id/approve` | Approve asset |
 | PATCH | `/discovery/assets/:id/dismiss` | Dismiss asset |
 | POST | `/discovery/assets/bulk-approve` | Approve up to 200 assets at once (`assetIds`) |
@@ -712,4 +716,4 @@ Subnets larger than /16 (65,536+ hosts) are refused on save (the error names the
 Auto-linking matches an asset to an enrolled device at the same site only when the asset's MAC address matches one of the device's network adapters (the `device_network` table). An IP address is never used on its own — DHCP reuses addresses, so an IP match can tie a printer to a workstation. Assets discovered without a MAC (for example, on a routed subnet the scanning agent cannot ARP) and MACs reported by more than one device are not auto-linked. Use `POST /discovery/assets/:id/link` (or the network device detail page) to manually link the asset to the correct device. Also note that if an asset was manually unlinked, auto-linking is suppressed for it by design until you re-link it.
 
 **A discovered asset was linked to the wrong device.**
-An automatic link is re-checked on every scan: when the scan sees a MAC address the linked device does not report, the link is dropped and the asset appears on its own in the Devices list again. If that link had set the device's role (for example, a workstation shown as a printer), the role is handed back to the agent, which reports it on its next heartbeat. A Server role stays until an admin changes it. Manual links are never changed by a scan. To drop a wrong link immediately, use **Unlink** in the asset's Settings modal.
+An automatic link is re-checked on every scan: when the scan sees a MAC address the linked device does not report, the link is dropped and the asset appears on its own in the **Devices & Assets** list again. If that link had set the device's role (for example, a workstation shown as a printer), the role is handed back to the agent, which reports it on its next heartbeat. A Server role stays until an admin changes it. Manual links are never changed by a scan. To drop a wrong link immediately, use **Unlink** in the asset's Settings modal.

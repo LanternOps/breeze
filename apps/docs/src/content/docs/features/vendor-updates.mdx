@@ -7,9 +7,9 @@ import { Aside } from '@astrojs/starlight/components';
 
 Vendor updates keep the update tool each hardware maker ships (Dell, Microsoft Surface, HP, Lenovo) running on a monthly schedule. BIOS, firmware, drivers and vendor applications are handled by the maker's own tool, not by Windows Update, and Breeze controls when it runs and when the machine restarts.
 
-- **Policy.** The **Vendor updates** tab of a [configuration policy](/features/configuration-policies/) sets the schedule (by default the third Wednesday of the month from 01:00 for 4 hours, with 7 catch-up nights), which makers and categories to run, and whether Breeze restarts the device overnight.
-- **Run now.** On a device, **Run vendor updates** starts a run immediately, outside the schedule. It does not use up that night's scheduled run, which may ask for categories or a restart the manual run did not. If the manual run is still going when the device is due to start, the scheduled run waits for it to finish. If it is still going at the window's last start time, that night's scheduled run is skipped and the next catch-up night tries again.
-- **Fleet view.** The **Vendor updates** tab on the Patches page (`#vendor-updates`) shows every device's state, filterable by maker.
+- **Policy.** The **Vendor updates** tab of a [configuration policy](/features/configuration-policies/) sets the schedule (by default the third Wednesday of the month from 01:00 for 4 hours, with 7 catch-up nights), which makers and categories to run, and whether Breeze restarts the device overnight. Turning it on, adding a category, switching on overnight restarts or unblocking an update needs the `devices.execute` permission and MFA.
+- **Run now.** In a device's action menu, **Run vendor updates** opens a dialog. Choose **Reboot when finished** or **Leave reboot to me**, then **Run updates**. The run starts immediately, outside the schedule. It needs `devices.execute` and MFA, and the device must be online. The results are in the **Vendor updates** section of the device's **Patches** tab, with a **Run history**. It does not use up that night's scheduled run, which may ask for categories or a restart the manual run did not. If the manual run is still going when the device is due to start, the scheduled run waits for it to finish. If it is still going at the window's last start time, that night's scheduled run is skipped and the next catch-up night tries again.
+- **Fleet view.** The **Vendor updates** tab on the Patches page (`#vendor-updates`) shows every device's state, filterable by maker. The tab is there only while the feature is on for the server (see [Self-hosting](#self-hosting)).
 
 Scope:
 
@@ -62,7 +62,7 @@ Turning a lock closed never aborts work already under way on a device. It only s
 
 BIOS and firmware are the categories that can make a machine unbootable if interrupted, so they have stricter requirements than drivers and applications. A BIOS or firmware install starts only when all of these hold:
 
-- **Breeze controls the reboot.** The policy's reboot setting is `overnight`. With `never`, BIOS and firmware are skipped, and for HP, Surface and Lenovo drivers and applications still run. Dell is different, see [Dell updates always need a restart Breeze controls](#dell-updates-always-need-a-restart-breeze-controls).
+- **Breeze controls the reboot.** The policy's **Restart** setting is **Overnight, inside the window**. With **Never restart**, BIOS and firmware are skipped, and for HP, Surface and Lenovo drivers and applications still run. Dell is different, see [Dell updates always need a restart Breeze controls](#dell-updates-always-need-a-restart-breeze-controls).
 - **AC power.** The device must be on AC. An unknown power state refuses.
 - **Battery at or above 25%.** Desktops with no battery pass this check.
 - **A current escrowed recovery key when BitLocker is on.** Breeze has to hold the device's current BitLocker recovery key before it suspends protection for the flash. Without it the run reports `blocked_no_recovery_key`.
@@ -76,12 +76,12 @@ For Dell, every category needs a restart Breeze controls: BIOS, firmware, driver
 
 What this means:
 
-- **Never restart sends no Dell run.** A policy with the reboot setting `never` runs nothing for Dell. If Dell is the only maker selected, the scheduler refuses the run (`no_open_categories`). Other makers are unchanged: under `never` they still run drivers and applications and skip BIOS and firmware. Under `never`, the Dell lane also stops claiming driver and firmware updates on a Dell device, so Windows Update keeps offering them: no Dell run will deliver them.
+- **Never restart sends no Dell run.** A policy with **Restart** set to **Never restart** runs nothing for Dell. If Dell is the only maker selected, the scheduler refuses the run (`no_open_categories`). Other makers are unchanged: under **Never restart** they still run drivers and applications and skip BIOS and firmware. Under **Never restart**, the Dell lane also stops claiming driver and firmware updates on a Dell device, so Windows Update keeps offering them: no Dell run will deliver them.
 - **Run vendor updates on a Dell device.** **Leave reboot to me** is turned off in the dialog, with the reason beside it. The API refuses a Dell `leave_to_me` request with HTTP 409 `no_open_categories` and queues nothing. **Reboot when finished** carries a note: when nobody is signed in, the Dell tool restarts the device within a few minutes of the install, without the countdown.
 - **Scheduled Dell runs start only inside the policy's nightly window, and at least 2 hours before it closes**, on the regular night, on catch-up nights and on retries. The 2 hours are the 110 minutes the agent plans for one run, plus 10 for the Dell tool's own restart. It is not a hard stop: Breeze never cuts short an install that may be writing firmware, so a slow Dell run can take longer and end after the window closes. With the default window (01:00 for 4 hours) a Dell run starts before 03:00. The overnight restart Breeze queues also stays inside the window. **Run vendor updates** has no such limit.
 - **A Dell run needs a window of at least 3 hours.** A shorter one leaves no time to start, so the scheduler sends no Dell run (`window_too_short`), and the device reads **Not managed** with that reason. The policy can still be saved, and other makers in it still run. The same happens for one night when a clock change shortens a 3-hour window to 2.
 - **One restart, not two.** When the Dell tool has restarted the device after the run started, Breeze clears the restart-pending state and does not restart the device again for that run. This also holds when the run's result reaches the server only after that restart. In the moments between the device reconnecting and its first heartbeat, Breeze cannot tell yet, so it waits for the heartbeat before it decides. For **Run vendor updates** with **Reboot when finished** it waits up to half an hour; after that it queues no restart, and the device keeps reading **Waiting for restart**. A restart Breeze had already scheduled on the device before that boot is dropped by the agent.
-- **The policy editor says so.** With Dell switched on and **Never restart** chosen, it shows that Dell updates are not run with this choice. With **Overnight** it shows that Dell updates restart the device inside the window, and that when nobody is signed in the Dell tool restarts it within a few minutes of the install, without the countdown. With a window under 3 hours it warns that no Dell run will start.
+- **The policy editor says so.** With Dell switched on and **Never restart** chosen, it shows that Dell updates are not run with this choice. With **Overnight, inside the window** it shows that Dell updates restart the device inside the window, and that when nobody is signed in the Dell tool restarts it within a few minutes of the install, without the countdown. With a window under 3 hours it warns that no Dell run will start.
 - **The device page says so.** The vendor updates section carries the same note on a Dell device. When the assigned policy sends no Dell run because of **Never restart** or a window that is too short, the section gives that reason instead of saying that no policy schedules vendor updates.
 
 The agent enforces this too: on the Dell lane, a run that arrives with `rebootControlled: false` skips every category with the reason `no_reboot_control`, and the run ends `failed` with `all_categories_skipped`.
@@ -99,6 +99,7 @@ The tab shows one state per device.
 | **Not managed** | Nothing is expected of this device. See below. |
 | **Waiting for restart** | An update finished and the device owes a restart. |
 | **Restart overdue** | A restart has been held for 3 nights or more. |
+| **Being evaluated** | The policy or its assignment has just changed and the state is worked out again. Press **Refresh** after a moment. |
 
 ### Overdue
 
@@ -119,13 +120,13 @@ A device reads Not managed when nothing is expected of it:
 - The maker's lane is closed, or every category the policy asks for is closed. When a policy does schedule updates for it, the section names that policy and says that they run once Breeze supports the maker.
 - The maker's lane is on its kill switch.
 - The policy lists blocked update IDs for Dell, which Dell cannot honour. Save the policy without them.
-- The policy's own settings send this maker no run: the reboot setting is `never` and every category it asks for needs a restart (on Dell, all of them), or the window is shorter than the 3 hours a Dell run needs. The device's vendor updates section names the reason.
+- The policy's own settings send this maker no run: **Restart** is set to **Never restart** and every category it asks for needs a restart (on Dell, all of them), or the window is shorter than the 3 hours a Dell run needs. The device's vendor updates section names the reason.
 - It is not a device this feature covers: not Windows, a server, a virtual machine, or a maker with no lane.
 - It has a policy but has never run and still has nights left this month, so there is no evidence either way.
 
 ### Restart overdue
 
-After a vendor update that needs a restart, Breeze schedules it inside the overnight window. If the device cannot restart that night (a user is signed in, the window closes first), the restart is held and retried the next night. Breeze never forces it. After 3 nights the device reads **Restart overdue**. A policy with reboot `never` (which sends no Dell run at all) just reads **Waiting for restart** until someone else restarts the device, however long that takes.
+After a vendor update that needs a restart, Breeze schedules it inside the overnight window. If the device cannot restart that night (a user is signed in, the window closes first), the restart is held and retried the next night. Breeze never forces it. After 3 nights the device reads **Restart overdue**. A policy with **Never restart** (which sends no Dell run at all) just reads **Waiting for restart** until someone else restarts the device, however long that takes.
 
 ## Alerts
 
