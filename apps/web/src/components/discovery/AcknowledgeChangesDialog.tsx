@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { type NetworkChangeEvent } from './networkTypes';
 
 interface AcknowledgeChangesDialogProps {
@@ -21,6 +22,8 @@ export default function AcknowledgeChangesDialog({ changes, note, onNote, busy, 
   const { t } = useTranslation('discovery');
   const id = useId();
   const title = t('networkChangesPanel.acknowledgeQuestion.title', { count: changes?.length ?? 0 });
+  // Only the page is held. Closing asks nothing: the panel keeps the note for the next time.
+  useDiscardGuard({ dirty: changes !== null && note.trim() !== '', busy, onClose });
   return (
     <Dialog open={changes !== null} onClose={() => { if (!busy) onClose(); }} title={title} labelledBy={`${id}-title`} maxWidth="lg" className="p-6">
       <div className="space-y-4" data-testid="changes-acknowledge-dialog">

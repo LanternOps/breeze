@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 import { rowAction } from './rowActionsTestKit';
@@ -212,5 +213,23 @@ describe('the question before several changes are acknowledged', () => {
     expect(sent()).toHaveLength(1);
     await act(async () => { releaseAck!(); });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('leaving the page with a note that is not sent', () => {
+  it('is asked while the question is open; the question itself keeps the note and asks nothing', async () => {
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(box(1));
+    ask();
+    expect(confirmLeave()).toBe(true);
+    fireEvent.change(await screen.findByTestId('changes-acknowledge-note'), { target: { value: 'New printer' } });
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(confirmLeave()).toBe(true);
+    ask();
+    expect(await screen.findByTestId('changes-acknowledge-note')).toHaveValue('New printer');
+    leave.mockRestore();
   });
 });
