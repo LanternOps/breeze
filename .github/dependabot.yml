@@ -364,16 +364,21 @@ updates:
     directories:
       - "/apps/api"
       - "/apps/web"
+      - "/apps/portal"
       - "/apps/m365-graph-read-executor"
       - "/apps/m365-graph-actions-executor"
       - "/apps/m365-communications-executor"
       - "/docker"
+      - "/docker/ai-workspace"
     schedule:
       interval: "weekly"
       day: "monday"
     ignore:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
+      # docker/ai-workspace/requirements.lock hashes CPython 3.13 wheels only.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       docker-base-images:
         patterns:
