@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -44,13 +44,37 @@ function readMinutes(input: string): number | null {
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
 
 /** One half of the scope, under its name and the number of what is chosen in it. */
-function ScopePart({ label, chosen, children }: { label: string; chosen: string; children: ReactNode }) {
+function ScopePart({ label, chosen, onClear, children }: {
+  label: string;
+  chosen: string;
+  /** Unchooses all, also what the list no longer offers; absent while nothing is chosen. */
+  onClear?: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation('common');
   const id = useId();
+  const part = useRef<HTMLDivElement | null>(null);
   return (
-    <div role="group" aria-labelledby={id} className="mt-2">
+    <div ref={part} role="group" aria-labelledby={id} tabIndex={-1} className="mt-2 focus:outline-hidden">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
         <span id={id} className="font-medium text-foreground">{label}</span>
-        <span className="text-muted-foreground">{chosen}</span>
+        <span className="flex flex-wrap items-baseline gap-x-3 text-muted-foreground">
+          {chosen}
+          {onClear && (
+            <button
+              type="button"
+              aria-label={`${t('list.selection.clear')}: ${label}`}
+              onClick={() => {
+                onClear();
+                // The button goes with the last choice: the keyboard stays at this part.
+                part.current?.focus();
+              }}
+              className="font-medium text-primary hover:underline"
+            >
+              {t('list.selection.clear')}
+            </button>
+          )}
+        </span>
       </div>
       {children}
     </div>
@@ -285,6 +309,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
             <ScopePart
               label={t('sLAConfigDialog.devices')}
               chosen={t('common:filters.targets.selectedDevices', { count: selectedDeviceIds.length })}
+              onClear={selectedDeviceIds.length > 0 ? () => setSelectedDeviceIds([]) : undefined}
             >
               <div className="mt-1 rounded-md border bg-muted/10 p-2">
                 <DeviceOptionPicker
@@ -300,6 +325,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
             <ScopePart
               label={t('sLAConfigDialog.deviceGroups')}
               chosen={t('common:filters.targets.selectedGroups', { count: selectedGroupIds.length })}
+              onClear={selectedGroupIds.length > 0 ? () => setSelectedGroupIds([]) : undefined}
             >
               <div className="mt-1 max-h-32 overflow-y-auto rounded-md border bg-muted/10 p-2">
                 {groupsState === 'failed' ? (

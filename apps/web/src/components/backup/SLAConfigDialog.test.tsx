@@ -318,6 +318,28 @@ describe('SLAConfigDialog API contract', () => {
     expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
   });
 
+  it('clears devices and groups that are no longer listed, so that others can be chosen (SB10)', async () => {
+    const config = {
+      id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true,
+      targetDevices: ['22222222-2222-4222-8222-222222222222'], targetGroups: ['gone'],
+    };
+    render(<SLAConfigDialog config={config} onClose={vi.fn()} />);
+    const devices = within(screen.getByRole('group', { name: 'Devices' }));
+    await devices.findByRole('alert');
+    fireEvent.click(devices.getByRole('button', { name: 'Clear selection: Devices' }));
+    // The button goes; the keyboard stays at this part of the form.
+    expect(screen.getByRole('group', { name: 'Devices' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection: Device Groups' }));
+    await waitFor(() => expect(devices.getByLabelText(/h1/)).toBeEnabled());
+    fireEvent.click(devices.getByLabelText(/h1/));
+    const update = screen.getByRole('button', { name: /^update$/i });
+    await waitFor(() => expect(update).toBeEnabled());
+    fireEvent.click(update);
+    await waitFor(() => expect(lastWrite()?.body).toMatchObject({
+      targetDevices: ['11111111-1111-4111-8111-111111111111'], targetGroups: [],
+    }));
+  });
+
   it('sends the scope once it changes', async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) => Promise.resolve(ok(
       init?.method === 'PATCH' ? { data: {} } : { data: [{ id: 'g-1', name: 'Servers' }, { id: 'g-2', name: 'Laptops' }] })));
