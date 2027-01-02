@@ -218,6 +218,35 @@ describe("other forms of these cards", () => {
     expect(asksBeforeLeaving()).toBe(false);
   });
 
+  it("the accounting record chosen for a customer and not confirmed", async () => {
+    window.history.replaceState({}, "", "/integrations#quickbooks-customers");
+    server["GET /accounting/quickbooks/mappings"] = () => json({ data: [{
+      breezeEntityType: "org", breezeEntityId: "org-a", breezeDisplayName: "Acme", linkStatus: "suggested", syncStatus: "pending",
+      proposedRemoteId: "r-1", proposedRemoteName: "Acme Ltd", confidence: "exact", lastError: null,
+    }] });
+    render(<PageWithGuard><AccountingConnectionPanel provider="quickbooks" /></PageWithGuard>);
+    await settle();
+    press("quickbooks-mapping-load");
+    await settle();
+    const choose = (id: string) => fireEvent.change(screen.getAllByTestId("quickbooks-mapping-remote-org-a")[0]!, { target: { value: id } });
+    expect(asksBeforeLeaving()).toBe(false);
+    choose("");
+    expect(asksBeforeLeaving()).toBe(true);
+    choose("r-1");
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("an address typed for another backup provider, whose field is gone, is not asked about", async () => {
+    render(<PageWithGuard><BackupProvidersIntegration /></PageWithGuard>);
+    await settle();
+    press("backup-providers-add");
+    type("backup-add-provider", "dropsuite");
+    type("backup-add-base-url", "https://backup.example.com");
+    expect(asksBeforeLeaving()).toBe(true);
+    type("backup-add-provider", "cove");
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
   it("the Pax8 name from before a disconnect is not typed text, and was put in by the card", async () => {
     server["GET /pax8/integration"] = () => json({ data: null, disconnected: { id: "x-1", name: "Pax8 prod", companies: 0, subscriptions: 0, links: 0 } });
     render(<PageWithGuard><Pax8Integration /></PageWithGuard>);

@@ -45,7 +45,7 @@ export default function BackupProvidersIntegration() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   useUnsavedForm(
-    adding && (form.provider !== emptyForm.provider || form.name !== "" || form.baseUrl !== "" || form.showInPortal
+    adding && (form.provider !== emptyForm.provider || form.name !== "" || (providerForm.baseUrl !== null && form.baseUrl !== "") || form.showInPortal
       || Object.values(form.values).some((value) => value !== "")),
   );
 

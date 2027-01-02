@@ -160,9 +160,9 @@ export default function EdrProviderConnectionCard({
   const [confirmReplacePush, setConfirmReplacePush] = useState(false);
   const [testSent, setTestSent] = useState(false);
   useUnsavedForm(
-    name !== kept.name || isActive !== kept.isActive
+    canManage && (name !== kept.name || isActive !== kept.isActive
       || detectionInterval !== kept.detectionInterval || inventoryInterval !== kept.inventoryInterval
-      || (editingCredentials && [baseUrl, ...Object.values(creds)].some((typed) => typed !== "")),
+      || (editingCredentials && [baseUrl, ...Object.values(creds)].some((typed) => typed !== ""))),
   );
 
   const providerLabel = edrProviderLabel(connection.provider) ?? provider?.label ?? connection.provider;
