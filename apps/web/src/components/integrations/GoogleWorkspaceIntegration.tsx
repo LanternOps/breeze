@@ -127,6 +127,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         setCustomerDomain(data.customerDomain ?? "");
         setAdminEmail(data.adminEmail ?? "");
         setServiceAccountKey("");
+        setShowKey(false);
       }
     } catch (err) {
       setLoadError(
@@ -174,6 +175,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         message: t("googleWorkspaceIntegration.connectionVerifiedAndSaved"),
       });
       setServiceAccountKey("");
+      setShowKey(false);
       await fetchConnection();
     } catch (err) {
       setSaveState({
@@ -210,6 +212,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
       setCustomerDomain("");
       setAdminEmail("");
       setServiceAccountKey("");
+      setShowKey(false);
     } catch (err) {
       setSaveState({
         status: "error",

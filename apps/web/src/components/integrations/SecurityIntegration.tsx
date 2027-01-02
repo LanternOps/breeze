@@ -249,6 +249,7 @@ export default function SecurityIntegration() {
       setName(data.name);
       setManagementUrl(data.managementUrl);
       setApiToken("");
+      setShowToken(false);
     }
   }, []);
 
@@ -371,6 +372,7 @@ export default function SecurityIntegration() {
         message: result?.warning ?? t("securityIntegration.integrationSaved"),
       });
       setApiToken("");
+      setShowToken(false);
       // Connected just now, and not read since: the form to connect would be untrue.
       if (!(await load(true)) && !integration) setRead(false);
     } catch (err) {
@@ -519,6 +521,7 @@ export default function SecurityIntegration() {
       setName("");
       setManagementUrl("");
       setApiToken("");
+      setShowToken(false);
       setSaveState({ status: "idle" });
       syncAbortRef.current?.abort(); // nothing left to wait for
       setSyncState({ status: "idle" });

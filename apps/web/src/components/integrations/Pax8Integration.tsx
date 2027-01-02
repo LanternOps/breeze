@@ -295,6 +295,7 @@ export default function Pax8Integration() {
       setName(result.name);
       setClientId("");
       setClientSecret("");
+      setShowSecret(false);
       setWebhookSecret("");
       await fetchCompaniesAndSubs();
     } catch (err) {

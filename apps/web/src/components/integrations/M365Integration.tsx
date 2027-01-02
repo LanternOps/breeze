@@ -177,6 +177,7 @@ function M365ConnectionCard({
         setTenantId(data.tenantId ?? "");
         setClientId(data.clientId ?? "");
         setClientSecret("");
+        setShowSecret(false);
       }
     } catch (err) {
       setLoadError(
@@ -223,6 +224,7 @@ function M365ConnectionCard({
         message: t("m365Integration.connectionVerifiedAndSaved"),
       });
       setClientSecret("");
+      setShowSecret(false);
       await fetchConnection();
     } catch (err) {
       setSaveState({
@@ -249,6 +251,7 @@ function M365ConnectionCard({
       setTenantId("");
       setClientId("");
       setClientSecret("");
+      setShowSecret(false);
     } catch (err) {
       setSaveState({
         status: "error",

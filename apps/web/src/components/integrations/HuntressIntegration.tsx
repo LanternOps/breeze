@@ -323,6 +323,19 @@ export default function HuntressIntegration() {
     return `${origin}/api/v1/huntress/webhook?integrationId=${encodeURIComponent(integration.id)}`;
   }, [integration]);
 
+  /** After a save and a disconnect: what is typed next is hidden again. */
+  const emptySecrets = () => {
+    setApiKey("");
+    setApiSecret("");
+    setAccountKey("");
+    setWebhookSecret("");
+    setShowApiKey(false);
+    setShowApiSecret(false);
+    setShowAccountKey(false);
+    setShowWebhookSecret(false);
+    setGeneratedSecretNotice(false);
+  };
+
   const handleGenerateWebhookSecret = () => {
     // 32 random bytes → 64 hex chars. Surfaced once for copy; saved encrypted.
     const bytes = new Uint8Array(32);
@@ -533,11 +546,7 @@ export default function HuntressIntegration() {
           (json as { syncWarning?: string }).syncWarning ??
           t("huntressIntegration.integrationSaved"),
       });
-      setApiKey("");
-      setApiSecret("");
-      setAccountKey("");
-      setWebhookSecret("");
-      setGeneratedSecretNotice(false);
+      emptySecrets();
       // Connected just now, and not read since: the form to connect would be untrue.
       if (!(await load(true)) && !integration) setRead(false);
     } catch (err) {
@@ -565,12 +574,8 @@ export default function HuntressIntegration() {
       });
       setDisconnectOpen(false);
       setName("");
-      setApiKey("");
-      setApiSecret("");
       setAccountId("");
-      setAccountKey("");
-      setWebhookSecret("");
-      setGeneratedSecretNotice(false);
+      emptySecrets();
       setSaveState({ status: "idle" });
       syncPollRef.current += 1; // nothing left to wait for
       setSyncState({ status: "idle" });

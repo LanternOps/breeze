@@ -250,6 +250,7 @@ export default function BackupProviderConnectionCard({
       });
       setEditingCredentials(false);
       setValues((current) => valuesAfterRotation(form, current));
+      setShowPassword(false);
       onChanged();
     } catch (err) {
       handleActionError(err, t("backupProviders.errorSave"));
@@ -375,7 +376,7 @@ export default function BackupProviderConnectionCard({
           </button>
         )}
         {editingCredentials && connection.status !== "reauth_required" && (
-          <button type="button" data-testid="backup-connection-rotate-cancel" disabled={busy !== null} onClick={() => { setEditingCredentials(false); setValues({}); }} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
+          <button type="button" data-testid="backup-connection-rotate-cancel" disabled={busy !== null} onClick={() => { setEditingCredentials(false); setValues({}); setShowPassword(false); }} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
             {t("common:actions.cancel")}
           </button>
         )}

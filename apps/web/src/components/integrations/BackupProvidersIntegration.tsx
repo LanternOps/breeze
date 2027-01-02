@@ -112,6 +112,7 @@ export default function BackupProvidersIntegration() {
       });
       setAdding(false);
       setForm(emptyForm);
+      setShowPassword(false);
       reload();
     } catch (err) {
       handleActionError(err, t("backupProviders.errorSave"));
@@ -157,7 +158,7 @@ export default function BackupProvidersIntegration() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
               <span className="text-xs text-muted-foreground">{t("backupProviders.providerLabel")}</span>
-              <select data-testid="backup-add-provider" value={form.provider} onChange={(e) => setForm((f) => ({ ...f, provider: e.target.value, values: {} }))} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm">
+              <select data-testid="backup-add-provider" value={form.provider} onChange={(e) => { setForm((f) => ({ ...f, provider: e.target.value, values: {} })); setShowPassword(false); }} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm">
                 {BACKUP_PROVIDER_FORMS.map((option) => (
                   <option key={option.provider} value={option.provider}>{t(/* i18n-dynamic */ option.labelKey)}</option>
                 ))}
