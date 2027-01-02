@@ -618,6 +618,7 @@ describe('FilterBar: quick chips that do not all fit', () => {
     const state = { scrollLeft: 0, pressed: false };
     const chipAt = (el: Element) => (el.parentElement?.getAttribute('role') === 'group' ? [...el.parentElement.children].indexOf(el) : -1);
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (!this.isConnected) return { left: 0, right: 0 } as DOMRect;
       const at = chipAt(this);
       const left = at < 0 ? 0 : at * (chipWidth + 6) - state.scrollLeft;
       return { left, right: left + (at < 0 ? shown : chipWidth) } as DOMRect;
@@ -714,15 +715,16 @@ describe('FilterBar: quick chips that do not all fit', () => {
   it('asks for the width of all chips, and for 320 px at most, before what follows takes its own line', () => {
     strip(40);
     show();
-    const asked = () => get('quick').parentElement!.style.getPropertyValue('--chips');
-    expect(asked()).toBe(`${CHIPS.length * 46 - 6}px`);
+    const asked = () => get('quick').closest<HTMLElement>('[style*="--chips"]')!.style.getPropertyValue('--chips');
+    expect(asked()).toBe(`${CHIPS.length * 46 - 6 + 9}px`);
     cleanup();
     strip(150);
     show();
-    expect(asked()).toBe('320px');
+    expect(asked()).toBe('329px');
   });
 
   // Discovery jobs: the chips are the statuses that the typed text still finds.
+  // 222 px, and 9 px for the line before them.
   it('keeps the room it asked for while chips go and come back, also with none left', () => {
     strip(70);
     const bar = (chips: QuickFilter[]) => <Host seen={newSeen()} initial={{}} quickFilters={chips} />;
@@ -731,13 +733,13 @@ describe('FilterBar: quick chips that do not all fit', () => {
       return [style.getPropertyValue('--chips'), style.getPropertyValue('--all-chips')];
     };
     const { rerender } = render(bar(CHIPS));
-    expect(room('quick')).toEqual(['222px', '222px']);
+    expect(room('quick')).toEqual(['231px', '231px']);
     rerender(bar(CHIPS.slice(0, 1)));
-    expect(room('quick')).toEqual(['222px', '222px']);
+    expect(room('quick')).toEqual(['231px', '231px']);
     rerender(bar([]));
-    expect(room('quick-room')).toEqual(['222px', '222px']);
+    expect(room('quick-room')).toEqual(['231px', '231px']);
     rerender(bar(CHIPS.slice(0, 2)));
-    expect(room('quick')).toEqual(['222px', '222px']);
+    expect(room('quick')).toEqual(['231px', '231px']);
   });
 
   it('holds no room for chips that were never there', () => {
@@ -762,19 +764,19 @@ describe('FilterBar: quick chips that do not all fit', () => {
     expect(all()).toBe('none');
     strip(150);
     resized();
-    expect(all()).toBe('462px');
+    expect(all()).toBe('471px');
     // The strip gets the width it was given, and says so: the answer is the same, so nothing goes round.
     strip(150, 462);
     resized();
-    expect(all()).toBe('462px');
+    expect(all()).toBe('471px');
     // A zoom of the browser.
     strip(160, 462);
     fireEvent(window, new Event('resize'));
-    expect(all()).toBe('492px');
+    expect(all()).toBe('501px');
     // Hidden again, it keeps what it knows.
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 0 } as DOMRect);
     resized();
-    expect(all()).toBe('492px');
+    expect(all()).toBe('501px');
   });
 
   it.each<[string, () => void]>([
@@ -795,5 +797,28 @@ describe('FilterBar: quick chips that do not all fit', () => {
     state.scrollLeft = 10;
     act(() => vi.advanceTimersByTime(1000));
     expect(state.scrollLeft).toBe(10);
+  });
+
+  it('the line before the chips goes when they stand under the search, and its room stays', () => {
+    strip(70);
+    // Everything starts at 0, so the search, which is 320 px wide, ends after the chips start.
+    show({ search: { scope: 'Search' } });
+    const room = () => get('quick').closest<HTMLElement>('[style*="--chips"]')!.style.getPropertyValue('--chips');
+    expect(query('quick-divider')).toBeNull();
+    expect(room()).toBe('231px');
+    // Clear draws another search box.
+    fireEvent.change(get('search'), { target: { value: 'x' } });
+    fireEvent.keyDown(get('search'), { key: 'Enter' });
+    fireEvent.click(get('clear'));
+    fireEvent(window, new Event('resize'));
+    expect(query('quick-divider')).toBeNull();
+    get('search').parentElement!.getBoundingClientRect = () => ({ left: -200, right: -8 }) as DOMRect;
+    fireEvent(window, new Event('resize'));
+    expect(get('quick-divider')).toBeInTheDocument();
+    expect(room()).toBe('231px');
+    cleanup();
+    show({ search: false });
+    expect(query('quick-divider')).toBeNull();
+    expect(room()).toBe('222px');
   });
 });
