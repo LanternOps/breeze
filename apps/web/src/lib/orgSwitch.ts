@@ -61,25 +61,26 @@ export function getOrgSwitchRedirect(pathname: string): string | null {
  * hashes elsewhere select something that does not exist in the other org.
  *
  * The provider is asked at switch time and returns the hash to keep (with or
- * without the leading `#`), or null to keep nothing. One page owns the slot at a
- * time; the returned release only clears the slot if it is still this
- * provider's, so the outgoing page's late unmount cannot drop the incoming
- * page's claim.
+ * without the leading `#`), or null to keep nothing. The newest claim counts, and
+ * the returned release takes away only its own: the outgoing page's late
+ * unmount cannot drop the incoming page's claim, and a claim made for one
+ * switch (`lib/paletteMore`) gives way to the page's again when it ends.
  */
 type KeptHashProvider = () => string | null;
-let keptHashProvider: KeptHashProvider | null = null;
+const keptHashProviders: KeptHashProvider[] = [];
 
 export function keepHashAcrossOrgSwitch(provider: KeptHashProvider): () => void {
-  keptHashProvider = provider;
+  keptHashProviders.push(provider);
   return () => {
-    if (keptHashProvider === provider) keptHashProvider = null;
+    const at = keptHashProviders.lastIndexOf(provider);
+    if (at >= 0) keptHashProviders.splice(at, 1);
   };
 }
 
 /** The hash the current page asked to keep (no leading `#`), or null. */
 export function orgSwitchKeptHash(): string | null {
   try {
-    const hash = keptHashProvider?.()?.replace(/^#/, '');
+    const hash = keptHashProviders.at(-1)?.()?.replace(/^#/, '');
     return hash ? hash : null;
   } catch (err) {
     // Keeping the tab is a nicety; a broken provider must never stop the switch.
