@@ -145,7 +145,7 @@ export default function AiUsageSessions({ scope }: { scope: string }): JSX.Eleme
       id: 'user', label: t('common:labels.user'), card: 'subtitle',
       cell: (s) => <div className="min-w-0 break-words md:max-w-[180px]" data-testid={`ai-usage-session-person-${s.id}`}>{person(s.userId)}</div>,
     },
-    { id: 'model', label: t('aiUsagePage.model'), sortKey: 'model', cell: (s) => <span className="text-muted-foreground">{s.model.split('-').slice(0, 2).join(' ')}</span> },
+    { id: 'model', label: t('aiUsagePage.model'), sortKey: 'model', cell: (s) => <div className="min-w-0 break-words text-muted-foreground md:max-w-[180px]">{s.model}</div> },
     { id: 'turns', label: t('aiUsagePage.turns'), sortKey: 'turns', align: 'right', cell: (s) => formatNumber(s.turnCount) },
     { id: 'cost', label: t('aiUsagePage.cost'), sortKey: 'cost', align: 'right', cell: (s) => formatCurrency(s.totalCostCents / 100) },
     {

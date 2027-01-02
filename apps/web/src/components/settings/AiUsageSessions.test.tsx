@@ -59,6 +59,12 @@ describe('AiUsageSessions', () => {
     expect(table.queryByRole('button', { name: 'Printer offline' })).not.toBeInTheDocument();
   });
 
+  it('names the whole model, so that two versions of it do not look the same', async () => {
+    await show([row({ model: 'claude-example-4-5-20260101' }), row({ id: 'b', model: 'claude-example-4-6' })]);
+    expect(table.getByText('claude-example-4-5-20260101')).toBeInTheDocument();
+    expect(table.getByText('claude-example-4-6')).toBeInTheDocument();
+  });
+
   it('says why a conversation is flagged without a pointer', async () => {
     await show([row({ flaggedAt: '2026-12-21T00:00:00Z', flagReason: 'Wrong device named' })]);
     expect(table.getByText('Wrong device named')).toBeVisible();
