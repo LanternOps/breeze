@@ -3421,7 +3421,7 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     // The draft exists: creating the invoice again alone would put the same work on a second one.
     const dialog = screen.getByTestId('ticket-invoice-blocked');
     expect(dialog).toHaveTextContent(/delete the draft and create the invoice again, or issue the draft and create a second invoice/);
-    expect(dialog).not.toHaveTextContent(/set a rate and create the invoice again/);
+    expect(dialog).not.toHaveTextContent(/These entries were not invoiced/);
     // A press beside it keeps the list: reading it again would make a second draft.
     fireEvent.mouseDown(screen.getByRole('dialog').parentElement!);
     fireEvent.click(screen.getByRole('dialog').parentElement!);
@@ -3473,7 +3473,7 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(screen.queryByTestId('ticket-invoice-set-rate-te-9')).toBeNull();
     expect(screen.getByTestId('ticket-invoice-rate-rights')).toBeInTheDocument();
-    expect(screen.getByTestId('ticket-invoice-blocked')).toHaveTextContent(/set a rate and create the invoice again/);
+    expect(screen.getByTestId('ticket-invoice-blocked')).toHaveTextContent(/These entries were not invoiced\. Set a rate, then create the invoice again\./);
     expect(screen.getByTestId('ticket-invoice-blocked')).not.toHaveTextContent(/delete the draft/);
     expect(screen.queryByTestId('ticket-invoice-open-draft')).toBeNull();
     expect(screen.queryByTestId(/^ticket-assemble-in-/)).toBeNull();

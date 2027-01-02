@@ -722,7 +722,7 @@
       "partialLeftOut": "Se creó un borrador de factura, pero parte del trabajo facturable de este ticket quedó fuera y sigue sin facturar.",
       "openDraft": "Abrir el borrador",
       "allMissingRate": "No se pudo facturar nada: a todas las entradas de tiempo facturables de este ticket les falta la tarifa por hora.",
-      "missingRateHeading": "Entradas de tiempo sin tarifa por hora (no facturadas; defina una tarifa y vuelva a crear la factura):",
+      "missingRateHeading": "Estos registros no se facturaron. Defina una tarifa y luego vuelva a crear la factura.",
       "missingRateDraftExists": "Las siguientes entradas de tiempo no tienen tarifa por hora, por lo que no están en el borrador. Primero defina una tarifa. Luego elimine el borrador y vuelva a crear la factura, o emita el borrador y cree una segunda factura para el resto.",
       "heldForHourBlock_one": "{{count}} registro de tiempo ({{hours}} horas) está retenido para la bolsa de horas de esta organización y se facturará cuando se cierre el período de la bolsa.",
       "heldForHourBlock_other": "{{count}} registros de tiempo ({{hours}} horas) están retenidos para la bolsa de horas de esta organización y se facturarán cuando se cierre el período de la bolsa."

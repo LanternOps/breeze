@@ -722,7 +722,7 @@
       "partialLeftOut": "Um rascunho de fatura foi criado, mas parte do trabalho faturável deste ticket ficou de fora e continua não faturada.",
       "openDraft": "Abrir o rascunho",
       "allMissingRate": "Nada pôde ser faturado: todos os lançamentos de tempo faturáveis deste ticket estão sem valor por hora.",
-      "missingRateHeading": "Lançamentos de tempo sem valor por hora (não faturados — defina um valor e crie a fatura novamente):",
+      "missingRateHeading": "Estes lançamentos não foram faturados. Defina um valor e depois crie a fatura novamente.",
       "missingRateDraftExists": "Os lançamentos de tempo abaixo não têm valor por hora, por isso não estão no rascunho. Primeiro defina um valor. Depois exclua o rascunho e crie a fatura novamente, ou emita o rascunho e crie uma segunda fatura para o restante.",
       "heldForHourBlock_one": "{{count}} lançamento de tempo ({{hours}} horas) está retido para o banco de horas desta organização e será cobrado quando o período do banco for encerrado.",
       "heldForHourBlock_other": "{{count}} lançamentos de tempo ({{hours}} horas) estão retidos para o banco de horas desta organização e serão cobrados quando o período do banco for encerrado."
