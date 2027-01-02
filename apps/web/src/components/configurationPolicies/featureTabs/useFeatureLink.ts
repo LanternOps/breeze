@@ -5,11 +5,12 @@ import { useState, useCallback, useContext, useRef } from 'react';
 import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { FeatureSaveContext, type FeatureSaveActions } from '../page/featureSaveContext';
 import { changedSettingNames } from '../page/settingNames';
-import { changedSince, readStoredLink, wasStored, type SentLink } from '../page/storedFeatureLink';
+import { changedSince, readStoredLink, sameValue, wasStored, type SentLink } from '../page/storedFeatureLink';
 import { usePolicyCreate } from './policyCreateContext';
 import { YARA_MAX_RULE_SETS_PER_POLICY } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
+import { CHECK_INTERVAL_DEFAULT } from './monitorsInterval';
 import type { FeatureType, FeatureLink } from './types';
 
 type SavePayload = {
@@ -48,6 +49,40 @@ async function beforeLaterSave(
     if (answer === 'load' && read) page.load(read.link);
     return null;
   }
+}
+
+/**
+ * A setting that its tab leaves out while it is the one of the link the form
+ * was filled from; the API then keeps the stored one, and keeps apart a value
+ * that nobody chose. `unset` is what the API uses for a new link without it;
+ * `fallback` is what the form shows when neither its link nor the parent has one.
+ */
+const LEFT_OUT: Partial<Record<FeatureType, { key: string; unset?: unknown; fallback?: unknown }>> = {
+  monitors: { key: 'checkIntervalSeconds', fallback: CHECK_INTERVAL_DEFAULT },
+  remote_access: { key: 'consentUnavailableBehavior', unset: 'block' },
+};
+
+/**
+ * The settings with the value the form shows, where the stored one is another:
+ * somebody else's, or unknown. An equal one is left out. `current` is null for
+ * a new link and undefined when it could not be read. What the form shows from
+ * the parent, or as the default, replaces only a stored value.
+ */
+function withShownValue(
+  featureType: FeatureType,
+  settings: Record<string, unknown>,
+  form: FeatureLink | null,
+  current: FeatureLink | null | undefined,
+  parent: FeatureLink | null,
+): Record<string, unknown> {
+  const setting = LEFT_OUT[featureType];
+  if (!setting) return settings;
+  const { key, unset, fallback } = setting;
+  const { [key]: sent, ...rest } = settings;
+  const stored = current?.inlineSettings?.[key];
+  const shown = sent ?? form?.inlineSettings?.[key] ?? (stored === undefined ? undefined : (parent?.inlineSettings?.[key] ?? fallback));
+  const same = current ? sameValue(shown, stored) : current === null && sent === undefined && sameValue(shown, unset);
+  return same || shown === undefined ? rest : { ...rest, [key]: shown };
 }
 
 /** Structured failure of the last save/remove, for tabs that render code-specific UI. */
@@ -107,12 +142,14 @@ export function useFeatureLink(policyId: string) {
       const successMessage = opts.successMessage === null ? null : opts.successMessage ?? i18n.t('common:states.saved');
       let existingLinkId = openedLinkId;
       let before = page?.stored() ?? null;
+      let current: FeatureLink | null | undefined = existingLinkId ? undefined : null;
       if (page && existingLinkId && before) {
         const checked = await beforeLaterSave(page, targetId, before, unsure.current);
         if (!checked) {
           setSaving(false);
           return null;
         }
+        current = checked.current;
         if (checked.current !== undefined) {
           before = checked.current;
           existingLinkId = before?.id ?? null;
@@ -134,12 +171,10 @@ export function useFeatureLink(policyId: string) {
           // POST — only include if truthy
           if (payload.featurePolicyId) body.featurePolicyId = payload.featurePolicyId;
         }
-        if (payload.inlineSettings) body.inlineSettings = payload.inlineSettings;
-        // The Monitors tab sends its interval only when it was edited; one that
-        // the form kept unsaved does not count as edited there.
-        const keptInterval = payload.featureType === 'monitors' ? page?.kept()?.inlineSettings?.checkIntervalSeconds : undefined;
-        if (keptInterval !== undefined && payload.inlineSettings) {
-          body.inlineSettings = { checkIntervalSeconds: keptInterval, ...payload.inlineSettings };
+        if (payload.inlineSettings) {
+          body.inlineSettings = page
+            ? withShownValue(payload.featureType, payload.inlineSettings, page.form(), current, page.parent())
+            : payload.inlineSettings;
         }
 
         sent = body;

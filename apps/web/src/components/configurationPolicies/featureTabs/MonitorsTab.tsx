@@ -6,6 +6,7 @@ import ConversionLedger from "../../monitoring/conversion/ConversionLedger";
 import NeedsConversionPanel from "../../monitoring/conversion/NeedsConversionPanel";
 import type { FeatureLink, FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
+import { CHECK_INTERVAL_DEFAULT } from "./monitorsInterval";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
@@ -80,7 +81,6 @@ const KINDS_WITH_OVERRIDE_NUMBER = new Map([
 ] as const);
 const CHECK_INTERVAL_MIN = 10;
 const CHECK_INTERVAL_MAX = 3600;
-const CHECK_INTERVAL_DEFAULT = 60;
 
 function readCheckInterval(link: InlineSettingsLike): number | undefined {
   const raw = (link?.inlineSettings as { checkIntervalSeconds?: unknown } | null | undefined)?.checkIntervalSeconds;

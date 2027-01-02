@@ -62,9 +62,16 @@ export function createPolicyServer(seed: { policies?: Row[]; links?: Record<stri
       return result;
     },
   };
+  /** As a read gives it: "If no one can respond" that nobody chose is not in the stored settings, and reads as block. */
+  const readLinks = (policyId: string) =>
+    (server.links[policyId] ?? []).map((link) =>
+      link.featureType === 'remote_access'
+        ? { ...link, inlineSettings: { consentUnavailableBehavior: 'block', ...(link.inlineSettings as Row) } }
+        : link,
+    );
   const detail = (policy: Row) => ({
     ...policy,
-    featureLinks: server.links[String(policy.id)] ?? [],
+    featureLinks: readLinks(String(policy.id)),
     parentPolicy: null,
     childPolicies: [],
     appliesTo: { assignmentCount: 0, allOrganizations: false, targets: [], childPolicyCount: 0 },
@@ -78,7 +85,8 @@ export function createPolicyServer(seed: { policies?: Row[]; links?: Record<stri
     const [, , id, rest] = path.split('/');
     const policy = server.policies.find((p) => p.id === id);
     if (policy && !rest) return answer(detail(policy));
-    if (policy && rest === 'features') return answer({ data: server.links[id] ?? [] });
+    if (policy && rest === 'features') return answer({ data: readLinks(id) });
+    if (path === '/monitor-definitions' || path === '/monitors') return answer({ data: [] });
     if (rest === 'reach') return answer({ direct: 0, throughChildren: 0, organizations: 0 });
     if (rest === 'precedence') return answer({ data: {} });
     return answer({ error: 'not found' }, 404);
@@ -118,7 +126,13 @@ export function createPolicyServer(seed: { policies?: Row[]; links?: Record<stri
     }
     const link = links.find((l) => l.id === linkId);
     if (!link) return answer({ error: 'Feature link not found' }, 404);
+    const before = link.inlineSettings as Row;
     Object.assign(link, body, { updatedAt: stamp() });
+    // These two keep what a later save leaves out.
+    if (link.featureType === 'remote_access') link.inlineSettings = { ...before, ...(body.inlineSettings as Row) };
+    if (link.featureType === 'monitors' && before.checkIntervalSeconds !== undefined) {
+      link.inlineSettings = { checkIntervalSeconds: before.checkIntervalSeconds, ...(body.inlineSettings as Row) };
+    }
     return answer(link);
   }
   return server;

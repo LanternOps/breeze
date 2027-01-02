@@ -123,6 +123,7 @@ export default function PolicyFeatureEditor({
       key={featureType}
       featureType={featureType}
       link={linkFor(featureType)}
+      parentLink={parentLinkFor(featureType)}
       onLinkChanged={handleLinkChanged}
     >
       {(formLink, onFormLinkChanged, fill) => (
