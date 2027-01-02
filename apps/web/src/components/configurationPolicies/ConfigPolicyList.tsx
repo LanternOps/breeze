@@ -7,6 +7,7 @@ import {
 import { Pencil, Trash2, Copy } from "lucide-react";
 import { ActionMenu } from "../shared/ActionMenu";
 import { FilterSelect } from "../shared/FilterSelect";
+import { OrgChoice } from "../shared/OrgChoice";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { EmptyState } from "../shared/EmptyState";
 import HashLink from "../shared/HashLink";
@@ -373,26 +374,25 @@ export default function ConfigPolicyList({
             ))}
           </FilterSelect>
           {orgOptions.length > 1 && (
-            <FilterSelect
-              label={i18n.t(
-                "policies:configurationPolicies.configPolicyList.organizationFilterLabel",
-              )}
-              value={filters.org}
-              onChange={(event) => onFiltersChange?.({ org: event.target.value })}
-              className="w-full sm:w-48"
-              data-testid="config-policy-org-filter"
-            >
-              <option value="all">
-                {i18n.t(
-                  "policies:configurationPolicies.configPolicyList.allOrganizations",
+            <div className="w-full sm:w-48">
+              <OrgChoice
+                testId="config-policy-org-filter"
+                label={i18n.t(
+                  "policies:configurationPolicies.configPolicyList.organizationFilterLabel",
                 )}
-              </option>
-              {orgOptions.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.name}
-                </option>
-              ))}
-            </FilterSelect>
+                labelClassName="sr-only"
+                options={orgOptions}
+                first={{
+                  id: "all",
+                  name: i18n.t(
+                    "policies:configurationPolicies.configPolicyList.allOrganizations",
+                  ),
+                }}
+                value={filters.org}
+                onChange={(org) => onFiltersChange?.({ org })}
+                oneLine
+              />
+            </div>
           )}
           <label className="inline-flex h-10 items-center gap-2 text-sm">
             <input
