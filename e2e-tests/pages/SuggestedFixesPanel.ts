@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { waitForAppReady } from './hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /** The Suggested fixes panel on an alert page (AI Suggested Fixes W2). testid-only. */
 export class SuggestedFixesPanel extends BasePage {
@@ -9,9 +10,7 @@ export class SuggestedFixesPanel extends BasePage {
   }
 
   async gotoAlert(alertId: string) {
-    await this.page.addInitScript(() => {
-      try { localStorage.setItem('breeze-onboarding-complete', 'true'); } catch { /* private mode */ }
-    });
+    await skipProductTour(this.page);
     await this.page.goto(`/alerts/${alertId}`);
     await waitForAppReady(this.page, 'suggestions-generate');
   }

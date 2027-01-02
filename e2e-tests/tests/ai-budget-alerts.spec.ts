@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures';
 import { AiUsagePage } from '../pages/AiUsagePage';
+import { pinTemplateOrg } from '../helpers/devicesListPreview';
 import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
@@ -22,22 +23,12 @@ test.describe('AI budget alert thresholds', () => {
   test('a fired rung renders, and thresholds saved for the organization are in force', async ({ authedPage }) => {
     test.setTimeout(90_000);
     await skipProductTour(authedPage);
+    // The organization with the seeded rung, whichever one this worker used last.
+    const orgId = await pinTemplateOrg(authedPage);
     const aiUsage = new AiUsagePage(authedPage);
-    await aiUsage.goto();
-
-    // The store picks the organization after the page has hydrated.
-    let orgId: string | undefined;
-    await expect
-      .poll(async () => {
-        orgId = await authedPage.evaluate(
-          () => JSON.parse(localStorage.getItem('breeze-org') ?? '{}').state?.currentOrgId as string | undefined,
-        );
-        return orgId;
-      }, { message: 'the organization the usage page shows' })
-      .toBeTruthy();
 
     // Two values the last run did not leave behind, so an input that was never saved cannot pass.
-    await aiUsage.openOrgBudget(orgId!);
+    await aiUsage.openOrgBudget(orgId);
     const before = await aiUsage.orgThresholdsInput().inputValue();
     const next = before === '60, 90' ? '55, 85' : '60, 90';
     await aiUsage.orgThresholdsInput().fill(next);
@@ -54,10 +45,12 @@ test.describe('AI budget alert thresholds', () => {
     await authedPage.reload();
     await aiUsage.orgBudgetReady();
     await expect(aiUsage.orgThresholdsInput()).toHaveValue(next);
+    await expect(aiUsage.orgMonthlyBudget()).toHaveValue(/^100(\.00)?$/);
 
     await aiUsage.goto();
-    // A fired rung is hidden while no budget is in force for its period (#6948),
-    // so it can only be looked for after the monthly budget was saved above.
+    // A fired rung is hidden while no budget is in force for its period (#6948), but
+    // shown while the budget is still loading: wait for the saved budget first.
+    await expect(aiUsage.effectiveMonthlyBudget()).toContainText('$100');
     await expect(aiUsage.firedRungs()).toBeVisible();
     await expect(aiUsage.firedRungs()).toContainText('80%');
     for (const pct of next.split(', ')) await expect(aiUsage.effectiveThresholds()).toContainText(pct);
