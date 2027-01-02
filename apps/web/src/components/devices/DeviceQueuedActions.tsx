@@ -4,6 +4,7 @@ import { AlertTriangle, Clock } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { deviceScriptsHref } from "@/lib/deviceScriptsLink";
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
@@ -333,7 +334,8 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
               className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
             >
               <div className="min-w-0">
-                <p id={nameId} className="truncate font-medium">
+                <p id={nameId} className={cn("font-medium", !runId && "truncate")}>
+                  {/* The link cuts its own name: a cut around it would hide the focus ring. */}
                   {runId ? (
                     <a
                       href={deviceScriptsHref(deviceId, runId)}

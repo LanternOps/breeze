@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck, RefreshCw } from "lucide-react";
 import { useRecordFetch, useRecordOrgId } from "@/hooks/useRecordOrg";
 import { orgPolicies } from "@/lib/siteLinks";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
@@ -194,6 +195,7 @@ export default function DeviceComplianceTab({
                     </p>
                     <a
                       href={(recordOrgId && orgPolicies(recordOrgId)) || "/configuration-policies"}
+                      onClick={(event) => claimSamePageHashClick(event)}
                       className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
                     >
                       {t("deviceComplianceTab.assignPolicy")}
