@@ -144,6 +144,8 @@ const ALERT_PAGE_SIZES = LIST_PAGE_SIZES.filter((size) => size <= 100);
 const STICKY_END = 'sm:sticky sm:right-0 sm:z-[1] sm:bg-card sm:shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
 // Below `sm` a row is a card: the same cells, wrapped, so nothing has to be scrolled to.
 const CARD_ROW = 'max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:p-4';
+/** The name of the customer: two lines in the narrow column, all of it on a phone. */
+const ORG_NAME_LINES = '[&>span]:whitespace-normal [&>span]:break-words sm:[&>span]:line-clamp-2';
 const CARD_CELL = 'max-sm:max-w-full max-sm:p-0';
 
 /** One page of alerts, already filtered by GET /alerts (#12324). */
@@ -427,9 +429,9 @@ export default function AlertList({
                       ) : <AlertSubjectChip {...alert} />}
                     </td>
                     {showOrgColumn && (
-                      <td className={cn('max-w-[140px] px-3 py-3', CARD_CELL, 'max-sm:order-5', !alert.orgName && 'max-sm:hidden')}>
-                        <span className="block truncate text-sm text-muted-foreground" title={alert.orgName ?? undefined}>
-                          {alert.orgName ? <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" /> : '—'}
+                      <td className={cn('max-w-[140px] px-3 py-3 sm:min-w-[140px]', CARD_CELL, 'max-sm:order-5', !alert.orgName && 'max-sm:hidden')}>
+                        <span className="block text-sm text-muted-foreground" title={alert.orgName ?? undefined}>
+                          {alert.orgName ? <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" className={ORG_NAME_LINES} /> : '—'}
                         </span>
                       </td>
                     )}

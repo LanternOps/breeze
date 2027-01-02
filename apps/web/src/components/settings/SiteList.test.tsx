@@ -32,6 +32,15 @@ describe('SiteList', () => {
     expect(screen.queryByRole('button', { name: 'Add site' })).toBeNull();
   });
 
+  it('a long name of a customer is cut in the table and leaves the address its room', () => {
+    const orgName = 'Association of Independent Municipal Waterworks, Northern Region';
+    render(list({ sites: [{ ...site(1), orgId: 'o1', orgName, address: { line1: '15 Example Street', city: 'Example' } }], showOrgColumn: true, linkOrg: true }));
+    const name = within(row('s1')).getByTitle(orgName);
+    expect(name).toHaveClass('truncate', 'sm:max-w-[min(20rem,25vw)]');
+    expect(within(name).getByRole('link', { name: orgName })).toBeInTheDocument();
+    expect(within(row('s1')).getByText(/15 Example Street/)).toHaveClass('sm:min-w-44');
+  });
+
   describe('search', () => {
     const SITES: Site[] = [
       {

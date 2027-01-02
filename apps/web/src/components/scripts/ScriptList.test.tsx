@@ -241,6 +241,16 @@ describe('ScriptList: the organization', () => {
     expect(within(screen.getByTestId('script-table-row-script-1')).getAllByTestId('scope-badge')).toHaveLength(1);
   });
 
+  it('its label has a largest width, so that the language after it stays in sight', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+    const name = 'Association of Independent Municipal Waterworks, Northern Region';
+    render(<ScriptList scripts={owned} organizations={[{ id: 'o-b', name }]} />);
+    await screen.findByTestId('script-table');
+    const badge = inTable().getByTitle(name);
+    expect(badge).toHaveClass('max-w-full');
+    expect(badge.closest('div')).toHaveClass('min-w-0', 'sm:max-w-[min(18rem,22vw)]');
+  });
+
   it('is no column within one organization, where the name still says whose it is', async () => {
     useOrgStore.setState({ currentOrgId: 'o-a', allOrgs: false } as never);
     render(<ScriptList scripts={owned} organizations={organizations} />);

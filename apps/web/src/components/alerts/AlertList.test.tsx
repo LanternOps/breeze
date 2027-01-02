@@ -52,6 +52,15 @@ describe('AlertList — Organization column follows fleet view', () => {
     expect(screen.getByText('Acme Corp')).toBeTruthy();
   });
 
+  it('a long name has two lines in the table and all of them on a phone', () => {
+    const orgName = 'Association of Independent Municipal Waterworks, Northern Region';
+    render(<AlertList alerts={[{ ...baseAlert, orgName }]} showOrgColumn />);
+    const link = screen.getByRole('link', { name: orgName });
+    expect(link).toHaveClass('[&>span]:whitespace-normal', 'sm:[&>span]:line-clamp-2');
+    expect(link.parentElement).toHaveAttribute('title', orgName);
+    expect(link.parentElement).not.toHaveClass('truncate');
+  });
+
   it('renders an em-dash for an alert with no org name in fleet view', () => {
     render(<AlertList alerts={[{ ...baseAlert, orgName: null }]} showOrgColumn />);
     expect(screen.getAllByText('—')).toHaveLength(1);

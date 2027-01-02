@@ -210,6 +210,24 @@ describe('ObjectList: the row whose record is open', () => {
   });
 });
 
+describe('ObjectList: the customer on a card', () => {
+  it.each(['field', 'subtitle'] as const)('its name wraps as the %s, and no other value does', (card) => {
+    renderList({
+      source: staticSource(fruits(1)),
+      columns: [
+        { id: 'name', label: 'Name', cell: (r) => r.name, card: 'title' },
+        { id: 'organization', label: 'Organization', cell: () => <span className="truncate">Orchard of the North</span>, card },
+        { id: 'note', label: 'Note', cell: () => <span className="truncate">A note</span>, card: 'field' },
+      ],
+      defaultColumns: ['name', 'organization', 'note'],
+    });
+    const on = within(screen.getByTestId('fruit-list-cards-card-f0'));
+    const wraps = (text: string) => on.getByText(text).closest('[class*=":whitespace-normal"]');
+    expect(wraps('Orchard of the North')).not.toBeNull();
+    expect(wraps('A note')).toBeNull();
+  });
+});
+
 describe('ObjectList: renderRowActions', () => {
   const own = (row: Fruit) => <button type="button" data-testid={`own-${row.id}`}>{row.name} menu</button>;
 

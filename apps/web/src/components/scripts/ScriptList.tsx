@@ -221,12 +221,15 @@ export default function ScriptList({
         available: ({ scope }) => scope === 'all',
         exportValue: ownerName,
         cell: (s) => hasOwner(s) && (
-          <ScriptScope
-            orgId={s.orgId ?? null}
-            partnerId={s.partnerId ?? null}
-            isSystem={s.isSystem ?? false}
-            orgName={organizations.find((o) => o.id === s.orgId)?.name}
-          />
+          // A largest width, or a long name pushes the language under the fixed actions.
+          <div className="flex min-w-0 max-sm:justify-end sm:max-w-[min(18rem,22vw)]">
+            <ScriptScope
+              orgId={s.orgId ?? null}
+              partnerId={s.partnerId ?? null}
+              isSystem={s.isSystem ?? false}
+              orgName={organizations.find((o) => o.id === s.orgId)?.name}
+            />
+          </div>
         ),
       },
       // Early: what does not fit in the window lies under the actions at the end.

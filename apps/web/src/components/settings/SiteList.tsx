@@ -152,7 +152,7 @@ export default function SiteList({
       <span className="flex flex-col">
         {name && <span>{name}</span>}
         {phone && (
-          <a href={`tel:${phone}`} data-testid={`site-${site.id}-contact-phone`} className="text-primary hover:underline">
+          <a href={`tel:${phone}`} data-testid={`site-${site.id}-contact-phone`} className="whitespace-nowrap text-primary hover:underline">
             {phone}
           </a>
         )}
@@ -174,7 +174,11 @@ export default function SiteList({
       {
         id: 'address',
         label: t('siteList.columns.address'),
-        cell: (site) => siteAddressText(site) || '—',
+        // A smallest width: this is the only column that wraps, so it took the whole squeeze, a word on each line.
+        cell: (site) => {
+          const address = siteAddressText(site);
+          return address ? <span className="block sm:min-w-44">{address}</span> : '—';
+        },
         sortKey: 'address',
         exportValue: (site) => siteAddressText(site) || null,
       },
@@ -209,8 +213,13 @@ export default function SiteList({
       all.splice(1, 0, {
         id: 'organization',
         label: t('sites.page.organizationColumn'),
+        // The largest width of the customer in the list of devices.
         cell: (site) =>
-          linkOrg && site.orgId && site.orgName ? <EntityLink kind="org" id={site.orgId} name={site.orgName} tone="muted" /> : site.orgName || '—',
+          site.orgName ? (
+            <span className="block min-w-0 truncate sm:max-w-[min(20rem,25vw)]" title={site.orgName}>
+              {linkOrg && site.orgId ? <EntityLink kind="org" id={site.orgId} name={site.orgName} tone="muted" /> : site.orgName}
+            </span>
+          ) : '—',
         sortKey: 'organization',
         exportValue: (site) => site.orgName ?? null,
         card: 'subtitle',

@@ -194,7 +194,10 @@ describe('default visibility', () => {
   it('matches the old list defaults and the org-tab preset', () => {
     const visible = build().filter((c) => c.defaultVisible).map((c) => c.id);
     expect(new Set(visible)).toEqual(new Set(DEFAULT_VISIBLE_COLUMNS));
-    expect([...DEVICE_LIST_DEFAULT_COLUMNS]).toEqual([...DEFAULT_VISIBLE_COLUMNS]);
+    expect(new Set(DEVICE_LIST_DEFAULT_COLUMNS)).toEqual(new Set(DEFAULT_VISIBLE_COLUMNS));
+    expect(DEVICE_LIST_DEFAULT_COLUMNS).toHaveLength(DEFAULT_VISIBLE_COLUMNS.length);
+    // A long name of a customer pushed it under the fixed actions.
+    expect(DEVICE_LIST_DEFAULT_COLUMNS.slice(0, 4)).toEqual(['hostname', 'class', 'status', 'organization']);
     expect([...ORG_DEVICES_DEFAULT_COLUMNS]).toEqual([...ORG_TAB_COLUMN_PRESET.defaultVisible]);
   });
 

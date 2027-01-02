@@ -643,6 +643,25 @@ describe('DeviceListView: defaultColumns', () => {
     expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
     expect(screen.getByTestId(`${LIST}-table-sort-status`)).toBeInTheDocument();
   });
+
+  const heads = () => screen.getAllByTestId(new RegExp(`^${LIST}-table-sort-`)).map((head) => head.dataset.testid!.replace(`${LIST}-table-sort-`, ''));
+
+  it('shows the status before the customer, whose long name pushed it out of sight', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView();
+    await findRow('host-1');
+    expect(heads().indexOf('status')).toBeGreaterThan(-1);
+    expect(heads().indexOf('status')).toBeLessThan(heads().indexOf('organization'));
+  });
+
+  it('keeps the order a person saved', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const columns = ['hostname', 'organization', 'os', 'status'].map((id) => ({ id, visible: true }));
+    window.localStorage.setItem('breeze.list.u1.devices', JSON.stringify({ v: 1, columns, pageSize: 25 }));
+    renderView();
+    await findRow('host-1');
+    expect(heads().slice(0, 4)).toEqual(['hostname', 'organization', 'os', 'status']);
+  });
 });
 
 describe('DeviceListView: ticks that come back (#15675)', () => {

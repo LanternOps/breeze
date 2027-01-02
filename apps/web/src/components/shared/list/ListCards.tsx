@@ -33,6 +33,10 @@ export interface ListCardsProps<Row> {
 /** The group's left edge on a card. */
 const GROUP_EDGE_CARD = 'border-l-2 border-l-primary/40';
 
+/** A card has room below: the name of the customer wraps there and is read whole, in every list. */
+const WHOLE_NAME = '[&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:[word-break:normal] [&_.truncate]:[overflow-wrap:anywhere] [&_.rounded-full:has(.truncate)]:rounded-lg';
+const wholeName = (column: { id: string }) => (column.id === 'organization' || column.id === 'org' ? WHOLE_NAME : undefined);
+
 /** Splits columns by card role; with no `title` column, the first column is the title. */
 function placeColumns<Row>(columns: readonly ListColumn<Row>[]) {
   const explicitTitle = columns.find((c) => c.card === 'title');
@@ -118,13 +122,13 @@ const RowCard = memo(function RowCard<Row>({
                 ) : (
                   <div className="font-medium">{title.cell(row)}</div>
                 ))}
-              {subtitle && <div className="text-xs text-muted-foreground">{subtitle.cell(row)}</div>}
+              {subtitle && <div className={cn('text-xs text-muted-foreground', wholeName(subtitle))}>{subtitle.cell(row)}</div>}
             </div>
           </div>
           {fields.length > 0 && (
             <div className="mt-2 space-y-1">
               {fields.map((c) => (
-                <CardField key={c.id} label={c.label}>
+                <CardField key={c.id} label={c.label} className={wholeName(c)}>
                   {c.cell(row)}
                 </CardField>
               ))}
