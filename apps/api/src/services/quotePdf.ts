@@ -24,7 +24,7 @@ import {
 import { sellerAddressLines, type SellerSnapshot, type BillToAddress } from './sellerSnapshot';
 import { captureException } from './sentry';
 import { renderRichTextIntoPdf, measureRichTextLead, parseRichText, WEB_TYPOGRAPHY } from './richTextPdf';
-import { registerThemeFonts, pdfPageSize, type DocumentThemeId, type DocumentPageSize, type PdfThemeFonts } from './documentThemes';
+import { drawHeaderWordmark, registerThemeFonts, pdfPageSize, type DocumentThemeId, type DocumentPageSize, type PdfThemeFonts } from './documentThemes';
 import { parseTable, measureTable, renderTableIntoPdf, tableLeadHeight, type EnsureRoomRich } from './tablePdf';
 import { renderCalloutIntoPdf, measureCalloutLead } from './calloutPdf';
 import { checkPngDecodable, checkPngImageData, createPngDecodeSlotHolder, imageBytesFromDataUrl } from './pngDecodeLimits';
@@ -796,7 +796,7 @@ async function renderQuotePdfDocument(
   // ---- Header: partner logo or wordmark (left) + accent PROPOSAL eyebrow + number ---
   const headerLogo = logo ? drawLogo(doc, logo, c.left, 46, Math.min(180, c.contentWidth * 0.45), 44) : null;
   if (!headerLogo) {
-    doc.fillColor('#111827').fontSize(20).font(fonts.heading.bold).text(partnerName, c.left, 50, { width: c.contentWidth * 0.55 });
+    drawHeaderWordmark(doc, partnerName, c.left, c.contentWidth * 0.55, fonts);
   }
   doc.fillColor(primary).fontSize(10).font(fonts.heading.bold).text(docModel.header.eyebrow.toUpperCase(), c.left, 52, { width: c.contentWidth, align: 'right', characterSpacing: 1.5 });
   doc.fillColor('#111827').fontSize(20).font(fonts.heading.bold).text(docModel.header.number, c.left, 66, { width: c.contentWidth, align: 'right' });

@@ -174,3 +174,14 @@ export function registerThemeFonts(doc: PDFKit.PDFDocument, theme: DocumentTheme
 
   return CONDENSED_FONTS;
 }
+
+/**
+ * The sender's name at the top left of an invoice or a quote: 20pt, smaller
+ * only when it would otherwise run over the header rule at y = 100.
+ */
+export function drawHeaderWordmark(doc: PDFKit.PDFDocument, name: string, x: number, width: number, fonts: PdfThemeFonts): void {
+  doc.fillColor('#111827').font(fonts.heading.bold);
+  let size = 20;
+  while (size > 8 && doc.fontSize(size).heightOfString(name, { width }) > 48) size -= 1;
+  doc.fontSize(size).text(name, x, 50, { width });
+}

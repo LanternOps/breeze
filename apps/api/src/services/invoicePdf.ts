@@ -44,7 +44,7 @@ import {
 } from '@breeze/shared/documents';
 import { resolvePartnerDocumentLocale } from './documentLocale';
 import { resolveDocumentFooter } from './documentFooter';
-import { pdfPageSize, registerThemeFonts, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
+import { drawHeaderWordmark, pdfPageSize, registerThemeFonts, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
 import { toCustomerInvoiceHeader, type IssueInvoiceOptions } from './invoiceService';
 import { assembleCustomerInvoiceDocument, projectCustomerInvoiceLines, invoiceDisplayStatus, type PreloadedBranding } from './customerDocument';
 import { documentColumnsFor, drawDocumentLineTable, drawDocumentTotals, type DocumentPdfStyle } from './documentPdfTable';
@@ -212,7 +212,7 @@ export function drawInvoicePdf(dto: CustomerInvoiceDocument, extras: InvoicePdfE
       };
 
       // Header: partner wordmark (left) + accent eyebrow + number (right).
-      doc.fillColor('#111827').fontSize(20).font(fonts.heading.bold).text(model.branding.wordmark ?? '', left, 50, { width: contentWidth * 0.55 });
+      drawHeaderWordmark(doc, model.branding.wordmark ?? '', left, contentWidth * 0.55, fonts);
       doc.fillColor(primary).fontSize(10).font(fonts.heading.bold).text(model.header.eyebrow.toUpperCase(), left, 52, { width: contentWidth, align: 'right', characterSpacing: 1.5 });
       doc.fillColor('#111827').fontSize(20).font(fonts.heading.bold).text(dto.invoice.invoiceNumber ?? labels.status.draft, left, 66, { width: contentWidth, align: 'right' });
       doc.moveTo(left, 100).lineTo(right, 100).lineWidth(2).strokeColor(primary).stroke();
@@ -225,24 +225,27 @@ export function drawInvoicePdf(dto: CustomerInvoiceDocument, extras: InvoicePdfE
 
       doc.fillColor('#9ca3af').fontSize(9).font(fonts.body.bold).text(labels.pdf.from.toUpperCase(), left, y);
       doc.fillColor('#111827').fontSize(12).font(fonts.body.bold).text(seller?.name ?? model.branding.wordmark ?? '', left, y + 12, { width: contentWidth * 0.5 });
-      let fromY = y + 28;
+      // Each step is the fixed one for a text of one line, or the real end of a longer one (doc.y).
+      // Half a point less, because one condensed line is a hair taller than its fixed step.
+      const below = (fixed: number) => Math.max(fixed, doc.y - 0.5);
+      let fromY = below(y + 28);
       doc.fillColor('#4b5563').fontSize(10).font(fonts.body.regular);
-      for (const aline of seller?.lines ?? []) { doc.text(aline, left, fromY, { width: contentWidth * 0.5 }); fromY += 13; }
+      for (const aline of seller?.lines ?? []) { doc.text(aline, left, fromY, { width: contentWidth * 0.5 }); fromY = below(fromY + 13); }
       doc.fillColor('#6b7280').fontSize(9);
-      if (seller?.phone) { doc.text(seller.phone, left, fromY, { width: contentWidth * 0.5 }); fromY += 12; }
-      if (seller?.email) { doc.text(seller.email, left, fromY, { width: contentWidth * 0.5 }); fromY += 12; }
-      if (seller?.website) { doc.text(seller.website, left, fromY, { width: contentWidth * 0.5 }); fromY += 12; }
+      if (seller?.phone) { doc.text(seller.phone, left, fromY, { width: contentWidth * 0.5 }); fromY = below(fromY + 12); }
+      if (seller?.email) { doc.text(seller.email, left, fromY, { width: contentWidth * 0.5 }); fromY = below(fromY + 12); }
+      if (seller?.website) { doc.text(seller.website, left, fromY, { width: contentWidth * 0.5 }); fromY = below(fromY + 12); }
 
       const billTo = model.header.billTo;
       doc.fillColor('#9ca3af').fontSize(9).font(fonts.body.bold).text(labels.billTo.toUpperCase(), rightX, y, { width: rightW });
       doc.fillColor('#111827').fontSize(12).font(fonts.body.bold).text(billTo?.name ?? '', rightX, y + 12, { width: rightW });
-      let billY = y + 28;
+      let billY = below(y + 28);
       doc.fillColor('#4b5563').fontSize(10).font(fonts.body.regular);
-      for (const aline of billTo?.addressLines ?? []) { doc.text(aline, rightX, billY, { width: rightW }); billY += 13; }
-      if (billTo?.taxId) { doc.fillColor('#6b7280').fontSize(9).text(labels.pdf.taxId(billTo.taxId), rightX, billY, { width: rightW }); billY += 13; }
-      if (extras.billToEmailFallback) { doc.fillColor('#6b7280').fontSize(9).text(extras.billToEmailFallback, rightX, billY, { width: rightW }); billY += 13; }
+      for (const aline of billTo?.addressLines ?? []) { doc.text(aline, rightX, billY, { width: rightW }); billY = below(billY + 13); }
+      if (billTo?.taxId) { doc.fillColor('#6b7280').fontSize(9).text(labels.pdf.taxId(billTo.taxId), rightX, billY, { width: rightW }); billY = below(billY + 13); }
+      if (extras.billToEmailFallback) { doc.fillColor('#6b7280').fontSize(9).text(extras.billToEmailFallback, rightX, billY, { width: rightW }); billY = below(billY + 13); }
       doc.fillColor('#4b5563').fontSize(10).font(fonts.body.regular);
-      for (const d of model.header.dates) { doc.text(`${d.label}: ${d.value.text}`, rightX, billY, { width: rightW }); billY += 14; }
+      for (const d of model.header.dates) { doc.text(`${d.label}: ${d.value.text}`, rightX, billY, { width: rightW }); billY = below(billY + 14); }
 
       // Line table starts below the taller of the two columns; geometry lives in
       // documentPdfTable.ts (shared with the quote PDF).
