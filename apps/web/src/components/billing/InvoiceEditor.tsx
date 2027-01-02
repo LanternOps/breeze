@@ -750,7 +750,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
             <table className="w-full min-w-[40rem] text-sm" data-testid="invoice-editor-lines">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">{t('invoiceEditor.table.item')}</th>
+                  <th className="min-w-[11rem] px-3 py-2 font-medium">{t('invoiceEditor.table.item')}</th>
                   <th className="px-3 py-2 text-right font-medium">{t('invoiceEditor.table.qty')}</th>
                   <th className="px-3 py-2 text-right font-medium">{t('invoiceEditor.table.price')}</th>
                   <th className="px-3 py-2 text-center font-medium">{t('invoiceEditor.table.tax')}</th>
