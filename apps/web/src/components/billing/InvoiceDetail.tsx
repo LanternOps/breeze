@@ -945,7 +945,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               </p>
             )}
 
-            {canRecordPayment && !stripeConnected && (
+            {canRecordPayment && !stripeConnected && detail.stripeConnected !== null && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-stripe-nudge">
                 {t('invoiceDetail.payments.stripeNudge')}
                 {/* The connection's own routes ask for billing:manage. */}

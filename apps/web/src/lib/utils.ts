@@ -110,7 +110,8 @@ export function formatRelativeTime(date: Date): string {
   if (ageMs >= WEEK_MS) return formatDate(date);
   // Whole units that have passed: the shared formatter rounds, and 1 h 40 min is not yet two hours.
   const unit = [DAY_MS, HOUR_MS, MINUTE_MS].find((ms) => ageMs >= ms) ?? MINUTE_MS;
-  return formatRelative(now.getTime() - Math.floor(ageMs / unit) * unit, { now });
+  // One full day ago is not always yesterday: on Wednesday morning it can be Monday evening.
+  return formatRelative(now.getTime() - Math.floor(ageMs / unit) * unit, { now, numeric: unit === DAY_MS ? 'always' : 'auto' });
 }
 
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;

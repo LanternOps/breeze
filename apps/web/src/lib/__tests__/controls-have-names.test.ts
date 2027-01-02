@@ -20,7 +20,7 @@ const TEST_PARTS = /test(?:Utils|Host|Helpers|Kit|Fixtures)\.tsx?$/i;
 const ADVICE: Record<Place['kind'], string> = {
   control: 'Give this button or link an aria-label from the language files, or text that can be seen',
   field: 'Tie this field to its label with id and htmlFor, or give it an aria-label from the language files',
-  english: 'Move this name into the language files and read it with t()',
+  english: 'Move this name into the language files and read it with t(); the name of a product goes into NOT_A_WORD in controlNames.ts',
 };
 
 function split(line: string): { key: string; count: number } {
@@ -94,6 +94,7 @@ describe('controls-have-names', () => {
       ['an svg', '<a href="/x"><svg viewBox="0 0 1 1"><path /></svg></a>'],
       ['a picture without words', '<a href="/x"><img src="a.png" alt="" /></a>'],
       ['words that are hidden from a screen reader', '<button><span aria-hidden="true">{label}</span></button>'],
+      ['words that only a wide window shows', '<button><Plus /><span className="hidden sm:inline">{t("add")}</span></button>'],
       ['an empty name', '<button aria-label=""><X /></button>'],
       ['a name that is undefined', '<button aria-label={undefined}><X /></button>'],
       ['an input that is a button', '<input type="button" onClick={go} />'],

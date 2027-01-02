@@ -3416,6 +3416,10 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     const dialog = screen.getByTestId('ticket-invoice-blocked');
     expect(dialog).toHaveTextContent(/delete the draft and create the invoice again, or issue the draft and create a second invoice/);
     expect(dialog).not.toHaveTextContent(/set a rate and create the invoice again/);
+    // A press beside it keeps the list: reading it again would make a second draft.
+    fireEvent.mouseDown(screen.getByRole('dialog').parentElement!);
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.getByTestId('ticket-invoice-blocked')).toBeInTheDocument();
   });
 
   it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {

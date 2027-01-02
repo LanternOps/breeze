@@ -437,6 +437,13 @@ describe('InvoiceDetail', () => {
     expect(within(screen.getByTestId('invoice-stripe-nudge')).getByRole('link', { name: 'Set up' })).toHaveAttribute('href', '/integrations#stripe');
   });
 
+  it('does not ask to connect Stripe when the connection could not be read', async () => {
+    render(<InvoiceDetail detail={{ ...issued, stripeConnected: null }} onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('invoice-detail')).toBeInTheDocument());
+    expect(screen.queryByTestId('invoice-stripe-nudge')).toBeNull();
+    expect(screen.getByTestId('invoice-pay-link')).toBeInTheDocument();
+  });
+
   it('offers no Stripe set-up to someone who may not connect it', async () => {
     authPerms.permissions = [{ resource: 'invoices', action: 'read' }, { resource: 'invoices', action: 'write' }, { resource: 'invoices', action: 'send' }];
     try {

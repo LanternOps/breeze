@@ -29,7 +29,7 @@ export function formatTimeAgo(dateString: string): string {
  * Deadlines are the one place the console looks FORWARD, and neither existing
  * helper can express that — `formatTimeAgo` computes `now - date`, so a future
  * instant collapses to "now", and `formatRelativeTime` in `lib/utils.ts` is
- * past-only with hardcoded English strings. `Intl.RelativeTimeFormat` handles
+ * past-only. `Intl.RelativeTimeFormat` handles
  * the direction and the locale here, same as `formatTimeAgo`.
  *
  * Returns `null` — not a formatted string — for an unparseable stamp or an

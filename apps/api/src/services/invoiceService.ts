@@ -1058,7 +1058,7 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   // Best-effort, same fail-closed rationale as the Stripe lookup above: a
   // lookup failure (e.g. no accounting connection row) must never fail the
   // whole invoice detail load.
-  const accountingSync = await getInvoiceAccountingSync(invoiceId, inv.partnerId, actor.partnerWide === true).catch(() => null);
+  const accountingSync = await withDbTransactionIfHeld(() => getInvoiceAccountingSync(invoiceId, inv.partnerId, actor.partnerWide === true)).catch(() => null);
   // Draft BILL TO fallback (sweep paper cut #16): a draft has no bill-to
   // snapshot yet (billToName/billToAddress/billToTaxId are stamped only at
   // issue — issueInvoice below), so the detail card would otherwise show "No
@@ -1598,13 +1598,14 @@ export function summarizeBlocked(blocked: Record<string, DraftLineSpec[]>): Bloc
 export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string;
   /** Whether the entry is approved: then only a person who may change every entry can set its rate. */
   isApproved: boolean;
-  /** Timesheet day (`YYYY-MM-DD`) and technician of the entry, when known. */
+  /** Timesheet day (`YYYY-MM-DD`) and technician of the entry, when known. The name only for who sees the time of everybody. */
   day?: string; technicianId?: string; technicianName?: string }
 
-export function summarizeMissingRate(missing: MissingRateSpec[]): MissingRateEntry[] {
+/** `withNames`: the technician's name goes to who sees the time of everybody. */
+export function summarizeMissingRate(missing: MissingRateSpec[], withNames: boolean): MissingRateEntry[] {
   return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity, isApproved: m.isApproved,
     ...(m.day ? { day: m.day } : {}), ...(m.technicianId ? { technicianId: m.technicianId } : {}),
-    ...(m.technicianName ? { technicianName: m.technicianName } : {}) }));
+    ...(withNames && m.technicianName ? { technicianName: m.technicianName } : {}) }));
 }
 
 /** Shared tail of both assembly paths: materialize only the header-currency
@@ -1620,7 +1621,7 @@ async function finishAssembly(
   actor: InvoiceActor
 ) {
   const blockedByCurrency = summarizeBlocked(gathered.blockedByCurrency);
-  const missingRate = summarizeMissingRate(gathered.missingRate);
+  const missingRate = summarizeMissingRate(gathered.missingRate, actor.seesAllTime === true);
   // #8181: entries a block of hours will bill at its period close. Always on
   // the result (and on every empty-gather 409) so the caller can say why work
   // it can see did not land on the draft.

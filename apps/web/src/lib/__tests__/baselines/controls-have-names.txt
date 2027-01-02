@@ -62,7 +62,6 @@ components/devices/DeviceSoftwareInventory.tsx DeviceSoftwareInventory control 2
 components/devices/FilterValueEditor.tsx FilterValueEditor field 1
 components/devices/FilterValueEditor.tsx NamedMultiSelect field 3
 components/devices/FilterValueEditor.tsx SoftwareMultiSelect field 3
-components/devices/LinkVmHostModal.tsx LinkVmHostModal english 2
 components/devices/ScriptPickerModal.tsx ScriptPickerModal control 2
 components/devices/ScriptPickerModal.tsx ScriptPickerModal field 2
 components/discovery/NetworkBaselinesPanel.tsx NetworkBaselinesPanel field 3

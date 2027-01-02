@@ -2,7 +2,7 @@ import type { FleetVulnerability, SoftwareGroup } from '../../lib/api/vulnerabil
 
 /**
  * "Is there a patch?" — one answer for every lens on the page (#9533). See
- * PATCH_EXPLANATION in vulnExplanations.ts for the user-facing legend.
+ * `patchExplanation` in vulnExplanations.ts for the user-facing legend.
  *
  * - `ready`  — a managed patch is pending on the device AND approved for the
  *              partner (the server's Remediate resolver, #7499).

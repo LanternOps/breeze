@@ -86,7 +86,7 @@ async function entryStatusById(id: string) {
 }
 
 function actor(f: Fixture): InvoiceActor {
-  return { userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId] };
+  return { userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId], seesAllTime: true };
 }
 function ctx(f: Fixture): DbAccessContext {
   return { scope: 'partner', orgId: null, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [f.partnerId], userId: f.userId };
@@ -237,5 +237,15 @@ describe.runIf(RUN)('assembly after an org currency change (spec §7/§14, #3776
     expect(out.invoice.total).toBe('80.00');
     expect(new Map(out.missingRate.map((m) => [m.timeEntryId, m.isApproved]))).toEqual(new Map([[approvedId, true], [openId, false]]));
     expect(out.missingRate.map((m) => [m.technicianId, m.technicianName])).toEqual([[f.userId, f.userName], [f.userId, f.userName]]);
+  });
+
+  it('(h) who sees only their own time gets the id of the technician and no name', async () => {
+    const f = await seedFixture();
+    await addNullRateEntry(f);
+    await addGbpPart(f);
+    const out = await withDbAccessContext(ctx(f), () => svc.assembleDraftFromOrg(range(f), { ...actor(f), seesAllTime: false }));
+    expect(out.missingRate).toHaveLength(1);
+    expect(out.missingRate[0]).toMatchObject({ technicianId: f.userId });
+    expect(out.missingRate[0]).not.toHaveProperty('technicianName');
   });
 });

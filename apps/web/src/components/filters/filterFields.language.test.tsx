@@ -23,10 +23,13 @@ describe('the names of the filter fields', () => {
     render(<FieldSelector value="osVersion" onChange={() => {}} fields={FILTER_FIELDS} />);
     fireEvent.click(screen.getByTestId('condition-field-button'));
     expect(screen.getByTestId('condition-field-osVersion')).toHaveTextContent('OS Version');
+    expect(screen.getByText('Operating System')).toBeInTheDocument();
     await act(async () => { await applyLocale('de-DE'); });
     expect(screen.getByTestId('condition-field-button')).toHaveTextContent('Betriebssystemversion');
     expect(screen.getByTestId('condition-field-osVersion')).toHaveTextContent('Betriebssystemversion');
     expect(screen.getByTestId('condition-field-groupId')).toHaveTextContent('Gruppenmitgliedschaft.');
+    expect(screen.getByText('Betriebssystem')).toBeInTheDocument();
+    expect(screen.queryByText('Operating System')).toBeNull();
   });
 
   it('are found by the word the person reads', async () => {

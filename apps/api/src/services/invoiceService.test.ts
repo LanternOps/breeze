@@ -2150,14 +2150,15 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
   });
 
   it('(h2) a rate-less entry answers its day and technician when they are known, and nothing else', () => {
-    expect(svc.summarizeMissingRate([
-      { ...gap('te-known'), isApproved: true, day: '2026-06-03', technicianId: 'u-tech', technicianName: 'Tech One' },
-      gap('te-unknown')
-    ])).toEqual([
+    const known = { ...gap('te-known'), isApproved: true, day: '2026-06-03', technicianId: 'u-tech', technicianName: 'Tech One' };
+    expect(svc.summarizeMissingRate([known, gap('te-unknown')], true)).toEqual([
       { timeEntryId: 'te-known', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: true, day: '2026-06-03', technicianId: 'u-tech', technicianName: 'Tech One' },
       { timeEntryId: 'te-unknown', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: false }
     ]);
-    expect(svc.summarizeMissingRate([gap('te-unknown')])[0]).not.toHaveProperty('day');
+    expect(svc.summarizeMissingRate([gap('te-unknown')], true)[0]).not.toHaveProperty('day');
+    // The name goes with the time of everybody; the id is enough to know an entry of one's own.
+    expect(svc.summarizeMissingRate([known], false)[0]).toMatchObject({ technicianId: 'u-tech' });
+    expect(svc.summarizeMissingRate([known], false)[0]).not.toHaveProperty('technicianName');
   });
 
   it('(i) org: rate-less time alongside an included row → response.missingRate lists it and it is never materialized', async () => {

@@ -377,6 +377,8 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
 
   function contentOfElement(opening: Opening, depth: number): Content {
     if (isOn(attribute(opening, 'aria-hidden'))) return 'none';
+    // `hidden sm:inline`: no name in a narrow window.
+    if ((literal(attribute(opening, 'className')) ?? '').split(/\s+/).includes('hidden')) return 'none';
     if (named(opening, ['aria-label', 'aria-labelledby', 'title'])) return 'some';
     const tag = opening.tagName.getText();
     const spread = spreadOf(opening) === 'plain' ? 'none' : 'maybe';

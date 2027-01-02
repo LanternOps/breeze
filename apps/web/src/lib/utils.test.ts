@@ -99,7 +99,7 @@ describe('in another language', () => {
     [59 * 60_000 + 40_000, 'vor 59 Minuten'],
     [100 * 60_000, 'vor 1 Stunde'],
     [23 * 3_600_000 + 40 * 60_000, 'vor 23 Stunden'],
-    [47 * 3_600_000, 'gestern'],
+    [47 * 3_600_000, 'vor 1 Tag'],
     [6 * 24 * 3_600_000 + 14 * 3_600_000, 'vor 6 Tagen'],
   ])('an age of %i ms is %s', (ageMs, text) => {
     vi.useFakeTimers();
