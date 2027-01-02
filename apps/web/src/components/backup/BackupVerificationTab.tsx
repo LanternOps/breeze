@@ -66,9 +66,12 @@ type DeviceStatus = 'online' | 'offline' | 'maintenance' | 'decommissioned' | 'q
 export default function BackupVerificationTab({
   deviceId,
   deviceStatus,
+  timezone,
 }: {
   deviceId: string;
   deviceStatus?: DeviceStatus;
+  /** The zone of the other times on the page; without it, the zone of the browser. */
+  timezone?: string | null;
 }) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
@@ -381,7 +384,7 @@ export default function BackupVerificationTab({
         {verifications.length === 0 ? historyError !== null ? null : (
           <p className="text-sm text-muted-foreground">{noHistory}</p>
         ) : (
-          <VerificationHistoryList verifications={verifications} limit={HISTORY_LIMIT} />
+          <VerificationHistoryList verifications={verifications} limit={HISTORY_LIMIT} timezone={timezone} />
         )}
       </div>
     </div>
