@@ -200,15 +200,18 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision, ref
   const dismissAsked = async (note: string) => {
     if (!question || dismissing) return;
     setDismissing(true);
+    let refused: FleetFinding[] = [];
     try {
       const outcome = await dismissFindings(question.findings, note, t);
+      if (!outcome.signedOut) refused = outcome.failed.map(({ finding }) => finding);
       selection.untickRows(outcome.dismissed);
       applyChanges(outcome.dismissed, { reread: outcome.failed.length > 0 });
       showDismissOutcome(outcome, t);
     } finally {
-      answered.current = true;
+      answered.current = refused.length === 0;
       setDismissing(false);
-      setQuestion(null);
+      // What was refused is asked about again, with the reason.
+      setQuestion(refused.length > 0 ? { ...question, findings: refused, gone: 0 } : null);
     }
   };
 

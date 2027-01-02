@@ -245,6 +245,8 @@ that belongs to this object missing from its record?
     `holdsPage: false`.
   - `apps/web/src/components/shared/windowsAskBeforeTheyClose.test.ts` holds
     this rule. A window that needs no question stands there with the reason.
+    It reads a `ConfirmDialog` with a text field too. Where the first question
+    would be amber as well, use a `Dialog`, so that the two can be told apart.
 - When the server has answered a change, the window closes, then the message
   appears, then the list is read. The row shows what was saved at once. Where
   the answer does not hold all of it, the row opens again only after the read

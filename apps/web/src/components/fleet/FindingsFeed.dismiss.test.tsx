@@ -201,6 +201,23 @@ describe('dismissing several findings', () => {
     expect(screen.getByTestId('findings-bulk-count')).toHaveTextContent('2 selected');
   });
 
+  it('asks again about the ones that failed, with the reason that was typed, and closes when they are done', async () => {
+    server = rows(3);
+    answers.f2 = () => json({ error: 'Finding is already resolved' }, 400);
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    ask();
+    fireEvent.change(screen.getByTestId('findings-dismiss-note'), { target: { value: 'printers of the old office' } });
+    confirm();
+    await toast();
+    expect(screen.getByTestId('findings-dismiss-note')).toHaveValue('printers of the old office');
+    await waitFor(() => expect(screen.getByTestId('findings-dismiss-note').closest('[role="dialog"]')).toHaveTextContent('Dismiss 1 finding'));
+    delete answers.f2;
+    confirm();
+    await waitFor(() => expect(screen.queryByTestId('findings-dismiss-note')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('finding-row-f2')).toBeNull());
+  });
+
   it('does not say that one was not dismissed when the server broke off, and shows what became of it', async () => {
     answers.f1 = () => {
       server = server.map((f) => (f.id === 'f1' ? { ...f, status: 'dismissed' } : f));
@@ -240,7 +257,9 @@ describe('dismissing several findings', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]![0]).toMatchObject({ type: 'error', message: '0 of 2 findings dismissed' });
     expect(calls[0]![0].detail).toMatch(/^no answer came/);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The reason stays; one that was dismissed after all leaves the question with the next read.
+    await waitFor(() => expect(screen.getByTestId('findings-dismiss-note')).toBeEnabled());
+    expect(screen.getByTestId('findings-dismiss-note')).toHaveValue('noise');
     expect(box('f1').checked).toBe(true);
   });
 
