@@ -154,3 +154,11 @@ describe('add the alert to an existing ticket', () => {
     expect(screen.queryByTestId('alert-ticket-target-existing')).toBeNull();
   });
 });
+
+it('Cancel and "Add to ticket" stay on one line, below what is missing', async () => {
+  render(<CreateTicketFromAlertDialog {...props} />);
+  fireEvent.click(screen.getByTestId('alert-ticket-target-existing'));
+  const pair = screen.getByTestId('alert-ticket-cancel').parentElement!;
+  expect(pair).not.toHaveClass('flex-wrap');
+  expect([...pair.children]).toEqual([screen.getByTestId('alert-ticket-cancel'), screen.getByTestId('alert-ticket-submit')]);
+});
