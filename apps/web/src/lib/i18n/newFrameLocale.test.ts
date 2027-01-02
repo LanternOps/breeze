@@ -17,7 +17,7 @@ function swapTo(html: string): void {
 
 const hydrated = () => document.querySelectorAll('[ssr]').forEach((island) => island.removeAttribute('ssr'));
 /** Long enough for a wrong change of the language to be seen. */
-const settle = () => new Promise((done) => setTimeout(done, 30));
+const settle = () => new Promise<void>((done) => setTimeout(done, 30));
 
 describe('the language while a new frame hydrates', () => {
   beforeEach(async () => {
