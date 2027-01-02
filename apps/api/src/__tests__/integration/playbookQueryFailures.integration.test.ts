@@ -1,11 +1,12 @@
 /**
- * A caught query failure in the playbook clean-up stays with its own step: the
- * statements after it work and the transaction around it commits. Real PostgreSQL, because a mocked `db` cannot be aborted.
+ * A caught query failure in the playbook clean-up or in a playbook tool stays
+ * with its own step: the statements after it work and the transaction around it
+ * commits. Real PostgreSQL, because a mocked `db` cannot be aborted.
  */
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const bull = vi.hoisted(() => ({ processor: undefined as undefined | ((job: unknown) => Promise<unknown>) }));
@@ -21,9 +22,14 @@ vi.mock('../../services/retentionMetrics', async (importActual) => ({
   recordRetentionRun,
 }));
 
+import { db, withDbAccessContext } from '../../db';
 import { devices, playbookDefinitions, playbookExecutions } from '../../db/schema';
 import { createPlaybookRetentionWorker } from '../../jobs/playbookRetention';
-import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
+import type { AuthContext } from '../../middleware/auth';
+import { GENERIC_TOOL_ERROR_MESSAGE } from '../../services/aiToolErrors';
+import type { AiTool } from '../../services/aiTools';
+import { registerPlaybookTools } from '../../services/aiToolsPlaybooks';
+import { clearStatementFaults, failStatementsOn, failWritesOn } from './caughtQueryFaults';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -108,5 +114,40 @@ describe.skipIf(!SHOULD_RUN)('clean-up of playbook runs when a step fails', () =
     await expect(runJob()).rejects.toThrow('[PlaybookRetention] Both prune and stale-cancel operations failed');
     expect(await state()).toEqual({ old: 'completed', stale: 'running' });
     expect(recordRetentionRun).not.toHaveBeenCalled();
+  });
+});
+
+describe.skipIf(!SHOULD_RUN)('playbook tools when their query fails', () => {
+  const tools = new Map<string, AiTool>();
+  registerPlaybookTools(tools);
+
+  it.each<[string, () => Promise<void>]>([
+    ['list_playbooks', () => failStatementsOn('playbook_definitions')],
+    ['execute_playbook', () => failWritesOn('playbook_executions', { ops: 'INSERT' })],
+    ['get_playbook_history', () => failStatementsOn('playbook_executions')],
+  ])('%s answers with its sentence and the request goes on', async (name, breakQuery) => {
+    const { orgId, userId, deviceId, playbookId } = await seed();
+    const auth = {
+      principal: { kind: 'user_session' },
+      user: { id: userId, email: 'operator@example.com', name: 'Operator', isPlatformAdmin: false },
+      token: {} as AuthContext['token'],
+      partnerId: null,
+      orgId,
+      scope: 'organization',
+      accessibleOrgIds: [orgId],
+      orgCondition: () => undefined,
+      canAccessOrg: (candidate: string) => candidate === orgId,
+    } as unknown as AuthContext;
+    await breakQuery();
+
+    const answer = await withDbAccessContext({ scope: 'organization', orgId, accessibleOrgIds: [orgId] }, async () => {
+      const raw = await tools.get(name)!.handler({ deviceId, playbookId }, auth);
+      await db.update(devices).set({ hostname: 'after-the-failure' }).where(eq(devices.id, deviceId));
+      return JSON.parse(raw);
+    });
+
+    expect(answer).toEqual({ error: `${name} failed: ${GENERIC_TOOL_ERROR_MESSAGE}` });
+    const [device] = await getTestDb().select({ hostname: devices.hostname }).from(devices).where(eq(devices.id, deviceId));
+    expect(device!.hostname).toBe('after-the-failure');
   });
 });
