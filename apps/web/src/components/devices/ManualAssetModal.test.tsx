@@ -314,8 +314,12 @@ describe('ManualAssetModal asks before it closes', () => {
     await act(async () => answer(jsonResponse({ success: true })));
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    // Who stays sees the link, and cannot make a second one.
+    fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('manual-asset-unlink-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('manual-asset-link-device-button')).toBeNull();
+    expect(screen.getByTestId('manual-asset-location')).toHaveValue('Closet C');
   });
 
   it('a link closes it at once when nothing was typed', async () => {

@@ -377,6 +377,7 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
     await saveAsGroup('Windows fleet');
     expect((await screen.findByTestId('group-form-error')).textContent).toContain('already exists');
     fireEvent.click(within(screen.getByTestId('device-group-form-dialog')).getByRole('button', { name: /^Cancel$/i }));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('device-group-form-dialog')).toBeNull());
     await flush();
     expect(onSubmit).not.toHaveBeenCalled();

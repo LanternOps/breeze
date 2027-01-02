@@ -45,6 +45,7 @@ export function useUnsavedForms(options: {
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: dirtyForms.length > 0,
     holdsPage: false,
+    belowWindows: true,
     closesOnHash: viewOf ? (next) => viewOf(next) !== view : false,
     onClose: () => change.current(),
     question: {

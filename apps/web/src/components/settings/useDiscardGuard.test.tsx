@@ -9,6 +9,7 @@ vi.mock('astro:transitions/client', () => ({ navigate }));
 import { navigateTo } from '@/lib/navigation';
 import { confirmLeave } from '@/lib/unsavedWork';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
+import { UnsavedFormsContext, useUnsavedForm, useUnsavedForms } from './unsavedForms';
 import { useDiscardGuard } from './useDiscardGuard';
 
 const TITLE = 'Discard unsaved changes?';
@@ -269,6 +270,72 @@ describe('useDiscardGuard and another hash of the same page', () => {
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await settle();
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#window');
+  });
+
+  it('the router that loads the page again for the step does not ask a second time', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<Window dirty />);
+    await back();
+    window.addEventListener('popstate', () => document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true })), { once: true });
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await settle();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('#list');
+    vi.restoreAllMocks();
+  });
+
+  it('a page that closes the window itself for the step is not asked again', async () => {
+    const onClose = vi.fn();
+    render(<Window dirty onClose={onClose} />);
+    await back();
+    const close = () => fireEvent.click(screen.getByText('close'));
+    window.addEventListener('popstate', close, { once: true });
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(asked()).toBeNull();
+  });
+
+  it('a link in the window that wrote the address asks once, and the address stays', async () => {
+    const onClose = vi.fn();
+    render(<Window dirty onClose={onClose} />);
+    act(() => { window.location.hash = 'contacts'; });
+    fireEvent.click(screen.getByText('close'));
+    await settle();
+    expect(window.location.hash).toBe('#contacts');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('another search, filter, order or page of the list behind it is not asked about', async () => {
+    render(<Window dirty />);
+    act(() => { window.location.hash = '#window&q=b&checks.page=2&sort=name.asc'; });
+    await settle();
+    expect(asked()).toBeNull();
+    act(() => { window.location.hash = '#window&q=b&site=a'; });
+    await settle();
+    expect(asked()).not.toBeNull();
+  });
+});
+
+describe('a window on a tab whose cards the page knows', () => {
+  function Form({ busy }: { busy: boolean }) {
+    useUnsavedForm(true);
+    return <Window dirty busy={busy} question={{ title: 'Window?', message: '', confirmLabel: 'Discard' }} />;
+  }
+  function Page({ busy }: { busy: boolean }) {
+    const { register, leaveViewDialog } = useUnsavedForms({ view: 'window', viewOf: (hash) => hash });
+    return <UnsavedFormsContext.Provider value={register}><Form busy={busy} />{leaveViewDialog}</UnsavedFormsContext.Provider>;
+  }
+
+  it.each([[false, ['Window?']], [true, []]])('with a request on its way: %s, the questions are %s', async (busy, titles) => {
+    history.replaceState({ index: 0 }, '', '/devices#list');
+    history.pushState({ index: 1 }, '', '/devices#window');
+    render(<Page busy={busy} />);
+    act(() => history.back());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryAllByRole('dialog').map((dialog) => dialog.getAttribute('aria-label') ?? dialog.textContent!.slice(0, 7))).toEqual(titles);
     expect(window.location.hash).toBe('#window');
   });
 });

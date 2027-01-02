@@ -3,6 +3,7 @@ import { CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { Patch } from './PatchList';
+import { parsePatchesHash } from './patchesHash';
 import { Dialog } from '../shared/Dialog';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
@@ -156,6 +157,9 @@ export default function PatchApprovalModal({
     dirty: open && Boolean(patch) && (notes.trim() !== '' || deferUntil !== suggestedDeferUntil),
     busy: isSubmitting,
     onClose,
+    // The Patches page closes it for another ring only; on a device another tab takes it along.
+    closesOnHash: (next, current) => window.location.pathname !== '/patches'
+      || parsePatchesHash(next).ringId !== parsePatchesHash(current).ringId,
   });
 
   if (!patch) return null;

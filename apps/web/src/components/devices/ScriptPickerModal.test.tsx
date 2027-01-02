@@ -1,4 +1,4 @@
-import { expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
+import { hashAsks, expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
 import { i18n, loadLocale } from '@/lib/i18n';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -1550,4 +1550,16 @@ describe('ScriptPickerModal asks before it closes', () => {
     expect(message()).toHaveValue('hello');
     await expectAsks(window);
   });
+});
+
+it('Back asks where the picker goes with its row, and not on the pages that keep it open', async () => {
+  fetchWithAuthMock.mockResolvedValue(makeJsonResponse(SCRIPTS_DATA));
+  render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} deviceHostname="ws" deviceOs="linux" />);
+  fireEvent.click((await screen.findByText('With Params')).closest('button')!);
+  fireEvent.change(await screen.findByLabelText(/message/i), { target: { value: 'hello' } });
+  window.history.replaceState({}, '', '/software');
+  expect(await hashAsks('devices', 'versions')).toBe(true);
+  window.history.replaceState({}, '', '/devices/d-1');
+  expect(await hashAsks('patches', 'overview')).toBe(false);
+  window.history.replaceState({}, '', '/');
 });

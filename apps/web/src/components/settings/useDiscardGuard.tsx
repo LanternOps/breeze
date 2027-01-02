@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { guardHashChange, type HashWork } from '@/lib/unsavedWork';
+import { closesForHash, guardHashChange, type HashWork } from '@/lib/unsavedWork';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 
@@ -22,21 +22,29 @@ type DiscardGuardOptions = {
   /**
    * Whether another hash closes the window or changes what it shows, such as
    * Back to the tab before: then it asks first. Both come without the `#`.
-   * Defaults to every change, and to none where `holdsPage` is false. Say false
-   * for a window that stays open, or that shows its text again when it opens.
+   * Defaults to every change but that of a list behind it (its search, filter,
+   * order and page), and to none where `holdsPage` is false. Say false for a window that stays open, or that shows its text
+   * again when it opens.
    */
   closesOnHash?: boolean | ((next: string, current: string) => boolean);
+  /** The question of the page about the cards of a tab: every window lies over it. */
+  belowWindows?: boolean;
 };
 
+/** The keys of the shared list (`shared/list/useListHashState.ts`), also with the name of their list before them. */
+const LIST_KEY = /^(?:[^=]*\.)?(?:filters|q|sort|page|size)=/;
+const shown = (hash: string) => hash.split('&').filter((part) => !LIST_KEY.test(part)).join('&');
+const showsAnother = (next: string, current: string) => shown(next) !== shown(current);
+
 /** Part of the question: a window that does not draw it cannot ask, so the step is not held for it. */
-function HashStep({ work }: { work: HashWork }) {
+function HashStep({ work, below }: { work: HashWork; below: boolean }) {
   const latest = useRef(work);
   latest.current = work;
   useEffect(() => guardHashChange({
     loses: (next, current) => latest.current.loses(next, current),
     busy: () => latest.current.busy(),
     ask: (go) => latest.current.ask(go),
-  }), []);
+  }, { below }), [below]);
   return null;
 }
 
@@ -55,7 +63,7 @@ function HashStep({ work }: { work: HashWork }) {
  * dialog, if it would close the window (`closesOnHash`). Of two windows over
  * each other only the upper one asks.
  */
-export function useDiscardGuard({ dirty, busy = false, onClose, question, holdsPage = true, closesOnHash = holdsPage }: DiscardGuardOptions): {
+export function useDiscardGuard({ dirty, busy = false, onClose, question, holdsPage = true, closesOnHash = holdsPage && showsAnother, belowWindows = false }: DiscardGuardOptions): {
   requestClose: () => void;
   discardDialog: ReactNode;
   release: () => void;
@@ -83,13 +91,19 @@ export function useDiscardGuard({ dirty, busy = false, onClose, question, holdsP
     requestClose: () => {
       if (busy) return;
       step.current = null;
-      if (isDirty()) setAsking(true);
-      else onClose();
+      const answered = closesForHash();
+      if (isDirty() && !answered) {
+        setAsking(true);
+        return;
+      }
+      if (answered) release();
+      onClose();
     },
     discardDialog: (
       <>
       {closesOnHash !== false && dirty !== false && (
         <HashStep
+          below={belowWindows}
           work={{
             loses: (next, current) =>
               !released.current && isDirty() && (closesOnHash === true || closesOnHash(next, current)),

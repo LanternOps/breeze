@@ -336,6 +336,8 @@ export default function ScriptPickerModal({
       && Object.keys(paramValues).some((name) => paramValues[name] !== paramDefaults[name]),
     busy: scheduling,
     onClose,
+    // The pages of the devices draw it beside their tabs and lists, where it stays. Elsewhere it goes with its row.
+    closesOnHash: () => !/^\/devices(?:\/|$)/.test(window.location.pathname),
   });
 
   const systemsFor = (script: Script) =>

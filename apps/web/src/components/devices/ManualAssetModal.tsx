@@ -144,6 +144,8 @@ export default function ManualAssetModal({
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
   const [linkBusy, setLinkBusy] = useState(false);
+  /** The link made in this window; the asset was handed over before it. */
+  const [ownLink, setOwnLink] = useState<string | null>(null);
   const formId = useId();
   const contactRef = useRef<HTMLInputElement>(null);
 
@@ -153,6 +155,7 @@ export default function ManualAssetModal({
     setCreated(null);
     setOutcomeUnknown(null);
     setSubmitting(false);
+    setOwnLink(null);
   }, [isOpen, given, organizationId]);
 
   // Seed the form whenever the modal opens (create) or the edited row changes.
@@ -348,6 +351,7 @@ export default function ManualAssetModal({
     // The link genuinely succeeded — a throw here must not read back as a
     // failed link (runAction's own catch above already handled that case).
     try {
+      setOwnLink(targetId);
       onSaved();
       setLinked(true);
     } catch (err) {
@@ -372,6 +376,7 @@ export default function ManualAssetModal({
     } finally {
       setLinkBusy(false);
     }
+    setOwnLink(null);
     try {
       onSaved();
     } catch (err) {
@@ -404,12 +409,9 @@ export default function ManualAssetModal({
 
   if (!isOpen) return null;
 
-  const linkedTarget = existing?.linkedDeviceId
-    ? linkableDevices.find((d) => d.id === existing.linkedDeviceId)
-    : existing?.linkedDiscoveredAssetId
-      ? linkableDevices.find((d) => d.id === existing.linkedDiscoveredAssetId)
-      : null;
-  const isLinked = !!(existing?.linkedDeviceId || existing?.linkedDiscoveredAssetId);
+  const linkedId = ownLink || existing?.linkedDeviceId || existing?.linkedDiscoveredAssetId;
+  const linkedTarget = linkedId ? linkableDevices.find((d) => d.id === linkedId) : null;
+  const isLinked = Boolean(linkedId);
   const title = readOnly
     ? t('manualAssetModal.viewTitle')
     : isEdit ? t('manualAssetModal.editTitle') : t('manualAssetModal.addTitle');

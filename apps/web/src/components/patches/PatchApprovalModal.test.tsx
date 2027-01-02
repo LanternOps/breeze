@@ -1,4 +1,4 @@
-import { expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
+import { hashAsks, expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -493,4 +493,17 @@ describe('PatchApprovalModal asks before it closes', () => {
     expect(notes()).toHaveValue('Breaks printing');
     await expectAsks(window);
   });
+});
+
+it('Back asks on a device, and on the Patches page only for another ring', async () => {
+  const RING = '11111111-1111-4111-8111-111111111111';
+  getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'partner-1', orgId: null });
+  render(<PatchApprovalModal open patch={PATCH} onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText(/Notes/i), { target: { value: 'Breaks printing' } });
+  window.history.replaceState({}, '', '/devices/d-1');
+  expect(await hashAsks('patches', 'overview')).toBe(true);
+  window.history.replaceState({}, '', '/patches');
+  expect(await hashAsks('patches/p-1', 'patches')).toBe(false);
+  expect(await hashAsks(`patches&ring=${RING}`, 'patches')).toBe(true);
+  window.history.replaceState({}, '', '/');
 });
