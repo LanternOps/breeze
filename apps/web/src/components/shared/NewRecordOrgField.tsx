@@ -3,15 +3,16 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { NewRecordOrg } from '../../hooks/useNewRecordOrg';
 import { useOrgStore } from '../../stores/orgStore';
+import { OrgChoice } from './OrgChoice';
 import ReadFailed from './ReadFailed';
 
 interface FieldProps {
   org: NewRecordOrg;
-  /** The id and test id of the select; `-unset` and `-failed` are added for its messages. */
+  /** The id and test id of the field; `-unset` and `-failed` are added for its messages. */
   id: string;
   /** Why Save waits, shown while no organization is chosen; null when Save was not held. */
   unsetMessage: string | null;
-  selectRef: RefObject<HTMLSelectElement | null>;
+  selectRef: RefObject<HTMLElement | null>;
 }
 
 /** Which organization a new record belongs to, and that the header does not change it. */
@@ -29,21 +30,19 @@ export function NewRecordOrgField({ org, id, unsetMessage, selectRef }: FieldPro
   const unset = org.orgId === null ? unsetMessage : null;
   return (
     <div className="max-w-md space-y-1">
-      <label htmlFor={id} className="block text-sm font-medium">{t('common:labels.organization')}</label>
-      <select
-        ref={selectRef}
+      <OrgChoice
+        fieldRef={selectRef}
         id={id}
-        data-testid={id}
+        label={t('common:labels.organization')}
+        options={organizations}
         value={org.orgId ?? ''}
-        onChange={(e) => org.choose(e.target.value)}
-        aria-busy={loading || undefined}
-        aria-invalid={unset !== null || undefined}
-        aria-describedby={unset !== null ? `${id}-unset` : undefined}
-        className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
-      >
-        <option value="" disabled>{loading ? t('common:states.loading') : t('scripts:scriptsPage.library.chooseOrg')}</option>
-        {organizations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-      </select>
+        onChange={org.choose}
+        chosenName={loading ? t('common:states.loading') : org.name}
+        unchosen={loading ? t('common:states.loading') : t('scripts:scriptsPage.library.chooseOrg')}
+        busy={loading}
+        invalid={unset !== null}
+        describedBy={unset !== null ? `${id}-unset` : undefined}
+      />
       {unset !== null && <p id={`${id}-unset`} role="alert" className="text-sm text-destructive" data-testid={`${id}-unset`}>{unset}</p>}
       {org.elsewhere && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="new-record-org-elsewhere">

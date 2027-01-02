@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
+import { OrgChoice } from '../shared/OrgChoice';
 import { showToast } from '../shared/Toast';
 import { useJwtClaims } from '@/lib/authScope';
 
@@ -89,13 +90,18 @@ export default function BillablesExportCard() {
           {t('billablesExport.to')}
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm" data-testid="billables-export-to" />
         </label>
-        <label className="text-xs">
-          {t('common:labels.organization')}
-          <select value={orgId} onChange={(e) => setOrgId(e.target.value)} className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm" data-testid="billables-export-org">
-            <option value="">{t('billablesExport.allOrganizations')}</option>
-            {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-        </label>
+        <div className="w-full sm:w-64">
+          <OrgChoice
+            testId="billables-export-org"
+            label={t('common:labels.organization')}
+            labelClassName="text-xs"
+            options={orgs}
+            first={{ id: '', name: t('billablesExport.allOrganizations') }}
+            value={orgId}
+            onChange={setOrgId}
+            className="mt-0.5 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+          />
+        </div>
         <button type="button" onClick={() => void download()} disabled={downloading} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50" data-testid="billables-export-download">
           {downloading ? t('billablesExport.exporting') : t('billablesExport.downloadCsv')}
         </button>

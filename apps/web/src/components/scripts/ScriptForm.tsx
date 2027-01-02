@@ -36,6 +36,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useListFocus } from '../shared/list/useListFocus';
+import { OrgChoice } from '../shared/OrgChoice';
 import ReadFailed from '../shared/ReadFailed';
 import PermissionFieldset, { ReadOnlyNote } from '../settings/PermissionFieldset';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
@@ -532,6 +533,7 @@ export default function ScriptForm({
   const watchOsTypes = watch('osTypes');
   const watchParameters = watch('parameters');
   const watchAvailability = watch('availability');
+  const watchOrgId = watch('orgId');
   const watchContent = watch('content');
   const watchSeverity = watch('exitCodeSeverityMapping');
 
@@ -843,21 +845,20 @@ export default function ScriptForm({
           </label>
           {watchAvailability === 'org' && (
             <div className="mt-2 space-y-1 pl-6">
-              <label htmlFor="script-org" className="text-xs font-medium text-muted-foreground">
-                {t('common:labels.organization')}
-              </label>
-              <select
+              <OrgChoice
                 id="script-org"
-                aria-invalid={ownerAtPicker ? true : undefined}
-                aria-describedby={ownerAtPicker ? 'script-org-error' : undefined}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                {...register('orgId', { onChange: settleOwner })}
-              >
-                <option value="">{t('scriptForm.availability.selectOrganization')}</option>
-                {organizations.map(org => (
-                  <option key={org.id} value={org.id}>{org.name}</option>
-                ))}
-              </select>
+                label={t('common:labels.organization')}
+                labelClassName="text-xs font-medium text-muted-foreground"
+                options={organizations}
+                value={watchOrgId ?? ''}
+                onChange={(orgId) => {
+                  settleOwner();
+                  setValue('orgId', orgId, { shouldDirty: true });
+                }}
+                first={{ id: '', name: t('scriptForm.availability.selectOrganization') }}
+                invalid={Boolean(ownerAtPicker)}
+                describedBy={ownerAtPicker ? 'script-org-error' : undefined}
+              />
               {ownerAtPicker && (
                 <p id="script-org-error" role="alert" className="text-xs text-destructive">{ownerAtPicker}</p>
               )}

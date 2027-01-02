@@ -6,6 +6,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { Dialog } from '../shared/Dialog';
+import { OrgChoice } from '../shared/OrgChoice';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
@@ -214,25 +215,17 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           {fleet.isFleetScope && (
-            <Field label={t('common:labels.organization')}>
-              {(id) => (
-                <select
-                  id={id}
-                  value={fleet.orgId}
-                  onChange={(e) => fleet.setOrgId(e.target.value)}
-                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                >
-                  <option value="" disabled>
-                    {t('common:layout.org.noSelection')}
-                  </option>
-                  {fleet.organizations.map((org) => (
-                    <option key={org.id} value={org.id}>
-                      {org.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
+            <div>
+              <OrgChoice
+                label={t('common:labels.organization')}
+                labelClassName="mb-1 block text-sm font-medium"
+                options={fleet.organizations}
+                value={fleet.orgId}
+                onChange={fleet.setOrgId}
+                unchosen={t('common:layout.org.noSelection')}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              />
+            </div>
           )}
 
           <Field label={t('dnsSecurityAddDnsIntegrationModal.fields.provider')}>

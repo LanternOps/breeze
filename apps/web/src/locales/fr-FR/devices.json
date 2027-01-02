@@ -4996,6 +4996,8 @@
     "rangeError": "Choisissez une période de 1 à 400 jours UTC.",
     "exportError": "L’export des preuves a échoué. Réessayez.",
     "siteError": "Impossible de charger les sites. Actualisez pour réessayer.",
+    "siteSearch": "Rechercher par site ou organisation…",
+    "siteNoMatch": "Aucun site correspondant.",
     "loading": "Chargement des données de synchronisation de l’heure…",
     "loadError": "Impossible de charger les données de synchronisation de l’heure.",
     "retry": "Réessayer",

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { Dialog } from '../shared/Dialog';
+import { OrgChoice } from '../shared/OrgChoice';
 import ReadFailed from '../shared/ReadFailed';
 import type { Script } from './ScriptList';
 import { useScriptOwnerLock } from './useScriptLock';
@@ -27,20 +28,18 @@ export function ScriptTargetField({ id, label, value, onChange, organizations, a
   const { t } = useTranslation('scripts');
   return (
     <>
-      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
-      <select
+      <OrgChoice
         id={id}
-        data-testid={id}
+        label={label}
+        options={organizations}
+        first={allOrgs ? { id: 'partner', name: t('scriptsPage.library.allOrgs') } : undefined}
         value={value}
-        onChange={event => onChange(event.target.value)}
+        onChange={onChange}
+        unchosen={t('scriptsPage.library.chooseOrg')}
         disabled={disabled}
-        aria-describedby={help ? `${id}-help` : undefined}
+        describedBy={help ? `${id}-help` : undefined}
         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
-      >
-        {allOrgs && <option value="partner">{t('scriptsPage.library.allOrgs')}</option>}
-        <option value="" disabled>{t('scriptsPage.library.chooseOrg')}</option>
-        {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-      </select>
+      />
       {help && <p id={`${id}-help`} data-testid={`${id}-help`} className="text-sm text-muted-foreground">{help}</p>}
     </>
   );

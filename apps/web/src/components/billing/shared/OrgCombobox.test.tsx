@@ -211,6 +211,17 @@ describe('OrgCombobox', () => {
     expect(scrollWithinNearest).toHaveBeenLastCalledWith(screen.getByTestId('srv-list').children[1]);
   });
 
+  it('does not scroll under the pointer, which would bring another entry to where the click goes', () => {
+    render(<OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="srv" />);
+    fireEvent.click(screen.getByTestId('srv-trigger'));
+    vi.mocked(scrollWithinNearest).mockClear();
+    fireEvent.mouseEnter(screen.getByTestId('srv-option-org-3'));
+    expect(screen.getByTestId('srv-search')).toHaveAttribute('aria-activedescendant', screen.getByTestId('srv-list').children[2]!.id);
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId('srv-search'), { key: 'ArrowDown' });
+    expect(scrollWithinNearest).toHaveBeenLastCalledWith(screen.getByTestId('srv-list').children[3]);
+  });
+
   it('offers the next matches below the list while there are more, and the search keeps the focus', () => {
     const onMore = vi.fn();
     const props = { options: orgs, value: 'org-1', onSelect: vi.fn(), onQueryChange: vi.fn(), label: 'Customer', testId: 'srv' };
@@ -299,13 +310,13 @@ describe('OrgCombobox: a second line', () => {
     expect(screen.getByRole('option', { name: 'Sam Lee sam@example.com' })).toBeInTheDocument();
   });
 
-  it('leaves an entry without a detail as it was: one line that is cut, with the name as its tooltip', () => {
+  it('draws an entry without a detail as its name alone, which wraps and is its tooltip, too', () => {
     render(<OrgCombobox options={two} value="u2" onSelect={vi.fn()} label="User" testId="box" />);
     expect(screen.getByTestId('box-trigger')).toHaveTextContent(/^No Mail$/);
     fireEvent.click(screen.getByTestId('box-trigger'));
     const option = screen.getByTestId('box-option-u2');
     expect(option.children).toHaveLength(0);
-    expect(option).toHaveClass('truncate');
+    expect(option).toHaveClass('wrap-anywhere');
     expect(option).toHaveAttribute('title', 'No Mail');
   });
 });
