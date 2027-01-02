@@ -136,3 +136,52 @@ Refs #14905
 The narrow-window guard is green in English (360 and 1280 px) and in German (360, 768, 1024 and 1280 px). Unit tests cover the shade, the strip of quick filters, the factors and the contrast.
 
 No setting, table, route or permission is changed.
+
+## Round 2
+
+Four points about the quick filters, one commit each, on the same branch. Changed: `ChipStrip.tsx`, `FilterBar.tsx` and `FilterBar.test.tsx` in `components/shared/filter/`. `OverflowTabs.tsx` is as it was.
+
+| Point | Result | Commit |
+|---|---|---|
+| 1 The bar jumps while a person types | **fixed now**. `FilterBar` keeps the most room that the chips asked for since it was mounted. With no chip left, an empty place holds that room, also as a line of its own | `ec257cc25e` |
+| 2 Chips jump away under the pointer | **fixed now**. Their width is measured with the edges: ResizeObserver, resize, web font. A hidden page is not measured, and what was known stays | `ba2588dde9` |
+| 3 The timer after a press | **fixed now**. It ends with a scroll button, any focus in the strip, pointer down, touch and wheel | `1270322978` |
+| 4 The divider alone behind the search | **fixed now**. It belongs to the chips and goes when they stand under the search | `0d84209731` |
+
+**No loop.** Point 2: the width is taken from the first chip to the last one, and chips do not shrink, so a wider strip gives the same number. Point 4: the 9 px of the divider stay part of the room of the chips when it goes, so it cannot bring them back up. Shown in the browser: the bar of `/tickets` and of `/devices` was set to every width from 380 to 760 px, up and down again, in English and German. After three frames nothing in it changed any more, at any width.
+
+**Measured in the built application**, before = the head of round 1. English and German, 640, 768, 1024 and 1280 px:
+
+| | before | after |
+|---|---|---|
+| Discovery jobs, height of the bar while six letters are typed and deleted (5, 4, 3, 0 chips), English 768 px | 102, **70**, 102 px | 102 px all the time |
+| the same, English 640 px, German 640 and 768 px | 102, **70** with no chip, 102 px | 102 px all the time |
+| the same, 1024 and 1280 px | 70 px all the time | the same |
+| `/tickets/<id>` and back, first press on a chip, English 1280 px | the chip moves **111 px** to the right, a second click hits the search | 8 px to the left, a second click hits the same chip |
+| the same, German 1280 px | 46 px | 8 px to the left |
+| the same, English 1024 px | 7 px to the right | 8 px to the left |
+| the same, 640 and 768 px, German 1024 px | 0 px | 0 px |
+| `/tickets` opened directly, first press | 8 px at most, a second click hits the same chip | the same |
+| `/devices`, first press and typing | 0 px, the height stays | the same |
+| `/tickets`, chips 30 px wider after the page is open, English 1024 and 1280 px | 30 px too little room, a scroll button | all in view, no button |
+| `/tickets` and `/devices`, bar of 380 to 578 px in a window of 1280 px | the divider alone at each width | at none |
+
+- The 8 px that are left come from the check mark of the pressed chip: the chips need 16 px more, and the search gives them.
+- The zoom was imitated with another font size of the chips and a resize event. A real zoom of the browser was not tried.
+- The bar of the discovery jobs still gets 32 px higher with the first letter and lower with the last one deleted. That is the line with "Clear", at every width, and it was so before round 1. Left.
+- Below 640 px the chips have a line of their own, and it still goes when no chip is left. Left: there the bar does not wrap.
+- Until `/tickets` comes alive, the server's page does not know the width of the chips, and the search has its smallest width. A press in that moment does nothing yet. Left.
+
+**Seen red first:** 1 test for point 1, 1 for point 2, 5 for point 3 (one for each way to go on), 1 for point 4. Each ran against the commit before it. The one for point 4 was also run with only the new check taken out. Three older expectations got 9 px more, because the divider is part of the room now.
+
+| Check | Result |
+|---|---|
+| Web tests: each folder that uses the filter bar (45), and every test that reads the source from disk | 2189 of 2189 files passed, 42552 tests, 4 skipped, 1 todo |
+| `npx astro check` | 0 errors |
+| Narrow-window guard, German | 275 passed, 5 skipped (English only) |
+| Narrow-window guard, English | 144 passed |
+| `pnpm pre-pr` | 81 passed, **1 failed**: `golangci-lint`, as in round 1 (no `pcap.h` on this machine, no Go file changed) |
+
+Only Chromium was used. **To look at in a browser:** a real zoom (Ctrl and plus) on `/tickets`; on a phone, press a chip at the edge and swipe at once.
+
+When `useScrollEdges` moves to `scrollEdges.ts`, `ChipStrip.tsx` line 6 has to follow. It imports only that one.
