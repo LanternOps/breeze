@@ -100,6 +100,12 @@ async function accept({ field: id, confirm }: Asked, body: unknown) {
   expect(question()).toBeNull();
   expect(pageAsks()).toBe(false);
 }
+/** The question stands under the amber "Discard?": no icon, the normal main button. */
+const looksNeutral = (confirm: string) => {
+  const button = screen.getByTestId(confirm);
+  expect(button).toHaveClass('bg-primary');
+  expect(button.closest('[role="dialog"]')!.querySelector('svg')).toBeNull();
+};
 const press = async (id: string) => fireEvent.click(await screen.findByTestId(id));
 
 describe('a question with a text field asks before the text is lost', () => {
@@ -145,6 +151,7 @@ describe('a question with a text field asks before the text is lost', () => {
     render(<AgentCircuitNotice agentId="a1" agentName="Patch agent" openCircuits={[circuit as never]} selectedOrgId={null} onUnauthorized={() => {}} onReset={() => {}} />);
     const asked = { openIt: () => press('ai-agent-circuit-reset-a1-org-1'), field: 'ai-agent-circuit-reset-reason', confirm: 'ai-agent-circuit-reset-confirm' };
     await expectAsksItself(asked, 'The key was renewed');
+    looksNeutral(asked.confirm);
     await accept(asked, { success: true });
   });
 
@@ -190,6 +197,7 @@ describe('a question with a text field asks before the text is lost', () => {
     const { rerender } = render(view('Spooler'));
     const asked = { openIt: () => press('delegate-to-operator'), field: 'delegate-to-operator-service', confirm: 'delegate-to-operator-confirm', prefilled: 'Spooler' };
     await expectAsksItself(asked, 'W32Time');
+    looksNeutral(asked.confirm);
     // The alert behind it is read again: the field keeps its text, and that is still what was typed.
     rerender(view('W32Time'));
     expect(pageAsks()).toBe(true);

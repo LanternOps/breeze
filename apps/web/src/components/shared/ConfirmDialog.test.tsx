@@ -470,3 +470,15 @@ describe('what a screen reader says when the question opens', () => {
     expect(screen.getByRole('dialog', { name: 'Two' })).toHaveAccessibleDescription('Second');
   });
 });
+
+describe('how a question looks', () => {
+  it.each([
+    ['destructive', 1, 'bg-destructive'],
+    ['warning', 1, 'bg-warning'],
+    ['neutral', 0, 'bg-primary'],
+  ] as const)('%s', (variant, icons, button) => {
+    render(<ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="Dismiss" message="Why?" variant={variant} confirmTestId="confirm" />);
+    expect(screen.getByRole('dialog', { name: 'Dismiss' }).querySelectorAll('svg')).toHaveLength(icons);
+    expect(screen.getByTestId('confirm')).toHaveClass(button);
+  });
+});

@@ -6,7 +6,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { badgeClass } from '../../aiAgents/statusBadge';
 import { useDiscardGuard } from '../useDiscardGuard';
-import { Dialog } from '../../shared/Dialog';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useMayChange } from '../PermissionFieldset';
 import { OrgInText } from '../OrgName';
@@ -173,53 +173,33 @@ export default function AgentCircuitNotice({
         ))}
       </ul>}
       </SortedList>
-      <Dialog
+      <ConfirmDialog
         open={targetShown}
         onClose={requestClose}
+        onConfirm={() => void confirmReset()}
         title={t('aiAgentsPage.circuit.dialog.title')}
-        labelledBy={`${reasonId}-title`}
-        describedBy={`${reasonId}-message`}
-        maxWidth="md"
-        className="p-6"
+        message={t('aiAgentsPage.circuit.dialog.message', { agent: agentName, org: target?.orgName ?? '' })}
+        confirmLabel={t('aiAgentsPage.circuit.dialog.confirm')}
+        variant="neutral"
+        isLoading={submitting}
+        confirmDisabled={reason.trim().length < MIN_REASON_LENGTH}
+        confirmTestId="ai-agent-circuit-reset-confirm"
+        dialogTestId="ai-agent-circuit-reset-dialog"
       >
-        <div data-testid="ai-agent-circuit-reset-dialog">
-          <h2 id={`${reasonId}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">{t('aiAgentsPage.circuit.dialog.title')}</h2>
-          <p id={`${reasonId}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('aiAgentsPage.circuit.dialog.message', { agent: agentName, org: target?.orgName ?? '' })}</p>
-          <label htmlFor={reasonId} className="block text-sm font-medium text-foreground">
-            {t('aiAgentsPage.circuit.dialog.reasonLabel')}
-          </label>
-          <textarea
-            id={reasonId}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            maxLength={1000}
-            rows={3}
-            placeholder={t('aiAgentsPage.circuit.dialog.reasonPlaceholder')}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-            data-testid="ai-agent-circuit-reset-reason"
-          />
-        </div>
-        <div className="mt-6 flex shrink-0 justify-end gap-3">
-          <button
-            type="button"
-            onClick={requestClose}
-            aria-disabled={submitting}
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          >
-            {t('common:actions.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={submitting || reason.trim().length < MIN_REASON_LENGTH ? undefined : () => void confirmReset()}
-            aria-disabled={submitting || reason.trim().length < MIN_REASON_LENGTH}
-            aria-busy={submitting}
-            data-testid="ai-agent-circuit-reset-confirm"
-            className="rounded-md px-4 py-2 text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            {submitting ? t('common:states.processing') : t('aiAgentsPage.circuit.dialog.confirm')}
-          </button>
-        </div>
-      </Dialog>
+        <label htmlFor={reasonId} className="block text-sm font-medium text-foreground">
+          {t('aiAgentsPage.circuit.dialog.reasonLabel')}
+        </label>
+        <textarea
+          id={reasonId}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          maxLength={1000}
+          rows={3}
+          placeholder={t('aiAgentsPage.circuit.dialog.reasonPlaceholder')}
+          className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+          data-testid="ai-agent-circuit-reset-reason"
+        />
+      </ConfirmDialog>
       {discardDialog}
     </>
   );

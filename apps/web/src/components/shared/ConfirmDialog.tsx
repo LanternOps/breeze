@@ -12,7 +12,11 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   /** Label of the dismiss button. Defaults to Cancel. */
   cancelLabel?: string;
-  variant?: 'destructive' | 'warning';
+  /**
+   * `neutral` has no icon and the normal main button: for a question with a text
+   * field, which has to look unlike the amber "Discard?" that can open above it.
+   */
+  variant?: 'destructive' | 'warning' | 'neutral';
   /**
    * The answer is being sent. The question stays open until that has ended,
    * for Cancel, Escape and a click beside it alike; `onClose` is not called.
@@ -57,6 +61,12 @@ export interface ConfirmDialogProps {
 }
 
 const stayOpen = () => {};
+
+const CONFIRM_CLASS = {
+  destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
+  warning: 'bg-warning text-warning-foreground hover:bg-warning/90',
+  neutral: 'bg-primary text-primary-foreground hover:bg-primary/90',
+} as const;
 
 export function ConfirmDialog({
   open,
@@ -160,18 +170,20 @@ export function ConfirmDialog({
         // Reached by Tab, so the keyboard scrolls it too.
         {...(scrollBody ? { tabIndex: 0, role: 'group', 'aria-label': title } : {})}
       >
-        <div
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-            variant === 'destructive' ? 'bg-destructive/10' : 'bg-warning/10'
-          }`}
-        >
-          <Icon
-            className={`h-5 w-5 ${
-              variant === 'destructive' ? 'text-destructive' : 'text-warning'
+        {variant !== 'neutral' && (
+          <div
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+              variant === 'destructive' ? 'bg-destructive/10' : 'bg-warning/10'
             }`}
-            aria-hidden="true"
-          />
-        </div>
+          >
+            <Icon
+              className={`h-5 w-5 ${
+                variant === 'destructive' ? 'text-destructive' : 'text-warning'
+              }`}
+              aria-hidden="true"
+            />
+          </div>
+        )}
         {/* Else a long name, or an address without a space, would push the text past the window's edge. */}
         <div className="min-w-0 flex-1 break-words">
           <h3 className="text-base font-semibold text-foreground">{title}</h3>
@@ -196,11 +208,7 @@ export function ConfirmDialog({
           aria-disabled={isLoading || confirmDisabled}
           aria-busy={isLoading}
           data-testid={confirmTestId}
-          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed ${
-            variant === 'destructive'
-              ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
-              : 'bg-warning text-warning-foreground hover:bg-warning/90'
-          }`}
+          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed ${CONFIRM_CLASS[variant]}`}
         >
           {isLoading ? t('states.processing') : (confirmLabel ?? t('actions.confirm'))}
         </button>

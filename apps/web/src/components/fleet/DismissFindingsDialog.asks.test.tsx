@@ -17,4 +17,7 @@ it('asks before the reason is lost, stays while it is sent, and keeps it after a
   rerender(view(false));
   expect(note).toHaveValue('Known noise');
   await expectAsks(win);
+  // It stands under the amber "Discard?": no icon, the normal main button.
+  expect(screen.getByTestId('findings-dismiss-confirm')).toHaveClass('bg-primary');
+  expect(screen.getByRole('dialog', { name: win.named }).querySelector('svg')).toBeNull();
 });
