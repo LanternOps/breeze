@@ -2156,7 +2156,8 @@
           "entryDeleteLost": "La entrada cambió mientras se eliminaba. Recarga e inténtalo de nuevo.",
           "entryNotFound": "Esta entrada ya no existe.",
           "ticketCurrency": "Al cliente de este ticket se le factura en otra moneda, por lo que el tiempo no se puede mover allí.",
-          "ticketMerged": "Este ticket se fusionó con otro. Elija el ticket en el que se fusionó."
+          "ticketMerged": "Este ticket se fusionó con otro. Elija el ticket en el que se fusionó.",
+          "workTypeArchived": "Este tipo de trabajo está archivado. Elija otro."
         },
         "errors": {
           "bulkApprovalFailed": "La aprobación masiva falló. Reintentar.",

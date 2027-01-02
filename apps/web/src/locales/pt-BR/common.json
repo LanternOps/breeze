@@ -2156,7 +2156,8 @@
           "entryDeleteLost": "A entrada mudou enquanto era excluída. Recarregue e tente novamente.",
           "entryNotFound": "Esta entrada não existe mais.",
           "ticketCurrency": "O cliente deste chamado é faturado em outra moeda, por isso o tempo não pode ser movido para lá.",
-          "ticketMerged": "Este chamado foi mesclado com outro. Escolha o chamado no qual ele foi mesclado."
+          "ticketMerged": "Este chamado foi mesclado com outro. Escolha o chamado no qual ele foi mesclado.",
+          "workTypeArchived": "Este tipo de trabalho está arquivado. Escolha outro."
         },
         "errors": {
           "bulkApprovalFailed": "Falha na aprovação em massa. Tente novamente.",

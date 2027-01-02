@@ -2156,7 +2156,8 @@
           "entryDeleteLost": "La voce è cambiata durante l’eliminazione. Ricarica e riprova.",
           "entryNotFound": "Questa voce non esiste più.",
           "ticketCurrency": "Il cliente di questo ticket è fatturato in un’altra valuta, quindi il tempo non può essere spostato lì.",
-          "ticketMerged": "Questo ticket è stato unito a un altro. Scegli il ticket in cui è stato unito."
+          "ticketMerged": "Questo ticket è stato unito a un altro. Scegli il ticket in cui è stato unito.",
+          "workTypeArchived": "Questo tipo di lavoro è archiviato. Scegline un altro."
         },
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",

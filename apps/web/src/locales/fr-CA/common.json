@@ -2156,7 +2156,8 @@
           "entryDeleteLost": "L’entrée a changé pendant sa suppression. Rechargez et réessayez.",
           "entryNotFound": "Cette entrée n’existe plus.",
           "ticketCurrency": "Le client de ce billet est facturé dans une autre devise; le temps ne peut donc pas y être déplacé.",
-          "ticketMerged": "Ce billet a été fusionné avec un autre. Choisissez le billet dans lequel il a été fusionné."
+          "ticketMerged": "Ce billet a été fusionné avec un autre. Choisissez le billet dans lequel il a été fusionné.",
+          "workTypeArchived": "Ce type de travail est archivé. Choisissez-en un autre."
         },
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",

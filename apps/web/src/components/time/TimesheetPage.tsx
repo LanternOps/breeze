@@ -162,6 +162,7 @@ const EDIT_FRIENDLY: Record<string, string> = {
   ...FRIENDLY,
   CURRENCY_MISMATCH: 'friendly.ticketCurrency',
   TICKET_MERGED: 'friendly.ticketMerged',
+  WORK_TYPE_NOT_FOUND: 'friendly.workTypeArchived',
 };
 
 // #8133: refusals of a DELETE. NOT_OWN_ENTRY and ENTRY_BILLED need delete

@@ -2156,7 +2156,8 @@
           "entryDeleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
           "entryNotFound": "Bu giriş artık mevcut değil.",
           "ticketCurrency": "Bu biletin müşterisi başka bir para biriminde faturalandırılıyor, bu yüzden süre oraya taşınamaz.",
-          "ticketMerged": "Bu bilet başka bir biletle birleştirildi. Birleştirildiği bileti seçin."
+          "ticketMerged": "Bu bilet başka bir biletle birleştirildi. Birleştirildiği bileti seçin.",
+          "workTypeArchived": "Bu iş türü arşivlenmiş. Başka bir tür seçin."
         },
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
