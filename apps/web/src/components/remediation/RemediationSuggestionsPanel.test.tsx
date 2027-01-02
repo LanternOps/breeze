@@ -906,3 +906,33 @@ describe('RemediationSuggestionsPanel', () => {
     });
   });
 });
+
+it('a failed read never says that there are no fixes, not while it is tried again either', async () => {
+  useOrgStore.setState({ currentOrgId: 'org-1' });
+  let answer: (response: Response) => void = () => {};
+  let reads = 0;
+  fetchWithAuthMock.mockImplementation((input) => {
+    const url = String(input);
+    if (url === '/config/ml-feature-flags') return Promise.resolve(makeJsonResponse(remediationFlags(true)));
+    if (url.startsWith('/remediation-suggestions?')) {
+      reads += 1;
+      return reads === 1 ? Promise.resolve(makeJsonResponse({}, false, 500)) : new Promise<Response>((resolve) => { answer = resolve; });
+    }
+    return Promise.resolve(makeJsonResponse({}, false, 404));
+  });
+  render(<RemediationSuggestionsPanel sourceType="alert" sourceId="alert-1" />);
+  const retry = await screen.findByTestId('suggestions-error-retry');
+  expect(screen.queryByTestId('suggestions-empty')).toBeNull();
+
+  retry.focus();
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  await waitFor(() => expect(reads).toBe(2));
+  expect(screen.queryByTestId('suggestions-empty')).toBeNull();
+  expect(retry).toHaveFocus();
+
+  answer(makeJsonResponse({ data: [] }));
+  expect(await screen.findByTestId('suggestions-empty')).toBeInTheDocument();
+  expect(screen.queryByTestId('suggestions-error')).toBeNull();
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+});
