@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from './InvoicesPage';
@@ -46,7 +46,7 @@ describe('InvoicesPage deposit badge', () => {
   it('shows no deposit badge when the invoice has no deposit', async () => {
     wire([invoice({ id: 'nd', depositDue: null })]);
     render(<InvoicesPage />);
-    await waitFor(() => expect(screen.getByTestId('invoices-row-nd')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('invoices-table-row-nd')).toBeInTheDocument());
     expect(screen.queryByTestId('invoices-deposit-unpaid-nd')).not.toBeInTheDocument();
     expect(screen.queryByTestId('invoices-deposit-paid-nd')).not.toBeInTheDocument();
   });
@@ -57,7 +57,7 @@ describe('InvoicesPage deposit badge', () => {
       invoice({ id: 'dp', depositDue: '300.00', amountPaid: '300.00', balance: '700.00', status: 'partially_paid' }),
     ]);
     render(<InvoicesPage />);
-    await waitFor(() => expect(screen.getByTestId('invoices-deposit-unpaid-du')).toBeInTheDocument());
-    expect(screen.getByTestId('invoices-deposit-paid-dp')).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByTestId('invoices-table')).getByTestId('invoices-deposit-unpaid-du')).toBeInTheDocument());
+    expect(within(screen.getByTestId('invoices-table')).getByTestId('invoices-deposit-paid-dp')).toBeInTheDocument();
   });
 });

@@ -48,7 +48,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/ai-agents/impact': ['time saved', 'ai value'],
   // Saved filters and saved views became device groups (#13184).
   '/devices/groups': ['group', 'collections', 'tags', 'saved filters', 'saved views', 'saved searches', 'smart group', 'smart groups', 'dynamic group', 'custom view', 'custom views'],
-  '/settings/sites': ['locations', 'offices', 'branches'],
+  '/sites': ['locations', 'offices', 'branches'],
   '/devices/unassigned': ['unassigned', 'pre-assignment', 'unclaimed', 'pending devices', 'holding area'],
   '/configuration-policies': ['policy', 'policies', 'baseline', 'gpo', 'profiles'],
   '/software': ['apps', 'applications', 'deploy', 'install', 'packages'],

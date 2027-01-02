@@ -420,7 +420,13 @@ The policy list has a matching **Applies to** column with the same device count,
 
 ### Filtering the policy list
 
-With one organization selected in the organization switcher, the list shows every policy that organization owns, whether or not it applies anywhere, the MSP-managed policies that apply to it, and inactive MSP-managed policies that apply nowhere yet. Choose **All organizations** in the **Organization** filter to see every policy you can read. The list also filters by state (Active, Inactive, Archived) and **Not applied** (no targets and no policies based on it). Search, filters and paging run on the server, so the counts above the list are totals, not the rows on screen.
+With one organization selected in the organization switcher, the list shows every policy that organization owns, whether or not it applies anywhere, the MSP-managed policies that apply to it, and inactive or archived MSP-managed policies that apply nowhere. Choose **All organizations** in the **Organization** filter to see every policy you can read. The list also filters by state (Active, Inactive, Archived) and **Not applied** (no targets and no policies based on it). Search, filters, sorting and paging run on the server, so the counts above the list are totals, not the rows on screen.
+
+Choose a feature in the **Feature** filter, for example **Patches**, to see the policies that set it. Only policies that set the feature themselves are listed: a policy that only inherits it from its parent is not.
+
+Select **Name**, **Status**, **Managed by** or **Updated** in the table header to sort by it, and select it again to reverse the order. On a phone, choose the order with **Sort by** above the cards. Sorted by **Managed by**, the policies your MSP manages stand together after all organizations. Without a choice, the policy changed last is first. The order and the filters are part of the page's address, so they survive a reload and can be shared as a link.
+
+When only your MSP may change a policy, the actions menu on its row shows **Edit**, **Activate** or **Deactivate**, and **Delete** as unavailable and says why. When your role or a limit to some sites keeps you from changing any policy, a line above the list says so.
 
 ### The Applies to editor
 
@@ -494,7 +500,7 @@ A policy can reach a device and still not decide a feature there: a policy assig
 - **Outranked on N devices:** the open feature shows how many of the devices this policy reaches get that feature from another policy. The same count follows the feature's state in the feature list on the left, for example **Set here · Outranked on 3 devices**.
 - **Nothing shown:** no other policy wins the feature on any device this policy reaches, or the count could not be read. The page never shows "outranked on 0 devices" for a count it does not have.
 - **Applies as a restriction on N devices:** a Remote Access or Containment policy assigned to a group that matches on details the device reports, or a Peripheral Control policy assigned to a group the device is a member of but does not run in (it waits for admission, was dismissed, or the group is skipped as an execution target), only makes the device stricter there. Those devices are counted here, not as outranked. For Peripheral Control the line also says how many of them are not admitted yet: the policy applies to them in full once they are (see [Peripheral Control](/features/peripheral-control/#device-groups-that-need-review)).
-- **Too many devices to count:** on a very large fleet the page does not guess a number. Open a device's **Configuration** tab to see which policy won each feature there and why (see [Viewing effective configuration](#viewing-effective-configuration)).
+- **Too many devices to count:** on a very large fleet the page does not guess a number. Open a device's **Applied policies** tab to see which policy won each feature there and why (see [Viewing effective configuration](#viewing-effective-configuration)).
 
 The count covers only devices you can see, and it counts a feature this policy inherits from its [parent](#parent-policies) as well as its own. It includes other policies you cannot open, such as one managed by your MSP, without naming them. An inactive policy is counted as if it were active, so you can see what activating it would change.
 
@@ -510,7 +516,7 @@ Patch policies are protective: a group assignment reaches every stored member an
 
 ## Per-device compliance status
 
-Each device's detail page surfaces how that device measures against every compliance rule from its assigned policies — separate from the Effective Configuration view. Open any device page and select the **Compliance** tab to see a row for every assigned policy's compliance rules, including the rule name, current status (compliant, non-compliant, pending, or error), the last evaluation time, and any remediation attempts. This makes it easy to audit a single machine's standing without leaving the device page.
+Each device's detail page surfaces how that device measures against every compliance rule from its assigned policies — separate from the Effective Configuration view. Open any device page and select the **Compliance** tab to see a row for every assigned policy's compliance rules, including the rule name, current status (compliant, non-compliant, pending, or error), the last evaluation time, and any remediation attempts. The policy's name links to its page when you can open it; **Unknown** means that the policy was deleted or that you cannot see it. This makes it easy to audit a single machine's standing without leaving the device page.
 
 A policy's own **Compliance Status** entry counts all results of the policy's current rules on the devices of its organization, and lists them page by page. Select a number, such as **Non-compliant**, to list only those results. A device that left the policy keeps its last result there. For a policy managed by the MSP, the entry covers the devices you can see, in the selected organization when there is one, and each row names the device's organization. Policies that inherit their rules from the same parent share their results: for a policy managed by the MSP, the entry says that devices of the other policies count too. For a policy of one organization, results on its devices count in the same way, without that note.
 
@@ -536,17 +542,17 @@ Examples of shipped defaults:
 
 Each row on the Defaults page includes a **Create override policy** shortcut that opens the policy editor pre-configured for that feature, so you can add a partner- or org-level override without navigating away.
 
-### Defaults in the Effective Configuration tab
+### Defaults in the Applied policies tab
 
-When a device has no policy assigned for a particular feature, the **Effective Configuration** tab on the device page attributes that value to **Breeze Defaults** and lists it under **Not enforced**, making it clear that the setting comes from the built-in layer rather than an explicit policy. **Remote Access** and **Privileged Access** apply their defaults to every device, so they are not in that list; they get a card once a policy sets them.
+When a device has no policy assigned for a particular feature, the **Applied policies** tab on the device page attributes that value to **Breeze Defaults** and lists it under **Not enforced**, making it clear that the setting comes from the built-in layer rather than an explicit policy. **Remote Access** and **Privileged Access** apply their defaults to every device, so they are not in that list; they get a card once a policy sets them.
 
 ## Viewing effective configuration
 
 To see the merged settings a specific device will receive:
 
 1. Navigate to the device's detail page.
-2. Open the **Effective Configuration** tab.
-3. The page shows the resolved settings for each feature type. Each card reads **From &lt;policy&gt; · via &lt;level&gt;**: the policy that won the feature and the level it arrived through (Device, Device group, Site, Organization or All organizations). A feature that uses an item from elsewhere (an update ring, a software policy, a backup profile) names it. The policy name links to its page when you can open it; a technician in one organization sees an MSP-managed policy by name, marked **Managed by your MSP**, without a link. Features no assigned policy covers come from **Breeze Defaults**. When the assigned policy has no link for a feature and the value came from its [parent policy](#parent-policies) instead, the card also shows **"Based on &lt;parent name&gt;"**. Two kinds of inheritance can stack: precedence (which *policy* is assigned and wins) and the parent relationship (which *policy's own settings* apply).
+2. Open the **Applied policies** tab.
+3. The page shows the resolved settings for each feature type. Each card reads **From &lt;policy&gt; · via &lt;level&gt;**: the policy that won the feature and the level it arrived through (Device, Device group, Site, Organization or All organizations). Behind the level, the organization, site or device group is named, with a link to it: an organization and a site open their own page, a device group opens the **Devices** list with its devices. A feature that uses an item from elsewhere (an update ring, a software policy, a backup profile) names it. The policy name links to its page when you can open it; a technician in one organization sees an MSP-managed policy by name, marked **Managed by your MSP**, without a link. Features no assigned policy covers come from **Breeze Defaults**. When the assigned policy has no link for a feature and the value came from its [parent policy](#parent-policies) instead, the card also shows **"Based on &lt;parent name&gt;"**, and the name opens the parent when you can open it. Two kinds of inheritance can stack: precedence (which *policy* is assigned and wins) and the parent relationship (which *policy's own settings* apply).
 4. The **Precedence** table lists every assigned policy, led by the rule: *Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.* A feature a policy links but lost is struck through, and the row says in plain text which policy replaced it and why:
    - **set at a more specific level**: the winner is assigned closer to the device;
    - **lower priority number**: same level, and the winner's priority number is lower;
@@ -600,7 +606,7 @@ All paths are relative to `/api/v1`.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/configuration-policies` | List policies. Filters: `status`, `search`, `appliesToOrgId` (every policy that organization owns, any status, applied or not; the MSP-managed policies that apply to it, any status; and inactive MSP-managed policies with no targets; `403` for an organization the caller cannot access), `notApplied=true` (no targets and no child policies), `orgId` (the organization's own policies plus its partner's MSP-managed ones). Paged with `page` and `limit` (at most 100); the answer is `{ data, pagination: { page, limit, total } }`. |
+| GET | `/configuration-policies` | List policies. Filters: `status`, `search`, `appliesToOrgId` (every policy that organization owns, any status, applied or not; the MSP-managed policies that apply to it, any status; and inactive MSP-managed policies with no targets; `403` for an organization the caller cannot access), `notApplied=true` (no targets and no child policies), `orgId` (the organization's own policies plus its partner's MSP-managed ones), `featureType` (for example `patch`; only policies that set that feature themselves, so a policy that only inherits it from its parent is not in the result). Order: `sort` (`name`, `status`, `owner` or `updatedAt`) and `order` (`asc`, the default, or `desc`). Names sort without regard to capital letters, `status` sorts active, inactive, archived, and `owner` sorts by the organization's name with the MSP-managed policies together after all organizations in both directions. Without `sort`, the policy changed last is first. An unknown `featureType`, `sort` or `order` is refused with `400`. Paged with `page` and `limit` (at most 100); the answer is `{ data, pagination: { page, limit, total } }`. Each policy carries `access: { canEdit, reason }`, as in `GET /configuration-policies/:id`. |
 | POST | `/configuration-policies` | Create policy |
 | GET | `/configuration-policies/eligible-parents` | List baseline policies eligible as a parent for a given ownership scope (`?ownerScope=organization&orgId=…` or `?ownerScope=partner`) |
 | GET | `/configuration-policies/:id` | Get policy — includes `parentPolicyId`, an embedded `parentPolicy` (read-only, with its own feature links), `childPolicies`, and `access: { canEdit, reason }`, which says why the caller can only read it |
@@ -635,7 +641,7 @@ When calling the features endpoints, the `featureType` value must be one of: `pa
 
 **Policy not applying to a device**
 
-Check that the policy is assigned at some level in the hierarchy. Open the device's Effective Configuration tab — if the policy is not listed in the inheritance chain, it has not been assigned to any scope the device belongs to.
+Check that the policy is assigned at some level in the hierarchy. Open the device's Applied policies tab — if the policy is not listed in the inheritance chain, it has not been assigned to any scope the device belongs to.
 
 **Compliance check not running**
 

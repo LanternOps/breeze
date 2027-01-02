@@ -56,7 +56,7 @@ describe('fetchAllScripts', () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
-  it('requests limit=100 and increments page, and omits includeSystem by default', async () => {
+  it('increments page, leaves the script bodies out on every page, and omits includeSystem by default', async () => {
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({ data: rows(2, 0) }))
@@ -65,8 +65,8 @@ describe('fetchAllScripts', () => {
     await fetchAllScripts({ fetcher, pageLimit: 2 });
 
     const urls = fetcher.mock.calls.map((c) => c[0] as string);
-    expect(urls[0]).toBe('/scripts?limit=2&page=1');
-    expect(urls[1]).toBe('/scripts?limit=2&page=2');
+    expect(urls[0]).toBe('/scripts?limit=2&page=1&includeContent=false');
+    expect(urls[1]).toBe('/scripts?limit=2&page=2&includeContent=false');
     expect(urls[0]).not.toContain('includeSystem');
   });
 

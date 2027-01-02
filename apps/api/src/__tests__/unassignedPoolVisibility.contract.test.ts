@@ -254,8 +254,18 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * entry).
  * 99 → 100: routes/security/fleetScans.ts, the scans of all devices
  * (notParkedDeviceCondition() beside the filter).
+ * 100 → 101 (#15430 A7): services/softwareApproveFacts.ts, the device counts of
+ * an inventory Approve's answer (notParkedDeviceCondition() beside the filter;
+ * a parkedFanout read-model entry).
+ * 101 → 103 (#15430 A8): services/softwareListTakeover.ts, the devices a default
+ * list would take over, and services/softwareManagedTitles.ts, whether a managed
+ * title is installed in an organization (notParkedDeviceCondition() beside the
+ * filter in both; parkedFanout read-model entries).
+ * 103 → 104 (#15430 A9): services/softwareInventoryDenial.ts, the other vendors of
+ * a title in an organization, for the question before a Deny
+ * (notParkedDeviceCondition() beside the filter; a parkedFanout read-model entry).
  */
-const EPHEMERAL_DISCOVERED_FILES = 100;
+const EPHEMERAL_DISCOVERED_FILES = 104;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

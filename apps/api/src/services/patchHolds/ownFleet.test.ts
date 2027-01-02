@@ -15,10 +15,12 @@ vi.mock('../sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../userNotifications', () => ({ createNotification: vi.fn() }));
 vi.mock('../usersWithPermission', () => ({ resolvePartnerUsersWithPermission: vi.fn().mockResolvedValue([]) }));
 vi.mock('./events', () => ({ publishVersionHoldEvent: vi.fn() }));
+vi.mock('../patchCompliance/marks', () => ({ schedulePatchComplianceMarks: vi.fn() }));
 
 import { captureException } from '../sentry';
 import { createNotification } from '../userNotifications';
 import { resolvePartnerUsersWithPermission } from '../usersWithPermission';
+import { schedulePatchComplianceMarks } from '../patchCompliance/marks';
 import type { StoredOutcome } from '../patchOutcomes/ingest';
 import { publishVersionHoldEvent } from './events';
 import { OWN_FLEET_HOLD, applyOwnFleetHold, decideOwnFleetHold, holdFromOwnFleetOutcomes, isOwnFleetTrigger } from './ownFleet';
@@ -150,6 +152,7 @@ describe('applyOwnFleetHold notifications (#14133)', () => {
     vi.mocked(resolvePartnerUsersWithPermission).mockRejectedValueOnce(new Error('db down'));
     await expect(applyOwnFleetHold(input)).resolves.toBe('held');
     expect(publishVersionHoldEvent).toHaveBeenCalledWith('held', expect.objectContaining({ packageId: 'Zoom.Zoom', origin: 'auto' }));
+    expect(schedulePatchComplianceMarks).toHaveBeenCalledWith({ kind: 'version-hold', partnerId: 'partner-1', key: input.key });
     expect(captureException).toHaveBeenCalledWith(expect.any(Error), undefined, expect.objectContaining({ errorId: 'patch-own-fleet-hold-notify' }));
   });
 

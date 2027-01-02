@@ -1,6 +1,7 @@
 /** The window of a new key, and who created a key. */
 import { i18n, loadLocale } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({
@@ -10,19 +11,21 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (s: typeof auth) => unknown) => selector(auth),
+  useAuthStore: Object.assign((selector: (s: typeof auth) => unknown) => selector(auth), { getState: () => auth }),
 }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string; organizations: unknown[] }) => unknown) =>
-    selector({ currentOrgId: 'org-1', organizations: [] }),
+  useOrgStore: (selector: (s: object) => unknown) =>
+    selector({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, error: null, organizations: [] }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('../shared/ResponsiveTable', async (orig) => ({...(await orig<typeof import('../shared/ResponsiveTable')>()), ResponsiveTable: ({ table }: { table: ReactNode }) => table }));
 
 import ApiKeysPage from './ApiKeysPage';
 import { CreatedKeyModal } from './ApiKeyForm';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { openMenu } from './settingsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const ONE_TIME = 'one-time-value';
@@ -55,7 +58,8 @@ const userReads = () => fetchMock.mock.calls.filter(([url]) => String(url).start
 
 async function rotate() {
   await renderPage('me');
-  fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+  openMenu('api-keys-menu-key-1');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Rotate' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Rotate Key' }));
   return screen.findByDisplayValue(ONE_TIME);
 }
@@ -125,12 +129,16 @@ describe('a new key after its window was closed', () => {
 });
 
 describe('who created a key', () => {
-  const open = () => fireEvent.click(screen.getByRole('button', { name: 'View' }));
+  const open = async () => {
+    fireEvent.click(screen.getByTestId('api-keys-inline-view-key-1'));
+    await screen.findByRole('dialog');
+  };
 
   it('names the user who created it', async () => {
     await renderPage('u2');
-    open();
+    await open();
     await waitFor(() => expect(screen.getByTestId('api-key-creator')).toHaveTextContent('Pat Example'));
+    expect(screen.getByRole('link', { name: 'Pat Example' })).toHaveAttribute('href', expect.stringMatching(/^\/settings\/users#.+/));
     expect(userReads()).toHaveLength(1);
   });
 
@@ -139,7 +147,7 @@ describe('who created a key', () => {
     await i18n.changeLanguage('de-DE');
     try {
       await renderPage('me');
-      fireEvent.click(screen.getByRole('button', { name: 'Anzeigen' }));
+      await open();
       const window = within(screen.getByRole('dialog'));
       expect(window.getByText('1.9.2026')).toBeInTheDocument();
       expect(window.getByText('Aktiv')).toBeInTheDocument();
@@ -150,22 +158,23 @@ describe('who created a key', () => {
 
   it('says "You" for a key of the person, without a read', async () => {
     await renderPage('me');
-    open();
+    await open();
     expect(screen.getByTestId('api-key-creator')).toHaveTextContent('You');
     expect(userReads()).toHaveLength(0);
   });
 
   it('says that the name is not available when the user cannot be read', async () => {
     await renderPage('u2', () => json({ error: 'User not found' }, 404));
-    open();
+    await open();
     await waitFor(() => expect(screen.getByTestId('api-key-creator')).toHaveTextContent('Another user (name not available)'));
+    expect(screen.getByTestId('api-key-creator').querySelector('a')).toBeNull();
     expect(document.body.textContent).not.toContain('u2');
   });
 
   it('asks for no name when the person may not read users', async () => {
     auth.user.permissions = [{ resource: 'organizations', action: 'write' }];
     await renderPage('u2');
-    open();
+    await open();
     expect(screen.getByTestId('api-key-creator')).toHaveTextContent('Another user (name not available)');
     expect(userReads()).toHaveLength(0);
   });

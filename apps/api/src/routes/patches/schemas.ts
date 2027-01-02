@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { withFilterBounds } from '@breeze/shared/validators';
+import { DEVICE_RING_STATES } from '../../services/patchCompliance/ringCompliance';
 import { COMPLIANCE_DEVICE_STATUSES, COMPLIANCE_DEVICES_MAX_LIMIT } from './complianceDevices';
 
 // Whitelisted sortable columns for the patches list. Never feed raw user input
@@ -75,6 +76,8 @@ export const catalogViewQueryShape = {
       return z.NEVER;
     }
   }).pipe(withFilterBounds(patchFilterGroupSchema)).optional(),
+  /** Only the patches that a device in the caller's scope still needs (#15179): those with an `outstandingDeviceCount`. */
+  needed: z.literal('true').optional(),
   sortBy: z.enum(PATCH_SORT_KEYS).optional(),
   sortDir: z.enum(['asc', 'desc']).optional(),
   /**
@@ -199,6 +202,7 @@ export const complianceSchema = z.object({
   // #9791 C: the paginated device list. Narrows `devices` only; every summary
   // field still describes the whole counted device set.
   status: z.enum(COMPLIANCE_DEVICE_STATUSES).optional(),
+  ringState: z.enum(DEVICE_RING_STATES).optional(),
   search: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(COMPLIANCE_DEVICES_MAX_LIMIT).optional(),
   offset: z.coerce.number().int().min(0).optional()

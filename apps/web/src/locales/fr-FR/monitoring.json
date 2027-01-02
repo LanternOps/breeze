@@ -238,6 +238,7 @@
       "site": "Site concerné",
       "noSite": "Aucun site",
       "sitesFailed": "Impossible de charger les sites.",
+      "noSiteToTest": "Vous n’avez aucun site dans cette organisation : il n’y a donc aucune alerte à tester.",
       "manage": "Gérer la livraison",
       "draft": "L’aperçu utilise les valeurs actuelles de l’éditeur.",
       "skipped": "Ignoré {{name}} : {{reason}}",
@@ -531,6 +532,8 @@
     "title": "Règles d’alerte héritées",
     "description": "Règles d’alerte autonomes qui ne sont pas gérées par un moniteur. Convertissez-les pour regrouper réponses, diffusion et escalade en un seul endroit.",
     "empty": "Aucune règle d’alerte autonome n’a besoin d’être convertie.",
+    "object": "règles d’alerte héritées",
+    "searchScope": "Rechercher des règles d’alerte par nom, modèle ou organisation",
     "columns": {
       "name": "Nom",
       "template": "Modèle",
@@ -545,6 +548,8 @@
       "device": "Appareil"
     },
     "convert": "Convertir en moniteur",
+    "convertNamed": "Convertir en moniteur : {{name}}",
+    "partnerWideLocked": "Cette règle s’applique à toutes les organisations. Seule une personne ayant accès à toutes peut la convertir.",
     "converted": "Convertie",
     "notConvertible": "Les conditions de cette règle ne peuvent pas être exprimées comme un seul moniteur.",
     "systemManaged": "Règle gérée par le système. Breeze déclenche cette alerte lui-même, il n'y a donc rien à convertir.",
@@ -554,9 +559,17 @@
     },
     "truncated": "Certaines règles ne sont pas affichées. Convertissez les règles affichées ici, puis rouvrez cette liste pour voir les autres."
   },
+  "ruleLists": {
+    "filterNotHere": "Cette liste ne peut être filtrée que par une gravité et un statut à la fois.",
+    "cut": "Les alertes intégrées ne sont pas toutes affichées. Sélectionnez une organisation pour voir toutes les siennes.",
+    "noneInPart": "Aucune des règles lues ne correspond. Les règles n’ont pas toutes été lues.",
+    "sortCut": "Seule une partie des règles a été lue ; elles ne peuvent donc pas être triées."
+  },
   "builtInRules": {
     "title": "Alertes intégrées",
     "description": "Alertes que Breeze déclenche lui-même. Désactivez-en une pour arrêter cette alerte pour son organisation ; les alertes déjà ouvertes le restent jusqu'à ce que vous les résolviez.",
+    "object": "alertes intégrées",
+    "searchScope": "Rechercher des alertes intégrées par nom ou organisation",
     "columns": {
       "name": "Nom",
       "organization": "Organisation",
@@ -576,13 +589,20 @@
   },
   "devices": {
     "title": "Appareils",
+    "count": "Appareils ({{formatted}})",
+    "countAtLeast": "Appareils ({{formatted}} ou plus)",
+    "limit": "Cette liste est peut-être incomplète : au plus {{formatted}} appareils sont vérifiés pour un moniteur, et il peut en couvrir d’autres. Les nombres affichés ne concernent que les appareils listés.",
+    "unavailable": "Supprimé ou non disponible",
+    "unavailableTitle": "Supprimés ou non disponibles ({{formatted}})",
+    "unavailableHint": "Le moniteur a encore un état pour ces appareils. Aucune action ne peut y être exécutée.",
+    "orgUnknown": "organisation inconnue",
     "columns": {
-      "device": "Appareil",
       "enabled": "Activé",
       "overrides": "Outremises",
       "source": "Politique source"
     },
     "empty": "Aucun appareil n’est encore couvert par ce moniteur.",
+    "noneOfFirst": "Aucun des {{formatted}} premiers appareils n’est couvert par ce moniteur. D’autres appareils n’ont pas été vérifiés.",
     "openPolicy": "Ouvrir la politique",
     "errors": {
       "fetch": "Impossible de charger les appareils"
@@ -591,7 +611,6 @@
   "activity": {
     "title": "Activité",
     "columns": {
-      "device": "Appareil",
       "state": "État",
       "openSince": "Ouvert depuis",
       "episodesInWindow": "Épisodes dans la fenêtre",
@@ -613,13 +632,18 @@
       "success": "Escalade réinitialisée",
       "error": "Échec de la réinitialisation de l’escalade"
     },
-    "empty": {
-      "title": "Aucune activité pour l’instant",
-      "body": "Ce moniteur n’a encore évalué aucun appareil."
+    "filters": {
+      "search": "Rechercher des appareils par nom ou site",
+      "responsesPaused": "Réponses suspendues",
+      "notHere": "Les appareils d’un moniteur ne peuvent pas être filtrés ainsi"
     },
     "loadFailed": "Impossible de charger l’activité de ce moniteur.",
+    "factsFailed": "Impossible de charger l’état, le système d’exploitation et le site des appareils. D’ici là, aucune action ne peut y être exécutée.",
+    "orgsFailed": "Impossible de charger les organisations des appareils.",
     "episodes": {
       "title": "Épisodes",
+      "titleOf": "Épisodes sur {{device}}",
+      "show": "Afficher les épisodes",
       "empty": "Aucun épisode sur cet appareil pour l’instant.",
       "loadFailed": "Impossible de charger les épisodes de cet appareil.",
       "openAlert": "Ouvrir l’alerte",
@@ -827,6 +851,7 @@
           "sync_disabled": "La synchronisation de l’heure est désactivée",
           "sync_stale": "Aucune synchronisation réussie récemment",
           "correction_refused": "La correction de l’heure a été refusée",
+          "clock_offset": "L’horloge de l’appareil est inexacte",
           "timezone_mismatch": "Le fuseau horaire diffère de celui attendu",
           "policy_not_applied": "La stratégie horaire n’a pas été appliquée",
           "policy_conflict_gpo": "Une stratégie de groupe contrôle les paramètres horaires"
@@ -874,21 +899,12 @@
     },
     "filters": {
       "allSites": "Tous les emplacements",
-      "allStates": "Toutes les imprimantes",
-      "search": "Rechercher des imprimantes",
       "clear": "Effacer les filtres",
-      "site": "Filtrer par emplacement",
-      "state": "Filtrer par état"
+      "site": "Filtrer par emplacement"
     },
     "columns": {
       "printer": "Imprimante",
-      "organization": "Organisation",
-      "site": "Emplacement",
-      "supplies": "Consommables",
-      "lowest": "Plus bas",
-      "runsOut": "Épuisement",
-      "pages30d": "Pages, 30 jours",
-      "lastReading": "Dernier relevé"
+      "site": "Emplacement"
     },
     "state": {
       "notMonitored": "Non surveillée",

@@ -11,7 +11,7 @@ import type { ParkedDeviceRow } from './UnassignedDevicesPage';
 import '../../lib/i18n';
 
 /** The largest batch POST /pre-assignment/devices/assign-bulk accepts. */
-export const MAX_BATCH = 50;
+const MAX_BATCH = 50;
 
 const LIST_ID = 'devices.unassigned';
 const DEFAULT_COLUMNS = ['hostname', 'os', 'serial', 'mac', 'deployKey', 'parkedAt', 'lastSeen'];
@@ -65,7 +65,7 @@ export function UnassignedDevicesList({ devices, keyName = null, loading, loadEr
   }, [t, never, deployKeysHref]);
 
   // No `permission` on either action: who may assign is the holding-area routes' rule
-  // (the read above already answered 403 to anyone else), as on the page table.
+  // (the read above already answered 403 to anyone else).
   const actions = useMemo<ObjectAction<ParkedDeviceRow, unknown>[]>(() => [
     {
       id: 'assign',

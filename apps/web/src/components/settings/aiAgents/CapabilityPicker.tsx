@@ -63,6 +63,8 @@ export interface CapabilityPickerProps {
    *  `resolved` with a real ceiling. Defaults to `loading`, so a caller that
    *  does not say shows no review row. */
   ceilingState?: AgentCeilingState;
+  /** False for a person who may only look: opening and searching still work. */
+  mayChange?: boolean;
 }
 
 const NO_CHOSEN: string[] = [];
@@ -107,6 +109,7 @@ export default function CapabilityPicker({
   chosenCapabilities = NO_CHOSEN,
   onChosenChange,
   ceilingState = 'loading',
+  mayChange = true,
 }: CapabilityPickerProps) {
   const { t } = useTranslation('settings');
   const [search, setSearch] = useState('');
@@ -154,8 +157,9 @@ export default function CapabilityPicker({
 
   const { selected, unrecognised } = useMemo(() => entriesToSelection(entries, catalog), [entries, catalog]);
 
-  const toolLabel = (name: string) => catalogToolLabel(t, name);
-  const actionLabel = (toolName: string, action: string | null) => catalogActionLabel(t, toolName, action);
+  type LabelledTool = Pick<AgentToolCatalogDto['tools'][number], 'name' | 'label'>;
+  const toolLabel = (tool: LabelledTool) => catalogToolLabel(t, tool.name, tool.label);
+  const actionLabel = (tool: LabelledTool, action: string | null) => catalogActionLabel(t, tool.name, action, tool.label);
   const capabilityLabel = (id: string) => catalogCapabilityLabel(t, id);
   const capabilityDescription = (id: string) => catalogCapabilityDescription(t, id);
 
@@ -265,10 +269,9 @@ export default function CapabilityPicker({
   // so the memo's inputs are exactly the search term, the catalog and `t`.
   const visibleOpKeysByCapability = useMemo(() => {
     const matches = (text: string) => text.toLowerCase().includes(searchLower);
-    const tl = (name: string) => catalogToolLabel(t, name);
-    const al = (toolName: string, action: string | null) => catalogActionLabel(t, toolName, action);
     const operationMatches = (tool: CatalogTool, op: CatalogOperation): boolean =>
-      matches(tool.name) || matches(tl(tool.name)) || matches(op.key) || matches(al(tool.name, op.action));
+      matches(tool.name) || matches(catalogToolLabel(t, tool.name, tool.label)) || matches(op.key)
+      || matches(catalogActionLabel(t, tool.name, op.action, tool.label));
     const capabilityItselfMatches = (id: string): boolean =>
       matches(catalogCapabilityLabel(t, id)) || matches(catalogCapabilityDescription(t, id));
 
@@ -461,7 +464,7 @@ export default function CapabilityPicker({
             </summary>
             <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
               {readOnlyTools.map((tool) => (
-                <li key={tool.name}>{toolLabel(tool.name)}</li>
+                <li key={tool.name}>{toolLabel(tool)}</li>
               ))}
             </ul>
           </details>
@@ -511,7 +514,7 @@ export default function CapabilityPicker({
             className="mt-1 h-4 w-4 shrink-0 rounded border focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             checked={state.checked === 'all'}
             aria-checked={state.checked === 'some' ? 'mixed' : state.checked === 'all'}
-            disabled={capDisabled}
+            disabled={!mayChange || capDisabled}
             onChange={() => toggleCapability(capabilityId)}
             data-testid={`capability-checkbox-${capabilityId}`}
           />
@@ -570,8 +573,9 @@ export default function CapabilityPicker({
               </button>
               <button
                 type="button"
+                disabled={!mayChange}
                 onClick={() => stopTracking(capabilityId)}
-                className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid={`capability-ungranted-ops-stop-${capabilityId}`}
               >
                 {t('aiAgentsPage.catalog.ungrantedOperationsStopTracking')}
@@ -591,7 +595,7 @@ export default function CapabilityPicker({
                   {/* The tool heading keys off the tool's FULL operation count, so a
                       search that narrows a multi-op tool to one row still says
                       which tool that row belongs to. */}
-                  {allMutating.length > 1 && <p className="pl-6 text-xs font-semibold text-muted-foreground">{toolLabel(tool.name)}</p>}
+                  {allMutating.length > 1 && <p className="pl-6 text-xs font-semibold text-muted-foreground">{toolLabel(tool)}</p>}
                   <ul>
                     {mutating.map((op) => {
                       const outcome = outcomeFor(op, mode, outcomeContext);
@@ -600,8 +604,9 @@ export default function CapabilityPicker({
                         <OperationRow
                           key={op.key}
                           op={op}
-                          label={actionLabel(tool.name, op.action)}
+                          label={actionLabel(tool, op.action)}
                           checked={selected.has(op.key)}
+                          mayChange={mayChange}
                           withinCeiling={isWithinCeiling(op.key, ceiling)}
                           outcome={outcome}
                           outcomeLabel={t(/* i18n-dynamic */ `aiAgentsPage.catalog.outcome.${outcome}`)}
@@ -648,7 +653,7 @@ export default function CapabilityPicker({
           <button
             type="button"
             onClick={applyRecommended}
-            disabled={presetApplied}
+            disabled={!mayChange || presetApplied}
             className="rounded-md border px-3 py-1.5 text-sm font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="capability-picker-recommended-apply"
           >
@@ -705,7 +710,7 @@ export default function CapabilityPicker({
           </summary>
           <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
             {readOnlyTools.map((tool) => (
-              <li key={tool.name}>{toolLabel(tool.name)}</li>
+              <li key={tool.name}>{toolLabel(tool)}</li>
             ))}
           </ul>
         </details>
@@ -738,8 +743,9 @@ export default function CapabilityPicker({
                 </span>
                 <button
                   type="button"
+                  disabled={!mayChange}
                   onClick={() => removeUnrecognised(entry.entry)}
-                  className="rounded-md border px-2 py-0.5 font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-md border px-2 py-0.5 font-medium disabled:cursor-not-allowed disabled:opacity-60 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   data-testid={`capability-picker-unrecognised-remove-${idSafe(entry.entry)}`}
                 >
                   {t('aiAgentsPage.catalog.remove')}

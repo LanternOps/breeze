@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { chooseBulk } from './ticketBulkTestHelpers';
+import type { BulkField } from './ticketBulkChange';
 import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketsPage from './TicketsPage';
@@ -58,6 +60,11 @@ const listUrls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) =
 const lastParams = () => new URLSearchParams(listUrls().at(-1)!.split('?')[1]);
 const bulkBodies = () => fetchMock.mock.calls.filter(([u]) => u === '/tickets/bulk').map(([, o]) => JSON.parse(String(o!.body)));
 const listed = (n: number) => screen.findByTestId(`ticket-select-tk-${n}`);
+/** The people are read on their own; the bar lists them once they are there. */
+const peopleRead = async () => {
+  fireEvent.change(screen.getByTestId('tickets-bulk-field'), { target: { value: 'assignee' } });
+  await screen.findByRole('option', { name: 'Dana' });
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -217,12 +224,12 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(1));
     const apply = () => screen.getByTestId('tickets-bulk-apply');
     expect(apply()).toBeDisabled();
-    expect(apply()).toHaveAttribute('title', 'Choose a person or a status first.');
+    expect(apply()).toHaveAttribute('title', 'Choose a field and its new value first.');
     selectAll();
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
     await listed(101);
     selectAll();
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     expect(apply()).toBeDisabled();
     expect(apply()).toHaveAttribute('title', 'At most 100 tickets can be changed at once.');
     expect(screen.getByTestId('tickets-bulk-delete')).toBeDisabled();
@@ -231,7 +238,7 @@ describe('selection over pages (F6, F12, F14)', () => {
   it('while the rows are those of another page, nothing can be selected and no bulk action starts', async () => {
     render(<TicketsPage />);
     fireEvent.click(await listed(3));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     let release!: () => void;
     gate = (url) => (url.includes('page=2&') ? new Promise<void>((r) => { release = r; }) : undefined);
     resetTypingCadence();
@@ -320,7 +327,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     selectAll();
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
     fireEvent.click(await listed(101));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
     expect(screen.queryByTestId('tickets-bulk-delete-dialog')).toBeNull();
@@ -359,7 +366,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(2));
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
     fireEvent.click(await listed(101));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+    chooseBulk('status', 'closed');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     const dialog = await screen.findByTestId('tickets-bulk-question');
     expect(dialog).toHaveTextContent('Close 3 tickets?');
@@ -370,18 +377,18 @@ describe('selection over pages (F6, F12, F14)', () => {
     await waitFor(() => expect(bulkBodies()).toEqual([{ ticketIds: ['tk-1', 'tk-2', 'tk-101'], action: 'status', status: 'closed' }]));
   });
 
-  it.each([
-    ['tickets-bulk-status', 'pending', 'Set the status of 2 tickets to Pending?', { action: 'status', status: 'pending' }],
-    ['tickets-bulk-status', 'closed', 'Close 2 tickets?', { action: 'status', status: 'closed' }],
-    ['tickets-bulk-assignee', 'u-2', 'Assign 2 tickets to Dana?', { action: 'assign', assigneeId: 'u-2' }],
-    ['tickets-bulk-assignee', 'unassign', 'Unassign 2 tickets?', { action: 'assign', assigneeId: null }],
+  it.each<[BulkField, string, string, object]>([
+    ['status', 'pending', 'Set the status of 2 tickets to Pending?', { action: 'status', status: 'pending' }],
+    ['status', 'closed', 'Close 2 tickets?', { action: 'status', status: 'closed' }],
+    ['assignee', 'u-2', 'Assign 2 tickets to Dana?', { action: 'assign', assigneeId: 'u-2' }],
+    ['assignee', 'unassign', 'Unassign 2 tickets?', { action: 'assign', assigneeId: null }],
   ])('a change of several tickets (%s: %s) asks with their number and the new value', async (field, value, question, body) => {
     rowOf = (n) => ticket(n, { assignedTo: 'user-1', assigneeName: 'Kim' });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
     fireEvent.click(await listed(2));
-    if (value === 'u-2') await screen.findByRole('option', { name: 'Dana' });
-    fireEvent.change(screen.getByTestId(field), { target: { value } });
+    if (value === 'u-2') await peopleRead();
+    chooseBulk(field, value);
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     expect(await screen.findByTestId('tickets-bulk-question')).toHaveTextContent(question);
     expect(screen.getByTestId('tickets-bulk-question')).not.toHaveTextContent('checklist');
@@ -393,7 +400,7 @@ describe('selection over pages (F6, F12, F14)', () => {
   it('a change that is not confirmed is not sent, and the selection stays', async () => {
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     await screen.findByTestId('tickets-bulk-question');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
@@ -406,18 +413,18 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = async () => json({ data: { updated: 1, skipped: 4, failed: 0, total: 5, skippedReasons: { TICKET_MERGED: 1, ASSIGNEE_NOT_ELIGIBLE: 2, SOMETHING_NEW: 1 } } });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
-    expect(showToast.mock.calls[0]![0].message).toBe('1 updated, 4 skipped — 1 merged into another ticket, 2 assignee may not work on the ticket, 1 other errors');
+    expect(showToast.mock.calls[0]![0].message).toBe('Status: 1 updated, 4 skipped — 1 merged into another ticket, 2 assignee may not work on the ticket, 1 other errors');
   });
 
   it('two quick presses send one request; without an answer the selection stays and the list is read again', async () => {
     bulk = async () => { throw new TypeError('Failed to fetch'); };
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     act(() => { const b = screen.getByTestId('tickets-bulk-apply'); b.click(); b.click(); });
     act(() => { const b = screen.getByTestId('tickets-bulk-question-confirm'); b.click(); b.click(); });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
@@ -431,7 +438,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
@@ -446,7 +453,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     for (const id of ['tickets-bulk-apply', 'tickets-bulk-delete']) {
@@ -461,32 +468,32 @@ describe('selection over pages (F6, F12, F14)', () => {
   });
 
   describe('tickets that a bulk change leaves out', () => {
-    const tickAndChoose = async (count: number, box: string, value: string) => {
+    const tickAndChoose = async (count: number, field: BulkField, value: string) => {
       render(<TicketsPage />);
       for (let n = 1; n <= count; n += 1) fireEvent.click(await listed(n));
-      if (box === 'tickets-bulk-assignee') await screen.findByRole('option', { name: 'Dana' });
-      fireEvent.change(screen.getByTestId(box), { target: { value } });
+      if (field === 'assignee') await peopleRead();
+      chooseBulk(field, value);
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     };
 
-    it.each([
-      ['tickets-bulk-status', 'pending', { status: 'pending' as const }, 'Set the status of 1 ticket to Pending?'],
-      ['tickets-bulk-assignee', 'u-2', { assignedTo: 'u-2', assigneeName: 'Dana' }, 'Assign 1 ticket to Dana?'],
-      ['tickets-bulk-assignee', 'unassign', { assignedTo: null }, 'Unassign 1 ticket?'],
-    ])('%s %s: those that have the value already are not counted or sent', async (box, value, same, question) => {
+    it.each<[BulkField, string, Partial<TicketSummary>, string]>([
+      ['status', 'pending', { status: 'pending' as const }, 'Set the status of 1 ticket to Pending?'],
+      ['assignee', 'u-2', { assignedTo: 'u-2', assigneeName: 'Dana' }, 'Assign 1 ticket to Dana?'],
+      ['assignee', 'unassign', { assignedTo: null }, 'Unassign 1 ticket?'],
+    ])('%s %s: those that have the value already are not counted or sent', async (field, value, same, question) => {
       rowOf = (n) => ticket(n, n <= 2 ? same : { assignedTo: 'user-1', assigneeName: 'Kim' });
-      await tickAndChoose(3, box, value);
+      await tickAndChoose(3, field, value);
       const dialog = await screen.findByTestId('tickets-bulk-question');
       expect(dialog).toHaveTextContent(question);
       expect(dialog).toHaveTextContent('2 more tickets have this value already and stay as they are.');
       fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
       await waitFor(() => expect(bulkBodies().map((b) => b.ticketIds)).toEqual([['tk-3']]));
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: '1 updated, 2 skipped — 2 had this value already' }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: `${field === 'status' ? 'Status' : 'Assignee'}: 1 updated, 2 skipped — 2 had this value already` }));
       expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull();
     });
 
     it('sends nothing when every ticket has the value already, and says so', async () => {
-      await tickAndChoose(2, 'tickets-bulk-status', 'open');
+      await tickAndChoose(2, 'status', 'open');
       expect(showToast).toHaveBeenCalledWith({ type: 'info', message: 'The 2 tickets have this value already. Nothing was changed.' });
       expect(screen.queryByTestId('tickets-bulk-question')).toBeNull();
       expect(bulkBodies()).toEqual([]);
@@ -495,7 +502,7 @@ describe('selection over pages (F6, F12, F14)', () => {
 
     it('a ticket with a status of the team\'s own is not taken for a plain Open one', async () => {
       rowOf = (n) => ticket(n, { statusName: 'Waiting for parts' });
-      await tickAndChoose(1, 'tickets-bulk-status', 'open');
+      await tickAndChoose(1, 'status', 'open');
       expect(await screen.findByTestId('tickets-bulk-question')).toHaveTextContent('Set the status of 1 ticket to Open?');
     });
 
@@ -528,7 +535,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
@@ -549,7 +556,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     act(() => workbench!.onTicketPatched!('tk-1', { checklist: { done: 0, total: 2 } }));
     fireEvent.click(screen.getByTestId('ticket-focus-back'));
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+    chooseBulk('status', 'closed');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     expect(await screen.findByTestId('tickets-bulk-question')).toHaveTextContent('1 of them has open checklist steps.');
   });
@@ -558,7 +565,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     bulk = async () => json(null);
     render(<TicketsPage />);
     fireEvent.click(await listed(1));
-    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'pending' } });
+    chooseBulk('status', 'pending');
     fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
     fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));

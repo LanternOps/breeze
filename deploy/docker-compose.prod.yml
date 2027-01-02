@@ -665,6 +665,11 @@ x-api-env: &api-env
   DEVICE_COMMAND_QUEUE_TTL_HOURS: ${DEVICE_COMMAND_QUEUE_TTL_HOURS:-}
   DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS: ${DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS:-}
   DEVICE_COMMAND_QUEUE_POWER_STATE_TTL_HOURS: ${DEVICE_COMMAND_QUEUE_POWER_STATE_TTL_HOURS:-}
+  # Automatic disk scans (#15467). Empty === unset: the API owns the defaults
+  # (85 / 1440 / 200, routes/agents/schemas.ts).
+  FILESYSTEM_ANALYSIS_DISK_THRESHOLD: ${FILESYSTEM_ANALYSIS_DISK_THRESHOLD:-}
+  FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES: ${FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES:-}
+  FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS: ${FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS:-}
   # Audit chain (#916 / #1240 / #915; mapped by #7470). Empty === unset for
   # every reader: anchoring and nightly verification stay ON, verification
   # stays incremental, anchors stay unsigned, and retention keeps the legacy
@@ -823,6 +828,7 @@ x-api-env: &api-env
   TICKET_MAILBOX_M365_CLIENT_ID: ${TICKET_MAILBOX_M365_CLIENT_ID:-}
   TICKET_MAILBOX_M365_CLIENT_SECRET: ${TICKET_MAILBOX_M365_CLIENT_SECRET:-}
   TICKET_MAILBOX_IMAP_ALLOWED_HOSTS: ${TICKET_MAILBOX_IMAP_ALLOWED_HOSTS:-}
+  TICKET_MAILBOX_IMAP_AUTHSERV_IDS: ${TICKET_MAILBOX_IMAP_AUTHSERV_IDS:-}
   TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
   TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
   TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
@@ -1020,6 +1026,7 @@ x-api-env: &api-env
 services:
   binaries-init:
     image: ghcr.io/lanternops/breeze/binaries@${BREEZE_BINARIES_IMAGE_DIGEST:?Set BREEZE_BINARIES_IMAGE_DIGEST to the release image digest}
+    platform: linux/amd64
     pull_policy: always
     container_name: breeze-binaries-init
     volumes:

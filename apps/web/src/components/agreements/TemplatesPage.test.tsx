@@ -3,7 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 // fetchWithAuth is called directly to load the org picker options.
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (original) => ({
+  ...(await original<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+}));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 const navigateTo = vi.fn();
@@ -27,7 +30,19 @@ vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
   return { ...orig, ...api };
 });
 
+import { useAuthStore } from '../../stores/auth';
+import { rowOffers, tableRow } from '@/__tests__/listRowKit';
 import TemplatesPage from './TemplatesPage';
+
+/** The rows of the table; the phone cards beside it hold the same templates. */
+const tableRows = async () => (await screen.findAllByTestId('contract-template-row'))
+  .map((cell) => cell.closest('tr')).filter((row) => row !== null);
+/** Restore on the archived row. */
+const restoreButton = async () => within((await tableRows())[1]!).getByRole('button', { name: 'Restore Acme SOW' });
+const signIn = (...grants: string[]) => useAuthStore.setState({
+  user: { id: 'u1', permissions: grants.map((grant) => ({ resource: grant.split(':')[0], action: grant.split(':')[1] })) } as never,
+  preferencesUnread: false,
+});
 
 const resp = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -80,7 +95,9 @@ const ORG_TEMPLATE = {
 describe('TemplatesPage — agreement template library', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    window.location.hash = '';
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/agreements/templates');
+    signIn('*:*');
     known.value = true;
     getJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p1' });
     fetchWithAuth.mockResolvedValue(resp({ data: [{ id: 'org-1', name: 'Acme' }] }));
@@ -95,10 +112,10 @@ describe('TemplatesPage — agreement template library', () => {
     render(<TemplatesPage />);
     await screen.findByTestId('contract-templates-tab');
 
-    const rows = await screen.findAllByTestId('contract-template-row');
+    const rows = await tableRows();
     expect(rows).toHaveLength(2);
-    expect(screen.getByText('MSA (All orgs)')).toBeInTheDocument();
-    expect(screen.getByText('Acme SOW')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('MSA (All orgs)')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Acme SOW')).toBeInTheDocument();
 
     // Partner-owned row shows the "All orgs" badge; org-owned one does not.
     const partnerRow = within(rows[0]);
@@ -177,7 +194,7 @@ describe('TemplatesPage — agreement template library', () => {
   });
   it('navigates to the template route instead of swapping in an editor', async () => {
     render(<TemplatesPage />);
-    const rows = await screen.findAllByTestId('contract-template-row');
+    const rows = await tableRows();
     fireEvent.click(within(rows[0]).getByTestId('contract-template-open'));
     expect(navigateTo).toHaveBeenCalledWith('/agreements/templates/11111111-1111-1111-1111-111111111111');
     // The editor must NOT mount here — it lives on its own route now (spec §6).
@@ -232,8 +249,8 @@ describe('TemplatesPage — agreement template library', () => {
 
   describe('archive asks first (F1)', () => {
     const ask = async (index = 1) => {
-      const rows = await screen.findAllByTestId('contract-template-row');
-      fireEvent.click(within(rows[index]!).getByTestId('contract-template-archive'));
+      const rows = await tableRows();
+      fireEvent.click(within(rows[index]!).getByRole('button', { name: 'Archive' }));
       return screen.findByTestId('agreement-template-archive-confirm-dialog');
     };
 
@@ -331,15 +348,15 @@ describe('TemplatesPage — agreement template library', () => {
 
     it('offers Restore on archived rows only, and Archive on the others', async () => {
       render(<TemplatesPage />);
-      const [active, archived] = await screen.findAllByTestId('contract-template-row');
-      expect(within(active!).queryByTestId('contract-template-restore')).toBeNull();
-      expect(within(archived!).queryByTestId('contract-template-archive')).toBeNull();
-      expect(within(archived!).getByTestId('contract-template-restore')).toHaveAccessibleName('Restore Acme SOW');
+      const [active, archived] = await tableRows();
+      expect(rowOffers(active!)).toEqual(['Archive']);
+      expect(rowOffers(archived!)).toEqual(['Restore']);
+      expect(await restoreButton()).toBeInTheDocument();
     });
 
     it('restores without a question, once, names the template and reads the list again', async () => {
       render(<TemplatesPage />);
-      const button = await screen.findByTestId('contract-template-restore');
+      const button = await restoreButton();
       act(() => { button.click(); button.click(); });
       await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
       expect(api.restoreContractTemplate.mock.calls).toEqual([[ORG_TEMPLATE.id]]);
@@ -349,7 +366,7 @@ describe('TemplatesPage — agreement template library', () => {
     it('says that the result is not known when no answer came, and reads the list again', async () => {
       api.restoreContractTemplate.mockRejectedValue(new TypeError('Failed to fetch'));
       render(<TemplatesPage />);
-      fireEvent.click(await screen.findByTestId('contract-template-restore'));
+      fireEvent.click(await restoreButton());
       await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) }));
     });
@@ -357,7 +374,7 @@ describe('TemplatesPage — agreement template library', () => {
     it('reads the list again when another person has restored it already', async () => {
       api.restoreContractTemplate.mockResolvedValue(resp({ error: 'x', code: 'TEMPLATE_NOT_ARCHIVED' }, 409));
       render(<TemplatesPage />);
-      fireEvent.click(await screen.findByTestId('contract-template-restore'));
+      fireEvent.click(await restoreButton());
       await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
@@ -365,10 +382,108 @@ describe('TemplatesPage — agreement template library', () => {
 
   it('closes the create dialog with Escape (F4)', async () => {
     render(<TemplatesPage />);
-    await screen.findAllByTestId('contract-template-row');
+    await tableRows();
     fireEvent.click(screen.getByTestId('contract-templates-create-btn'));
     const dialog = await screen.findByRole('dialog', { name: 'New agreement template' });
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('contract-template-create-dialog')).toBeNull());
+  });
+
+  describe('as a shared list', () => {
+    const names = async () => (await tableRows()).map((row) => within(row).getByTestId('contract-template-open').textContent);
+
+    it('offers no action that the server refuses: none without agreements:write', async () => {
+      signIn('agreements:read');
+      render(<TemplatesPage openCreate />);
+      for (const row of await tableRows()) expect(rowOffers(row)).toEqual([]);
+      expect(screen.queryByTestId('contract-templates-create-btn')).toBeNull();
+      expect(screen.queryByTestId('contract-template-create-dialog')).toBeNull();
+    });
+
+    it('leaves the templates of all organizations to who manages all of them', async () => {
+      useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }], canManagePartnerWide: false } as never });
+      render(<TemplatesPage />);
+      expect(rowOffers(await tableRow('MSA (All orgs)'))).toEqual([]);
+      expect(rowOffers(await tableRow('Acme SOW'))).toEqual(['Archive']);
+      fireEvent.click(screen.getByTestId('contract-templates-create-btn'));
+      expect(screen.queryByTestId('contract-template-owner-partner')).toBeNull();
+      expect(screen.getByTestId('contract-template-org')).toBeInTheDocument();
+    });
+
+    it('sorts and searches all templates, and keeps both in the address', async () => {
+      render(<TemplatesPage />);
+      await waitFor(async () => expect(await names()).toEqual(['MSA (All orgs)', 'Acme SOW']));
+      fireEvent.click(screen.getByRole('button', { name: /Sort by Name/ }));
+      expect(await names()).toEqual(['Acme SOW', 'MSA (All orgs)']);
+      expect(window.location.hash).toContain('sort=name.asc');
+      fireEvent.change(screen.getByTestId('contract-templates-filter-search'), { target: { value: 'statement' } });
+      expect(await names()).toEqual(['Acme SOW']);
+      expect(window.location.hash).toContain('q=statement');
+      fireEvent.change(screen.getByTestId('contract-templates-filter-search'), { target: { value: 'nothing like it' } });
+      expect(screen.getByTestId('contract-templates-state-no-match')).toHaveTextContent('agreement templates');
+    });
+
+    it('keeps "Show archived" in the address, for a reload and a copied link', async () => {
+      const first = render(<TemplatesPage />);
+      await tableRows();
+      fireEvent.click(screen.getByTestId('contract-templates-include-archived'));
+      expect(window.location.hash).toContain('archived=1');
+      first.unmount();
+      api.listContractTemplates.mockClear();
+      render(<TemplatesPage />);
+      await tableRows();
+      expect(api.listContractTemplates.mock.calls).toEqual([[{ includeArchived: true }]]);
+      expect(screen.getByTestId('contract-templates-include-archived')).toBeChecked();
+    });
+
+    it('keeps the rows, the order and the search while it reads again after an action', async () => {
+      render(<TemplatesPage />);
+      await tableRows();
+      fireEvent.click(screen.getByRole('button', { name: /Sort by Name/ }));
+      let answer: (r: Response) => void = () => {};
+      api.listContractTemplates.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+      fireEvent.click(within((await tableRows())[0]!).getByRole('button', { name: 'Archive' }));
+      const confirm = await screen.findByTestId('agreement-template-archive-confirm');
+      await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
+      fireEvent.click(confirm);
+      await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
+      expect(await names()).toEqual(['Acme SOW', 'MSA (All orgs)']);
+      await act(async () => answer(resp({ data: [PARTNER_TEMPLATE, { ...ORG_TEMPLATE, status: 'archived' }] })));
+      expect(rowOffers(await tableRow('Acme SOW'))).toEqual(['Restore']);
+      expect(window.location.hash).toContain('sort=name.asc');
+    });
+
+    it('keeps the rows when reading again fails, says so, and Retry reads them', async () => {
+      api.restoreContractTemplate.mockResolvedValue(resp({ data: { ok: true } }));
+      api.listContractTemplates.mockResolvedValueOnce(resp({ data: [PARTNER_TEMPLATE, { ...ORG_TEMPLATE, status: 'archived' }] }));
+      api.listContractTemplates.mockResolvedValueOnce(resp({}, 500));
+      render(<TemplatesPage />);
+      fireEvent.click(await restoreButton());
+      expect(await screen.findByTestId('contract-templates-stale')).toHaveTextContent('could not be refreshed');
+      expect(await names()).toHaveLength(2);
+      fireEvent.click(screen.getByTestId('contract-templates-stale-retry'));
+      await waitFor(() => expect(screen.queryByTestId('contract-templates-stale')).toBeNull());
+    });
+
+    it('says that the templates could not be read, and Retry reads them', async () => {
+      api.listContractTemplates.mockResolvedValueOnce(resp({}, 500));
+      render(<TemplatesPage />);
+      fireEvent.click(await screen.findByTestId('contract-templates-state-retry'));
+      expect(await tableRows()).toHaveLength(2);
+    });
+
+    it('links the organization that owns a template', async () => {
+      render(<TemplatesPage />);
+      expect(await within((await tableRows())[1]!).findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    });
+
+    it('asks before Escape takes away what was typed for a new template', async () => {
+      render(<TemplatesPage />);
+      fireEvent.click(await screen.findByTestId('contract-templates-create-btn'));
+      fireEvent.change(screen.getByTestId('contract-template-name'), { target: { value: 'Half a name' } });
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'New agreement template' }), { key: 'Escape' });
+      expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('contract-template-name')).toHaveValue('Half a name');
+    });
   });
 });

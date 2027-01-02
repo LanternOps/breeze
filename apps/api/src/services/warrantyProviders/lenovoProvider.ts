@@ -1,5 +1,6 @@
 import type { WarrantyProvider, WarrantyLookupResult, WarrantyEntitlement } from './types';
 import { lenovoRateLimiter } from './throttle';
+import { isCredentialStatus, mayAskVendor, recordCredentialsAccepted, recordCredentialsRejected } from './credentialState';
 import { envFlag } from '../../config/env';
 
 // Two ways to reach Lenovo, tried in this order per serial:
@@ -214,12 +215,14 @@ async function lookupOfficial(serial: string, clientId: string): Promise<Warrant
     },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
-  if (response.status === 401 || response.status === 403) {
+  if (isCredentialStatus(response.status)) {
+    await recordCredentialsRejected('lenovo', response.status);
     throw new OfficialAuthError(`Lenovo API ${response.status}`);
   }
   if (!response.ok) {
     throw new Error(`Lenovo API ${response.status}`);
   }
+  await recordCredentialsAccepted('lenovo');
   let body: unknown;
   try {
     body = await response.json();
@@ -307,6 +310,12 @@ async function lookupPcsupport(serial: string): Promise<WarrantyLookupResult> {
 
 export const lenovoProvider: WarrantyProvider = {
   name: 'lenovo',
+  credentials: {
+    label: 'Lenovo',
+    settings: 'LENOVO_API_KEY',
+    present: () => Boolean(officialClientId()),
+    required: () => !pcsupportEnabled(),
+  },
 
   supports(manufacturer: string): boolean {
     return manufacturer.toLowerCase().includes('lenovo');
@@ -336,7 +345,7 @@ export const lenovoProvider: WarrantyProvider = {
       let lastError: string | undefined;
 
       if (clientId) {
-        if (Date.now() < officialDisabledUntil) {
+        if (Date.now() < officialDisabledUntil || !(await mayAskVendor('lenovo'))) {
           lastError = 'Lenovo API credentials rejected; official lookups paused';
         } else {
           await lenovoRateLimiter.acquire();

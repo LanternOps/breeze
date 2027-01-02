@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', async (original) => ({
   ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { ContractsList } from '../../contracts/ContractsList';
@@ -66,7 +67,7 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     render(<Page />);
     await screen.findByTestId(card);
     rows = [];
-    fireEvent.change(screen.getByTestId(`${name}-filter-status`), { target: { value: 'draft' } });
+    fireEvent.click(await screen.findByTestId(`${name}-filter-quick-draft`));
     fireEvent.change(screen.getByTestId(`${name}-search`), { target: { value: 'nothing' } });
     await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => String(u).includes('search=nothing'))).toBe(true));
     expect(screen.getByTestId(card)).toHaveTextContent(SHOWN);
@@ -86,7 +87,7 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     expect(failed.textContent).not.toMatch(/\d/);
     expect(screen.queryByTestId(card)).not.toBeInTheDocument();
     // The list itself is unharmed.
-    await waitFor(() => expect(screen.getByTestId(`${name}-shown`)).toHaveTextContent('Showing 1 of 1'));
+    expect(await screen.findByTestId(`${name}-table-row-r1`)).toBeInTheDocument();
 
     answer = () => ok();
     screen.getByTestId(`${name}-totals-error-retry`).focus();
@@ -100,7 +101,7 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
   it('are read again after a bulk action; a failed second read leaves no old amount', async () => {
     render(<Page />);
     await screen.findByTestId(card);
-    fireEvent.click(await screen.findByTestId(name === 'contracts' ? 'contract-select-r1' : `${name}-select-r1`));
+    fireEvent.click(await screen.findByTestId(`${name}-table-select-r1`));
     answer = () => json({ error: 'x' }, 500);
     fetchWithAuth.mockImplementationOnce(async () => json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {} } }));
     fireEvent.click(screen.getByTestId(`${name}-bulk-action-delete`));
@@ -121,7 +122,8 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     answer = () => ok({ totalCount: 0, awaitingCount: 0, draftCount: 0, [amounts]: [], fallbackCurrencyCode: null });
     render(<Page />);
     await waitFor(() => expect(totalsCalls()).toHaveLength(1));
-    await screen.findAllByText(/./);
+    await screen.findByTestId(`${name}-empty`);
+    await act(async () => { await Promise.resolve(); });
     expect(screen.queryByTestId(card)).not.toBeInTheDocument();
     expect(screen.queryByTestId(`${name}-totals-error`)).not.toBeInTheDocument();
   });

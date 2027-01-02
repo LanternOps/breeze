@@ -4,8 +4,10 @@ import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { ENTITY_LINK_CLASS, EntityLink } from '../../shared/EntityLink';
 import { ScopeBadge } from '../../shared/ScopeBadge';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { NoMatchState } from '../../shared/states/NoMatchState';
 import { ActionError } from '../../../lib/runAction';
+import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
@@ -22,10 +24,14 @@ type DrawerState =
   | { kind: 'rule'; rule: EditableRoutingRule | null }
   | { kind: 'default'; ownerScope: 'organization' | 'partner'; row: EditableRoutingRule | null; prefillFrom: RoutingRule | null };
 
-export default function RoutingSection({ rules, channels, policies, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+export default function RoutingSection({ rules, channels, policies, siteLimited = false, siteLimitUnknown = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   rules: RoutingRule[];
   channels: ChannelChoice[];
   policies: EscalationPolicy[];
+  /** The person is limited to some sites: they change the rules of their own sites, and not the one for everything else. */
+  siteLimited?: boolean;
+  /** Nobody knows (yet) whether they are: a rule for everything else that is not there may have been kept back. */
+  siteLimitUnknown?: boolean;
   currentOrgId: string | null;
   isPartnerScope: boolean;
   defaultOwnerScope: 'organization' | 'partner';
@@ -52,6 +58,12 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<EditableRoutingRule | null>(null);
   const [error, setError] = useState<string>();
+  // Hidden only, the form would still count as the open one, and no rule could be opened.
+  const defaultOpen = localDrawer.kind === 'default';
+  useCloseWhenSiteLimited(siteLimited, defaultOpen || deleting?.isDefault === true, () => {
+    if (defaultOpen) { setAskingDiscard(false); setDrawer({ kind: 'closed' }); setDirty(false); }
+    if (deleting?.isDefault) setDeleting(null);
+  });
 
   const ordered = useMemo(() => orderRoutingRules(rules.filter((r) => !r.isDefault)), [rules]);
   const orgDefault = rules.find((r): r is EditableRoutingRule => isEditableRoutingRule(r) && r.isDefault && r.orgId === currentOrgId && r.orgId !== null) ?? null;
@@ -62,7 +74,7 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? t('deliveryPage.routing.deletedChannel');
   const isLive = (id: string) => channels.some((c) => c.id === id);
   const channelList = (ids: string[]) => ids.map((id, i) => <Fragment key={`${i}-${id}`}>{i > 0 && ', '}
-    {isLive(id) ? <RecordName hashKey="channel" id={id} name={channelName(id)} opens={!channels.find((c) => c.id === id)?.inherited} /> : <span data-testid="routing-deleted-channel" className="font-medium text-warning">{channelName(id)}</span>}</Fragment>);
+    {isLive(id) ? <RecordName hashKey="channel" id={id} name={channelName(id)} opens={!siteLimited && !channels.find((c) => c.id === id)?.inherited} /> : <span data-testid="routing-deleted-channel" className="font-medium text-warning">{channelName(id)}</span>}</Fragment>);
   const noLiveChannels = <span data-testid="routing-no-live-channels" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning">{t('deliveryPage.routing.noLiveChannels')}</span>;
   const policyName = (id: string | null) => (id ? policies.find((p) => p.id === id)?.name ?? id.slice(0, 8) : null);
   const search = useDeliverySearch('ruleq', ordered, (rule) => [
@@ -176,17 +188,18 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
             </div>
             <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>{t('deliveryPage.routing.matchAll')}</span>
-              <span>
+              {/* The server does not send this rule to a person limited to some sites: no row is not "inbox only". */}
+              {siteLimited && !effectiveDefault ? <span data-testid="routing-default-not-shown">{t('deliveryPage.routing.defaultNotShown')}</span> : <span>
                 {t('deliveryPage.routing.sendTo')}: {effectiveDefault && effectiveDefault.channelIds.length > 0
                   ? channelList(effectiveDefault.channelIds)
-                  : <span>{t('deliveryPage.routing.inboxOnly')}</span>}
-              </span>
+                  : siteLimitUnknown && !effectiveDefault ? <MissingValue reason="unknown" /> : <span>{t('deliveryPage.routing.inboxOnly')}</span>}
+              </span>}
               {effectiveDefault?.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(effectiveDefault.escalationPolicyId)}</span>}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>
-            {defaultIsPartnerRowInOrgView && <p data-testid="routing-default-customize-hint" className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.customizeForOrgHint')}</p>}
+            {!siteLimited && <p className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>}
+            {defaultIsPartnerRowInOrgView && !siteLimited && <p data-testid="routing-default-customize-hint" className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.customizeForOrgHint')}</p>}
           </div>
-          <div className="flex items-center gap-1">
+          {!siteLimited && <div className="flex items-center gap-1">
             {defaultIsPartnerRowInOrgView ? (
               <button type="button" onClick={openDefaultEditor} data-testid="routing-default-customize" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('deliveryPage.routing.customizeForOrg')}</button>
             ) : (orgView || isPartnerScope) && (
@@ -195,11 +208,11 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
             {orgView && orgDefault && canEditRow(orgDefault) && (
               <button type="button" onClick={() => setDeleting(orgDefault)} data-testid="routing-default-use-partner" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('deliveryPage.routing.usePartnerDefault')}</button>
             )}
-          </div>
+          </div>}
         </li>
       </ol>
 
-      {drawer.kind !== 'closed' && (
+      {drawer.kind !== 'closed' && !(siteLimited && drawer.kind === 'default') && (
         <RoutingRuleDrawer
           key={drawer.kind === 'rule' ? (drawer.rule?.id ?? 'new') : `default-${drawer.ownerScope}`}
           open mode={drawer.kind}
@@ -208,6 +221,7 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
           initialEscalationPolicyId={drawer.kind === 'default' ? drawer.prefillFrom?.escalationPolicyId ?? null : undefined}
           ownerScope={drawer.kind === 'default' ? drawer.ownerScope : drawer.rule ? (isPartnerRail(drawer.rule) ? 'partner' : 'organization') : defaultOwnerScope}
           showOwnerScope={isPartnerScope}
+          needsSite={siteLimited}
           orgId={currentOrgId}
           channels={channels} policies={policies} saving={saving}
           onSave={saveFromDrawer} onCancel={requestClose} onDirtyChange={handleDirtyChange}
@@ -220,7 +234,7 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
       />
       <ConfirmDialog
         confirmTestId="routing-delete-confirm" dialogTestId="routing-delete-dialog"
-        open={deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
+        open={deleting !== null && !(siteLimited && deleting.isDefault)} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
         title={deleting?.isDefault ? t('deliveryPage.routing.usePartnerDefault') : t('common:actions.delete')}
         confirmLabel={deleting?.isDefault ? t('deliveryPage.routing.usePartnerDefault') : undefined}
         message={deleting?.isDefault

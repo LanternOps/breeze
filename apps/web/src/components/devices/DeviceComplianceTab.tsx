@@ -1,6 +1,8 @@
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import { readBody } from "../shared/states/useRead";
+import { MissingValue } from "../shared/states/MissingValue";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck, RefreshCw } from "lucide-react";
 import { useRecordFetch } from "@/hooks/useRecordOrg";
@@ -8,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
 import "../../lib/i18n";
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type ComplianceRow = {
   id: string;
@@ -24,6 +27,9 @@ type ComplianceRow = {
   deviceStatus?: string | null;
   deviceOsType?: string | null;
 };
+
+/** The policies, by the feature link that a row carries as its `configPolicyId`. Not every policy is in it. */
+type RuleInfo = Record<string, Array<{ configPolicyId: string; configPolicyName: string }> | undefined>;
 
 type DeviceComplianceTabProps = {
   deviceId: string;
@@ -49,6 +55,7 @@ export default function DeviceComplianceTab({
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const [rows, setRows] = useState<ComplianceRow[]>([]);
+  const [ruleInfo, setRuleInfo] = useState<RuleInfo>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
 
@@ -59,7 +66,8 @@ export default function DeviceComplianceTab({
       const response = await fetchWithAuth(
         `/policies/compliance/device/${deviceId}`,
       );
-      const json = await readBody<{ data?: ComplianceRow[] }>(response);
+      const json = await readBody<{ data?: ComplianceRow[]; ruleInfo?: RuleInfo }>(response);
+      setRuleInfo(json?.ruleInfo ?? {});
       setRows(Array.isArray(json?.data) ? json.data : []);
     } catch (err) {
       setError(loadErrorFromThrown(err));
@@ -156,9 +164,10 @@ export default function DeviceComplianceTab({
       <div className="mt-4 overflow-hidden rounded-md border">
         <div className="max-h-[500px] overflow-auto">
           <table className="min-w-full divide-y">
-            <thead className="bg-muted/40 sticky top-0">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">{t("deviceComplianceTab.check")}</th>
+                <th className="px-4 py-3">{t("deviceComplianceTab.policy")}</th>
                 <th className="px-4 py-3">{t("deviceComplianceTab.status")}</th>
                 <th className="px-4 py-3">
                   {t("deviceComplianceTab.remediation")}
@@ -172,7 +181,7 @@ export default function DeviceComplianceTab({
               {sorted.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={4}
+                    colSpan={5}
                     data-testid="device-compliance-empty"
                     className="px-4 py-6 text-center text-sm text-muted-foreground"
                   >
@@ -191,6 +200,7 @@ export default function DeviceComplianceTab({
                 </tr>
               ) : (
                 sorted.map((row) => {
+                  const policy = row.configPolicyId ? ruleInfo[row.configPolicyId]?.[0] : undefined;
                   const probeLimit = hasProbeLimitNotCollected(row.details);
                   return (
                   <tr
@@ -200,6 +210,15 @@ export default function DeviceComplianceTab({
                   >
                     <td className="px-4 py-3 font-medium">
                       {row.configItemName ?? t("recordWords.compliance.rule")}
+                    </td>
+                    <td className="px-4 py-3">
+                      {policy?.configPolicyName ? (
+                        <a href={`/configuration-policies/${policy.configPolicyId}`} className={ENTITY_LINK_CLASS}>
+                          {policy.configPolicyName}
+                        </a>
+                      ) : (
+                        <MissingValue reason="unknown" hint={t("deviceComplianceTab.policyNotNamed")} />
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">

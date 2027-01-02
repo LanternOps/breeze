@@ -1,3 +1,30 @@
 {
-  "details": "Details"
+  "finding": "Threat",
+  "loadFailed": "The threat could not be loaded",
+  "goneTitle": "This threat is not here",
+  "goneDescription": "It is gone, or you may not see it.",
+  "path": "File path",
+  "process": "Process",
+  "closed": "Closed",
+  "incident": "Incident",
+  "openIncident": "Open incident",
+  "hasIncident": "Has an incident",
+  "techniques": "Techniques (MITRE ATT&CK)",
+  "description": "Description",
+  "recommendation": "Recommendation",
+  "lastActionFailed": "The last action failed",
+  "openVendor": "Open in {{source}}",
+  "cannotAct": "Breeze cannot act on {{source}} findings. Work on it in {{source}}.",
+  "actionsOff": "The EDR actions of Breeze are switched off. Work on it in {{source}}.",
+  "moreDetails": "Rule, timeline and related threats",
+  "moreDetailsFailed": "The rule, the timeline and the related threats could not be loaded",
+  "goneInOrganization": "It is gone, you may not see it, or it belongs to another organization than the one chosen at the top of the page.",
+  "detectedOn": "{{threat}} was detected on {{device}}.",
+  "sent": {
+    "quarantine": "Quarantine sent",
+    "remove": "Remove sent",
+    "restore": "Restore sent",
+    "kill": "Kill sent",
+    "rollback": "Roll back sent"
+  }
 }

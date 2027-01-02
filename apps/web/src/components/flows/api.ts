@@ -541,6 +541,7 @@ export function cancelFlowRun(runId: string): Promise<{ status: FlowRunStatus }>
     request: () => fetchWithAuth(`${BASE}/runs/${encodeURIComponent(runId)}/cancel`, postInit()),
     errorFallback: i18n.t('flows:errors.cancelFailed'),
     friendly: flowFriendly,
-    successMessage: i18n.t('flows:toast.runCancelled'),
+    // A run that is executing stops at its next checkpoint: until then the cancel is only asked for.
+    successMessage: ({ status }) => (status === 'cancelled' ? i18n.t('flows:toast.runCancelled') : i18n.t('flows:toast.cancelRequested')),
   });
 }

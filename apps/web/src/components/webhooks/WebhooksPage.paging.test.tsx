@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
+// The history draws each delivery also as a card for a phone: webhookDeliveries.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
@@ -82,6 +84,7 @@ describe('WebhooksPage with more webhooks than one answer holds', () => {
     });
     render(<WebhooksPage />);
     expect(await screen.findByText('130 of 130 webhooks')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Search by name or URL'), { target: { value: 'Relay 100' } });
     expect(screen.getAllByText('https://hooks.example.com/100')).toHaveLength(1);
   });
 });

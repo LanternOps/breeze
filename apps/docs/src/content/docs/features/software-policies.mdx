@@ -44,7 +44,7 @@ A software policy is owned at one of two scopes, chosen when the policy is creat
 - **This organization only** — the policy applies only to devices in the organization it was created for. This is the default.
 - **All organizations (partner-wide template)** — the policy applies to devices in **every** organization you manage, including organizations created later. Use this for standards you want enforced fleet-wide (e.g. "no unauthorized remote access tools") without recreating the policy per customer.
 
-In the web UI, the owner scope is a **Scope** selector shown only when creating a new policy as a partner-level user — choose **All organizations** or **This organization only**. The selector is not shown when editing an existing policy, because ownership cannot change after creation.
+In the web UI, the owner scope is a **Scope** selector shown only when creating a new policy as a partner-level user — choose **All organizations** or **This organization only**. The selector is not shown when editing an existing policy, because ownership cannot change after creation; the editor names the owner instead. **All organizations** is offered to users with full partner access. Other partner users choose an organization in the header first and create policies for it, and can view but not change policies of all organizations. The packages you can link to a rule are those the owner can install: an organization's own packages and those of all organizations, or for a policy of all organizations only the latter.
 
 Creating, editing, or deleting a partner-wide policy requires a partner-level user with full access to every organization under the partner (not a user restricted to a subset of organizations). Users without that access can still see partner-wide policies (they appear in compliance results and violation lists for their organizations) but cannot modify or delete them.
 
@@ -325,6 +325,10 @@ A change that makes a policy uninstall more software by itself needs the `device
 
 Without the permission the request is refused with `403` and the code `ARM_REMOVE_EXECUTE_DENIED`, without MFA with `MFA_REQUIRED`, and nothing is saved. A save that leaves these settings as they were, a longer grace period, and turning an option, enforcement or the policy off need only `devices:write`. An AI agent that runs on its own cannot make such a change.
 
+### Confirmation before an allowlist reaches devices
+
+The web app asks before an action on a configuration policy puts a default-deny allowlist (an active allowlist policy that does not allow unknown software) in front of devices: saving the Software Policy feature, **Apply** on an active policy, **Activate**, and removing or resetting a feature so that the parent's allowlist applies again. The question says whether software that is not on the list is uninstalled (enforcement and `autoUninstall` on) or only reported, and on up to how many devices. From 10 devices, an uninstalling change asks you to type the count. If the device count cannot be read, the change cannot be confirmed until it can.
+
 A policy installs software by itself when it is active, has `enforceMode` on and `autoInstall` on. Turning that on needs `devices:execute` and MFA too, and so does linking such a policy to a configuration policy, or assigning, activating or copying that configuration policy. [Configuration Policies](/features/configuration-policies/) names each action. Without the permission the request is refused with `403` and the code `DEVICES_EXECUTE_REQUIRED`.
 
 An allowlist can have `enforceMode` and `autoUninstall` on together only when it has at least one software rule or allows unknown software. A request that would leave it otherwise, or that activates such a policy, returns `400` with the code `SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY` and the `field` `remediationOptions.autoUninstall`, and nothing is saved. This holds for the policy editor, the API, the AI assistant, and **Deny** and **Clear status** on the Software Inventory page. A policy that is stored that way can still be renamed, described, deactivated, given a software rule, or have either option turned off.
@@ -346,6 +350,12 @@ An allowlist can have `enforceMode` and `autoUninstall` on together only when it
 </Steps>
 
 ### On-Demand Remediation
+
+The **Policies** tab of the Software page lists every software policy. Search it by name, mode or organization, filter it, or choose between active and inactive policies. Select a policy's name to open it. The row menu holds **Check Compliance**, **Edit** and **Deactivate**; **Remediate** needs the `devices:execute` permission, as a check does, and the other two need `devices:write`. While **Enforce** is on, the editor shows how many devices the policy applies to now. For a policy of all organizations, and for a user of a single organization, the number is a minimum, because there can be devices that you cannot see.
+
+The editor opens with the policy as it is stored now, and does not open when that cannot be read. If someone else changes the policy while you edit it, saving asks first whether your version should replace theirs.
+
+**Recent Violations** shows up to 500 entries. Choose a policy there to see only its violations, also those that are older than the newest 500 of all policies.
 
 In the web app, the **Remediate** button on a policy row opens a confirmation that states the blast radius before anything is queued: the number of devices, the policy name and mode, the software that will be uninstalled, and a sample of affected devices. At 10 or more devices you must type the device count to confirm. Confirming sends exactly the devices that were previewed, so the set cannot grow between preview and confirm.
 
@@ -389,7 +399,7 @@ If `deviceIds` is omitted, remediation targets all devices with active violation
 
 ## Managed security agent policies
 
-Turning **Deploy Huntress** or **Deploy SentinelOne** on in a configuration policy's **Security Agents** tab (v0.124.0) makes Breeze generate a software policy for that deployment. The generated policy appears on **Fleet → Software Policies** with a **Managed by configuration policy** badge and is **read-only** there: it is regenerated from the configuration policy, so change the vendor selection in **Config Policies**, not here. It installs the vendor's agent on every in-scope Windows device whose organization is mapped in that vendor's integration, using that organization's own keys. See [Security Agents](/features/configuration-policies/#security-agents).
+Turning **Deploy Huntress** or **Deploy SentinelOne** on in a configuration policy's **Security Agents** tab (v0.124.0) makes Breeze generate a software policy for that deployment. The generated policy appears on **Fleet → Software Policies** with a **Managed by configuration policy** badge and is **read-only** there: it is regenerated from the configuration policy, so change the vendor selection in **Config Policies**, not here. Select its name to see its rules. It installs the vendor's agent on every in-scope Windows device whose organization is mapped in that vendor's integration, using that organization's own keys. See [Security Agents](/features/configuration-policies/#security-agents).
 
 The same page's compliance view carries a **Security agent coverage** strip with one count per state, and a **Device / Vendor / Reason** table behind it (click a state to filter; the selection is kept in the page address). Each device reads as one of:
 
@@ -492,6 +502,8 @@ All policy operations are recorded in two audit systems:
 1. **Route audit** -- Standard Breeze audit log entries with action types like `software_policy.create`, `software_policy.update`, `software_policy.delete`, `software_policy.check`, and `software_policy.remediate`.
 
 2. **Policy-specific audit** -- Detailed records in the `software_policy_audit` table with actions like `policy_created`, `policy_updated`, `policy_deleted`, `compliance_check_requested`, and `remediation_requested`. These records include the actor type (`user` or `system`), actor ID, and a details JSONB column.
+
+   Compliance checks record changes, not every check. `violation_detected` is written when a device starts to violate the policy, when its findings change, and when the policy applies to it again. `violation_cleared` is written when a check finds the device compliant again. A violation lasted from the first `violation_detected` after the previous `violation_cleared` until the next `violation_cleared`. A policy that is turned off, deleted, or no longer assigned to the device does not write `violation_cleared`, and neither does a check that fails (`compliance_check_failed`).
 
 ---
 

@@ -1,0 +1,12 @@
+{
+  // Route tests.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": { "tsBuildInfoFile": "./.tsbuild/tests-routes.tsbuildinfo" },
+  "include": [
+    "src/routes/**/*.test.ts"
+  ],
+  "exclude": [
+    "node_modules", "dist"
+  ],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tests.support.json" }]
+}

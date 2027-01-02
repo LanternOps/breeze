@@ -64,6 +64,7 @@ const TAB_PAGES = [
   'onedrive/OneDriveFleetPage',
   'pam/PamPage',
   'remote/RemoteToolsPage',
+  'reports/ReportTemplates',
   'security/EdrPage',
   'security/SecurityScansPage',
   'sensitiveData/SensitiveDataPage',

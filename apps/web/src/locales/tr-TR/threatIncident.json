@@ -1,3 +1,7 @@
 {
-  "create": "Olay oluştur"
+  "create": "Olay oluştur",
+  "creating": "Olay oluşturuluyor",
+  "foundBy": "Bulan: {{source}}",
+  "foundByTitle": "Bulan: {{source}} – {{title}}",
+  "edrProduct": "bir EDR ürünü"
 }

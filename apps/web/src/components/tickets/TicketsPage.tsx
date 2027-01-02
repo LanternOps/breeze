@@ -50,7 +50,12 @@ import { useUiStore } from '../../stores/uiStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { TICKET_FOCUS_SUBJECT_ID } from './TicketFocusHeader';
-import { UNCHANGED, showBulkOutcomeToast, withLeftOut, type BulkResult, type LeftOut } from './ticketBulkOutcome';
+import { assignTicketToMe, deleteTicket } from './ticketRowRequests';
+import { UNCHANGED, categoryRefusal, showBulkOutcomeToast, withLeftOut, type BulkResult, type LeftOut } from './ticketBulkOutcome';
+import {
+  NO_BULK_CHOICE, bulkQuestionTitle, bulkTargetsNote, chosenBulkChange, hasBulkValue,
+  type BulkBody, type BulkChoice, type BulkField, type BulkLists,
+} from './ticketBulkChange';
 import { useFillAvailableHeight } from './useFillAvailableHeight';
 import { useTicketImportAccess } from '../ticketImport/importAccess';
 import {
@@ -104,11 +109,6 @@ function translatedStatusLabel(config: TicketConfig | null, status: TicketStatus
   return systemRow?.name ?? t(/* i18n-dynamic */ `ticketsPage.status.${status}`);
 }
 
-/** Whether the ticket has the system status a bulk change would set, not one of the team's own under the same core status. */
-const hasPlainStatus = (config: TicketConfig | null, ticket: TicketSummary, status: string): boolean =>
-  ticket.status === status
-  && (!ticket.statusName || ticket.statusName === config?.statuses.find((s) => s.coreStatus === status && s.isSystem)?.name);
-
 const isClosedStatus = (status: TicketStatus): boolean => status === 'resolved' || status === 'closed';
 
 /** The open ticket the next-ticket offer names after `id` closes: the next one
@@ -143,11 +143,8 @@ interface Props {
 const UNREAD = flagCondition('unreadReplies');
 const PAGE_SIZES: readonly ListPageSize[] = [10, 25, 50, 100]; // the API lists at most 100
 
-type BulkBody = { ticketIds: string[] } & (
-  | { action: 'status'; status: string }
-  | { action: 'assign'; assigneeId: string | null }
-  | { action: 'delete' }
-);
+/** What the question before a bulk change asks about; the answer goes to exactly this. */
+interface BulkQuestion { body: BulkBody; field: BulkField; title: string; targetsNote: string; withOpenSteps: number; leftOut: LeftOut }
 
 /**
  * The ticket workspace: a full-width triage board, and one ticket in focus
@@ -230,20 +227,20 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Polite live-region text: set on keyboard moves and `x` toggles only, so
   // pointer clicks stay silent.
   const [announcement, setAnnouncement] = useState('');
-  const [bulkAssignee, setBulkAssignee] = useState(''); // '' = none; 'unassign' sentinel = null assignee
-  const [bulkStatus, setBulkStatus] = useState('');
+  const [bulkChoice, setBulkChoice] = useState<BulkChoice>(NO_BULK_CHOICE);
   // Deleting is confirm-gated (soft-delete hides from all queues). The
   // questions hold the tickets they ask about: the answer goes to those tickets,
   // whatever the page reads meanwhile.
   const [bulkDelete, setBulkDelete] = useState<{ ids: string[]; leftOut: LeftOut } | null>(null);
   const [rowDelete, setRowDelete] = useState<TicketSummary | null>(null);
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
-  const [bulkQuestion, setBulkQuestion] = useState<{ body: BulkBody; title: string; withOpenSteps: number; leftOut: LeftOut } | null>(null);
+  const [bulkQuestion, setBulkQuestion] = useState<BulkQuestion | null>(null);
   // Ids with an in-flight restore (archived queue) — disables their row button.
   const [restoringIds, setRestoringIds] = useState<Set<string>>(new Set());
   // Ticket config (custom statuses + priority labels). null = not loaded / fetch
   // failed; chips and bulk-status options fall back to the static core config.
   const [config, setConfig] = useState<TicketConfig | null>(null);
+  const bulkLists = useMemo<BulkLists>(() => ({ assignees, categories: activeCategories, config }), [assignees, activeCategories, config]);
   // After a resolve in focus: the next ticket, offered (never opened for you).
   const [nextOffer, setNextOffer] = useState<{ fromId: string; ticket: TicketSummary } | null>(null);
   const fetchSeq = useRef(0);
@@ -545,8 +542,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const filterKey = JSON.stringify([filter, queueHash.unreadableFilter, searchText, siteFilter, showMerged]);
   useEffect(() => {
     setBulkSelectedIds(new Set());
-    setBulkAssignee('');
-    setBulkStatus('');
+    setBulkChoice(NO_BULK_CHOICE);
   }, [filterKey]);
   // An open question was asked over the list of its moment.
   useEffect(() => {
@@ -794,33 +790,17 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   const assignMe = useCallback(async (target: TicketSummary | null) => {
     if (!target) return;
-    const me = useAuthStore.getState().user;
-    const userId = me?.id;
-    if (!userId) {
-      showToast({ type: 'error', message: t('ticketsPage.assignFailed') });
-      return;
-    }
-    const assigned = t('ticketsPage.assignedToYou', { number: ticketDisplayNumber(target) });
     // Pressed over the open ticket: a refusal that comes when another is open names it.
-    const named = (message: string) => (inFocus && openTicketId.current !== target.id
-      ? t('ticketRecord.message', { number: ticketDisplayNumber(target), message })
-      : message);
-    try {
-      await runAction({
-        toastText: (message) => (message === assigned ? message : named(message)),
-        request: () => fetchWithAuth(`/tickets/${target.id}/assign`, { method: 'POST', body: JSON.stringify({ assigneeId: userId }) }),
-        errorFallback: t('ticketsPage.assignFailed'),
-        successMessage: assigned, // names the ticket itself
-        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-      });
-      patchTicketRow(target.id, { assignedTo: userId, assigneeName: me?.name ?? me?.email ?? null });
-      scheduleReconcile();
-      // The focus view reads its own detail; a page-level assign must reach it.
-      if (inFocus) setPaneRefresh((n) => n + 1);
-    } catch (err) {
-      // ActionError is already toasted by runAction; surface anything else too.
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketsPage.assignFailed') });
-    }
+    const assigned = await assignTicketToMe(target, t, {
+      nameRefusal: (message) => (inFocus && openTicketId.current !== target.id
+        ? t('ticketRecord.message', { number: ticketDisplayNumber(target), message })
+        : message),
+    });
+    if (!assigned) return;
+    patchTicketRow(target.id, assigned);
+    scheduleReconcile();
+    // The focus view reads its own detail; a page-level assign must reach it.
+    if (inFocus) setPaneRefresh((n) => n + 1);
   }, [patchTicketRow, scheduleReconcile, inFocus, t]);
 
   const toggleBulkSelect = useCallback((id: string) => {
@@ -844,14 +824,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   const clearBulkSelection = useCallback(() => {
     setBulkSelectedIds(new Set());
-    setBulkAssignee('');
-    setBulkStatus('');
+    setBulkChoice(NO_BULK_CHOICE);
   }, []);
 
   // One bulk request at a time: two quick presses send one.
   const bulkRunning = useRef(false);
   const [bulkBusy, setBulkBusy] = useState(false);
-  const sendBulk = useCallback(async (body: BulkBody, leftOut: LeftOut) => {
+  const sendBulk = useCallback(async (body: BulkBody, field: BulkField | null, leftOut: LeftOut) => {
     if (bulkRunning.current) return;
     bulkRunning.current = true;
     setBulkBusy(true);
@@ -863,18 +842,18 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         request: () => fetchWithAuth('/tickets/bulk', { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: failed,
         parseSuccess: (data) => requireApiAnswer(data) as { data: BulkResult },
+        friendly: (code) => categoryRefusal(code, t),
         suppressErrorToast: outcome.suppressErrorToast,
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      showBulkOutcomeToast(withLeftOut(result.data, leftOut), deleting ? t('ticketsPage.bulk.deletedPast') : t('ticketsPage.bulk.updatedPast'), t);
+      showBulkOutcomeToast(withLeftOut(result.data, leftOut), field, t);
       // A ticket opened meanwhile stays open unless it was deleted; the pane
       // refresh below reads it again.
       if (deleting) setHeldTicket((prev) => (prev && body.ticketIds.includes(prev.id) ? null : prev));
       // Only what was asked about: more may have been ticked meanwhile.
       const done = new Set([...body.ticketIds, ...leftOut.ids]);
       setBulkSelectedIds((prev) => new Set([...prev].filter((id) => !done.has(id))));
-      setBulkAssignee('');
-      setBulkStatus('');
+      setBulkChoice(NO_BULK_CHOICE);
       setPaneRefresh((n) => n + 1);
       refreshNow();
     } catch (err) {
@@ -902,12 +881,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // they are neither counted nor sent.
   const applyBulk = () => {
     const targets = bulkTargets();
-    if (!targets || (!bulkStatus && !bulkAssignee)) return;
-    const assigneeId = bulkAssignee === 'unassign' ? null : bulkAssignee;
+    const chosen = chosenBulkChange(bulkChoice, bulkLists, t);
+    if (!targets || !chosen) return;
+    const { field, change, label } = chosen;
     const hasValue = (id: string): boolean => {
       const seen = seenTickets.current.get(id);
-      if (!seen) return false;
-      return bulkStatus ? hasPlainStatus(config, seen, bulkStatus) : (seen.assignedTo ?? null) === assigneeId;
+      return seen !== undefined && hasBulkValue(change, seen, config);
     };
     const leftOut: LeftOut = { ids: targets.filter(hasValue), reason: UNCHANGED };
     const ticketIds = targets.filter((id) => !leftOut.ids.includes(id));
@@ -916,32 +895,20 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       showToast({ type: 'info', message: t('ticketsPage.bulk.allUnchanged', { count: leftOut.ids.length }) });
       return;
     }
-    if (bulkStatus) {
-      const closing = bulkStatus === 'closed';
-      // Closing one ticket says that checklist steps are open; so do several.
-      const withOpenSteps = !closing ? 0 : ticketIds.filter((id) => {
-        const steps = seenTickets.current.get(id)?.checklist;
-        return steps ? steps.done < steps.total : false;
-      }).length;
-      setBulkQuestion({
-        body: { ticketIds, action: 'status', status: bulkStatus },
-        title: closing
-          ? t('ticketsPage.bulkQuestion.close', { count })
-          : t('ticketsPage.bulkQuestion.status', { count, status: translatedStatusLabel(config, bulkStatus as TicketStatus, t) }),
-        withOpenSteps,
-        leftOut,
-      });
-    } else {
-      const person = assignees?.find((u) => u.id === bulkAssignee);
-      setBulkQuestion({
-        body: { ticketIds, action: 'assign', assigneeId },
-        title: bulkAssignee === 'unassign'
-          ? t('ticketsPage.bulkQuestion.unassign', { count })
-          : t('ticketsPage.bulkQuestion.assign', { count, name: person?.name || person?.email || '' }),
-        withOpenSteps: 0,
-        leftOut,
-      });
-    }
+    // Closing one ticket says that checklist steps are open; so do several.
+    const closing = change.action === 'status' && change.status === 'closed';
+    const withOpenSteps = !closing ? 0 : ticketIds.filter((id) => {
+      const steps = seenTickets.current.get(id)?.checklist;
+      return steps ? steps.done < steps.total : false;
+    }).length;
+    setBulkQuestion({
+      body: { ticketIds, ...change },
+      field,
+      title: bulkQuestionTitle(change, label, count, t),
+      targetsNote: bulkTargetsNote(change, t),
+      withOpenSteps,
+      leftOut,
+    });
   };
 
   // A merged ticket that is deleted cannot be restored, so its row offers no
@@ -976,27 +943,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Delete one ticket from its row (tickets:manage). The next row takes its place and the keyboard focus.
   const deleteRow = async (target: TicketSummary) => {
     setDeletingIds((prev) => new Set(prev).add(target.id));
-    const outcome = watchOutcome();
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/tickets/${target.id}`, { method: 'DELETE' }),
-        errorFallback: t('ticketWorkbench.delete.failed'),
-        parseSuccess: requireApiAnswer,
-        suppressErrorToast: outcome.suppressErrorToast,
-        successMessage: t('ticketWorkbench.delete.deleted'),
-        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-      });
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!outcome.saidNotKnown(t('ticketWorkbench.delete.notKnown')) && !(err instanceof ActionError)) {
-        showToast({ type: 'error', message: t('ticketWorkbench.delete.failed') });
-      }
+    const result = await deleteTicket(target, t);
+    setDeletingIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
+    if (result === 'signedOut') return;
+    if (result === 'notConfirmed') {
       // It may be gone all the same: deleted by somebody else, or the answer was lost.
       setPaneRefresh((n) => n + 1);
       refreshNow();
       return;
-    } finally {
-      setDeletingIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
     }
     // It may have been opened meanwhile.
     onWorkbenchDeleted(target.id);
@@ -1324,12 +1278,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                   shown={tickets.length}
                   running={bulkBusy}
                   loading={!canSelect}
-                  assignees={assignees}
-                  config={config}
-                  bulkAssignee={bulkAssignee}
-                  bulkStatus={bulkStatus}
-                  onBulkAssignee={(value) => { setBulkAssignee(value); if (value) setBulkStatus(''); }}
-                  onBulkStatus={(value) => { setBulkStatus(value); if (value) setBulkAssignee(''); }}
+                  lists={bulkLists}
+                  choice={bulkChoice}
+                  onChoice={setBulkChoice}
                   onSelectAll={selectShown}
                   onApply={applyBulk}
                   onDelete={canManage ? askBulkDelete : undefined}
@@ -1454,9 +1405,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       <ConfirmDialog
         open={bulkQuestion !== null}
         onClose={() => setBulkQuestion(null)}
-        onConfirm={() => { if (bulkQuestion) void sendBulk(bulkQuestion.body, bulkQuestion.leftOut); setBulkQuestion(null); }}
+        onConfirm={() => { if (bulkQuestion) void sendBulk(bulkQuestion.body, bulkQuestion.field, bulkQuestion.leftOut); setBulkQuestion(null); }}
         title={bulkQuestion?.title ?? ''}
-        message={((bulkQuestion?.withOpenSteps ? t('ticketsPage.bulkQuestion.openSteps', { count: bulkQuestion.withOpenSteps }) : '')
+        message={((bulkQuestion?.withOpenSteps ? t('ticketsPage.bulkQuestion.openSteps', { count: bulkQuestion.withOpenSteps }) : bulkQuestion?.targetsNote ?? '')
           + notOnPage(bulkQuestion?.body.ticketIds)
           + (bulkQuestion?.leftOut.ids.length ? ` ${t('ticketsPage.bulkQuestion.unchanged', { count: bulkQuestion.leftOut.ids.length })}` : '')).trim()}
         confirmLabel={bulkQuestion?.withOpenSteps ? t('ticketsPage.bulkQuestion.closeAnyway') : t('common:actions.apply')}
@@ -1477,7 +1428,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       <ConfirmDialog
         open={bulkDelete !== null}
         onClose={() => setBulkDelete(null)}
-        onConfirm={() => { if (bulkDelete) void sendBulk({ ticketIds: bulkDelete.ids, action: 'delete' }, bulkDelete.leftOut); setBulkDelete(null); }}
+        onConfirm={() => { if (bulkDelete) void sendBulk({ ticketIds: bulkDelete.ids, action: 'delete' }, null, bulkDelete.leftOut); setBulkDelete(null); }}
         title={t('ticketsPage.bulkDeleteDialog.title', { count: bulkDelete?.ids.length ?? 0 })}
         message={t('ticketsPage.bulkDeleteDialog.message') + notOnPage(bulkDelete?.ids)
           + (bulkDelete?.leftOut.ids.length ? ` ${t('ticketsPage.bulkDeleteDialog.merged', { count: bulkDelete.leftOut.ids.length })}` : '')}

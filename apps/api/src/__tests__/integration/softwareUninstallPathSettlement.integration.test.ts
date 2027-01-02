@@ -50,6 +50,8 @@ import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
 import { propagateTimedOutDeviceCommand } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
+import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import '../../services/deviceActionCommandRevalidation';
 import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -193,6 +195,29 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
     expect(await auditActions(f)).not.toContain('remediation_deferred');
   });
 
+  it('a finding from before findings named their rule removes nothing until the next pass has written it again', async () => {
+    const detectedAt = '2026-01-01T00:00:00.000Z';
+    await getTestDb().insert(softwareComplianceStatus).values({
+      policyId: f.policyId, deviceId: f.deviceId, status: 'violation', lastChecked: new Date(), remediationStatus: 'pending',
+      violations: [{ type: 'unauthorized', severity: 'critical', detectedAt, software: { name: TITLE, version: VERSION, vendor: 'Example Vendor' }, rule: { name: TITLE } }],
+    });
+    expect((await runAutoJob(f)).commandsQueued).toBe(0);
+    expect(await uninstallCommands(f)).toEqual([]);
+    expect(await complianceRow(f)).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0, lastRemediationAttempt: null });
+
+    await checkPolicy(f.policyId);
+    expect(uninstallTargets).toEqual([f.deviceId]);
+    expect((await runAutoJob(f)).commandsQueued).toBe(1);
+    const [command] = await uninstallCommands(f);
+    expect(command!.payload).toMatchObject({
+      name: TITLE, version: VERSION, vendor: 'Example Vendor', catalogId: null,
+      rule: { list: 'software', name: TITLE },
+    });
+    const [row] = await getTestDb().select({ violations: softwareComplianceStatus.violations }).from(softwareComplianceStatus)
+      .where(eq(softwareComplianceStatus.policyId, f.policyId));
+    expect(row!.violations).toEqual([expect.objectContaining({ detectedAt })]);
+  });
+
   it('a failed uninstall result over the socket sets the compliance row failed with the reason in remediation_errors', async () => {
     await checkPolicy(f.policyId);
     await jobRunsBeforeThePassStamp(f);
@@ -256,6 +281,46 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
     expect(commands.map((row) => row.status).sort()).toEqual(['cancelled', 'pending']);
     expect(commands.find((row) => row.status === 'pending')!.payload).toMatchObject({ name: TITLE, policyId: f.policyId });
     expect((await complianceRow(f)).uninstallRemediationAttempts).toBe(1);
+  });
+
+  it('of two waiting uninstalls, the one cancelled at delivery because its copy changed is queued again after the other one succeeded', async () => {
+    const OTHER = 'Unwanted Toolbar';
+    const testDb = getTestDb();
+    const copy = (name: string) => and(eq(softwareInventory.deviceId, f.deviceId), eq(softwareInventory.name, name));
+    await testDb.insert(softwareInventory).values({
+      deviceId: f.deviceId, orgId: f.orgId, name: OTHER, version: '1.0', vendor: 'Example Vendor', lastSeen: new Date(),
+    });
+    await testDb.update(softwarePolicies).set({ rules: { software: [{ name: TITLE }, { name: OTHER }] } }).where(eq(softwarePolicies.id, f.policyId));
+    await checkPolicy(f.policyId);
+    expect((await runAutoJob(f)).commandsQueued).toBe(2);
+    const waiting = await uninstallCommands(f);
+    const commandFor = (name: string) => waiting.find((row) => (row.payload as { name: string }).name === name)!.id;
+
+    // The device reports the first title under another publisher, then checks in.
+    await testDb.update(softwareInventory).set({ vendor: 'Example Vendor Ltd' }).where(copy(TITLE));
+    const claimed = await asSystem(() => claimPendingCommandsForDevice(
+      { deviceId: f.deviceId, agentId: f.agentId, installIncarnation: 1 }, 10, 'agent', undefined,
+      { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2 },
+    ));
+    expect(claimed.map((row) => row.id)).toEqual([commandFor(OTHER)]);
+    expect((await uninstallCommands(f)).find((row) => row.id === commandFor(TITLE))!.status).toBe('cancelled');
+
+    await sendWsResult(f, commandFor(OTHER), { status: 'completed', exitCode: 0, stdout: 'removed' });
+    expect((await uninstallCommands(f)).find((row) => row.id === commandFor(OTHER))!.status).toBe('completed');
+    await testDb.delete(softwareInventory).where(copy(OTHER));
+
+    // The cooldown runs from the dispatch; move it into the past.
+    await testDb.execute(sql`
+      UPDATE software_compliance_status
+         SET last_remediation_attempt = now() - interval '3 hours'
+       WHERE policy_id = ${f.policyId}::uuid AND device_id = ${f.deviceId}::uuid
+    `);
+    uninstallTargets.length = 0;
+    await checkPolicy(f.policyId);
+    expect(uninstallTargets).toEqual([f.deviceId]);
+    expect((await runAutoJob(f)).commandsQueued).toBe(1);
+    const again = (await uninstallCommands(f)).filter((row) => row.status === 'pending');
+    expect(again.map((row) => row.payload)).toEqual([expect.objectContaining({ name: TITLE, vendor: 'Example Vendor Ltd' })]);
   });
 
   it('a timed-out uninstall settles the row failed, and its late real result still completes it', async () => {

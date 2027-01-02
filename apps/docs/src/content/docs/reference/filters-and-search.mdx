@@ -409,8 +409,8 @@ Four additional core fields are yes/no checks -- they don't read a single column
 
 | Field Key | Label | Type | Description |
 |---|---|---|---|
-| `daysSinceLastSeen` | Days Since Last Seen | `number` | Calculated as `(NOW() - lastSeenAt) / 86400` |
-| `daysSinceEnrolled` | Days Since Enrolled | `number` | Calculated as `(NOW() - enrolledAt) / 86400` |
+| `daysSinceLastSeen` | Days Since Last Seen | `number` | Calculated as `(NOW() - lastSeenAt) / 86400`. `equals` and `notEquals` compare whole days: `equals 3` is a device last seen 3 to 4 days ago |
+| `daysSinceEnrolled` | Days Since Enrolled | `number` | Calculated as `(NOW() - enrolledAt) / 86400`. `equals` and `notEquals` compare whole days |
 
   </TabItem>
   <TabItem label="Custom Fields">

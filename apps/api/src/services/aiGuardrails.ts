@@ -174,8 +174,8 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
   manage_known_guests: ['add', 'delete'],
   // Full-control W11 (#6781): reversible, tenant-internal bookkeeping. A recommendation status is one audit row
   // (reopen undoes it); an access-review item decision is recorded only (completing the review, which revokes,
-  // is human-only and absent from the tool); an audit-baseline apply request is one pending row a different
-  // person must approve. Every other W11 write is tier 3 (TIER3_ACTIONS).
+  // is human-only and absent from the tool); an audit-baseline apply request is one pending row a person
+  // must approve in the web app. Every other W11 write is tier 3 (TIER3_ACTIONS).
   manage_security_recommendations: ['complete', 'dismiss'],
   manage_access_reviews: ['decide_item'],
   manage_audit_baselines: ['request_apply'],

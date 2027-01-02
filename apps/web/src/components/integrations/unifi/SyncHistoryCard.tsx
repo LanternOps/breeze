@@ -121,7 +121,7 @@ export default function SyncHistoryCard({ syncRuns }: SyncHistoryCardProps) {
                     {formatDateTime(run.startedAt)}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">
-                    {run.trigger}
+                    {t(/* i18n-dynamic */ `unifiIntegration.runTrigger.${run.trigger}`, { defaultValue: run.trigger })}
                   </td>
                   <td className="px-3 py-2">
                     <span
@@ -129,7 +129,7 @@ export default function SyncHistoryCard({ syncRuns }: SyncHistoryCardProps) {
                       title={run.error ?? undefined}
                       data-testid="unifi-history-status"
                     >
-                      {run.status}
+                      {t(/* i18n-dynamic */ `unifiIntegration.runStatus.${run.status}`, { defaultValue: run.status })}
                     </span>
                   </td>
                   <td className="px-3 py-2 tabular-nums">{run.hostsSeen}</td>
@@ -166,7 +166,7 @@ export default function SyncHistoryCard({ syncRuns }: SyncHistoryCardProps) {
                             <span
                               className={`inline-flex items-center rounded-full border px-2 py-0.5 ${runStatusClasses(kr.status)}`}
                             >
-                              {kr.status}
+                              {t(/* i18n-dynamic */ `unifiIntegration.runStatus.${kr.status}`, { defaultValue: kr.status })}
                             </span>
                             {kr.authFailure && (
                               <span className="text-amber-700">

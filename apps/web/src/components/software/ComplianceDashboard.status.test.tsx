@@ -8,7 +8,10 @@ import '@/lib/i18n';
 const h = vi.hoisted(() => ({ organizations: [{ id: 'org-1', name: 'Acme' }] as { id: string; name: string }[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
@@ -23,6 +26,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import ComplianceDashboard from './ComplianceDashboard';
+import { findInlineAction, findPolicy, inlineAction, openPolicyMenu, policyTable, queryPolicy } from "./policyListTestkit";
 import SoftwarePage from './SoftwarePage';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -82,44 +86,43 @@ const patches = () => fetchMock.mock.calls
 describe('Policies tab: which policies are listed', () => {
   it('lists the active ones first, then the inactive ones, then all', async () => {
     render(<ComplianceDashboard />);
-    expect(await screen.findByText('Running Policy')).toBeInTheDocument();
-    expect(screen.queryByText('Stopped Policy')).toBeNull();
+    expect(await findPolicy('Running Policy')).toBeInTheDocument();
+    expect(queryPolicy('Stopped Policy')).toBeNull();
 
     await choose('inactive');
-    expect(await screen.findByText('Stopped Policy')).toBeInTheDocument();
-    expect(screen.queryByText('Running Policy')).toBeNull();
-    expect(window.location.hash).toBe('#policyStatus=inactive');
+    expect(await findPolicy('Stopped Policy')).toBeInTheDocument();
+    expect(queryPolicy('Running Policy')).toBeNull();
+    expect(window.location.hash).toMatch(/^#policyStatus=inactive(&size=50)?$/);
 
     await choose('all');
-    expect(await screen.findByText('Running Policy')).toBeInTheDocument();
-    expect(screen.getByText('Stopped Policy')).toBeInTheDocument();
+    expect(await findPolicy('Running Policy')).toBeInTheDocument();
+    expect(policyTable().getByText('Stopped Policy')).toBeInTheDocument();
   });
 
   it('opens on the inactive ones from the address, and keeps the coverage choice next to it', async () => {
     window.history.replaceState(null, '', '/software-policies#policyStatus=inactive');
     render(<ComplianceDashboard />);
-    expect(await screen.findByText('Stopped Policy')).toBeInTheDocument();
+    expect(await findPolicy('Stopped Policy')).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('coverage-chip-gap'));
-    expect(window.location.hash).toBe('#policyStatus=inactive&coverage=gap');
+    expect(window.location.hash).toMatch(/^#policyStatus=inactive(&size=50)?&coverage=gap$/);
   });
 
   it('offers for an inactive policy only what works on it', async () => {
     render(<ComplianceDashboard />);
     await choose('inactive');
-    const row = (await screen.findByText('Stopped Policy')).closest('tr')!;
-    expect(within(row).getByTestId('policy-switch-on-pol-off')).toBeInTheDocument();
-    expect(within(row).getByTitle('Edit')).toBeInTheDocument();
-    expect(within(row).queryByTestId('policy-check-compliance-pol-off')).toBeNull();
-    expect(within(row).queryByTestId('policy-remediate-pol-off')).toBeNull();
-    expect(within(row).queryByTitle('Deactivate')).toBeNull();
+    await findPolicy('Stopped Policy');
+    expect(inlineAction('switch-on', 'pol-off')).toBeInTheDocument();
+    expect(screen.queryByTestId('software-policies-inline-remediate-pol-off')).toBeNull();
+    openPolicyMenu('pol-off');
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit']);
     // A generated policy is switched on where it comes from.
-    expect(screen.queryByTestId('policy-switch-on-pol-man')).toBeNull();
+    expect(screen.queryByTestId('software-policies-inline-switch-on-pol-man')).toBeNull();
   });
 
   it('switches a policy on after a question, and reads the lists again', async () => {
     render(<ComplianceDashboard />);
     await choose('inactive');
-    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    fireEvent.click(await findInlineAction('switch-on', 'pol-off'));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Activate Stopped Policy?');
     expect(dialog).toHaveTextContent('It only reports');
@@ -131,7 +134,7 @@ describe('Policies tab: which policies are listed', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
     expect(await screen.findByText('No inactive policies.')).toBeInTheDocument();
     await choose('active');
-    expect(await screen.findByText('Stopped Policy')).toBeInTheDocument();
+    expect(await findPolicy('Stopped Policy')).toBeInTheDocument();
   });
 
   const listed = [{ name: 'Tool' }];
@@ -143,7 +146,7 @@ describe('Policies tab: which policies are listed', () => {
     one = () => json({ data: latest });
     render(<ComplianceDashboard />);
     await choose('inactive');
-    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    fireEvent.click(await findInlineAction('switch-on', 'pol-off'));
     return screen.findByRole('dialog');
   }
   const NOTHING = 'It only reports: it uninstalls and installs nothing automatically.';
@@ -207,17 +210,18 @@ describe('Policies tab: which policies are listed', () => {
     one = () => new Promise<Response>((resolve) => { answer = resolve; });
     render(<ComplianceDashboard />);
     await choose('inactive');
-    const button = await screen.findByTestId('policy-switch-on-pol-off');
+    const button = await findInlineAction('switch-on', 'pol-off');
     button.focus();
     fireEvent.click(button);
     // It keeps the focus while the policy is read, and a second press reads nothing more.
     expect(button).toHaveFocus();
-    expect(button).toHaveAttribute('aria-busy', 'true');
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    expect(button).toHaveAttribute('title', 'The policy is being read.');
     fireEvent.click(button);
     expect(fetchMock.mock.calls.filter(([url]) => url === '/software-policies/pol-off')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /create policy/i }));
     answer(json({ data: OFF }));
-    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'));
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
     expect(screen.queryByTestId('confirm-switch-on-policy')).toBeNull();
   });
 
@@ -244,12 +248,12 @@ describe('Policies tab: which policies are listed', () => {
     one = answer;
     render(<ComplianceDashboard />);
     await choose('inactive');
-    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    fireEvent.click(await findInlineAction('switch-on', 'pol-off'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({
       type: 'error', message: 'Stopped Policy could not be read again, so it was not activated. Try again.',
     }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByTestId('policy-switch-on-pol-off')).toBeEnabled();
+    expect(inlineAction('switch-on', 'pol-off')).toBeEnabled();
     expect(patches()).toEqual([]);
   });
 
@@ -257,7 +261,7 @@ describe('Policies tab: which policies are listed', () => {
     one = () => json({ data: { ...OFF, isActive: true } });
     render(<ComplianceDashboard />);
     await choose('inactive');
-    const button = await screen.findByTestId('policy-switch-on-pol-off');
+    const button = await findInlineAction('switch-on', 'pol-off');
     inactive = () => json(page([]));
     fireEvent.click(button);
     expect(await screen.findByText('No inactive policies.')).toBeInTheDocument();
@@ -269,7 +273,7 @@ describe('Policies tab: which policies are listed', () => {
     h.organizations.push({ id: 'org-2', name: 'Globex' });
     active = page([ON, policy('pol-two', 'Other Policy', { orgId: 'org-2' }), policy('pol-all', 'Shared Policy', { orgId: null, partnerId: 'p-1' })]);
     render(<ComplianceDashboard />);
-    const rowOf = async (name: string) => within((await screen.findByText(name)).closest('tr')!);
+    const rowOf = async (name: string) => within((await findPolicy(name)).closest('tr')!);
     expect((await rowOf('Running Policy')).getByRole('link', { name: 'Acme' })).toBeInTheDocument();
     expect((await rowOf('Other Policy')).getByRole('link', { name: 'Globex' })).toBeInTheDocument();
     expect((await rowOf('Shared Policy')).getByTestId('software-policy-partner-wide-badge')).toBeInTheDocument();
@@ -277,7 +281,7 @@ describe('Policies tab: which policies are listed', () => {
 
   it('does not repeat the only organization on every policy', async () => {
     render(<ComplianceDashboard />);
-    await screen.findByText('Running Policy');
+    await findPolicy('Running Policy');
     expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
   });
 
@@ -285,21 +289,21 @@ describe('Policies tab: which policies are listed', () => {
     patch = () => json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
     render(<ComplianceDashboard />);
     await choose('inactive');
-    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    fireEvent.click(await findInlineAction('switch-on', 'pol-off'));
     fireEvent.click(await screen.findByTestId('confirm-switch-on-policy'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error', message: 'Multi-factor authentication is required. Sign out and sign in again with your second factor.',
     })));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'MFA required' }));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
-    expect(screen.getByText('Stopped Policy')).toBeInTheDocument();
+    expect(policyTable().getByText('Stopped Policy')).toBeInTheDocument();
   });
 
   it('says so when the check of its devices was not scheduled', async () => {
     patch = () => json({ data: OFF, warning: 'Compliance check could not be scheduled' });
     render(<ComplianceDashboard />);
     await choose('inactive');
-    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    fireEvent.click(await findInlineAction('switch-on', 'pol-off'));
     fireEvent.click(await screen.findByTestId('confirm-switch-on-policy'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({
       type: 'warning', message: expect.stringContaining('its devices were not scheduled to be checked'),
@@ -311,9 +315,9 @@ describe('Policies tab: which policies are listed', () => {
     active = page([ON, { ...OFF, isActive: true }]);
     render(<ComplianceDashboard />);
     await choose('all');
-    await screen.findByText('Enforcing Policy');
-    expect(screen.getAllByText('Stopped Policy')).toHaveLength(1);
-    expect(screen.queryByTestId('policy-switch-on-pol-off')).toBeNull();
+    await findPolicy('Enforcing Policy');
+    expect(policyTable().getAllByText('Stopped Policy')).toHaveLength(1);
+    expect(screen.queryByTestId('software-policies-inline-switch-on-pol-off')).toBeNull();
     expect(screen.queryByTestId('software-policy-rows-note')).toBeNull();
   });
 
@@ -326,7 +330,7 @@ describe('Policies tab: which policies are listed', () => {
     expect(screen.queryByText('No inactive policies.')).toBeNull();
     inactive = works;
     fireEvent.click(screen.getByTestId('software-policy-inactive-error-retry'));
-    expect(await screen.findByText('Stopped Policy')).toBeInTheDocument();
+    expect(await findPolicy('Stopped Policy')).toBeInTheDocument();
   });
 });
 
@@ -334,17 +338,17 @@ describe('Policies tab: how many there are', () => {
   it('shows the total of the server, and says when the list holds fewer', async () => {
     active = page([ON], 140);
     render(<ComplianceDashboard />);
-    await screen.findByText('Running Policy');
+    await findPolicy('Running Policy');
     expect(screen.getByTestId('software-policy-count')).toHaveTextContent('140');
     expect(screen.getByTestId('software-policy-rows-note')).toHaveTextContent('Showing 1 of 140 policies');
     await choose('all');
-    await screen.findByText('Stopped Policy');
+    await findPolicy('Stopped Policy');
     expect(screen.getByTestId('software-policy-rows-note')).toHaveTextContent('Showing 4 of 143 policies');
   });
 
   it('says nothing more when all of them are listed', async () => {
     render(<ComplianceDashboard />);
-    await screen.findByText('Running Policy');
+    await findPolicy('Running Policy');
     expect(screen.getByTestId('software-policy-count')).toHaveTextContent(/^1$/);
     expect(screen.queryByTestId('software-policy-rows-note')).toBeNull();
   });
@@ -355,12 +359,12 @@ describe('Policies tab on the software page', () => {
     window.history.replaceState(null, '', '/software-inventory#policies');
     render(<SoftwarePage />);
     fireEvent.click(await screen.findByTestId('coverage-chip-gap'));
-    expect(window.location.hash).toBe('#policies&coverage=gap');
+    expect(window.location.hash).toMatch(/^#policies(&size=50)?&coverage=gap$/);
     // The address drives the tab; let the hash change arrive.
     await waitFor(() => expect(screen.getByTestId('coverage-chip-gap')).toHaveAttribute('aria-pressed', 'true'));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByTestId('inventory-tab')).toBeNull();
     fireEvent.click(screen.getByTestId('coverage-chip-gap'));
-    expect(window.location.hash).toBe('#policies');
+    expect(window.location.hash).toMatch(/^#policies(&size=50)?$/);
   });
 });

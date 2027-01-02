@@ -51,7 +51,7 @@ vi.mock('./invoiceLinkToken', () => ({
   buildPublicInvoiceUrl: (t: string) => `https://portal.example.test/portal/invoice/${t}`,
 }));
 
-const { issueInvoiceMock } = vi.hoisted(() => ({ issueInvoiceMock: vi.fn().mockResolvedValue(undefined) }));
+const { issueInvoiceMock } = vi.hoisted(() => ({ issueInvoiceMock: vi.fn().mockResolvedValue({}) }));
 vi.mock('./invoiceService', () => ({ issueInvoice: issueInvoiceMock }));
 
 import { emitInvoiceEvent } from './invoiceEvents';

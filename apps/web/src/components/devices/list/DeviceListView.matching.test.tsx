@@ -190,6 +190,67 @@ describe('DeviceListView: select all matching', () => {
     expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull();
   });
 
+  describe('rows ticked or unticked while the devices are being resolved', () => {
+    const [A, B] = [`agent:${uuid(4)}`, `agent:${uuid(5)}`];
+    const box = (id: string) => within(screen.getByTestId(`${LIST}-table`)).getByTestId(`${LIST}-table-select-${id}`);
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    /** All matching except A, Run script pressed, and its answer still out. */
+    async function start() {
+      const released: Array<() => void> = [];
+      const server = serve({ counts: { 'run-script': { eligible: 3, overCap: false, blockReason: null } } });
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const body = init?.body ? (JSON.parse(String(init.body)) as TargetsBody) : null;
+        if (url !== '/devices/query/targets' || body?.action !== 'run-script') return answer(url, init);
+        await answer(url, init);
+        await new Promise<void>((r) => released.push(r));
+        // The devices the server gives for those exclusions.
+        return json(resolution({ eligibleIds: [4, 5, 6].map(uuid).filter((id) => !body.excluded.includes(`agent:${id}`)) }));
+      });
+      renderView();
+      await selectAllMatching();
+      fireEvent.click(box(A));
+      const run = await screen.findByTestId(`${LIST}-bulk-action-run-script`);
+      await waitFor(() => expect(run).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(run);
+      await waitFor(() => expect(released).toHaveLength(1));
+      return { released, asked: () => targetsCalls(server).filter((c) => c.action === 'run-script').map((c) => c.excluded) };
+    }
+
+    it('are resolved again: the action never goes to a device unticked meanwhile', async () => {
+      const { released, asked } = await start();
+      fireEvent.click(box(A));
+      fireEvent.click(box(B));
+      await act(async () => released[0]!());
+      await waitFor(() => expect(released).toHaveLength(2));
+      expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull();
+      await act(async () => released[1]!());
+      await screen.findByTestId(`${LIST}-matching-confirm`);
+      expect(asked()).toEqual([[A], [B]]);
+      fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+      await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+      expect(onMatchingTargets.mock.calls[0]![1].deviceIds).toEqual([uuid(4), uuid(6)]);
+    });
+
+    it('ticked back as they were, the answer still counts', async () => {
+      const { released, asked } = await start();
+      fireEvent.click(box(B));
+      fireEvent.click(box(B));
+      await act(async () => released[0]!());
+      await screen.findByTestId(`${LIST}-matching-confirm`);
+      expect(asked()).toEqual([[A]]);
+    });
+
+    it('open nothing once the selection is cleared', async () => {
+      const { released, asked } = await start();
+      fireEvent.click(screen.getByTestId(`${LIST}-bulk-clear`));
+      await act(async () => released[0]!());
+      await settle();
+      expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull();
+      expect(asked()).toHaveLength(1);
+    });
+  });
+
   it('compare and link actions are absent in matching mode', async () => {
     serve({});
     renderView();

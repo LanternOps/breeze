@@ -78,6 +78,12 @@
     "back": "Back to flows",
     "trigger": "Trigger",
     "inputs": "Inputs",
+    "inputType": {
+      "string": "Text",
+      "number": "Number",
+      "boolean": "Yes or no",
+      "uuid": "ID"
+    },
     "steps": "Steps",
     "version": "Revision {{version}}",
     "quietPeriod": "Quiet period: {{duration}}",
@@ -99,6 +105,7 @@
     "slug": "Slug"
   },
   "step": {
+    "numbered": "Step {{n}}: {{what}}",
     "tool": "Tool",
     "tier": "Tier {{tier}}",
     "approval": "Approval",
@@ -126,7 +133,7 @@
     },
     "notify": {
       "channel": "Channel: {{channel}}",
-      "openDelivery": "Open delivery settings"
+      "chooseScope": "(choose {{scope}} in the header to open it)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -314,9 +321,30 @@
   "runDetail": {
     "title": "Flow run",
     "object": "flow run",
-    "back": "Back to runs",
     "awaitingApproval": "This run is paused until someone approves a step.",
     "openApprovals": "Open approvals",
+    "openRequest": "Open the request",
+    "openRequestOfItem": "Open the request of {{step}}, item {{index}}",
+    "cancel": {
+      "title": "Cancel this run of {{flow}}?",
+      "message": "The run for {{org}} stops and cannot be continued. What its steps have done is not undone.",
+      "done": "Already over",
+      "underWay": "Under way",
+      "notStarted": "Not started yet",
+      "none": "None",
+      "mayFinish": "What this step is doing now may still finish.",
+      "requestWithdrawn": "If its approval request is still open, it is withdrawn. An action that was approved already may still finish.",
+      "keep": "Keep the run",
+      "meanwhile": "A step may start or finish before the run stops.",
+      "requested": "Cancellation requested. The run is not cancelled yet."
+    },
+    "again": {
+      "button": "Start again",
+      "hint": "Starts a new run of the flow as it is now. This run stays as it is.",
+      "hintInputs": "The inputs are entered again.",
+      "readFailed": "Could not check whether this flow can be started again.",
+      "orgUnavailable": "The organization of the earlier run is not available. Choose the organization for the new run."
+    },
     "error": {
       "step_failed": "A step failed.",
       "rejected": "An approver rejected a step.",
@@ -366,11 +394,26 @@
       },
       "input": "Input",
       "output": "Output",
+      "records": {
+        "script": "Script:",
+        "devices": {
+          "all": "Devices:",
+          "sent": "Sent to:",
+          "failed": "Could not be sent to:",
+          "skipped": "Skipped, offline:",
+          "leftOut": "Left out, maintenance window:",
+          "sentOrLeftOut": "Sent to, or left out for a maintenance window:"
+        },
+        "more": "and {{number}} more, see the data below",
+        "none": "None"
+      },
       "truncated": "Output was shortened because it was too large.",
       "notReached": "Not reached",
       "pending": "Pending",
       "item": "Item {{index}}",
-      "approver": "Approver: {{id}}",
+      "approver": "Approved by {{name}}",
+      "approverSelf": "Approved by you",
+      "approverUnknown": "Approved by another user (name not available)",
       "attempt": "Attempt {{n}}",
       "show": "Show details",
       "hide": "Hide details",
@@ -379,14 +422,13 @@
       "pruned": "Details were removed by the retention policy.",
       "redacted": "Step details aren't available with your access.",
       "aiUsage": "AI: {{input}} in, {{output}} out tokens, {{cost}}",
+      "costBelow": "less than {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Run not found.",
     "alreadyTerminal": "This run has already finished.",
     "loadFailed": "Could not load this run.",
-    "retry": "Retry",
     "version": "Revision {{version}} (publication {{seq}})",
-    "org": "Organization: {{org}}",
     "waitingUntil": "Waiting until {{time}}",
     "queuedNote": "Queued. Waiting for a free run slot.",
     "paused": "Live updates paused.",
@@ -404,7 +446,8 @@
     "runCancelled": "Run cancelled",
     "draftSaved": "Draft saved",
     "draftDeleted": "Draft deleted",
-    "saved": "Flow saved"
+    "saved": "Flow saved",
+    "cancelRequested": "Cancellation requested"
   },
   "disable": {
     "title_one": "Disable flow",
@@ -890,6 +933,7 @@
     "notFormShaped": "The form can't show everything in this document, so it is read-only here. Edit the document instead.",
     "openDocument": "Open the document",
     "validateFailed": "Could not check the document: {{message}}",
+    "validateNoReason": "the server gave no reason",
     "conflict": "Someone else saved this flow while you were editing. Your changes are still here. Reload to get the latest version; reloading discards your changes.",
     "reload": "Reload",
     "saveInvalid": "The flow was not saved because the document has errors. Fix the issues listed and save again.",

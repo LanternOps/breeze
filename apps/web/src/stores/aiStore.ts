@@ -290,9 +290,16 @@ interface AiState {
    * Open the pane as the header button and shortcut do (`toggle`): on the tab
    * the user picked. On the Breeze AI tab, a Wisp thread a Wisp page or "Talk
    * to Wisp" left bound is swapped for the tab's own conversation first.
-   * Resolves once that swap has settled, so a caller can send right after.
+   * Resolves once that swap has settled and a conversation kept from an
+   * earlier page load has been read.
    */
   openOnPickedTab: () => Promise<void>;
+  /**
+   * `openOnPickedTab`, then send `prompt` there (a quick action on a page).
+   * When it cannot be sent now (a reply is running, the conversation could not
+   * be read) it waits in the composer instead of being lost.
+   */
+  askOnPickedTab: (prompt: string) => Promise<void>;
   close: () => void;
   setWispPageThreadId: (threadId: string | null) => void;
   /** Close the pane and focus the page's Wisp composer. */
@@ -573,6 +580,9 @@ const ownershipAsOfNow = (): (() => boolean) => {
  * the fresh session is shown, not retried.
  */
 let resendingAfterRoll = false;
+
+/** The prompt `askOnPickedTab` will send once the pane it is opening is ready. */
+let openingWithPrompt: string | null = null;
 
 /**
  * A Wisp thread is one conversation; its sessions are chunks. Open the next
@@ -1011,8 +1021,35 @@ export const useAiStore = create<AiState>()(
       return;
     }
     const swapped = reassertSessionTab();
+    // Only the id of a conversation survives a page load. Read it here, before
+    // the open pane's own restore does, so that it can be waited for (#14155).
+    const { sessionId, hydratedSessionId, messages, isLoading } = get();
+    const restored = sessionId && hydratedSessionId !== sessionId && messages.length === 0 && !isLoading
+      ? get().loadSession(sessionId)
+      : undefined;
     revealPane();
     await swapped;
+    await restored;
+  },
+  askOnPickedTab: async (prompt) => {
+    // The same action clicked again while its first click still opens the pane.
+    if (openingWithPrompt === prompt) return;
+    openingWithPrompt = prompt;
+    try {
+      await get().openOnPickedTab();
+    } finally {
+      openingWithPrompt = null;
+    }
+    const { sessionId, hydratedSessionId, isLoading, isStreaming, panelTab, sessionWispGrantId } = get();
+    const unread = sessionId !== null && hydratedSessionId !== sessionId;
+    // Kept from an earlier page load, and only now known to be Wisp's: not what
+    // the Breeze AI tab was asked for.
+    const wispUnasked = sessionId !== null && panelTab === 'session' && sessionWispGrantId !== null;
+    if (isLoading || isStreaming || unread || wispUnasked) {
+      set((s) => ({ composerDraft: restoredDraft(prompt, s.composerDraft) }));
+      return;
+    }
+    await get().sendMessage(prompt);
   },
   close: () => {
     releaseDock('ai');

@@ -3,6 +3,7 @@ import type { KeepRemovingResult, SoftwareRemovalTitleSummary } from '@breeze/sh
 import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
+import { DEFAULT_BLOCKLIST } from '../softwarePolicyName';
 import { noteDefaultListWrite } from '../titles/defaultListNotes';
 
 /** "Keep removing: on" for a title that keeps removing, and what keeps it from removing now. */
@@ -34,5 +35,5 @@ export function showKeepRemovingOn(names: readonly string[], result: KeepRemovin
   if (result?.warning) details.push(result.warning);
   const type = inactive || result?.warning ? 'warning' : 'success';
   showToast(details.length > 0 ? { type, message, detail: details.join(' ') } : { type, message });
-  noteDefaultListWrite('Default Blocklist', result);
+  noteDefaultListWrite(DEFAULT_BLOCKLIST, result);
 }

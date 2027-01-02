@@ -103,6 +103,7 @@ type reparseSkips struct {
 	// They are not reparse-point skips and do not count toward total.
 	notLocalTotal  int
 	notLocalSample []skippedReparsePoint
+	systemFiles    int // left out by neverBackedUp
 }
 
 func newReparseSkips() *reparseSkips {

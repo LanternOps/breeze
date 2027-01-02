@@ -73,6 +73,8 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // Pax8 submit needs a human requester and approval surface; agents and flows
   // are both refused before preparing a submit intent.
   "services/aiToolsPax8Orders.ts:if (isAutomationPrincipal(auth)) return jsonError('A person must request Pax8 order submission', 'AGENT_HUMAN_ONLY');": 'automation',
+  // The code of a Deny's question counts only from an approval that a person decided (#15430).
+  'services/aiToolsSoftwareInventory.ts:if (isAutomationPrincipal(auth) || !decidedVia || !PERSON_DECISIONS.has(decidedVia)) {': 'automation',
   'services/aiToolsTicketOpsShared.ts:return isAutomationPrincipal(auth);': 'automation',
   // Same upstream-approval-instead-of-MFA rule for delivery-rail writes.
   "services/aiToolsDelivery.ts:if (!isAutomationPrincipal(auth) && !hasSatisfiedMfa(auth)) fail(403, 'MFA required');": 'automation',

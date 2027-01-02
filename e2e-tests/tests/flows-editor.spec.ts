@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures';
 import type { APIRequestContext, Frame, Page, Request } from '@playwright/test';
+import { sql } from '../helpers/devicesListPreview';
 import { FlowEditorPage } from '../pages/FlowEditorPage';
 
 // Requires a stack with Flows enabled (FLOWS_ENABLED). The seed carries only
@@ -113,6 +114,13 @@ async function createSavedFlow(page: Page, editor: FlowEditorPage): Promise<stri
 }
 
 test.describe('Flows editor', () => {
+  // An enabled flow would run its script on every device at its next time: none stays, also after a failure.
+  let enabledFlowId: string | null = null;
+  test.afterEach(() => {
+    if (enabledFlowId) sql(`DELETE FROM flows WHERE id = '${enabledFlowId}';`);
+    enabledFlowId = null;
+  });
+
   test('builds and saves a scheduled script automation', async ({ authedPage: page }) => {
     const editor = new FlowEditorPage(page);
     await createScript(page);
@@ -135,16 +143,17 @@ test.describe('Flows editor', () => {
     await page.waitForURL(new RegExp(`/flows/${UUID_RE}/edit`, 'i'));
     expect(editor.currentFlowIdFromUrl()).toBeTruthy();
 
-    // A second Save of the unchanged draft succeeds: no conflict banner.
+    // A second Save of the unchanged draft sends nothing and says so (#15423): no conflict banner.
     await expect(editor.saveButton()).toBeEnabled();
     await editor.save();
-    await expect(editor.savedNotice()).toBeVisible();
+    await expect(editor.unchangedNotice()).toBeVisible();
     await expect(editor.conflict()).toHaveCount(0);
   });
 
   test('enables a saved flow with a max-targets cap', async ({ authedPage: page }) => {
     const editor = new FlowEditorPage(page);
     const id = await createSavedFlow(page, editor);
+    enabledFlowId = id;
 
     await editor.saveAndEnable();
     await expect(editor.enableDialog()).toBeVisible();

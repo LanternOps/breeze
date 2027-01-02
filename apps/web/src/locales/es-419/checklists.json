@@ -6,7 +6,9 @@
     "addPlaceholder": "Agregar un paso",
     "add": "Agregar",
     "internalOnly": "Interno — nunca se muestra al cliente",
-    "detailPlaceholder": "Nota opcional para este paso"
+    "detailPlaceholder": "Nota opcional para este paso",
+    "start": "Agregar lista de verificación",
+    "createTemplate": "Crear una plantilla de lista de verificación para reutilizar pasos"
   },
   "actions": {
     "moveUp": "Subir",

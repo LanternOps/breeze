@@ -3,28 +3,11 @@ import '@/lib/i18n';
 import { FLOW_STEP_DEFAULTS, type FlowDocumentV1, type FlowStepSummary } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
+import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 import { formatSeconds } from './flowRunFormat';
-import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
-
-const STEP_HASH_PREFIX = 'step-';
-
-function parseStepHash(hash: string): string | null | undefined {
-  return hash.startsWith(STEP_HASH_PREFIX) ? hash.slice(STEP_HASH_PREFIX.length) : undefined;
-}
-
-type BuiltinDisplayTool =
-  | 'notify' | 'http_request' | 'ai'
-  // W06 (#5221): the legacy-conversion built-ins.
-  | 'run_script_on_targets' | 'resolve_targets' | 'create_alert';
-
-const BUILTIN_DISPLAY_TOOLS: ReadonlySet<string> = new Set<BuiltinDisplayTool>([
-  'notify', 'http_request', 'ai', 'run_script_on_targets', 'resolve_targets', 'create_alert',
-]);
-
-function isBuiltinDisplayTool(tool: string): tool is BuiltinDisplayTool {
-  return BUILTIN_DISPLAY_TOOLS.has(tool);
-}
+import { hashWithStep, stepAnchor, stepOfHash } from './stepHash';
+import { flowStepKind, isBuiltinDisplayTool, useFlowStepNames, type BuiltinDisplayTool, type FlowStepNames } from './useFlowStepNames';
 
 type FleetSelector =
   | { kind: 'target'; type: string }
@@ -105,25 +88,44 @@ function ScriptLine({ id, names }: { id: string; names: FlowStepNames }) {
   return <>{name === undefined ? text(id) : <>{before}<EntityLink kind="script" id={id} name={name} />{after}</>}</>;
 }
 
-/** What a W5 built-in step does, at a glance (#5220). Reads the literal input; no lookups. */
+/**
+ * A channel by name. The page of all channels opens one only under its own scope: its organization, or all
+ * organizations for one of the MSP. Under another scope the name says what to choose.
+ */
+function ChannelName({ id, name, orgId }: { id: string; name: string; orgId: string | null }) {
+  const { t } = useTranslation('flows');
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations) ?? [];
+  if (orgId === (currentOrgId ?? null)) return <EntityLink kind="notificationChannel" id={id} hash={`channel=${encodeURIComponent(id)}`} name={name} />;
+  const scope = orgId === null ? t('common:layout.org.allOrganizations') : organizations.find((o) => o.id === orgId)?.name;
+  return (
+    <>
+      {name}
+      {scope !== undefined && (
+        <span className="font-sans text-muted-foreground" data-testid="flow-step-channel-scope">{' '}{t('step.notify.chooseScope', { scope })}</span>
+      )}
+    </>
+  );
+}
+
+/** The details of a W5 built-in step under its name (#5220). Reads the literal input; no lookups. */
 function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; tool: BuiltinDisplayTool; input: unknown; names: FlowStepNames }) {
   const { t } = useTranslation('flows');
   const data = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const tools = Array.isArray(data.tools) ? data.tools.filter((x): x is string => typeof x === 'string') : [];
   const fields = topLevelFields(data.output);
   // Known only when the server listed the channel to this viewer.
-  const channelName = names.channels.get(String(data.channelId));
+  const channel = names.channels.get(String(data.channelId));
+  const [channelBefore, channelAfter] = t('step.notify.channel', { channel: SLOT }).split(SLOT);
   return (
     <div className="mt-2 space-y-0.5 text-xs" data-testid={`flow-step-builtin-${stepId}`}>
-      <div className="font-medium">{t(/* i18n-dynamic */ `step.builtin.${tool}`)}</div>
       {tool === 'notify' && typeof data.channelId === 'string' && (
         <div className="font-mono" title={data.channelId}>
-          {t('step.notify.channel', { channel: channelName ?? data.channelId })}
-          {/* The page of all channels: it has no address for one, so the link does not promise it. */}
-          {channelName !== undefined && (
+          {channel === undefined ? t('step.notify.channel', { channel: data.channelId }) : (
             <>
-              {' '}
-              <EntityLink kind="notificationChannel" id={data.channelId} name={t('step.notify.openDelivery')} tone="muted" />
+              {channelBefore}
+              <ChannelName id={data.channelId} name={channel.name} orgId={channel.orgId} />
+              {channelAfter}
             </>
           )}
         </div>
@@ -149,7 +151,11 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
       )}
       {tool === 'resolve_targets' && <SelectorLine selector={fleetSelector(data)} />}
       {tool === 'create_alert' && (
-        <div>{t('step.fleet.alert', { severity: String(data.severity ?? '') })}</div>
+        <div>
+          {t('step.fleet.alert', {
+            severity: t(/* i18n-dynamic */ `alerts:alertList.severityLabel.${data.severity}`, { defaultValue: String(data.severity ?? '') }),
+          })}
+        </div>
       )}
       {tool === 'ai' && (
         <>
@@ -183,7 +189,7 @@ export function FlowStepList({
   preApprovedStepIds?: string[];
 }) {
   const { t } = useTranslation('flows');
-  const [hashSelected, setSelected] = useHashState<string | null>(null, parseStepHash);
+  const [hashSelected, setSelected] = useHashState<string | null>(null, stepOfHash);
   const selected = compact ? null : hashSelected;
   const byId = new Map(summaries.map((s) => [s.id, s]));
   const names = useFlowStepNames(steps);
@@ -198,7 +204,7 @@ export function FlowStepList({
         return (
           <li
             key={step.id}
-            id={compact ? undefined : `${STEP_HASH_PREFIX}${step.id}`}
+            id={compact ? undefined : stepAnchor(step.id)}
             data-testid={`flow-step-${step.id}`}
             aria-current={isSelected ? 'true' : undefined}
             className={cn('rounded-md border p-3 text-sm', isSelected && 'border-primary bg-primary/5')}
@@ -213,14 +219,14 @@ export function FlowStepList({
                   data-testid={`flow-step-${step.id}-select`}
                   className="font-mono text-xs font-medium hover:underline"
                   onClick={() => {
-                    window.location.hash = `${STEP_HASH_PREFIX}${step.id}`;
+                    window.location.hash = hashWithStep(window.location.hash, step.id);
                     setSelected(step.id);
                   }}
                 >
                   {step.id}
                 </button>
               )}
-              <span className="font-medium" data-testid={`flow-step-${step.id}-tool`}>{step.tool}</span>
+              <span className="font-medium" title={step.tool} data-testid={`flow-step-${step.id}-tool`}>{flowStepKind(t, step.tool)}</span>
               {summary && (
                 <span
                   data-testid={`flow-step-${step.id}-source`}

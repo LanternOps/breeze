@@ -16,8 +16,8 @@ export function DeliverySearch({ state, scope, testId }: { state: ReturnType<typ
   // Nothing to find, and nothing typed that would have to be cleared.
   if (state.total === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-card px-3 py-1.5">
-      <SearchBox value={state.search} onChange={state.setSearch} scope={scope} wait={false} testId={testId} />
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <SearchBox framed className="sm:w-80" value={state.search} onChange={state.setSearch} scope={scope} wait={false} testId={testId} />
       {/* Mounted before it has words, so that they are announced. */}
       <p role="status" data-testid={`${testId}-count`} className="text-xs text-muted-foreground empty:hidden">
         {state.searching && t('deliveryPage.search.shown', { shown: state.shown.length, total: state.total })}

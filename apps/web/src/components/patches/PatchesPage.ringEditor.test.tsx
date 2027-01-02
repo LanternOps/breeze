@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // Chromium calls the listeners on window in the order they were added, capture or not; jsdom
@@ -19,6 +20,7 @@ vi.hoisted(() => {
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 import PatchesPage from './PatchesPage';
+import { editButton } from './ringListTestKit';
 import { withCatalog } from './patchCatalogTestKit';
 import RingEditor from './RingEditor';
 import { showToast } from '../shared/Toast';
@@ -90,7 +92,7 @@ describe('PatchesPage ring editor in the address (#14905)', () => {
 
   it('opens a ring as a page of its own, whose address opens the same ring again', async () => {
     const first = render(<PatchesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /^edit pilot$/i }));
+    fireEvent.click(await editButton('ring-1'));
     await waitFor(() => expect(nameInput().value).toBe('Pilot'));
     expect(window.location.hash).toBe('#rings/ring-1');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -114,7 +116,7 @@ describe('PatchesPage ring editor in the address (#14905)', () => {
     window.history.replaceState({}, '', '/patches#rings/ring-gone');
     render(<PatchesPage />);
     fireEvent.click(await screen.findByTestId('ring-editor-not-found-home'));
-    expect(await screen.findByTestId('ring-edit-ring-1')).toBeInTheDocument();
+    expect(await editButton('ring-1')).toBeInTheDocument();
     expect(editor()).not.toBeInTheDocument();
   });
 
@@ -178,11 +180,11 @@ describe('PatchesPage ring editor and Back (#14905)', () => {
   it('steps back from a ring and from the tab without reading the page again', async () => {
     render(<PatchesPage />);
     await go('#rings');
-    fireEvent.click(await screen.findByTestId('ring-edit-ring-1'));
+    fireEvent.click(await editButton('ring-1'));
     await waitFor(() => expect(nameInput().value).toBe('Pilot'));
     window.history.back();
     await settle();
-    expect(await screen.findByTestId('ring-edit-ring-1')).toBeInTheDocument();
+    expect(await editButton('ring-1')).toBeInTheDocument();
     window.history.back();
     await settle();
     expect(window.location.hash).toBe('');
@@ -230,7 +232,7 @@ describe('PatchesPage ring editor and Back (#14905)', () => {
     window.history.back();
     await settle();
     expect(editor()).not.toBeInTheDocument();
-    expect(await screen.findByTestId('ring-edit-ring-1')).toBeInTheDocument();
+    expect(await editButton('ring-1')).toBeInTheDocument();
   });
 
   it.each([
@@ -312,8 +314,8 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     await go('#jobs');
     expect(nameInput().value).toBe('Pilot');
     fireEvent.click(await screen.findByTestId('discard-ring-changes-confirm'));
-    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
-    expect(window.location.hash).toBe('#jobs');
+    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-selected', 'true'));
+    expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/);
   });
 
   it('asks once before a link to another page, and stays', async () => {
@@ -331,7 +333,7 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
   it('opens an existing ring as unchanged', async () => {
     serve(() => json({ data: [RING] }));
     render(<PatchesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /^edit pilot$/i }));
+    fireEvent.click(await editButton('ring-1'));
     await waitFor(() => expect(nameInput().value).toBe('Pilot'));
     expect(useUiStore.getState().dirtyFormCount).toBe(0);
     fireEvent.click(screen.getByTestId('ring-editor-back'));
@@ -387,8 +389,8 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     await go('#jobs');
     expect(await screen.findByTestId('discard-ring-changes-confirm')).toBeInTheDocument();
     await act(async () => { answer(json({ data: RING })); });
-    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
-    expect(window.location.hash).toBe('#jobs');
+    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-selected', 'true'));
+    expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/);
   });
 
   it('is saved as soon as the server says so, also while the rings are read again', async () => {
@@ -488,7 +490,7 @@ describe('PatchesPage ring editor outcome switches (#14134)', () => {
       return json({}, false, 404);
     });
     render(<PatchesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /^edit pilot$/i }));
+    fireEvent.click(await editButton('ring-1'));
     await waitFor(() => expect(nameInput().value).toBe('Pilot'));
     expect(screen.getByTestId('ring-hold-failing-versions')).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByTestId('ring-restore-previous-on-missing')).toHaveAttribute('aria-checked', 'true');
@@ -509,7 +511,7 @@ describe('PatchesPage ring editor outcome switches (#14134)', () => {
       return json({}, false, 404);
     });
     render(<PatchesPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /^edit old$/i }));
+    fireEvent.click(await editButton('ring-2'));
     await waitFor(() => expect(nameInput().value).toBe('Old'));
     expect(screen.getByTestId('ring-hold-failing-versions')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('ring-restore-previous-on-missing')).toHaveAttribute('aria-checked', 'true');

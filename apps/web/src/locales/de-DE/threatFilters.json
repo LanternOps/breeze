@@ -4,5 +4,47 @@
     "in_progress": "In Bearbeitung",
     "contained": "Eingedämmt",
     "closed": "Geschlossen"
+  },
+  "statuses": {
+    "detected": "Erkannt",
+    "failed": "Fehlgeschlagen",
+    "closed": "Geschlossen"
+  },
+  "fields": {
+    "threat": "Bedrohung",
+    "state": "Zustand",
+    "status": "Status bei der Quelle",
+    "severity": "Schweregrad",
+    "source": "Quelle",
+    "category": "Kategorie",
+    "device": "Gerät",
+    "organization": "Organisation",
+    "found": "Gefunden",
+    "hasIncident": "Hat einen Vorfall",
+    "disconnected": "Getrennte Quellen einbeziehen"
+  },
+  "lastFailure": "Letzter Versuch fehlgeschlagen: {{action}}, {{when}}",
+  "blocks": {
+    "disconnected": "{{source}} ist getrennt",
+    "already_contained": "Bereits unter Quarantäne",
+    "closed": "Diese Bedrohung ist geschlossen",
+    "no_device": "Diese Bedrohung ist keinem Gerät zugeordnet",
+    "agent_too_old": "Zum Wiederherstellen braucht dieses Gerät einen neueren Agenten",
+    "file_location_unknown": "Breeze weiß nicht, wo die Datei liegt",
+    "has_incident": "Zu dieser Bedrohung gibt es bereits einen Vorfall",
+    "wrong_state": "Im aktuellen Zustand dieser Bedrohung nicht möglich"
+  },
+  "refused": {
+    "nested": "Bedingungen für Bedrohungen können nur mit UND und außerhalb einer Gruppe verknüpft werden",
+    "twice": "Die Liste nimmt nur eine Bedingung für dieses Feld an",
+    "notHere": "Bedrohungen können hiernach nicht gefiltert werden",
+    "days": "Der erste Tag liegt nach dem letzten Tag",
+    "category": "Diese Kategorien gibt es nur bei Breeze. Wählen Sie Breeze als einzige Quelle.",
+    "pinned": "Diese Liste ist auf einen anderen Wert festgelegt"
+  },
+  "read": {
+    "noRoute": "Dieser Server hat die gemeinsame Bedrohungsliste noch nicht. Versuchen Sie es nach dem Update erneut.",
+    "failed": "Die Bedrohungen konnten nicht geladen werden",
+    "search": "Suchen Sie mit 2 bis 200 Zeichen"
   }
 }

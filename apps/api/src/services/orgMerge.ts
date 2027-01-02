@@ -93,7 +93,9 @@ import * as self from './orgMerge';
 import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
 import { invalidateStatusGroupPresence } from './statusGroupPresence';
 import { lockFlowSlugsForPartner } from './flows/slugLock';
+import { takeDefaultListsLock } from './softwareInventoryDefaultLists';
 import { erasureHasBegun } from './orgJobRequests';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -914,6 +916,17 @@ export async function lockMergeJobAndFlowRows(loserOrgId: string, survivorOrgId:
 }
 
 /**
+ * Step 1d of the Phase B lock order: the loser's software policies, at the
+ * strength of the move that follows. A writer of the two default lists takes
+ * them by name, not by id. The fence lets no new one in, but the drain is a time
+ * and not a lock, so one that outlasts it is waited for at its own lock.
+ */
+export async function lockMergeSoftwarePolicies(loserOrgId: string): Promise<void> {
+  await takeDefaultListsLock(dbModule.db, loserOrgId);
+  await dbModule.db.execute(sql`SELECT id FROM software_policies WHERE org_id = ${uuid(loserOrgId)} ORDER BY id FOR NO KEY UPDATE`);
+}
+
+/**
  * Re-read both orgs inside the merge transaction, `FOR NO KEY UPDATE`, and re-assert
  * the pair is still mergeable (I2). Must run after the advisory locks and
  * before any row write.
@@ -1197,6 +1210,9 @@ export async function runPostPassFixups(
        SET target_id = ${uuid(survivorOrgId)}
      WHERE level = 'organization'
        AND target_id = ${uuid(loserOrgId)}`);
+  // The survivor's own devices can get another patch policy from these. The ones that
+  // move are marked by a trigger when their organization changes.
+  if (assignmentsMoved > 0) schedulePatchComplianceMarks({ kind: 'policy-owner', owner: { orgId: survivorOrgId } });
 
   // accounting_entity_mappings (QuickBooks Phase B) is polymorphic the same way
   // config_policy_assignments is — (breeze_entity_type, breeze_entity_id), no
@@ -1496,6 +1512,11 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         //    merge could not see that slug and would wait for it in the walk.
         //    With this lock no such slug is in flight, and none is added before
         //    the merge ends.
+        // 1d. The lock of the loser's default software lists, then its software
+        //    policies (lockMergeSoftwarePolicies, #15435).
+        //    The software remediation job holds its policy FOR SHARE and then
+        //    locks the device; "keep removing" takes the two in that order too.
+        //    The walk moves both, the devices (step 4) first.
         // 2. Both orgs' exclusive partner-export locks, UUID-ascending:
         //    breeze_partner_export_lock_orgs_exclusive raises P0001 on
         //    out-of-order acquisition (migrations/2026-07-22-partner-export-lock-
@@ -1539,6 +1560,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         await self.lockMergePartnerGroupRows(input.partnerId);
         await self.lockMergeJobAndFlowRows(loser.id, survivor.id);
         await lockFlowSlugsForPartner(input.partnerId);
+        await self.lockMergeSoftwarePolicies(loser.id);
         const locked = [loser.id, survivor.id].sort();
         await dbModule.db.execute(
           sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${sql.join(

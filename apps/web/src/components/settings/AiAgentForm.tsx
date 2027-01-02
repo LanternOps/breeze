@@ -39,6 +39,7 @@ import {
   draftFrom,
   toolCapabilitiesChosenToSend,
 } from './aiAgents/agentDraft';
+import { ReadOnlyNote, lockedFields, useMayChange } from './PermissionFieldset';
 
 export type { AiAgentDto };
 export type { Draft } from './aiAgents/agentDraft';
@@ -48,6 +49,8 @@ export type UnsavedWork = false | 'agent' | 'schedule';
 
 interface Props {
   agent: AiAgentDto;
+  /** To read only, for another reason than a missing permission; the page that opens the form says which. */
+  readOnly?: boolean;
   onClose: () => void;
   onSaved: () => void;
   /**
@@ -81,11 +84,14 @@ const INSTRUCTIONS_MAX = 2000;
  */
 export default function AiAgentForm({
   agent,
+  readOnly = false,
   onClose,
   onSaved,
   onDirtyChange,
 }: Props) {
   const { t } = useTranslation('settings');
+  const mayWrite = useMayChange('ai_agents', 'write', { partnerWide: agent.ownerScope === 'partner' });
+  const mayChange = mayWrite && !readOnly;
   const orgScope = useOrgScope();
   // The schedules section asks whether this session may write partner-wide
   // policy at all (canManagePartnerWidePolicies' client-side counterpart) —
@@ -359,7 +365,10 @@ export default function AiAgentForm({
           </ul>
         )}
 
-        <div className="grid gap-3 md:grid-cols-2">
+        <ReadOnlyNote allowed={mayWrite} className="" />
+        <div className={`grid gap-3 md:grid-cols-2 ${lockedFields(mayChange)}`}>
+          {/* One fieldset per run of fields: the evidence and the schedules between them have rules of their own. */}
+          <fieldset disabled={!mayChange} className="contents">
           {!isResearch && !isTroubleshoot && modeChoice}
 
           {/* `kind` and `ownerScope` are create-only (see the module doc) —
@@ -441,11 +450,13 @@ export default function AiAgentForm({
             </p>
           </div>
 
+          </fieldset>
+
           {/* AI Suggested Fixes W2: the built-in research agent is name, the
               enabled switch and its spending caps — nothing else is editable
               (server: assertResearchAgentEdit), so nothing else renders. */}
           {isTroubleshoot ? null : isResearch ? (
-            <ResearchAgentFields draft={draft} patch={patch} />
+            <fieldset disabled={!mayChange} className="contents"><ResearchAgentFields draft={draft} patch={patch} /></fieldset>
           ) : (<>
           {/* Graduation evidence (P2-5, #4192). NOT gated on `draft.mode ===
               'act'` — evidence an agent already earned is a fact about the
@@ -474,6 +485,7 @@ export default function AiAgentForm({
               Instructions and the Save/Cancel/Disable footer. */}
           <div className="md:col-span-2">
             <WhatItDoesStep
+              mayChange={mayChange}
               draft={draft}
               patch={patch}
               catalog={catalog}
@@ -485,6 +497,7 @@ export default function AiAgentForm({
           </div>
           <div className="md:col-span-2">
             <SafetyStep
+              mayChange={mayChange}
               draft={draft}
               patch={patch}
               ceiling={ceiling}
@@ -518,6 +531,7 @@ export default function AiAgentForm({
             />
           )}
 
+          <fieldset disabled={!mayChange} className="contents">
           <AgentModelSelect
             orgId={draft.ownerScope === 'partner' ? null : (agent.orgId ?? orgScope.orgId)}
             value={draft.offeringId}
@@ -535,11 +549,13 @@ export default function AiAgentForm({
               maxLength={INSTRUCTIONS_MAX}
               value={draft.instructions}
               onChange={(e) => patch({ instructions: e.target.value })}
+              aria-label={t('aiAgentsPage.sections.instructions')}
               data-testid="ai-agent-instructions"
             />
             <p className="text-xs text-muted-foreground">
               {t('aiAgentsPage.fields.charactersLeft', { count: INSTRUCTIONS_MAX - draft.instructions.length })}
             </p>
+          </fieldset>
           </fieldset>
           </>)}
         </div>
@@ -563,7 +579,7 @@ export default function AiAgentForm({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          {mayChange && <button
             type="button"
             onClick={() => void save()}
             disabled={
@@ -575,16 +591,16 @@ export default function AiAgentForm({
             data-testid="ai-agent-save"
           >
             {t('aiAgentsPage.actions.save')}
-          </button>
+          </button>}
           <button
             type="button"
             onClick={() => (unsavedWork ? setConfirmDiscard(true) : onClose())}
             className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
             data-testid="ai-agent-cancel"
           >
-            {t('aiAgentsPage.actions.cancel')}
+            {mayChange ? t('aiAgentsPage.actions.cancel') : t('common:actions.close')}
           </button>
-          {agent && (
+          {agent && mayChange && (
             <button
               type="button"
               onClick={() => setConfirmDisable(true)}

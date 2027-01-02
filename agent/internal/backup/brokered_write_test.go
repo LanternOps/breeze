@@ -40,7 +40,11 @@ type fakeIssuer struct {
 	fenceErr   error
 	fenceDelay time.Duration
 	busyOnce   map[string]bool
+	// segments offers manifest_segments_v1.
+	segments bool
 }
+
+func (p *fakeIssuer) CanWriteManifestSegments() bool { return p.segments }
 
 func (p *fakeIssuer) AwaitWriteAccess(ctx context.Context) error {
 	p.record("fence")
@@ -133,9 +137,12 @@ func (p *fakeIssuer) UploadWithDigest(_ context.Context, localPath, remotePath s
 	if p.digestErr != nil {
 		return providers.UploadDigest{}, p.digestErr
 	}
-	data, err := os.ReadFile(localPath)
+	data, err := readSource(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, err
+	}
+	if _, name, ok := strings.Cut(remotePath, "/manifest-parts/"); ok && (!p.segments || name[7:] != digestBytes(data).SHA256+".bin") {
+		return providers.UploadDigest{}, fmt.Errorf("manifest part %s does not name its bytes", remotePath)
 	}
 	p.backing.mu.Lock()
 	p.backing.files[remotePath] = data

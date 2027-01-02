@@ -76,7 +76,7 @@ describe('tiles show what was measured (F1)', () => {
     }
     // The devices came from the other read.
     expect(tile('devices')).toHaveTextContent('10');
-    expect(screen.getByText('Unable to load: metrics')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Key figures')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
@@ -214,7 +214,7 @@ describe('SLA agreements (F6)', () => {
 
     routes['/analytics/sla'] = FAIL;
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
-    expect(await screen.findByText('Unable to load: sla')).toBeInTheDocument();
+    expect(await screen.findByText('Unable to load: Service levels')).toBeInTheDocument();
     await act(async () => finish(respond({ liveUptime: 91.25, uptimeTarget: 95 })));
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });

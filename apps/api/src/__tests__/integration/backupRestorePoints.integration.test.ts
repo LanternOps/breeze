@@ -90,21 +90,37 @@ describe('readRestorePoints', () => {
     const other = await seedOrg();
     await other.snapshot((await other.device()).id);
 
-    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 3, deviceIds: [twice.id] });
+    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 3, deviceIds: [twice.id], firstBackupUnfinished: false });
   });
 
   it('does not name a device whose only restore point failed its integrity check', async () => {
     const seed = await seedOrg();
     const broken = await seed.device();
     await seed.snapshot(broken.id, { integrityStatus: 'attestation_failed' });
-    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 1, deviceIds: [] });
+    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 1, deviceIds: [], firstBackupUnfinished: false });
     await seed.snapshot(broken.id);
-    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 2, deviceIds: [broken.id] });
+    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 2, deviceIds: [broken.id], firstBackupUnfinished: false });
   });
 
   it('answers with nothing for an organization without a backup', async () => {
     const seed = await seedOrg();
-    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 0, deviceIds: [] });
+    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 0, deviceIds: [], firstBackupUnfinished: false });
+  });
+
+  it('tells a first backup that is not finished yet from restore points that nobody counts as a backup', async () => {
+    const seed = await seedOrg();
+    const read = () => asOrg(seed.orgId, () => readRestorePoints(seed.orgId));
+    const part = { coverageKind: 'seed_checkpoint' as const };
+    // Parts that are no sign of a first backup under way: of a device that is gone, and of a later backup.
+    await seed.snapshot((await seed.device('decommissioned')).id, part);
+    await seed.snapshot((await seed.device()).id, { ...part, metadata: { privateSeedCheckpoint: true } });
+    await seed.snapshot((await seed.device()).id, { integrityStatus: 'attestation_failed' });
+    const other = await seedOrg();
+    await other.snapshot((await other.device()).id, part);
+    expect(await read()).toEqual({ count: 2, deviceIds: [], firstBackupUnfinished: false });
+
+    await seed.snapshot((await seed.device()).id, part);
+    expect(await read()).toEqual({ count: 3, deviceIds: [], firstBackupUnfinished: true });
   });
 });
 

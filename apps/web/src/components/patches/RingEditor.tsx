@@ -88,11 +88,12 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
   };
   /** The editor's own ways out ask first, so that no second entry of it stays in the history. */
   const close = () => {
-    if (dirty) setLeavingTo(withRingEditor(null));
-    else goTo(withRingEditor(null));
+    const list = withRingEditor(null, window.location.hash);
+    if (dirty) setLeavingTo(list);
+    else goTo(list);
   };
   const closeByLink = (event: MouseEvent) => {
-    if (!dirty || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     close();
   };
@@ -155,7 +156,7 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
             previewHeld={ring ? (values) => previewHeld(ring.id, values) : undefined}
             submitLabel={submitLabel}
             loading={saving}
-            usage={ring ? { deviceCount: ring.deviceCount } : undefined}
+            usage={ring ? { deviceCount: ring.deviceCount, usedByPolicy: ring.usedByPolicy } : undefined}
             defaultValues={ring ? {
               name: ring.name,
               description: ring.description ?? undefined,

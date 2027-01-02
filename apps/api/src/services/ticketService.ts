@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { matchContactByEmail } from './contacts/crud';
 import { assistRequests, auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
 import { serviceDeliverableOccurrences } from '../db/schema/serviceDeliverables';
@@ -84,6 +84,8 @@ export type TicketServiceErrorCode =
   | 'STAFF_REPLIED'
   | 'STATUS_NOT_FOUND'
   | 'STATUS_INACTIVE'
+  // A status that the ticket has already, for a caller that asked to be told.
+  | 'UNCHANGED'
   | 'INVALID_INPUT'
   // W08 #3902: one or more attachmentIds were not pending, not this user's,
   // or not on this ticket. The comment transaction is rolled back.
@@ -1705,6 +1707,12 @@ export interface ChangeStatusOptions {
   resolutionNoteStaffOnly?: boolean;
   pendingReason?: string;
   /**
+   * Refuse with `UNCHANGED` when the ticket has this status already and nothing
+   * would be written, for a caller that counts what was changed. Without it
+   * the ticket comes back as it is.
+   */
+  refuseUnchanged?: boolean;
+  /**
    * P2-4 (#4191), Task A10 — an active `resolution_note`-kind `ticket_drafts`
    * row to apply as the resolution note (the web resolve modal's "use the AI
    * draft" prefill, PR B). Only valid alongside a resolve (`status:
@@ -1902,6 +1910,7 @@ export async function changeTicketStatus(
   // a draft still needing to be applied/consumed is real, explicit intent,
   // never a silent no-op.
   if (toStatus === fromStatus && resolvedStatusId === ticket.statusId && !sameStatusDraft) {
+    if (opts.refuseUnchanged) throw new TicketServiceError('The ticket has this status already', 409, 'UNCHANGED');
     return ticket;
   }
 
@@ -2125,14 +2134,15 @@ export async function changeTicketStatus(
     await noteAssistStaffActivity(db, ticketId);
   }
 
-  await fx.emitTicketEvent({
+  // Only for a change that is kept: a job queued here would stay after a rollback.
+  runAfterDbContextCommit('ticket.status_changed event', () => fx.emitTicketEvent({
     type: 'ticket.status_changed',
     ticketId,
     orgId: ticket.orgId,
     partnerId: ticket.partnerId ?? null,
     ...actorEventIdentity(actor),
     payload: { from: fromStatus, to: toStatus }
-  });
+  }));
   await fx.writeTicketOutbox(ticket.orgId, ticketId, 'ticket.status_changed', {
     from: fromStatus,
     to: toStatus,
@@ -2688,14 +2698,15 @@ export async function updateTicketFields(
     ...importRowStamp(mode)
   });
 
-  await fx.emitTicketEvent({
+  // After the commit, as in changeTicketStatus.
+  runAfterDbContextCommit('ticket.updated event', () => fx.emitTicketEvent({
     type: 'ticket.updated',
     ticketId,
     orgId: ticket.orgId,
     partnerId: ticket.partnerId ?? null,
     ...actorEventIdentity(actor),
     payload: { changed: changedForLog }
-  });
+  }));
   // Field NAMES only — never the values.
   await fx.writeTicketOutbox(ticket.orgId, ticketId, 'ticket.updated', { changed: changedForLog });
   await fx.createAuditLogAsync({

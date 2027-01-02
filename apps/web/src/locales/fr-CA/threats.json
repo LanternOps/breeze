@@ -1,3 +1,35 @@
 {
-  "title": "Menaces"
+  "title": "Menaces",
+  "description": "Ce que les analyses Breeze et vos produits de sécurité ont trouvé, dans une seule liste.",
+  "search": "Rechercher des menaces par nom, fichier ou appareil",
+  "columns": {
+    "process": "Processus",
+    "site": "Site",
+    "closed": "Fermeture"
+  },
+  "incident": {
+    "column": "Incident",
+    "view": "Voir l’incident",
+    "exists": "A un incident"
+  },
+  "sent": {
+    "quarantine": "Mise en quarantaine envoyée",
+    "remove": "Suppression envoyée",
+    "restore": "Restauration envoyée",
+    "kill": "Arrêt envoyé",
+    "rollback": "Retour arrière envoyé",
+    "create_incident": "Incident en cours de création"
+  },
+  "disconnected": "Déconnectée",
+  "filter": {
+    "open": "Ouverte ou en cours",
+    "critical": "Critiques",
+    "noIncident": "Sans incident",
+    "allStates": "Tous les états",
+    "showAllStates": "Afficher tous les états",
+    "organizationIs": "L’organisation est {{name}}",
+    "oneOrganization": "Une organisation",
+    "deviceIs": "L’appareil est {{name}}",
+    "oneDevice": "Un appareil"
+  }
 }

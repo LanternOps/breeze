@@ -15,27 +15,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { listSourceFiles, readBaseline, stripComments, WEB_SRC } from './uiCoherenceGuard';
+import { drawsRows, importedNames, listSourceFiles, readBaseline, stripComments, WEB_SRC } from './uiCoherenceGuard';
 
 const DEVICE_TYPE_NAMES = new Set(['Device', 'DeviceSummary', 'DeviceRow']);
 
 const DEVICE_ENDPOINT =
   /\/devices\?|\/devices\/query|\/device-groups\/[^\n]*?\/devices|\/software-inventory\/[^\n]*?\/devices|\/patches\/compliance/;
-
-function drawsRows(src: string): boolean {
-  return /<table\b|<tbody\b/.test(src) || /\.map\s*\([\s\S]{0,2000}?<DataCard\b/.test(src);
-}
-
-function importedNames(src: string): string[] {
-  const names: string[] = [];
-  for (const m of src.matchAll(/\bimport\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from/g)) {
-    for (const part of m[1].split(',')) {
-      const name = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0].trim();
-      if (name) names.push(name);
-    }
-  }
-  return names;
-}
 
 function readsDeviceRows(src: string): boolean {
   if (/\bimport\b[^;]*\bfetchAllDevices\b/.test(src)) return true;
@@ -70,11 +55,8 @@ function parseBaseline(): Entry[] {
   });
 }
 
-// Group A and B entries today. A baseline may drop entries from this set; it may not add one.
-const PINNED_AB = [
-  'components/devices/PartnerGroupDetails.tsx',
-  'components/software/DeviceDrawer.tsx',
-];
+// Group A and B entries today: none is left, and the baseline may not add one.
+const PINNED_AB: string[] = [];
 
 describe('no-new-device-tables', () => {
   const entries = parseBaseline();

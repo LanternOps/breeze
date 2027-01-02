@@ -1,6 +1,6 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
@@ -257,6 +257,23 @@ describe('readDiscoveryRows runs under the caller context (real DB)', () => {
     const lifted = await withSystemDbAccessContext(() => readDiscoveryRows({ sessions: { orgId: orgB }, ...window() }));
     expect(sizes(lifted)).toEqual(ONE_QUESTION);
     expect(lifted.searchEvents.some((e) => e.query === 'bravo foreign')).toBe(true);
+  });
+
+  // #13042: as the caller, so row security applies: it lets a condition into the index only
+  // when its operator is leakproof. A timestamp compared with a timestamptz is not.
+  it('finds the messages of the window in the index, not by reading every message of the sessions', async () => {
+    const env = await setupTestEnvironment({ rolePermissions: PERMS });
+    const { since, until } = window();
+    const plan = JSON.stringify(await withDbAccessContext(orgContext(env.organization.id), async () => {
+      // The test tables are too small to prefer an index by themselves.
+      for (const off of ['enable_seqscan', 'enable_hashjoin', 'enable_mergejoin']) await db.execute(sql.raw(`SET LOCAL ${off} = off`));
+      return db.execute(sql`EXPLAIN ${db.select({ id: aiMessages.id }).from(aiMessages).where(and(
+        eq(aiMessages.role, 'user'), gte(aiMessages.createdAt, since), lte(aiMessages.createdAt, until),
+        inArray(aiMessages.sessionId, db.select({ id: aiSessions.id }).from(aiSessions).where(eq(aiSessions.orgId, env.organization.id))),
+      ))}`);
+    }));
+    expect(plan).toContain('ai_messages_session_created_idx');
+    expect(plan).toMatch(/Index Cond: \(\(session_id = [^"]*created_at >= [^"]*created_at <= /);
   });
 });
 

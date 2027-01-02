@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle,
+  XCircle,
   ChevronRight,
   Loader2,
   Search,
@@ -368,6 +369,8 @@ function DeploymentWizardSteps({
   const [deploying, setDeploying] = useState(false);
   const [deploymentComplete, setDeploymentComplete] = useState(false);
   const [deploymentId, setDeploymentId] = useState<string>("");
+  /** Why the deployment that was recorded failed at once (#16058); null when it was queued. */
+  const [recordedFailure, setRecordedFailure] = useState<string | null>(null);
   // >1 when a mixed Windows+macOS deploy was split by the API into one
   // deployment per platform (POST /software/deployments always returns a
   // `deployments` array; length is 1 for the common, unsplit case).
@@ -1231,7 +1234,16 @@ function DeploymentWizardSteps({
       // org is unmapped or the integration is disconnected — surface that.
       const failureMessage = extractDeployFailure(result);
       if (failureMessage) {
-        if (!formMoved()) setError(failureMessage);
+        if (!formMoved()) {
+          // An id means the deployment exists, as Failed: show that instead of a form that would record another one.
+          if (result.id) {
+            setDeploymentId(result.id);
+            setRecordedFailure(failureMessage);
+            setDeploymentComplete(true);
+          } else {
+            setError(failureMessage);
+          }
+        }
         showToast({ message: failureMessage, type: "error" });
         return;
       }
@@ -1282,6 +1294,7 @@ function DeploymentWizardSteps({
     setTakenOutPackage(null);
     const start = startingPackage(softwareOptions, initialCatalogId, fleetActive);
     setDeploymentComplete(false);
+    setRecordedFailure(null);
     setDeploymentCount(1);
     setActiveStepIndex(0);
     setSelectedSoftwareId(start?.id ?? "");
@@ -1356,14 +1369,29 @@ function DeploymentWizardSteps({
       deploymentId && deploymentId !== "deployment-created" ? deploymentId : "";
     return (
       <div className="rounded-lg border bg-card p-6 text-center shadow-xs space-y-4">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/20">
-          <CheckCircle className="h-8 w-8 text-emerald-500" />
-        </div>
+        {recordedFailure !== null ? (
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-destructive/20">
+            <XCircle className="h-8 w-8 text-destructive" />
+          </div>
+        ) : (
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/20">
+            <CheckCircle className="h-8 w-8 text-emerald-500" />
+          </div>
+        )}
         <h2 className="text-xl font-semibold">
-          {i18n.t("policies:software.deploymentWizard.deploymentCreated")}
+          {recordedFailure !== null
+            ? i18n.t("policies:software.deploymentWizard.deploymentFailed")
+            : i18n.t("policies:software.deploymentWizard.deploymentCreated")}
         </h2>
+        {recordedFailure !== null && (
+          <p className="text-sm" data-testid="deployment-failure-reason">
+            {recordedFailure}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground" data-testid="deployment-summary">
-          {deploymentCount > 1
+          {recordedFailure !== null
+            ? i18n.t("policies:software.deploymentWizard.recordedAsFailed")
+            : deploymentCount > 1
             ? i18n.t(
                 "policies:software.deploymentWizard.yourDeploymentsWereSplitAndQueuedSuccessfully",
                 { count: deploymentCount },
@@ -2068,6 +2096,7 @@ function DeploymentWizardSteps({
             disabled={
               deploying ||
               devicesUnchecked ||
+              deviceCount.state.status === "refused" ||
               (fleetActive && (!fleetBody || fleetPreview.status !== "ready"))
             }
             className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"

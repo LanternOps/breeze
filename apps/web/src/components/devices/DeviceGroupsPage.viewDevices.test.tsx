@@ -1,5 +1,6 @@
 import { i18n } from '@/lib/i18n';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import DeviceGroupsPage from './DeviceGroupsPage';
@@ -54,5 +55,55 @@ describe('DeviceGroupsPage — view devices link', () => {
     expect(href).toBe(deviceGroupDevicesHref('group-1'));
     const parsed = parseListHash(href.slice('/devices'.length));
     expect(referencedGroupId(parsed.filter)).toBe('group-1');
+  });
+});
+
+describe('DeviceGroupsPage, the name of a group', () => {
+  const PARTNER_GROUP = { ...GROUP, id: 'group-all', name: 'Servers everywhere', ownerScope: 'partner', deviceCount: 7 };
+  const serveGroups = (...groups: unknown[]) => {
+    const other = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url, init) =>
+      String(url).split('?')[0] === '/device-groups' ? jsonResponse({ data: groups, total: groups.length }) : other(url, init));
+  };
+
+  it('opens the Devices list with the devices that the number on the row counts', async () => {
+    render(<DeviceGroupsPage />);
+    const name = await screen.findByRole('link', { name: 'Domain Controllers' });
+    expect(screen.getByRole('heading', { level: 2, name: 'Domain Controllers' })).toContainElement(name);
+    const href = name.getAttribute('href')!;
+    expect(href).toBe(screen.getByTestId('group-device-count-group-1').getAttribute('href'));
+    expect(referencedGroupId(parseListHash(href.slice('/devices'.length)).filter)).toBe('group-1');
+  });
+
+  it('is text where the number counts every organization and the list would show one', async () => {
+    serveGroups(PARTNER_GROUP);
+    render(<DeviceGroupsPage />);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Servers everywhere' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Servers everywhere' })).toBeNull();
+  });
+
+  it('opens the list of a group for all organizations while all organizations are shown', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    serveGroups(PARTNER_GROUP);
+    render(<DeviceGroupsPage />);
+    expect(await screen.findByRole('link', { name: 'Servers everywhere' })).toHaveAttribute('href', deviceGroupDevicesHref('group-all'));
+  });
+
+  it('leaves the checkbox, Edit and the row menu to the keyboard as before', async () => {
+    const user = userEvent.setup();
+    render(<DeviceGroupsPage />);
+    const box = await screen.findByRole('checkbox', { name: /Domain Controllers/ });
+    box.focus();
+    await user.keyboard(' ');
+    expect(box).toBeChecked();
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Domain Controllers' })).toHaveFocus();
+    screen.getByTestId('group-actions-group-1').focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByTestId('group-monitor-group-1')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Edit');
+    expect(window.location.hash).toBe('#edit=group-1');
   });
 });

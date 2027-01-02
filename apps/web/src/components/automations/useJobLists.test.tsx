@@ -24,4 +24,5 @@ it('never offers a late list of one organization for another', async () => {
   await act(async () => { late(); await new Promise((resolve) => setTimeout(resolve, 20)); });
   expect(result.current.scripts.map((s) => s.id)).toEqual(['s-org-b']);
   expect(result.current.paged.scripts.status).toBe('success');
+  expect(fetchWithAuth).toHaveBeenCalledWith('/scripts?page=1&limit=100&includeContent=false', { orgIdOverride: 'org-b' });
 });

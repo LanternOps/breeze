@@ -164,9 +164,10 @@ describe('ticket created from inbound email', () => {
 
 describe('ticket converted from the review queue', () => {
   runDb('every later reply is the requester\'s, with no contact bound and no verified requester', async () => {
-    const pat = await addContact(`pat@${fx.domain}`);
     const first = mail(`pat@${fx.domain}`);
     await ingest(first);
+    // Added while the message waits: mail of a contact known on arrival is filed without review (#15065).
+    const pat = await addContact(`pat@${fx.domain}`);
     const t = await convertQueued();
     // Converting is a staff filing decision about a message nobody vouched for:
     // it neither opens the ticket to the contact's portal nor verifies them.

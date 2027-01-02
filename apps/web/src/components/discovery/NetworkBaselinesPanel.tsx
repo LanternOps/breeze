@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
-import { EntityLink } from '../shared/EntityLink';
-import HashLink from '../shared/HashLink';
+import { useLive } from '@/hooks/useLive';
 import { formatNumber } from '@/lib/i18n/format';
-import { formatDiscoveryHash } from './discoveryHash';
+import LoadMoreRows from './LoadMoreRows';
+import NetworkBaselineList from './NetworkBaselineList';
 import { readBaselines, readMoreBaselines, type LoadedBaselines } from './networkChangePages';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
-import { formatDateTime, type NetworkBaseline } from './networkTypes';
+import type { NetworkBaseline } from './networkTypes';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
-import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, loadErrorFromThrown, type LoadError } from '../shared/states';
 
 const NO_BASELINES: NetworkBaseline[] = [];
 
@@ -93,7 +93,10 @@ export default function NetworkBaselinesPanel({
   const mayManage = can('devices', 'write');
   const [refused, setRefused] = useState(false);
   const canManage = mayManage && !refused;
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // The baseline as it was when Edit was chosen: a list read again never turns the form into that of a new one.
+  const [editing, setEditing] = useState<NetworkBaseline | null>(null);
+  const editingId = editing?.id ?? null;
+  const formRef = useRef<HTMLFormElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<NetworkBaseline | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState<BaselineFormState>(() => createDefaultForm(currentSiteId, siteOptions));
@@ -102,23 +105,23 @@ export default function NetworkBaselinesPanel({
     () => new Map(siteOptions.map((site) => [site.id, site.name])),
     [siteOptions]
   );
-  const renderSite = (id: string) => <EntityLink kind="site" id={id} name={siteNameById.get(id) ?? id} />;
 
-  const editingBaseline = useMemo(
-    () => baselines.find((baseline) => baseline.id === editingId) ?? null,
-    [baselines, editingId]
-  );
-
-  const fetchBaselines = useCallback(async () => {
-    const request = ++baselinesRequest.current;
-    setRefreshing(true);
-    setError(null);
-    setLoadError(null);
-
+  const query = useMemo(() => {
     const params = new URLSearchParams();
     if (currentOrgId) params.set('orgId', currentOrgId);
     if (currentSiteId) params.set('siteId', currentSiteId);
-    const query = params.toString();
+    return params.toString();
+  }, [currentOrgId, currentSiteId]);
+
+  const live = useLive();
+  const fetchBaselines = useCallback(async () => {
+    if (!live.current) return;
+    const request = ++baselinesRequest.current;
+    setRefreshing(true);
+    setError(null);
+    // Rows that could not be read again say so until they could.
+    if (loadedRef.current?.key !== query) setLoadError(null);
+
     // Rows of another organization or site never stand in for this one's, not even while they load.
     setLoaded((previous) => (previous?.key === query ? previous : null));
     setMoreError(null);
@@ -126,14 +129,18 @@ export default function NetworkBaselinesPanel({
     const shown = loadedRef.current?.key === query ? loadedRef.current.read : undefined;
     try {
       const next = await readBaselines(query, shown);
-      if (request === baselinesRequest.current) setLoaded(next);
+      if (request !== baselinesRequest.current) return;
+      setLoaded(next);
+      setLoadError(null);
     } catch (fetchError) {
       if (request !== baselinesRequest.current) return;
-      setLoadError(loadErrorFromThrown(fetchError));
+      const failure = loadErrorFromThrown(fetchError);
+      setLoadError(failure);
+      if (failure && !failure.retryable) setLoaded(null);
     } finally {
       if (request === baselinesRequest.current) setRefreshing(false);
     }
-  }, [currentOrgId, currentSiteId]);
+  }, [query, live]);
 
   // The list as it is when an action ends, not as it was when it started.
   const refetchBaselines = useRef(fetchBaselines);
@@ -167,17 +174,19 @@ export default function NetworkBaselinesPanel({
   }, [currentSiteId, editingId, siteOptions]);
 
   const resetForm = useCallback(() => {
-    setEditingId(null);
+    setEditing(null);
     setForm(createDefaultForm(currentSiteId, siteOptions));
   }, [currentSiteId, siteOptions]);
   const resetFormNow = useRef(resetForm);
   resetFormNow.current = resetForm;
 
   const handleEdit = (baseline: NetworkBaseline) => {
-    setEditingId(baseline.id);
+    setEditing(baseline);
     setForm(mapBaselineToForm(baseline));
     setInfo(null);
     setError(null);
+    // On a narrow screen the form stands below the list, out of sight.
+    if (formRef.current) scrollWithinNearest(formRef.current);
   };
 
   const validateForm = (): string | null => {
@@ -298,10 +307,6 @@ export default function NetworkBaselinesPanel({
     }
   };
 
-  const handleDelete = (baseline: NetworkBaseline) => {
-    setDeleteTarget(baseline);
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
 
@@ -338,97 +343,6 @@ export default function NetworkBaselinesPanel({
     }
   };
 
-  const enabledAlertsFor = (baseline: NetworkBaseline): string[] => {
-    const enabledAlerts: string[] = [];
-    if (baseline.alertSettings.newDevice) enabledAlerts.push(t('networkBaselinesPanel.alertNames.new'));
-    if (baseline.alertSettings.disappeared) enabledAlerts.push(t('networkBaselinesPanel.alertNames.gone'));
-    if (baseline.alertSettings.changed) enabledAlerts.push(t('networkBaselinesPanel.alertNames.changed'));
-    if (baseline.alertSettings.rogueDevice) enabledAlerts.push(t('networkBaselinesPanel.alertNames.rogue'));
-    return enabledAlerts;
-  };
-
-  const renderSubnet = (baseline: NetworkBaseline) => {
-    const enabledAlerts = enabledAlertsFor(baseline);
-    return (
-      <>
-        <div className="font-mono text-sm">{baseline.subnet}</div>
-        <div className="text-xs text-muted-foreground">
-          {t('networkBaselinesPanel.alertsSummary', { alerts: enabledAlerts.length > 0 ? enabledAlerts.join(', ') : t('common:labels.none') })}
-        </div>
-      </>
-    );
-  };
-
-  // A schedule whose arming authority no longer resolves is
-  // held, not silently running. Re-saving it through the existing edit control
-  // re-arms it under the current user's authority.
-  const renderScheduleBlocked = (baseline: NetworkBaseline) =>
-    baseline.scheduleBlockedReason ? (
-      <div
-        className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400"
-        data-testid={`baseline-schedule-blocked-${baseline.id}`}
-      >
-        {t('networkBaselinesPanel.scheduleBlocked')}
-      </div>
-    ) : null;
-
-  const renderSchedule = (baseline: NetworkBaseline) => (
-    <>
-      <div className="text-sm">
-        {baseline.scanSchedule.enabled
-          ? t('networkBaselinesPanel.everyHoursShort', { count: baseline.scanSchedule.intervalHours })
-          : t('networkBaselinesPanel.paused')}
-      </div>
-      {/* A paused or held schedule starts nothing, whatever time it was armed for. */}
-      {baseline.scanSchedule.enabled && !baseline.scheduleBlockedReason && baseline.scanSchedule.nextScanAt && (
-        <div className="text-xs text-muted-foreground">
-          {t('networkBaselinesPanel.next', { time: formatDateTime(baseline.scanSchedule.nextScanAt, timezone) })}
-        </div>
-      )}
-      {renderScheduleBlocked(baseline)}
-    </>
-  );
-
-  const renderActions = (baseline: NetworkBaseline) => (
-    <div className="flex items-center justify-end gap-2">
-      <HashLink
-        hash={formatDiscoveryHash({ tab: 'changes', siteId: currentSiteId, filters: { baseline: baseline.id } })}
-        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
-        title={t('networkBaselinesPanel.actions.viewChanges')}
-      >
-        {t('networkBaselinesPanel.actions.changes')}
-        <ArrowRight className="h-3 w-3" />
-      </HashLink>
-      {mayManage && <><button
-        type="button"
-        onClick={() => handleRunNow(baseline)}
-        disabled={!canManage}
-        className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-40"
-        title={t('networkBaselinesPanel.actions.runNow')}
-      >
-        <Play className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => handleEdit(baseline)}
-        disabled={!canManage}
-        className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-40"
-        title={t('common:actions.edit')}
-      >
-        <Pencil className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => handleDelete(baseline)}
-        disabled={!canManage}
-        className="flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10 disabled:opacity-40"
-        title={t('common:actions.delete')}
-      >
-        <Trash2 className="h-4 w-4" />
-      </button></>}
-    </div>
-  );
-
   const countText = !loaded
     ? null
     : !loaded.more
@@ -460,147 +374,74 @@ export default function NetworkBaselinesPanel({
         </div>
 
         {refused && (
-          <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
+          <div className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
             {t('networkBaselinesPanel.permissionManage')}
           </div>
         )}
 
         {error && (
-          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}
         {info && (
-          <div className="mt-4 rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-700">
+          <div role="status" className="mt-4 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
             {info}
           </div>
         )}
 
-        <StateRegion label={t('networkBaselinesPanel.title')} className="mt-6">
-        {loadError && (
-          <LoadErrorState
-            error={loadError}
-            onRetry={() => void fetchBaselines()}
-            title={t('networkBaselinesPanel.errors.load')}
-            testId="baselines-load-error"
-          />
-        )}
-        {!loaded && !loadError && (
-          <LoadingState layout="rows" columns={6} label={t('networkBaselinesPanel.loading')} testId="baselines-loading" />
-        )}
-        {loaded && (
-        <ResponsiveTable
-          className={loadError ? 'mt-4' : undefined}
-          table={
-            <table className="min-w-full divide-y">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">{t('networkBaselinesPanel.columns.subnet')}</th>
-                  <th className="px-4 py-3">{t('common:labels.site')}</th>
-                  <th className="px-4 py-3">{t('networkBaselinesPanel.columns.schedule')}</th>
-                  <th className="px-4 py-3">{t('networkBaselinesPanel.columns.lastScan')}</th>
-                  <th className="px-4 py-3">{t('networkBaselinesPanel.columns.knownDevices')}</th>
-                  <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {baselines.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                      {t('networkBaselinesPanel.empty')}
-                    </td>
-                  </tr>
-                ) : (
-                  baselines.map((baseline) => (
-                    <tr key={baseline.id} className="transition hover:bg-muted/40">
-                      <td className="px-4 py-3">{renderSubnet(baseline)}</td>
-                      <td className="px-4 py-3 text-sm">{renderSite(baseline.siteId)}</td>
-                      <td className="px-4 py-3">{renderSchedule(baseline)}</td>
-                      <td className="px-4 py-3 text-sm">{formatDateTime(baseline.lastScanAt, timezone)}</td>
-                      <td className="px-4 py-3 text-sm">{baseline.knownDevices.length}</td>
-                      <td className="px-4 py-3">{renderActions(baseline)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          }
-          cards={
-            baselines.length === 0 ? (
-              <DataCard>
-                <p className="py-2 text-center text-sm text-muted-foreground">
-                  {t('networkBaselinesPanel.empty')}
-                </p>
-              </DataCard>
-            ) : (
-              baselines.map((baseline) => {
-                const enabledAlerts = enabledAlertsFor(baseline);
-                return (
-                <DataCard key={baseline.id}>
-                  <div className="font-mono text-sm font-semibold">{baseline.subnet}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {t('networkBaselinesPanel.alertsSummary', { alerts: enabledAlerts.length > 0 ? enabledAlerts.join(', ') : t('common:labels.none') })}
-                  </div>
-                  <div className="mt-3 space-y-2 border-t pt-3">
-                    <CardField label={t('common:labels.site')}>
-                      <span className="text-sm">{renderSite(baseline.siteId)}</span>
-                    </CardField>
-                    <div>
-                      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('networkBaselinesPanel.columns.schedule')}</span>
-                      <div className="mt-1">{renderSchedule(baseline)}</div>
-                    </div>
-                    <CardField label={t('networkBaselinesPanel.columns.lastScan')}>
-                      <span className="text-sm">{formatDateTime(baseline.lastScanAt, timezone)}</span>
-                    </CardField>
-                    <CardField label={t('networkBaselinesPanel.columns.knownDevices')}>
-                      <span className="text-sm">{baseline.knownDevices.length}</span>
-                    </CardField>
-                  </div>
-                  <CardActions>{renderActions(baseline)}</CardActions>
-                </DataCard>
-                );
-              })
-            )
-          }
-        />
-        )}
-        {loaded?.more && (
-          <div className="mt-4 flex flex-col items-center gap-2 text-sm text-muted-foreground">
-            {moreError ? (
-              <LoadErrorState
-                error={moreError}
-                onRetry={() => void loadMore()}
-                title={t('networkBaselinesPanel.errors.loadMore')}
-                size="sm"
-                testId="baselines-load-more-error"
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => void loadMore()}
-                disabled={loadingMore || refreshing}
-                className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted disabled:opacity-50"
-                data-testid="baselines-load-more"
-              >
-                {loadingMore ? t('networkChangesPanel.actions.loadingMore') : t('networkChangesPanel.actions.loadMore')}
-              </button>
-            )}
-          </div>
-        )}
-        </StateRegion>
+        <div className="mt-4 space-y-4">
+          {loadError && !loaded && (
+            <LoadErrorState
+              error={loadError}
+              onRetry={() => void fetchBaselines()}
+              title={t('networkBaselinesPanel.errors.load')}
+              testId="baselines-load-error"
+            />
+          )}
+          {(loaded || !loadError) && (
+            <NetworkBaselineList
+              baselines={baselines}
+              cut={loaded?.more ?? false}
+              loading={!loaded}
+              staleError={loadError}
+              onRetry={fetchBaselines}
+              listKey={query}
+              siteNames={siteNameById}
+              currentSiteId={currentSiteId}
+              timezone={timezone}
+              mayManage={mayManage}
+              refused={refused}
+              onRunNow={handleRunNow}
+              onEdit={handleEdit}
+              onDelete={setDeleteTarget}
+            />
+          )}
+          {loaded?.more && (
+            <LoadMoreRows
+              onLoadMore={() => void loadMore()}
+              busy={loadingMore}
+              waiting={refreshing}
+              error={moreError}
+              errorTitle={t('networkBaselinesPanel.errors.loadMore')}
+              note={t('networkBaselinesPanel.pagerCountsLoaded')}
+              testId="baselines-load-more"
+            />
+          )}
+        </div>
       </div>
 
-      {mayManage && <form onSubmit={handleSubmit} className="rounded-lg border bg-card p-6 shadow-xs">
+      {mayManage && <form ref={formRef} onSubmit={handleSubmit} className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{editingBaseline ? t('networkBaselinesPanel.form.editTitle') : t('networkBaselinesPanel.form.createTitle')}</h2>
+            <h2 className="text-lg font-semibold">{editing ? t('networkBaselinesPanel.form.editTitle') : t('networkBaselinesPanel.form.createTitle')}</h2>
             <p className="text-sm text-muted-foreground">
-              {editingBaseline
+              {editing
                 ? t('networkBaselinesPanel.form.editDescription')
                 : t('networkBaselinesPanel.form.createDescription')}
             </p>
           </div>
-          {editingBaseline && (
+          {editing && (
             <button
               type="button"
               onClick={resetForm}
@@ -617,7 +458,7 @@ export default function NetworkBaselinesPanel({
             <select
               value={form.siteId}
               onChange={(event) => setForm((previous) => ({ ...previous, siteId: event.target.value }))}
-              disabled={!!editingBaseline}
+              disabled={!!editing}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
             >
               <option value="">{t('networkBaselinesPanel.options.selectSite')}</option>
@@ -636,11 +477,11 @@ export default function NetworkBaselinesPanel({
               value={form.subnet}
               onChange={(event) => setForm((previous) => ({ ...previous, subnet: event.target.value }))}
               placeholder={t('networkBaselinesPanel.placeholders.subnet')}
-              disabled={!!editingBaseline}
+              disabled={!!editing}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
             />
             <p className="mt-1 text-xs text-muted-foreground">{t('networkBaselinesPanel.subnetTopologyNote')}</p>
-            {editingBaseline && (
+            {editing && (
               <p className="mt-1 text-xs text-muted-foreground">{t('networkBaselinesPanel.form.immutableHint')}</p>
             )}
           </div>
@@ -716,14 +557,15 @@ export default function NetworkBaselinesPanel({
           className="mt-6 w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {saving
-            ? (editingBaseline ? t('common:states.saving') : t('networkBaselinesPanel.actions.creating'))
-            : (editingBaseline ? t('networkBaselinesPanel.actions.saveSettings') : t('networkBaselinesPanel.actions.create'))}
+            ? (editing ? t('common:states.saving') : t('networkBaselinesPanel.actions.creating'))
+            : (editing ? t('networkBaselinesPanel.actions.saveSettings') : t('networkBaselinesPanel.actions.create'))}
         </button>
       </form>}
     </div>
     <ConfirmDialog
       open={deleteTarget !== null}
-      onClose={() => setDeleteTarget(null)}
+      // While the request runs the question stays, so its answer never closes the one for another baseline.
+      onClose={() => { if (!deleting) setDeleteTarget(null); }}
       onConfirm={handleConfirmDelete}
       title={t('networkBaselinesPanel.deleteDialog.title')}
       message={t('networkBaselinesPanel.deleteDialog.message', { subnet: deleteTarget?.subnet })}

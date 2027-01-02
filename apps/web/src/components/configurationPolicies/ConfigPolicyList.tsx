@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { DEFAULT_LIST_STATE, LIST_PAGE_SIZE, LIST_PAGE_SIZE_CHOICES, serializeListHash, type PolicyListPageSize, type StatusFilter } from "./policyListQuery";
+import { CONFIG_FEATURE_TYPES } from "@breeze/shared";
+import {
+  DEFAULT_LIST_STATE, LIST_PAGE_SIZE, LIST_PAGE_SIZE_CHOICES, POLICY_SORT_KEYS, serializeListHash,
+  type FeatureFilter, type PolicyListPageSize, type PolicyListSort, type PolicySortKey, type StatusFilter,
+} from "./policyListQuery";
 import { Pencil, Trash2, Copy } from "lucide-react";
+import { ActionMenu } from "../shared/ActionMenu";
 import { FilterSelect } from "../shared/FilterSelect";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { EmptyState } from "../shared/EmptyState";
@@ -15,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { appliesToState, parseAppliesTo } from "./appliesToSummary";
 import { fetchReach, type ConfigPolicyReach } from "./appliesTo/appliesToApi";
+import { configFeatureLabel } from "./configPolicyLabels";
 import { policyListColumns } from "./policyListColumns";
 export type ConfigPolicyStatus = "active" | "inactive" | "archived";
 export type ConfigPolicy = {
@@ -35,6 +41,9 @@ export type ConfigPolicy = {
   // Where the policy applies (#12306), parsed per row with parseAppliesTo.
   // Absent when the API is a release behind: the row then claims nothing.
   appliesTo?: unknown;
+  // Whether the viewer may change it, and why not: `{ canEdit, reason }`, as on
+  // the policy's own page. Absent when the API is a release behind.
+  access?: unknown;
   createdAt?: string;
   updatedAt?: string;
   featureLinks?: {
@@ -48,12 +57,14 @@ export type ListViewFilters = {
   status: StatusFilter;
   notApplied: boolean;
   org: string;
+  feature: FeatureFilter;
 };
 const DEFAULT_VIEW_FILTERS: ListViewFilters = {
   search: "",
   status: "all",
   notApplied: false,
   org: "all",
+  feature: "all",
 };
 type ConfigPolicyListProps = {
   // The rows of the current server page.
@@ -66,6 +77,12 @@ type ConfigPolicyListProps = {
   // The organization select shows only with more than one org to choose from.
   orgOptions?: { id: string; name: string }[];
   onFiltersChange?: (patch: Partial<ListViewFilters>) => void;
+  /** null = the order of the server: the last change, newest first. */
+  sort?: PolicyListSort | null;
+  /** Omitted = no column offers an order. */
+  onSortChange?: (sort: PolicyListSort | null) => void;
+  /** The same policies are on their way in another order: the rows stay, dimmed, until they come. */
+  reordering?: boolean;
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (size: PolicyListPageSize) => void;
   /** Puts every filter back to rest. Absent = the filters shown here, one by one. */
@@ -90,12 +107,14 @@ type ConfigPolicyListProps = {
   onStatusChanged?: () => void;
   /** False for a row this person may only read: no Edit, Delete or status action on it. */
   canChange?: (policy: ConfigPolicy) => boolean;
+  /** Why `canChange` is false for a row; null = not known, and then the row says nothing. */
+  readOnlyReason?: (policy: ConfigPolicy) => string | null;
   /** False: the user may not create a policy, so the empty list does not offer it. */
   canCreate?: boolean;
 };
 const rowId = (policy: ConfigPolicy) => policy.id;
-// The server gives this list no order to choose, so no column offers one.
-const noSort = () => {};
+/** The columns with an order, by their ids, and what the server calls it. */
+const SORT_KEY_OF_COLUMN: Record<string, PolicySortKey> = { name: "name", status: "status", managedBy: "owner", updated: "updatedAt" };
 
 export default function ConfigPolicyList({
   policies,
@@ -105,6 +124,9 @@ export default function ConfigPolicyList({
   filters = DEFAULT_VIEW_FILTERS,
   orgOptions = [],
   onFiltersChange,
+  sort = null,
+  onSortChange,
+  reordering = false,
   onPageChange,
   onPageSizeChange,
   onClearFilters,
@@ -117,6 +139,7 @@ export default function ConfigPolicyList({
   onCopy,
   onStatusChanged,
   canChange = () => true,
+  readOnlyReason,
   canCreate = true,
 }: ConfigPolicyListProps) {
   useTranslation("policies");
@@ -134,7 +157,8 @@ export default function ConfigPolicyList({
     filters.search.trim().length > 0 ||
     filters.status !== "all" ||
     filters.notApplied ||
-    filters.org !== "all";
+    filters.org !== "all" ||
+    filters.feature !== "all";
   // "No results" and "nothing exists yet" are different states and need
   // different copy. The server's total is 0 AND nothing narrows the list. This
   // does not claim the tenant is new: it only says the list is empty with the
@@ -189,11 +213,22 @@ export default function ConfigPolicyList({
     };
   }, [readReach]);
   const reachError = reachFailure?.key === pageIdsKey ? reachFailure.error : null;
-  const columns = policyListColumns({ reachById, reachFailed: reachError !== null });
+  const columns = policyListColumns({ reachById, reachFailed: reachError !== null }).map((column) => {
+    const sortKey = onSortChange && SORT_KEY_OF_COLUMN[column.id];
+    return sortKey ? { ...column, sortKey } : column;
+  });
+  const chooseSort = (next: { key: string; dir: "asc" | "desc" } | null) => {
+    const key = POLICY_SORT_KEYS.find((k) => k === next?.key);
+    onSortChange?.(next && key ? { key, dir: next.dir } : null);
+  };
+  const turnSort = (key: string) => chooseSort({ key, dir: sort?.key === key && sort.dir === "asc" ? "desc" : "asc" });
+  const features = CONFIG_FEATURE_TYPES.map((type) => ({ type, label: configFeatureLabel(type) })).sort((a, b) => a.label.localeCompare(b.label));
   // null for a row with nothing to offer: its card then has no action bar.
   const rowActions = (policy: ConfigPolicy) => {
     const mayChange = canChange(policy);
-    if (!onCopy && !(mayChange && (onEdit || onDelete || onStatusChanged))) return null;
+    const changes = !!(onEdit || onDelete || onStatusChanged);
+    const viewOnly = changes && !mayChange ? (readOnlyReason?.(policy) ?? null) : null;
+    if (!onCopy && !(changes && mayChange) && !viewOnly) return null;
     const appliesTo = parseAppliesTo(policy.appliesTo);
     return (
       <div className="flex items-center justify-end gap-2">
@@ -242,6 +277,22 @@ export default function ConfigPolicyList({
             onChanged={onStatusChanged}
           />
         )}
+        {viewOnly && (
+          <ActionMenu
+            label={i18n.t("policies:configurationPolicies.configPolicyList.moreActionsFor", { name: policy.name })}
+            items={[
+              ...(onEdit ? [{ id: "edit", label: editLabel }] : []),
+              ...(onStatusChanged
+                ? [policy.status === "active"
+                    ? { id: "deactivate", label: i18n.t("policies:configurationPolicies.policyStateActions.deactivateAction") }
+                    : { id: "activate", label: i18n.t("policies:configurationPolicies.policyStateActions.activateAction") }]
+                : []),
+              ...(onDelete ? [{ id: "delete", label: deleteLabel }] : []),
+            ].map((item) => ({ ...item, hint: viewOnly, disabled: true, testId: `config-policy-view-only-${item.id}` }))}
+            testId="config-policy-view-only"
+            triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+          />
+        )}
       </div>
     );
   };
@@ -276,14 +327,13 @@ export default function ConfigPolicyList({
           )}
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-wrap">
-          <div className="flex h-10 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox
-              value={filters.search}
-              onChange={(search) => onFiltersChange?.({ search })}
-              scope={i18n.t("policies:configurationPolicies.configPolicyList.searchPolicies")}
-              testId="config-policy-search"
-            />
-          </div>
+          <SearchBox
+            value={filters.search}
+            onChange={(search) => onFiltersChange?.({ search })}
+            scope={i18n.t("policies:configurationPolicies.configPolicyList.searchPolicies")}
+            testId="config-policy-search"
+            framed
+          />
           <FilterSelect
             label={i18n.t(
               "policies:configurationPolicies.configPolicyList.statusFilterLabel",
@@ -307,6 +357,20 @@ export default function ConfigPolicyList({
                 "policies:configurationPolicies.configPolicyList.archived2",
               )}
             </option>
+          </FilterSelect>
+          <FilterSelect
+            label={i18n.t("policies:configurationPolicies.configPolicyList.featureFilterLabel")}
+            value={filters.feature}
+            onChange={(event) => onFiltersChange?.({ feature: event.target.value as FeatureFilter })}
+            className="w-full sm:w-44"
+            data-testid="config-policy-feature-filter"
+          >
+            <option value="all">{i18n.t("policies:configurationPolicies.configPolicyList.allFeatures")}</option>
+            {features.map(({ type, label }) => (
+              <option key={type} value={type}>
+                {label}
+              </option>
+            ))}
           </FilterSelect>
           {orgOptions.length > 1 && (
             <FilterSelect
@@ -347,6 +411,12 @@ export default function ConfigPolicyList({
         </div>
       </div>
 
+      {filters.feature !== "all" && (
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="config-policy-feature-hint">
+          {i18n.t("policies:configurationPolicies.configPolicyList.featureFilterHint")}
+        </p>
+      )}
+
       <StateRegion
         label={i18n.t("policies:configurationPolicies.configPolicyList.configurationPolicies")}
         className="mt-6 space-y-3"
@@ -379,7 +449,7 @@ export default function ConfigPolicyList({
             }
             secondary={emptyOrg &&
               <HashLink
-                hash={serializeListHash({ ...DEFAULT_LIST_STATE, org: "all", pageSize })}
+                hash={serializeListHash({ ...DEFAULT_LIST_STATE, org: "all", pageSize, sort })}
                 className="text-primary hover:underline"
                 data-testid="config-policies-empty-show-all"
               >
@@ -411,21 +481,24 @@ export default function ConfigPolicyList({
         columns={columns}
         rows={policies}
         getRowId={rowId}
-        sort={null}
-        onSort={noSort}
+        sort={sort}
+        onSort={turnSort}
+        busy={reordering}
         total={total}
         offset={(safePage - 1) * pageSize}
         renderRowActions={rowActions}
         cards={
-          <ListCards
-            columns={columns}
-            rows={policies}
-            getRowId={rowId}
-            sort={null}
-            onSortChange={noSort}
-            renderRowActions={rowActions}
-            testId="config-policies-cards"
-          />
+          <div aria-busy={reordering || undefined} className={reordering ? "opacity-60" : undefined}>
+            <ListCards
+              columns={columns}
+              rows={policies}
+              getRowId={rowId}
+              sort={sort}
+              onSortChange={chooseSort}
+              renderRowActions={rowActions}
+              testId="config-policies-cards"
+            />
+          </div>
         }
         variant="flat"
         testId="config-policies-table"
@@ -444,7 +517,7 @@ export default function ConfigPolicyList({
             onPageChange={(next) => onPageChange?.(next)}
             onPageSizeChange={(size) => onPageSizeChange?.(size as PolicyListPageSize)}
             pageSizes={LIST_PAGE_SIZE_CHOICES}
-            busy={turningPage || undefined}
+            busy={turningPage || reordering || undefined}
             testId="config-policy-pager"
           />
         </div>

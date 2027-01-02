@@ -26,6 +26,7 @@ import DashboardGroupsCard from './DashboardGroupsCard';
 import { dashboardGroupCountsById, dashboardGroupCountsRequest, dashboardGroupsInScope } from './dashboardGroupCounts';
 import { OPEN_ALERT_STATUSES } from './dashboardLinks';
 import { DASHBOARD_GROUPS_PATH } from '../../lib/dashboardGroups';
+import { pollWhileVisible } from '../../lib/pollWhileVisible';
 import { useRecentsStore, selectRecentEntries } from '../../stores/recentsStore';
 import type {
   AlertsFeedData,
@@ -159,11 +160,8 @@ export default function DashboardPage() {
     setGreeting(t(/* i18n-dynamic */ getGreetingKey()));
   }, [t]);
 
-  // Auto-refresh every 60 seconds.
-  useEffect(() => {
-    const interval = setInterval(() => setTick((c) => c + 1), 60_000);
-    return () => clearInterval(interval);
-  }, []);
+  // Auto-refresh every 60 seconds. Missed ticks count, so the heavy cards catch up too.
+  useEffect(() => pollWhileVisible((due) => setTick((c) => c + due), 60_000), []);
 
   const allQueries = [devices, alertsSummary, alerts, offline, tickets, activity, patch, security, vulns, dashboardGroups, groupCounts];
   // The page is as old as the oldest figures on it.

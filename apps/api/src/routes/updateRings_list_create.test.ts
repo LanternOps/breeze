@@ -20,6 +20,12 @@ vi.mock('./updateRingsHelpers', () => ({
   resolveRingDeviceIdsWithWarnings: vi.fn().mockResolvedValue({ deviceIds: [], warnings: [] }),
 }));
 
+const usedRings = vi.hoisted(() => vi.fn(async (_ids: string[]) => new Set<string>()));
+vi.mock('./updateRingLinkedPolicies', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./updateRingLinkedPolicies')>()),
+  getRingIdsUsedByPolicies: usedRings,
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -168,6 +174,23 @@ describe('updateRings routes', () => {
   // GET / - List rings
   // ----------------------------------------------------------------
   describe('GET /update-rings', () => {
+    it.each(['all', 'selected'] as const)('tells which rings no policy uses only to a caller who sees every policy (%s, #15182)', async (partnerOrgAccess) => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', { user: { id: 'user-123' }, scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess, accessibleOrgIds: [], canAccessOrg: () => false });
+        return next();
+      });
+      usedRings.mockResolvedValue(new Set([RING_ID]));
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([makeRing(), makeRing({ id: RING_ID_2 })]) }) }),
+      } as any);
+
+      const res = await app.request('/update-rings', { headers: { Authorization: 'Bearer token' } });
+
+      const { data } = await res.json();
+      expect(data.map((ring: { usedByPolicy?: boolean }) => ring.usedByPolicy)).toEqual(partnerOrgAccess === 'all' ? [true, false] : [undefined, undefined]);
+      if (partnerOrgAccess !== 'all') expect(usedRings).not.toHaveBeenCalled();
+    });
+
     it('should list rings for the partner', async () => {
       const rings = [
         makeRing({ name: 'Default', ringOrder: 0 }),

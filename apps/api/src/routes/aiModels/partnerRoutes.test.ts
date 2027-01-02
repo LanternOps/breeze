@@ -17,6 +17,7 @@ const baseAuth = () => ({
   scope: 'partner',
   partnerId: P,
   partnerOrgAccess: 'all',
+  canAccessOrg: (orgId: string) => orgId === 'visible-org',
 });
 const authState: { value: any } = { value: baseAuth() };
 
@@ -270,7 +271,10 @@ describe('/ai/models partner routes — authz matrix', () => {
   it('GET / needs BILLING_MANAGE but not MFA', async () => {
     authGates.mfaDenied = true;
     expect((await call('GET', '/')).status).toBe(200);
-    expect(buildPartnerModelsSnapshot).toHaveBeenCalledWith(P, TOOL_CATALOG);
+    expect(buildPartnerModelsSnapshot).toHaveBeenCalledWith(P, TOOL_CATALOG, expect.any(Function));
+    // The caller's own organization access decides which organizations the snapshot may name.
+    const canAccessOrg = vi.mocked(buildPartnerModelsSnapshot).mock.calls.at(-1)![2];
+    expect([canAccessOrg('visible-org'), canAccessOrg('other-org')]).toEqual([true, false]);
     authGates.permissionDenied = true;
     expect((await call('GET', '/')).status).toBe(403);
   });

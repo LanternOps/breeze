@@ -7,6 +7,7 @@ import {
   FLOW_PREFILL_TTL_MS,
   FlowPrefillError,
   dropFlowPrefill,
+  dropListSelection,
   flowPrefillKeyOf,
   flowPrefillPath,
   putFlowPrefill,
@@ -337,6 +338,73 @@ describe('flowPrefill', () => {
       expect(readListSelection(old, ME, now + FLOW_PREFILL_TTL_MS + 1)).toBeNull();
       const other = putFlowPrefill(choice(), { userId: ME, listSelection: [1] }, now);
       expect(readListSelection(other, 'user-2', now)).toBeNull();
+    });
+
+    /** A storage with this much room for the texts of all slots. */
+    function quota(chars: number) {
+      const write = Storage.prototype.setItem;
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, name: string, text: string) {
+        const others = Object.keys(this).filter((k) => k !== name).reduce((sum, k) => sum + this.getItem(k)!.length, 0);
+        if (others + text.length > chars) throw new DOMException('full', 'QuotaExceededError');
+        write.call(this, name, text);
+      });
+    }
+    const ticks = (chars: number) => ({ text: 'x'.repeat(chars) });
+
+    it('no earlier choice is deleted for the ticks: the choice is stored without them', () => {
+      const now = Date.now();
+      const open = putFlowPrefill(choice({ flowName: 'Open' }), { userId: ME, listSelection: ticks(5000) }, now - 1000);
+      quota(9000);
+      const key = putFlowPrefill(choice(), { userId: ME, listSelection: ticks(5000) }, now);
+      expect(readFlowPrefill(key, ME, now)!.prefill).toEqual(choice());
+      expect(readListSelection(key, ME, now)).toBeNull();
+      expect(readFlowPrefill(open, ME, now)!.prefill.flowName).toBe('Open');
+      expect(readListSelection(open, ME, now)).toEqual(ticks(5000));
+    });
+
+    it('the choice alone makes room as before, also when it came with ticks', () => {
+      const now = Date.now();
+      const old = [3, 2].map((age) => putFlowPrefill(choice({ parameters: { text: 'y'.repeat(4000) } }), by, now - age * 1000));
+      quota(10_000);
+      const long = choice({ parameters: { text: 'z'.repeat(4000) } });
+      const key = putFlowPrefill(long, { userId: ME, listSelection: ticks(100) }, now);
+      expect(readFlowPrefill(key, ME, now)!.prefill).toEqual(long);
+      expect(old.map((k) => readFlowPrefill(k, ME, now) !== null)).toEqual([false, true]);
+    });
+
+    it('a long parameter beside the ticks does not stop the choice', () => {
+      quota(350_000);
+      const long = choice({ parameters: { text: 'z'.repeat(300_000) } });
+      const key = putFlowPrefill(long, { userId: ME, listSelection: ticks(100_000) });
+      expect(readFlowPrefill(key, ME)!.prefill).toEqual(long);
+      expect(readListSelection(key, ME)).toBeNull();
+    });
+
+    it('ticks that are no JSON do not stop the choice', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const key = putFlowPrefill(choice(), { userId: ME, listSelection: { n: 1n } });
+      expect(readFlowPrefill(key, ME)).not.toBeNull();
+    });
+
+    it('make place for a draft that does not fit beside them', () => {
+      const key = putFlowPrefill(choice(), { userId: ME, listSelection: ticks(5000) });
+      quota(6000);
+      const draft: FlowPrefillDraft = { text: 'd'.repeat(3000), owner: null, edited: true };
+      expect(updateFlowPrefill(key, ME, { draft })).toBe(true);
+      expect(readFlowPrefill(key, ME)).toMatchObject({ prefill: choice(), draft });
+      expect(readListSelection(key, ME)).toBeNull();
+    });
+
+    it('can be dropped alone: the choice and the draft stay', () => {
+      const key = putFlowPrefill(choice(), { userId: ME, listSelection: [1] });
+      const draft: FlowPrefillDraft = { text: '{', owner: null, edited: true };
+      updateFlowPrefill(key, ME, { draft, timezone: 'Europe/Berlin' });
+      dropListSelection(key, ME);
+      expect(readListSelection(key, ME)).toBeNull();
+      expect(readFlowPrefill(key, ME)).toEqual({ prefill: choice(), draft, timezone: 'Europe/Berlin' });
+      dropListSelection('f'.repeat(32), ME);
+      expect(window.sessionStorage.length).toBe(1);
     });
   });
 

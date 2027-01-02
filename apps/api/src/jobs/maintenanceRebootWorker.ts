@@ -36,6 +36,7 @@ import {
   resolveMaintenanceConfigForDevice,
   isInMaintenanceWindow,
 } from '../services/featureConfigResolver';
+import { MAINTENANCE_BATCH_SIZE, resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
 import { queueCommandForExecution } from '../services/commandQueue';
 import {
   computeRebootDeadline,
@@ -47,6 +48,7 @@ import {
 import {
   REBOOT_PENDING_ALERT_THRESHOLD_DAYS,
   emitRebootPendingAlert,
+  loadDevicesWithNoRebootAlertDue,
   loadOldestRebootRequiredSince,
   resolveClearedRebootPendingAlerts,
 } from '../services/patchAlerts';
@@ -324,6 +326,24 @@ export async function processRebootCandidate(
   return { issued: true, reason: 'issued' };
 }
 
+// ── Bulk rule-out ────────────────────────────────────────────────────────────
+
+type MaintenanceSettings = Awaited<ReturnType<typeof resolveMaintenanceConfigForDevice>>;
+
+/**
+ * The effective maintenance settings (null: no policy) of the candidates that
+ * have no reboot-pending alert to raise, read for all of them at once. Most
+ * candidates have nothing to do on most ticks, and this lets the sweep pass
+ * over them. It never decides a reboot: a candidate with a reboot warranted, or
+ * absent from the answer, takes the per-device path, which reads everything
+ * again. The winner is ranked by the same resolver as there.
+ */
+export async function loadQuietCandidateSettings(
+  candidates: readonly RebootCandidate[],
+): Promise<Map<string, MaintenanceSettings>> {
+  return resolveMaintenanceSettingsForDevices([...await loadDevicesWithNoRebootAlertDue(candidates)]);
+}
+
 // ── Sweep ────────────────────────────────────────────────────────────────────
 
 export async function runMaintenanceRebootSweep(
@@ -333,6 +353,7 @@ export async function runMaintenanceRebootSweep(
     emitRebootPendingAlert,
     loadOldestRebootRequiredSince,
     resolveClearedRebootPendingAlerts,
+    loadQuietCandidateSettings,
   },
 ): Promise<{ issued: number; checked: number }> {
   // A device that restarted reports pending_reboot = false and is never a
@@ -351,8 +372,31 @@ export async function runMaintenanceRebootSweep(
 
   const candidates = await runWithSystemDbAccess(() => deps.getRebootCandidates());
   let issued = 0;
-  for (const device of candidates) {
+  let quiet = new Map<string, MaintenanceSettings>();
+  for (const [index, device] of candidates.entries()) {
+    // Read just before the batch it covers, so the answers stay fresh.
+    if (index % MAINTENANCE_BATCH_SIZE === 0) {
+      const batch = candidates.slice(index, index + MAINTENANCE_BATCH_SIZE);
+      try {
+        quiet = await runWithSystemDbAccess(() => deps.loadQuietCandidateSettings(batch));
+      } catch (err) {
+        // Nothing is ruled out: every device of the batch is processed below.
+        quiet = new Map();
+        console.error('[MaintenanceReboot] bulk rule-out failed, processing the batch per device:', err);
+        captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+          worker: 'maintenanceRebootWorker',
+          stage: 'bulk-rule-out',
+        });
+      }
+    }
     try {
+      const settings = quiet.get(device.id);
+      // The window is judged now, not when the batch was read: it may have opened since.
+      if (settings === null || (settings && !rebootWarranted({
+        rebootIfPending: settings.rebootIfPending,
+        windowActive: isInMaintenanceWindow(settings).active,
+        osType: device.osType,
+      }))) continue;
       const res = await runWithSystemDbAccess(async () => {
         const outcome = await deps.processRebootCandidate(device);
         // Not issued this tick — either nothing warranted a reboot, or one was

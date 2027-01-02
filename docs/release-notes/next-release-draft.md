@@ -120,6 +120,8 @@ Lab checks owed before the next tag:
 - **Redis may use less memory** (#15422). Five internal queues that nothing read are emptied after the first start.
 - **The browser security API is removed** (#13524, #15096). Every `/api/v1/browser-security/*` request answers 404, as announced in v0.132.0, and the AI and MCP tools `get_browser_security` and `manage_browser_policy` are gone. There is no direct replacement; software inventory and software policies still cover browser applications. **Check your flows before the upgrade:** remove every step that calls one of the two tools, and take `get_browser_security` out of the tool list of every `ai` step. Such a step does not only fail: it pauses the whole flow, so its other steps stop running too, until you remove the step or the tool and enable the flow again. A name left in an AI agent's tool list has no effect. If the custom tool list of an AI model names one of them, the next change to that list is refused until you delete the name; the message says which one. The tables stay, with their data. The queue `browser-policy-evaluation` is emptied after the first start.
 
+- **The person who requested an audit baseline apply or a CIS fix can now approve it** (#15922). Until now a different user had to. The permission (`devices:write` for audit baselines, `devices:execute` for CIS fixes) is still needed, and so is MFA when your MFA policy requires it. The audit log marks an approval of an own request. If your process needs two people for these changes, that is now a rule for your team: Breeze no longer enforces it.
+
 ### AI assistant and MCP permissions
 
 - **Some AI and MCP actions now need the same permission as the page or API that does the same thing** (#15523). People whose role lacks the permission can no longer do these through the AI assistant or MCP. With the built-in roles:
@@ -185,6 +187,7 @@ Lab checks owed before the next tag:
 
 - **A cancelled install stays cancelled,** also when a device asks for work in the same moment.
 - **The refresh of vulnerability matches goes on** when one software name cannot be resolved, and the log says how many were left out.
+- Behaviour change: saving, applying, activating or resetting a configuration policy now asks for confirmation when that puts a software allowlist that does not allow unknown software in front of devices. The question says whether unlisted software is uninstalled or only reported, and on how many devices (#3381).
 
 ### Remote access and sign-in
 

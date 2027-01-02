@@ -49,11 +49,24 @@ vi.mock('../services/softwarePolicyService', async (orig) => {
     evaluateSoftwarePolicyArming: actual.evaluateSoftwarePolicyArming,
     hasArmedRemovalRule: actual.hasArmedRemovalRule,
     matchArmedUninstallViolations: actual.matchArmedUninstallViolations,
+    removalRuleOfFinding: actual.removalRuleOfFinding,
+    withLiveDenialStart: actual.withLiveDenialStart,
+    evaluateSoftwareInventoryDetailed: actual.evaluateSoftwareInventoryDetailed,
+    isArmedDenial: actual.isArmedDenial,
+    matchesSoftwareRule: actual.matchesSoftwareRule,
+    getSoftwareInventoryByDeviceIds: inventoryMock,
     normalizeSoftwarePolicyRules: actual.normalizeSoftwarePolicyRules,
     SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS: actual.SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
     recordSoftwarePolicyAudit: recordPolicyAuditMock,
   };
 });
+
+// #15436: which policy decides the device now, and what is installed on it now.
+const { decidingPolicyMock, inventoryMock } = vi.hoisted(() => ({ decidingPolicyMock: vi.fn(), inventoryMock: vi.fn() }));
+vi.mock('../services/featureConfigResolver', async (orig) => ({
+  ...(await orig<typeof import('../services/featureConfigResolver')>()),
+  resolveSoftwarePolicyForDevice: decidingPolicyMock,
+}));
 
 const { resolveTargetMock, hasUnfinishedMock, createPolicyDeploymentMock } = vi.hoisted(() => ({
   resolveTargetMock: vi.fn(),
@@ -112,7 +125,17 @@ function policyRow(overrides: Record<string, unknown> = {}) {
     enforceMode: false,
     remediationOptions: null,
     approvalGeneration: 7,
+    rules: { software: [{ name: 'Unwanted App' }, { name: 'Other App' }] },
     ...overrides,
+  };
+}
+
+/** A finding as the compliance pass stores it; `rule` is the blocklist rule that made it. */
+function found(name: string, version: string, over: { rule?: Record<string, unknown> | null; vendor?: string; catalogId?: string } = {}) {
+  return {
+    type: 'unauthorized',
+    software: { name, version, vendor: over.vendor ?? null, catalogId: over.catalogId ?? null },
+    ...(over.rule === null ? {} : { rule: { name, list: 'software', ...over.rule } }),
   };
 }
 
@@ -123,7 +146,7 @@ const COMPLIANCE_ROW = {
   policyId: POLICY_ID,
   deviceId: DEVICE_ID,
   lastRemediationAttempt: null,
-  violations: [{ type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } }],
+  violations: [found('Unwanted App', '1.0')],
   remediationStatus: 'pending',
 };
 
@@ -248,8 +271,8 @@ describe('processRemediateDevice — tenant that is not active', () => {
       compliance: {
         ...COMPLIANCE_ROW,
         violations: [
-          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
-          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+          found('Unwanted App', '1.0'),
+          found('Other App', '2.0'),
         ],
       },
     });
@@ -277,8 +300,8 @@ describe('processRemediateDevice — tenant that is not active', () => {
       compliance: {
         ...COMPLIANCE_ROW,
         violations: [
-          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
-          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+          found('Unwanted App', '1.0'),
+          found('Other App', '2.0'),
         ],
       },
       inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID, complianceStatusId: 'cs-1' } }],
@@ -509,8 +532,8 @@ describe('processRemediateDevice: delivery window and dispatch-time stamp (#1464
       compliance: {
         ...COMPLIANCE_ROW,
         violations: [
-          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
-          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+          found('Unwanted App', '1.0'),
+          found('Other App', '2.0'),
         ],
       },
     });
@@ -631,8 +654,8 @@ describe('processRemediateDevice: attempt counter and one in-flight uninstall pe
       compliance: {
         ...COMPLIANCE_ROW,
         violations: [
-          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
-          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+          found('Unwanted App', '1.0'),
+          found('Other App', '2.0'),
         ],
       },
       inFlight: [
@@ -655,8 +678,8 @@ describe('processRemediateDevice: attempt counter and one in-flight uninstall pe
       compliance: {
         ...COMPLIANCE_ROW,
         violations: [
-          { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
-          { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+          found('Unwanted App', '1.0'),
+          found('Other App', '2.0'),
         ],
       },
       inFlight: [{ payload: { name: 'Other App', version: '2.0', source: 'device_software_tab' } }],
@@ -779,7 +802,7 @@ describe('scheduleSoftwareRemediation — trigger propagation (#3543)', () => {
     selectMock.mockImplementation(() => chain(selectResults[Math.min(call++, selectResults.length - 1)]));
     insertMock.mockImplementation(() => chain([{ id: 'req-77', deviceId: DEVICE_ID }]));
 
-    await scheduleSoftwareRemediation(POLICY_ID, [DEVICE_ID], { trigger: 'manual', requestedByUserId: 'admin-9' });
+    await scheduleSoftwareRemediation(POLICY_ID, [DEVICE_ID], { trigger: 'manual', requestedByUserId: 'admin-9', titles: new Map() });
 
     expect(addMock.mock.calls[0]![1]).toMatchObject({
       trigger: 'manual',
@@ -1218,7 +1241,7 @@ describe('processRemediateDeviceInstall — #5505 W03', () => {
   it('ignores unauthorized violations entirely — the install verb never uninstalls', async () => {
     primeInstallDb(policyRow({ mode: 'allowlist', ...INSTALL_ARMED }), {
       ...MISSING_COMPLIANCE,
-      violations: [{ type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } }],
+      violations: [found('Unwanted App', '1.0')],
     });
 
     const result = await processRemediateDeviceInstall(installJob());
@@ -1352,7 +1375,7 @@ describe('processRemediateDeviceInstall — #5505 W03', () => {
     // would not fail it.
     primeInstallDb(policyRow({ mode: 'allowlist', ...INSTALL_ARMED }), {
       ...MISSING_COMPLIANCE,
-      violations: [{ type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } }],
+      violations: [found('Unwanted App', '1.0')],
     });
 
     await processRemediateDeviceInstall(installJob());
@@ -1456,8 +1479,8 @@ describe('processRemediateDevice: per-rule arming with autoRemove (#8959 W4a)', 
   const TWO_VIOLATIONS = {
     ...COMPLIANCE_ROW,
     violations: [
-      { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
-      { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+      found('Unwanted App', '1.0'),
+      found('Other App', '2.0'),
     ],
   };
   const queuedNames = () => queueCommandMock.mock.calls.map((c: any[]) => c[2].name);
@@ -1496,7 +1519,7 @@ describe('processRemediateDevice: per-rule arming with autoRemove (#8959 W4a)', 
     primeDb(policyRow({ enforceMode: false, rules: { software: [{ name: 'Unwanted App' }, { name: 'Breeze*' }] } }), {
       compliance: {
         ...TWO_VIOLATIONS,
-        violations: [...TWO_VIOLATIONS.violations, { type: 'unauthorized', software: { name: 'Breeze Agent', version: '2.0.0' } }],
+        violations: [...TWO_VIOLATIONS.violations, found('Breeze Agent', '2.0.0')],
       },
       consumeResult: [{ requestedByUserId: 'admin-9' }],
     });
@@ -1510,7 +1533,7 @@ describe('processRemediateDevice: per-rule arming with autoRemove (#8959 W4a)', 
 
   it('an armed policy whose only violation is a protected title queues nothing, records why, and counts no attempt', async () => {
     primeDb(policyRow({ ...ARMED, rules: { software: [{ name: 'Breeze*' }] } }), {
-      compliance: { ...COMPLIANCE_ROW, violations: [{ type: 'unauthorized', software: { name: 'Breeze Agent', version: '2.0.0' } }] },
+      compliance: { ...COMPLIANCE_ROW, violations: [found('Breeze Agent', '2.0.0')] },
     });
     const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
     expect(result.commandsQueued).toBe(0);
@@ -1519,5 +1542,301 @@ describe('processRemediateDevice: per-rule arming with autoRemove (#8959 W4a)', 
     expect(last.remediationStatus).toBe('none');
     expect(last).not.toHaveProperty('uninstallRemediationAttempts');
     expect(JSON.stringify(last.remediationErrors)).toContain('cannot be removed');
+  });
+});
+
+describe('processRemediateDevice: a finding names its rule, and only that rule removes', () => {
+  const auto = () => processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+  const payloads = () => queueCommandMock.mock.calls.map((c: any[]) => c[2]);
+
+  it('a finding from before this version queues nothing, is not an attempt, and leaves the row free for the next pass', async () => {
+    const old = { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0', vendor: null }, rule: { name: 'Unwanted App' } };
+    primeDb(policyRow(ARMED), { compliance: { ...COMPLIANCE_ROW, violations: [old] } });
+    expect(await auto()).toMatchObject({ commandsQueued: 0, errors: 0 });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    const last = setSpy.mock.calls.at(-1)![0];
+    expect(last).toMatchObject({ remediationStatus: 'none', remediationErrors: null });
+    expect(last).not.toHaveProperty('uninstallRemediationAttempts');
+    expect(last).not.toHaveProperty('lastRemediationAttempt');
+  });
+
+  it('the command carries the vendor, the catalog item and the rule', async () => {
+    const rule = { name: 'Unwanted App', vendor: 'Acme', autoRemove: true };
+    primeDb(policyRow({ ...ARMED, remediationOptions: null, rules: { software: [rule] } }), {
+      compliance: { ...COMPLIANCE_ROW, violations: [found('Unwanted App', '1.0', { vendor: 'Acme', catalogId: 'cat-1', rule: { vendor: 'Acme' } })] },
+    });
+    await auto();
+    expect(payloads()).toEqual([{
+      name: 'Unwanted App', version: '1.0', vendor: 'Acme', catalogId: 'cat-1',
+      rule: { list: 'software', name: 'Unwanted App', vendor: 'Acme' },
+      policyId: POLICY_ID, complianceStatusId: 'cs-1', source: 'software_policy',
+    }]);
+  });
+
+  it('for an unnamed title of a strict allowlist the command says that no rule made the finding', async () => {
+    primeDb(policyRow({ ...ARMED, mode: 'allowlist', rules: { software: [{ name: 'Allowed' }] } }), {
+      compliance: { ...COMPLIANCE_ROW, violations: [found('Unnamed', '1.0', { rule: null })] },
+    });
+    await auto();
+    expect(payloads()).toEqual([expect.objectContaining({ name: 'Unnamed', rule: null })]);
+  });
+
+  it('one name and version of two vendors: the vendor whose rule is armed is removed, whichever comes first', async () => {
+    const lists = { software: [{ name: 'Unwanted App', vendor: 'First' }, { name: 'Unwanted App', vendor: 'Second', autoRemove: true }] };
+    primeDb(policyRow({ enforceMode: true, rules: lists }), {
+      compliance: {
+        ...COMPLIANCE_ROW,
+        violations: ['First', 'Second'].map((vendor) => found('Unwanted App', '1.0', { vendor, rule: { vendor } })),
+      },
+    });
+    expect((await auto()).commandsQueued).toBe(1);
+    expect(payloads()[0]).toMatchObject({ vendor: 'Second' });
+  });
+
+  it('a manual job still removes a finding from before this version, and its command names no rule', async () => {
+    const old = { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' }, rule: { name: 'Unwanted App' } };
+    primeDb(policyRow(), { compliance: { ...COMPLIANCE_ROW, violations: [old] }, consumeResult: [{ requestedByUserId: 'admin-9' }] });
+    const result = await processRemediateDevice({
+      type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'manual', requestedByUserId: 'admin-9', manualRequestId: 'req-1',
+    });
+    expect(result.commandsQueued).toBe(1);
+    expect(payloads()[0]).not.toHaveProperty('rule');
+  });
+});
+
+describe('processRemediateDevice: each title waits for itself (#15435)', () => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+  const auto = () => processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+  const policy = (otherSince: Date) => policyRow({
+    enforceMode: true,
+    remediationOptions: { autoUninstall: true, gracePeriod: 24 },
+    rules: { software: [{ name: 'Unwanted App', since: ago(50).toISOString() }, { name: 'Other App', since: otherSince.toISOString() }] },
+  });
+  const old = (name: string) => ({ ...found(name, '1.0', { rule: { since: ago(50).toISOString() } }), detectedAt: ago(40).toISOString() });
+  const row = (over: Record<string, unknown> = {}) => ({ ...COMPLIANCE_ROW, violations: [old('Other App'), old('Unwanted App')], inForceSince: null, outOfForceAt: null, ...over });
+  const lastWrite = () => setSpy.mock.calls.at(-1)![0];
+
+  it('the automatic job uninstalls the due titles only', async () => {
+    // The finding still names the old start of Other App; the live rule was denied again an hour ago.
+    primeDb(policy(ago(1)), { compliance: row() });
+    expect((await auto()).commandsQueued).toBe(1);
+    expect(queueCommandMock.mock.calls.map((call) => call[2].name)).toEqual(['Unwanted App']);
+    expect(lastWrite()).toMatchObject({ remediationStatus: 'pending' });
+  });
+
+  it('the attempt count does not grow for a title that waits', async () => {
+    primeDb(policy(ago(1)), { compliance: row({ violations: [old('Other App')] }) });
+    expect((await auto()).commandsQueued).toBe(0);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(lastWrite()).toEqual({ remediationStatus: 'none', remediationErrors: null });
+    expect(recordDecisionMock).toHaveBeenCalledWith('grace_period');
+  });
+
+  it('waits from the time the policy came into force on the device', async () => {
+    primeDb(policy(ago(50)), { compliance: row({ inForceSince: ago(23) }) });
+    expect((await auto()).commandsQueued).toBe(0);
+    primeDb(policy(ago(50)), { compliance: row({ inForceSince: ago(25) }) });
+    expect((await auto()).commandsQueued).toBe(2);
+  });
+
+  it('removes nothing while the policy is out of force on the device, also without a waiting time', async () => {
+    primeDb(policyRow({ ...ARMED }), { compliance: row({ outOfForceAt: ago(1) }) });
+    expect((await auto()).commandsQueued).toBe(0);
+    expect(recordDecisionMock).toHaveBeenCalledWith('out_of_force');
+  });
+
+  it('a person\'s order does not wait', async () => {
+    primeDb(policy(ago(1)), { compliance: row({ inForceSince: ago(1), outOfForceAt: ago(1) }), consumeResult: [{ requestedByUserId: 'user-1' }] });
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'manual', manualRequestId: 'req-1' });
+    expect(result.commandsQueued).toBe(2);
+  });
+});
+
+describe('processRemediateDevice: an order covers the titles that the person saw (#15436)', () => {
+  type Installed = { name: string; version: string | null; vendor: string | null; catalogId: string | null };
+  const installed = (name: string, version: string | null = '1.0', vendor: string | null = 'Acme'): Installed => ({ name, version, vendor, catalogId: null });
+  const title = (name: string, version: string | null = '1.0', vendor: string | null = 'Acme') => ({ name, vendor, version });
+  const orderedAt = new Date(Date.now() - 60_000);
+  const before = new Date(orderedAt.getTime() - 3_600_000).toISOString();
+  const after = new Date(orderedAt.getTime() + 1_000).toISOString();
+
+  /** The person's order for the device, what is installed, what the last pass stored (default: the same) and the live rules. */
+  function given(input: {
+    order: unknown; inventory: Installed[]; stored?: Installed[]; rules?: Record<string, unknown>; mode?: string; decides?: string | null; inFlight?: unknown[];
+  }) {
+    primeDb(policyRow({ mode: input.mode ?? 'blocklist', rules: input.rules ?? { software: [{ name: 'Alpha' }, { name: 'Beta' }] } }), {
+      compliance: { ...COMPLIANCE_ROW, violations: (input.stored ?? input.inventory).map((row) => found(row.name, row.version!, { vendor: row.vendor ?? undefined })) },
+      consumeResult: [{ requestedByUserId: 'admin-9', titles: input.order, createdAt: orderedAt }],
+      inFlight: input.inFlight,
+    });
+    inventoryMock.mockResolvedValue(new Map([[DEVICE_ID, input.inventory]]));
+    decidingPolicyMock.mockResolvedValue(input.decides === undefined ? POLICY_ID : input.decides);
+  }
+  const run = () => processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'manual', manualRequestId: 'req-1' });
+  const removed = () => queueCommandMock.mock.calls.map((call: any[]) => call[2].name);
+  const result = () => setSpy.mock.calls.at(-1)![0];
+
+  it('removes only titles on the order that are still findings', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha'), installed('Beta')] });
+    expect((await run()).commandsQueued).toBe(1);
+    expect(removed()).toEqual(['Alpha']);
+    expect(result()).toMatchObject({ remediationStatus: 'pending', remediationErrors: null });
+  });
+
+  it('a title that the deciding list allows by now stays, and the result says so', async () => {
+    given({ order: [title('Alpha'), title('Beta')], inventory: [installed('Alpha'), installed('Beta')], rules: { software: [{ name: 'Beta' }] } });
+    await run();
+    expect(removed()).toEqual(['Beta']);
+    expect(result().remediationErrors).toEqual([{ softwareName: 'Alpha', message: expect.stringMatching(/^Not removed: .*does not remove/) }]);
+  });
+
+  it('a title that a strict allowlist permits by now stays', async () => {
+    given({ mode: 'allowlist', order: [title('Alpha'), title('Beta')], inventory: [installed('Alpha'), installed('Beta')], rules: { software: [{ name: 'Alpha', permittedOnly: true }] } });
+    await run();
+    expect(removed()).toEqual(['Beta']);
+  });
+
+  it('a title denied after the order stays', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha'), installed('Beta')], rules: { software: [{ name: 'Alpha', since: before }, { name: 'Beta', since: after }] } });
+    await run();
+    expect(removed()).toEqual(['Alpha']);
+  });
+
+  it.each([
+    ['blocklist', { software: [{ name: 'Alpha', since: after }] }],
+    ['allowlist', { allowUnknown: true, software: [], denied: [{ name: 'Alpha', since: after }] }],
+    ['allowlist', { software: [{ name: 'Other' }], denied: [{ name: 'Alpha', since: after }] }],
+  ])('a title on the order that was approved and then denied again stays: the denial of now is newer (%s)', async (mode, rules) => {
+    given({ mode, order: [title('Alpha')], inventory: [installed('Alpha')], rules });
+    expect((await run()).commandsQueued).toBe(0);
+    expect(result()).toMatchObject({ remediationStatus: 'none', remediationErrors: [{ softwareName: 'Alpha', message: expect.stringContaining('denied again') }] });
+  });
+
+  it('a newer denial beside the one the person saw does not hold the order back', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha')], rules: { software: [{ name: 'Alpha', since: before }, { name: 'Al*', since: after }] } });
+    await run();
+    expect(removed()).toEqual(['Alpha']);
+    expect(queueCommandMock.mock.calls[0]![2].rule).toEqual({ list: 'software', name: 'Alpha' });
+  });
+
+  it('a damaged start of a denial counts as newer', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha')], rules: { software: [{ name: 'Alpha', since: 'soon' }] } });
+    expect((await run()).commandsQueued).toBe(0);
+  });
+
+  it.each([
+    ['never assigned', null],
+    ['another policy', 'pol-2'],
+  ])('the policy no longer decides the device (%s): the order ends and removes nothing', async (_case, decides) => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha')], decides });
+    expect(await run()).toMatchObject({ commandsQueued: 0, errors: 0 });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(result()).toEqual({ remediationStatus: 'none', remediationErrors: [{ message: expect.stringContaining('no longer applies to the device') }] });
+    expect(policyAuditActions()).toEqual(['remediation_order_ended']);
+    expect(recordDecisionMock).toHaveBeenCalledWith('policy_not_deciding');
+  });
+
+  it('an order without a list (from before this wave) works as today', async () => {
+    given({ order: null, inventory: [], stored: [installed('Alpha'), installed('Beta')], decides: 'pol-2' });
+    expect((await run()).commandsQueued).toBe(2);
+    expect(decidingPolicyMock).not.toHaveBeenCalled();
+    expect(inventoryMock).not.toHaveBeenCalled();
+  });
+
+  it.each([['an empty list', []], ['a list that cannot be read', { all: true }]])('%s removes nothing; it is not "all"', async (_case, order) => {
+    given({ order, inventory: [installed('Alpha')] });
+    expect((await run()).commandsQueued).toBe(0);
+    expect(result()).toMatchObject({ remediationStatus: 'none', remediationErrors: null });
+  });
+
+  it('names, vendors and versions are compared without case and outer white space', async () => {
+    given({ order: [title(' ALPHA ', ' 1.0 ', 'acme')], inventory: [installed('Alpha')] });
+    await run();
+    expect(removed()).toEqual(['Alpha']);
+  });
+
+  it('a version of now that the person did not see stays, and the result says so', async () => {
+    given({ order: [title('Alpha', '1.0')], inventory: [installed('Alpha', '2.0')] });
+    expect((await run()).commandsQueued).toBe(0);
+    expect(result()).toMatchObject({ remediationStatus: 'none', remediationErrors: [{ softwareName: 'Alpha', message: expect.stringContaining('another version or publisher') }] });
+    expect(result()).not.toHaveProperty('lastRemediationAttempt');
+  });
+
+  it('another vendor of the same name and version stays', async () => {
+    given({ order: [title('Alpha', '1.0', 'Acme')], inventory: [installed('Alpha', '1.0', 'Other')] });
+    expect((await run()).commandsQueued).toBe(0);
+  });
+
+  it('titles are judged on the inventory of now, also when the last pass stored no findings', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha')], stored: [] });
+    expect((await run()).commandsQueued).toBe(1);
+    expect(removed()).toEqual(['Alpha']);
+  });
+
+  it('an approved title stays and is not reported as removed, also after the pass that took its finding away', async () => {
+    given({ order: [title('Alpha')], inventory: [installed('Alpha')], stored: [], rules: { software: [{ name: 'Beta' }] } });
+    expect((await run()).commandsQueued).toBe(0);
+    expect(result()).toMatchObject({ remediationStatus: 'none', remediationErrors: [{ softwareName: 'Alpha' }] });
+    expect(recordPolicyAuditMock.mock.calls.at(-1)![0]).toMatchObject({
+      action: 'remediation_order_ended', details: { reason: 'nothing_to_remove', titlesStaying: { notAFinding: 1, names: ['Alpha'] } },
+    });
+  });
+
+  it('a title that is gone from the device is said to be gone', async () => {
+    given({ order: [title('Alpha')], inventory: [], stored: [installed('Alpha')] });
+    expect((await run()).commandsQueued).toBe(0);
+    expect(result().remediationErrors).toEqual([{ softwareName: 'Alpha', message: expect.stringContaining('no longer on the device') }]);
+  });
+
+  it('a second order that finds nothing to do leaves the row waiting for the uninstall of the first', async () => {
+    given({
+      order: [title('Beta')], inventory: [installed('Alpha')],
+      inFlight: [{ payload: { name: 'Alpha', version: '1.0', policyId: POLICY_ID, complianceStatusId: 'cs-1' } }],
+    });
+    expect((await run()).commandsQueued).toBe(0);
+    expect(result().remediationStatus).toBe('pending');
+  });
+
+  it('names at most 20 titles that stay, and says how many more there are', async () => {
+    given({ order: Array.from({ length: 25 }, (_, n) => title(`Gone ${n}`)), inventory: [installed('Alpha')] });
+    await run();
+    expect(result().remediationErrors).toHaveLength(21);
+    expect(result().remediationErrors.at(-1)).toEqual({ message: '5 more titles of this order were not removed.' });
+  });
+
+  it('never removes a protected title, also when it is on the order', async () => {
+    given({ order: [title('Breeze Agent')], inventory: [installed('Breeze Agent')], rules: { software: [{ name: 'Breeze*' }] } });
+    expect((await run()).commandsQueued).toBe(0);
+  });
+
+  it.each([
+    ['without automatic uninstall', {}],
+    ['armed', ARMED],
+  ])('a job whose order was used already returns at once (policy %s)', async (_case, over) => {
+    // The first read after the UPDATE that found no row finds the used order.
+    primeDb(policyRow(over), { consumeResult: [], inFlight: [{ id: 'req-1' }] });
+    expect(await run()).toEqual({ policyId: POLICY_ID, deviceId: DEVICE_ID, commandsQueued: 0, errors: 0 });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    // The one update is the try to use the order.
+    expect(setSpy.mock.calls.map(([values]: any[]) => Object.keys(values))).toEqual([['consumedAt']]);
+    expect(policyAuditActions()).toEqual([]);
+    expect(recordDecisionMock.mock.calls).toEqual([['order_already_used']]);
+  });
+
+  it('a job whose order is not there goes on as an automatic one', async () => {
+    primeDb(policyRow(), { consumeResult: [], inFlight: [] });
+    await run();
+    expect(policyAuditActions()).toEqual(['remediation_skipped_unarmed']);
+    expect(recordDecisionMock.mock.calls).toEqual([['policy_not_armed']]);
+  });
+
+  it('stores the titles of each device with its order; a device that is not in the list gets an empty one', async () => {
+    const values = vi.fn((..._args: any[]) => chain([{ id: 'req-1', deviceId: DEVICE_ID }]));
+    selectMock.mockReturnValueOnce(chain([{ orgId: ORG_ID, partnerId: null }])).mockReturnValueOnce(chain([{ id: DEVICE_ID, orgId: ORG_ID }, { id: 'dev-2', orgId: ORG_ID }]));
+    insertMock.mockImplementation(() => ({ values }));
+    await scheduleSoftwareRemediation(POLICY_ID, [DEVICE_ID, 'dev-2'], { trigger: 'manual', requestedByUserId: 'admin-9', titles: new Map([[DEVICE_ID, [title('Alpha')]]]) });
+    expect(values.mock.calls[0]![0].map((row: any) => [row.deviceId, row.titles])).toEqual([[DEVICE_ID, [title('Alpha')]], ['dev-2', []]]);
+    // The start of a denial comes from the same clock.
+    expect(values.mock.calls[0]![0][0].createdAt).toBeInstanceOf(Date);
   });
 });

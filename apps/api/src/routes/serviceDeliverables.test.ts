@@ -204,6 +204,19 @@ describe('service deliverable routes (#5573 W01)', () => {
     expect(listOccurrences).toHaveBeenCalledWith(ORG, DEL, { limit: 24 }, ACTOR);
   });
 
+  it('GET occurrences with state and order → asks for them, and the answer names them', async () => {
+    const res = await app.request(`/${ORG}/deliverables/${DEL}/occurrences?state=live&order=asc&limit=1`, { headers: AUTH });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [{ id: OCC }], applied: { state: 'live', order: 'asc' } });
+    expect(listOccurrences).toHaveBeenCalledWith(ORG, DEL, { limit: 1, state: 'live', order: 'asc' }, ACTOR);
+  });
+
+  it.each(['state=open', 'order=oldest'])('GET occurrences refuses an unknown value (%s)', async (query) => {
+    const res = await app.request(`/${ORG}/deliverables/${DEL}/occurrences?${query}`, { headers: AUTH });
+    expect(res.status).toBe(400);
+    expect(listOccurrences).not.toHaveBeenCalled();
+  });
+
   it('POST deliver → 200 and passes the body', async () => {
     const body = { note: 'done', evidence: [{ kind: 'report_run', reportRunId: RUN }] };
     const res = await post(`/${ORG}/deliverables/occurrences/${OCC}/deliver`, body);

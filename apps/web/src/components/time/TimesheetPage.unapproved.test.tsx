@@ -111,6 +111,26 @@ describe('the entries that are not approved yet', () => {
     expect(screen.getByTestId('unapproved-select-te-1')).toBeChecked();
   });
 
+  it('one tick for all shows the mixed state, and Shift ticks a range', async () => {
+    list = recheck = () => page([1, 2, 3, 4].map((n) => entry(n)));
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('unapproved-select-te-1'));
+    const all = screen.getByTestId('unapproved-select-all') as HTMLInputElement;
+    expect(all.indeterminate).toBe(true);
+    fireEvent.click(screen.getByTestId('unapproved-select-te-3'), { shiftKey: true });
+    expect(screen.getByTestId('unapproved-bulk')).toHaveTextContent('3 selected');
+    fireEvent.click(all);
+    expect(all).toBeChecked();
+    fireEvent.click(screen.getByTestId('unapproved-select-te-2'));
+    fireEvent.click(screen.getByTestId('unapproved-bulk-action-approve'));
+    await waitFor(() => expect(approvals()).toEqual([{ ids: ['te-1', 'te-3', 'te-4'], approve: true }]));
+  });
+
+  it('a tick is named as on the week', async () => {
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('unapproved-select-te-1')).toHaveAccessibleName('Select T-42, work 1, 1h 30m');
+  });
+
   it('a ticked entry of another page is not approved unseen', async () => {
     list = (url) => page([entry(url.searchParams.get('offset') === '50' ? 51 : 1)], 51);
     render(<TimesheetPage />);

@@ -287,6 +287,33 @@ while IFS= read -r path; do
     apps/api/src/services/orgMergeRegistry.ts) web=true ;;
     # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
     apps/api/src/routes/security/schemas.ts) web=true ;;
+    # patches/patchSkipReasonCoverage.test.ts reads the codes a skipped patch job result can carry, so a new one gets a sentence.
+    apps/api/src/jobs/patchJobExecutor.ts|\
+    apps/api/src/jobs/patchSchedulerWorker.ts|\
+    apps/api/src/routes/admin/abuse.ts|\
+    apps/api/src/routes/devices/commands.ts|\
+    apps/api/src/services/commandAuthorizationSubject.ts|\
+    apps/api/src/services/commandCancelPropagation.ts|\
+    apps/api/src/services/commandClaimEligibility.ts|\
+    apps/api/src/services/commandIncarnation.ts|\
+    apps/api/src/services/deviceDecommission.ts|\
+    apps/api/src/services/deviceInstallBoundary/handlers/commands.ts|\
+    apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts|\
+    apps/api/src/services/deviceUninstallDrain.ts|\
+    apps/api/src/services/dispatchDeviceCommand.ts|\
+    apps/api/src/services/installPatchesRevalidation.ts|\
+    apps/api/src/services/patchDecisionLeftOut.ts|\
+    apps/api/src/services/patchJobFinalizer.ts|\
+    apps/api/src/services/patchOutcomes/installPayload.ts|\
+    apps/api/src/services/patchRestartHold.ts|\
+    apps/api/src/services/scriptCommandRevalidation.ts|\
+    apps/api/src/services/tenantOffboarding.ts|\
+    apps/api/src/services/unassignedPool/deliveryEligibility.ts|\
+    apps/api/src/services/updateRingQueuedWork.ts) web=true ;;
+    # security/threats/findingLabels.test.ts compares the names of the threat list with the EDR provider keys and
+    # the stored threat statuses, so a new one gets its word in the web app.
+    apps/api/src/services/edrProviders/providerKeys.ts|\
+    apps/api/src/db/schema/security.ts) web=true ;;
     # organizations/record/orgMemberRefusals.test.ts reads the refusal texts these files answer with.
     apps/api/src/routes/orgUsers.ts|\
     apps/api/src/routes/users.ts|\

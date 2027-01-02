@@ -215,6 +215,9 @@ interface Props {
   /** Reads the quote again; `'done'` = after an action that succeeded. A promise
    *  is awaited, so the actions stay off until the page has its answer. */
   onChanged?: (outcome?: 'done') => unknown;
+  /** The document was sent, accepted, declined or deleted: what is still typed on the page cannot be saved
+   *  any more. Called before the page is read again or left. */
+  onDocumentDone?: () => void;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -231,6 +234,8 @@ interface Props {
    *  cannot clear it, so Send refuses and names the field rather than queueing
    *  behind a save that is never coming. */
   unsavedFieldLabel?: string | null;
+  /** Brings that field into view. */
+  onShowUnsaved?: () => void;
   /** Bumped by the workspace on every editor save FAILURE. A failure can still
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a queued
    *  Send must cancel on this rather than open a composer for a stale total. */
@@ -250,7 +255,7 @@ interface Props {
  * Detail rail and the workspace header can't drift in behavior or copy; the
  * data-testids are stable across both variants.
  */
-export default function QuoteActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
+export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -486,11 +491,22 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
   // toast/message.
   const refuseForUnsaved = useCallback(() => {
     showToast({ type: 'warning', message: t('quotes.actions.sendBlockedUnsaved', { field: unsavedFieldLabel }) });
-  }, [unsavedFieldLabel, t]);
+    onShowUnsaved?.();
+  }, [unsavedFieldLabel, onShowUnsaved, t]);
 
   const refuseForStale = useCallback(() => {
     showToast({ type: 'warning', message: stableT('quotes.actions.staleHint') });
   }, [stableT]);
+
+  // Asked once more when the acceptance is confirmed: the page may have changed
+  // behind the window, and the invoice is issued on the spot.
+  const acceptRefused = useCallback((): boolean => {
+    if (!heldReason) return false;
+    showToast({ type: 'warning', message: heldReason === 'stale' ? t('quotes.actions.staleHint')
+      : heldReason === 'saving' ? t('quotes.actions.acceptOnBehalf.savingHint')
+      : t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel }) });
+    return true;
+  }, [heldReason, unsavedFieldLabel, t]);
 
   // Resolve the queued Send in strict priority: failed → cancel; still working
   // → wait; otherwise open. Cancelling on a CHANGED failure nonce (captured at
@@ -584,6 +600,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       // The refresh lands the draft→sent flip; the post-flip effect below
       // surfaces the same honest delivered/not-delivered outcome as a
       // window-expiry send.
+      onDocumentDone?.();
       await refresh('done');
     } catch (err) {
       // A failed immediate send after a successful cancel leaves an ordinary
@@ -593,7 +610,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
     } finally {
       setSendingNow(false);
     }
-  }, [sendingNow, stale, lastSendOpts, quote.id, refresh, t]);
+  }, [sendingNow, stale, lastSendOpts, quote.id, refresh, onDocumentDone, t]);
 
   const toParsed = useMemo(() => parseAddressList(sendTo), [sendTo]);
   const ccParsed = useMemo(() => parseAddressList(sendCc), [sendCc]);
@@ -765,13 +782,14 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
         onUnauthorized: UNAUTHORIZED,
       });
       setDelOpen(false);
+      onDocumentDone?.();
       void navigateTo('/billing/quotes');
     } catch (err) {
       handleActionError(err, t('quotes.actions.deleteError'));
     } finally {
       setDeleting(false);
     }
-  }, [deleting, quote.id, t]);
+  }, [deleting, quote.id, onDocumentDone, t]);
 
   // Prime the dialog with the current company and a "Clone of …" title the user
   // can overwrite. maxLength mirrors the API's 200-char title cap.
@@ -945,7 +963,8 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
 
   // justify-end matters: the full-basis reason hints stretch this container
   // to full width, and without it the buttons drift LEFT whenever a hint shows.
-  const layout = header ? 'flex flex-wrap items-center justify-end gap-2' : 'space-y-2';
+  // `contents`: the record header lays these out in one wrapping row with what stands beside them.
+  const layout = header ? 'contents' : 'space-y-2';
   const btnBase = header
     ? 'inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium'
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
@@ -1090,10 +1109,14 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             // An item-less quote has nothing to accept (#9963): the server
             // refuses it (422 QUOTE_EMPTY) rather than issue a $0 invoice, so
             // say why here instead of opening a dialog that can only fail.
-            // Held on an old page too: it issues an invoice for the customer shown.
-            disabled={isEmpty || stale}
-            aria-describedby={!isEmpty && stale ? `quote-send-held-hint-${variant}` : undefined}
-            title={!isEmpty ? (stale ? t('quotes.actions.staleHint') : undefined)
+            // Held on an old page and behind a save too: it issues an invoice for
+            // the customer and the lines of the server, not for the ones shown.
+            disabled={isEmpty || heldReason !== null}
+            aria-describedby={!isEmpty && heldReason ? `quote-send-held-hint-${variant}` : undefined}
+            title={!isEmpty ? (heldReason === 'stale' ? t('quotes.actions.staleHint')
+              : heldReason === 'saving' ? t('quotes.actions.acceptOnBehalf.savingHint')
+              : heldReason === 'unsaved' ? t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel })
+              : undefined)
               : isDraft ? t('quotes.actions.acceptOnBehalf.emptyDraftTitle')
               : t('quotes.actions.acceptOnBehalf.emptySentTitle')}
             data-testid="quote-accept-on-behalf"
@@ -1280,16 +1303,16 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           // button is disabled. Rendered LAST so in the header row it takes a
           // full-width basis and wraps onto its own line BELOW the whole action
           // cluster (never inline between buttons, which would drag the cluster
-          // into the page centre), right-aligned under the right-aligned buttons.
+          // into the page centre).
           <p
             id={`quote-send-empty-hint-${variant}`}
             data-testid="quote-send-empty-hint"
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {t('quotes.actions.emptyHint')}
           </p>
         )}
-        {(stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : canSend && !isEmpty && heldReason) && (
+        {(stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (canSend || canAcceptOnBehalf) && !isEmpty && heldReason) && (
           // Same placement rules as the empty-quote hint above: the user must be
           // able to SEE why the money-button is held, not just hover for it.
           // Two reasons, two messages — "Saving changes…" over a field that
@@ -1297,11 +1320,12 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           <p
             id={`quote-send-held-hint-${variant}`}
             data-testid={heldReason === 'stale' ? 'quote-actions-stale-hint' : heldReason === 'saving' ? 'quote-send-saving-hint' : 'quote-send-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {heldReason === 'stale' ? t('quotes.actions.staleHint')
-              : heldReason === 'saving' ? t('quotes.actions.savingHint')
-              : t('quotes.actions.unsavedHint', { field: unsavedFieldLabel })}
+              : heldReason === 'saving' ? (canSend ? t('quotes.actions.savingHint') : t('quotes.actions.acceptOnBehalf.savingHint'))
+              : canSend ? t('quotes.actions.unsavedHint', { field: unsavedFieldLabel })
+              : t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel })}
           </p>
         )}
       </div>
@@ -1612,6 +1636,8 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           recipients={recipients}
           autoEmailInvoiceOnAccept={detail.autoEmailInvoiceOnAccept}
           emailConfigured={detail.emailConfigured}
+          refused={acceptRefused}
+          onDocumentDone={onDocumentDone}
           onAccepted={() => { setAcceptOpen(false); refresh('done'); }}
         />
       )}
@@ -1620,7 +1646,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           open={declineOpen}
           onClose={() => setDeclineOpen(false)}
           quote={quote}
-          onDeclined={() => { setDeclineOpen(false); refresh('done'); }}
+          onDeclined={() => { setDeclineOpen(false); onDocumentDone?.(); refresh('done'); }}
         />
       )}
       <ConfirmDialog

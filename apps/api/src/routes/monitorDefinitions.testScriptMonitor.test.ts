@@ -40,7 +40,7 @@ vi.mock('../services/monitors/monitorService', () => {
 });
 
 vi.mock('../services/eventLogPolicyProviders', () => ({ loadPolicyApplicationProviders: vi.fn(async () => []) }));
-vi.mock('../services/monitors/monitorResolver', () => ({ resolveMonitorsForDevice: vi.fn() }));
+vi.mock('../services/monitors/monitorBatchResolver', () => ({ resolveMonitorsForDevices: vi.fn() }));
 vi.mock('../services/monitors/ruleConversionService', () => ({ convertRuleToMonitor: vi.fn() }));
 vi.mock('../services/monitors/monitorAttachability', () => ({ isMonitorAttachableToPolicy: vi.fn(async () => true) }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));

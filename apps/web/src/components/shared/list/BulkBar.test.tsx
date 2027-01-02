@@ -354,6 +354,14 @@ describe('BulkBar', () => {
     expect(bar.className).toMatch(/(^|\s)fixed(\s|$)/);
     expect(bar.className).toMatch(/bottom-0/);
   });
+
+  // Several lists on one page: docked bars would cover each other.
+  it('stays in the flow of its list at every width when asked', () => {
+    renderBar({ inList: true });
+    const bar = screen.getByRole('toolbar');
+    expect(bar).toHaveClass('sticky', 'top-0', 'bg-card', 'flex-wrap');
+    expect(bar.className).not.toMatch(/fixed|bottom-0/);
+  });
 });
 
 describe('BulkBar: a failed action', () => {

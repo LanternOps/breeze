@@ -19,7 +19,7 @@ import DashboardPage from './DashboardPage';
 import FleetStatusCard from './FleetStatusCard';
 import RecentActivity from './RecentActivity';
 import { useDashboardQuery, type DashboardQueryState } from '../../hooks/useDashboardQuery';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import type { AlertRow, AlertsSummary, DeviceStats, OfflineDevice } from './types';
 
@@ -40,7 +40,8 @@ const stats: DeviceStats = {
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
 beforeEach(() => {
-  granted.all = new Set(['alerts:acknowledge', 'alerts:write', 'devices:write', 'devices:execute', 'devices:read']);
+  granted.all = new Set(['alerts:acknowledge', 'alerts:write', 'devices:write', 'devices:execute', 'devices:read', 'organizations:read']);
+  useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } as never });
   navigateTo.mockReset();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (input) => (String(input) === '/devices/d1' ? new Promise<Response>(() => {}) : respond({}, 404)));

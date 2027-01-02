@@ -334,6 +334,8 @@ const ORG_ID_COLUMN_UPDATE_REPOINT_TABLES: Readonly<Record<string, string>> = {
 
 /** BENIGN = fires on the repoint but does not obstruct it. Reason per entry. */
 const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
+  // #15191 (2027-03-05-160000-device-patch-compliance.sql)
+  'device_patch_compliance.breeze_patch_compliance_org_changed': 'marks the row for a new evaluation (dirty_at, dirty_seq); never raises and leaves org_id as written',
   // #3792 (2027-02-10-100510-invoice-refunds-terminal-guards.sql): refunded-terminal guards.
   // Each RAISEs only on a status move off 'refunded', a payment amount/invoice change on a
   // refunded invoice, or a payment re-linked to a refunded mapping. A repoint writes org_id only.

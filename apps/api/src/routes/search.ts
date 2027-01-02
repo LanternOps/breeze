@@ -511,7 +511,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       type: 'sites',
       orgId: row.orgId,
       title: row.title,
-      href: `/settings/sites/${row.id}`
+      href: `/sites/${row.id}`
     })),
     ...scriptRows.map((row) => ({
       id: row.id,

@@ -38,6 +38,9 @@ const { deleteSpy, reportScopeMocks, reportPreflightMock, patchHelperMocks, auto
     unrestrictedReportRunScopeSqlPredicate: vi.fn(),
   },
 }));
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('./patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
@@ -51,7 +54,11 @@ vi.mock('../db', () => ({
 const summarizeMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => new Map<string, unknown>()));
 vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: summarizeMock, UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 const resolverMock = vi.hoisted(() => vi.fn());
-vi.mock('./monitors/monitorResolver', () => ({ resolveMonitorsForDevice: resolverMock }));
+vi.mock('./monitors/monitorBatchResolver', () => ({
+  resolveMonitorsForDevices: async (ids: string[]) => new Map(await Promise.all(
+    ids.map(async (id) => [id, await resolverMock(id)] as const),
+  )),
+}));
 // Tool Catalog W06 (#5221): list/get/history carry each automation's conversion summary;
 // covered in aiToolsFleet.test.ts. No conversions here.
 vi.mock('./flows/conversion/ledger', () => ({ conversionSummariesFor: vi.fn(async () => new Map()) }));

@@ -9,48 +9,46 @@ import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
-import { useHashState } from '@/lib/useHashState';
 import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
-import { useBulkSelection } from './bulk/useBulkSelection';
 import BillablesExportCard from './BillablesExportCard';
-import { BulkActionBar } from './bulk/BulkActionBar';
-import { SortableTh } from './shared/SortableTh';
 import { ApproximateMoneyLine } from './shared/ApproximateMoneyLine';
-import { DataCard, CardField } from '../shared/ResponsiveTable';
 import AccessDenied from '../shared/AccessDenied';
-import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import {
-  type InvoiceStatus,
   type InvoiceSummary,
-  STATUS_ROLES,
-  formatDate,
   formatMoney,
   amountsByCode,
   formatByCurrency,
 } from './invoiceTypes';
-import { StatusPill } from './shared/StatusPill';
 import { StatCard } from './shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from './shared/useBillingTotals';
 import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
 import { StateRegion } from '../shared/states/StateRegion';
-import { ListShownFooter } from './shared/ListShownFooter';
-import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from './shared/usePagedBillingList';
-import { type ListSort, useRecordListAddress } from './shared/useRecordListAddress';
+import { type CursorRequest, type PagedQuery, useCursorPages } from './shared/useCursorPages';
+import { AskedRecords } from './shared/AskedRecords';
+import { useBillingListFilter } from './shared/useBillingListFilter';
+import { useAskedRows } from './shared/useAskedRows';
+import { SEARCH_MAX_LENGTH } from './shared/usePagedBillingList';
+import { statusChips, withStatus } from './shared/statusFilter';
+import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
+import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceName, invoiceStateLabel, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
-import { ROW_LINK_CLASS, writeHashFilters } from './shared/listChrome';
-import { INVOICE_STATUSES, BULK_ID_LIMIT } from '@breeze/shared';
+import { FilterBar } from '../shared/filter/FilterBar';
+import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
+import { EmptyState } from '../shared/states';
+import { useListScope } from './shared/useListScope';
+import { usePageHistory } from '@/lib/usePageHistory';
+import { BULK_ID_LIMIT } from '@breeze/shared';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, useActivePushProvider } from '../../lib/accountingProviders';
 import { useCreateIntent } from '../../lib/keyboard/createIntent';
 import { localDateInputValue } from '../../lib/localDate';
-import { MissingValue } from '../shared/states/MissingValue';
 
 interface Organization {
   id: string;
@@ -61,8 +59,6 @@ interface Site {
   name: string;
 }
 
-const STATUS_OPTION_VALUES: ('' | InvoiceStatus)[] = ['', ...INVOICE_STATUSES];
-
 /** Mirrors the API's BlockedCurrencySummary (invoiceService.ts, #3776). */
 interface BlockedCurrencyGroup { currencyCode: string; count: number; amount: string }
 interface HeldForHourBlock { count: number; hours: number }
@@ -70,38 +66,30 @@ interface AssembleResult {
   data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; heldForHourBlock?: HeldForHourBlock };
 }
 
-const SORT_KEYS = ['issued', 'due', 'total', 'balance'] as const;
-type SortKey = (typeof SORT_KEYS)[number];
-
-// ---- hash filter state (key=value&key=value) ----------------------------
-// Org scoping deliberately absent: the header switcher owns it (fetchWithAuth
-// injects the selected org), and a page-local orgId — typed or deep-linked —
-// would suppress that injection and silently disagree with the header.
-interface Filters {
-  status: '' | InvoiceStatus;
-  from: string;
-  to: string;
-}
-const EMPTY_FILTERS: Filters = { status: '', from: '', to: '' };
-
-// Pure: takes the raw hash (leading `#` already stripped by useHashState, #2421).
-function readFilters(hash: string): Filters {
-  const params = new URLSearchParams(hash);
-  const status = params.get('status') ?? '';
-  return {
-    status: (STATUS_OPTION_VALUES.some((value) => value === status) ? status : '') as Filters['status'],
-    from: params.get('from') ?? '',
-    to: params.get('to') ?? '',
-  };
+/** What GET /invoices is asked for, apart from the page. Every choice runs on the server, over every invoice. */
+interface InvoiceQuery extends InvoiceFilterParams {
+  orgId?: string;
+  search?: string;
+  sort?: string;
+  dir?: 'asc' | 'desc';
 }
 
-function writeFilters(f: Filters): void {
+function readInvoices({ status, from, to, orgId, ...rest }: CursorRequest<InvoiceQuery>, signal: AbortSignal): Promise<Response> {
   const params = new URLSearchParams();
-  if (f.status) params.set('status', f.status);
-  if (f.from) params.set('from', f.from);
-  if (f.to) params.set('to', f.to);
-  writeHashFilters(params);
+  if (status) params.set('status', status);
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  // Only the locked organization is named. The header's switcher owns every other
+  // scope: fetchWithAuth adds it, and an `orgId` of the page's own would suppress that.
+  if (orgId) params.set('orgId', orgId);
+  appendBillingListParams(params, rest);
+  return fetchWithAuth(`/invoices?${params.toString()}`, { signal });
 }
+
+const QUICK_STATUSES = ['draft', 'sent', 'overdue', 'paid'] as const;
+const getRowId = (invoice: InvoiceSummary) => invoice.id;
+const sortAllowed = (key: string) => INVOICE_SORTS.includes(key);
+const filterPart = (part: string) => (part === 'search' ? 'invoices-search' : undefined);
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 interface InvoiceTotals extends BillingTotalsBase {
@@ -109,17 +97,6 @@ interface InvoiceTotals extends BillingTotalsBase {
   overdueCount: number;
   draftCount: number;
   outstanding: CurrencyAmount[];
-}
-
-const num = (s: string | null | undefined) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
-const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
-
-// Deposit list-badge state (mirrors the portal invoice list): 'unpaid' while
-// amountPaid < depositDue, 'paid' once met, null when the invoice carries no
-// deposit (no badge, zero visual change). Compared in cents.
-function invoiceDepositBadge(inv: InvoiceSummary): 'unpaid' | 'paid' | null {
-  if (inv.depositDue == null) return null;
-  return cents(inv.amountPaid) < cents(inv.depositDue) ? 'unpaid' : 'paid';
 }
 
 export interface InvoicesPageProps {
@@ -134,6 +111,7 @@ export interface InvoicesPageProps {
 }
 
 export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
+  usePageHistory();
   const { t, i18n } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -152,60 +130,50 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // route requires accounting:manage too, so without it there is no point asking.
   const canOfferBulkPush = can('invoices', 'write') && can('accounting', 'manage') && !isOrgScoped;
   const pushProvider = useActivePushProvider(canOfferBulkPush);
-  const bulk = useBulkSelection();
   const [orgs, setOrgs] = useState<Organization[]>([]);
-  // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
-  // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
-  // no-deep-link case keeps the default reference and never refetches. When
-  // locked to an org (embedded in a hash-routed host tab) this reads
-  // nothing: useRecordListAddress below keeps the filters under their own names.
-  const [ownFilters, setOwnFilters] = useHashState<Filters>(
-    EMPTY_FILTERS,
-    (h) => (lockedOrgId || !h ? undefined : readFilters(h)),
-  );
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // so it doesn't silently widen the invoice view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const [ownSearch, setOwnSearch] = useState('');
-  const [ownSort, setOwnSort] = useState<ListSort<SortKey> | null>(null);
-  // Inside an organization's record these are in the address too, under their own names.
-  const kept = useRecordListAddress('invoices', SORT_KEYS);
-  const setKeptFilters = kept.setFilters;
-  const filters = useMemo(
-    () => (lockedOrgId ? readFilters(kept.filters) : ownFilters),
-    [lockedOrgId, kept.filters, ownFilters],
-  );
-  const [search, setSearch] = lockedOrgId ? [kept.search, kept.setSearch] : [ownSearch, setOwnSearch];
-  const [sort, setSort] = lockedOrgId ? [kept.sort, kept.setSort] : [ownSort, setOwnSort];
-  const searchQuery = useDebouncedSearch(search);
-  // Filters, search and sort all run on the server, over every invoice.
-  const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => {
-    const params = new URLSearchParams();
-    if (filters.status) params.set('status', filters.status);
-    if (filters.from) params.set('from', filters.from);
-    if (filters.to) params.set('to', filters.to);
-    if (lockedOrgId) params.set('orgId', lockedOrgId);
-    appendBillingListParams(params, { search: searchQuery, sort: sort?.key, dir: sort?.dir, ...page });
-    return fetchWithAuth(`/invoices?${params.toString()}`);
-  }, [filters.status, filters.from, filters.to, lockedOrgId, searchQuery, sort]);
-  const list = usePagedBillingList<InvoiceSummary>({
-    request, loadError: t('invoicesPage.errors.loadInvoices'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
-  });
-  // A 403 is a permission denial, not a load failure: it renders the
-  // access-denied state rather than the retryable error.
-  const { rows, loading, error, forbidden, reload } = list;
-  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<InvoiceTotals>('invoices', lockedOrgId);
-  // After a change: the rows and the totals above them.
-  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
+  const scope = useListScope(lockedOrgId);
 
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  // ---- the list: its filter is held here, for the cards above it ----------
+  const hashPrefix = lockedOrgId ? 'invoices' : undefined;
+  const legacyKeys = useMemo(() => invoiceLegacyKeys(hashPrefix ? `${hashPrefix}.` : ''), [hashPrefix]);
+  const supports = useMemo(() => invoiceFilterSupports(t('billingUi.listFilter.statusAndDates')), [t]);
+  const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
+  const activeStatus = filterState.held ? undefined : invoiceFilterParams(filterState.filter).status;
+  const showStatus = (status: string) => filterState.setFilter(withStatus(filterState.held ? null : filterState.filter, status));
+
+  const pages = useCursorPages<InvoiceSummary, InvoiceQuery>(readInvoices, scope);
+  const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<InvoiceQuery> => ({
+    params: {
+      ...invoiceFilterParams(filter),
+      orgId: lockedOrgId,
+      search: search.trim().slice(0, SEARCH_MAX_LENGTH) || undefined,
+      sort: sort?.key,
+      dir: sort?.dir,
+    },
+    page,
+    pageSize,
+  }), [lockedOrgId]);
+
+  // A 403 is a permission denial, not a load failure: the page then shows only that.
+  const [forbidden, setForbidden] = useState(false);
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<InvoiceTotals>('invoices', lockedOrgId, scope);
+  const [refreshToken, setRefreshToken] = useState(0);
+  // After a change: the rows and the totals above them.
+  const refresh = useCallback(() => {
+    pages.forget();
+    setRefreshToken((n) => n + 1);
+    reloadTotals();
+  }, [pages, reloadTotals]);
+
+  const { asked, ask, close, settled, untick } = useAskedRows<'issue' | 'void' | 'delete', InvoiceSummary>(scope, pages.rowsOf);
+  const bulkRunning = useRef(false);
   const [bulkBusy, setBulkBusy] = useState(false);
-  // The invoices that the Issue question counts; the request takes these.
-  const [issueAskedFor, setIssueAskedFor] = useState<string[] | null>(null);
 
   // Bulk void dialog state
-  const [voidOpen, setVoidOpen] = useState(false);
   const [voidReason, setVoidReason] = useState('');
 
   // New-invoice dialog state
@@ -257,26 +225,6 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   }, [stableT, lockedOrgId]);
 
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
-
-  // Clear bulk selection when the filters or the search change (and when other rows
-  // land: onReplaced above), so rows no longer on screen are never acted on.
-  useEffect(() => {
-    bulk.clear();
-  }, [filters.status, filters.from, filters.to, search, bulk.clear]);
-
-  const applyFilter = useCallback((patch: Partial<Filters>) => {
-    if (lockedOrgId) return setKeptFilters({ ...filters, ...patch });
-    setOwnFilters((prev) => {
-      const next = { ...prev, ...patch };
-      writeFilters(next);
-      return next;
-    });
-  }, [lockedOrgId, filters, setKeptFilters, setOwnFilters]);
-
-  const clearFilters = useCallback(() => {
-    applyFilter(EMPTY_FILTERS);
-    setSearch('');
-  }, [applyFilter, setSearch]);
 
   // Load sites for the org picker in the dialog.
   const loadAssembleSites = useCallback(async (orgId: string) => {
@@ -380,16 +328,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     }
   }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, refresh, t]);
 
-  const toggleSort = (key: SortKey) =>
-    setSort(sort?.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' });
-
   const runBulkInvoices = useCallback(
-    async (path: string, verb: string, extraBody?: Record<string, unknown>, ids: string[] = Array.from(bulk.selectedIds)): Promise<boolean> => {
-      if (ids.length === 0) return false;
-      if (ids.length > BULK_ID_LIMIT) {
-        showToast({ type: 'warning', message: t('invoicesPage.bulk.limit', { limit: BULK_ID_LIMIT }) });
-        return false;
-      }
+    async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>): Promise<boolean> => {
+      if (ids.length === 0 || bulkRunning.current) return false;
+      bulkRunning.current = true;
       setBulkBusy(true);
       try {
         const result = await runAction<{ data: { succeeded: number; skipped: number; failed: number } }>({
@@ -405,17 +347,23 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             ? { type: 'warning', message: t('invoicesPage.bulk.partial', { succeeded, verb, skipped, failedText: failed ? t('invoicesPage.bulk.failedSuffix', { failed }) : '' }) }
             : { type: 'success', message: t('invoicesPage.bulk.success', { succeeded, verb }) },
         );
-        bulk.clear();
+        untick(ids);
         refresh();
         return true;
       } catch (err) {
-        if (reportActionError(err, t('invoicesPage.bulk.failed', { verb }))) refresh();
+        if (reportActionError(err, t('invoicesPage.bulk.failed', { verb }))) {
+          // It may have been carried out: the question and the ticks go, so that it is not sent a second time by a habit.
+          close();
+          untick(ids);
+          refresh();
+        }
         return false;
       } finally {
+        bulkRunning.current = false;
         setBulkBusy(false);
       }
     },
-    [bulk, refresh, t],
+    [close, untick, refresh, t],
   );
 
   // Bulk accounting push (Phase C, Task 7). Deliberately NOT routed through
@@ -429,14 +377,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // a push that never happens — the failure branch therefore takes precedence
   // over the skipped-only one. It defaults to 0 so an older or unexpected body
   // degrades to the previous two-number wording instead of printing `undefined`.
-  const pushSelectedToAccounting = useCallback(async () => {
-    const invoiceIds = Array.from(bulk.selectedIds);
-    if (invoiceIds.length === 0 || !pushProvider) return;
+  const pushSelectedToAccounting = useCallback(async (invoiceIds: string[]) => {
+    if (invoiceIds.length === 0 || !pushProvider || bulkRunning.current) return;
     const providerName = ACCOUNTING_PROVIDER_NAMES[pushProvider];
-    if (invoiceIds.length > BULK_ID_LIMIT) {
-      showToast({ type: 'warning', message: t('invoicesPage.bulk.limit', { limit: BULK_ID_LIMIT }) });
-      return;
-    }
+    bulkRunning.current = true;
     setBulkBusy(true);
     try {
       const { enqueued, skipped, failed = 0 } = await runAction<{
@@ -464,34 +408,55 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             : { type: 'success', message: t('invoicesPage.bulk.providerQueued', { enqueued, provider: providerName }) },
         );
       }
-      bulk.clear();
+      untick(invoiceIds);
     } catch (err) {
       handleActionError(err, t('invoicesPage.bulk.providerFailed', { provider: providerName }));
     } finally {
+      bulkRunning.current = false;
       setBulkBusy(false);
     }
-  }, [bulk, t, pushProvider]);
+  }, [untick, t, pushProvider]);
 
   // ---- outstanding summary: the server's totals of the whole book ---------
   const outstanding = useMemo(() => amountsByCode(totals?.outstanding), [totals]);
 
-  // Any server- or client-side filter narrowing the list. Drives both the Clear
-  // affordance and whether the toolbar shows on an otherwise-empty list.
-  const filtersActive = !!(filters.status || filters.from || filters.to || search.trim());
+  const columns = useMemo(() => invoiceColumns(t, orgName, !lockedOrgId), [t, orgName, lockedOrgId]);
+  const fields = useMemo(() => invoiceFilterFields(t), [t]);
+  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, (status) => invoiceStatusLabel(t, status)), [t]);
 
-  // Hidden on a genuinely empty list (no invoices and nothing filtered): controls
-  // with nothing to act on are just noise. It stays while a cleared search is
-  // read again, or the search box would lose the focus.
-  const toolbarShown = useRef(false);
-  toolbarShown.current = rows.length > 0 || filtersActive || (loading && toolbarShown.current);
+  // Every ticked invoice is sent: the server decides which ones it can act on, and the answer counts the others.
+  const bulkAction = (id: string, label: string, destructive: boolean, run: (ids: string[]) => void): ObjectAction<InvoiceSummary, PagedQuery<InvoiceQuery>> => ({
+    id,
+    label,
+    appliesTo: () => true,
+    maxTargets: BULK_ID_LIMIT,
+    overCapReason: t('invoicesPage.bulk.limit', { limit: BULK_ID_LIMIT }),
+    blockedReason: bulkBusy ? t('invoicesPage.dialog.working') : undefined,
+    confirm: destructive ? 'destructive' : 'none',
+    surfaces: ['bulk'],
+    run: async (targets) => { if (targets.mode === 'ids') run(targets.ids); },
+  });
+  const actions = [
+    ...(can('invoices', 'send') ? [
+      bulkAction('issue', t('invoicesPage.bulk.issue'), false, (ids) => ask('issue', ids)),
+      bulkAction('void', t('invoicesPage.bulk.void'), true, (ids) => { setVoidReason(''); ask('void', ids); }),
+    ] : []),
+    ...(canOfferBulkPush && pushProvider ? [bulkAction(pushProvider, t('invoicesPage.bulk.pushToProvider', { provider: ACCOUNTING_PROVIDER_NAMES[pushProvider] }), false, (ids) => void pushSelectedToAccounting(ids))] : []),
+    ...(can('invoices', 'write') ? [bulkAction('delete', t('invoicesPage.bulk.deleteDrafts'), true, (ids) => ask('delete', ids))] : []),
+  ];
 
-  if (forbidden) {
-    return (
-      <div className="space-y-5" data-testid="invoices-page">
-        <AccessDenied message={t('invoicesPage.accessDenied')} />
-      </div>
-    );
-  }
+  // What the open question is about: each invoice by its number, with its state and amount.
+  const askedRecords = asked && (
+    <AskedRecords
+      testId="invoices-bulk-review"
+      records={asked.rows.map((inv) => ({
+        id: inv.id,
+        name: invoiceName(t, inv),
+        org: orgName(inv.orgId),
+        detail: <>{invoiceStateLabel(t, inv)} · {formatMoney(inv.total, inv.currencyCode)}</>,
+      }))}
+    />
+  );
 
   const headerActions = (
     <>
@@ -520,7 +485,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
 
   return (
     <div className="space-y-5" data-testid="invoices-page">
-      {lockedOrgId ? (
+      {!forbidden && (lockedOrgId ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">{t('invoicesPage.title')}</h2>
@@ -530,9 +495,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         </div>
       ) : (
         <PageHeader title={t('invoicesPage.title')} description={t('invoicesPage.subtitle')} actions={headerActions} headingTestId="invoices-heading" />
-      )}
+      ))}
 
       {/* Outstanding summary */}
+      {!forbidden && (
       <StateRegion label={t('invoicesPage.stats.outstanding')} className="empty:hidden">
       {totals !== null && totals.totalCount > 0 && (
         <div className="flex flex-wrap gap-3" data-testid="invoices-outstanding-strip">
@@ -548,8 +514,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               label={t('invoicesPage.stats.drafts')}
               value={totals.draftCount}
               hint={t('invoicesPage.stats.notYetIssued')}
-              onClick={() => applyFilter({ status: 'draft' })}
-              active={filters.status === 'draft'}
+              onClick={() => showStatus('draft')}
+              active={activeStatus === 'draft'}
               testId="invoices-drafts-card"
             />
           )}
@@ -559,8 +525,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               value={totals.overdueCount}
               hint={t('invoicesPage.stats.needsFollowUp')}
               tone="destructive"
-              onClick={() => applyFilter({ status: 'overdue' })}
-              active={filters.status === 'overdue'}
+              onClick={() => showStatus('overdue')}
+              active={activeStatus === 'overdue'}
               testId="invoices-overdue-card"
             />
           )}
@@ -570,307 +536,66 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         <TotalsUnavailableCard label={t('invoicesPage.stats.outstanding')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="invoices" />
       )}
       </StateRegion>
-
-      {/* Toolbar: search + filters */}
-      {toolbarShown.current && (
-      <div className="flex flex-wrap items-end gap-2" data-testid="invoices-filters">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('invoicesPage.filters.searchPlaceholder')}
-          aria-label={t('invoicesPage.filters.searchAria')}
-          className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          maxLength={SEARCH_MAX_LENGTH}
-          data-testid="invoices-search"
-        />
-        <select
-          value={filters.status}
-          onChange={(e) => applyFilter({ status: e.target.value as Filters['status'] })}
-          data-testid="invoices-filter-status"
-          aria-label={t('invoicesPage.filters.statusAria')}
-          className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        >
-          {STATUS_OPTION_VALUES.map((status) => (
-            <option key={status} value={status}>{status === '' ? t('invoicesPage.filters.allStatuses') : t(/* i18n-dynamic */ `invoice.status.${status}`)}</option>
-          ))}
-        </select>
-        <input
-          type="date"
-          value={filters.from}
-          onChange={(e) => applyFilter({ from: e.target.value })}
-          data-testid="invoices-filter-from"
-          aria-label={t('invoicesPage.filters.issuedFrom')}
-          className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <input
-          type="date"
-          value={filters.to}
-          onChange={(e) => applyFilter({ to: e.target.value })}
-          data-testid="invoices-filter-to"
-          aria-label={t('invoicesPage.filters.issuedTo')}
-          className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        {filtersActive && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            data-testid="invoices-filters-clear"
-            className="inline-flex h-10 items-center rounded-md px-3 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
-          >
-            {t('common:actions.clear')}
-          </button>
-        )}
-      </div>
       )}
 
-      {/* Table. The card chrome is desktop-only: on mobile the stacked DataCards
-          carry their own borders, so a wrapping card here would nest borders. */}
-      <div className="sm:rounded-lg sm:border sm:bg-card sm:shadow-xs">
-        {loading && rows.length === 0 ? (
-          <div className="divide-y" data-testid="invoices-loading">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4 px-4 py-3.5">
-                <div className="h-4 w-20 animate-pulse rounded bg-muted" />
-                <div className="h-4 w-1/4 animate-pulse rounded bg-muted" />
-                <div className="ml-auto h-4 w-24 animate-pulse rounded bg-muted" />
-                <div className="h-5 w-16 animate-pulse rounded-full bg-muted" />
-              </div>
-            ))}
-          </div>
-        ) : error ? (
-          <div className="p-6 text-center text-sm text-destructive" data-testid="invoices-error">
-            {error}
-            <div>
-              <button
-                type="button"
-                onClick={reload}
-                className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
-              >
-                {t('invoicesPage.tryAgain')}
-              </button>
-            </div>
-          </div>
-        ) : rows.length === 0 ? (
-          filtersActive ? (
-            // Filtered to nothing. The toolbar above stays mounted (it renders
-            // whenever a filter is active) so its existing Clear control is the
-            // recovery affordance — no redundant button here.
-            <div className="px-4 py-12 text-center text-sm text-muted-foreground" data-testid="invoices-filtered-empty">
-              {t('invoicesPage.empty.filtered')}
-            </div>
-          ) : (
-            <div className="px-4 py-14 text-center" data-testid="invoices-empty">
-              <h3 className="text-sm font-semibold">{t('invoicesPage.empty.title')}</h3>
-              <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-                {t('invoicesPage.empty.description')}
-              </p>
-              {can('invoices', 'write') && (
+      <ObjectList<InvoiceSummary, PagedQuery<InvoiceQuery>>
+        listId="billing.invoices"
+        hashPrefix={hashPrefix}
+        label={t('invoicesPage.title')}
+        object={t('billingUi.listObject.invoices')}
+        columns={columns}
+        defaultColumns={INVOICE_COLUMNS}
+        source={{ kind: 'server', toServerQuery, load: pages.load, supports }}
+        sourceKey={lockedOrgId}
+        filterState={filterState}
+        refreshToken={refreshToken}
+        settledRows={settled}
+        sortAllowed={sortAllowed}
+        getRowId={getRowId}
+        getRowLabel={(invoice) => invoiceName(t, invoice)}
+        openRowOnEnter
+        allMatching={false}
+        actions={actions}
+        bulkInlineCount={4}
+        bulkBarInList={!!lockedOrgId}
+        onForbiddenChange={setForbidden}
+        toolbar={(api) => (
+          <FilterBar
+            state={api}
+            fields={fields}
+            quickFilters={quickFilters}
+            supports={supports}
+            advanced={false}
+            search={{ scope: t('invoicesPage.filters.searchPlaceholder'), wait: false, maxLength: SEARCH_MAX_LENGTH }}
+            testId="invoices-filter"
+            testIds={filterPart}
+          />
+        )}
+        states={{
+          forbidden: <AccessDenied message={t('invoicesPage.accessDenied')} />,
+          empty: (
+            <EmptyState
+              title={t('invoicesPage.empty.title')}
+              description={t('invoicesPage.empty.description')}
+              testId="invoices-empty"
+              action={can('invoices', 'write') ? (
                 <button
                   type="button"
                   onClick={openAssemble}
-                  className="mt-4 inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
                   data-testid="invoices-empty-new"
                 >
                   {t('invoicesPage.newInvoice')}
                 </button>
-              )}
-            </div>
-          )
-        ) : (
-          // The rows stay while a new sort or filter is read: the header that was clicked keeps the focus.
-          <div className={`relative ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
-            {/* Desktop: scrollable table from `sm` up. Below `sm` a 8-column table
-                pushes Balance + Status into horizontal overflow, so the phone gets
-                a stacked card list instead (same rows, same data, same actions). */}
-            <div className="hidden overflow-x-auto sm:block" data-testid="invoices-table-desktop">
-              <table className="w-full text-sm" data-testid="invoices-table">
-                <thead>
-                  <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="w-8 px-3 py-3">
-                      <input
-                        type="checkbox"
-                        aria-label={t('invoicesPage.table.selectAll')}
-                        data-testid="invoices-select-all"
-                        checked={rows.length > 0 && rows.every((r) => bulk.has(r.id))}
-                        onChange={(e) => (e.target.checked ? bulk.selectAll(rows.map((r) => r.id)) : bulk.clear())}
-                      />
-                    </th>
-                    <th className="px-3 py-3 font-medium">{t('invoicesPage.table.number')}</th>
-                    {!lockedOrgId && <th className="px-3 py-3 font-medium">{t('common:labels.organization')}</th>}
-                    <SortableTh label={t('invoicesPage.table.issued')} sortKey="issued" activeSort={sort?.key} direction={sort?.dir ?? 'desc'} onSort={toggleSort} testId="invoices-sort-issued" />
-                    <SortableTh label={t('invoicesPage.table.due')} sortKey="due" activeSort={sort?.key} direction={sort?.dir ?? 'desc'} onSort={toggleSort} testId="invoices-sort-due" />
-                    <SortableTh label={t('invoicesPage.table.total')} sortKey="total" activeSort={sort?.key} direction={sort?.dir ?? 'desc'} onSort={toggleSort} align="right" testId="invoices-sort-total" />
-                    <SortableTh label={t('invoicesPage.table.balance')} sortKey="balance" activeSort={sort?.key} direction={sort?.dir ?? 'desc'} onSort={toggleSort} align="right" testId="invoices-sort-balance" />
-                    <th className="px-3 py-3 font-medium">{t('common:labels.status')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((inv) => {
-                    const overdue = inv.status === 'overdue';
-                    const hasBalance = num(inv.balance) > 0 && inv.status !== 'void' && inv.status !== 'refunded';
-                    return (
-                      <tr
-                        key={inv.id}
-                        onClick={() => void navigateTo(`/billing/invoices/${inv.id}`)}
-                        data-testid={`invoices-row-${inv.id}`}
-                        className="cursor-pointer border-t transition hover:bg-muted/40"
-                      >
-                        <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={t('invoicesPage.table.selectInvoice', { invoice: inv.invoiceNumber ?? inv.id })}
-                            data-testid={`invoices-select-${inv.id}`}
-                            checked={bulk.has(inv.id)}
-                            onChange={() => bulk.toggle(inv.id)}
-                          />
-                        </td>
-                        <td className="px-3 py-3 font-medium">
-                          <span className="flex items-center gap-2">
-                            <span className={`h-1.5 w-1.5 rounded-full ${overdue ? 'bg-destructive' : 'bg-transparent'}`} aria-hidden="true" />
-                            <a
-                              href={`/billing/invoices/${inv.id}`}
-                              onClick={(e) => e.stopPropagation()}
-                              data-testid={`invoices-row-link-${inv.id}`}
-                              // Unnumbered drafts show an em-dash (the Status column
-                              // already carries the "Draft" pill, so a DRAFT chip here
-                              // was redundant). The dash is decorative — give the link
-                              // an accessible name so it doesn't read as just "—".
-                              aria-label={inv.invoiceNumber ? undefined : t('invoicesPage.table.draftInvoice')}
-                              className={ROW_LINK_CLASS}
-                            >
-                              {inv.invoiceNumber ?? <span aria-hidden="true" className="text-muted-foreground">—</span>}
-                            </a>
-                          </span>
-                        </td>
-                        {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></td>}
-                        <td className="px-3 py-3 text-muted-foreground">{formatDate(inv.issueDate)}</td>
-                        <td className={`px-3 py-3 ${overdue ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>
-                          {formatDate(inv.dueDate)}
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums">{formatMoney(inv.total, inv.currencyCode)}</td>
-                        <td className={`px-3 py-3 text-right tabular-nums ${hasBalance ? 'font-medium' : 'text-muted-foreground'}`}>
-                          {inv.status === 'void' ? <MissingValue reason="notApplicable" /> : formatMoney(inv.balance, inv.currencyCode)}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <StatusPill
-                              role={STATUS_ROLES[inv.status].role}
-                              label={inv.status === 'sent' && !inv.sentAt ? t('invoice.status.issued') : t(/* i18n-dynamic */ `invoice.status.${inv.status}`)}
-                              className={STATUS_ROLES[inv.status].className}
-                              testId={`invoices-status-${inv.id}`}
-                            />
-                            {(() => {
-                              const deposit = invoiceDepositBadge(inv);
-                              if (!deposit) return null;
-                              return deposit === 'unpaid' ? (
-                                <span className="inline-flex rounded-full px-2 py-1 text-xs font-medium bg-warning/10 text-warning" data-testid={`invoices-deposit-unpaid-${inv.id}`}>
-                                  {t('invoicesPage.deposit.unpaid')}
-                                </span>
-                              ) : (
-                                <span className="inline-flex rounded-full px-2 py-1 text-xs font-medium bg-success/10 text-success" data-testid={`invoices-deposit-paid-${inv.id}`}>
-                                  {t('invoicesPage.deposit.paid')}
-                                </span>
-                              );
-                            })()}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile: stacked cards (the table hides below `sm`). */}
-            <div className="space-y-2 sm:hidden" data-testid="invoices-table-cards">
-              {rows.map((inv) => {
-                const overdue = inv.status === 'overdue';
-                const hasBalance = num(inv.balance) > 0 && inv.status !== 'void' && inv.status !== 'refunded';
-                return (
-                  <DataCard
-                    key={inv.id}
-                    onClick={() => void navigateTo(`/billing/invoices/${inv.id}`)}
-                    className={overdue ? 'border-destructive/30' : undefined}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2 font-medium">
-                        <label onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={t('invoicesPage.table.selectInvoice', { invoice: inv.invoiceNumber ?? inv.id })}
-                            data-testid={`invoices-card-select-${inv.id}`}
-                            checked={bulk.has(inv.id)}
-                            onChange={() => bulk.toggle(inv.id)}
-                          />
-                        </label>
-                        <a
-                          href={`/billing/invoices/${inv.id}`}
-                          onClick={(e) => e.stopPropagation()}
-                          data-testid={`invoices-card-link-${inv.id}`}
-                          aria-label={inv.invoiceNumber ? undefined : t('invoicesPage.table.draftInvoice')}
-                          className={ROW_LINK_CLASS}
-                        >
-                          {inv.invoiceNumber ?? <span aria-hidden="true" className="text-muted-foreground">—</span>}
-                        </a>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                        <StatusPill
-                          role={STATUS_ROLES[inv.status].role}
-                          label={inv.status === 'sent' && !inv.sentAt ? t('invoice.status.issued') : t(/* i18n-dynamic */ `invoice.status.${inv.status}`)}
-                          className={['shrink-0', STATUS_ROLES[inv.status].className].filter(Boolean).join(' ')}
-                          testId={`invoices-card-status-${inv.id}`}
-                        />
-                        {(() => {
-                          const deposit = invoiceDepositBadge(inv);
-                          if (!deposit) return null;
-                          return (
-                            <span
-                              className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${deposit === 'unpaid' ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}`}
-                              data-testid={`invoices-card-deposit-${inv.id}`}
-                            >
-                              {deposit === 'unpaid' ? t('invoicesPage.deposit.unpaid') : t('invoicesPage.deposit.paid')}
-                            </span>
-                          );
-                        })()}
-                      </div>
-                    </div>
-                    <div className="mt-3 space-y-1.5">
-                      {!lockedOrgId && <CardField label={t('common:labels.organization')}><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></CardField>}
-                      <CardField label={t('invoicesPage.table.issued')}>{formatDate(inv.issueDate)}</CardField>
-                      <CardField label={t('invoicesPage.table.due')}>
-                        <span className={overdue ? 'font-medium text-destructive' : undefined}>{formatDate(inv.dueDate)}</span>
-                      </CardField>
-                      <CardField label={t('invoicesPage.table.total')}><span className="tabular-nums">{formatMoney(inv.total, inv.currencyCode)}</span></CardField>
-                      <CardField label={t('invoicesPage.table.balance')}>
-                        <span className={`tabular-nums ${hasBalance ? 'font-medium' : 'text-muted-foreground'}`}>
-                          {inv.status === 'void' ? <MissingValue reason="notApplicable" /> : formatMoney(inv.balance, inv.currencyCode)}
-                        </span>
-                      </CardField>
-                    </div>
-                  </DataCard>
-                );
-              })}
-            </div>
-
-            <ListShownFooter list={list} testIdPrefix="invoices" />
-
-            <BulkActionBar
-              count={bulk.size}
-              onClear={bulk.clear}
-              testIdPrefix="invoices"
-              actions={[
-                ...(can('invoices', 'send') ? [{ key: 'issue', label: t('invoicesPage.bulk.issue'), disabled: bulkBusy, onClick: () => setIssueAskedFor(Array.from(bulk.selectedIds)) }] : []),
-                ...(can('invoices', 'send') ? [{ key: 'void', label: t('invoicesPage.bulk.void'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => { setVoidReason(''); setVoidOpen(true); } }] : []),
-                ...(canOfferBulkPush && pushProvider ? [{ key: pushProvider, label: t('invoicesPage.bulk.pushToProvider', { provider: ACCOUNTING_PROVIDER_NAMES[pushProvider] }), disabled: bulkBusy, onClick: () => void pushSelectedToAccounting() }] : []),
-                ...(can('invoices', 'write') ? [{ key: 'delete', label: t('invoicesPage.bulk.deleteDrafts'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setDeleteOpen(true) }] : []),
-              ]}
+              ) : undefined}
             />
-          </div>
-        )}
-      </div>
+          ),
+        }}
+        testId="invoices"
+      />
 
       {/* Bulk void dialog */}
-      <Dialog open={voidOpen} onClose={() => setVoidOpen(false)} title={t('invoicesPage.bulkVoid.title')} labelledBy="invoices-bulk-void-title" maxWidth="md" className="p-6">
+      <Dialog open={asked?.kind === 'void'} onClose={close} title={t('invoicesPage.bulkVoid.title')} labelledBy="invoices-bulk-void-title" maxWidth="md" className="p-6">
         <div className="space-y-4" data-testid="invoices-bulk-void-dialog">
           <div>
             <h2 id="invoices-bulk-void-title" className="text-lg font-semibold">{t('invoicesPage.bulkVoid.title')}</h2>
@@ -881,6 +606,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               {t('invoicesPage.bulkVoid.contractNote', { reissue: t('invoiceDetail.void.reissue') })}
             </p>
           </div>
+          {askedRecords}
           <label className="flex flex-col gap-1 text-sm">
             {t('invoicesPage.bulkVoid.reason')}
             <textarea
@@ -894,14 +620,14 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setVoidOpen(false)}
+              onClick={close}
               className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
             >
               {t('common:actions.cancel')}
             </button>
             <button
               type="button"
-              onClick={async () => { const ok = await runBulkInvoices('/invoices/bulk-void', t('invoicesPage.bulk.voidedVerb'), { reason: voidReason.trim() }); if (ok) setVoidOpen(false); }}
+              onClick={async () => { const ok = await runBulkInvoices('/invoices/bulk-void', t('invoicesPage.bulk.voidedVerb'), asked?.ids ?? [], { reason: voidReason.trim() }); if (ok) close(); }}
               disabled={!voidReason.trim() || bulkBusy}
               data-testid="invoices-bulk-void-submit"
               className="inline-flex items-center justify-center rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
@@ -913,30 +639,30 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       </Dialog>
 
       <ConfirmDialog
-        open={issueAskedFor !== null}
-        onClose={() => setIssueAskedFor(null)}
-        onConfirm={() => {
-          const ids = issueAskedFor ?? [];
-          setIssueAskedFor(null);
-          void runBulkInvoices('/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), undefined, ids);
-        }}
+        open={asked?.kind === 'issue'}
+        onClose={close}
+        onConfirm={() => { close(); void runBulkInvoices('/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), asked?.ids ?? []); }}
         variant="warning"
         title={t('invoicesPage.bulkIssue.title')}
-        message={t('invoicesPage.bulkIssue.message', { count: issueAskedFor?.length ?? 0 })}
+        message={t('invoicesPage.bulkIssue.message', { count: asked?.ids.length ?? 0 })}
         confirmLabel={t('invoicesPage.bulkIssue.confirm')}
         confirmTestId="invoices-bulk-issue-confirm"
         dialogTestId="invoices-bulk-issue-question"
-      />
+      >
+        {askedRecords}
+      </ConfirmDialog>
 
       <ConfirmDialog
-        open={deleteOpen}
-        onClose={() => setDeleteOpen(false)}
-        onConfirm={() => { setDeleteOpen(false); void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb')); }}
+        open={asked?.kind === 'delete'}
+        onClose={close}
+        onConfirm={() => { close(); void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb'), asked?.ids ?? []); }}
         title={t('invoicesPage.bulkDelete.title')}
-        message={t('invoicesPage.bulkDelete.message', { count: bulk.size })}
+        message={t('invoicesPage.bulkDelete.message', { count: asked?.ids.length ?? 0 })}
         confirmLabel={t('invoicesPage.bulk.deleteDrafts')}
         confirmTestId="invoices-bulk-delete-confirm"
-      />
+      >
+        {askedRecords}
+      </ConfirmDialog>
 
       {/* Export billables dialog (M5) */}
       <Dialog

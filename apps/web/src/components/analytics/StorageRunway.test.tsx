@@ -12,7 +12,13 @@ const fixture = fixtureJson as StorageRunwayResponse;
 const [VOL_1, VOL_2, VOL_3] = fixture.data;
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const session = vi.hoisted(() => ({ scope: 'partner', permissions: [{ resource: '*', action: '*' }] }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) =>
+    select({ user: { permissions: session.permissions }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope }))}.x` } }),
+}));
 
 const okJson = (payload: unknown) => ({ ok: true, status: 200, json: () => Promise.resolve(payload) }) as Response;
 const failed = (status: number) => ({ ok: false, status, json: () => Promise.resolve({ error: 'x' }) }) as Response;
@@ -46,6 +52,7 @@ describe('StorageRunway', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
     fetchWithAuth.mockReset();
+    Object.assign(session, { scope: 'partner', permissions: [{ resource: '*', action: '*' }] });
     window.history.replaceState(null, '', '/analytics');
   });
 
@@ -95,6 +102,22 @@ describe('StorageRunway', () => {
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('7.1 TB / 8 TB');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('Org B');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('/volume1');
+  });
+
+  it('leads from the organization and the site of a volume to their pages', async () => {
+    await renderWith({ ...fixture, data: [{ ...VOL_1, siteId: 'site-1', siteName: 'Main office' }] });
+    const row = within(rowFor(VOL_1.volumeId));
+    expect(row.getByRole('link', { name: 'Org A' })).toHaveAttribute('href', `/organizations/${VOL_1.orgId}`);
+    expect(row.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', '/sites/site-1');
+  });
+
+  it('names them as text to a person who may open neither', async () => {
+    session.permissions = [{ resource: 'devices', action: 'read' }];
+    await renderWith({ ...fixture, data: [{ ...VOL_1, siteId: 'site-1', siteName: 'Main office' }] });
+    const row = within(rowFor(VOL_1.volumeId));
+    expect(row.getByText('Org A')).toBeInTheDocument();
+    expect(row.getByText('Main office')).toBeInTheDocument();
+    expect(row.getAllByRole('link').map((link) => link.textContent)).toEqual(['SRV-01']);
   });
 
   it('prints terabyte sizes and paces with two decimals', async () => {

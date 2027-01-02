@@ -29,6 +29,8 @@ import { Drawer } from '../shared/Drawer';
 import { formatMoney } from '../billing/shared/format';
 import CatalogEnrichButton from '../catalog/CatalogEnrichButton';
 import PolishButton from '../catalog/PolishButton';
+import { OrgName } from './OrgName';
+import { SortedList } from './SortedList';
 import { useUnsavedForm } from './unsavedForms';
 import { useDiscardGuard } from './useDiscardGuard';
 
@@ -63,18 +65,15 @@ interface Props {
   onSaved: () => void;
 }
 
-/** Map a server bundle error code to a short user-facing message. */
-function bundleFriendly(code: string): string | undefined {
-  switch (code) {
-    case 'BUNDLE_NESTED': return 'A bundle component cannot itself be a bundle.';
-    case 'BUNDLE_SELF_REFERENCE': return 'A bundle cannot contain itself.';
-    case 'BUNDLE_CROSS_PARTNER': return 'Components must belong to your catalog.';
-    case 'BUNDLE_COMPONENT_NOT_FOUND': return 'One or more components no longer exist.';
-    case 'BUNDLE_DUPLICATE_COMPONENT': return 'Each component can only be added once.';
-    case 'NOT_A_BUNDLE': return 'This item is not a bundle.';
-    default: return undefined;
-  }
-}
+/** Why the server refused the components, by its code. */
+const BUNDLE_REFUSED: Record<string, string> = {
+  BUNDLE_NESTED: 'catalogItemEditorDrawer.bundleRefused.nested',
+  BUNDLE_SELF_REFERENCE: 'catalogItemEditorDrawer.bundleRefused.selfReference',
+  BUNDLE_CROSS_PARTNER: 'catalogItemEditorDrawer.bundleRefused.crossPartner',
+  BUNDLE_COMPONENT_NOT_FOUND: 'catalogItemEditorDrawer.bundleRefused.notFound',
+  BUNDLE_DUPLICATE_COMPONENT: 'catalogItemEditorDrawer.bundleRefused.duplicate',
+  NOT_A_BUNDLE: 'catalogItemEditorDrawer.bundleRefused.notABundle',
+};
 
 /** The API's default for an item that is created without `taxable` (`createCatalogItemSchema`). */
 const NEW_ITEM_TAXABLE = true;
@@ -449,7 +448,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       setNewOverridePrice('');
       setNewOverrideCurrency('');
     } catch (err) {
-      handleActionError(err, 'Could not set the override. Retry.');
+      handleActionError(err, t('catalogItemEditorDrawer.couldNotSetTheOverrideRetry'));
     } finally {
       setOverrideBusy(false);
     }
@@ -467,7 +466,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       });
       setOverrides((cur) => cur.filter((o) => o.orgId !== orgId));
     } catch (err) {
-      handleActionError(err, 'Could not remove the override. Retry.');
+      handleActionError(err, t('catalogItemEditorDrawer.couldNotRemoveTheOverrideRetry'));
     } finally {
       setOverrideBusy(false);
     }
@@ -486,7 +485,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       });
       setImageVersion((v) => v + 1);
     } catch (err) {
-      handleActionError(err, 'Could not upload the image. Retry.');
+      handleActionError(err, t('catalogItemEditorDrawer.couldNotUploadTheImageRetry'));
     } finally {
       setImageBusy(false);
       if (imageInputRef.current) imageInputRef.current.value = '';
@@ -508,7 +507,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       setImageVersion((v) => v + 1);
       setImageUrl('');
     } catch (err) {
-      handleActionError(err, 'Could not import the image from that URL. Retry.');
+      handleActionError(err, t('catalogItemEditorDrawer.couldNotImportTheImageFromThatURLRetry'));
     } finally {
       setImageBusy(false);
     }
@@ -526,7 +525,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       });
       setImageVersion((v) => v + 1);
     } catch (err) {
-      handleActionError(err, 'Could not remove the image. Retry.');
+      handleActionError(err, t('catalogItemEditorDrawer.couldNotRemoveTheImageRetry'));
     } finally {
       setImageBusy(false);
     }
@@ -670,7 +669,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             showOnInvoice: c.showOnInvoice,
           }))),
           errorFallback: t('catalogItemEditorDrawer.bundleComponentsCouldNotBeSavedRetry'),
-          friendly: bundleFriendly,
+          friendly: (code) => (BUNDLE_REFUSED[code] ? t(/* i18n-dynamic */ BUNDLE_REFUSED[code]) : undefined),
           onUnauthorized: UNAUTHORIZED,
         });
         moreSaved = true;
@@ -685,7 +684,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       if (moreSaved) onSaved();
       onClose();
     } catch (err) {
-      handleActionError(err, 'Save failed. Retry.');
+      handleActionError(err, t('catalogItemEditorDrawer.saveFailedRetry'));
     } finally {
       setSaving(false);
     }
@@ -1200,30 +1199,35 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                 <p className="py-2 text-center text-xs text-muted-foreground" data-testid="catalog-org-pricing-empty">
                   {t('catalogItemEditorDrawer.noOverridesEveryOrganizationIsBilledTheBasePrice')}</p>
               ) : (
-                <ul className="space-y-1.5">
-                  {overrides.map((o) => (
-                    <li
-                      key={o.orgId}
-                      className="flex items-center gap-2 rounded-md border bg-background p-2 text-sm"
-                      data-testid={`catalog-override-row-${o.orgId}`}
-                    >
-                      <a href={`/organizations/${o.orgId}`} className="min-w-0 flex-1 truncate text-primary hover:underline">{orgNameFor(o.orgId)}</a>
-                      <span className="tabular-nums" data-testid={`catalog-override-price-${o.orgId}`}>{formatMoney(o.unitPrice, o.currencyCode)}</span>
-                      <button
-                        type="button"
-                        onClick={() => void deleteOverride(o.orgId)}
-                        disabled={overrideBusy}
-                        aria-label={t('catalogItemEditorDrawer.removeOverride', { organization: orgNameFor(o.orgId) })}
-                        data-testid={`catalog-override-remove-${o.orgId}`}
-                        className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"
-                      >
-                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M3 6h18M8 6V4h8v2m-9 0v14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <SortedList rows={overrides} testId="catalog-overrides" inAddress={false}
+                  valueOf={{ organization: (o) => orgNameFor(o.orgId) }} labels={{ organization: t('common:labels.organization') }}>
+                  {(shown) => (
+                    <ul className="space-y-1.5">
+                      {shown.map((o) => (
+                        <li
+                          key={o.orgId}
+                          className="flex items-center gap-2 rounded-md border bg-background p-2 text-sm"
+                          data-testid={`catalog-override-row-${o.orgId}`}
+                        >
+                          <span className="flex min-w-0 flex-1"><OrgName id={o.orgId} name={orgNameFor(o.orgId)} /></span>
+                          <span className="tabular-nums" data-testid={`catalog-override-price-${o.orgId}`}>{formatMoney(o.unitPrice, o.currencyCode)}</span>
+                          <button
+                            type="button"
+                            onClick={() => void deleteOverride(o.orgId)}
+                            disabled={overrideBusy}
+                            aria-label={t('catalogItemEditorDrawer.removeOverride', { organization: orgNameFor(o.orgId) })}
+                            data-testid={`catalog-override-remove-${o.orgId}`}
+                            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"
+                          >
+                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M3 6h18M8 6V4h8v2m-9 0v14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </SortedList>
               )}
 
               {!detailLoading && !detailLoadFailed && (

@@ -342,6 +342,11 @@ describe('POST /devices/query and /query/counts: a one-item list where one value
       ['lastSeenAt', 'before', new Date(now - 5 * day).toISOString(), ['beta']],
       ['lastSeenAt', 'after', new Date(now - 5 * day).toISOString(), ['alpha', 'gamma']],
       ['daysSinceLastSeen', 'greaterThan', 5, ['beta']],
+      // Whole days (#16141): "is 0" is a device seen today, "is 3" one seen three days ago.
+      ['daysSinceLastSeen', 'equals', 0, ['gamma']],
+      ['daysSinceLastSeen', 'equals', 3, ['alpha']],
+      ['daysSinceLastSeen', 'notEquals', 3, ['beta', 'gamma']],
+      ['daysSinceEnrolled', 'equals', 0, ['alpha', 'beta', 'gamma']],
       ['siteId', 'equals', f.p1.siteA2, ['beta']],
       ['workloadRuntimes', 'contains', 'podman', ['beta']],
       ['software.installed', 'contains', 'Browser', ['alpha']],

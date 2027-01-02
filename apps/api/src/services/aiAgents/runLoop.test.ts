@@ -4570,6 +4570,23 @@ describe('W09 run failover', () => {
     expect(yielded).toHaveLength(3);
   });
 
+  it('a reply the provider cut off mid-text (SDK 0.3.339+ emits the partial text first) → failover', async () => {
+    seedRows({ admittedOfferingId: 'p', fundingSource: 'platform' });
+    resolveModel.mockResolvedValueOnce(primary());
+    nextAgentHop.mockResolvedValueOnce({ ok: true, resolved: backup() });
+    scriptQueries([
+      [
+        { type: 'assistant', aborted: true, message: { content: [{ type: 'text', text: 'Looking at the dev' }] } },
+        { type: 'assistant', error: 'server_error', message: { content: [{ type: 'text', text: 'API Error: Connection to the API was lost' }] } },
+        errorResult(),
+      ],
+      [successResult()],
+    ]);
+    await executeAgentRun(RUN_ID);
+    expect(nextAgentHop).toHaveBeenCalledWith(expect.objectContaining({ cause: 'server_error' }));
+    expect(reserveAiBudget).toHaveBeenCalledTimes(2);
+  });
+
   // PR #7775 review: the CLI is only aborted for a backup that can actually serve.
   it('a fallback list but no usable backup → no abort; the CLI\'s retries run out, W03 behaviour', async () => {
     seedRows({ admittedOfferingId: 'p', fundingSource: 'platform' });

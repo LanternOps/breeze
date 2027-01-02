@@ -1,3 +1,4 @@
+import { readAs } from '@/__tests__/readerSettings';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -36,6 +37,34 @@ const dayBucketResponse = (timestamps: string[]): Response =>
       ]
     })
   }) as unknown as Response;
+
+describe('a query that fails', () => {
+  const run = () => {
+    render(<QueryBuilder deviceIds={['dev-1']} onQueryResult={() => {}} />);
+    fireEvent.click(screen.getByRole('button'));
+  };
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each<[string, () => void]>([
+    ['an answer without a reason', () => fetchMock.mockResolvedValueOnce({ ok: false, status: 502, statusText: 'Bad Gateway', json: async () => { throw new SyntaxError('x'); } } as unknown as Response)],
+    ['no answer', () => fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))],
+  ])('with %s says so in the words of the page', async (_what, fail) => {
+    fail();
+    run();
+    expect(await screen.findByText('Failed to execute query')).toBeInTheDocument();
+    expect(screen.queryByText(/Bad Gateway|Failed to fetch/)).toBeNull();
+  });
+
+  it('keeps the reason that the server gives', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400, statusText: 'x', json: async () => ({ error: 'Too many devices' }) } as unknown as Response);
+    run();
+    expect(await screen.findByText('Too many devices')).toBeInTheDocument();
+  });
+});
 
 async function runQuery(timeRange: '1h' | '24h' | '7d' | '30d'): Promise<QueryResult> {
   const onQueryResult = vi.fn<(result: QueryResult) => void>();
@@ -102,5 +131,13 @@ describe.each(ZONES)('Query Builder day buckets keep their calendar date (TZ=%s,
     expect(result.interval).toBe(interval);
     const data = (result.series[0] as { data: Array<{ timestamp: string }> }).data;
     expect(data[0].timestamp).toBe('2026-10-22T07:00:00.000Z');
+  });
+});
+
+describe('formatAxisLabel in the language of the console', () => {
+  readAs();
+
+  it('labels a plain day with that day, west of Greenwich', () => {
+    expect(formatAxisLabel('2026-10-22')).toBe('22. Okt.');
   });
 });

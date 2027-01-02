@@ -7,7 +7,12 @@ vi.mock("../../lib/authScope", () => ({
   useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: null, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: true } }),
+}));
+vi.mock("@/lib/permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("../../stores/orgStore", () => ({
   useOrgStore: (selector: (s: { organizations: Array<{ id: string; name: string }> }) => unknown) =>
@@ -191,7 +196,7 @@ describe("BackupProvidersIntegration", () => {
 
   it("loads the customer mapping grid for each connection", async () => {
     routeFetch([conn], [
-      { id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer", vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12, lastSeenAt: null },
+      { id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer", vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, lastSeenAt: null },
     ]);
     render(<BackupProvidersIntegration />);
     expect(await screen.findByTestId("backup-mapping-row-cust-1")).toBeInTheDocument();
@@ -224,7 +229,7 @@ describe("BackupProvidersIntegration", () => {
   });
 
   it("keeps the customers of the other connections when one read fails, and Retry reads only the failed one", async () => {
-    const customer = { id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer", vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12, lastSeenAt: null };
+    const customer = { id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer", vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, lastSeenAt: null };
     let fail = true;
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);

@@ -354,6 +354,15 @@ describe('a setting, where the newest command wins', () => {
     expect(await resentAfter('set_log_level', (older) => insert(older, type, ms, set))).toBe(true);
   });
 
+  // #16022: two of one transaction have the same created_at. The one written later is the newer.
+  it.each([
+    ['the later one is lost: it is sent again', -1, true],
+    ['the earlier one is lost: it is not', 1, false],
+  ])('of two queued in one transaction, one finished, %s', async (_name, written, resent) => {
+    const done = { status: 'completed', executedAt: new Date(), completedAt: new Date() };
+    expect(await resentAfter('set_log_level', (lost) => insert(lost, 'set_log_level', 0, { ...done, queueSeq: lost.queueSeq! + written }))).toBe(resent);
+  });
+
   it('a newer one queued while the older is on its way out is written after it', async () => {
     const { id, socket, request } = await asking('set_auto_update', { enabled: false });
     const record = onRecord(id, 'hold');

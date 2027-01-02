@@ -81,6 +81,7 @@ func shouldStopForLifetime(now, startWall, lastActivity time.Time, policy Sessio
 func ResolveSessionPolicyFromIPC(r ipc.DesktopStartRequest) SessionPolicy {
 	p := DefaultSessionPolicy()
 	p.RelayOnly = r.RelayOnly
+	p.KeepWallpaper = r.KeepWallpaper
 	if r.ClipboardHostToViewer != nil {
 		p.ClipboardHostToViewer = *r.ClipboardHostToViewer
 	}

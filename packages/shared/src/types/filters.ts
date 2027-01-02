@@ -85,7 +85,7 @@ export interface FilterFieldDefinition {
   type: FilterFieldType;
   operators: FilterOperator[];
   enumValues?: string[];
-  /** Display text per enum value, when the value is an id. */
+  /** Display text per enum value, when the value is an id; of a yes/no field, for `true` and `false` in place of Yes and No. */
   enumLabels?: Record<string, string>;
   description?: string;
   computed?: boolean;

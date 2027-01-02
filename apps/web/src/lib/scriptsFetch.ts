@@ -72,9 +72,11 @@ export interface FetchAllScriptsOptions {
  * a complete one, which is the bug being fixed.
  *
  * `T` is an unchecked assertion about untyped JSON, same as `asList<T>` — pass
- * it where the caller already has a row type, leave it off otherwise.
+ * it where the caller already has a row type, leave it off otherwise. The rows
+ * come without the script body, so a row type with `content` does not compile;
+ * read `/scripts/:id` for it.
  */
-export async function fetchAllScripts<T = Record<string, unknown>>(
+export async function fetchAllScripts<T extends { id?: unknown; content?: never } = { [key: string]: unknown; content?: never }>(
   options: FetchAllScriptsOptions = {},
 ): Promise<ScriptsListResponse<T>> {
   const pageLimit = options.pageLimit ?? PAGE_LIMIT;
@@ -96,6 +98,7 @@ export async function fetchAllScripts<T = Record<string, unknown>>(
     if (options.orgId) params.set('orgId', options.orgId);
     params.set('limit', String(pageLimit));
     params.set('page', String(pageNum + 1));
+    params.set('includeContent', 'false');
 
     const resp = await fetcher(`/scripts?${params.toString()}`);
     if (!resp.ok) throw resp;

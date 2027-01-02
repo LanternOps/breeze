@@ -65,8 +65,17 @@ vi.mock('../services/redis', async (importOriginal) => ({
 }));
 
 import {
-  AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS, AGENT_SOCKET_REVALIDATE_BATCH, handleTrustChanged, registerConnection, revalidateLocalAgentSockets, sendCommandToAgent,
+  AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS,
+  AGENT_SOCKET_REVALIDATE_BATCH,
+  AGENT_SOCKET_REVALIDATE_CONCURRENCY,
+  createAgentWsHandlers,
+  handleTrustChanged,
+  isAgentConnected,
+  registerConnection,
+  revalidateLocalAgentSockets,
+  sendCommandToAgent,
 } from './agentWs';
+import { getRedis } from '../services/redis';
 
 const HASH = 'a'.repeat(64);
 type FakeWs = { readyState: number; send: Mock; close: Mock<(code?: number, reason?: string) => void> };
@@ -323,5 +332,82 @@ describe('the socket re-check: the trust of the partner', () => {
     vi.stubEnv('PARTNER_TRUST_MODE', 'off');
     await check([device('trusted')]);
     expect(dbSeam.trustReads).toBe(0);
+  });
+});
+
+describe('the batched socket re-check: how long a pass takes (#14299)', () => {
+  it('two batches run side by side, never more, and a pass where every batch times out ends in half the time', async () => {
+    for (let i = 0; i < 3 * AGENT_SOCKET_REVALIDATE_BATCH + 1; i += 1) connect();
+    dbSeam.answers = [never];
+    let ended = false;
+    const pass = revalidateLocalAgentSockets().finally(() => { ended = true; });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(AGENT_SOCKET_REVALIDATE_CONCURRENCY).toBe(2);
+    expect(dbSeam.batches).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS - 1);
+    expect(dbSeam.batches).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dbSeam.batches).toHaveLength(4);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS);
+    expect((await pass).batches).toEqual({ checked: 0, timeout: 4, failed: 0 });
+  });
+
+  it('a pass that is told to stop starts no further batch', async () => {
+    for (let i = 0; i < 3 * AGENT_SOCKET_REVALIDATE_BATCH; i += 1) connect();
+    dbSeam.answers = [never];
+    let stopped = false;
+    const pass = revalidateLocalAgentSockets(() => stopped);
+    await vi.advanceTimersByTimeAsync(0);
+    stopped = true;
+    await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS);
+    expect((await pass).batches.timeout).toBe(2);
+    expect(dbSeam.batches).toHaveLength(2);
+  });
+});
+
+describe('the batched socket re-check: a socket it could not close, or that is not installed yet (#14299)', () => {
+  it('a denied socket whose close throws stays open, so the next pass closes it', async () => {
+    const { agentId, ws } = connect();
+    dbSeam.answers = [async () => [row(agentId, { status: 'decommissioned' })]];
+    ws.close.mockImplementationOnce(() => { throw new Error('socket fault'); });
+
+    expect((await revalidateLocalAgentSockets()).closed).toBe(0);
+    ws.close.mockImplementationOnce(() => { ws.readyState = 2; });
+    expect((await revalidateLocalAgentSockets()).closed).toBe(1);
+    expect(ws.close).toHaveBeenCalledTimes(2);
+    expect(ws.close).toHaveBeenLastCalledWith(4001, 'Device no longer authorized');
+    // Closing: no third close.
+    expect((await revalidateLocalAgentSockets()).closed).toBe(0);
+    expect(ws.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('a socket that still waits for a subscription is re-checked, and is not installed after its close', async () => {
+    let subscribed!: () => void;
+    const waiting = new Promise<void>((resolve) => { subscribed = resolve; });
+    vi.mocked(getRedis).mockReturnValue({
+      duplicate: () => ({ on: vi.fn(), subscribe: () => waiting, disconnect: vi.fn() }),
+    } as unknown as ReturnType<typeof getRedis>);
+    const agentId = 'recheck-opening';
+    const ws: FakeWs = { readyState: 1, send: vi.fn(), close: vi.fn<(code?: number, reason?: string) => void>() };
+    const handlers = createAgentWsHandlers(agentId, { ...identityOf(agentId), credentialTokenHash: HASH } as Parameters<typeof createAgentWsHandlers>[1]);
+    const open = handlers.onOpen({}, ws as never);
+    await vi.advanceTimersByTimeAsync(0);
+
+    dbSeam.answers = [async () => [row(agentId)]];
+    expect(await revalidateLocalAgentSockets()).toEqual({ closed: 0, batches: { checked: 1, timeout: 0, failed: 0 } });
+    dbSeam.answers = [async () => [row(agentId, { status: 'decommissioned' })]];
+    dbSeam.batches = [];
+    ws.close.mockImplementation(() => { ws.readyState = 3; });
+    expect((await revalidateLocalAgentSockets()).closed).toBe(1);
+    expect(ws.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
+
+    subscribed();
+    await open;
+    expect(isAgentConnected(agentId)).toBe(false);
+    dbSeam.batches = [];
+    await revalidateLocalAgentSockets();
+    expect(dbSeam.batches).toEqual([]);
   });
 });

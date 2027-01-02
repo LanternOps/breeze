@@ -115,7 +115,8 @@ export interface ElevationRequest {
   enforcementReason?: PamUserDecisionEnforcementReason | string | null;
   // Whether Breeze still tries to have the end confirmed; null when there is
   // nothing (more) to confirm.
-  cleanupState?: 'trying' | 'waiting' | 'stopped' | null;
+  // `unconfirmed` is this page's own: the server took the revocation and has not said more yet.
+  cleanupState?: 'trying' | 'waiting' | 'stopped' | 'unconfirmed' | null;
   // Breeze ended it because another elevation on the device had to end.
   endedWithAnother?: boolean;
   // What a remediation approval covers, as recorded when approval was
@@ -183,6 +184,8 @@ export interface PamRule {
   enabled: boolean;
   priority: number;
   matchSigner?: string | null;
+  /** SHA-256 of the signing certificate; set through the API only. */
+  matchSignerThumbprint?: string | null;
   matchSignerGroupId?: string | null;
   matchHash?: string | null;
   matchPathGlob?: string | null;

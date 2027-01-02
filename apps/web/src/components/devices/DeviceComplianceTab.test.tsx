@@ -157,3 +157,23 @@ describe('DeviceComplianceTab', () => {
     expect(screen.getByText('Failed to load compliance status')).toBeInTheDocument();
   });
 });
+
+describe('DeviceComplianceTab, the policy of a check', () => {
+  const row = (id: string, configPolicyId: string | null) => ({
+    id, policyId: null, configPolicyId, configItemName: `Check ${id}`, deviceId: 'dev-1', status: 'compliant',
+    details: {}, lastCheckedAt: null, updatedAt: null,
+  });
+
+  it('names the policy, opens that policy, and says so when no name came', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: [row('a', 'link-1'), row('b', 'link-2')],
+      ruleInfo: { 'link-1': [{ configPolicyId: 'pol-9', configPolicyName: 'Workstation baseline', featureLinkId: 'link-1' }] },
+    }));
+    render(<DeviceComplianceTab deviceId="dev-1" />);
+
+    expect(await screen.findByRole('link', { name: 'Workstation baseline' })).toHaveAttribute('href', '/configuration-policies/pol-9');
+    const unnamed = screen.getByText('Check b').closest('tr')!;
+    expect(unnamed).toHaveTextContent('Unknown');
+    expect(unnamed.querySelector('a')).toBeNull();
+  });
+});

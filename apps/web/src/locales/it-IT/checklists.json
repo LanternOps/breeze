@@ -6,7 +6,9 @@
     "addPlaceholder": "Aggiungi un passaggio",
     "add": "Aggiungi",
     "internalOnly": "Interno — mai mostrato al cliente",
-    "detailPlaceholder": "Nota facoltativa per questo passaggio"
+    "detailPlaceholder": "Nota facoltativa per questo passaggio",
+    "start": "Aggiungi checklist",
+    "createTemplate": "Crea un modello di checklist per riutilizzare i passaggi"
   },
   "actions": {
     "moveUp": "Sposta su",

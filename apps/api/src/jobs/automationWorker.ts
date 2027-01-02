@@ -52,6 +52,7 @@ import {
   scanScheduledAutomations,
   resolveAutomationsForDevice,
   resolveAutomationsForDeviceWithPolicy,
+  resolveAutomationsForDevicesWithPolicy,
   resolveMaintenanceConfigForDevice,
   isInMaintenanceWindow,
   type ScheduledAutomationWithTarget,
@@ -102,7 +103,7 @@ import {
   leaveOutRunDevicesInMaintenance,
 } from '../services/automationRunExecutionClaim';
 import { reconcileAutomationRun } from '../services/automationActionResults';
-import { checkDeviceMaintenanceWindows } from '../services/maintenanceWindowBatch';
+import { checkDeviceMaintenanceWindows, resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
 import { getUserPermissions, canAccessSite } from '../services/permissions';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../services/auditEvents';
 import { createExecutionTargetScan, auditRefusedExecutionGroups, type ExecutionTargetScan } from '../services/executionTargetGating';
@@ -154,6 +155,9 @@ const runOutsideDbAccess = <T>(fn: () => T): T => {
   const outside = dbModule.runOutsideDbContext;
   return typeof outside === 'function' ? outside(fn) : fn();
 };
+
+/** Devices per bulk read of maintenance settings. */
+const MAINTENANCE_READ_CHUNK = 500;
 
 /** Check if a Drizzle/Postgres error is "relation does not exist" (42P01). */
 function isRelationNotFoundError(error: unknown): boolean {
@@ -1541,24 +1545,15 @@ async function devicesWonByPolicyAutomation(
   let unresolved = 0;
   // The resolver judges each device's candidate groups whole, as the group
   // assignment's own run does; with one scan each group is read once for the set.
-  const scan = createExecutionTargetScan();
-  const WINNER_BATCH_SIZE = 50;
-  for (let i = 0; i < deviceIds.length; i += WINNER_BATCH_SIZE) {
-    const batch = deviceIds.slice(i, i + WINNER_BATCH_SIZE);
-    const resolvedBatch = await Promise.all(
-      batch.map(async (deviceId) => ({
-        deviceId,
-        // A device whose automations cannot be resolved is skipped, not assumed
-        // to win: an unresolvable device is a denial, not an absence of
-        // constraint.
-        resolved: await resolveAutomationsForDeviceWithPolicy(deviceId, db, { scan }),
-      })),
-    );
-    for (const { deviceId, resolved } of resolvedBatch) {
-      if (!resolved) unresolved++;
-      if (!resolved || resolved.configPolicyId !== policyId) continue;
-      if (resolved.automations.some((a) => a.id === cpAutomationId)) winners.push(deviceId);
-    }
+  const resolvedByDevice = await resolveAutomationsForDevicesWithPolicy(deviceIds, { scan: createExecutionTargetScan() });
+  for (const deviceId of deviceIds) {
+    // A device whose automations cannot be resolved is skipped, not assumed
+    // to win: an unresolvable device is a denial, not an absence of
+    // constraint.
+    const resolved = resolvedByDevice.get(deviceId);
+    if (!resolved) unresolved++;
+    if (!resolved || resolved.configPolicyId !== policyId) continue;
+    if (resolved.automations.some((a) => a.id === cpAutomationId)) winners.push(deviceId);
   }
   return { winners, unresolved };
 }
@@ -1914,24 +1909,37 @@ async function processTriggerConfigPolicySchedule(
   const maintenanceInstants = [new Date(), new Date(data.scanAt)];
   const eligibleDeviceIds: string[] = [];
   let maintenanceCheckErrors = 0;
-  for (const deviceId of allDeviceIds) {
-    try {
-      const maintenanceSettings = await resolveMaintenanceConfigForDevice(deviceId);
-      if (maintenanceSettings) {
-        const suppressed = maintenanceInstants.some((at) => {
-          const windowStatus = isInMaintenanceWindow(maintenanceSettings, at);
-          return windowStatus.active && windowStatus.suppressAutomations;
-        });
-        if (suppressed) {
-          continue;
+  for (let i = 0; i < allDeviceIds.length; i += MAINTENANCE_READ_CHUNK) {
+    const chunk = allDeviceIds.slice(i, i + MAINTENANCE_READ_CHUNK);
+    // A chunk that cannot be read in bulk is read device by device below. A
+    // device whose settings cannot be resolved is then left out on its own; an
+    // SQL error in a single read still ends the job.
+    const settingsByDevice = await runInSavepoint(() => resolveMaintenanceSettingsForDevices(chunk)).catch((err: unknown) => {
+      console.warn(`[AutomationWorker] Bulk maintenance read failed for ${chunk.length} devices, reading them one by one:`, err);
+      captureException(err);
+      return null;
+    });
+    for (const deviceId of chunk) {
+      try {
+        const maintenanceSettings = settingsByDevice
+          ? settingsByDevice.get(deviceId)
+          : await resolveMaintenanceConfigForDevice(deviceId);
+        if (maintenanceSettings) {
+          const suppressed = maintenanceInstants.some((at) => {
+            const windowStatus = isInMaintenanceWindow(maintenanceSettings, at);
+            return windowStatus.active && windowStatus.suppressAutomations;
+          });
+          if (suppressed) {
+            continue;
+          }
         }
+        eligibleDeviceIds.push(deviceId);
+      } catch (err) {
+        // If maintenance check fails, exclude the device (fail-closed) to avoid
+        // running automations during an active maintenance window we can't verify.
+        maintenanceCheckErrors++;
+        console.warn(`[AutomationWorker] Maintenance check failed for device ${deviceId}, excluding from run:`, err);
       }
-      eligibleDeviceIds.push(deviceId);
-    } catch (err) {
-      // If maintenance check fails, exclude the device (fail-closed) to avoid
-      // running automations during an active maintenance window we can't verify.
-      maintenanceCheckErrors++;
-      console.warn(`[AutomationWorker] Maintenance check failed for device ${deviceId}, excluding from run:`, err);
     }
   }
 
@@ -1956,12 +1964,8 @@ async function processTriggerConfigPolicySchedule(
   // WINNING automation assignment — by the same hierarchy resolution the rest of
   // the product uses — is this dispatch's policy, so exactly one of them runs it.
   //
-  // Batched rather than a bare sequential `for await`: this runs on top of the
-  // per-device maintenance loop above, so a naive loop would DOUBLE the
-  // sequential round trips on a path a partner-wide automation can point at a
-  // whole MSP fleet, every minute. Same shape as
-  // `resolveAllVulnerabilityEnabledDevices`, which solves the same
-  // "verify each candidate through a full hierarchy resolution" problem.
+  // Resolved in bulk: a partner-wide automation can point this path at a whole
+  // MSP fleet, every minute.
   const { winners, unresolved: unresolvedDevices } = await devicesWonByPolicyAutomation(
     eligibleDeviceIds,
     assignedPolicyId,

@@ -334,7 +334,7 @@ describe('WispMemoryPage', () => {
     expect(text).not.toContain('c-9');
   });
 
-  it('a retraction that answers late leaves the question about another memory open', async () => {
+  it('the question stays open until the retraction has answered, and the next one is about the other memory', async () => {
     let release = () => {};
     mocks.fetchWithAuth.mockImplementation(async (url: string) => {
       if (!url.endsWith('/retract')) return response({ blocks: [block(), block({ id: 'b2', subjectKey: 'two' })] });
@@ -345,9 +345,10 @@ describe('WispMemoryPage', () => {
     fireEvent.click(await screen.findByTestId(`wisp-memory-retract-${BLOCK_ID}`));
     fireEvent.click(await screen.findByTestId('wisp-memory-retract-confirm'));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.getByTestId('wisp-memory-retract-dialog')).toBeInTheDocument();
+    await act(async () => { release(); });
     await waitFor(() => expect(screen.queryByTestId('wisp-memory-retract-dialog')).toBeNull());
     fireEvent.click(screen.getByTestId('wisp-memory-retract-b2'));
-    await act(async () => { release(); });
     expect(screen.getByTestId('wisp-memory-retract-dialog').textContent).toContain('"subject":"two"');
   });
 
@@ -410,7 +411,9 @@ describe('WispMemoryPage', () => {
     unmount();
     mocks.fetchWithAuth.mockImplementation(async () => response({ blocks: rows(499) }));
     render(<WispMemoryPage />);
-    await screen.findByText('s498');
+    await screen.findByText('s0');
+    fireEvent.click(screen.getByTestId('wisp-memory-pager-last'));
+    expect(screen.getByText('s498')).toBeInTheDocument();
     expect(screen.queryByTestId('wisp-memory-truncated')).toBeNull();
   }, 30_000);
 
@@ -523,6 +526,14 @@ describe('WispMemoryPage', () => {
     await waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(1));
     expect(mocks.loadSession).toHaveBeenCalledWith(SESSION_ID);
     expect(mocks.loadSession.mock.invocationCallOrder[0]).toBeLessThan(mocks.open.mock.invocationCallOrder[0]);
+  });
+
+  it('From conversation is not offered for what a colleague told Wisp: their conversation opens only for them', async () => {
+    mocks.fetchWithAuth.mockImplementation(async () =>
+      response({ blocks: [block({ sourceSessionId: SESSION_ID, ownerUserId: 'u2' })] }));
+    render(<WispMemoryPage />);
+    await screen.findByTestId('wisp-memory-table');
+    expect(screen.queryByTestId('wisp-memory-from-conversation')).toBeNull();
   });
 
   it('From conversation: a session that cannot be restored toasts an error and does not open an empty panel', async () => {

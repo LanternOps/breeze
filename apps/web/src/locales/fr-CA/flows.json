@@ -78,6 +78,12 @@
     "back": "Retour aux flux",
     "trigger": "Déclencheur",
     "inputs": "Entrées",
+    "inputType": {
+      "string": "Texte",
+      "number": "Nombre",
+      "boolean": "Oui ou non",
+      "uuid": "Identifiant"
+    },
     "steps": "Étapes",
     "version": "Révision {{version}}",
     "quietPeriod": "Période de silence : {{duration}}",
@@ -99,6 +105,7 @@
     "slug": "Identifiant"
   },
   "step": {
+    "numbered": "Étape {{n}} : {{what}}",
     "tool": "Outil",
     "tier": "Niveau {{tier}}",
     "approval": "Approbation",
@@ -126,7 +133,7 @@
     },
     "notify": {
       "channel": "Canal : {{channel}}",
-      "openDelivery": "Ouvrir les paramètres de livraison"
+      "chooseScope": "(choisissez {{scope}} dans l’en-tête pour l’ouvrir)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -314,9 +321,30 @@
   "runDetail": {
     "title": "Exécution du flux",
     "object": "exécution du flux",
-    "back": "Retour aux exécutions",
     "awaitingApproval": "Cette exécution est suspendue jusqu'à ce que quelqu'un approuve une étape.",
     "openApprovals": "Ouvrir les approbations",
+    "openRequest": "Ouvrir la demande",
+    "openRequestOfItem": "Ouvrir la demande de {{step}}, élément {{index}}",
+    "cancel": {
+      "title": "Annuler cette exécution de {{flow}} ?",
+      "message": "L’exécution pour {{org}} s’arrête et ne peut pas être reprise. Ce que ses étapes ont fait n’est pas annulé.",
+      "done": "Déjà terminées",
+      "underWay": "En cours",
+      "notStarted": "Pas encore commencées",
+      "none": "Aucune",
+      "mayFinish": "Ce que cette étape fait en ce moment peut encore se terminer.",
+      "requestWithdrawn": "Si sa demande d’approbation est encore ouverte, elle est retirée. Une action déjà approuvée peut encore se terminer.",
+      "keep": "Garder l’exécution",
+      "meanwhile": "Une étape peut commencer ou se terminer avant l’arrêt de l’exécution.",
+      "requested": "Annulation demandée. L’exécution n’est pas encore annulée."
+    },
+    "again": {
+      "button": "Lancer de nouveau",
+      "hint": "Lance une nouvelle exécution du flux tel qu’il est maintenant. Cette exécution reste telle quelle.",
+      "hintInputs": "Les entrées sont à saisir de nouveau.",
+      "readFailed": "Impossible de vérifier si ce flux peut être lancé de nouveau.",
+      "orgUnavailable": "L’organisation de l’exécution précédente n’est pas disponible. Choisissez l’organisation de la nouvelle exécution."
+    },
     "error": {
       "step_failed": "Une étape a échoué.",
       "rejected": "Un approbateur a refusé une étape.",
@@ -366,11 +394,26 @@
       },
       "input": "Entrée",
       "output": "Sortie",
+      "records": {
+        "script": "Script exécuté :",
+        "devices": {
+          "all": "Appareils :",
+          "sent": "Envoyé à :",
+          "failed": "Envoi impossible à :",
+          "skipped": "Ignorés, hors ligne :",
+          "leftOut": "Exclus, fenêtre de maintenance :",
+          "sentOrLeftOut": "Envoyé à, ou exclus en raison d’une fenêtre de maintenance :"
+        },
+        "more": "et {{number}} de plus, voir les données ci-dessous",
+        "none": "Aucun"
+      },
       "truncated": "La sortie a été raccourcie parce qu'elle était trop volumineuse.",
       "notReached": "Non atteinte",
       "pending": "En attente",
       "item": "Élément {{index}}",
-      "approver": "Approbateur : {{id}}",
+      "approver": "Approuvée par {{name}}",
+      "approverSelf": "Approuvée par vous",
+      "approverUnknown": "Approuvée par une autre personne (nom non disponible)",
       "attempt": "Tentative {{n}}",
       "show": "Afficher les détails",
       "hide": "Masquer les détails",
@@ -379,14 +422,13 @@
       "pruned": "Les détails ont été supprimés par la politique de conservation.",
       "redacted": "Les détails de l’étape ne sont pas accessibles avec votre niveau d’accès.",
       "aiUsage": "IA : {{input}} jetons en entrée, {{output}} en sortie, {{cost}}",
+      "costBelow": "moins de {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Exécution introuvable.",
     "alreadyTerminal": "Cette exécution est déjà terminée.",
     "loadFailed": "Impossible de charger cette exécution.",
-    "retry": "Réessayer",
     "version": "Révision {{version}}, publication n° {{seq}}",
-    "org": "Organisation : {{org}}",
     "waitingUntil": "En attente jusqu’à {{time}}",
     "queuedNote": "En file d’attente. En attente d’un emplacement d’exécution libre.",
     "paused": "Mises à jour en direct suspendues.",
@@ -404,7 +446,8 @@
     "runCancelled": "Exécution annulée",
     "draftSaved": "Brouillon enregistré",
     "draftDeleted": "Brouillon supprimé",
-    "saved": "Flux enregistré"
+    "saved": "Flux enregistré",
+    "cancelRequested": "Annulation demandée"
   },
   "disable": {
     "title_one": "Désactiver le flux",
@@ -890,6 +933,7 @@
     "notFormShaped": "Le formulaire ne peut pas afficher tout le contenu de ce document ; il est donc en lecture seule ici. Modifiez plutôt le document.",
     "openDocument": "Ouvrir le document",
     "validateFailed": "Impossible de vérifier le document : {{message}}",
+    "validateNoReason": "le serveur n’a pas donné de raison",
     "conflict": "Quelqu'un d'autre a enregistré ce flux pendant que vous le modifiiez. Vos modifications sont toujours là. Rechargez pour obtenir la dernière version ; le rechargement supprime vos modifications.",
     "reload": "Recharger",
     "saveInvalid": "Le flux n'a pas été enregistré, car le document contient des erreurs. Corrigez les problèmes indiqués et enregistrez à nouveau.",

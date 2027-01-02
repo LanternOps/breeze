@@ -236,9 +236,38 @@ describe('recovery group dependencies stay inside their plan', () => {
     expect(groups.map((group) => group.dependsOnGroupId)).toEqual([null]);
 
     const added = await withSystemDbAccessContext(() => addDrPlanGroup({
-      planId: home.planId, orgId: home.orgId, values: { name: 'Tier 2', dependsOnGroupId: home.groupId },
+      planId: home.planId, orgId: home.orgId, values: { name: 'Tier 2', sequence: 2, dependsOnGroupId: home.groupId },
     }));
     expect(added.status).toBe('written');
+  });
+
+  runDb('refuses a predecessor that runs later, keeps the stored plan, and accepts the change that puts one right', async () => {
+    const home = await seedOrgPlan(); // Tier 1 has the order number 1
+    const refused = { status: 'dependency_runs_later' };
+    const add = (sequence: number) => withSystemDbAccessContext(() => addDrPlanGroup({
+      planId: home.planId, orgId: home.orgId, values: { name: 'Tier 2', sequence, dependsOnGroupId: home.groupId },
+    }));
+    const change = (groupId: string, changes: Record<string, unknown>) => withSystemDbAccessContext(() => updateDrPlanGroup({
+      planId: home.planId, orgId: home.orgId, groupId, changes,
+    }));
+    const rows = () => getTestDb().select().from(drPlanGroups).where(eq(drPlanGroups.planId, home.planId));
+
+    expect(await add(0)).toEqual(refused);
+    // Without an order number a group has 0, which is before Tier 1 too.
+    expect(await withSystemDbAccessContext(() => addDrPlanGroup({
+      planId: home.planId, orgId: home.orgId, values: { name: 'Tier 2', dependsOnGroupId: home.groupId },
+    }))).toEqual(refused);
+    expect(await rows()).toHaveLength(1);
+    const added = await add(2);
+    if (added.status !== 'written') throw new Error(added.status);
+    expect(await change(added.row.id, { sequence: 0 })).toEqual(refused);
+    expect(await change(home.groupId, { sequence: 3 })).toEqual(refused);
+    expect(await change(home.groupId, { dependsOnGroupId: added.row.id })).toEqual(refused);
+
+    // As a plan stored before the check.
+    await getTestDb().update(drPlanGroups).set({ sequence: 0 }).where(eq(drPlanGroups.id, added.row.id));
+    expect((await change(added.row.id, { name: 'Renamed' })).status).toBe('written');
+    expect((await change(added.row.id, { sequence: 1 })).status).toBe('written');
   });
 
   runDb('refuses to delete a group that another group depends on, including one this scope cannot see', async () => {

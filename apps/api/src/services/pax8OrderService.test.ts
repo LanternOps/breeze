@@ -113,6 +113,8 @@ import {
   getOrCreateDraftOrder,
   listPax8Products,
   listPax8Orders,
+  listPax8OrdersPage,
+  listPax8ProductsPage,
   removeOrderLine,
   updateOrderLine,
   validateDirectOrderLinesForSubmit,
@@ -142,6 +144,7 @@ function queryChain(rows: unknown[]) {
   chain.from = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
   chain.innerJoin = vi.fn(() => chain);
+  chain.leftJoin = vi.fn(() => chain);
   chain.for = vi.fn(() => chain);
   chain.orderBy = vi.fn(() => chain);
   chain.limit = vi.fn(async () => rows);
@@ -309,6 +312,70 @@ describe('listPax8Products', () => {
     const where = vi.mocked(chain.where as any).mock.calls[0]?.[0];
     expect(containsValue(where, 'p1')).toBe(true);
     expect(containsValue(where, true)).toBe(true);
+  });
+});
+
+/** A page read: the rows first, then the count. */
+function pageReads(rows: unknown[], total: number) {
+  const chains = [rows, [{ total }]].map((answer) => {
+    const chain: Record<string, any> = {};
+    for (const step of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'offset']) chain[step] = vi.fn(() => chain);
+    chain.then = (resolve: (value: unknown[]) => unknown, reject: (error: unknown) => unknown) =>
+      Promise.resolve(answer).then(resolve, reject);
+    mocks.db.select.mockReturnValueOnce(chain);
+    return chain;
+  });
+  return { rows: chains[0]!, count: chains[1]! };
+}
+
+describe('listPax8OrdersPage', () => {
+  it('reads one page by time and id, and counts with the same conditions', async () => {
+    const reads = pageReads([{ ...baseOrder }], 241);
+
+    await expect(listPax8OrdersPage({ partnerId: 'p1', orgId: 'o1', page: 3, limit: 50 }))
+      .resolves.toEqual({ rows: [{ ...baseOrder }], total: 241 });
+
+    expect(reads.rows.limit).toHaveBeenCalledWith(50);
+    expect(reads.rows.offset).toHaveBeenCalledWith(100);
+    expect(containsValue(reads.rows.orderBy.mock.calls[0], 'pax8_orders.updated_at')).toBe(true);
+    expect(containsValue(reads.rows.orderBy.mock.calls[0], 'pax8_orders.id')).toBe(true);
+    expect(containsValue(reads.count.where.mock.calls[0][0], 'o1')).toBe(true);
+    expect(reads.count.where.mock.calls[0][0]).toEqual(reads.rows.where.mock.calls[0][0]);
+  });
+
+  it('keeps rows and count to the organizations of the caller', async () => {
+    const some = pageReads([], 0);
+    await listPax8OrdersPage({ partnerId: 'p1', accessibleOrgIds: ['o1'], page: 1, limit: 10 });
+    const none = pageReads([], 0);
+    await listPax8OrdersPage({ partnerId: 'p1', accessibleOrgIds: [], page: 1, limit: 10 });
+
+    for (const read of [some.rows, some.count]) expect(containsValue(read.where.mock.calls[0][0], 'o1')).toBe(true);
+    for (const read of [none.rows, none.count]) expect(containsValue(read.where.mock.calls[0][0], false)).toBe(true);
+  });
+});
+
+describe('listPax8ProductsPage', () => {
+  it('searches name, product name and SKU with the wildcards escaped, and counts the same', async () => {
+    const reads = pageReads([{ pax8ProductId: 'prod-1' }], 7);
+
+    await expect(listPax8ProductsPage({ partnerId: 'p1', search: '50%_a', page: 2, limit: 5 }))
+      .resolves.toEqual({ rows: [{ pax8ProductId: 'prod-1' }], total: 7 });
+
+    const where = reads.rows.where.mock.calls[0][0];
+    expect(containsValue(where, '%50\\%\\_a%')).toBe(true);
+    for (const column of ['catalog_items.name', 'pax8_product_mappings.product_name', 'catalog_items.sku', 'pax8_product_mappings.vendor_sku_id']) {
+      expect(containsValue(where, column), column).toBe(true);
+    }
+    expect(reads.count.where.mock.calls[0][0]).toEqual(where);
+    expect(reads.count.innerJoin).toHaveBeenCalledTimes(2);
+    expect(reads.rows.limit).toHaveBeenCalledWith(5);
+    expect(reads.rows.offset).toHaveBeenCalledWith(5);
+  });
+
+  it('reads the named products only', async () => {
+    const reads = pageReads([], 0);
+    await listPax8ProductsPage({ partnerId: 'p1', productIds: ['prod-9'], page: 1, limit: 100 });
+    expect(containsValue(reads.rows.where.mock.calls[0][0], 'prod-9')).toBe(true);
   });
 });
 

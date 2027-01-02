@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // #13079: the ring list counts the patches a ring holds forever, and the count
@@ -21,6 +22,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 import PatchesPage from './PatchesPage';
+import { editButton, ringRow } from './ringListTestKit';
 import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -40,7 +42,7 @@ let heldAnswer: () => Response;
 const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
 const ringPatchCalls = () => listsRead(fetchMock).filter((u) => u.startsWith('/update-rings/'));
 const heldCalls = () => urls().filter((u) => u === '/update-rings/held-indefinitely');
-const heldLink = () => screen.findByTestId(`ring-held-indefinitely-${RING}`);
+const heldLink = async () => within(await ringRow(RING)).findByTestId(`ring-held-indefinitely-${RING}`);
 
 describe('PatchesPage indefinitely held patches (#13079)', () => {
   beforeEach(() => {
@@ -157,14 +159,14 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
   it('keeps the rings usable when the counts cannot be read', async () => {
     heldAnswer = () => json({ error: 'nope' }, false);
     render(<PatchesPage />);
-    expect(await screen.findByText('Broad')).toBeInTheDocument();
+    expect(await ringRow(RING)).toHaveTextContent('Broad');
     expect(await screen.findByTestId('update-rings-held-failed')).toBeInTheDocument();
     expect(screen.queryByTestId(`ring-held-indefinitely-${RING}`)).not.toBeInTheDocument();
   });
 
   it('warns in the editor of a saved ring, and asks nothing for a new ring', async () => {
     render(<PatchesPage />);
-    fireEvent.click(await screen.findByTestId(`ring-edit-${RING}`));
+    fireEvent.click(await editButton(RING));
     expect(await screen.findByTestId('ring-held-indefinitely-warning')).toHaveTextContent('6');
     const call = fetchMock.mock.calls.find((c) => String(c[0]) === `/update-rings/${RING}/held-indefinitely/preview`);
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ deferralDays: 7, autoApprove: { enabled: true, deferralDays: 7 } });

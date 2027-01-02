@@ -26,10 +26,11 @@ import AutomationRunHistory, {
 } from "@/components/automations/AutomationRunHistory";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { useDefaultTimezone } from "@/hooks/useDefaultTimezone";
 import { QUIET_PERIOD_MINUTES, type JobTrigger } from "@breeze/shared";
 import AutomationTriggerList, {
   DEFAULT_SCHEDULE_CRON,
-  DEFAULT_TIMEZONE,
+  STORED_TIMEZONE_FALLBACK,
   hasBlockingTriggerIssue,
   type TriggerDraft,
 } from "./AutomationTriggerList";
@@ -75,9 +76,7 @@ type StoredAutomationItem = Partial<AutomationItem> & {
 const defaultItem: AutomationItem = {
   name: "",
   enabled: true,
-  triggers: [
-    { kind: "schedule", cron: DEFAULT_SCHEDULE_CRON, timezone: DEFAULT_TIMEZONE },
-  ],
+  triggers: [],
   quietPeriodMinutes: QUIET_PERIOD_MINUTES.default,
   actions: [{ type: "run_script" }],
   onFailure: "stop",
@@ -218,7 +217,7 @@ function deriveTriggers(stored: StoredAutomationItem): TriggerDraft[] {
       {
         kind: "schedule",
         cron: stored.cronExpression ?? "",
-        timezone: stored.timezone || DEFAULT_TIMEZONE,
+        timezone: stored.timezone || STORED_TIMEZONE_FALLBACK,
       },
     ];
   if (stored.triggerType === "event")
@@ -408,12 +407,13 @@ export default function AutomationTab({
       }),
     );
   };
+  const defaultTimezone = useDefaultTimezone(!isInherited);
   const addItem = () => {
     const newItem: AutomationItem = {
       ...defaultItem,
       name: automationNumber(items.length + 1),
       actions: [{ ...defaultItem.actions[0] }],
-      triggers: defaultItem.triggers.map((trigger) => ({ ...trigger })),
+      triggers: [{ kind: "schedule", cron: DEFAULT_SCHEDULE_CRON, timezone: defaultTimezone }],
     };
     setItems((prev) => [...prev, newItem]);
     setExpandedIndex(items.length);
@@ -786,7 +786,7 @@ export default function AutomationTab({
                                   // What a policy may run: the scripts of its own organization, those for all
                                   // organizations and the built-in ones. No address leaves out every
                                   // organization, as a policy of the MSP needs it: `usable` does.
-                                  endpoint={`/scripts?limit=200&includeSystem=true${orgId ? `&orgId=${encodeURIComponent(orgId)}` : ""}`}
+                                  endpoint={`/scripts?limit=200&includeContent=false&includeSystem=true${orgId ? `&orgId=${encodeURIComponent(orgId)}` : ""}`}
                                   usable={orgId === null ? (script) => script.isSystem || script.orgId == null : undefined}
                                   itemEndpoint="/scripts"
                                   recordKind="script"
@@ -800,7 +800,7 @@ export default function AutomationTab({
                                   )}
                                   compact
                                   transform={(items) =>
-                                    items.map((s: any) => ({
+                                    items.map((s: { id: string; name?: string; language?: string; category?: string; description?: string | null }) => ({
                                       id: s.id,
                                       name:
                                         s.name ||

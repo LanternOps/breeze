@@ -2,6 +2,7 @@ import { flowBuiltinTierFor, isFlowBuiltin, isTenantToolName, remediationTrigger
 import { buildActionLabel, describePax8Action, describePax8Submit, hasDeviceIdStub, hasPatchInstallHeadline, hasTicketIdStub, humanizeToolAction } from './actionLabel';
 import { argumentDeviceId, resolveApprovalDeviceName } from './approvalDeviceName';
 import { argumentTicketId, resolveApprovalTicketNumber } from './approvalTicketNumber';
+import { resolveInventoryDenialFacts } from './approvalDenialFacts';
 import { resolveInventoryActionOrgName } from './approvalOrgName';
 import { resolveApprovalPatchNames } from './approvalPatchNames';
 import { randomUUID, createHash } from 'crypto';
@@ -124,7 +125,9 @@ import { callerAction, type CallerBackend } from './callerTarget';
 import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
 import { describeGroupSaveImpact } from '../deviceGroupRuleText';
-import { describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction } from './softwareRemovalImpact';
+import {
+  describeDenyImpact, describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction, type DenialForApproval,
+} from './softwareRemovalImpact';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
 } from '../callerVerification/errors';
@@ -668,6 +671,8 @@ export interface ImpactSummaryContext {
   agentRun?: boolean;
   /** The target organization's name, for the actions whose text names it (resolveInventoryActionOrgName). */
   orgName?: string | null;
+  /** What a Deny or Keep removing changes for other policies and devices (resolveInventoryDenialFacts). */
+  denial?: DenialForApproval;
 }
 
 type ImpactSummaryBuilder = (input: Record<string, unknown>, ctx: ImpactSummaryContext) => string | null;
@@ -776,13 +781,15 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
   // (nothing) and later. The ordinary grant keeps the generic line (it is in
   // the frozen IMPACT_SUMMARY_BASELINE of impactSummaryCoverage.contract).
   manage_ai_agents: (input) => (isWispLanePromotion('manage_ai_agents', input) ? wispPromotionApprovalCopy(input).impact : null),
-  // #8959 W7: an approval of a removal is for the listed devices only (the pin); approve / deny / clear keep the
+  // #8959 W7: an approval of a removal is for the listed devices only (the pin); approve / clear keep the
   // generic line (frozen IMPACT_SUMMARY_BASELINE).
   manage_software_inventory: (input, ctx) => {
     // #14640, #14795: shared with the chat approval card (approvalCardDetail.ts).
     if (isTitleInOrgAction(input.action)) return describeTitleInOrgImpact(input.action, input, ctx.orgName);
+    // #15430: with the policies, devices and removals it changes.
+    if (input.action === 'deny') return describeDenyImpact(input, ctx.orgName, ctx.denial);
     if (input.action !== 'remove') return null;
-    return describeSoftwareRemovalImpact(input);
+    return describeSoftwareRemovalImpact(input, ctx.denial);
   },
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
@@ -2795,6 +2802,7 @@ export async function createActionIntent(
     : buildImpactSummary(input.toolName, input.input, guardrail, {
         agentRun: agentRun !== null,
         orgName: await resolveInventoryActionOrgName(input.toolName, input.input, orgId, auth),
+        denial: await resolveInventoryDenialFacts(input.toolName, input.input, orgId, auth),
       });
   // Who the second person must be. The summary is the risk line on every
   // approval surface, so it says who can approve whichever path filed this.

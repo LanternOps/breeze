@@ -4,10 +4,10 @@
  * /audit-baselines/compliance, GET /audit-baselines/devices/:deviceId and
  * POST /audit-baselines/apply-requests.
  *
- * The apply-request `decision` (an approval by a second person) and `/apply`
+ * The apply-request `decision` (an approval by a signed-in person) and `/apply`
  * (which queues `apply_audit_policy_baseline` on devices) are human-only and
  * ABSENT from this tool. Creating an apply request writes one pending row and
- * changes no device; a different person approves it in the web app.
+ * changes no device; a person approves it in the web app.
  *
  *  - reads are t1; `compliance` is computed over the devices the caller can
  *    see (site and exact-device axes; REST is org-wide) from the latest result
@@ -32,6 +32,7 @@ import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { getTemplateSettings } from './auditBaselineService';
 import { lockAuditBaselines, switchedOffDetails, switchOffActiveBaselines } from './auditBaselineActivation';
 import { baselineApplyRecord } from './auditBaselineApplyBinding';
+import { latestAuditBaselineResults } from './auditBaselineLatest';
 import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
 import { siteScopeCondition } from './aiToolsSiteScope';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
@@ -75,7 +76,7 @@ export function registerAuditBaselineTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'manage_audit_baselines',
       description:
-        'OS audit-policy baselines. Actions: list, create (name, osType, profile), compliance, device_results (deviceId), request_apply (baselineId, Windows deviceIds). A request only waits for a different person to approve it, and applying is done in the web app.',
+        'OS audit-policy baselines. Actions: list, create (name, osType, profile), compliance, device_results (deviceId), request_apply (baselineId, Windows deviceIds). A request only waits for a person to approve it, and applying is done in the web app.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -137,22 +138,26 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
 
   if (action === 'compliance') {
     if (orgId && !auth.canAccessOrg(orgId)) return notFound('Organization');
-    const conditions = visibleDeviceConditions(auth);
+    const visible = visibleDeviceConditions(auth);
+    const conditions: SQL[] = [];
+    // For speed only, the outer query applies the same limits: a caller limited to some devices reads only their rows.
+    if (auth.allowedSiteIds || auth.allowedDeviceIds) {
+      conditions.push(inArray(auditBaselineResults.deviceId, db.select({ id: devices.id }).from(devices).where(and(...visible))));
+    }
+    if (osType) visible.push(eq(auditBaselines.osType, osType as (typeof OS_TYPES)[number]));
     if (orgId) conditions.push(eq(auditBaselineResults.orgId, orgId));
     if (str(input.baselineId)) conditions.push(eq(auditBaselineResults.baselineId, String(input.baselineId)));
-    if (osType) conditions.push(eq(auditBaselines.osType, osType as (typeof OS_TYPES)[number]));
-    // Latest result per (device, baseline), over visible devices only.
+    const newest = latestAuditBaselineResults(conditions);
     const latest = await db
-      .selectDistinctOn([auditBaselineResults.deviceId, auditBaselineResults.baselineId], {
-        deviceId: auditBaselineResults.deviceId, baselineId: auditBaselineResults.baselineId,
-        compliant: auditBaselineResults.compliant, score: auditBaselineResults.score,
+      .select({
+        deviceId: newest.deviceId, baselineId: newest.baselineId, compliant: newest.compliant, score: newest.score,
         baselineName: auditBaselines.name, osType: auditBaselines.osType,
       })
-      .from(auditBaselineResults)
-      .innerJoin(auditBaselines, eq(auditBaselineResults.baselineId, auditBaselines.id))
-      .innerJoin(devices, eq(auditBaselineResults.deviceId, devices.id))
-      .where(and(...conditions))
-      .orderBy(auditBaselineResults.deviceId, auditBaselineResults.baselineId, desc(auditBaselineResults.checkedAt));
+      .from(newest)
+      .innerJoin(auditBaselines, eq(newest.baselineId, auditBaselines.id))
+      .innerJoin(devices, eq(newest.deviceId, devices.id))
+      .where(and(...visible))
+      .orderBy(newest.deviceId, newest.baselineId);
     const byBaseline = new Map<string, { baselineId: string; baselineName: string; osType: string; total: number; compliant: number; scoreSum: number }>();
     for (const row of latest) {
       const entry = byBaseline.get(row.baselineId) ?? { baselineId: row.baselineId, baselineName: row.baselineName, osType: row.osType, total: 0, compliant: 0, scoreSum: 0 };
@@ -258,7 +263,7 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
   }
 
   if (action === 'request_apply') {
-    // request_apply: one pending approval row; a different person approves it, and applying is done in the web app.
+    // request_apply: one pending approval row; a person approves it, and applying is done in the web app.
     const missing = requireFields(input, ['baselineId', 'deviceIds'], action);
     if (missing) return missing;
     const deviceIds = Array.isArray(input.deviceIds) ? [...new Set(input.deviceIds.filter((id): id is string => typeof id === 'string'))].sort() : [];
@@ -300,7 +305,7 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
       expiresAt: approval.expiresAt.toISOString(),
       eligibleDeviceIds,
       skipped,
-      note: 'Pending. A different person must approve it in the Breeze web app, and applying it is also done there.',
+      note: 'Pending. A person must approve it in the Breeze web app, and applying it is also done there.',
     });
   }
   return jsonError(`Unknown action: ${String(action)}`);

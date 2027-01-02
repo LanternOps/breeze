@@ -12,6 +12,7 @@ const clearErrorMock = vi.fn();
 // The hook's last save failure, set per test (refusal rendering).
 const hookError: { error?: string; errorDetail?: { status: number; code?: string; body?: unknown } } = {};
 
+vi.mock('@/hooks/useDefaultTimezone', () => ({ useDefaultTimezone: () => 'America/Denver' }));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -256,15 +257,15 @@ describe('AutomationTab — schedule timezone picker', () => {
     expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger')).toBeTruthy();
   });
 
-  it('defaults to UTC and leaves it intact when untouched', async () => {
+  it('starts in the default zone and leaves it intact when untouched', async () => {
     addAutomation();
-    expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger').textContent).toContain('UTC');
+    expect(screen.getByTestId('automation-0-trigger-0-timezone-trigger').textContent).toContain('America/Denver');
     fillCommandAction();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     const payload = saveMock.mock.calls[0][1];
-    expect(payload.inlineSettings.items[0].triggers[0].timezone).toBe('UTC');
+    expect(payload.inlineSettings.items[0].triggers[0].timezone).toBe('America/Denver');
   });
 });
 
@@ -939,7 +940,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
   });
 
   it.each([
-    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&includeSystem=true&search=zulu'],
+    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&includeContent=false&includeSystem=true&search=zulu'],
     [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package', '/software/catalog?limit=100&search=zulu'],
   ])('%j stays as it is through a search and a change of another field', async (action, text, searchUrl) => {
     open(action);
@@ -993,7 +994,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     open(step, step, step, step, { type: 'run_script', scriptId: 's8' });
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
     const reads = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
-    expect(reads('/scripts?limit=200&includeSystem=true')).toBe(1);
+    expect(reads('/scripts?limit=200&includeContent=false&includeSystem=true')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
     expect(reads('/scripts/s8')).toBe(1);
 
@@ -1001,7 +1002,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
     await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
-    expect(reads('/scripts?limit=200&includeSystem=true')).toBe(1);
+    expect(reads('/scripts?limit=200&includeContent=false&includeSystem=true')).toBe(1);
     expect(reads('/scripts/s9')).toBe(1);
   });
 

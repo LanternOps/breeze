@@ -608,7 +608,7 @@ describe('PatchList bulk decline includes approved rows (#5585)', () => {
 describe('PatchList install failure overlay (#4223)', () => {
   const BATTERY = 'preflight check "battery" failed: running on battery power (battery: 76%)';
 
-  it('shows the failed install and its reason instead of "Pending"', () => {
+  it('shows the failed install and its reason instead of "Not approved"', () => {
     const patch = makePatch({
       id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
       approvalStatus: 'pending',
@@ -621,8 +621,8 @@ describe('PatchList install failure overlay (#4223)', () => {
     const badge = desktop.getByTestId(`patch-row-${patch.id}-install-failed`);
     expect(badge.textContent).toContain('Install failed');
     expect(desktop.getByText(BATTERY)).toBeTruthy();
-    // The approval badge would claim "Pending" — provably wrong once an install ran.
-    expect(desktop.queryByText('Pending')).toBeNull();
+    // The approval badge would claim "Not approved" — provably wrong once an install ran.
+    expect(desktop.queryByText('Not approved')).toBeNull();
   });
 
   it('counts failing devices when more than one failed', () => {
@@ -645,7 +645,7 @@ describe('PatchList install failure overlay (#4223)', () => {
     render(<List patches={[patch]} />);
     const desktop = within(screen.getByTestId('responsive-table-desktop'));
     expect(desktop.queryByTestId(`patch-row-${patch.id}-install-failed`)).toBeNull();
-    expect(desktop.getByText('Pending')).toBeTruthy();
+    expect(desktop.getByText('Not approved')).toBeTruthy();
   });
 });
 

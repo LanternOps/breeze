@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { softwareRemovalTitleKey, type SoftwareRemovalSummary, type SoftwareRemovalTitleSummary } from '@breeze/shared';
+import { softwareRemovalTitleKey, type FilterConditionGroup, type SoftwareRemovalSummary, type SoftwareRemovalTitleSummary } from '@breeze/shared';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -19,11 +19,13 @@ import {
   SOFTWARE_APP_DEVICES_HASH_PREFIX,
   SOFTWARE_APP_DEVICES_LIST_ID,
   softwareAppDevicesPageActions,
+  hasProjectionField,
   softwareInclude,
   softwareInstalledPreset,
   softwareVersionColumn,
+  applicationDeviceFilterFields,
 } from './softwareDeviceList';
-import { softwareRemovalColumn, softwareRemovalFilterFields, softwareRemovalInclude } from './removal/removalColumn';
+import { softwareRemovalColumn, softwareRemovalInclude } from './removal/removalColumn';
 import SoftwareRemovalDialog, { type SoftwareRemovalDialogProps } from './removal/SoftwareRemovalDialog';
 
 type Props = {
@@ -37,8 +39,10 @@ type Props = {
 const toScriptTarget = (row: DeviceRow): ScriptTarget => ({
   id: row.id,
   hostname: row.hostname,
+  displayName: row.displayName ?? undefined,
   os: (row.os ?? '') as ScriptTarget['os'],
   orgId: row.orgId,
+  siteId: row.siteId,
 });
 
 /** How often the drawer re-reads the removal progress while a removal or an automatic uninstall of the title is under way. */
@@ -138,11 +142,18 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     [softwareName, vendor],
   );
   const preset = useMemo(
-    () => softwareInstalledPreset(softwareName, vendor, siteId),
+    () => {
+      const installed = softwareInstalledPreset(softwareName, vendor, siteId);
+      return {
+        ...installed,
+        // The catalog has no exact match for a version of this publisher's application, nor for a removal.
+        openInDevicesFilter: (own: FilterConditionGroup | null) => (hasProjectionField(own) ? null : installed.openInDevicesFilter),
+      };
+    },
     [softwareName, vendor, siteId],
   );
   const extraColumns = useMemo(() => [softwareVersionColumn(), softwareRemovalColumn()], []);
-  const filterFields = useMemo(() => softwareRemovalFilterFields(t), [t]);
+  const filterFields = useMemo(() => applicationDeviceFilterFields(t), [t]);
   // The inventory row counts the header's organization; the drawer lists the same
   // organization's devices, so the number clicked is the number shown (#14312).
   const currentOrgId = useOrgStore((state) => state.currentOrgId);

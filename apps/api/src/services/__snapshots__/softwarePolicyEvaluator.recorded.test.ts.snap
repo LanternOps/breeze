@@ -1,0 +1,216 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`findings of a policy without approved and denied > allowlist, armed 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; -",
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; -",
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; -",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, catalog 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; -",
+  "unauthorized ; medium ; Example Toolbar@null/null ; -",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; -",
+  "missing ; high ; - ; Gone|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, empty 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; -",
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; -",
+  "unauthorized ; medium ; Example Toolbar@null/null ; -",
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; -",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; -",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, literal 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; -",
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; -",
+  "unauthorized ; medium ; Example Toolbar@null/null ; -",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; -",
+  "missing ; high ; - ; Example * Reader|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, names 1`] = `
+[
+  "unauthorized ; medium ; Example Toolbar@null/null ; -",
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; -",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; -",
+  "missing ; high ; - ; Absent|||why",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, open 1`] = `
+[
+  "missing ; high ; - ; Absent|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, permitted 1`] = `
+[
+  "unauthorized ; medium ; Example Toolbar@null/null ; -",
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; -",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, vendor 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; -",
+  "unauthorized ; medium ; Example Toolbar@null/null ; -",
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; -",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; -",
+  "missing ; high ; - ; Unnamed Thing|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, versions 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; -",
+  "unauthorized ; medium ; Example Toolbar@null/null ; -",
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; -",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; -",
+  "missing ; high ; - ; Example Reader||0.9|",
+  "missing ; high ; - ; Example Toolbar|1||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > allowlist, wildcards 1`] = `
+[
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; -",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; -",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, armed 1`] = `
+[
+  "unauthorized ; medium ; Example Toolbar@null/null ; Example Toolbar|||",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; Unnamed*|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, catalog 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; Example Reader|||",
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; Notes*|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, empty 1`] = `[]`;
+
+exports[`findings of a policy without approved and denied > audit, literal 1`] = `
+[
+  "unauthorized ; medium ; Notes * Pro@2.5/Example ; Notes * Pro|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, names 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; Example Reader|||",
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; Example Reader|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, open 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; Example Reader|||",
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; Example Reader|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, permitted 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; Example Reader|||",
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; Example Reader|||",
+  "unauthorized ; medium ; Unnamed Thing@9/Nobody ; Unnamed Thing|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, vendor 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; Example Reader|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, versions 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; Example Reader|2.0||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > audit, wildcards 1`] = `
+[
+  "unauthorized ; medium ; Example Reader@1.0/Example ; example*|||first",
+  "unauthorized ; medium ; Example Reader@3.0/Other Maker ; example*|||first",
+  "unauthorized ; medium ; Example Toolbar@null/null ; example*|||first",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, armed 1`] = `
+[
+  "unauthorized ; critical ; Example Toolbar@null/null ; Example Toolbar|||",
+  "unauthorized ; critical ; Unnamed Thing@9/Nobody ; Unnamed*|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, catalog 1`] = `
+[
+  "unauthorized ; critical ; Example Reader@3.0/Other Maker ; Example Reader|||",
+  "unauthorized ; critical ; Notes * Pro@2.5/Example ; Notes*|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, empty 1`] = `[]`;
+
+exports[`findings of a policy without approved and denied > blocklist, literal 1`] = `
+[
+  "unauthorized ; critical ; Notes * Pro@2.5/Example ; Notes * Pro|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, names 1`] = `
+[
+  "unauthorized ; critical ; Example Reader@1.0/Example ; Example Reader|||",
+  "unauthorized ; critical ; Example Reader@3.0/Other Maker ; Example Reader|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, open 1`] = `
+[
+  "unauthorized ; critical ; Example Reader@1.0/Example ; Example Reader|||",
+  "unauthorized ; critical ; Example Reader@3.0/Other Maker ; Example Reader|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, permitted 1`] = `
+[
+  "unauthorized ; critical ; Example Reader@1.0/Example ; Example Reader|||",
+  "unauthorized ; critical ; Example Reader@3.0/Other Maker ; Example Reader|||",
+  "unauthorized ; critical ; Unnamed Thing@9/Nobody ; Unnamed Thing|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, vendor 1`] = `
+[
+  "unauthorized ; critical ; Example Reader@3.0/Other Maker ; Example Reader|||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, versions 1`] = `
+[
+  "unauthorized ; critical ; Example Reader@3.0/Other Maker ; Example Reader|2.0||",
+]
+`;
+
+exports[`findings of a policy without approved and denied > blocklist, wildcards 1`] = `
+[
+  "unauthorized ; critical ; Example Reader@1.0/Example ; example*|||first",
+  "unauthorized ; critical ; Example Reader@3.0/Other Maker ; example*|||first",
+  "unauthorized ; critical ; Example Toolbar@null/null ; example*|||first",
+]
+`;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Building2, FileBarChart2, Laptop, Search, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Building2, FileBarChart2, Laptop, ShieldCheck } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
@@ -15,9 +15,11 @@ import { OPEN_ALERT_STATUSES } from '../dashboard/dashboardLinks';
 import { devicesListHref } from '../devices/list/devicesHref';
 import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { PageHeader } from '../shared/PageHeader';
 import { MissingValue } from '../shared/states/MissingValue';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerDevices from './PartnerDevices';
 import {
@@ -105,10 +107,11 @@ export default function PartnerDashboard() {
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/partner/dashboard', { skipOrgIdInjection: true });
-      if (!response.ok) throw new Error(stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
+      throwIfNotOk(response);
       setPayload(await response.json());
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
+      console.error('[PartnerDashboard] the portfolio could not be read', err);
+      setError(stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
     } finally {
       setLoading(false);
     }
@@ -218,17 +221,15 @@ export default function PartnerDashboard() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-56">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="search"
-                  aria-label={t('longTail.partner.PartnerDashboard.searchOrganizations')}
-                  placeholder={t('longTail.partner.PartnerDashboard.searchOrganizations')}
-                  value={view.search}
-                  onChange={(event) => changeView({ search: event.target.value })}
-                  className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                />
-              </div>
+              {/* The organizations are all here: the cards follow each key. */}
+              <SearchBox
+                value={view.search}
+                onChange={(search) => changeView({ search })}
+                scope={t('longTail.partner.PartnerDashboard.searchOrganizations')}
+                wait={false}
+                testId="partner-search-organizations"
+                framed
+              />
               <FilterSelect
                 label={t('longTail.partner.PartnerDashboard.sortFilterLabel')}
                 value={view.sort}

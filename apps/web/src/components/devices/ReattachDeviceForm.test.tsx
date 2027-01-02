@@ -547,3 +547,22 @@ describe('ReattachDeviceForm — technician on a deploy-key-parked source', () =
   });
 });
 
+
+describe('ReattachDeviceForm — a fact that is missing', () => {
+  const cell = (key: string, side: 'source' | 'target') => screen.getByTestId(`reattach-compare-${key}-${side}`).textContent;
+
+  it('says what a device did not report', () => {
+    renderForm({
+      source: reattachSource({ manufacturer: null, model: null, serialNumber: null, systemUuid: null, lastSeenAt: null }),
+      candidate: reattachCandidate({ serialNumber: null, lastSeenAt: null }),
+    });
+    for (const key of ['model', 'serial', 'uuid', 'place', 'lastSeen']) expect(cell(key, 'source'), key).toBe('—Not reported');
+    for (const key of ['serial', 'lastSeen']) expect(cell(key, 'target'), key).toBe('—Not reported');
+  });
+
+  it('says Unknown for a time it cannot read', () => {
+    renderForm({ source: reattachSource({ enrolledAt: 'not-a-date' }) });
+    expect(cell('enrolled', 'source')).toBe('Unknown');
+    expect(cell('enrolled', 'target')).toMatch(/2025/);
+  });
+});

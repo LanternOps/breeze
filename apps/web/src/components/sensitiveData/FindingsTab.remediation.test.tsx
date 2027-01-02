@@ -4,13 +4,18 @@
  */
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
+afterEach(() => { window.location.hash = ''; });
 const fetchMock = vi.mocked(fetchWithAuth);
 const finding = (id: string) => ({
   id, deviceId: 'dev-1', deviceName: 'pc', filePath: `/tmp/${id}.txt`, dataType: 'credential', patternId: 'p', risk: 'high',
@@ -29,7 +34,7 @@ const partial = () => json({ data: { queued: [{ findingId: 'f1', commandId: 'c1'
 
 async function start(ids = ['f1', 'f2']) {
   render(<FindingsTab />);
-  await screen.findByText('/tmp/f1.txt');
+  await screen.findAllByText('/tmp/f1.txt');
   for (const row of screen.getAllByRole('row').slice(1)) {
     if (ids.some((id) => row.textContent!.includes(`/tmp/${id}.txt`))) fireEvent.click(row.querySelector('input[type="checkbox"]')!);
   }
@@ -51,11 +56,12 @@ const WAYS: Array<[string, () => void]> = [
 
 describe('the ticks after a removal', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     answers = [];
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (url) => (url === '/sensitive-data/remediate'
       ? answers.shift()!
-      : json({ data: ['f1', 'f2', 'f3'].map(finding), pagination: { page: 1, limit: 25, total: 3, totalPages: 1 } })));
+      : json({ data: ['f1', 'f2', 'f3'].map(finding), pagination: { page: 1, limit: 50, total: 3, totalPages: 1 } })));
   });
 
   it.each(WAYS)('closing with %s keeps the failed file ticked and sends only that one again', async (_name, close) => {

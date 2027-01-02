@@ -375,7 +375,8 @@ export function webhookHealth(row: { status: string; hasTerminalFailure: boolean
 /**
  * Backup destination (#11772): the shared evaluator's answer
  * (services/backupDestinationHealth.ts) for one backup_configs row. An outright
- * refusal or a missing bucket will not fix itself, so it is permanent; any
+ * refusal or a missing bucket will not fix itself, so it is permanent, also when
+ * the devices got a mix of the two (`refusing`, #11781); any
  * other destination fault is transient. A disabled config backs nothing up, so
  * it is retired. Severity here and the evaluator's PERMANENT_DESTINATION_CAUSES
  * name the same two causes (backupDestination.test.ts holds them together).
@@ -384,12 +385,14 @@ export function backupDestinationHealth(row: {
   isActive: boolean;
   state: 'healthy' | 'broken' | 'unknown';
   cause: string | null;
+  refusing: boolean;
 }): HealthVerdict {
   if (!row.isActive) return RETIRED;
   if (row.state === 'healthy') return HEALTHY;
   if (row.state !== 'broken') return UNKNOWN;
   if (row.cause === 'storage_access_denied') return permanent('destination_access_denied');
   if (row.cause === 'storage_not_found') return permanent('destination_not_found');
+  if (row.refusing) return permanent('destination_refusing');
   return transient('destination_failing');
 }
 
@@ -424,6 +427,8 @@ export const MAILBOX_TRANSIENT_FAILURE_THRESHOLD = 5;
 
 /**
  * Ticket mailbox. `disabled` is the deliberate disconnect (the row is kept).
+ * `rebaseline_required` pauses the sweep until an operator re-baselines the
+ * folder, so it is a standing problem, not unknown (#10952).
  * `stale` (#9127): a connected mailbox whose poll cursor has not moved within
  * the threshold, which includes one the sweep never lists at all.
  */
@@ -431,6 +436,8 @@ export function ticketMailboxHealth(row: { status: string; consecutiveTransientF
   switch (row.status) {
     case 'reauth_required':
       return permanent('reauth_required');
+    case 'rebaseline_required':
+      return permanent('rebaseline_required');
     case 'error':
       return transient('mailbox_error');
     case 'disabled':

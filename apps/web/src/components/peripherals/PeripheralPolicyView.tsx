@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { Drawer } from "../shared/Drawer";
-import { targetSummary } from "./PeripheralPolicyForm";
+import { targetSummary } from "./PeripheralPolicyTargets";
 import type { PeripheralPolicy } from "./peripheralView";
 
 const EXCEPTION_WORDS = ["vendor", "product", "serialNumber", "reason"] as const;
@@ -25,7 +25,7 @@ export function PeripheralPolicyView({ policy, note, onClose }: { policy: Periph
   return (
     <Drawer open onClose={onClose} title={policy.name} width="max-w-2xl" dataTestId="peripheral-policy-view">
       <div className="space-y-4">
-        <p className="text-sm text-muted-foreground">{note}</p>
+        {note && <p className="text-sm text-muted-foreground">{note}</p>}
         <dl className="grid gap-4 sm:grid-cols-2">
           {facts.map(([label, value]) => value && (
             <div key={label}>

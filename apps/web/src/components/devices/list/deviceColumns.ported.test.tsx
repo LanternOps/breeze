@@ -17,7 +17,12 @@ import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { displayedDisks, type DeviceDiskUsage } from '../diskUsage';
 import { buildDeviceColumns, type DeviceColumnOptions } from './deviceColumns';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) =>
+    select({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

@@ -47,7 +47,7 @@ import {
   createNotificationWorker, getNotificationQueue, processAlertNotifications, shutdownNotificationDispatcher,
 } from '../../services/notificationDispatcher';
 import { reapExpiredSuppressions } from '../../jobs/suppressionExpiryReaper';
-import { closeRedis } from '../../services/redis';
+import { closeRedis, getRedis } from '../../services/redis';
 import { openTopologyPolicyAlert } from '../../services/topology/monitoringAlerts';
 import { Hono } from 'hono';
 import { alertRoutes } from '../../routes/alerts';
@@ -263,6 +263,87 @@ describe('the job of one channel is gone', () => {
     expect(secondsAhead((await rowOf()).dueAt)).toBeGreaterThan(SEND_GRACE_SECONDS + 15);
     await expect(processSendNotification(send, { attemptsMade: 1, attempts: 2 })).rejects.toThrow();
     expect(await rowOf()).toMatchObject({ status: 'failed', dueAt: null, errorMessage: expect.stringContaining('503') });
+  });
+});
+
+describe('the rate limit of the organization is full', () => {
+  const key = () => `notify:${f.orgId}:webhook`;
+  /** `count` sends went out `ago` seconds ago. */
+  const sent = (count: number, ago: number) => getRedis()!.zadd(key(), ...Array.from({ length: count }, (_, i) =>
+    [Date.now() - ago * 1000, `earlier-${i}-${randomUUID()}`]).flat());
+  const limitEnds = () => getRedis()!.del(key());
+
+  it('the sends get the time at which the limit ends, and go out then, once each', async () => {
+    startWorker();
+    await sent(60, 100);
+    const id = await createAlert();
+    await processAlertNotifications({ type: 'process-alert', alertId: id });
+    await settled();
+    expect(calls()).toEqual([]);
+    for (const row of await sendsOf(id)) {
+      expect(row).toMatchObject({ status: 'failed', errorMessage: 'Rate limited' });
+      expect(Math.abs(secondsAhead(row.dueAt) - 200)).toBeLessThan(15);
+    }
+    // They do not count themselves, so the limit ends.
+    expect(await getRedis()!.zcard(key())).toBe(60);
+    expect(await recoverAlertNotices()).toEqual(NONE);
+    await limitEnds();
+    await sendsDue(id);
+    expect(await recoverAlertNotices()).toEqual({ ...NONE, queued: 2 });
+    await settled();
+    expect(calls()).toEqual(['/a', '/b']);
+    expect((await sendsOf(id)).map((row) => [row.status, row.dueAt])).toEqual([['sent', null], ['sent', null]]);
+  });
+
+  it('more sends wait than the limit has room for: the rest get a new time', async () => {
+    startWorker();
+    await sent(60, 100);
+    const ids = [await createAlert(), await createAlert()];
+    for (const alertId of ids) await processAlertNotifications({ type: 'process-alert', alertId });
+    await settled();
+    await limitEnds();
+    await sent(57, 10);
+    for (const id of ids) await sendsDue(id);
+    expect(await recoverAlertNotices()).toEqual({ ...NONE, queued: 4 });
+    await settled();
+    const rows = (await Promise.all(ids.map(sendsOf))).flat();
+    expect(rows.map((row) => row.status).sort()).toEqual(['failed', 'sent', 'sent', 'sent']);
+    expect(secondsAhead(rows.find((row) => row.status === 'failed')!.dueAt)).toBeGreaterThan(200);
+    await limitEnds();
+    for (const id of ids) await sendsDue(id);
+    expect(await recoverAlertNotices()).toEqual({ ...NONE, queued: 1 });
+    await settled();
+    expect(http.calls).toHaveLength(4);
+  });
+
+  it('a retry that meets the limit is kept too', async () => {
+    http.fail = true;
+    const id = await createAlert();
+    await processAlertNotifications({ type: 'process-alert', alertId: id });
+    await loseAllJobs();
+    const { processSendNotification } = await import('../../services/notificationDispatcher');
+    const send = { type: 'send' as const, alertId: id, channelId: f.channels.a };
+    await expect(processSendNotification(send, { attemptsMade: 0, attempts: 2 })).rejects.toThrow();
+    await sent(60, 100);
+    expect(await processSendNotification(send, { attemptsMade: 1, attempts: 2 })).toMatchObject({ success: false });
+    const row = (await sendsOf(id)).find((each) => each.channelId === f.channels.a)!;
+    expect(row).toMatchObject({ status: 'failed', errorMessage: 'Rate limited' });
+    expect(secondsAhead(row.dueAt)).toBeGreaterThan(180);
+  });
+
+  it('somebody takes the alert while its sends wait: nothing is sent', async () => {
+    startWorker();
+    await sent(60, 100);
+    const id = await createAlert();
+    await processAlertNotifications({ type: 'process-alert', alertId: id });
+    await settled();
+    await patchAlert(id, { status: 'acknowledged' });
+    await limitEnds();
+    await sendsDue(id);
+    await recoverAlertNotices();
+    await settled();
+    expect(calls()).toEqual([]);
+    for (const row of await sendsOf(id)) expect(row).toMatchObject({ status: 'failed', dueAt: null, errorMessage: expect.stringMatching(/^Not sent: the alert was.*Rate limited/) });
   });
 });
 

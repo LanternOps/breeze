@@ -8,6 +8,9 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { ListPager } from '../../shared/list/ListPager';
+import { SortableTh } from '../../shared/SortableTh';
+import { useSortedPages } from '../useSortedPages';
 import { AddDomainForm } from './AddDomainForm';
 import { DomainVerificationPanel } from './DomainVerificationPanel';
 import { UNKNOWN_AVAILABILITY, loadDomainTabStatus, type DomainMethodAvailability } from './methodAvailability';
@@ -166,6 +169,21 @@ export default function OrgDomainsTab({ orgId }: Props) {
     }
   };
 
+  const list = useSortedPages({
+    rows,
+    testId: 'org-domains',
+    // The address of Organization settings names the open tab and nothing else.
+    inAddress: false,
+    valueOf: {
+      domain: (row) => row.domain,
+      status: (row) => stateLabel(t, row),
+      checked: (row) => (row.lastCheckedAt ? Date.parse(row.lastCheckedAt) : null),
+      // On before off.
+      active: (row) => (row.isActive ? 0 : 1),
+      autoCreate: (row) => (row.autoCreateContact ? 0 : 1),
+    },
+  });
+
   if (load.status === 'loading') {
     return <p className="text-sm text-muted-foreground" data-testid="org-domains-loading">{t('common:states.loading')}</p>;
   }
@@ -222,16 +240,16 @@ export default function OrgDomainsTab({ orgId }: Props) {
         <table className="min-w-full divide-y text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr>
-              <th className="px-2 py-2 font-medium">{t('orgDomains.columns.domain')}</th>
-              <th className="px-2 py-2 font-medium">{t('orgDomains.columns.status')}</th>
-              <th className="px-2 py-2 font-medium">{t('orgDomains.columns.lastChecked')}</th>
-              <th className="px-2 py-2 font-medium">{t('common:states.active')}</th>
-              <th className="px-2 py-2 font-medium">{t('orgDomains.columns.autoCreateContact')}</th>
-              <th className="px-2 py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>
+              <SortableTh {...list.column('domain', t('orgDomains.columns.domain'))} className="px-2 py-2" />
+              <SortableTh {...list.column('status', t('orgDomains.columns.status'))} className="px-2 py-2" />
+              <SortableTh {...list.column('checked', t('orgDomains.columns.lastChecked'))} className="px-2 py-2" />
+              <SortableTh {...list.column('active', t('common:states.active'))} className="px-2 py-2" />
+              <SortableTh {...list.column('autoCreate', t('orgDomains.columns.autoCreateContact'))} className="px-2 py-2" />
+              <th className="sticky right-0 bg-card px-2 py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {rows.map((row) => {
+            {list.pageRows.map((row) => {
               const cleared = row.state !== 'verified' && row.clearedReason ? clearedLabel(t, row.clearedReason) : null;
               const busy = savingRow === row.id;
               return (
@@ -277,8 +295,8 @@ export default function OrgDomainsTab({ orgId }: Props) {
                         data-testid={`org-domains-auto-create-${row.id}`}
                       />
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-right">
-                      <div className="inline-flex gap-3">
+                    <td className="sticky right-0 whitespace-nowrap bg-card px-2 py-2 text-right">
+                      <div className="inline-flex flex-col items-end gap-x-3 gap-y-1 sm:flex-row">
                         <button
                           type="button"
                           aria-expanded={openPanel === row.id}
@@ -324,6 +342,7 @@ export default function OrgDomainsTab({ orgId }: Props) {
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
 
       {/* Rendered outside the scrolling table: inside a table row the panel takes the
           table's scrolled width and is cut off at the left edge on a phone (#11597). */}

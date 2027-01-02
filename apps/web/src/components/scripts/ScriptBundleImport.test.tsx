@@ -370,3 +370,96 @@ describe('the bundle windows are dialogs', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
+
+describe('ScriptBundleExportModal: the scripts that are exported', () => {
+  let exported: string[][];
+  const box = (n: number) => screen.getByTestId(`bundle-export-check-s${n}`);
+  const all = () => screen.getByTestId('bundle-export-select-all') as HTMLInputElement;
+  const submit = () => screen.getByTestId('bundle-export-submit');
+
+  async function open(count = 5) {
+    const data = Array.from({ length: count }, (_, i) => ({ id: `s${i + 1}`, name: `Script ${i + 1}`, language: 'bash' }));
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const query = new URLSearchParams(String(input).split('?')[1]);
+      if (String(input).startsWith('/scripts/bundle/export')) {
+        exported.push(query.get('ids')!.split(','));
+        return jsonResponse({}, false);
+      }
+      const page = Number(query.get('page'));
+      return jsonResponse({ data: data.slice((page - 1) * 100, page * 100), pagination: { total: count } });
+    });
+    render(<ScriptBundleExportModal isOpen onClose={vi.fn()} />);
+    await screen.findByText(`Script ${count}`);
+  }
+
+  async function exportTicked() {
+    fireEvent.click(submit());
+    await waitFor(() => expect(exported).toHaveLength(1));
+    expect(submit()).toHaveTextContent(`Export ${exported[0]!.length} selected`);
+    return exported[0];
+  }
+
+  beforeEach(() => { exported = []; });
+
+  it('names the language of a script, and says in the language of the page that the export failed', async () => {
+    await open();
+    expect(screen.getAllByText('Bash')).toHaveLength(5);
+    fetchWithAuthMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent.click(box(1));
+    fireEvent.click(submit());
+    await waitFor(() => expect(showToastMock).toHaveBeenLastCalledWith({ type: 'error', message: 'Failed to export scripts' }));
+  });
+
+  it('sends the one script that is ticked', async () => {
+    await open();
+    fireEvent.click(box(3));
+    expect(await exportTicked()).toEqual(['s3']);
+  });
+
+  it('sends all scripts, without one whose tick was taken away again', async () => {
+    await open();
+    fireEvent.click(all());
+    fireEvent.click(box(2));
+    expect(await exportTicked()).toEqual(['s1', 's3', 's4', 's5']);
+  });
+
+  it('one tick for all stops at as many scripts as one file holds, and then clears', async () => {
+    await open(203);
+    fireEvent.click(box(203));
+    fireEvent.click(all());
+    expect(submit()).toBeEnabled();
+    expect(all().indeterminate).toBe(true);
+    expect(box(201)).toBeDisabled();
+    expect(box(201)).toHaveAttribute('title', 'You can export up to 200 scripts per bundle.');
+    expect(screen.getByText('You can export up to 200 scripts per bundle.')).toBeInTheDocument();
+    const ids = (await exportTicked())!;
+    expect(ids).toHaveLength(200);
+    expect(ids).toContain('s203');
+    fireEvent.click(all());
+    expect(submit()).toBeDisabled();
+  });
+
+  it('a range with Shift stops there too', async () => {
+    await open(203);
+    fireEvent.click(box(1));
+    fireEvent.click(box(203), { shiftKey: true });
+    expect(await exportTicked()).toHaveLength(200);
+  });
+
+  it('one tick for all shows the mixed state and clears', async () => {
+    await open();
+    fireEvent.click(box(1));
+    expect(all().indeterminate).toBe(true);
+    fireEvent.click(all());
+    expect(all()).toBeChecked();
+    fireEvent.click(all());
+    expect(submit()).toBeDisabled();
+  });
+
+  it('ticks a range with Shift', async () => {
+    await open();
+    fireEvent.click(box(4));
+    fireEvent.click(box(2), { shiftKey: true });
+    expect([...(await exportTicked())!].sort()).toEqual(['s2', 's3', 's4']);
+  });
+});

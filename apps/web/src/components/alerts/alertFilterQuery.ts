@@ -79,10 +79,12 @@ const isDeviceGroup = (entry: unknown): boolean => Array.isArray((entry as Parti
 // ---- severity strip ----
 
 const HOLDS_ONE = () => true;
+/** The statuses of the strip's numbers. */
+const OPEN: FilterCondition = { field: 'status', operator: 'in', value: ['active', 'acknowledged'] };
 /** The strip counts the open alerts of a severity: these are the conditions that show exactly them. */
 const countedBy = (severity: string): FilterCondition[] => [
   { field: 'severity', operator: 'equals', value: severity },
-  { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+  OPEN,
 ];
 
 /** Whether the filter's severity and status are those of the strip's number for `severity`. */
@@ -112,9 +114,18 @@ const STALE_VALUES = ['true', 'false'];
 /** Whether every row the filter leaves is a stale alert. */
 export const showsStaleOnly = (filter: FilterConditionGroup | null): boolean => holds(filter, STALE_ONLY, HOLDS_ONE);
 
-/** The filter after a press on the strip's number of stale alerts. */
-export const toggleStaleOnly = (filter: FilterConditionGroup | null): FilterConditionGroup | null =>
-  withCondition(filter, STALE_ONLY, HOLDS_ONE, !showsStaleOnly(filter));
+const hasStatus = (filter: FilterConditionGroup | null): boolean => alertConditionsOf(filter).some((c) => c.field === 'status');
+
+/** Whether the filter's status leaves in all of the strip's number of stale alerts. Only an open alert is stale, so no status does too. */
+export const showsStaleCounted = (filter: FilterConditionGroup | null): boolean =>
+  showsStaleOnly(filter) && (!hasStatus(filter) || holds(filter, OPEN, HOLDS_ONE));
+
+/** The filter after a press on that number: a status that hides some of them gives way to the open ones. */
+export const toggleStaleCounted = (filter: FilterConditionGroup | null): FilterConditionGroup | null => {
+  if (showsStaleCounted(filter)) return withCondition(filter, STALE_ONLY, HOLDS_ONE, false);
+  const stale = withCondition(filter, STALE_ONLY, HOLDS_ONE);
+  return hasStatus(filter) ? withCondition(stale, OPEN, HOLDS_ONE) : stale;
+};
 
 // ---- time range ----
 

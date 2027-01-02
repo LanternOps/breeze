@@ -57,7 +57,8 @@ vi.mock('../db/schema', () => ({
 // Side-effect-heavy imports the module pulls in at load time — stub so importing
 // the worker doesn't spin up Redis/BullMQ or the full resolver graph.
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
-vi.mock('../services/featureConfigResolver', () => ({ checkDeviceMaintenanceWindow: vi.fn() }));
+vi.mock('../services/featureConfigResolver', () => ({ maintenanceWindowStatusOf: vi.fn() }));
+vi.mock('../services/maintenanceWindowBatch', () => ({ resolveMaintenanceSettingsForDevices: vi.fn() }));
 vi.mock('./patchJobExecutor', () => ({
   enqueuePatchJob: vi.fn(),
   selectStaleScheduledJobIds: vi.fn(),

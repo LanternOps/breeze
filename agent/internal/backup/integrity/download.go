@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,6 +33,27 @@ func DefaultDownloader(ctx context.Context, p providers.BackupProvider, key, des
 		return cd.DownloadContext(ctx, key, dest)
 	}
 	return p.Download(key, dest)
+}
+
+// DownloadUpTo is DefaultDownloader for an object of at most limit bytes
+// (negative: any size). A local store stops a larger one, and the error is the
+// one CheckStoredBytes has for a wrong size.
+func DownloadUpTo(ctx context.Context, p providers.BackupProvider, key, dest string, limit int64, e *Expectation) error {
+	return Downloader(DefaultDownloader).upTo(limit, e)(ctx, p, key, dest)
+}
+
+func (dl Downloader) upTo(limit int64, e *Expectation) Downloader {
+	return func(ctx context.Context, p providers.BackupProvider, key, dest string) error {
+		err := dl(providers.WithDownloadLimit(ctx, limit), p, key, dest)
+		if !errors.Is(err, providers.ErrDownloadLimit) {
+			return err
+		}
+		mismatch := ErrSizeMismatch
+		if e.Attested() {
+			mismatch = ErrIntegrityMismatch
+		}
+		return fmt.Errorf("%w: size is over the allowed %d bytes", mismatch, limit)
+	}
 }
 
 // laterSources is a provider view of a SourceSkipper that reads from every
@@ -85,21 +107,23 @@ func DownloadChecked(ctx context.Context, p providers.BackupProvider, key, dest 
 
 // DownloadCheckedVia is DownloadChecked with a caller-supplied Downloader.
 func DownloadCheckedVia(ctx context.Context, dl Downloader, p providers.BackupProvider, key, dest string, want Stored, e *Expectation) (CheckResult, []string, error) {
-	return downloadAndCheck(ctx, dl, p, key, dest, e, func(path string) (CheckResult, error) {
+	return downloadAndCheck(ctx, dl, p, key, dest, want.DownloadLimit(e), e, func(path string) (CheckResult, error) {
 		return CheckStoredBytes(path, want, e)
 	})
 }
 
 // downloadAndCheck runs one download + check, and with an expectation
 // present re-reads from primary storage once when a vault copy fails a
-// content check.
-func downloadAndCheck(ctx context.Context, dl Downloader, p providers.BackupProvider, key, dest string, e *Expectation, check func(string) (CheckResult, error)) (CheckResult, []string, error) {
+// content check. A download stopped at limit bytes (negative: none) failed
+// the check for its size.
+func downloadAndCheck(ctx context.Context, dl Downloader, p providers.BackupProvider, key, dest string, limit int64, e *Expectation, check func(string) (CheckResult, error)) (CheckResult, []string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if dl == nil {
 		dl = DefaultDownloader
 	}
+	dl = dl.upTo(limit, e)
 	vault, primary, split := splitVaultAndPrimary(p)
 	if !e.Present() || !split {
 		if err := dl(ctx, p, key, dest); err != nil {
@@ -111,14 +135,19 @@ func downloadAndCheck(ctx context.Context, dl Downloader, p providers.BackupProv
 	// With an expectation, read the vault copy on its own first, so a copy
 	// that fails its check is known to be the vault's; a vault that lacks the
 	// object is an ordinary fallback to primary storage.
-	if vaultErr := dl(ctx, vault, key, dest); vaultErr != nil {
+	vaultErr := dl(ctx, vault, key, dest)
+	if vaultErr != nil && !Retryable(vaultErr) {
 		if err := dl(ctx, primary, key, dest); err != nil {
 			return CheckResult{}, nil, fmt.Errorf("%w (vault copy: %v)", err, vaultErr)
 		}
 		res, err := check(dest)
 		return res, nil, err
 	}
-	res, err := check(dest)
+	var res CheckResult
+	err := vaultErr
+	if err == nil {
+		res, err = check(dest)
+	}
 	if err == nil || !Retryable(err) {
 		return res, nil, err
 	}
@@ -166,6 +195,7 @@ func DownloadVerifiedControlObject(ctx context.Context, p providers.BackupProvid
 // DownloadVerifiedControlObjectVia is DownloadVerifiedControlObject with a
 // caller-supplied Downloader.
 func DownloadVerifiedControlObjectVia(ctx context.Context, dl Downloader, p providers.BackupProvider, e *Expectation, role, key, workDir string) (string, []string, error) {
+	limit := int64(-1)
 	if e.Attested() {
 		// Refuse before any transfer when the request itself cannot pass.
 		obj, ok := e.Object(role)
@@ -175,6 +205,7 @@ func DownloadVerifiedControlObjectVia(ctx context.Context, dl Downloader, p prov
 		if key != obj.Key {
 			return "", nil, fmt.Errorf("%w: control object key %q is not the attested key %q", ErrIntegrityMismatch, key, obj.Key)
 		}
+		limit = obj.Size
 	}
 	tmp, err := os.CreateTemp(workDir, "control-object-*")
 	if err != nil {
@@ -183,7 +214,7 @@ func DownloadVerifiedControlObjectVia(ctx context.Context, dl Downloader, p prov
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
 
-	_, warnings, err := downloadAndCheck(ctx, dl, p, key, tmpPath, e, func(path string) (CheckResult, error) {
+	_, warnings, err := downloadAndCheck(ctx, dl, p, key, tmpPath, limit, e, func(path string) (CheckResult, error) {
 		return CheckResult{}, CheckControlObjectFile(e, role, key, path)
 	})
 	if err != nil {

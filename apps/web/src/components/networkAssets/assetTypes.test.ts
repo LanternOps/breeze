@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { NETWORK_ASSET_APPROVALS, NETWORK_ASSET_TYPES } from '@breeze/shared';
-import * as list from '../discovery/DiscoveredAssetList';
-import * as assetTypes from './assetTypes';
 import { approvalStatusConfig, mapAsset, toDetail, typeConfig, type ApiDiscoveryAsset } from './assetTypes';
 
 const REACHABILITY = { state: 'responding', source: 'scan', observedAt: '2026-12-01T10:00:00.000Z' } as const;
@@ -119,11 +117,3 @@ it('typeConfig and approvalStatusConfig hold the values of the shared contract',
   expect(Object.keys(typeConfig).sort()).toEqual([...NETWORK_ASSET_TYPES].sort());
   expect(Object.keys(approvalStatusConfig)).toEqual([...NETWORK_ASSET_APPROVALS]);
 });
-
-it.each(['typeConfig', 'approvalStatusConfig', 'mapAsset', 'toDetail'] as const)(
-  'DiscoveredAssetList still exports the same %s',
-  (name) => {
-    expect(assetTypes[name]).toBeDefined();
-    expect(list[name]).toBe(assetTypes[name]);
-  },
-);

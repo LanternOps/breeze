@@ -397,6 +397,70 @@ describe('TicketFeed inline comment editor', () => {
 
     expect(onEdit).not.toHaveBeenCalled();
   });
+
+  const open = (id: string) => fireEvent.click(screen.getByTestId(`ticket-comment-edit-${id}`));
+  const box = (id: string) => screen.getByTestId(`ticket-comment-edit-textarea-${id}`);
+  const type = (id: string, value: string) => fireEvent.change(box(id), { target: { value } });
+  const feed = (comments: TicketComment[], onEdit = vi.fn(), canManage: () => boolean = () => true) => (
+    <TicketFeed comments={comments} onEditComment={onEdit} canManageComment={canManage} />
+  );
+
+  it('typing does not render the comments again', () => {
+    const canManage = vi.fn(() => true);
+    render(feed([makeComment({ id: 'a' }), makeComment({ id: 'b' })], vi.fn(), canManage));
+    open('a');
+    canManage.mockClear(); // asked for every comment each time the feed renders
+    type('a', 'Hello t');
+    type('a', 'Hello there');
+    expect(box('a')).toHaveValue('Hello there');
+    expect(canManage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft, the focus and the same box when a comment arrives and the feed is read again', () => {
+    const onEdit = vi.fn();
+    const mine = makeComment({ id: 'mine', content: 'Original' });
+    const { rerender } = render(feed([mine], onEdit));
+    open('mine');
+    const before = box('mine');
+    expect(before).toHaveFocus();
+    type('mine', 'Half a sentence');
+
+    rerender(feed([{ ...mine }, makeComment({ id: 'new' })], onEdit));
+    rerender(feed([makeComment({ id: 'older' }), { ...mine, content: 'Changed elsewhere' }, makeComment({ id: 'new' })], onEdit));
+
+    expect(box('mine')).toBe(before);
+    expect(before).toHaveFocus();
+    expect(before).toHaveValue('Half a sentence');
+    fireEvent.click(screen.getByTestId('ticket-comment-edit-save-mine'));
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith('mine', 'Half a sentence');
+  });
+
+  it('skips a save that matches the text the feed now shows', () => {
+    const onEdit = vi.fn();
+    const mine = makeComment({ id: 'mine', content: 'Original' });
+    const { rerender } = render(feed([mine], onEdit));
+    open('mine');
+    type('mine', 'Same fix');
+    rerender(feed([{ ...mine, content: 'Same fix' }], onEdit));
+    fireEvent.click(screen.getByTestId('ticket-comment-edit-save-mine'));
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('starts from the saved text after cancel, on Edit pressed again, and on another comment', () => {
+    render(feed([makeComment({ id: 'a', content: 'Text A' }), makeComment({ id: 'b', content: 'Text B' })]));
+    open('a');
+    type('a', 'dropped');
+    fireEvent.click(screen.getByTestId('ticket-comment-edit-cancel-a'));
+    open('a');
+    expect(box('a')).toHaveValue('Text A');
+    type('a', 'dropped');
+    open('a');
+    expect(box('a')).toHaveValue('Text A');
+    open('b');
+    expect(screen.queryByTestId('ticket-comment-edit-textarea-a')).toBeNull();
+    expect(box('b')).toHaveValue('Text B');
+    expect(box('b')).toHaveFocus();
+  });
 });
 
 // ─── Delete confirm dialog ────────────────────────────────────────────────────

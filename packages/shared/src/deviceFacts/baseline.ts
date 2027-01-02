@@ -7,6 +7,7 @@ export const BASELINE_FACT_SORT_KEYS = [] as const;
 export const BASELINE_FACTS: DeviceFactFamilyDefinition = {
   family: 'baseline',
   projection: 'baseline',
+  sortKeys: BASELINE_FACT_SORT_KEYS,
   groupUse: false,
   fields: [],
 };

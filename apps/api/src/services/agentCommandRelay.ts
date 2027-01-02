@@ -447,6 +447,23 @@ export async function claimRelaySendOnce(
   return 'in-flight';
 }
 
+/**
+ * Whether an earlier run of this relay's job got as far as its write (#15350).
+ * Asked before an answer that says nothing was sent, by a run that has not taken
+ * the claim itself. `sent`: the command was written. `unknown`: it may have been,
+ * because a send claim is held or the permit is taken. `no`: neither is there.
+ */
+export async function earlierRelaySend(
+  agentId: string, commandId: string, relayId: string,
+): Promise<'sent' | 'unknown' | 'no'> {
+  const redis = getRedis();
+  if (!redis) return 'unknown';
+  // Two reads, not one of two keys: those can live on different nodes of a cluster.
+  const [claim, permit] = await Promise.all([redis.get(claimKey(agentId, commandId)), redis.get(relayPermitKey(relayId))]);
+  if (claim === 'sent') return 'sent';
+  return claim || permit === 'taken' ? 'unknown' : 'no';
+}
+
 export async function markRelaySendComplete(agentId: string, commandId: string): Promise<void> {
   const redis = getRedis();
   if (!redis) return;
@@ -553,13 +570,17 @@ export async function writeRelayAck(relayId: string, outcome: DispatchOutcome): 
  * `relayId`, sealed. The plain copy under the previous release's key is best
  * effort: only a producer of that release reads it, and failing to write it
  * leaves that producer exactly where it was without it (an unknown outcome).
+ *
+ * The first answer stands (`NX`, #15350): BullMQ runs a job again when the end
+ * of its first run got lost, and by then the second run may find the deadline
+ * past, which must not replace "sent".
  */
 export async function writeRelayAckPayload(relayId: string, payload: unknown): Promise<void> {
   const redis = getRedis();
   if (!redis) return;
-  await redis.set(ackKey(relayId), sealRelayAck(relayId, payload), 'PX', ACK_TTL_MS);
+  await redis.set(ackKey(relayId), sealRelayAck(relayId, payload), 'PX', ACK_TTL_MS, 'NX');
   try {
-    await redis.set(legacyAckKey(relayId), JSON.stringify(payload), 'PX', ACK_TTL_MS);
+    await redis.set(legacyAckKey(relayId), JSON.stringify(payload), 'PX', ACK_TTL_MS, 'NX');
   } catch (err) {
     logRelayRedisFailure('relay ack write (previous-release key)', err);
   }

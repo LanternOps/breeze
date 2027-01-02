@@ -53,7 +53,7 @@ beforeEach(() => {
   showToastMock.mockClear();
   answers = {
     'GET /scripts/s1': () => json(stored),
-    'GET /scripts?limit=100&page=1': () => json({ data: [stored, { ...stored, id: 's2', category: 'Printers' }], pagination: { total: 2 } }),
+    'GET /scripts?limit=100&page=1&includeContent=false': () => json({ data: [stored, { ...stored, id: 's2', category: 'Printers' }], pagination: { total: 2 } }),
   };
   fetchWithAuthMock.mockReset();
   fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) =>
@@ -164,9 +164,11 @@ describe('Leaving with unsaved changes', () => {
     await waitFor(() => expect(calls('POST /scripts/s1/clone')).toHaveLength(1));
     act(() => form().onDirtyChange(true));
     await act(async () => answer(json({ id: 's9' }, 201)));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
-    // The form keeps its guard, which asks before the page goes.
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
     expect(form().discarded).toBe(false);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
   });
 
   it('the answer to the question is only for the changes it was given for: a later one is asked about', async () => {
@@ -179,7 +181,8 @@ describe('Leaving with unsaved changes', () => {
     await waitFor(() => expect(calls('POST /scripts/s1/clone')).toHaveLength(1));
     act(() => form().onEdit());
     await act(async () => answer(json({ id: 's9' }, 201)));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
     expect(form().discarded).toBe(false);
     // The person can still stay, so the message does not say that they are on the copy.
     expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Copy created. It is in the list of scripts.' });
@@ -334,11 +337,11 @@ describe('the categories the form offers', () => {
   });
 
   it('can be asked for again when they could not be read', async () => {
-    const works = answers['GET /scripts?limit=100&page=1']!;
-    answers['GET /scripts?limit=100&page=1'] = () => json({}, 500);
+    const works = answers['GET /scripts?limit=100&page=1&includeContent=false']!;
+    answers['GET /scripts?limit=100&page=1&includeContent=false'] = () => json({}, 500);
     await show();
     await waitFor(() => expect(form().categoriesUnread).toBeTypeOf('function'));
-    answers['GET /scripts?limit=100&page=1'] = works;
+    answers['GET /scripts?limit=100&page=1&includeContent=false'] = works;
     await act(async () => { await form().categoriesUnread!(); });
     expect(form().categories).toEqual(['Maintenance', 'Printers']);
     expect(form().categoriesUnread).toBeUndefined();

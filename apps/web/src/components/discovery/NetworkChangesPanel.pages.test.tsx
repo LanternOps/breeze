@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NetworkChangesPanel from './NetworkChangesPanel';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
 }));
+vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast: vi.fn() }));
 vi.mock('./NetworkChangeDetailModal', () => ({ default: () => null }));
 // The rows are drawn twice (table and cards); 450 rows need only one of them.
 vi.mock('../shared/ResponsiveTable', async (importOriginal) => ({
@@ -76,9 +78,24 @@ beforeEach(() => {
 
 const events = (count: number, from = 0) => Array.from({ length: count }, (_, i) => event(from + i));
 // Plain selectors: role queries over hundreds of rows are slow.
-const rowCount = () => screen.getByTestId('changes-table').querySelectorAll('tbody tr').length;
-const selectAll = () => fireEvent.click(screen.getByTestId('changes-table').querySelector('thead input')!);
-const acknowledgeSelected = async () => { await act(async () => { fireEvent.click(screen.getByText('Acknowledge Selected')); }); };
+const pageRows = () => screen.getByTestId('changes-table').querySelectorAll('tbody tr').length;
+/** What the pager counts: the rows that are loaded, of which a page is drawn. */
+const rowCount = () => Number(/of ([\d,]+)/.exec(screen.getByTestId('network-changes-pager-range').textContent!)![1]!.replace(',', ''));
+const nextPage = () => act(async () => { fireEvent.click(screen.getByTestId('network-changes-pager-next')); });
+/** Ticks every row that is loaded, page by page. */
+const selectAll = async () => {
+  const pages = Math.ceil(rowCount() / pageRows());
+  for (let page = 1; ; page++) {
+    fireEvent.click(screen.getByTestId('changes-table').querySelector('thead input')!);
+    if (page >= pages) return;
+    await nextPage();
+  }
+};
+const acknowledgeSelected = async () => {
+  fireEvent.click(screen.getByTestId('network-changes-bulk-action-acknowledge'));
+  await act(async () => { fireEvent.click(await screen.findByTestId('changes-acknowledge-confirm')); });
+};
+const toasts = vi.mocked(showToast);
 const reads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/network/changes?'));
 const panel = () => render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={[{ id: 'site-1', name: 'HQ' }]} timezone="UTC" />);
 const loadMore = async () => { await act(async () => { fireEvent.click(await screen.findByTestId('changes-load-more')); }); };
@@ -163,9 +180,9 @@ describe('network changes past the first page', () => {
     await screen.findByTestId('changes-load-more');
     await loadMore();
     await screen.findByText('400 of 700 events loaded');
-    selectAll();
+    await selectAll();
     await acknowledgeSelected();
-    expect(await screen.findByText('Acknowledged 400 event(s).')).toBeInTheDocument();
+    await waitFor(() => expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 400 event(s).' }));
     expect(bulkCalls.map((ids) => ids.length)).toEqual([200, 200]);
     expect(await screen.findByText('300 events loaded')).toBeInTheDocument();
   });
@@ -177,11 +194,16 @@ describe('network changes past the first page', () => {
     await loadMore();
     await screen.findByText('400 events loaded');
     failBulkCall = 2;
-    selectAll();
+    await selectAll();
     await acknowledgeSelected();
-    expect(await screen.findByText(/Second part refused/)).toBeInTheDocument();
+    await waitFor(() => expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Second part refused' })));
     expect(await screen.findByText('200 events loaded')).toBeInTheDocument();
-    expect(screen.getByText('Acknowledged 200 event(s).')).toBeInTheDocument();
+    expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 200 event(s).' });
+    // The question stays, about the ones that are left: a second answer sends those alone.
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Acknowledge the ticked events (200)');
+    await act(async () => { fireEvent.click(screen.getByTestId('changes-acknowledge-confirm')); });
+    expect(new Set([...bulkCalls[0]!, ...bulkCalls[2]!]).size).toBe(400);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 
@@ -195,10 +217,17 @@ describe('network changes that could not be read', () => {
     expect(screen.queryByText(/events loaded/)).toBeNull();
     expect(screen.queryByText(/No change events/)).toBeNull();
     expect(screen.queryByTestId('changes-table')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Acknowledge Selected' })).toBeNull();
+    expect(screen.queryByTestId('network-changes-bulk')).toBeNull();
     await act(async () => { fireEvent.click(screen.getByTestId('changes-load-error-retry')); });
     expect(await screen.findByText('3 events loaded')).toBeInTheDocument();
     expect(screen.queryByTestId('changes-load-error')).toBeNull();
+  });
+
+  it('says in its own words that the read took too long', async () => {
+    failReads = [{ status: 504 }];
+    panel();
+    expect(await screen.findByTestId('changes-load-error')).toHaveTextContent('Failed to load network changes');
+    expect(screen.getByTestId('changes-load-error')).toHaveTextContent('Try again in a moment.');
   });
 
   it('offers Retry for a request that got no answer', async () => {
@@ -221,8 +250,11 @@ describe('network changes that could not be read', () => {
     await screen.findByText('2 events loaded');
     failReads = [{ status: 500 }];
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-    expect(await screen.findByTestId('changes-load-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('network-changes-stale')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(rowCount()).toBe(2);
+    await act(async () => { fireEvent.click(screen.getByTestId('network-changes-stale-retry')); });
+    expect(screen.queryByTestId('network-changes-stale')).toBeNull();
   });
 
   it('does not leave the rows of the earlier filter under a new one that failed', async () => {
@@ -252,6 +284,7 @@ describe('network changes that could not be read', () => {
     await act(async () => { fireEvent.click(screen.getByText('Refresh')); });
     const shows = (n: number) => new RegExp(`${event(n).ipAddress}(?!\\d)`).test(screen.getByTestId('changes-table').textContent!);
     await waitFor(() => expect(shows(3)).toBe(false));
+    for (let page = 1; page < 4; page++) await nextPage();
     expect(shows(205)).toBe(true);
   });
 

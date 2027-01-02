@@ -46,6 +46,12 @@
       "everyMinute": "Every minute",
       "everyNMinutes": "Every {{count}} minutes",
       "everyHourAtMinute": "Every hour at minute {{minute}}",
+      "everyDayAt": "Every day at {{times}}",
+      "onWeekdays": "Every {{days}} at {{times}}",
+      "onMonthDay": "On day {{day}} of every month at {{times}}",
+      "onMonthDays": "On days {{days}} of every month at {{times}}",
+      "exceptShortMonths": "{{schedule}}, except in months without that day",
+      "skippingMissingDays": "{{schedule}}, skipping days that a month does not have",
       "timezone": "Time zone: {{timezone}}",
       "quickPresets": "Quick presets:",
       "presets": {
@@ -246,12 +252,14 @@
     },
     "title": "Jobs",
     "summary": "{{shown}} of {{total}} jobs",
+    "object": "jobs",
+    "sortCut": "Only a part of the jobs was read, so they cannot be sorted.",
     "searchPlaceholder": "Search jobs...",
     "filters": {
       "allTriggers": "All Triggers",
-      "allStatus": "All Status",
       "triggerLabel": "Trigger",
-      "statusLabel": "Status"
+      "statusLabel": "Status",
+      "notHere": "This list can only be filtered by one status at a time."
     },
     "trigger": {
       "schedule": "Schedule",
@@ -263,7 +271,7 @@
       "trigger": "Trigger",
       "lastRun": "Last Run"
     },
-    "empty": "No jobs found. Try adjusting your search or filters.",
+    "empty": "There are no jobs here yet.",
     "read": {
       "reading": "Reading the jobs: {{read}} of {{total}} so far.",
       "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
@@ -276,21 +284,16 @@
       "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
     },
     "partnerWideTitle": "Partner-wide job: applies to every organization",
+    "partnerWideLocked": "This job applies to every organization. Only a person with access to all of them can change or run it.",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
     "managedByAgentHint": "This job is maintained by its AI agent. Configure the agent instead.",
+    "runDisabled": "This job is disabled. Enable it to run it.",
     "never": "Never",
     "actions": {
-      "runNow": "Run now",
       "runHistory": "Run History",
       "runNowNamed": "Run “{{name}}” now",
-      "editNamed": "Edit “{{name}}”",
-      "moreNamed": "More actions for “{{name}}”",
       "enabledNamed": "“{{name}}” is enabled"
-    },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
     },
     "movedToFlows": "{{formatted}} more moved to Flows",
     "movedToFlows_one": "{{formatted}} more moved to Flows",
@@ -445,13 +448,11 @@
     "title": "Jobs",
     "description": "Scheduled, on-demand, webhook and event-driven jobs.",
     "actions": {
-      "new": "New job",
-      "deleting": "Deleting..."
+      "new": "New job"
     },
     "deleteDialog": {
       "title": "Delete job",
-      "confirmPrefix": "Are you sure you want to delete",
-      "confirmSuffix": "This action cannot be undone."
+      "message": "Delete “{{name}}”? This action cannot be undone."
     },
     "tabs": {
       "ariaLabel": "Job types",
@@ -463,6 +464,7 @@
     },
     "run": {
       "started": "Run of “{{name}}” started.",
+      "noDevices": "“{{name}}” ran on no device: its target has none right now.",
       "starting": "Starting…",
       "view": "View run",
       "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
@@ -529,17 +531,20 @@
       "queued": "Script is queued for delivery to the device",
       "queuedAwaitingPickup": "No active agent session has picked this up yet. The script is delivered when the device's agent next checks in.",
       "deviceOffline": "The device is offline. The script is delivered when it reconnects.",
+      "notPickedUp": "The device did not pick up this run in time.",
       "cancelling": "Stop requested — waiting for the device to confirm.",
       "cancelled": "Script was stopped on the device",
       "cancelledBeforeDelivery": "Cancelled before it reached the device — nothing ran"
     },
     "fields": {
       "startedAt": "Started At",
+      "requestedAt": "Requested At",
       "duration": "Duration",
       "durationNotRun": "Did not run",
       "exitCode": "Exit Code",
       "completedAt": "Completed At",
-      "runAs": "Run context"
+      "runAs": "Run context",
+      "parameters": "Parameters"
     },
     "status": {
       "running": "Running...",
@@ -592,11 +597,16 @@
     "headers": {
       "script": "Script",
       "started": "Started",
+      "completed": "Completed",
       "duration": "Duration",
-      "exitCode": "Exit Code"
+      "exitCode": "Exit Code",
+      "lastOutput": "Last output"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "noneYet": "This script has not run yet.",
+    "object": "script runs",
     "requested": "Requested {{time}}",
+    "expires": "Expires {{when}}",
     "pageOnly": {
       "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
       "empty": "No run on this page matches. There can be one on the other pages."
@@ -610,10 +620,11 @@
       "title_one": "Stop {{count}} run?",
       "title_other": "Stop {{count}} runs?",
       "message": "You are about to stop {{script}} on these devices.",
+      "messageOnDevice": "You are about to stop these scripts on {{device}}.",
       "states": "Running: {{running}}. Waiting for the device: {{waiting}}. Device offline: {{offline}}.",
       "hasEnded": "This run has ended.",
-      "noneOpen": "No run on this page can still be stopped.",
       "result": "Stopping {{script}}: {{result}}",
+      "resultOnDevice": "Stopping runs on {{device}}: {{result}}",
       "asked_one": "Stop requested for {{count}} run.",
       "asked_other": "Stop requested for {{count}} runs.",
       "stopped_one": "{{count}} stopped.",
@@ -631,11 +642,9 @@
     },
     "actions": {
       "viewDetails": "View details",
-      "runAgainOn": "Run again on {{device}}",
       "stop": "Stop",
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
-      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately.",
       "confirmStopOnDevice": "You are about to stop {{script}} on {{device}}.",
       "stopRules": "A run that the device has not received yet will not run. Otherwise Breeze asks the device to stop it, which can take a few seconds. An offline device is asked if it comes back online within 2 hours. Force stop skips the grace period: the device kills the process as soon as it gets the request."
     }
@@ -713,7 +722,7 @@
     },
     "deleteDialog": {
       "title": "Delete Category",
-      "description": "This will remove the category and its subcategories. Scripts will remain but become uncategorized."
+      "message": "Delete \"{{name}}\" and its subcategories? Scripts remain but become uncategorized."
     },
     "status": {
       "active": "Active",
@@ -766,6 +775,8 @@
       "sitesForbidden": "You do not have access to the sites, so the devices cannot be narrowed to one."
     },
     "toasts": {
+      "deliveryUnknown_one": "For {{formatted}} device it is not known whether the script arrived, and it is not sent again",
+      "deliveryUnknown_other": "For {{formatted}} devices it is not known whether the script arrived, and it is not sent again",
       "runsWhenOnline": "Runs when the device is online",
       "someRunWhenOnline": "{{formatted}} of {{total}} devices are not online: the script runs there when they are",
       "someRunWhenOnline_one": "{{formatted}} of {{total}} devices is not online: the script runs there when it is",
@@ -842,6 +853,15 @@
       "partiallyAdmitted": "Some devices were admitted and queued. Review the remaining targets.",
       "rejected": "No devices were admitted. Review the reasons below.",
       "queued": "Queued",
+      "notQueued": {
+        "excluded": "Left out",
+        "suppressed": "Skipped",
+        "denied": "Refused"
+      },
+      "judged": {
+        "excluded": "The server left this device out of the run",
+        "suppressed": "The server skipped this device"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Device not found or not accessible",
         "site_access_denied": "You don't have access to this device's site",
@@ -901,6 +921,7 @@
       "tooManyGroups": "A run can target at most {{max}} groups.",
       "countingMembers": "Counting members...",
       "countFailed": "Could not count the members of the selected groups. The server checks the limit when you run.",
+      "detailsFailed": "Could not read which of these devices match the script's operating system and which are offline.",
       "summaryUnique": "{{count}} unique device(s) in the selected groups",
       "summaryCompatible": "{{count}} can run this script (matching operating system)",
       "summaryOffline": "{{count}} of those are offline and run when the device is online",
@@ -910,6 +931,7 @@
       "warningsTitle": "Notes from the server",
       "confirmDescription": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
       "confirmDescriptionOffline": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online.",
+      "confirmDescriptionUnknown": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and offline devices run when they come back online.",
       "confirmMembers": "{{count}} unique device(s) are in these groups right now; membership is read again when you confirm.",
       "confirmMembersUnknown": "The number of devices is not known yet; membership is read when you confirm.",
       "errors": {
@@ -930,11 +952,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Failed to fetch script",
-      "fetchExecutions": "Failed to fetch executions",
       "openRun": "The run of this link could not be opened.",
       "execute": "Failed to execute script"
     },
-    "loading": "Loading executions...",
     "actions": {
       "backToScripts": "Back to Scripts",
       "runScript": "Run Script"
@@ -1255,8 +1275,7 @@
     "bulkDescription": "Select scripts, then choose tags to apply.",
     "deleteDialog": {
       "title": "Delete Tag",
-      "confirmPrefix": "Delete the",
-      "confirmSuffix": "tag? This will remove it from all scripts."
+      "message": "Delete the tag \"{{name}}\"? This removes it from all scripts."
     }
   },
   "scriptTemplateGallery": {
@@ -1359,8 +1378,6 @@
     "importButton": "Import bundle",
     "exportTitle": "Export script bundle",
     "exportDescription": "Select scripts to download as a portable JSON bundle.",
-    "selectAll": "Select all",
-    "clearSelection": "Clear selection",
     "exportSelected": "Export {{count}} selected",
     "exportEmpty": "No scripts available to export.",
     "incomplete": "This list is not complete: it shows {{shown}} scripts, and there are more. “Select all” takes only the scripts shown.",
@@ -1458,12 +1475,10 @@
     "evidenceErased": "Review evidence erased"
   },
   "scriptProposalDetail": {
-    "loading": "Loading…",
     "loadError": "Couldn't load this proposal.",
     "object": "script proposal",
     "pageName": "Script proposal",
     "evidenceErased": "This proposal's review evidence has been erased (the source organization was merged or its data retention period ended). The script execution it produced is still visible in device history.",
-    "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
     "reviewSummaryLabel": "Reviewer summary",
     "savedScript": "Saved to the library",
@@ -1484,10 +1499,6 @@
     "noDevices": "No target device that you can see.",
     "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
     "deviceUnnamed": "Device without a name",
-    "riskLow": "Low",
-    "riskMedium": "Medium",
-    "riskHigh": "High",
-    "riskCritical": "Critical",
     "reviewInApprovals": "Review in Approvals",
     "status": {
       "proposed": "Awaiting review",

@@ -1,3 +1,20 @@
 {
-  "title": "État des fournisseurs"
+  "title": "État des fournisseurs",
+  "endpoints": "Terminaux",
+  "unhealthy": "En mauvais état",
+  "unmapped": "Clients sans association",
+  "stale": "Clients dont la synchronisation est ancienne",
+  "failed": "Clients dont la synchronisation a échoué",
+  "pending": "Clients en attente d'une première synchronisation",
+  "lastSync": "Dernière synchronisation",
+  "never": "Jamais",
+  "connection": {
+    "connected": "Connecté",
+    "error": "Erreur",
+    "reauth_required": "Reconnexion requise"
+  },
+  "partial": "Breeze n'a peut-être pas tout ce que ces fournisseurs ont trouvé.",
+  "denied": "Vous n'avez pas accès à l'état des autres fournisseurs EDR.",
+  "loadFailed": "L'état des autres fournisseurs EDR n'a pas pu être chargé.",
+  "open": "Ouvrir ces fournisseurs sur la page EDR"
 }

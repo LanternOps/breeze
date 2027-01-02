@@ -1,3 +1,52 @@
 {
-  "quarantine": "In Quarantäne verschieben"
+  "notForSource": "Breeze kann das bei Funden von {{source}} nicht tun",
+  "notForBreeze": "Das ist bei Funden aus Breeze-Scans nicht möglich",
+  "openInVendor": "In {{source}} öffnen",
+  "noneLeft": "Für keine dieser Bedrohungen ist diese Aktion noch möglich",
+  "send": {
+    "failed": "Die Anforderung ist fehlgeschlagen",
+    "noAnswer": "Es kam keine Antwort",
+    "unclear": "{{reason}} – die Anforderung wurde möglicherweise gesendet",
+    "notStarted": "Die Anforderung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
+    "unmatched": "Breeze hat diese Bedrohung im verbundenen SentinelOne-Konto nicht gefunden",
+    "changed": "Sie hat sich nach der Rückfrage geändert. Sehen Sie sie sich noch einmal an."
+  },
+  "held": {
+    "sent": "Bereits gesendet. Wenn sich auf dem Gerät nichts ändert, laden Sie die Seite neu, um es erneut zu senden.",
+    "unclear": "Auf diese Anforderung kam keine klare Antwort, sie wurde möglicherweise gesendet. Prüfen Sie das Gerät und laden Sie dann die Seite neu, um sie erneut zu senden."
+  },
+  "result": {
+    "sent_one": "{{action}}: Anforderung für {{count}} Bedrohung gesendet",
+    "sent_other": "{{action}}: Anforderung für {{count}} Bedrohungen gesendet",
+    "some": "{{action}}: Anforderung für {{sent}} von {{total}} Bedrohungen angenommen",
+    "none_one": "{{action}}: Anforderung für {{count}} Bedrohung nicht bestätigt",
+    "none_other": "{{action}}: Anforderung für {{count}} Bedrohungen nicht bestätigt",
+    "showAll": "Alle anzeigen"
+  },
+  "question": {
+    "kill": {
+      "titleMany_one": "{{count}} Bedrohung beenden?",
+      "titleMany_other": "{{count}} Bedrohungen beenden?",
+      "messageMany": "SentinelOne beendet die laufenden Prozesse dieser Bedrohungen. Nicht gespeicherte Arbeit in diesen Prozessen geht verloren."
+    },
+    "rollback": {
+      "titleMany_one": "Änderungen von {{count}} Bedrohung zurücksetzen?",
+      "titleMany_other": "Änderungen von {{count}} Bedrohungen zurücksetzen?",
+      "messageMany": "SentinelOne stellt frühere Kopien der Dateien wieder her, die diese Bedrohungen geändert haben. Seitdem vorgenommene Änderungen an diesen Dateien können verloren gehen."
+    },
+    "restore": {
+      "titleMany_one": "{{count}} Datei wiederherstellen?",
+      "titleMany_other": "{{count}} Dateien wiederherstellen?",
+      "messageMany": "Breeze fordert jedes Gerät auf, seine Datei an ihren Fundort zurückzulegen. Eine zurückgelegte Datei kann dort geöffnet und erneut ausgeführt werden, auch wenn sie schädlich ist. Eine Datei, die nicht zurückgelegt werden kann, bleibt in Quarantäne."
+    },
+    "quarantine": {
+      "byBreeze_one": "Breeze: {{count}} Bedrohung. Das Gerät verschiebt die Datei in die Quarantäne, sobald es die Anforderung erhält.",
+      "byBreeze_other": "Breeze: {{count}} Bedrohungen. Jedes Gerät verschiebt seine Datei in die Quarantäne, sobald es die Anforderung erhält.",
+      "byS1_one": "SentinelOne: {{count}} Bedrohung. SentinelOne verschiebt die Datei in die Quarantäne.",
+      "byS1_other": "SentinelOne: {{count}} Bedrohungen. SentinelOne verschiebt die Dateien in die Quarantäne.",
+      "effect": "Dort kann niemand die Dateien öffnen, und Programme, die sie benötigen, funktionieren nicht mehr."
+    },
+    "leftOut": "Dies gilt für {{count}} der {{selected}} ausgewählten Bedrohungen. Die anderen werden ausgelassen."
+  },
+  "openVendor": "Beim Anbieter öffnen"
 }

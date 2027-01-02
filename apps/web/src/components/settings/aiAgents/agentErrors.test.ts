@@ -11,6 +11,12 @@ function actPrereq(missing: string[]): ActionError {
 }
 
 describe('agentSaveIssuesFromError', () => {
+  it('names each allowlist entry the server refused (#13197)', () => {
+    const err = new ActionError('unknown_tool_allowlist_entry', 400, 'unknown_tool_allowlist_entry', { unknown: ['restart_spooler', 7] });
+    const seen = agentSaveIssuesFromError(err, (key, options) => `${key} ${String(options?.entry)}`);
+    expect(seen).toEqual(['settings:aiAgentsPage.errors.allowlistEntryRejected restart_spooler']);
+  });
+
   it('renders one line per rejected script id with its translated reason, keeping an unknown reason verbatim and dropping a malformed entry (#5065, #5089 review)', () => {
     const err = new ActionError('invalid_script_ids', 422, 'invalid_script_ids', {
       rejected: [

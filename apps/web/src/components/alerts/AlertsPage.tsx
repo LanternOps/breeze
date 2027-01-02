@@ -5,7 +5,7 @@ import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { type Alert } from './AlertList';
 import { AlertFilterBar } from './AlertFilterBar';
-import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, showsStaleOnly, toggleCounted, toggleStaleOnly } from './alertFilterQuery';
+import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, showsStaleCounted, showsStaleOnly, toggleCounted, toggleStaleCounted } from './alertFilterQuery';
 import AlertDetails, { type LinkedAlertTicket } from './AlertDetails';
 import { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -14,9 +14,11 @@ import BulkActionDialog from './BulkActionDialog';
 import { TabIntro } from '../shared/TabIntro';
 import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
+import { readUnchangedAlerts } from './readUnchangedAlerts';
+import { useMatchingAlerts, withOtherPages } from './useMatchingAlerts';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
-import { CONFIRM_BULK_FROM, isOpenTicketStatus, severityOrder, type AlertSeverity } from './alertConfig';
+import { CONFIRM_BULK_FROM, MAX_BULK_ALERTS, isOpenTicketStatus, severityOrder, type AlertSeverity } from './alertConfig';
 import { ALERTS_LEGACY_KEYS, FIRST_PLACE, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, parseAlertsPlace, withAlertId, withPlace, withoutAlertId, withoutSite, type AlertsPlace } from './alertsHash';
 import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -114,7 +116,7 @@ function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: stri
 /** The longest `search` GET /alerts takes. */
 const MAX_SEARCH_LENGTH = 200;
 
-function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: AlertsPlace, siteId: string | undefined): string {
+function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: { page: number; pageSize: number }, siteId: string | undefined): string {
   const { status, severity, orgId, deviceId, startDate, deviceFilter, hideAiNoise, stale } = alertFilterParams(filter, Date.now());
   const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, orgId, deviceId, startDate, search, deviceFilter, hideAiNoise, stale, siteId });
   return new URLSearchParams(params.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
@@ -719,18 +721,67 @@ export default function AlertsPage() {
     if (hashReady && scopeSettled) rememberAlertsList(currentOrgId, withoutAlertId(window.location.hash));
   });
 
-  // The rows are alerts of offline devices only: what is resolved from here is
-  // checked again at the write, and an alert whose device came back stays open.
+  /** One answer of GET /alerts with the filter of the list; null when the session ended. */
+  const readAlerts = async (place: { page: number; pageSize: number }, between?: { startDate: string; endDate: string }): Promise<unknown> => {
+    const params = new URLSearchParams(alertsListParams(filter, search, place, siteId));
+    for (const [key, value] of Object.entries(between ?? {})) params.set(key, value);
+    // The check before a bulk action is about the status. Whether a device is offline is checked at the write (`onlyIfStale`).
+    if (between) params.delete('stale');
+    const response = await fetchWithAuth(`/alerts?${params}`);
+    if (response.status === 401) {
+      void navigateTo('/login', { replace: true });
+      return null;
+    }
+    if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+    const data = await response.json();
+    if (![data, data?.data, data?.alerts].some(Array.isArray)) throw new Error('alerts: malformed answer');
+    return data;
+  };
+  const matchingAlerts = useMatchingAlerts(
+    rowsCurrent ? view : null,
+    async () => {
+      const data = await readAlerts({ page: 1, pageSize: MAX_BULK_ALERTS });
+      return data === null ? null : normalizeAlertRows(asList(data, 'alerts'), t('alertsPage.unknownDevice'));
+    },
+    () => showToast({ type: 'error', message: t('alertList.selectMatchingFailed') }),
+  );
+  // What an action can be about: the rows, and the chosen alerts of other pages.
+  const selectableAlerts = withOtherPages(alerts, matchingAlerts.matching);
+  const viewNow = useRef(view);
+  viewNow.current = view;
+
+  // The rows are alerts of offline devices only. The bulk Resolve checks that again
+  // at the write, and an alert whose device came back stays open. Resolve on a row or
+  // in the panel does not: it is for one alert that somebody picked.
   const staleOnly = showsStaleOnly(filter);
   const bulkInFlight = useRef(false);
-  const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
+  const executeBulkAction = async (action: string, askedAlerts: Alert[], until?: Date | null) => {
     // The ref stops the second of two quick presses, which runs before a render.
-    if (actionsBlocked || selectedAlerts.length === 0 || bulkInFlight.current) return;
+    if (actionsBlocked || askedAlerts.length === 0 || bulkInFlight.current) return;
     bulkInFlight.current = true;
     // Answered. Until the request is, the Confirm of a next question waits.
     setPendingBulk(null);
     setBulkSubmitting(true);
     try {
+      // Somebody else may have changed one meanwhile, above all on another page.
+      let selectedAlerts: Alert[] | null;
+      try {
+        selectedAlerts = await readUnchangedAlerts(askedAlerts, ({ page: checkPage, pageSize: checkSize, ...between }) =>
+          readAlerts({ page: checkPage, pageSize: checkSize }, between));
+      } catch (err) {
+        console.error('Failed to read the chosen alerts again:', err);
+        showToast({ type: 'error', message: t('alertsPage.bulkCheckFailed') });
+        return;
+      }
+      if (selectedAlerts === null) return;
+      const changed = askedAlerts.length - selectedAlerts.length;
+      if (selectedAlerts.length === 0) {
+        setBulkDone(askedAlerts.map(a => a.id));
+        matchingAlerts.drop();
+        showToast({ type: 'warning', message: t('alertsPage.bulkNothingSent') });
+        await refreshNow.current();
+        return;
+      }
       // The bulk endpoint returns HTTP 200 with per-alert counts even when
       // nothing changed (e.g. every selected alert was already resolved, so
       // suppress skips them all). Toast from the real counts — never a blanket
@@ -748,9 +799,12 @@ export default function AlertsPage() {
         errorFallback: t('alertsPage.failedBulkAction', { action }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      // Done with these; the ones that failed stay selected for another try.
+      // Done with these; the ones that failed stay selected for another try, on whichever page they are.
       const failedIds = new Set(result?.failedIds ?? []);
-      setBulkDone(selectedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
+      setBulkDone(askedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
+      const failedAlerts = selectedAlerts.filter(a => failedIds.has(a.id));
+      if (failedAlerts.length > 0 && viewNow.current === view) matchingAlerts.keep(failedAlerts);
+      else matchingAlerts.drop();
       await refreshNow.current();
 
       const past = BULK_PAST_TENSE_KEY[action] ? t(/* i18n-dynamic */ `alertsPage.bulkPast.${BULK_PAST_TENSE_KEY[action]}`) : action;
@@ -760,6 +814,7 @@ export default function AlertsPage() {
       const skipped = (result?.skipped ?? 0) - notStale;
       const failed = result?.failed ?? 0;
       const extras = [
+        changed ? t('alertsPage.changedCount', { count: changed }) : '',
         notStale ? t('alertStale.notStaleCount', { count: notStale }) : '',
         skipped ? t('alertsPage.skippedCount', { count: skipped }) : '',
         failed ? t('alertsPage.failedCount', { count: failed }) : ''
@@ -787,7 +842,7 @@ export default function AlertsPage() {
   };
 
   const handleBulkAction = async (action: string, selectedAlerts: Alert[]) => {
-    if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
+    if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !selectableAlerts.some(row => row.id === a.id))) return;
     // One alert: the question of its row, which also takes a note. One that is already
     // finished goes the way of several, whose answer says that it was skipped, and so
     // does one of an offline device: only that request checks the device again.
@@ -867,7 +922,7 @@ export default function AlertsPage() {
         )}
       </StateRegion>
 
-      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} staleCount={staleCount} staleActive={staleOnly} onFilterStale={() => setFilter(toggleStaleOnly(filter))} />}
+      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} staleCount={staleCount} staleActive={showsStaleCounted(filter)} onFilterStale={() => setFilter(toggleStaleCounted(filter))} />}
 
       {/* Mounted through loading and errors, so what is being typed or edited is not lost. */}
       {!noDevices && (
@@ -975,6 +1030,10 @@ export default function AlertsPage() {
             onDismiss={actions.requestDismiss}
             onCreateTicket={serviceManagementMode === 'native' && can('tickets', 'write') ? (alert) => void requestRowTicket(alert) : undefined}
             onBulkAction={handleBulkAction}
+            matching={matchingAlerts.matching}
+            selectingMatching={matchingAlerts.reading}
+            onSelectMatching={() => void matchingAlerts.select()}
+            onDropMatching={matchingAlerts.drop}
             bulkSubmitting={bulkSubmitting}
             bulkDone={bulkDone}
             actionsBlocked={actionsBlocked}
@@ -1036,7 +1095,8 @@ export default function AlertsPage() {
         <BulkActionDialog
           action={pendingBulk.action}
           asked={pendingBulk.alerts}
-          listed={alerts}
+          listed={selectableAlerts}
+          onPage={alerts}
           disabled={bulkSubmitting || actionsBlocked}
           onlyIfStale={staleOnly}
           onCancel={() => setPendingBulk(null)}

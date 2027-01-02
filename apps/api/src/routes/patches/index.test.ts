@@ -47,6 +47,9 @@ const reportAuthorityState = vi.hoisted(() => ({
   } as any,
 }));
 
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('../../services/patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('drizzle-orm', () => {
   const sql = Object.assign(
     (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
@@ -179,6 +182,7 @@ vi.mock('../../services/patchScanEvidence', () => ({
   loadPatchScannedDevices: vi.fn(async (ids: readonly string[]) => new Set(ids)),
 }));
 vi.mock('../../services/patchOutstandingDevices', () => ({
+  outstandingDeviceRow: vi.fn(() => ({})),
   resolveOutstandingDeviceScope: vi.fn(() => OUTSTANDING_SCOPE),
   loadOutstandingDeviceCounts: vi.fn(async () => new Map()),
   listOutstandingDevices: vi.fn(async () => ({ visible: true, devices: [], total: 0 }))

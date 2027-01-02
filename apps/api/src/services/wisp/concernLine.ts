@@ -1,7 +1,7 @@
 /**
  * One concern as one line a person can read on a lock screen: the subject's
  * name, then the problem, cut at a word and never mid-specification. Shared by
- * every post Wisp sends on its own (morning brief, digest, first look), so
+ * every post Wisp sends on its own (morning brief, digest, first look, nudge), so
  * they name the same thing the same way (docs/agents/wisp-experience.md rule 12).
  *
  * What may appear: Wisp's own summary, and the name of a device or an
@@ -20,6 +20,8 @@ const PROBLEM_MAX = 90;
 const LABEL_MAX = 40;
 /** `buildWispNudgePush` clips a push body at 120 code points, so a body is built to fit it. */
 export const LOCK_SCREEN_BODY_MAX = 120;
+/** `buildWispNudgePush` clips a push title at 60 code points. */
+export const LOCK_SCREEN_TITLE_MAX = 60;
 
 /** Only these subjects may be named: their own names are safe on a lock screen. */
 const NAMED_SUBJECTS: Partial<Record<ConcernSubjectKind, WispEntityKind>> = { device: 'device', org: 'organization' };
@@ -66,6 +68,13 @@ export function concernLine(c: Pick<Concern, 'summary'>, label: string | undefin
   const problem = cutAtWord(firstSentence(c.summary), PROBLEM_MAX);
   if (!label || leadsWith(c.summary, label)) return problem;
   return `${cutAtWord(label, LABEL_MAX)}: ${problem}`;
+}
+
+const NUDGE_TITLE_PREFIX = 'Wisp: ';
+
+/** The title of a nudge about one concern (#12942): its line, cut at a word to what a lock screen shows. */
+export function concernNudgeTitle(c: Pick<Concern, 'summary'>, label: string | undefined): string {
+  return NUDGE_TITLE_PREFIX + cutAtWord(concernLine(c, label), LOCK_SCREEN_TITLE_MAX - NUDGE_TITLE_PREFIX.length);
 }
 
 /** As many whole lines as fit a lock screen, most urgent first; a first line too long on its own is cut at a word. */

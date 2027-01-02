@@ -365,6 +365,15 @@ describe('plan-only sweep of every command on every table with row security', ()
       'public.discovered_assets', 'public.snmp_devices', 'public.network_monitors', 'public.discovery_jobs',
       'public.discovery_profiles', 'public.sites',
     ], ['public.snmp_alert_thresholds', 'public.network_monitor_alert_rules']],
+    ['alerts, tickets and device_vulnerabilities', ['public.alerts', 'public.tickets', 'public.device_vulnerabilities'], [
+      'public.alert_notifications', 'public.alert_correlations', 'public.push_notifications',
+      'public.ticket_comments', 'public.psa_ticket_mappings',
+    ]],
+    ['the device detail tables', [
+      'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
+      'public.security_status', 'public.script_executions', 'public.device_reliability',
+    ], []],
+    ['user_notifications', ['public.user_notifications'], []],
   ] as Array<[string, string[], string[]]>)('every command on %s plans in both forms', async (_name, tables, readers) => {
     const listed = (await owner<{ t: string }[]>`
       SELECT format('%I.%I', n.nspname, c.relname) AS t

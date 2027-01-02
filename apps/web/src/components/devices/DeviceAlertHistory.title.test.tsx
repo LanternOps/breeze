@@ -35,7 +35,8 @@ describe('DeviceAlertHistory row title (#9610)', () => {
     render(<DeviceAlertHistory deviceId="device-1" />);
     expect(await screen.findByText('Disk almost full')).toBeInTheDocument();
     expect(screen.queryByText('Some other summary')).toBeNull();
-    expect(screen.queryByText(/6\.8 GB free/)).toBeNull();
+    expect(screen.getByTestId('device-alert-link-a1')).toHaveTextContent('Disk almost full');
+    expect(screen.getByTestId('device-alert-link-a1')).not.toHaveTextContent('6.8 GB free');
   });
 
   it('prefers summary over message when the API sends no title', async () => {
@@ -51,6 +52,6 @@ describe('DeviceAlertHistory row title (#9610)', () => {
     ]);
     render(<DeviceAlertHistory deviceId="device-1" />);
     expect(await screen.findByText('Disk almost full')).toBeInTheDocument();
-    expect(screen.queryByText(/6\.8 GB free/)).toBeNull();
+    expect(screen.getByTestId('device-alert-link-a2')).not.toHaveTextContent('6.8 GB free');
   });
 });

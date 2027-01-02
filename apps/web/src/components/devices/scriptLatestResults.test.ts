@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupExecutionsByScript, outputExcerpt } from './scriptLatestResults';
+import { groupExecutionsByScript } from './scriptLatestResults';
 
 describe('groupExecutionsByScript (#7413)', () => {
   it('orders runs newest-first regardless of input order, and groups by latest run', () => {
@@ -26,27 +26,5 @@ describe('groupExecutionsByScript (#7413)', () => {
   it('keeps API order for runs without a usable timestamp', () => {
     const groups = groupExecutionsByScript([{ scriptId: 'a', stdout: 'first' }, { scriptId: 'a', stdout: 'second' }]);
     expect(groups[0]!.latest.stdout).toBe('first');
-  });
-});
-
-describe('outputExcerpt (#7413)', () => {
-  it('uses the last non-empty stdout line', () => {
-    expect(outputExcerpt({ stdout: 'a\nb\n\n' })).toBe('b');
-  });
-
-  it('handles double-serialized literal \\n sequences', () => {
-    expect(outputExcerpt({ stdout: 'a\\nlast' })).toBe('last');
-  });
-
-  it('falls back to the error message, then stderr', () => {
-    expect(outputExcerpt({ stdout: '', errorMessage: 'boom', stderr: 'x' })).toBe('boom');
-    expect(outputExcerpt({ stderr: 'e1\ne2' })).toBe('e2');
-    expect(outputExcerpt({})).toBe('');
-  });
-
-  it('truncates long lines with an ellipsis', () => {
-    const out = outputExcerpt({ stdout: 'x'.repeat(500) });
-    expect(out.length).toBe(140);
-    expect(out.endsWith('…')).toBe(true);
   });
 });

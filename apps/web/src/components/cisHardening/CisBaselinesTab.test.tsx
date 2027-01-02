@@ -6,8 +6,12 @@ import CisBaselinesTab from './CisBaselinesTab';
 import { fetchWithAuth } from '../../stores/auth';
 import type { Baseline } from './types';
 
+const ALL = [{ resource: '*', action: '*' }];
+const user: { permissions: { resource: string; action: string }[]; canManagePartnerWide?: boolean } = { permissions: ALL };
+
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: { user: typeof user }) => unknown) => selector({ user }),
   registerOrgIdProvider: vi.fn()
 }));
 
@@ -36,6 +40,12 @@ const orgStoreState: {
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector?: (s: typeof orgStoreState) => unknown) =>
     selector ? selector(orgStoreState) : orgStoreState
+}));
+
+vi.mock('./CisBaselineDrawer', () => ({
+  default: ({ baselineId, checkId, onClose }: { baselineId: string; checkId: string | null; onClose: () => void }) => (
+    <button type="button" data-testid="drawer-of" onClick={onClose}>{baselineId} / {checkId ?? 'none'}</button>
+  )
 }));
 
 vi.mock('./CisBaselineForm', () => ({
@@ -325,17 +335,17 @@ describe('CisBaselinesTab org scoping', () => {
     render(<Page />);
     await waitFor(() => expect(answers).toHaveLength(1));
     await act(async () => answers[0]!([baseline]));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit: / }));
     fireEvent.click(screen.getByTestId('form-save'));
     await waitFor(() => expect(answers).toHaveLength(2));
 
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Edit: / })).toBeDisabled();
     expect(screen.getByRole('button', { name: /trigger scan/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit: / }));
     expect(screen.queryByTestId('form-save')).toBeNull();
 
     await act(async () => answers[1]!([{ ...baseline, name: 'Renamed' }]));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit: / }));
     expect(screen.getByTestId('form-save')).toHaveTextContent('Renamed');
   });
 
@@ -574,5 +584,119 @@ describe('CisBaselinesTab scan scope (#9606)', () => {
 
     await waitFor(() => expect(scanBodies()).toHaveLength(1));
     expect(scanBodies()[0]).toEqual({ baselineId: 'baseline-1' });
+  });
+});
+
+describe('what a row of the baselines offers', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/cis-hardening');
+    fetchWithAuthMock.mockReset();
+    orgStoreState.currentOrgId = 'org-1';
+    orgStoreState.allOrgs = false;
+    orgStoreState.organizations = TWO_ORGS;
+    ownerScopeState.isPartnerScope = false;
+    user.permissions = ALL;
+    delete user.canManagePartnerWide;
+  });
+  const draw = () => render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+
+  it('says why an inactive baseline cannot be scanned', async () => {
+    mockList([{ ...baseline, isActive: false }]);
+    draw();
+    const scan = await screen.findByTestId('cis-baseline-scan-baseline-1');
+    expect(scan).toBeDisabled();
+    expect(scan).toHaveAccessibleName(/This baseline is inactive, so it cannot be scanned/);
+    expect(scan.parentElement).toHaveAttribute('title', expect.stringContaining('This baseline is inactive'));
+  });
+
+  it('gives an active baseline a scan without that reason', async () => {
+    mockList([baseline]);
+    draw();
+    const scan = await screen.findByTestId('cis-baseline-scan-baseline-1');
+    expect(scan).toBeEnabled();
+    expect(scan).toHaveAccessibleName('Trigger Scan: CIS Windows L1');
+  });
+
+  it('offers no scan, edit or new baseline that the server would refuse', async () => {
+    user.permissions = [{ resource: 'devices', action: 'read' }];
+    mockList([baseline]);
+    draw();
+    await screen.findByText('CIS Windows L1');
+    expect(screen.queryByTestId('cis-baseline-scan-baseline-1')).toBeNull();
+    expect(screen.queryByTestId('cis-baseline-edit-baseline-1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /New Baseline/ })).toBeNull();
+  });
+
+  it.each([
+    ['devices:write scans', 'write', 'cis-baseline-scan-baseline-1', 'cis-baseline-edit-baseline-1'],
+    ['devices:execute edits', 'execute', 'cis-baseline-edit-baseline-1', 'cis-baseline-scan-baseline-1'],
+  ])('asks for the permission of each route: %s', async (_name, action, offered, hidden) => {
+    user.permissions = [{ resource: 'devices', action }];
+    mockList([baseline]);
+    draw();
+    expect(await screen.findByTestId(offered)).toBeEnabled();
+    expect(screen.queryByTestId(hidden)).toBeNull();
+  });
+
+  it('says who can edit a baseline of all organizations', async () => {
+    mockList([partnerWideBaseline]);
+    draw();
+    const edit = await screen.findByTestId('cis-baseline-edit-baseline-2');
+    expect(edit).toBeDisabled();
+    expect(edit).toHaveAccessibleName(/Only a user who manages all organizations can edit this baseline/);
+  });
+
+  it('lets a user who manages all organizations edit it', async () => {
+    ownerScopeState.isPartnerScope = true;
+    mockList([partnerWideBaseline]);
+    draw();
+    expect(await screen.findByTestId('cis-baseline-edit-baseline-2')).toBeEnabled();
+  });
+
+  it('refuses it when the server says that the user may not, whatever the scope', async () => {
+    ownerScopeState.isPartnerScope = true;
+    user.canManagePartnerWide = false;
+    mockList([partnerWideBaseline]);
+    draw();
+    expect(await screen.findByTestId('cis-baseline-edit-baseline-2')).toBeDisabled();
+  });
+
+  it('names the organization of a baseline while all are in view, and only then', async () => {
+    orgStoreState.currentOrgId = null;
+    orgStoreState.allOrgs = true;
+    mockList([{ ...baseline, orgId: 'org-2' }]);
+    const { unmount } = draw();
+    expect(await screen.findByRole('link', { name: 'Globex' })).toBeInTheDocument();
+    unmount();
+    orgStoreState.currentOrgId = 'org-2';
+    orgStoreState.allOrgs = false;
+    draw();
+    await screen.findByText('CIS Windows L1');
+    expect(screen.queryByText('Globex')).toBeNull();
+  });
+
+  it('lists only the active baselines, as the card that links here counts them', async () => {
+    window.history.replaceState(null, '', '#baselines&active=true');
+    mockList([baseline]);
+    draw();
+    await screen.findByText('CIS Windows L1');
+    expect(new URL(listUrl(), 'http://x').searchParams.get('active')).toBe('true');
+    expect(screen.getByTestId('cis-baselines-filter-active')).toHaveValue('true');
+    fireEvent.change(screen.getByTestId('cis-baselines-filter-active'), { target: { value: 'all' } });
+    await waitFor(() => expect(window.location.hash).toBe('#baselines'));
+  });
+
+  it('opens a baseline from its name and keeps the search under it', async () => {
+    window.history.replaceState(null, '', '#baselines&q=l1');
+    mockList([baseline]);
+    draw();
+    const link = await screen.findByRole('link', { name: 'CIS Windows L1' });
+    expect(link).toHaveAttribute('href', '#baselines&baseline=baseline-1');
+    fireEvent.click(link);
+    expect(await screen.findByTestId('drawer-of')).toHaveTextContent('baseline-1 / none');
+    expect(window.location.hash).toBe('#baselines&q=l1&baseline=baseline-1');
+    fireEvent.click(screen.getByTestId('drawer-of'));
+    await waitFor(() => expect(screen.queryByTestId('drawer-of')).toBeNull());
+    expect(window.location.hash).toBe('#baselines&q=l1');
   });
 });

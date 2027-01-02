@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { useOpensRecords } from '../../../hooks/useOpensRecords';
 import { EntityLink } from '../../shared/EntityLink';
 import { ColumnChooser, DeviceCell, useListPreferences } from '../../shared/list';
 import { ListCards } from '../../shared/list/ListCards';
@@ -36,6 +37,7 @@ export const isOutdated = (row: FleetTimeRow, device: Device) =>
 
 function useTimeColumns(): ListColumn<FleetTimeRow>[] {
   const { t } = useTranslation('devices');
+  const opens = useOpensRecords();
   return useMemo(() => [
     {
       id: 'device',
@@ -66,13 +68,13 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
       label: t('timeFleet.organization'),
       sortKey: 'organization',
       card: 'subtitle',
-      cell: (row) => <EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" />,
+      cell: (row) => <EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName} tone="muted" />,
     },
     {
       id: 'site',
       label: t('timeFleet.site'),
       cell: (row) => row.siteId && row.siteName
-        ? <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" />
+        ? <EntityLink kind="site" id={opens.site ? row.siteId : ''} name={row.siteName} tone="muted" />
         : t('timeFleet.none'),
     },
     {
@@ -123,31 +125,7 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
         </span>
       ),
     },
-  ], [t]);
-}
-
-/** "Select all on this page" above the cards; the table has it in its head. */
-function PageTick({ selection, busy }: { selection: ListRowSelection<FleetTimeRow>; busy: boolean }) {
-  const { t } = useTranslation('common');
-  const box = useRef<HTMLInputElement>(null);
-  const { pageState } = selection;
-  useEffect(() => {
-    if (box.current) box.current.indeterminate = pageState === 'some';
-  }, [pageState]);
-  return (
-    <label className="mb-3 flex min-h-11 items-center gap-3 px-4 text-sm">
-      <input
-        ref={box}
-        type="checkbox"
-        className="h-5 w-5 shrink-0"
-        checked={pageState === 'all'}
-        disabled={busy}
-        onChange={() => selection.onTogglePage()}
-        data-testid="time-cards-select-page"
-      />
-      {t('list.selection.selectPage')}
-    </label>
-  );
+  ], [t, opens.org, opens.site]);
 }
 
 type Sort = { key: FleetSortKey; dir: 'asc' | 'desc' };
@@ -249,7 +227,6 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
               onSortChange={(next) => onSortChange(next as Sort | null)}
               testId="time-cards-sort"
             />
-            {ticks && <PageTick selection={ticks} busy={busy} />}
             <ListCards
               columns={cardColumns}
               rows={rows}
@@ -257,6 +234,7 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
               sort={null}
               onSortChange={() => {}}
               selection={ticks}
+              busy={busy}
               renderRowActions={menu('time-cards-menu')}
               testId="time-cards"
             />

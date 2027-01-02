@@ -1,3 +1,4 @@
+import { readAs } from '@/__tests__/readerSettings';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { RESTORE_POINT_STATUSES, type RestorePointStatus } from '@breeze/shared';
@@ -150,5 +151,19 @@ describe('RestorePointBadge', () => {
     expect(badge.textContent).toMatch(/not recognised/i);
     expect(badge.getAttribute('data-tone')).toBe('neutral');
     expect(badge.textContent).not.toContain('some_future_status');
+  });
+});
+
+describe('RestorePointBadge — the time of a created point', () => {
+  readAs({ clock: '12h', locale: 'en' });
+
+  it('follows the clock the person chose', () => {
+    render(<RestorePointBadge outcome={outcome({ attemptedAt: '2026-09-02T21:03:00Z' })} />);
+    expect(screen.getByTestId('restore-point-badge')).toHaveTextContent(/confirmed 02:03 PM/);
+  });
+
+  it('is left out when it cannot be read', () => {
+    render(<RestorePointBadge outcome={outcome({ attemptedAt: 'soon' })} />);
+    expect(screen.getByTestId('restore-point-badge')).not.toHaveTextContent(/Invalid|soon/);
   });
 });

@@ -67,10 +67,11 @@ export const POLICY_SET_FEATURE_TYPES = [
   'pam', 'patch', 'security_agents', 'software_policy', 'time_sync', 'wake_on_lan', 'warranty',
 ] as const;
 /**
- * `maintenance` is read only by the alert evaluation's set (`alertEvaluationPolicySet.ts`)
- * and `security` only by the scan schedule's (`devicePolicySetBatch.ts`), never by the heartbeat's.
+ * Never read by the heartbeat's set: `maintenance` is read by the alert evaluation's
+ * (`alertEvaluationPolicySet.ts`) and by `maintenanceWindowBatch.ts`, `automation`,
+ * `security` and `system_protection` by `devicePolicySetBatch.ts`.
  */
-export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'maintenance' | 'security';
+export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'automation' | 'maintenance' | 'security' | 'system_protection';
 export type PolicyAssignmentLevel = (typeof configPolicyAssignments.$inferSelect)['level'];
 
 export type EventLogSettingsRow = Pick<typeof configPolicyEventLogSettings.$inferSelect,
@@ -107,6 +108,10 @@ export interface PolicySetLink {
   readonly onedrive: OnedriveSettingsRow | null;
   /** Only in a set read for `maintenance`. */
   readonly maintenance?: MaintenanceSettingsRow | null;
+  /** The policy that carries the link (a parent's for an inherited link). Only in a batch-read set. */
+  readonly sourcePolicyId?: string | null;
+  /** Only in a batch-read set. */
+  readonly updatedAt?: Date | null;
 }
 
 export interface PolicyCandidate {
@@ -159,6 +164,8 @@ export interface PolicySetRow {
   timeSync: TimeSyncSettingsRow | null;
   onedrive: OnedriveSettingsRow | null;
   maintenance?: MaintenanceSettingsRow | null;
+  sourcePolicyId?: string | null;
+  linkUpdatedAt?: Date | null;
 }
 
 /** A left-joined nested object is present only when its primary key is. */
@@ -309,6 +316,8 @@ export function groupPolicySetRows(
       timeSync: row.timeSync,
       onedrive: row.onedrive,
       maintenance: row.maintenance ?? null,
+      sourcePolicyId: row.sourcePolicyId,
+      updatedAt: row.linkUpdatedAt,
     });
   }
   const candidates = [...byAssignment.values()].map(({ row, links }) => Object.freeze({

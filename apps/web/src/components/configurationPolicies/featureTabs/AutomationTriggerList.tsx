@@ -21,6 +21,7 @@ import { getEventTypeOptions } from "@/components/automations/eventTypeOptions";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { formatNumber } from "@/lib/i18n/format";
+import { useDefaultTimezone } from "@/hooks/useDefaultTimezone";
 import { FlowEventFields, FlowWebhookFields } from "./flowTriggerFields";
 import { shortestRunDistance } from "./quietPeriodSchedule";
 
@@ -46,7 +47,8 @@ const FLOW_NS = "flowEditor.form.triggers";
 const flowTriggerListSchema = flowDocumentV2InputSchema.shape.triggers;
 
 export const DEFAULT_SCHEDULE_CRON = "0 */6 * * *";
-export const DEFAULT_TIMEZONE = "UTC";
+/** The zone of a stored schedule that names none; a new one takes `useDefaultTimezone`. */
+export const STORED_TIMEZONE_FALLBACK = "UTC";
 
 export const cronPresets = [
   { key: "every5Min", labelKey: `${NS}.every5Min`, value: "*/5 * * * *" },
@@ -181,6 +183,7 @@ export default function AutomationTriggerList({
   const { t: tFlows } = useTranslation("flows");
   const { t: tScripts } = useTranslation("scripts");
   const isFlow = host === "flow";
+  const defaultTimezone = useDefaultTimezone(!disabled);
   /** The host's own wording: a flow says "flow", a policy item says "automation". */
   const copy = (key: string, options?: Record<string, unknown>): string =>
     isFlow
@@ -275,7 +278,7 @@ export default function AutomationTriggerList({
             onClick={() =>
               emit([
                 ...triggers,
-                { kind: "schedule", cron: DEFAULT_SCHEDULE_CRON, timezone: DEFAULT_TIMEZONE },
+                { kind: "schedule", cron: DEFAULT_SCHEDULE_CRON, timezone: defaultTimezone },
               ])
             }
             className={addButtonClass}
@@ -421,7 +424,7 @@ export default function AutomationTriggerList({
                       <TimezoneSelect
                         id={`${idPrefix}-trigger-${index}-timezone`}
                         label={copy("timezone")}
-                        value={trigger.timezone || DEFAULT_TIMEZONE}
+                        value={trigger.timezone || STORED_TIMEZONE_FALLBACK}
                         onChange={(timezone) => patch(index, { timezone })}
                         testId={`${idPrefix}-trigger-${index}-timezone`}
                       />

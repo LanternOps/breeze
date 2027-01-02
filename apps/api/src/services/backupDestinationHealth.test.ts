@@ -108,6 +108,19 @@ describe('evaluateBackupDestination', () => {
       .toMatchObject({ state: 'broken', severity: 'permanent', cause: 'storage_access_denied', failingDevices: 3 });
   });
 
+  // #11781: one store answered 403 to some requests and 404 to others.
+  it('a mix of refusals and missing data on every device is permanent, without a cause', () => {
+    const mixed = [job('a', 1, 'failed', DENIED), job('b', 1, 'failed', DENIED), job('c', 1, 'failed', NOT_FOUND), job('d', 1, 'failed', NOT_FOUND)];
+    expect(evaluate(mixed)).toMatchObject({ state: 'broken', severity: 'permanent', cause: null, refusing: true, failingDevices: 4 });
+    // Offline devices say nothing about the destination.
+    expect(evaluate([...mixed, job('e', 1, 'failed', OFFLINE)])).toMatchObject({ severity: 'permanent', refusing: true });
+    // One device that works, or another fault, keeps it transient.
+    expect(evaluate([...mixed, job('e', 1, 'completed')])).toMatchObject({ state: 'broken', severity: 'transient', cause: null, refusing: false });
+    expect(evaluate([...mixed, job('e', 1, 'failed', STORE_5XX)])).toMatchObject({ severity: 'transient', cause: null, refusing: false });
+    // A majority still names its cause.
+    expect(evaluate(mixed.slice(0, 3))).toMatchObject({ severity: 'permanent', cause: 'storage_access_denied', refusing: false });
+  });
+
   describe('single-device destination', () => {
     it('opens on one explicit access-denied or not-found result', () => {
       expect(evaluate([job('a', 1, 'failed', DENIED)])).toMatchObject({ state: 'broken', severity: 'permanent', cause: 'storage_access_denied', failingDevices: 1, totalDevices: 1 });

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from './organizationTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
 
@@ -90,11 +91,6 @@ export default function ArchiveOrgModal({ org, onClose, onArchived, onDoneClose 
 
   const mfaFriendly = (code: string) =>
     code === 'MFA_REQUIRED' ? t('organizationsPage.archive.errors.mfaRequired') : undefined;
-
-  const formatPurgeDate = (iso: string) => {
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
-  };
 
   const handleSubmit = async () => {
     if (submitting) return;
@@ -276,7 +272,7 @@ export default function ArchiveOrgModal({ org, onClose, onArchived, onDoneClose 
             </p>
             <p data-testid="org-archive-purge-summary" className="text-sm text-muted-foreground">
               {result.purgeAt
-                ? t('organizationsPage.archive.donePurgeScheduled', { date: formatPurgeDate(result.purgeAt) })
+                ? t('organizationsPage.archive.donePurgeScheduled', { date: formatDate(result.purgeAt, { fallback: t('common:stateParts.missing.unknown') }) })
                 : t('organizationsPage.archive.donePurgeNever')}
             </p>
             <div className="flex justify-end">

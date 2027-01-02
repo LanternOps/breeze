@@ -676,7 +676,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 	// A fresh dispatch has no prior walk count. Use at least one row per
 	// configured root, then recheck with the exact walk before joining.
 	r.workspace.seedCoverage = !r.dropSeed && m.config.Seed != nil && m.config.Seed.Block != nil
-	return r.workspace.checkProjection(uint64(len(m.config.Paths)), count, size)
+	return r.workspace.checkProjection(uint64(len(m.config.Paths)), count, size, 0)
 }
 
 func (r *streamRun) previous() (*Snapshot, string) {

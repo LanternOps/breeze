@@ -153,5 +153,10 @@ describe('the contract', () => {
     };
     const link: IncidentFindingLink = { key: row.key, title: row.title };
     for (const answer of [list, detail, link]) expect(JSON.parse(JSON.stringify(answer))).toEqual(answer);
+    // A server that says more: the last failed action of the row, and the source of an incident's finding.
+    const failed: FindingRow = { ...row, lastActionFailure: { action: 'quarantine', at: '2026-12-02T00:00:00.000Z' } };
+    const clean: FindingRow = { ...row, lastActionFailure: null };
+    const named: IncidentFindingLink = { ...link, source: 'bitdefender' };
+    for (const answer of [failed, clean, named]) expect(JSON.parse(JSON.stringify(answer))).toEqual(answer);
   });
 });

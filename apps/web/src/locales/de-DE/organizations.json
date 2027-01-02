@@ -144,10 +144,7 @@
       }
     },
     "archived": {
-      "banner": "Diese Organisation ist archiviert und schreibgeschützt. Stellen Sie sie wieder her, um Änderungen vorzunehmen.",
-      "restored": "{{orgName}} wurde wiederhergestellt.",
-      "restoreNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{orgName}} wiederhergestellt wurde. Der Datensatz wird neu gelesen.",
-      "restoreError": "Diese Organisation konnte nicht wiederhergestellt werden."
+      "banner": "Diese Organisation ist archiviert und schreibgeschützt. Stellen Sie sie wieder her, um Änderungen vorzunehmen."
     },
     "lifecycle": {
       "inaccessible": "Diese Organisation ist {{status}}, daher sind ihre Live-Daten nicht verfügbar. Sie können sie weiterhin in der Organisationsliste sehen.",
@@ -322,10 +319,12 @@
         "saved": "Zugriffseinstellungen gespeichert.",
         "saveFailed": "Die Zugriffseinstellungen konnten nicht gespeichert werden.",
         "requestsHeading": "Anfragen",
-        "filterLabel": "Anzeigen",
-        "filterAll": "Alle Anfragen",
+        "object": "Zugriffsanfragen",
+        "search": "Nach Name, E-Mail-Adresse, Unternehmen oder Zweck suchen",
+        "oneStatus": "Diese Liste nimmt jeweils nur einen Zustand.",
+        "purposeMore": "Alles anzeigen",
+        "purposeLess": "Weniger anzeigen",
         "empty": "Noch keine Anfragen.",
-        "loadFailed": "Die Anfragen konnten nicht geladen werden.",
         "ndaAccepted": "Vertraulichkeitsbedingungen akzeptiert",
         "downloads": "Abrufe: {{count}}",
         "expired": "Abgelaufen",
@@ -342,8 +341,7 @@
           "company": "Unternehmen",
           "purpose": "Zweck",
           "requested": "Angefragt am",
-          "expires": "Läuft ab am",
-          "actions": "Aktionen"
+          "expires": "Läuft ab am"
         },
         "approve": "Genehmigen",
         "approved": "Anfrage genehmigt. Die anfragende Person hat einen Download-Link per E-Mail erhalten.",
@@ -768,8 +766,8 @@
       "billingAddress": "Rechnungsadresse",
       "overdueInvoices_one": "{{count}} überfällige Rechnung",
       "overdueInvoices_other": "{{count}} überfällige Rechnungen",
-      "invitation_one": "{{count}} Einladung nicht angenommen",
-      "invitation_other": "{{count}} Einladungen nicht angenommen",
+      "invitation_one": "{{count}} Einladung nicht angenommen · Kontakte öffnen",
+      "invitation_other": "{{count}} Einladungen nicht angenommen · Kontakte öffnen",
       "complete": "Vollständig",
       "notApplicable": "Nicht zutreffend",
       "unavailable": "Nicht verfügbar",
@@ -782,7 +780,8 @@
       "devices": "Registerkarte „Geräte“ für {{orgName}} öffnen",
       "policies": "Konfigurationsrichtlinien für {{orgName}} öffnen",
       "contacts": "Registerkarte „Kontakte“ für {{orgName}} öffnen",
-      "settings": "Einstellungen für {{orgName}} öffnen",
+      "overdueInvoices": "Überfällige Rechnungen von {{orgName}} öffnen",
+      "billingSettings": "Abrechnungseinstellungen von {{orgName}} öffnen",
       "billing": "Registerkarte „Abrechnung“ für {{orgName}} öffnen",
       "backup": "Backup für {{orgName}} öffnen"
     },
@@ -856,6 +855,7 @@
       "recreateRequiredNote": "Bevor sie wieder vollständig nutzbar ist: {{items}}",
       "suspendedNote": "Sie war vor der Archivierung gesperrt, daher wurde sie als gesperrt wiederhergestellt — beheben Sie dies, bevor sie den normalen Zugriff wieder aufnimmt.",
       "erasureWithdrawnNote": "Eine endgültige Löschung dieser Organisation war bestätigt und hatte noch nicht begonnen. Sie ist zurückgezogen, und es wurde nichts gelöscht. Wenn sie weiterhin gewünscht ist, muss sie erneut angefordert werden.",
+      "notKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{name}} wiederhergestellt wurde. Der aktuelle Stand wird gelesen.",
       "errors": {
         "restore": "Die Organisation konnte nicht wiederhergestellt werden",
         "mfaRequired": "Das Wiederherstellen von Organisationen erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihren Profil-Sicherheitseinstellungen und versuchen Sie es erneut.",

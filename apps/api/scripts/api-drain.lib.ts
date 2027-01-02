@@ -14,7 +14,8 @@
  * also refused while a process that would take the agents already sheds load
  * or publishes no admission level; `--ignore-load` drains anyway (#14773).
  * A drain or shed holds its closes while those processes shed load, for at
- * most `--max-hold-ms` in all (default 5 minutes); at the bound it stops, and
+ * most `--max-hold-ms` in all (default 5 minutes), and a drain for at most one
+ * minute before its first close (#14833); at the bound it stops, and
  * a stopped drain serves again (outside a shutdown); with --wait, exit 1 with
  * the reason.
  * `cancel` undoes a drain, finished or not, or a shed: the process serves again.

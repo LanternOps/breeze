@@ -2,9 +2,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
@@ -340,6 +341,20 @@ describe('BareMetalRecoveryPanel', () => {
     expect(screen.getByText('LVM volumes are not supported')).toBeInTheDocument();
   });
 
+  it.each([true, false])('the snapshot of a recovery leads to the snapshot for a person who may read backups (%s)', async (mayRead) => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: mayRead ? [{ resource: 'backup', action: 'read' }] : [] } as never });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input).startsWith('/backup/snapshots?')
+        ? [{ id: SNAPSHOT_ID, label: 'Nightly', createdAt: '2026-03-28T10:00:00Z', deviceId: 'device-1', deviceName: 'SRV-1' }]
+        : [{ id: RECOVERY_ID, deviceId: 'device-1', snapshotId: SNAPSHOT_ID, identity: 'original', status: 'restoring', createdAt: '2026-08-30T00:00:00Z' }],
+    }));
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+    const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+    expect(links.includes(`#snapshots&snapshot=${SNAPSHOT_ID}`)).toBe(mayRead);
+    useAuthStore.setState({ user: null });
+  });
+
   it("timeline reflects status: 'restoring'", async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -463,6 +478,83 @@ describe('BareMetalRecoveryPanel', () => {
     expect(status).toHaveTextContent(text);
     expect(status).not.toHaveTextContent('Preparing');
     expect(status.querySelector('.animate-spin')).toBeNull();
+  });
+
+  describe('after a code is made (F37)', () => {
+    const CODES = ['ABC-DEF-GHJ', 'KLM-NPQ-RST'];
+
+    async function makeCode() {
+      let made = 0;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if ((init as RequestInit | undefined)?.method === 'POST') {
+          const n = made++;
+          return makeJsonResponse({
+            id: `recovery-${n + 1}`, deviceId: 'device-1', snapshotId: SNAPSHOT_ID, identity: 'new', status: 'created',
+            overdue: false, codeExpiresAt: '2026-03-28T10:15:00Z', failureReason: null, code: CODES[n],
+          }, true, 201);
+        }
+        if (url.startsWith('/backup/bmr/recoveries/')) {
+          return makeJsonResponse({
+            id: 'recovery-1', deviceId: 'device-1', snapshotId: SNAPSHOT_ID, identity: 'new', status: 'media_booted',
+            overdue: false, codeExpiresAt: '2026-03-28T10:15:00Z', failureReason: null,
+          });
+        }
+        return makeJsonResponse({
+          data: url.startsWith('/backup/snapshots?')
+            ? [{ id: SNAPSHOT_ID, deviceId: 'device-1', deviceName: 'SRV01', label: 'Nightly', createdAt: '2026-03-28T10:00:00Z' }] : [],
+        });
+      });
+      render(<BareMetalRecoveryPanel />);
+      await flush();
+      await fillAndCreate();
+    }
+
+    async function fillAndCreate() {
+      fireEvent.change(screen.getByLabelText('Snapshot'), { target: { value: SNAPSHOT_ID } });
+      fireEvent.click(screen.getByLabelText(/New device/));
+      fireEvent.click(screen.getByRole('button', { name: 'Create recovery code' }));
+      await flush();
+    }
+
+    const next = () => screen.getByRole('button', { name: 'Close this code and create another' });
+
+    it('keeps the code readable while the recovery goes on, and says that it is shown only once', async () => {
+      await makeCode();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(screen.getByTestId('bare-metal-recovery-timeline-media_booted')).toHaveClass('border-primary');
+      expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
+      expect(screen.getByTestId('bare-metal-recovery-code-once')).toHaveTextContent('cannot show it again');
+    });
+
+    it('closes the code and starts the next one with an empty form', async () => {
+      await makeCode();
+      fireEvent.click(next());
+      expect(screen.queryByText('ABC-DEF-GHJ')).toBeNull();
+      expect(screen.getByLabelText('Snapshot')).toHaveValue('');
+      expect(screen.getByLabelText('Snapshot')).toHaveFocus();
+      expect(screen.getByLabelText(/Original device/)).toBeChecked();
+      // How the first recovery goes on stays in view.
+      expect(screen.getByTestId('bare-metal-recovery-status')).toBeInTheDocument();
+
+      await fillAndCreate();
+      expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('KLM-NPQ-RST');
+      expect(screen.queryByText('ABC-DEF-GHJ')).toBeNull();
+    });
+
+    it('leaves the code in no storage, address or log', async () => {
+      const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+      await makeCode();
+      fireEvent.click(next());
+      const kept = JSON.stringify([
+        { ...window.localStorage }, { ...window.sessionStorage }, window.location.href, window.history.state,
+        logs.map((log) => log.mock.calls.map((call) => call.map(String))),
+      ]);
+      logs.forEach((log) => log.mockRestore());
+      expect(kept).not.toContain('ABC-DEF-GHJ');
+    });
   });
 
   it('names the device of each snapshot in the choice', async () => {

@@ -105,10 +105,12 @@ import {
   getFirstPartyCoverageForDevices,
   getProviderAttentionItems,
   getProviderCoverageForDevices,
+  BACKUP_HEALTH_SUMMARY_MAX_ROWS,
   listBackupHealthRows,
+  listOrderedBackupHealth,
   summarizeBackupHealth,
 } from './backupHealthReadModel';
-import { decodeBackupHealthCursor } from './backupHealthCursor';
+import { cursorHasFilter, decodeBackupHealthCursor } from './backupHealthCursor';
 
 const NOW = new Date('2026-09-15T12:00:00.000Z');
 
@@ -223,6 +225,16 @@ describe('listBackupHealthRows — last test restore', () => {
     queue([breezeRow({ lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' })], []);
     const out = await listBackupHealthRows({ orgIds: [ORG_A] }, { page: { limit: 10 }, now: NOW });
     expect(out.rows[0]).toMatchObject({ lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' });
+  });
+});
+
+describe('listBackupHealthRows — the end of a filtered list', () => {
+  it('gives no cursor when the rows end exactly with a full batch', async () => {
+    // A limit of 1 reads 8 rows at a time; the next read has none.
+    const full = Array.from({ length: 8 }, (_, i) => breezeRow({ key: `breeze:${i}`, deviceId: `d-${i}`, name: `PC-${i}`, sortName: `pc-${i}` }));
+    queue(full, []);
+    const out = await listBackupHealthRows({ orgIds: [ORG_A] }, { page: { limit: 1 }, filter: { recency: ['never'] }, now: NOW });
+    expect(out).toEqual({ rows: [], nextCursor: null });
   });
 });
 
@@ -387,6 +399,60 @@ describe('listBackupHealthRows — filters', () => {
     expect(rows.map((r) => r.name)).toEqual(['a', 'c']);
   });
 
+  describe('by what the bars count (lastStatus, recency)', () => {
+    const scope = { orgIds: [ORG_A] };
+    const id = (i: number) => `dddddddd-dddd-4ddd-8ddd-${String(i).padStart(12, '0')}`;
+    const ago = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
+    /** Every pair of a last result and an age, on both legs, by name. */
+    const fleet = () => {
+      const ages = [ago(1), ago(30), ago(72), null];
+      const breeze = ['completed', 'failed', 'partial', 'running', 'pending', 'cancelled'].flatMap((jobStatus, s) =>
+        ages.map((lastSuccessAt, a) => breezeRow({ deviceId: id(s * 4 + a), name: `a${String(s * 4 + a).padStart(2, '0')}`, jobStatus, lastSuccessAt })));
+      const provider = ['completed', 'failed', 'over_quota', 'no_selection', 'paused'].flatMap((status, s) =>
+        ages.map((lastSuccessAt, a) => providerRow({ id: id(100 + s * 4 + a), name: `b${String(s * 4 + a).padStart(2, '0')}`, status, lastSuccessAt })));
+      return [breeze, provider] as const;
+    };
+
+    it('lists for every part of both bars exactly as many rows as the summary counts', async () => {
+      queue(...fleet());
+      const summary = await summarizeBackupHealth(scope, { now: NOW });
+      const parts = [
+        ...Object.entries(summary.byStatus).map(([value, count]) => ({ filter: { lastStatus: [value as never] }, count })),
+        ...Object.entries(summary.byRecency).map(([value, count]) => ({ filter: { recency: [value as never] }, count })),
+      ];
+      expect(parts.filter(({ count }) => count > 0).length).toBeGreaterThan(8);
+      for (const { filter, count } of parts) {
+        queue(...fleet(), [], []);
+        const { rows } = await listBackupHealthRows(scope, { filter, page: { limit: 200 }, now: NOW });
+        expect({ filter, rows: rows.length }).toEqual({ filter, rows: count });
+        queue(...fleet(), [], []);
+        const ordered = await listOrderedBackupHealth(scope, { filter, now: NOW }, { by: { sort: 'device', order: 'asc' }, after: null, limit: 200 });
+        expect(ordered.complete && ordered.rows.map((row) => row.key)).toEqual(rows.map((row) => row.key));
+      }
+    });
+
+    it('asks for both at once, and takes several values of each', async () => {
+      queue(...fleet(), [], []);
+      const { rows } = await listBackupHealthRows(scope, {
+        filter: { lastStatus: ['completed', 'failed'], recency: ['over_48h', 'never'] }, page: { limit: 200 }, now: NOW,
+      });
+      expect(rows.map((row) => row.name)).toEqual(['a02', 'a03', 'a06', 'a07', 'b02', 'b03', 'b06', 'b07']);
+    });
+
+    it('keeps fetching until the page is full, and marks its cursor with the filter', async () => {
+      const filter = { recency: ['never' as const] };
+      // limit 2: a batch takes 12 rows. The first holds one that matches.
+      const batch = Array.from({ length: 12 }, (_, i) => breezeRow({ name: `p${String(i).padStart(2, '0')}`, deviceId: id(i), lastSuccessAt: i === 0 ? null : ago(1) }));
+      const second = ['q0', 'q1'].map((name, i) => breezeRow({ name, deviceId: id(20 + i), lastSuccessAt: null, jobStatus: 'failed' }));
+      queue(batch, [], second, [], [], []);
+      const { rows, nextCursor } = await listBackupHealthRows(scope, { filter, page: { limit: 2 }, now: NOW });
+      expect(rows.map((row) => row.name)).toEqual(['p00', 'q0']);
+      expect(decodeBackupHealthCursor(nextCursor)).toMatchObject({ n: 'q0' });
+      expect(cursorHasFilter(nextCursor!, filter)).toBe(true);
+      expect(cursorHasFilter(nextCursor!, {})).toBe(false);
+    });
+  });
+
   it('gives up after BACKUP_HEALTH_MAX_BATCHES but still returns a cursor, never a silently short fleet', async () => {
     // DEVIATION: the plan's fixture fed a single row to every call. Two
     // problems: (1) the exhaustion heuristic (`breezeRows.length < batchSize`)
@@ -534,6 +600,74 @@ describe('summarizeBackupHealth', () => {
   });
 });
 
+describe('listOrderedBackupHealth', () => {
+  const page = { by: { sort: 'errors' as const, order: 'desc' as const }, after: null, limit: 5 };
+  const atTheLimit = (of: (id: string) => object) => Array.from({ length: BACKUP_HEALTH_SUMMARY_MAX_ROWS }, (_, i) =>
+    of(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)) as unknown[];
+
+  it.each([
+    ['Breeze', () => [atTheLimit((deviceId) => breezeRow({ deviceId })), []]],
+    ['provider', () => [[], atTheLimit((id) => providerRow({ id }))]],
+  ])('orders nothing when the %s rows reach the limit of one read: others may be behind it', async (_, legs) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    queue(...legs());
+    const answer = await listOrderedBackupHealth({ orgIds: [ORG_A] }, { now: NOW }, page);
+    queue(...legs());
+    const counted = await summarizeBackupHealth({ orgIds: [ORG_A] }, { now: NOW });
+    // The technicians' page is told that the numbers are too small; the answer of the other readers stays as it was.
+    expect(answer).toEqual({ complete: false, summary: { ...counted, incomplete: true } });
+    expect(counted).not.toHaveProperty('incomplete');
+    warn.mockRestore();
+  });
+
+  it('counts at least as many as there are, and the list behind the number holds every one of them, past both limits', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Two of the three failed devices lie behind what one read of the numbers takes, and far behind what one page of the list goes through.
+    const failed = new Set([100, BACKUP_HEALTH_SUMMARY_MAX_ROWS + 200, BACKUP_HEALTH_SUMMARY_MAX_ROWS + 201]);
+    const id = (i: number) => `d-${String(i).padStart(6, '0')}`;
+    const fleet = Array.from({ length: BACKUP_HEALTH_SUMMARY_MAX_ROWS + 300 }, (_, i) =>
+      breezeRow({ deviceId: id(i), name: id(i), jobStatus: failed.has(i) ? 'failed' : 'completed' }));
+    let from = 0;
+    /** The Breeze leg gives the rows behind those of the read before; the provider and the history have none. */
+    selectMock.mockImplementation((columns?: Record<string, unknown>) => {
+      const chain = chainMock(columns);
+      chain.then = (ok: (v: unknown) => unknown) => {
+        const limit = chain.limit.mock.calls[0]?.[0] as number | undefined;
+        if (!limit || !columns || !('largeBackups' in columns)) return Promise.resolve([]).then(ok);
+        from += limit;
+        return Promise.resolve(fleet.slice(from - limit, from)).then(ok);
+      };
+      return chain;
+    });
+    const scope = { orgIds: [ORG_A] };
+    const answer = await listOrderedBackupHealth(scope, { now: NOW }, page);
+    expect(answer).toMatchObject({ complete: false, summary: { incomplete: true, byStatusBucket: { unsuccessful: 1 } } });
+
+    from = 0;
+    const filter = { lastStatus: ['failed' as const] };
+    const answers: string[][] = [];
+    let cursor: string | null = null;
+    do {
+      const list: Awaited<ReturnType<typeof listBackupHealthRows>> = await listBackupHealthRows(scope, { filter, page: { limit: 200, cursor }, now: NOW });
+      answers.push(list.rows.map((row) => row.deviceId!));
+      cursor = list.nextCursor;
+    } while (cursor && answers.length < 20);
+    expect(cursor).toBeNull();
+    expect(answers.flat()).toEqual([...failed].map(id));
+    // Answers without a row on the way: the page goes on reading behind them.
+    expect(answers.slice(1, -1).every((rows) => rows.length === 0)).toBe(true);
+    expect(answers.length).toBeGreaterThan(2);
+    warn.mockRestore();
+  });
+
+  it('orders the rows one below the limit', async () => {
+    queue([], atTheLimit((id) => providerRow({ id })).slice(1), [], []);
+    const answer = await listOrderedBackupHealth({ orgIds: [ORG_A] }, { now: NOW }, page);
+    expect(answer).toMatchObject({ complete: true, nextCursor: expect.any(String) });
+    expect(answer.summary).not.toHaveProperty('incomplete');
+  });
+});
+
 describe('getProviderCoverageForDevices', () => {
   it('maps linked device ids to their provider coverage', async () => {
     queue([{ breezeDeviceId: DEVICE_1, status: 'completed', lastSuccessAt: '2026-09-15T01:00:00.000Z', errorsCount: 0, connectionIsActive: true, connectionLastSyncAt: '2026-09-15T11:55:00.000Z', connectionSyncIntervalMinutes: 30 }]);
@@ -563,6 +697,21 @@ describe('getProviderAttentionItems', () => {
   it('drops non-critical rows', async () => {
     queue([{ id: PROVIDER_ROW, name: 'ok', customerName: 'Acme', orgName: 'Acme', status: 'completed', lastSuccessAt: '2026-09-15T01:00:00.000Z', errorsCount: 0, connectionIsActive: true, connectionLastSyncAt: '2026-09-15T11:55:00.000Z', connectionSyncIntervalMinutes: 30 }]);
     expect(await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW })).toEqual([]);
+  });
+
+  it('names the linked device, and none for an unlinked one or a cloud account', async () => {
+    const failed = (o: Record<string, unknown>) => providerRow({ status: 'failed', ...o });
+    queue([
+      failed({ name: 'LINKED', breezeDeviceId: DEVICE_1 }),
+      failed({ id: 'a', name: 'UNLINKED' }),
+      failed({ id: 'b', name: 'CLOUD', accountType: 'm365', breezeDeviceId: DEVICE_2 }),
+    ]);
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+    expect(items[0]).toMatchObject({ deviceId: DEVICE_1, deviceName: 'LINKED', title: expect.stringMatching(/^LINKED: /) });
+    for (const item of items.slice(1)) {
+      expect(item).not.toHaveProperty('deviceId');
+      expect(item).not.toHaveProperty('deviceName');
+    }
   });
 
   it('hides unlinked rows from a site-restricted caller', async () => {

@@ -25,6 +25,7 @@ vi.mock('./EmailNotificationSettings', () => ({ default: () => null }));
 vi.mock('./ConnectSsoCard', () => ({ default: () => null }));
 
 import ProfilePage from './ProfilePage';
+import { applyLocale } from '@/lib/i18n';
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -90,6 +91,19 @@ describe('ProfilePage passkey delete confirmation (#5314)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toMatch(/signs out your other sessions/i);
     expect(dialog.textContent).toContain('MacBook Touch ID');
+  });
+
+  it('calls a passkey without a name by its French word in the question', async () => {
+    await applyLocale('fr-FR');
+    try {
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ passkeys: [{ id: 'credential-1', name: '', lastUsedAt: null }] }));
+      renderProfile();
+      fireEvent.click(await screen.findByRole('button', { name: 'Supprimer' }));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('Clé d’accès');
+      expect(screen.getByRole('dialog')).not.toHaveTextContent('"Passkey"');
+    } finally {
+      await applyLocale('en');
+    }
   });
 
   it('sends the DELETE once the confirmation is accepted', async () => {

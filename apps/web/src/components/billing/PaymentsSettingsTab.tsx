@@ -3,10 +3,13 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { usePermissions } from '../../lib/permissions';
+import { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
+import { EntityLink } from '../shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import RemindersSettingsSection, { reminderDraft, reminderPatch, reminderDraftInvalid, type ReminderDraft } from './RemindersSettingsSection';
 import InheritedField from '../shared/InheritedField';
 import { useUnsavedForm } from '../settings/unsavedForms';
+import { SortedList } from '../settings/SortedList';
 import { formatPercent } from '../../lib/i18n/format';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { autopayButton } from './autopayUi';
@@ -32,11 +35,16 @@ const capCurrencyInvalid = (v: PaymentValues) => v.autopayCapEnabled === true &&
 export function feeValuesInvalid(v: Pick<PaymentValues, 'cardFeeBps' | 'achFeeAmount'>): boolean {
   return cardFeeInvalid(v.cardFeeBps) || achFeeInvalid(v.achFeeAmount);
 }
-export function FeeFields({ view, setValues, disabled, scope, affirmations, setAffirmations }: {
+export function FeeFields({ view, setValues, disabled, saving = false, scope, affirmations, setAffirmations }: {
   view: PaymentSettingsView; setValues: (patch: Partial<PaymentValues>) => void; disabled: boolean;
+  /** A save is under way: the fees that a request names are about to change. */
+  saving?: boolean;
   scope: 'partner' | 'org'; affirmations?: FeeAffirmations; setAffirmations?: (value: FeeAffirmations) => void;
 }) {
   const { t } = useTranslation('billing');
+  const opens = useOpensRecords();
+  // The request names one client, so it does not ask for the right over the whole partner as the partner's fees do.
+  const mayRequest = useMayChange('billing', 'manage');
   // The card fee as typed: "1.0" on the way to "1.05" is the same number.
   const [cardText, setCardText] = useState('');
   const [requesting, setRequesting] = useState(false);
@@ -88,11 +96,12 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
   const gapText = (client: FeeAuthorizationGap) => [feeLower(client) || !client.capGap ? feeText(client) : '', capText(client)]
     .filter(Boolean).join('. ');
   const gapRow = (client: FeeAuthorizationGap, action: string) => <li key={client.orgId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-    <span className="min-w-0 break-words">{scope === 'org' ? gapText(client) : <>{client.orgName} — {gapText(client)}</>}</span>
-    <button type="button" data-testid={`autopay-reauthorize-${client.orgId}`} disabled={disabled || requesting}
+    <span className="min-w-0 break-words">{scope === 'org' ? gapText(client) : <><EntityLink kind="org" id={opens.org ? client.orgId : ''} name={client.orgName} /> — {gapText(client)}</>}</span>
+    <button type="button" data-testid={`autopay-reauthorize-${client.orgId}`} disabled={!mayRequest || saving || requesting}
       className={autopayButton.secondary} onClick={() => void requestAuthorization(client.orgId)}>{action}</button>
   </li>;
-  return <fieldset disabled={disabled} data-testid="autopay-fees" className="min-w-0 space-y-4 border-t pt-4">
+  return <div className="space-y-4">
+  <fieldset disabled={disabled} data-testid="autopay-fees" className="min-w-0 space-y-4 border-t pt-4">
     <legend className="pr-2 font-semibold">{t('autopay.fees.title')}</legend>
     <InheritedField id="autopay-card-fee-bps" data-testid="autopay-card-fee-bps"
       label={t('autopay.fees.cardBps')} value={cardValue}
@@ -123,17 +132,23 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
         onChange={event => setAffirmations({ ...affirmations, cost: event.target.checked })} /><span className="min-w-0">{t('autopay.fees.cost')}</span></label>
       {affirmations.notified !== affirmations.cost && <p role="alert" data-testid="autopay-attest-error" className="text-xs text-destructive">{t('autopay.invalidAttestation')}</p>}
     </div>}
+    <p className="text-xs text-muted-foreground">{t('autopay.fees.rules')}</p>
+    <p className="text-xs text-muted-foreground">{t('autopay.fees.legal')}</p>
+  </fieldset>
+    {/* Outside the fieldset: a person who may only look turns the pages too. */}
     {missing.length > 0 && <div data-testid="autopay-fee-authorization-missing" className="space-y-3">
       <p className="text-sm">{scope === 'org' ? t('autopay.fees.missingAuthorizationOrg') : t('autopay.fees.missingAuthorization', { count: missing.length })}</p>
-      <ul className="space-y-3">{missing.map(client => gapRow(client, t('autopay.fees.requestMissingAuthorization')))}</ul>
+      <SortedList rows={missing} testId="autopay-missing" inAddress={false} valueOf={{ organization: client => client.orgName }} labels={{ organization: t('common:labels.organization') }}>
+        {rows => <ul className="space-y-3">{rows.map(client => gapRow(client, t('autopay.fees.requestMissingAuthorization')))}</ul>}
+      </SortedList>
     </div>}
     {lower.length > 0 && <div data-testid="autopay-fee-authorization-gaps" className="space-y-3">
       <p className="text-sm">{scope === 'org' ? t('autopay.fees.lowerAuthorizationOrg') : t('autopay.fees.lowerAuthorization', { count: lower.length })}</p>
-      <ul className="space-y-3">{lower.map(client => gapRow(client, t('autopay.fees.requestAuthorization')))}</ul>
+      <SortedList rows={lower} testId="autopay-lower" inAddress={false} valueOf={{ organization: client => client.orgName }} labels={{ organization: t('common:labels.organization') }}>
+        {rows => <ul className="space-y-3">{rows.map(client => gapRow(client, t('autopay.fees.requestAuthorization')))}</ul>}
+      </SortedList>
     </div>}
-    <p className="text-xs text-muted-foreground">{t('autopay.fees.rules')}</p>
-    <p className="text-xs text-muted-foreground">{t('autopay.fees.legal')}</p>
-  </fieldset>;
+  </div>;
 }
 
 /** The PUT body for a draft: payment values (with autopay on), reminders, and the partner's fee attestation. */
@@ -292,18 +307,20 @@ export function PaymentFields({ view, setValues, disabled = false }: {
 }
 export default function PaymentsSettingsTab({ orgId }: { orgId?: string }) {
   const model = usePaymentSettings(orgId); const { t } = useTranslation('billing');
-  const { can } = usePermissions(); const canManage = can('billing', 'manage');
+  // The partner's own values hold for every organization, so their route asks for the whole partner as well.
+  const canManage = useMayChange('billing', 'manage', { partnerWide: !orgId });
   useUnsavedForm(canManage && model.changed);
   if (model.loading) return <p data-testid="autopay-settings-loading">{t('autopay.loading')}</p>;
   if (model.error) return <p role="alert" data-testid="autopay-settings-error">{t('autopay.error')}</p>;
   if (!model.view || !model.reminders) return null;
   return <div className="space-y-6" data-testid="autopay-payments-shell">
+    <ReadOnlyNote allowed={canManage} className="" />
     <RemindersSettingsSection scope={orgId ? 'org' : 'partner'} value={model.reminders}
       inherited={model.view.inherited} onChange={model.setReminders} disabled={!canManage || model.saving} />
     {model.view.autopayEnabled && <section data-testid="autopay-settings-section" className="min-w-0 space-y-4 rounded-lg border bg-card p-6">
       <h2 className="text-lg font-semibold">{t('autopay.title')}</h2>
       <PaymentFields view={model.view} setValues={model.setValues} disabled={!canManage || model.saving} />
-      <FeeFields view={model.view} setValues={model.setValues} disabled={!canManage || model.saving} scope={orgId ? 'org' : 'partner'}
+      <FeeFields view={model.view} setValues={model.setValues} disabled={!canManage || model.saving} saving={model.saving} scope={orgId ? 'org' : 'partner'}
         affirmations={orgId ? undefined : model.affirmations} setAffirmations={orgId ? undefined : model.setAffirmations} />
     </section>}
     {model.stepUpPrompt}

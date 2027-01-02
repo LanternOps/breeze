@@ -16,6 +16,7 @@ import { DeviceCell, ListPager } from '../shared/list';
 import { isCount, parsePagedAnswer, shownPage, usePagedRead } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
 import { STATE_BUTTON } from '../shared/states/stateButton';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 const STATUSES = ['compliant', 'non_compliant', 'pending', 'error'] as const;
 type Status = (typeof STATUSES)[number];
@@ -168,7 +169,7 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
       <div className="overflow-hidden rounded-lg border bg-card shadow-xs" aria-busy={read.loading}>
         <div className={cn('max-h-[500px] overflow-auto', read.loading && 'opacity-60')}>
           <table className="min-w-full divide-y">
-            <thead className="bg-muted/40 sticky top-0">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">{t('common:labels.device')}</th>
                 <th className="px-4 py-3">{t('configurationPolicies.complianceStatusTab.check')}</th>

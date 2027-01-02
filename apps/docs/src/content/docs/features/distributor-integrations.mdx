@@ -51,9 +51,19 @@ Pax8 connects with your Pax8 **OAuth client credentials**. Once connected, Breez
   Pax8 write actions (connecting, syncing, mapping companies, linking subscriptions, and authoring or submitting orders) are **MFA-gated** on the server. If you see an "MFA required" message, enable multi-factor authentication on your Breeze account and retry.
 </Aside>
 
+**Disconnecting Pax8**
+
+Click **Disconnect** in the **Connection** card. The button is shown to users who can manage billing, and the action is MFA-gated. Breeze asks first and names how many customers are mapped.
+
+- **What stops:** the client ID, the client secret, the webhook secret, and the cached access token are deleted. Breeze no longer reads from Pax8 or sends orders to it. Quotes accepted while Pax8 is disconnected do not create a Pax8 order, also not after you connect again.
+- **What stays:** the company mapping, the linked subscriptions, and all orders with their history.
+- **Open orders:** if an order was sent to Pax8 and its answer is still open, Breeze refuses to disconnect and names the organization. Wait until the order has finished, or open it in the organization's **Pax8** tab and click **Reconcile**. Then disconnect again.
+
+To connect again, enter both credentials in the same card. Breeze goes on with the same mapping. If you connect a different Pax8 account, a mapped company that does not exist in that account keeps its organization but gets no new data, and an order for it fails at Pax8. Set its organization to **Unmapped** in the **Company mapping** table, and map the company of the new account.
+
 **What syncs from Pax8**
 
-- **Companies** — your Pax8 client companies, with status, shown in the **Company mapping** table. Map each Pax8 company to a Breeze organization (or leave it unmapped).
+- **Companies** — your Pax8 client companies, with status, shown in the **Company mapping** table. Map each Pax8 company to a Breeze organization (or leave it unmapped). Search the table, or filter it to the **Unmapped** companies or the ones **With a suggestion**.
 - **Suggested matches** — for each unmapped company, Breeze looks for a Breeze organization with the same name and shows a **Suggested** chip on the row. There are two tiers:
   - **Same name** (exact) — the names are identical, ignoring upper and lower case.
   - **Same name, ignoring suffixes** (normalized) — the names also match once punctuation, accents, a leading "The" and legal suffixes such as Inc, LLC, Ltd, GmbH and Pty Ltd are ignored.
@@ -71,7 +81,9 @@ Pax8 connects with your Pax8 **OAuth client credentials**. Once connected, Breez
 
 **Subscription links on the Integrations page**
 
-A subscription only becomes linkable after its company is mapped to a Breeze organization. On **Settings → Integrations → Distributors → Pax8**, each subscription row offers:
+The list holds the subscriptions of companies that are mapped to a Breeze organization. When there are others, a line above the list says how many, and **Show them** lists exactly those.
+
+A subscription only becomes linkable after its company is mapped to a Breeze organization. On **Settings → Integrations → Distributors → Pax8**, **Link for observation** stands on the row of a subscription that is not linked yet. The actions of a linked one are in the row's menu:
 
 | Action | Description |
 |--------|-------------|
@@ -106,7 +118,7 @@ The organization tab keeps one mutable direct order per organization. Returning 
 
 3. Add the product to the order. You can edit its commitment and provisioning details or remove the line while the order is still mutable.
 
-4. To change an existing subscription, enter the target **Breeze quantity** and click **Stage change**. To cancel, click **Cancel** and confirm the warning. Breeze checks the subscription's active commitment dependencies before staging either action and blocks increases, decreases, or early cancellation that Pax8 says are not allowed. If the active commitment cannot be determined unambiguously, refresh the Pax8 data and resolve that ambiguity before ordering.
+4. To change an existing subscription, enter the **Target quantity** and click **Stage change**. To cancel, choose **Cancel** in the row's menu and confirm the warning. Breeze checks the subscription's active commitment dependencies before staging either action and blocks increases, decreases, or early cancellation that Pax8 says are not allowed. If the active commitment cannot be determined unambiguously, refresh the Pax8 data and resolve that ambiguity before ordering.
 
 5. Click **Review & submit**. Breeze first sends a mock Pax8 order for new-subscription lines. If Pax8 returns validation details, Breeze shows the raw message beside the affected line so you can add or correct provisioning values. Quantity changes and cancellations are dependency-checked when staged; Pax8's mock-order preflight applies only to new subscriptions.
 

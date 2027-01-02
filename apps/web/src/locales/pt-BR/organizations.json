@@ -144,10 +144,7 @@
       }
     },
     "archived": {
-      "banner": "Esta organização está arquivada e é somente leitura. Restaure-a para fazer alterações.",
-      "restored": "{{orgName}} foi restaurada.",
-      "restoreNotKnown": "Nenhuma resposta chegou, então não se sabe se {{orgName}} foi restaurada. O registro está sendo lido de novo.",
-      "restoreError": "Não foi possível restaurar esta organização."
+      "banner": "Esta organização está arquivada e é somente leitura. Restaure-a para fazer alterações."
     },
     "lifecycle": {
       "inaccessible": "Esta organização está {{status}}, portanto seus dados ao vivo não estão disponíveis. Você ainda pode vê-la na lista de organizações.",
@@ -322,10 +319,12 @@
         "saved": "Configurações de acesso salvas.",
         "saveFailed": "Não foi possível salvar as configurações de acesso.",
         "requestsHeading": "Solicitações",
-        "filterLabel": "Exibir",
-        "filterAll": "Todas as solicitações",
+        "object": "solicitações de acesso",
+        "search": "Buscar por nome, e-mail, empresa ou finalidade",
+        "oneStatus": "Esta lista aceita um status por vez.",
+        "purposeMore": "Mostrar tudo",
+        "purposeLess": "Mostrar menos",
         "empty": "Nenhuma solicitação ainda.",
-        "loadFailed": "Não foi possível carregar as solicitações.",
         "ndaAccepted": "Termos de confidencialidade aceitos",
         "downloads": "Downloads feitos: {{count}}",
         "expired": "Expirado",
@@ -342,8 +341,7 @@
           "company": "Empresa",
           "purpose": "Finalidade",
           "requested": "Solicitada em",
-          "expires": "Expira em",
-          "actions": "Ações"
+          "expires": "Expira em"
         },
         "approve": "Aprovar",
         "approved": "Solicitação aprovada. O solicitante recebeu um link de download por e-mail.",
@@ -768,8 +766,8 @@
       "billingAddress": "Endereço de faturamento",
       "overdueInvoices_one": "{{count}} fatura vencida",
       "overdueInvoices_other": "{{count}} faturas vencidas",
-      "invitation_one": "{{count}} convite não aceito",
-      "invitation_other": "{{count}} convites não aceitos",
+      "invitation_one": "{{count}} convite não aceito · abrir contatos",
+      "invitation_other": "{{count}} convites não aceitos · abrir contatos",
       "complete": "Completo",
       "notApplicable": "Não se aplica",
       "unavailable": "Indisponível",
@@ -782,7 +780,8 @@
       "devices": "Abrir a aba Dispositivos de {{orgName}}",
       "policies": "Abrir as políticas de configuração de {{orgName}}",
       "contacts": "Abrir a aba Contatos de {{orgName}}",
-      "settings": "Abrir as configurações de {{orgName}}",
+      "overdueInvoices": "Abrir as faturas vencidas de {{orgName}}",
+      "billingSettings": "Abrir as configurações de faturamento de {{orgName}}",
       "billing": "Abrir a aba Faturamento de {{orgName}}",
       "backup": "Abrir o backup de {{orgName}}"
     },
@@ -856,6 +855,7 @@
       "recreateRequiredNote": "Antes que ela esteja totalmente utilizável de novo: {{items}}",
       "suspendedNote": "Ela estava suspensa antes de ser arquivada, então foi restaurada como suspensa — resolva isso antes que ela retome o acesso normal.",
       "erasureWithdrawnNote": "Uma exclusão definitiva desta organização estava confirmada e ainda não havia começado. Ela foi retirada e nada foi excluído. Se ainda for desejada, precisa ser solicitada novamente.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se {{name}} foi restaurada. O estado atual está sendo lido.",
       "errors": {
         "restore": "Falha ao restaurar a organização",
         "mfaRequired": "Restaurar organizações requer autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente.",

@@ -18,8 +18,11 @@ import {
 import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
+import HashLink from '../shared/HashLink';
+import { buildSnapshotHash } from './snapshotAddress';
 import { EntityLink } from '../shared/EntityLink';
 
 type RecoveryIdentity = 'original' | 'new';
@@ -138,6 +141,9 @@ export interface BareMetalRecoveryPanelProps {
 
 export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanelProps) {
   const { t } = useTranslation('backup');
+  const { permissions, can } = usePermissions();
+  // Unknown permissions (still loading) refuse nothing: the server's answer decides.
+  const mayCreate = !permissions || (can('backup', 'write') && can('devices', 'execute'));
   const [snapshots, setSnapshots] = useState<RecoverySnapshotOption[]>([]);
   const [snapshotsState, setSnapshotsState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('');
@@ -147,6 +153,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   const [createErrorReasons, setCreateErrorReasons] = useState<string[]>([]);
   const [created, setCreated] = useState<CreatedRecovery | null>(null);
   const [active, setActive] = useState<RecoverySummary | null>(null);
+  const snapshotSelect = useRef<HTMLSelectElement | null>(null);
+  // Set when a code was closed: the form that takes its place gets the focus the closed button had.
+  const focusForm = useRef(false);
 
   const orgQuery = useMemo(() => (orgId ? `orgId=${encodeURIComponent(orgId)}&` : ''), [orgId]);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -271,7 +280,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       const result = outcome.value;
       followed.current += 1;
       setCreated(result);
-      setActive(result);
+      // The code stays in `created` alone, so that closing it leaves no copy.
+      const { code: _code, ...followedRecovery } = result;
+      setActive(followedRecovery);
       return true;
     } catch (err) {
       // The confirmation prompt handles a step-up request.
@@ -291,6 +302,21 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       setCreating(false);
     }
   }, [snapshots, selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
+
+  // The code goes for good: nothing here keeps it. The status of its recovery stays in view.
+  const closeCode = () => {
+    focusForm.current = true;
+    setCreated(null);
+    setSelectedSnapshotId('');
+    setIdentity('original');
+    setCreateError(null);
+    setCreateErrorReasons([]);
+  };
+  useEffect(() => {
+    if (created || !focusForm.current) return;
+    focusForm.current = false;
+    snapshotSelect.current?.focus();
+  }, [created]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreate = useCallback(
@@ -345,6 +371,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             </label>
             <select
               id="bare-metal-recovery-snapshot"
+              ref={snapshotSelect}
               className="w-full rounded border px-2 py-1 text-sm"
               value={selectedSnapshotId}
               onChange={(e) => setSelectedSnapshotId(e.target.value)}
@@ -415,12 +442,16 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           <button
             type="button"
             className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
-            disabled={creating}
+            disabled={creating || !mayCreate}
+            aria-describedby={mayCreate ? undefined : 'bare-metal-recovery-blocked'}
             onClick={() => void handleCreate()}
           >
             {creating ? <Loader2 className="mr-1 inline h-4 w-4 animate-spin" /> : null}
             {t('bareMetalRecovery.createButton')}
           </button>
+          {!mayCreate && (
+            <p id="bare-metal-recovery-blocked" className="text-xs text-muted-foreground">{t('bareMetalRecovery.createNotAllowed')}</p>
+          )}
         </div>
       )}
 
@@ -438,6 +469,17 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               time: formatTime(created.codeExpiresAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
             })}
           </p>
+          <p className="text-xs text-muted-foreground" data-testid="bare-metal-recovery-code-once">
+            {t('bareMetalRecovery.codeShownOnce')}
+          </p>
+          <button
+            type="button"
+            className="mt-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            data-testid="bare-metal-recovery-next"
+            onClick={closeCode}
+          >
+            {t('bareMetalRecovery.closeAndCreateAnother')}
+          </button>
         </div>
       )}
 
@@ -452,7 +494,10 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
                 : t('bareMetalRecovery.subject.deviceUnknown')}
             </p>
             <p className="text-muted-foreground">
-              {t('bareMetalRecovery.subject.snapshot')}: {snapshotTime(active)}
+              {t('bareMetalRecovery.subject.snapshot')}:{' '}
+              {active.snapshotId && snapshots.some((s) => s.id === active.snapshotId) && can('backup', 'read')
+                ? <HashLink hash={buildSnapshotHash(active.snapshotId)} className="text-primary hover:underline">{snapshotTime(active)}</HashLink>
+                : snapshotTime(active)}
             </p>
           </div>
 

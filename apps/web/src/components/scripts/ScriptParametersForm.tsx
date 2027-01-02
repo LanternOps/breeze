@@ -54,6 +54,29 @@ export function validateParameters(
   return null;
 }
 
+/**
+ * A choice, with every value that will be sent in sight: one that the script no
+ * longer offers ("Run again", a stale default) stands as an option of its own,
+ * marked, until another is chosen.
+ */
+function ParameterSelect({ id, options, value, onChange }: { id: string; options: string; value: unknown; onChange: (value: string) => void }) {
+  const { t } = useTranslation();
+  const offered = options.split(',').map((option) => option.trim());
+  const text = String(value ?? '');
+  return (
+    <select
+      id={id}
+      value={text}
+      onChange={e => onChange(e.target.value)}
+      className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+    >
+      <option value="">{t('scripts:scriptParametersForm.selectPlaceholder')}</option>
+      {text !== '' && !offered.includes(text) && <option value={text}>{t('scripts:automationForm.notInList', { name: text })}</option>}
+      {offered.map(option => <option key={option} value={option}>{option}</option>)}
+    </select>
+  );
+}
+
 export default function ScriptParametersForm({
   parameters,
   values,
@@ -97,19 +120,12 @@ export default function ScriptParametersForm({
                 <span className="ml-2 text-sm">{t('common:states.enabled')}</span>
               </div>
             ) : param.type === 'select' && param.options ? (
-              <select
+              <ParameterSelect
                 id={`${formId}-${param.name}`}
-                value={String(values[param.name] || '')}
-                onChange={e => onChange(param.name, e.target.value)}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="">{t('scripts:scriptParametersForm.selectPlaceholder')}</option>
-                {param.options.split(',').map(opt => (
-                  <option key={opt.trim()} value={opt.trim()}>
-                    {opt.trim()}
-                  </option>
-                ))}
-              </select>
+                options={param.options}
+                value={values[param.name]}
+                onChange={value => onChange(param.name, value)}
+              />
             ) : (
               <input
                 id={`${formId}-${param.name}`}

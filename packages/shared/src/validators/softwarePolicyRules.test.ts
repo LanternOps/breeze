@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  oppositeListRuleSchema,
   softwarePolicyRuleSchema,
   MODE_ONLY_RULE_KEYS,
+  MODE_ONLY_RULE_LISTS,
+  SOFTWARE_RULE_LISTS,
   ruleKeyModeIssues,
+  ruleListModeIssues,
 } from './softwarePolicyRules';
 
 describe('softwarePolicyRuleSchema', () => {
@@ -39,8 +43,75 @@ describe('softwarePolicyRuleSchema', () => {
       expect(Object.keys(softwarePolicyRuleSchema.shape)).toContain(key);
     }
   });
+  it('rejects a blank name in approved and denied, which the server would drop from the list', () => {
+    expect(oppositeListRuleSchema.safeParse({ name: ' ' }).success).toBe(false);
+    expect(oppositeListRuleSchema.safeParse({ name: ' 7-Zip ', autoRemove: true }).success).toBe(true);
+  });
   it('rejects a 501-character name', () => {
     expect(softwarePolicyRuleSchema.safeParse({ name: 'a'.repeat(501) }).success).toBe(false);
     expect(softwarePolicyRuleSchema.safeParse({ name: 'a'.repeat(500) }).success).toBe(true);
+  });
+});
+
+describe('the three rule lists of a policy', () => {
+  const MODES = ['allowlist', 'blocklist', 'audit'] as const;
+
+  it('are software, approved and denied, and each opposite list has one mode', () => {
+    expect(SOFTWARE_RULE_LISTS).toEqual(['software', 'approved', 'denied']);
+    expect(MODE_ONLY_RULE_LISTS).toEqual({ approved: 'blocklist', denied: 'allowlist' });
+  });
+
+  // The key table of the contract, one case per cell and mode.
+  it.each([
+    ['permittedOnly', 'software', ['allowlist']],
+    ['permittedOnly', 'denied', []],
+    ['permittedOnly', 'approved', []],
+    ['autoRemove', 'software', ['blocklist']],
+    ['autoRemove', 'denied', ['allowlist', 'blocklist', 'audit']],
+    ['autoRemove', 'approved', []],
+    // The server sets or drops it; a value sent along refuses nothing.
+    ['since', 'software', ['allowlist', 'blocklist', 'audit']],
+    ['since', 'denied', ['allowlist', 'blocklist', 'audit']],
+    ['since', 'approved', ['allowlist', 'blocklist', 'audit']],
+  ] as const)('%s in %s is valid under %j', (key, list, validModes) => {
+    const rules = [{ name: 'A' }, { name: 'B', [key]: key === 'since' ? '2027-01-01T00:00:00.000Z' : true }];
+    for (const mode of MODES) {
+      const expected = (validModes as readonly string[]).includes(mode) ? [] : [{ index: 1, key }];
+      expect(ruleKeyModeIssues(mode, rules, list), mode).toEqual(expected);
+    }
+  });
+
+  it('a key that is false is no issue in any list', () => {
+    for (const list of SOFTWARE_RULE_LISTS) {
+      expect(ruleKeyModeIssues('audit', [{ name: 'A', permittedOnly: false, autoRemove: false }], list)).toEqual([]);
+    }
+  });
+
+  it('approved is refused on an allowlist and on audit', () => {
+    const rules = { software: [], approved: [{ name: 'A' }] };
+    expect(ruleListModeIssues('allowlist', rules)).toEqual(['approved']);
+    expect(ruleListModeIssues('audit', rules)).toEqual(['approved']);
+    expect(ruleListModeIssues('blocklist', rules)).toEqual([]);
+  });
+
+  it('denied is refused on a blocklist and on audit', () => {
+    const rules = { software: [], denied: [{ name: 'A' }] };
+    expect(ruleListModeIssues('blocklist', rules)).toEqual(['denied']);
+    expect(ruleListModeIssues('audit', rules)).toEqual(['denied']);
+    expect(ruleListModeIssues('allowlist', rules)).toEqual([]);
+  });
+
+  it('an absent or empty list is no issue, and software is valid in every mode', () => {
+    for (const mode of MODES) {
+      expect(ruleListModeIssues(mode, { software: [{ name: 'A' }], approved: [], denied: [] }), mode).toEqual([]);
+      expect(ruleListModeIssues(mode, { software: [{ name: 'A' }] }), mode).toEqual([]);
+    }
+  });
+
+  it('since passes and is typed', () => {
+    const since = '2027-01-01T00:00:00.000Z';
+    expect(softwarePolicyRuleSchema.parse({ name: 'A', since }).since).toBe(since);
+    expect(softwarePolicyRuleSchema.safeParse({ name: 'A', since: 1 }).success).toBe(false);
+    expect(softwarePolicyRuleSchema.safeParse({ name: 'A', since: 'yesterday' }).success).toBe(false);
   });
 });

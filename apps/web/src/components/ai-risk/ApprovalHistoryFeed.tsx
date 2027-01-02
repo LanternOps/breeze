@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle,
   XCircle,
@@ -13,6 +13,7 @@ import {
   Loader2,
   Play,
 } from "lucide-react";
+import { scrollWithinNearest } from "../../lib/scrollWithin";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
@@ -132,7 +133,7 @@ function RequestRow({ request }: { request: ActionRequest }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
   return (
-    <div className="rounded-lg border bg-card p-4 pl-11 shadow-xs" data-testid={`ai-risk-request-${request.id}`}>
+    <div className="rounded-lg border bg-card p-4 pl-11 shadow-xs" data-entry={request.id} data-testid={`ai-risk-request-${request.id}`}>
       <div className="flex items-center gap-2">
         <span className="min-w-0 break-words text-sm font-medium" data-testid="ai-risk-request-title">{request.actionLabel}</span>
         <StatusBadge status={request.status} />
@@ -159,6 +160,8 @@ export function ApprovalHistoryFeed({
   incomplete = false,
   completeSince = null,
   conversationOf,
+  linkedIntentId = null,
+  onLinkedOpened,
 }: {
   executions: ToolExecution[];
   requests?: ActionRequest[];
@@ -168,6 +171,9 @@ export function ApprovalHistoryFeed({
   completeSince?: number | null;
   /** Name and opener of the conversation behind an action. */
   conversationOf?: ConversationOf;
+  /** The action request whose entry a link opens; null once it was. */
+  linkedIntentId?: string | null;
+  onLinkedOpened?: (intentId: string) => void;
 }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
@@ -182,24 +188,44 @@ export function ApprovalHistoryFeed({
         .sort((a, b) => b.at - a.at),
     [executions, requests, completeSince],
   );
+  const linkedEntry = linkedIntentId === null ? undefined : entries.find((entry) =>
+    entry.kind === "execution" ? entry.exec.intentId === linkedIntentId : entry.request.id === linkedIntentId);
+  const linkedKey = linkedEntry && (linkedEntry.kind === "execution" ? linkedEntry.exec.id : linkedEntry.request.id);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!linkedKey || linkedIntentId === null) return;
+    setExpandedId(linkedKey);
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(linkedKey)}"]`);
+    if (row) scrollWithinNearest(row, { block: "start" });
+    onLinkedOpened?.(linkedIntentId);
+  }, [linkedKey, linkedIntentId, onLinkedOpened]);
+  const linkedMissing = linkedIntentId !== null && !linkedEntry && !incomplete && (
+    <p role="status" className="mb-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="ai-risk-linked-missing">
+      {t("aiRiskApprovalHistoryFeed.linkedMissing")}
+    </p>
+  );
   const cutNote = completeSince !== null && (
     <p className="mb-2 text-xs text-muted-foreground" data-testid="ai-risk-approvals-truncated">
       {t("aiRiskAiRiskDashboard.newestOnly", { shown: entries.length })}
     </p>
   );
   // Cut or not read: that nothing is listed does not mean there was nothing.
-  if (entries.length === 0 && (incomplete || cutNote)) return cutNote || null;
+  if (entries.length === 0 && (incomplete || cutNote)) return <>{linkedMissing}{cutNote}</>;
   if (entries.length === 0) {
     return (
-      <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
-        {t("aiRiskApprovalHistoryFeed.noTier3ToolExecutionsFound")}
-      </div>
+      <>
+        {linkedMissing}
+        <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
+          {t("aiRiskApprovalHistoryFeed.noTier3ToolExecutionsFound")}
+        </div>
+      </>
     );
   }
   return (
     <>
+      {linkedMissing}
       {cutNote}
-      <div className="space-y-2">
+      <div className="space-y-2" ref={listRef}>
         {entries.map((entry) => {
           if (entry.kind === "request") return <RequestRow key={`request-${entry.request.id}`} request={entry.request} />;
           const { exec } = entry;
@@ -212,9 +238,12 @@ export function ApprovalHistoryFeed({
           return (
             <div
               key={exec.id}
+              data-entry={exec.id}
               className="rounded-lg border bg-card shadow-xs"
             >
               <button
+                type="button"
+                aria-expanded={isExpanded}
                 onClick={() => setExpandedId(isExpanded ? null : exec.id)}
                 className="flex w-full items-center gap-3 p-4 text-left"
               >

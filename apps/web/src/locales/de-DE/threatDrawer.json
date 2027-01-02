@@ -1,3 +1,30 @@
 {
-  "details": "Einzelheiten"
+  "finding": "Bedrohung",
+  "loadFailed": "Die Bedrohung konnte nicht geladen werden",
+  "goneTitle": "Diese Bedrohung kann nicht angezeigt werden",
+  "goneDescription": "Sie existiert nicht mehr, oder Sie dürfen sie nicht sehen.",
+  "path": "Dateipfad",
+  "process": "Prozess",
+  "closed": "Geschlossen",
+  "incident": "Vorfall",
+  "openIncident": "Vorfall öffnen",
+  "hasIncident": "Hat einen Vorfall",
+  "techniques": "Techniken (MITRE ATT&CK)",
+  "description": "Beschreibung",
+  "recommendation": "Empfehlung",
+  "lastActionFailed": "Die letzte Aktion ist fehlgeschlagen",
+  "openVendor": "In {{source}} öffnen",
+  "cannotAct": "Breeze kann bei Funden von {{source}} nicht eingreifen. Bearbeiten Sie den Fund in {{source}}.",
+  "actionsOff": "Die EDR-Aktionen von Breeze sind ausgeschaltet. Bearbeiten Sie den Fund in {{source}}.",
+  "moreDetails": "Regel, Zeitverlauf und verwandte Bedrohungen",
+  "moreDetailsFailed": "Die Regel, der Zeitverlauf und die verwandten Bedrohungen konnten nicht geladen werden",
+  "goneInOrganization": "Sie existiert nicht mehr, Sie dürfen sie nicht sehen, oder sie gehört zu einer anderen Organisation als der oben auf der Seite gewählten.",
+  "detectedOn": "{{threat}} wurde auf {{device}} erkannt.",
+  "sent": {
+    "quarantine": "Quarantäne gesendet",
+    "remove": "Entfernen gesendet",
+    "restore": "Wiederherstellen gesendet",
+    "kill": "Beenden gesendet",
+    "rollback": "Zurücksetzen gesendet"
+  }
 }

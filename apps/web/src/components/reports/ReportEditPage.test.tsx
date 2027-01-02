@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -6,6 +6,7 @@ import ReportEditPage from './ReportEditPage';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -31,21 +32,10 @@ describe('ReportEditPage back link (#7158)', () => {
     vi.clearAllMocks();
   });
 
-  // #7158: the icon-only back-arrow link in the not-found/error state had no
-  // accessible name; it now carries aria-label={t('reports.reportEditPage.backToReports')}.
-  it('gives the back link an accessible name when the report is not found', async () => {
+  it('names the way back when the report is not found', async () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({}, false, 404));
-
-    const { container } = render(<ReportEditPage reportId="missing-report" />);
-
-    await waitFor(() =>
-      expect(screen.getByTestId('report-edit-not-found')).toBeInTheDocument(),
-    );
-
-    // Two links share the visible/accessible text "Back to Reports" in this
-    // state (the icon-only header link and a text CTA below) — target the
-    // icon-only one by its aria-label attribute, the actual regression surface.
-    const iconOnlyBackLink = container.querySelector('a[aria-label="Back to Reports"]');
-    expect(iconOnlyBackLink).toHaveAttribute('href', '/reports');
+    render(<ReportEditPage reportId="missing-report" />);
+    expect(await screen.findByTestId('report-edit-not-found')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Reports' })).toHaveAttribute('href', '/reports');
   });
 });

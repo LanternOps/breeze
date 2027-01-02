@@ -21,10 +21,10 @@ Reach it at **Device detail → Connections**.
 
 | Column | Description |
 |--------|-------------|
-| **Protocol** | Transport protocol: `TCP`, `TCP6`, `UDP`, or `UDP6`. TCP connections are badged blue, UDP green. |
+| **Protocol** | Transport protocol: `TCP`, `TCP6`, `UDP`, or `UDP6`. |
 | **Local** | The device's own address and port for the socket, shown as `address:port` (e.g. `0.0.0.0:443`). |
-| **Remote** | The peer's `address:port`. Listening and unconnected sockets have no remote peer and show `-`. |
-| **State** | Socket state, e.g. `LISTEN`, `ESTABLISHED`, `TIME_WAIT`, `CLOSE_WAIT`. `ESTABLISHED`/`LISTEN` are badged green, `TIME_WAIT`/`CLOSE_WAIT` yellow, others neutral. UDP sockets typically have no state. |
+| **Remote** | The peer's `address:port`. Listening and unconnected sockets have no remote peer and show **None**. |
+| **State** | Socket state, e.g. `LISTEN`, `ESTABLISHED`, `TIME_WAIT`, `CLOSE_WAIT`. `ESTABLISHED`/`LISTEN` are badged green, `TIME_WAIT`/`CLOSE_WAIT` yellow, others neutral. UDP sockets typically have no state and show **None**. |
 | **Process** | The name of the process that owns the socket, when the agent can resolve it. |
 | **PID** | The owning process ID. |
 
@@ -32,13 +32,15 @@ Reach it at **Device detail → Connections**.
 
 ## Filtering and refresh
 
-The tab loads the current connection set for the device and provides three ways to narrow it:
+The tab loads every connection the device reported and shows them in pages. Under the title it says when the device reported them. Select a column header to sort by it; the order covers all connections, not only the page you see.
+
+There are three ways to narrow the list:
 
 - **Search** — free-text match across protocol, local and remote address/port, state, process name, and PID. Type part of a remote IP, a port number, or a process name to filter instantly.
-- **Protocol** — dropdown populated from the protocols actually present on the device (`TCP`, `UDP`, etc.).
-- **State** — dropdown populated from the states actually present (`LISTEN`, `ESTABLISHED`, …).
+- **Protocol** — under **Add filter**, one of the protocols actually present on the device (`TCP`, `UDP`, etc.).
+- **State** — under **Add filter**, one of the states actually present (`LISTEN`, `ESTABLISHED`, …).
 
-A count badge next to the title shows the visible rows — `filtered / total` when a filter is active, or just the total when it is not. **Clear** removes all active filters, and **Refresh** re-fetches the latest connection snapshot for the device.
+The line under the list says how many connections match. The search, the filters and the order are part of the address, so a copied link opens the same rows. **Refresh** re-fetches the latest connection snapshot for the device and keeps them.
 
 <Aside type="tip">
 The connection list reflects the most recent data the agent has reported, not a live query executed against the device at the moment you open the tab. Use **Refresh** after the agent has checked in to pull the newest snapshot. If a device is offline, the table shows the last set of connections it reported.
@@ -73,7 +75,7 @@ From v0.126.0, Breeze stores up to 2,000 connections from each device report. A 
 
 **The table is empty.** The device may not have reported connections yet, or it may be offline. Confirm the agent is online and checking in, then use **Refresh**. Devices with no active sockets that the agent can enumerate will legitimately show an empty list.
 
-**Process or PID shows `-`.** The agent could not resolve the owning process for that socket (often due to permissions or a short-lived process). The connection itself is still valid; only the ownership metadata is missing.
+**Process shows "Not reported", or PID shows "None".** The agent could not resolve the owning process for that socket (often due to permissions or a short-lived process). The connection itself is still valid; only the ownership metadata is missing.
 
 **A connection I expect isn't listed.** The view is a snapshot from the agent's last report. Short-lived connections may open and close between reports. Refresh after the agent's next check-in to see the current state.
 

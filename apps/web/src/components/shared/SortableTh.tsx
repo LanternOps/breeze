@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,8 @@ export interface SortableThProps<K extends string> {
   namespace?: string;
   /** Classes of the cell, for a table with other padding or a column that is hidden on a narrow page. */
   className?: string;
+  /** Drawn after the sort button, such as a help mark. */
+  after?: ReactNode;
 }
 
 export function SortableTh<K extends string>({
@@ -41,6 +44,7 @@ export function SortableTh<K extends string>({
   testId,
   namespace = 'common',
   className,
+  after,
 }: SortableThProps<K>) {
   // Bound to `common` so the keyUsage contract resolves the literal keys; the
   // runtime `ns` option redirects the lookup to the caller's catalog.
@@ -73,6 +77,7 @@ export function SortableTh<K extends string>({
           <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
         )}
       </button>
+      {after}
     </th>
   );
 }

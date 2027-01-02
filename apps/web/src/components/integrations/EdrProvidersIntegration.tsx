@@ -3,7 +3,6 @@ import { Loader2, Plus, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useJwtClaims } from "../../lib/authScope";
-import { useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
@@ -22,6 +21,7 @@ import EdrTenantMapping from "./EdrTenantMapping";
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
 import MaturityBadge from "../shared/MaturityBadge";
 import "@/lib/i18n";
+import { useMayChange } from "../settings/PermissionFieldset";
 
 /**
  * Blank = provider default (null); otherwise an integer 5-1440, else undefined (invalid).
@@ -54,7 +54,7 @@ export default function EdrProvidersIntegration() {
   const jwt = useJwtClaims();
   const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
   // The API 403s connection writes for selected-org-access partner users.
-  const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManage = useMayChange("organizations", "write", { partnerWide: true });
   const organizations = useOrgStore((s) => s.organizations);
 
   const [connections, setConnections] = useState<EdrConnection[]>([]);
@@ -324,7 +324,7 @@ export default function EdrProvidersIntegration() {
               canManage={canManage}
               onChanged={() => void load()}
             />
-            <EdrUnlinkedEndpoints connectionId={connection.id} canManage={canManage} />
+            <EdrUnlinkedEndpoints connectionId={connection.id} />
           </div>
         ))
       )}

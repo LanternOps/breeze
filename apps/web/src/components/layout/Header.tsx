@@ -722,6 +722,9 @@ export default function Header() {
                       className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
                       onClick={() => {
                         setShowUserMenu(false);
+                        // This item goes with the menu. The window gives the focus
+                        // back to what had it, so that is the menu's button.
+                        userTriggerRef.current?.focus();
                         setShowSupportModal(true);
                       }}
                     >

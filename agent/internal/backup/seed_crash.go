@@ -115,39 +115,37 @@ func (c *seedCrashes) restore(replay *journalSpool) error {
 		c.heads[bucket] = c.size + 1
 		c.size += int64(n)
 	}
-	if ok, err := stateFileExists(c.dir, "rate"); err != nil {
-		return err
-	} else if ok {
-		data, err := securefs.ReadRegularInRoot(c.dir, "rate")
-		if err != nil {
-			return err
-		}
+	// Without the rates the next upload measures them again.
+	if err := readSeedRecord(c.dir, "rate", func(data []byte) error {
 		if len(data) > 0 && data[0] == '{' {
 			var hints seedRates
 			if err := json.Unmarshal(data, &hints); err != nil {
 				return err
 			}
 			c.rate, c.largeRate, c.deferred = hints.Rate, hints.LargeRate, string(hints.Deferred)
-		} else if err := json.Unmarshal(data, &c.rate); err != nil {
-			return err
+			return nil
 		}
-	}
-	ok, err := stateFileExists(c.dir, "flight")
-	if err != nil || !ok {
-		return err
-	}
-	data, err := securefs.ReadRegularInRoot(c.dir, "flight")
-	if err != nil {
+		return json.Unmarshal(data, &c.rate)
+	}); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errDamagedRecord) {
 		return err
 	}
 	var last []seedFlight
-	if len(data) > 0 && data[0] == '{' {
-		// Accept the original single-file marker after a binary upgrade.
-		last = make([]seedFlight, 1)
-		if err := json.Unmarshal(data, &last[0]); err != nil {
-			return err
+	err := readSeedRecord(c.dir, "flight", func(data []byte) error {
+		if len(data) > 0 && data[0] == '{' {
+			// Accept the original single-file marker after a binary upgrade.
+			last = make([]seedFlight, 1)
+			return json.Unmarshal(data, &last[0])
 		}
-	} else if err := json.Unmarshal(data, &last); err != nil {
+		return json.Unmarshal(data, &last)
+	})
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if errors.Is(err, errDamagedRecord) {
+		// Which files were in flight is unknown. All of them are tried again.
+		return c.end()
+	}
+	if err != nil {
 		return err
 	}
 	if len(last) == 0 || len(last) > max(1, uploadConcurrency)*uploadWindowPerWorker {

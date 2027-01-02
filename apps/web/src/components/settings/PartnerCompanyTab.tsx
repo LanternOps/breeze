@@ -4,6 +4,7 @@ import { isHttpUrl, httpUrlErrorMessage } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import SettingBadge from './partnerSettings/SettingBadge';
+import { useFormLocked } from './partnerSettings/formLock';
 
 type Address = NonNullable<PartnerSettings['address']>;
 type Contact = NonNullable<PartnerSettings['contact']>;
@@ -37,6 +38,7 @@ export default function PartnerCompanyTab({
   onEmailSignatureChange,
 }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const setAddress = (field: keyof Address, value: string) => {
     onAddressChange({ ...address, [field]: value });
   };
@@ -64,6 +66,7 @@ export default function PartnerCompanyTab({
             {t('partnerCompany.companyName')} <span className="text-destructive">*</span>
           </label>
           <input
+            disabled={locked}
             id="company-name"
             type="text"
             value={name}
@@ -97,6 +100,7 @@ export default function PartnerCompanyTab({
           <div className="space-y-2 sm:col-span-2">
             <label htmlFor="addr-street1" className="text-sm font-medium">{t('partnerCompany.street1')}</label>
             <input
+              disabled={locked}
               id="addr-street1"
               type="text"
               value={address.street1 || ''}
@@ -107,6 +111,7 @@ export default function PartnerCompanyTab({
           <div className="space-y-2 sm:col-span-2">
             <label htmlFor="addr-street2" className="text-sm font-medium">{t('partnerCompany.street2')}</label>
             <input
+              disabled={locked}
               id="addr-street2"
               type="text"
               value={address.street2 || ''}
@@ -117,6 +122,7 @@ export default function PartnerCompanyTab({
           <div className="space-y-2">
             <label htmlFor="addr-city" className="text-sm font-medium">{t('partnerCompany.city')}</label>
             <input
+              disabled={locked}
               id="addr-city"
               type="text"
               value={address.city || ''}
@@ -127,6 +133,7 @@ export default function PartnerCompanyTab({
           <div className="space-y-2">
             <label htmlFor="addr-region" className="text-sm font-medium">{t('partnerCompany.region')}</label>
             <input
+              disabled={locked}
               id="addr-region"
               type="text"
               value={address.region || ''}
@@ -137,6 +144,7 @@ export default function PartnerCompanyTab({
           <div className="space-y-2">
             <label htmlFor="addr-postal" className="text-sm font-medium">{t('partnerCompany.postalCode')}</label>
             <input
+              disabled={locked}
               id="addr-postal"
               type="text"
               value={address.postalCode || ''}
@@ -147,6 +155,7 @@ export default function PartnerCompanyTab({
           <div className="space-y-2">
             <label htmlFor="addr-country" className="text-sm font-medium">{t('partnerCompany.country')}</label>
             <select
+              disabled={locked}
               id="addr-country"
               value={address.country || ''}
               onChange={(e) => setAddress('country', e.target.value)}
@@ -175,6 +184,7 @@ export default function PartnerCompanyTab({
               <User className="h-4 w-4 text-muted-foreground" /> {t('partnerCompany.contactName')}
             </label>
             <input
+              disabled={locked}
               id="contact-name"
               type="text"
               value={contact.name || ''}
@@ -188,6 +198,7 @@ export default function PartnerCompanyTab({
               <Mail className="h-4 w-4 text-muted-foreground" /> {t('partnerCompany.email')}
             </label>
             <input
+              disabled={locked}
               id="contact-email"
               type="email"
               value={contact.email || ''}
@@ -201,6 +212,7 @@ export default function PartnerCompanyTab({
               <Phone className="h-4 w-4 text-muted-foreground" /> {t('partnerCompany.phone')}
             </label>
             <input
+              disabled={locked}
               id="contact-phone"
               type="tel"
               value={contact.phone || ''}
@@ -214,6 +226,7 @@ export default function PartnerCompanyTab({
               <Globe className="h-4 w-4 text-muted-foreground" /> {t('partnerCompany.website')}
             </label>
             <input
+              disabled={locked}
               id="contact-website"
               type="url"
               value={contact.website || ''}
@@ -234,7 +247,7 @@ export default function PartnerCompanyTab({
               <label htmlFor="contact-support-email" className="text-sm font-medium">{t('orgPortalSettingsEditor.support.email')}</label>
               <SettingBadge fieldId="contact.supportEmail" />
             </div>
-            <input id="contact-support-email" type="email" maxLength={255}
+            <input id="contact-support-email" type="email" maxLength={255} disabled={locked}
               value={contact.supportEmail || ''} placeholder={contact.email}
               aria-describedby="company-support-fallback"
               onChange={(e) => setContact('supportEmail', e.target.value)} className={inputClass} />
@@ -244,7 +257,7 @@ export default function PartnerCompanyTab({
               <label htmlFor="contact-support-phone" className="text-sm font-medium">{t('orgPortalSettingsEditor.support.phone')}</label>
               <SettingBadge fieldId="contact.supportPhone" />
             </div>
-            <input id="contact-support-phone" type="tel" maxLength={50}
+            <input id="contact-support-phone" type="tel" maxLength={50} disabled={locked}
               value={contact.supportPhone || ''} placeholder={contact.phone}
               aria-describedby="company-support-fallback"
               onChange={(e) => setContact('supportPhone', e.target.value)} className={inputClass} />
@@ -269,6 +282,7 @@ export default function PartnerCompanyTab({
         <div className="space-y-2">
           <label htmlFor="email-signature" className="sr-only">{t('partnerCompany.emailSignature')}</label>
           <textarea
+            disabled={locked}
             id="email-signature"
             data-testid="partner-email-signature"
             value={emailSignature}

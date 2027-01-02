@@ -32,6 +32,7 @@ import { normalizeRing } from './patchHelpers';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { runAction, ActionError } from '@/lib/runAction';
 import { asList, hasList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
@@ -52,8 +53,10 @@ import {
 import { titlesApart } from './patchTellApart';
 import { usePatchCatalog, usePatchListView, type PatchDecision, type TickedPatch } from './usePatchCatalog';
 import { usePatchListLinks } from './usePatchListLinks';
+import RingWithoutPolicyNote from './RingWithoutPolicyNote';
 
 type TabKey = PatchesTab;
+const TAB_PREFIX = 'patch-tab-';
 
 // Tab state lives in window.location.hash (`#patches`) per the project
 // convention for transient UI state (CLAUDE.md); DiscoveryPage and DeviceDetails
@@ -81,10 +84,8 @@ function parsePatchIdFromHash(hash: string): string | null {
 
 function setTabInHash(tab: TabKey, ringId: string | null) {
   if (typeof window === 'undefined') return;
-  // Already there: keep the hash, which holds the compliance list's filter, sort and page.
-  if (tab === 'compliance' && getTabFromHash() === 'compliance') return;
-  // Likewise the patches tab's held filter.
-  if (tab === 'patches' && getTabFromHash() === 'patches') return;
+  // Already there: keep the hash, which holds the search, filter, sort and page of the tab's list.
+  if (tab === getTabFromHash()) return;
   writeHash(withPatchesTab(window.location.hash, tab, ringId));
 }
 
@@ -835,7 +836,7 @@ export default function PatchesPage() {
             }),
           }),
         errorFallback: isEditing ? t('patchesPage.errors.updateRing') : t('patchesPage.errors.createRing'),
-        successMessage: isEditing ? t('patchesPage.toast.ringSaved') : t('patchesPage.toast.ringCreated'),
+        successMessage: isEditing ? t('patchesPage.toast.ringSaved') : t('patchesPage.toast.ringCreatedNoPolicy'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
     } catch (err) {
@@ -867,7 +868,7 @@ export default function PatchesPage() {
   };
 
   const openRingEditor = (target: string) => {
-    window.location.hash = withRingEditor(target);
+    window.location.hash = withRingEditor(target, window.location.hash);
     seedRouterHistoryState();
   };
 
@@ -992,29 +993,9 @@ export default function PatchesPage() {
         </>
       } />
 
-      {/* Tabs */}
-      <div className="border-b">
-        <nav className="-mb-px flex gap-4 overflow-x-auto">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              data-testid={`patch-tab-${tab.id}`}
-              aria-current={activeTab === tab.id ? 'page' : undefined}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-1 py-3 text-sm font-medium transition ${
-                activeTab === tab.id
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-muted-foreground hover:border-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {tab.icon}
-              {tab.label}
-            </button>
-          ))}
-        </nav>
-      </div>
+      <OverflowTabs tabs={tabs} activeTab={activeTab} onTabChange={(id) => setActiveTab(id as TabKey)} testIdPrefix={TAB_PREFIX} mobileMode="scroll" ariaLabel={t('patchesPage.title')} />
 
+      <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)} className="space-y-6">
       {/* Ring selector — visible on Patches & Compliance tabs */}
       {(activeTab === 'patches' || activeTab === 'compliance') && (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1125,6 +1106,7 @@ export default function PatchesPage() {
               className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
             >
               {t('patchesPage.emptyRingSeverityNotice')}
+              {rings.find((r) => r.id === selectedRingId)?.usedByPolicy === false && <RingWithoutPolicyNote className="mt-1" />}
             </div>
           )}
           <PatchList
@@ -1174,6 +1156,7 @@ export default function PatchesPage() {
       {activeTab === 'missing-apps' && <MissingAppsTab />}
 
       {activeTab === 'held-versions' && <HeldVersionsTab />}
+      </div>
       {selectedJobId && <PatchJobDetail jobId={selectedJobId} onClose={() => openJob(null)} />}
 
       {/* Read-only patch details (#9544) */}

@@ -40,7 +40,6 @@ pages/remote/quick-support.astro
 pages/remote/sessions.astro
 pages/remote/terminal/index.astro
 pages/reports/adhoc.astro
-pages/reports/builder.astro
 pages/reports/new.astro
 pages/reports/templates.astro
 pages/reset-password.astro

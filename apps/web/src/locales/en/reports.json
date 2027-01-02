@@ -29,6 +29,16 @@
         "failedToLoadAnalytics": "Failed to load analytics data",
         "unableToLoad": "Unable to load: {{sources}}"
       },
+      "sources": {
+        "metrics": "Key figures",
+        "analytics": "Trends",
+        "performance": "Performance history",
+        "os": "Operating systems",
+        "alerts": "Alerts",
+        "compliance": "Compliance",
+        "sla": "Service levels",
+        "devices": "Devices"
+      },
       "lastUpdated": "Updated {{time}}",
       "nothingToMeasure": "No enrolled device to measure",
       "subtitle": "Insights across your fleet and services",
@@ -36,7 +46,8 @@
       "title": "Analytics",
       "trend": {
         "operationalHealth": "Operational health",
-        "weekOf": "Week of {{date}}"
+        "weekOf": "Week of {{date}}",
+        "weeklyEnrollments": "Weekly enrollments"
       },
       "valueNotLoaded": "This figure could not be loaded",
       "widgets": {
@@ -344,7 +355,30 @@
       "loading": "Loading report...",
       "notFound": "Report not found",
       "reportsBreadcrumb": "Reports",
-      "title": "Edit Report"
+      "title": "Edit Report",
+      "runs": {
+        "title": "Last runs",
+        "description": "Generate now uses the last saved version, not the changes below.",
+        "open": "Open run"
+      }
+    },
+    "reportActions": {
+      "menu": "Actions for {{name}}",
+      "scopeDenied": "Your access doesn't cover everything in this report.",
+      "deleteTitle": "Delete report?",
+      "deleteMessage": "\"{{name}}\" is deleted with all its runs. This can't be undone.",
+      "locked": {
+        "aiSchedule": "The AI schedule manages this report.",
+        "portal": "Customers see it in the customer portal. It can't be changed while Reports is on in the organization's portal settings.",
+        "series": "This copy belongs to a multi-org report. Exclude the organization there instead.",
+        "permission": "Your role doesn't have the permission for this.",
+        "allOrganizations": "Only a user with access to all organizations can change this."
+      }
+    },
+    "createLost": {
+      "message": "The connection broke off before the server answered. The report may have been created. Look in the list before you create it again.",
+      "openList": "Open the reports list in a new tab",
+      "continue": "It isn't there, continue"
     },
     "reportPreview": {
       "charts": {
@@ -519,7 +553,6 @@
         "managedBySchedule": "Managed by AI schedule",
         "openLatest": "Open latest"
       },
-      "confirmDelete": "Are you sure you want to delete \"{{name}}\"?",
       "createReport": "Create Report",
       "description": "Generate and schedule reports for your infrastructure.",
       "download": "Download",
@@ -546,6 +579,10 @@
         "pdf": "PDF"
       },
       "loading": "Loading reports...",
+      "search": "Search by name or organization",
+      "allTypes": "All types",
+      "allSchedules": "All schedules",
+      "objects": "reports",
       "never": "Never",
       "notGeneratedYet": "Not generated yet",
       "success": {
@@ -636,7 +673,7 @@
       "nextZoneUnknown": "The next run is not shown: its time zone is not available to you.",
       "shownOfTotal": "Showing {{shown}} of {{total}}.",
       "loadMore": "Load more",
-      "filterOnShown": "The filter looks only in the reports shown.",
+      "filterOnShown": "The search, the sorting and the “Show” filter look only at the reports shown.",
       "runsAllOrganizations": "Runs of all organizations, not only of the one selected at the top.",
       "oneReport": {
         "note": "Only the runs of one report.",
@@ -653,7 +690,12 @@
         "updateReport": "Update report"
       },
       "addRecipient": "Add recipient",
+      "blocked": {
+        "options": "One of the options above is not valid. Correct it to go on.",
+        "period": "The period is not valid. Correct it to go on."
+      },
       "dayOfMonth": "Day of month",
+      "lastDayOfMonth": "Last day of the month",
       "dayOfWeek": "Day of week",
       "emailDistributionList": "Email distribution list",
       "errors": {
@@ -761,18 +803,20 @@
       },
       "recipients": {
         "contacts": "Organization contacts",
+        "whenSaved": "Your choice is saved with the report, not before.",
+        "limit": "Only the first {{max}} contacts and those who already receive the report are shown. Add others by email address.",
         "legacy": "Legacy email addresses",
         "convert": "Convert to contact",
-        "added": "Report recipient added",
-        "removed": "Report recipient removed",
         "converted": "Email address converted to a contact",
         "updateFailed": "Could not update the report recipients",
+        "partFailed": "The report was saved, but these contacts could not be changed: {{names}}. {{reason}}",
         "convertFailed": "Could not convert this email address",
         "mfaRequired": "Converting a recipient requires multi-factor authentication. Enable MFA in your profile and try again.",
         "loadFailed": "Could not load the report recipients",
         "businessEmailOnly": "Business reports are delivered only to the email addresses below. Organization contacts can't be added.",
         "partnerOwnedEmailOnly": "This report covers all organizations, so it is delivered only to the email addresses below. Organization contacts can't be added.",
         "oneTimeNotEmailed": "One-time reports aren't emailed. Choose a recurring schedule to send this report to contacts.",
+        "emailAddress": "Email address",
         "emailAddresses": "Email addresses"
       },
       "reportTypes": {
@@ -798,6 +842,12 @@
         }
       },
       "runTime": "Run time",
+      "runTimeZone": {
+        "org": "The run time is in the time zone of the organization. If it has none, the time zone of your company counts, and without that UTC.",
+        "series": "The run time is in the time zone of each organization. If it has none, the time zone of your company counts, and without that UTC.",
+        "partner": "The run time is in the time zone of your company. If it has none, UTC counts."
+      },
+      "storedTime": "The saved value is \"{{value}}\". The report runs at 09:00 until you set a time.",
       "schedule": "Schedule",
       "scheduleDetail": {
         "day": "Day {{date}}",
@@ -914,6 +964,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configure a report from scratch or start with a blank configuration.",
       "newReport": "New report",
+      "copyLimited_one": "This copy covers only the {{count}} site that the saved report covers.",
+      "copyLimited_other": "This copy covers only the {{count}} sites that the saved report covers.",
       "custom": "Custom",
       "description": "Start from curated templates and tailor the details before publishing.",
       "errors": {
@@ -926,7 +978,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "last 30 days",
       "previewAlt": "{{name}} preview",
       "reportTypes": {
         "ai_fleet_design": "Fleet Design",
@@ -966,10 +1017,10 @@
         "asOfRunDate": "As of run date",
         "format": "Format"
       },
-      "success": {
-        "created": "Created \"{{name}}\". Generate it from the Reports list."
-      },
       "syncing": "Syncing templates...",
+      "search": "Search templates and saved reports",
+      "searchOnShown": "The search and the type filter look only at the saved reports read so far.",
+      "objects": "templates",
       "template": "Template",
       "templates": {
         "alert_summary": {
@@ -1048,17 +1099,20 @@
       "title": "Report Templates",
       "useTemplate": "Use template",
       "useTemplateTitle": "Use {{name}}",
+      "savedReport": "Saved report",
+      "linkGone": "The template in this link could not be opened. It may have been deleted, belong to another organization, or not be available to you.",
       "groups": {
         "business": "Business",
         "general": "General",
+        "saved": "Saved reports",
+        "savedDescription": "Start a new report with the options of one you saved.",
         "businessDescription": "Numbers about your own MSP business rather than your clients’ devices — for staff only."
       },
       "delivery": {
         "contactsLoading": "Loading organization contacts…",
         "contactsFailed": "Could not load this organization's contacts. You can still add email addresses.",
         "noContacts": "This organization has no contacts with an email address.",
-        "removeEmail": "Remove {{email}}",
-        "recipientsFailed": "The report \"{{name}}\" was created, but its recipients could not all be added. Add them from the report."
+        "removeEmail": "Remove {{email}}"
       },
       "standardRange": "Standard"
     },
@@ -1292,7 +1346,6 @@
           "single": "Single-org",
           "combined": "Combined"
         },
-        "noMatches": "No reports match this filter.",
         "loadFailed": "Couldn't load multi-org reports. Other reports are shown.",
         "multiOrgBadge": "Multi-org",
         "multiOrgBadgeTitle": "Part of the multi-org report “{{name}}”",
@@ -1412,6 +1465,8 @@
       "editPage": {
         "title": "Edit multi-org report",
         "description": "Changes apply to every organization's copy of “{{name}}”.",
+        "orgsTitle": "Organizations",
+        "orgsDescription": "How each organization's copy stands. Run now uses the last saved version, not the changes below.",
         "breadcrumb": "Reports",
         "back": "Back to Reports",
         "loading": "Loading multi-org report…",

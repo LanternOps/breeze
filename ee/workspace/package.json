@@ -18,7 +18,7 @@
     "@breeze/shared": "workspace:*",
     "drizzle-orm": "catalog:",
     "hono": "4.13.26",
-    "mailparser": "^3.15.12",
+    "mailparser": "^3.15.13",
     "re2-wasm": "^1.0.2",
     "v9u-smb2": "^1.0.6",
     "zod": "4.6.7"

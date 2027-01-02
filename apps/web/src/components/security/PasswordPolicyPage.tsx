@@ -1,14 +1,11 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
-import type { TFunction } from "i18next";
-import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
+import type { FilterCondition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, KeyRound } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
-import type { DeviceRow } from "../../lib/deviceList/types";
 import AccessDenied from "../shared/AccessDenied";
 import { ErrorState, StateRegion } from "../shared/states";
-import type { ListColumn } from "../shared/list/types";
 import PasswordPolicyDetailsDrawer from "./PasswordPolicyDetailsDrawer";
 import { passwordRuleLabel } from "./passwordPolicyLabels";
 import SecurityPageHeader from "./SecurityPageHeader";
@@ -17,22 +14,15 @@ import DeviceNotListedDrawer from "./DeviceNotListedDrawer";
 import { securityListHref } from "./securityListHref";
 import { useDeviceDetails } from "./useDeviceDetails";
 import {
-  Blank,
-  NotReported,
-  Pill,
   SecurityDeviceList,
   SummaryTiles,
   osQuickFilters,
   quickFilter,
-  securityFilterField,
-  securityReportFilterField,
   securityStatusOf,
   useSecuritySummary,
   useListAccessDenied,
 } from "./securityDeviceList";
 import { NOT_REPORTED_CONDITION, percentOf, useSecurityTiles, type TileConditions } from "./securityTiles";
-
-type T = TFunction<"security">;
 
 type CommonFailure = {
   rule: string;
@@ -74,73 +64,6 @@ export const PASSWORD_POLICY_DEFAULT_COLUMNS: readonly string[] = [
   "adminAccounts",
 ];
 
-/** The projection's compliance and account-count fields; "is empty" is Unknown. */
-export function passwordPolicyFilterFields(t: T): FilterFieldDefinition[] {
-  return [
-    securityFilterField("passwordPolicyCompliant", t("security:securityPasswordPolicyPage.compliance"), "nullableBoolean"),
-    securityFilterField("localAccounts", t("security:securityPasswordPolicyPage.localAccts"), "count"),
-    securityFilterField("adminAccounts", t("security:securityPasswordPolicyPage.adminAccts"), "count"),
-    securityReportFilterField(t),
-  ];
-}
-
-/** Compliance and the account counts, sorted on the server by the projection's keys. */
-export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
-  const count = (id: "localAccounts" | "adminAccounts", label: string, testPrefix: string): ListColumn<DeviceRow> => ({
-    id,
-    label,
-    sortKey: `securityStatus.${id}`,
-    card: "field",
-    align: "right",
-    testId: `device-col-${id}`,
-    exportProjection: { projection: 'securityStatus', field: id },
-    exportValue: (row) => securityStatusOf(row)?.[id] ?? null,
-    cell: (row) => {
-      const value = securityStatusOf(row)?.[id];
-      // A device with no security report has no count, never 0 (#13852).
-      if (typeof value !== "number") return <Blank testId={`${testPrefix}-${row.id}`} />;
-      return (
-        <span className="tabular-nums text-muted-foreground" data-testid={`${testPrefix}-${row.id}`}>
-          {formatNumber(value)}
-        </span>
-      );
-    },
-  });
-  return [
-    {
-      id: "passwordPolicyCompliant",
-      label: t("security:securityPasswordPolicyPage.status"),
-      sortKey: "securityStatus.passwordPolicyCompliant",
-      card: "subtitle",
-      testId: "device-col-passwordPolicyCompliant",
-      exportProjection: { projection: 'securityStatus', field: 'passwordPolicyCompliant' },
-      exportValue: (row) => {
-        const compliant = securityStatusOf(row)?.passwordPolicyCompliant;
-        return typeof compliant === "boolean" ? String(compliant) : null;
-      },
-      cell: (row) => {
-        const status = securityStatusOf(row);
-        const compliant = status?.passwordPolicyCompliant;
-        const testId = `password-compliant-${row.id}`;
-        // Without a measured failure a device is never "Non-compliant": a report
-        // with an unread setting is Unknown, no report is Not reported (#13852).
-        if (typeof compliant !== "boolean") {
-          if (!status) return <Blank testId={testId} />;
-          if (!status.reported) return <NotReported testId={testId} t={t} />;
-          return <Pill tone="slate" testId={testId}>{t("security:securityPasswordPolicyPage.unknown")}</Pill>;
-        }
-        return compliant ? (
-          <Pill tone="green" testId={testId}>{t("security:securityPasswordPolicyPage.compliant")}</Pill>
-        ) : (
-          <Pill tone="red" testId={testId}>{t("security:securityPasswordPolicyPage.nonCompliant")}</Pill>
-        );
-      },
-    },
-    count("localAccounts", t("security:securityPasswordPolicyPage.localAccts"), "password-local"),
-    count("adminAccounts", t("security:securityPasswordPolicyPage.adminAccts"), "password-admin"),
-  ];
-}
-
 export default function PasswordPolicyPage() {
   const { t } = useTranslation("security");
   const tiles = useSecurityTiles(PASSWORD_POLICY_TILES, "PasswordPolicyPage");
@@ -163,8 +86,6 @@ export default function PasswordPolicyPage() {
   const details = useDeviceDetails(t("securityPasswordPolicyPage.details"));
   const pageActions = useMemo(() => [details.action], [details.action]);
 
-  const columns = useMemo(() => passwordPolicyColumns(t), [t]);
-  const filterFields = useMemo(() => passwordPolicyFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
       quickFilter("compliance-compliant", t("securityPasswordPolicyPage.compliant"), {
@@ -177,10 +98,7 @@ export default function PasswordPolicyPage() {
         operator: "equals",
         value: false,
       }),
-      {
-        ...quickFilter("compliance-unknown", t("securityPasswordPolicyPage.unknown"), PASSWORD_UNKNOWN_CONDITION),
-        activeLabel: t("securityPasswordPolicyPage.unknownFilterChip"),
-      },
+      quickFilter("compliance-unknown", t("securityPasswordPolicyPage.unknown"), PASSWORD_UNKNOWN_CONDITION),
       ...osQuickFilters({
         windows: t("securityPasswordPolicyPage.windows"),
         macos: t("securityPasswordPolicyPage.macos"),
@@ -303,9 +221,7 @@ export default function PasswordPolicyPage() {
       <SecurityDeviceList
         listId={PASSWORD_POLICY_LIST_ID}
         label={t("securityPasswordPolicyPage.passwordPolicy")}
-        columns={columns}
         defaultColumns={PASSWORD_POLICY_DEFAULT_COLUMNS}
-        filterFields={filterFields}
         quickFilters={quickFilters}
         pageActions={pageActions}
         refreshKey={listKey}

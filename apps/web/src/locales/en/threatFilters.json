@@ -4,5 +4,47 @@
     "in_progress": "In progress",
     "contained": "Contained",
     "closed": "Closed"
+  },
+  "statuses": {
+    "detected": "Detected",
+    "failed": "Failed",
+    "closed": "Closed"
+  },
+  "fields": {
+    "threat": "Threat",
+    "state": "State",
+    "status": "Status at the source",
+    "severity": "Severity",
+    "source": "Source",
+    "category": "Category",
+    "device": "Device",
+    "organization": "Organization",
+    "found": "Found",
+    "hasIncident": "Has an incident",
+    "disconnected": "Include disconnected sources"
+  },
+  "lastFailure": "Last try failed: {{action}}, {{when}}",
+  "blocks": {
+    "disconnected": "{{source}} is disconnected",
+    "already_contained": "Already quarantined",
+    "closed": "This threat is closed",
+    "no_device": "This threat is not linked to a device",
+    "agent_too_old": "This device needs a newer agent to restore",
+    "file_location_unknown": "Breeze does not know where the file is",
+    "has_incident": "This threat already has an incident",
+    "wrong_state": "Not possible in the state this threat is in"
+  },
+  "refused": {
+    "nested": "Conditions on threats can only be joined with AND, outside a group",
+    "twice": "The list takes one condition on this field",
+    "notHere": "Threats cannot be filtered by this",
+    "days": "The first day is after the last day",
+    "category": "Only Breeze has these categories. Choose Breeze as the only source.",
+    "pinned": "This list is fixed to another one"
+  },
+  "read": {
+    "noRoute": "This server does not have the combined threat list yet. Try again after the update.",
+    "failed": "The threats could not be loaded",
+    "search": "Search with 2 to 200 characters"
   }
 }

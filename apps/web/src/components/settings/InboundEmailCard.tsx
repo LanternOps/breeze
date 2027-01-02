@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { fetchInboundConfig, saveInboundConfig, type InboundConfig } from './inboundEmailConfig';
@@ -25,6 +26,7 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 
 export default function InboundEmailCard() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const saveError = t('inboundEmail.saveError');
   const friendlyCode = (code: string): string | undefined =>
     code === 'ORG_NOT_ACCESSIBLE'
@@ -209,12 +211,13 @@ export default function InboundEmailCard() {
         <p className="mb-3 text-xs text-muted-foreground">
           {t('inboundEmail.description')}
         </p>
+        <ReadOnlyNote allowed={mayChange} className="mb-3" />
 
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={cfg.enabled}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ enabled: e.target.checked })}
             data-testid="inbound-enabled-toggle"
           />
@@ -228,7 +231,7 @@ export default function InboundEmailCard() {
           <select
             id="inbound-triage-org"
             value={cfg.defaultTriageOrgId ?? ''}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ defaultTriageOrgId: e.target.value || null })}
             className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
             data-testid="inbound-triage-org"
@@ -253,7 +256,7 @@ export default function InboundEmailCard() {
               name="unknown-sender-mode"
               className="mt-0.5"
               checked={cfg.unknownSenderMode === 'quarantine'}
-              disabled={saving}
+              disabled={!mayChange || saving}
               onChange={() => void saveConfig({ unknownSenderMode: 'quarantine' })}
               data-testid="inbound-unknown-quarantine"
             />
@@ -270,7 +273,7 @@ export default function InboundEmailCard() {
               name="unknown-sender-mode"
               className="mt-0.5"
               checked={cfg.unknownSenderMode === 'triage'}
-              disabled={saving || !cfg.defaultTriageOrgId}
+              disabled={!mayChange || saving || !cfg.defaultTriageOrgId}
               onChange={() => void saveConfig({ unknownSenderMode: 'triage' })}
               data-testid="inbound-unknown-triage"
             />
@@ -288,7 +291,7 @@ export default function InboundEmailCard() {
               name="unknown-sender-mode"
               className="mt-0.5"
               checked={cfg.unknownSenderMode === 'drop'}
-              disabled={saving}
+              disabled={!mayChange || saving}
               onChange={() => void saveConfig({ unknownSenderMode: 'drop' })}
               data-testid="inbound-unknown-drop"
             />
@@ -306,7 +309,7 @@ export default function InboundEmailCard() {
             type="checkbox"
             className="mt-0.5"
             checked={cfg.dropUnverifiedSenders}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ dropUnverifiedSenders: e.target.checked })}
             data-testid="inbound-drop-unverified-toggle"
           />
@@ -323,7 +326,7 @@ export default function InboundEmailCard() {
             type="checkbox"
             className="mt-0.5"
             checked={cfg.staffForwardRouting === true}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ staffForwardRouting: e.target.checked })}
             data-testid="inbound-staff-forward-toggle"
           />
@@ -339,7 +342,7 @@ export default function InboundEmailCard() {
           <input
             type="checkbox"
             checked={cfg.autoresponderEnabled}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ autoresponderEnabled: e.target.checked })}
             data-testid="inbound-autoresponder-toggle"
           />
@@ -366,6 +369,7 @@ export default function InboundEmailCard() {
             <input
               value={localPartDraft}
               onChange={(e) => setLocalPartDraft(e.target.value)}
+              disabled={!mayChange}
               className="w-40 rounded-md border px-2.5 py-1.5 text-sm"
               data-testid="inbound-localpart"
               aria-label={t('inboundEmail.localPart')}
@@ -374,7 +378,7 @@ export default function InboundEmailCard() {
             <button
               type="button"
               onClick={askSaveLocalPart}
-              disabled={saving || localPartDraft === (cfg.inboundLocalPart ?? cfg.address.split('@')[0])}
+              disabled={!mayChange || saving || localPartDraft === (cfg.inboundLocalPart ?? cfg.address.split('@')[0])}
               className="rounded-md border px-2.5 py-1.5 text-sm"
               data-testid="inbound-localpart-save"
             >

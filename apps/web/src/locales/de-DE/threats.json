@@ -1,3 +1,35 @@
 {
-  "title": "Bedrohungen"
+  "title": "Bedrohungen",
+  "description": "Was Breeze-Scans und Ihre Sicherheitsprodukte gefunden haben, in einer Liste.",
+  "search": "Bedrohungen nach Name, Datei oder Gerät suchen",
+  "columns": {
+    "process": "Prozess",
+    "site": "Standort",
+    "closed": "Geschlossen"
+  },
+  "incident": {
+    "column": "Vorfall",
+    "view": "Vorfall anzeigen",
+    "exists": "Hat einen Vorfall"
+  },
+  "sent": {
+    "quarantine": "Quarantäne gesendet",
+    "remove": "Entfernen gesendet",
+    "restore": "Wiederherstellung gesendet",
+    "kill": "Beenden gesendet",
+    "rollback": "Rollback gesendet",
+    "create_incident": "Vorfall wird erstellt"
+  },
+  "disconnected": "Getrennt",
+  "filter": {
+    "open": "Offen oder in Bearbeitung",
+    "critical": "Kritisch",
+    "noIncident": "Kein Vorfall",
+    "allStates": "Alle Zustände",
+    "showAllStates": "Alle Zustände anzeigen",
+    "organizationIs": "Organisation ist {{name}}",
+    "oneOrganization": "Eine Organisation",
+    "deviceIs": "Gerät ist {{name}}",
+    "oneDevice": "Ein Gerät"
+  }
 }

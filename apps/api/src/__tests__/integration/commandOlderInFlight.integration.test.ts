@@ -211,14 +211,14 @@ describe('commands of other types queued in one transaction', () => {
   }, 60_000);
 });
 
-describe('commands created at the same time', () => {
+describe('commands created at the same time, from before the order of writing was kept', () => {
   const createdAt = ago(10_000);
   const [first, second, third] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string];
   beforeEach(async () => {
     // Written in another order than their ids.
-    await insert('schedule_reboot', 'second', { id: second, createdAt });
-    await insert('schedule_reboot', 'third', { id: third, createdAt });
-    await insert('schedule_reboot', 'first', { id: first, createdAt });
+    await insert('schedule_reboot', 'second', { id: second, createdAt, queueSeq: null });
+    await insert('schedule_reboot', 'third', { id: third, createdAt, queueSeq: null });
+    await insert('schedule_reboot', 'first', { id: first, createdAt, queueSeq: null });
   });
 
   it('a heartbeat takes all of them, by id', async () => {

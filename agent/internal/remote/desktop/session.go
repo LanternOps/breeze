@@ -38,6 +38,8 @@ const (
 // Session represents a remote desktop WebRTC session with H264 encoding.
 type Session struct {
 	id                string
+	keepWallpaper     bool // policy: leave the desktop wallpaper alone
+	wallpaper         wallpaperClaim
 	peerConn          *webrtc.PeerConnection
 	videoTrack        *webrtc.TrackLocalStaticSample
 	dataChannel       *webrtc.DataChannel
@@ -827,7 +829,7 @@ func (s *Session) doCleanup() {
 			s.peerConn.Close()
 		}
 
-		if err := GetWallpaperManager().Restore(); err != nil {
+		if err := s.wallpaper.release(sessionWallpaperManager); err != nil {
 			slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
 		}
 

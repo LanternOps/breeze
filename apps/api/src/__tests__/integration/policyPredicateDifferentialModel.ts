@@ -55,6 +55,8 @@ export interface Step {
 export interface Target {
   table: string;
   no: number;
+  // The column that identifies a row; `id` when absent.
+  key?: string;
   cols: string;
   // Rows the generic reads return; every row when absent.
   readWhere?: string;

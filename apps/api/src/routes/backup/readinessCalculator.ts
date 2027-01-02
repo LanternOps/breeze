@@ -25,7 +25,7 @@ import {
 // listBackupVerifications is only called at function invocation time, not at module evaluation.
 // Import values from ./constants: one read from here while this module loads is not set yet.
 import { listBackupVerifications } from './verificationService';
-import { isCriticalBackupDevice } from './criticality';
+import { findCriticalBackupDevices } from './criticality';
 import { evaluateLowReadinessInMemory, evaluateLowReadinessInRedis } from './readinessLowState';
 import { sharedStateUsesRedis } from '../../services/sharedStateBackend';
 import { loadBareMetalEvidence, type BareMetalEvidenceSummary } from '../../services/bareMetalReadinessEvidence';
@@ -398,7 +398,8 @@ async function emitLowReadinessIfNeeded(
       readinessScore: readiness.readinessScore,
       estimatedRtoMinutes: readiness.estimatedRtoMinutes,
       estimatedRpoMinutes: readiness.estimatedRpoMinutes,
-      riskFactors: readiness.riskFactors
+      // The fields that the event always had: its number fields are for the page only.
+      riskFactors: readiness.riskFactors.map(({ code, severity, message }) => ({ code, severity, message }))
     },
     'readiness-score-calculator'
   );
@@ -524,26 +525,32 @@ export async function recomputeRecoveryReadinessForDevice(
   const baseScore = Math.round((passRate * 55) + (restoreQuality * 30) + (recencyQuality * 15));
   const readinessScore = clamp(baseScore - (failureCount * 6) - (hasRecentRestoreTest ? 0 : MISSING_RESTORE_PROOF_PENALTY), 0, 100);
 
+  // The number of a sentence also stands beside it, for the page that says it in another language.
   const riskFactors: RecoveryRiskFactor[] = [];
   if (failureCount > 0) {
     riskFactors.push({
       code: 'recent_verification_failure',
       severity: 'high',
-      message: `${failureCount} recent verification run(s) failed.`
+      message: `${failureCount} recent verification run(s) failed.`,
+      count: failureCount
     });
   }
   if (ageDays > 14) {
+    const days = Math.floor(ageDays);
     riskFactors.push({
       code: 'stale_verification',
       severity: ageDays > 30 ? 'high' : 'medium',
-      message: `Last verification is ${Math.floor(ageDays)} day(s) old.`
+      message: `Last verification is ${days} day(s) old.`,
+      days
     });
   }
   if (avgRestoreSeconds !== null && avgRestoreSeconds > 20 * 60) {
+    const minutes = Math.ceil(avgRestoreSeconds / 60);
     riskFactors.push({
       code: 'rto_above_target',
       severity: avgRestoreSeconds > 45 * 60 ? 'high' : 'medium',
-      message: `Average restore duration is ${Math.ceil(avgRestoreSeconds / 60)} minute(s).`
+      message: `Average restore duration is ${minutes} minute(s).`,
+      minutes
     });
   }
 
@@ -670,14 +677,16 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
   );
   const failedLast24h = last24h.filter((row) => row.status === 'failed');
   const lowReadiness = readiness.filter((row) => row.readinessScore < BACKUP_LOW_READINESS_THRESHOLD);
-  const criticalFailures: typeof failedLast24h = [];
-  for (const row of failedLast24h) {
-    if (await isCriticalBackupDevice(orgId, row.deviceId, onDbReadFailure)) criticalFailures.push(row);
-  }
-  const criticalReadinessRisk: typeof lowReadiness = [];
-  for (const row of lowReadiness) {
-    if (await isCriticalBackupDevice(orgId, row.deviceId, onDbReadFailure)) criticalReadinessRisk.push(row);
-  }
+  // The whole org's list, not `assigned`: the rows are already limited to the caller's
+  // sites, and a failed site lookup empties `assigned`.
+  const criticalDevices = await findCriticalBackupDevices(
+    orgId,
+    [...failedLast24h, ...lowReadiness].map((row) => row.deviceId),
+    assignedResult.assigned,
+    onDbReadFailure,
+  );
+  const criticalFailures = failedLast24h.filter((row) => criticalDevices.has(row.deviceId));
+  const criticalReadinessRisk = lowReadiness.filter((row) => criticalDevices.has(row.deviceId));
 
   const averageScore = readiness.length > 0
     ? Math.round((readiness.reduce((sum, row) => sum + row.readinessScore, 0) / readiness.length) * 10) / 10

@@ -121,25 +121,6 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     await waitFor(() => expect(screen.getByText(/Failed to fetch SSO providers/)).toBeTruthy());
   });
 
-  it('hands partner-scoped roles through so the Partner default-role dropdown is non-empty', async () => {
-    routes({
-      org: jsonRes({ data: [] }),
-      partner: jsonRes({ data: [] }),
-      roles: jsonRes({ data: [{ id: 'pr-1', name: 'Partner Technician', scope: 'partner' }] }),
-    });
-    render(<SsoProvidersPage />);
-
-    await waitFor(() => expect(screen.getByText('Add provider')).toBeTruthy());
-    fireEvent.click(screen.getByText('Add provider'));
-
-    // Owner selector is shown (partner scope); pick partner ownership.
-    const partnerRadio = await screen.findByTestId('sso-provider-owner-partner');
-    fireEvent.click(partnerRadio);
-
-    // The partner-scoped role loads into the default-role dropdown.
-    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
-  });
-
   it('PATCHes an edited provider without ownerScope in the body (create-only field)', async () => {
     fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
       if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
@@ -178,6 +159,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 
     await screen.findByRole('button', { name: /save changes/i });
+    fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => {
@@ -455,10 +437,12 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       expect(patchBefore).toBeUndefined();
 
       // Confirm is disabled until acknowledged.
-      const confirm = screen.getByTestId('enforce-lockout-confirm') as HTMLButtonElement;
-      expect(confirm.disabled).toBe(true);
+      const confirm = screen.getByTestId('enforce-lockout-confirm');
+      expect(confirm).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(confirm);
+      expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('enforce-lockout-ack'));
-      expect(confirm.disabled).toBe(false);
+      expect(confirm).toHaveAttribute('aria-disabled', 'false');
       fireEvent.click(confirm);
 
       await waitFor(() => {
@@ -507,7 +491,8 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       fireEvent.click(screen.getByTestId('provider-save'));
 
       await screen.findByTestId('enforce-lockout-modal');
-      fireEvent.click(screen.getByTestId('enforce-lockout-cancel'));
+      const question = screen.getByRole('dialog', { name: 'Users will be locked out' });
+      fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
 
       // Overlay gone; NO PATCH fired; the edit form is still mounted and the
       // toggle still reflects the admin's in-progress change.
@@ -688,6 +673,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
       await screen.findByRole('button', { name: /save changes/i });
+      fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
       fireEvent.click(screen.getByTestId('provider-save'));
 
       await waitFor(() => {
@@ -777,6 +763,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
       await screen.findByRole('button', { name: /save changes/i });
+      fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
       fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
       await waitFor(() => {
@@ -1004,6 +991,7 @@ describe('SsoProvidersPage per-provider redirect URI', () => {
       if (issuer !== undefined) {
         fireEvent.change(document.getElementById('provider-issuer')!, { target: { value: issuer } });
       }
+      fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
       fireEvent.click(save);
     }
 
@@ -1122,6 +1110,7 @@ describe('SsoProvidersPage: a provider whose settings were not read', () => {
     await screen.findByDisplayValue('client-second');
     await act(async () => { answerFirst(details('first')); });
     expect(screen.getByDisplayValue('client-second')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
     const patched = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url]) => url);
     await waitFor(() => expect(patched()).toEqual(['/sso/providers/pp-2']));

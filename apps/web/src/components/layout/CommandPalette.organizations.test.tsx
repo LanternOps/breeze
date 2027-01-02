@@ -93,7 +93,7 @@ describe('CommandPalette — organizations as results (#14527)', () => {
   it('lists the Organizations group before Sites', async () => {
     respondWith([
       ...ORG_RESULTS.slice(0, 1),
-      { type: 'sites', id: '33333333-3333-4333-8333-333333333333', title: 'Acme HQ', orgId: ORG_A, orgName: 'Acme', href: '/settings/sites/33333333-3333-4333-8333-333333333333' },
+      { type: 'sites', id: '33333333-3333-4333-8333-333333333333', title: 'Acme HQ', orgId: ORG_A, orgName: 'Acme', href: '/sites/33333333-3333-4333-8333-333333333333' },
     ]);
     open();
     search('acme');

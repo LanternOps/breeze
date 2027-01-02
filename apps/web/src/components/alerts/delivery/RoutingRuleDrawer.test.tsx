@@ -10,11 +10,11 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, ok = true): Response =>
   ({ ok, status: ok ? 200 : 500, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
-function renderDrawer() {
+function renderDrawer(props: { needsSite?: boolean } = {}) {
   const onSave = vi.fn();
   render(<RoutingRuleDrawer open mode="rule" rule={null} ownerScope="organization" showOwnerScope={false}
     orgId="org-1" channels={[{ id: 'ch-1', name: 'NOC', type: 'email', enabled: true }]} policies={[]} saving={false}
-    onSave={onSave} onCancel={() => {}} onDirtyChange={() => {}} />);
+    onSave={onSave} onCancel={() => {}} onDirtyChange={() => {}} {...props} />);
   return { onSave };
 }
 
@@ -81,4 +81,17 @@ it('says beside Save what the rule still needs', async () => {
   expect(save).toBeEnabled();
   expect(screen.queryByTestId('routing-rule-missing')).toBeNull();
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+});
+
+it('asks a person limited to some sites for one of them: a rule without a site holds for every site', async () => {
+  fetchMock.mockResolvedValue(json({ data: [{ id: 'site-1', name: 'HQ' }] }));
+  const { onSave } = renderDrawer({ needsSite: true });
+  const save = screen.getByTestId('routing-rule-drawer-save');
+  fireEvent.change(screen.getByTestId('routing-rule-name'), { target: { value: 'NOC alerts' } });
+  fireEvent.click(screen.getByTestId('routing-rule-channel-ch-1'));
+  expect(save).toBeDisabled();
+  expect(save).toHaveAccessibleDescription('Choose at least one of your sites.');
+  fireEvent.click(await screen.findByTestId('routing-rule-site-site-1'));
+  fireEvent.click(save);
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ siteIds: ['site-1'] }));
 });

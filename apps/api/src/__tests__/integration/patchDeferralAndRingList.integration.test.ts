@@ -28,7 +28,7 @@ import { evaluatePatchInstallEligibility, resolveDevicePatchEvaluation } from '.
 import { loadPatchEvidence } from '../../services/aiAgents/patchEvidence';
 import { approvalStandsSql, resolveLatestManualDecisions, selectManualDecisionRows } from '../../services/patchManualDecisions';
 import { createDevice, createIntegrationTestClient, createOrganization, createSite, type IntegrationTestClient } from './db-utils';
-import { buildUserApp } from './patchPerTenantFixtures';
+import { buildUserApp, postWithMfa } from './patchPerTenantFixtures';
 
 const app = buildUserApp();
 let client: IntegrationTestClient;
@@ -402,5 +402,33 @@ describe('POST /patches/install/preview', () => {
     await decide(await patch([deviceA], { packageId, version: '2.0' }), 'approved');
     await hold(packageId, '2.0', 'auto');
     expect((await preview([deviceA])).heldTotal).toBe(expected);
+  });
+});
+
+describe("Install on a device's Patches tab (#15180)", () => {
+  const install = (patchId: string, deviceId = deviceA) =>
+    postWithMfa(app, { client } as Parameters<typeof postWithMfa>[1], `/devices/${deviceId}/patches/install`, { patchIds: [patchId] });
+
+  it('takes what the ring of the device approves now, and nothing the ring keeps out', async () => {
+    await ring();
+    const [auto, low, declined, deferred] = [await patch([deviceA]), await patch([deviceA], { severity: 'low' }), await patch([deviceA]), await patch([deviceA])];
+    await decide(declined, 'rejected');
+    await decide(deferred, 'deferred', { deferUntil: inDays(3) });
+
+    expect((await install(auto)).status).toBe(200);
+    for (const patchId of [low, declined, deferred]) {
+      const res = await install(patchId);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ unapprovedPatchIds: [patchId] });
+    }
+  });
+
+  it('waits for the deferral window of the ring, and a device without a ring needs an approval by hand', async () => {
+    const patchId = await patch([deviceA]);
+    expect((await install(patchId)).status).toBe(409);
+    await ring({ autoApprove: { enabled: true, severities: ['critical'], deferralDays: 14 } });
+    const fresh = await patch([deviceA], { releaseDate: new Date().toISOString().slice(0, 10) });
+    expect((await install(fresh)).status).toBe(409);
+    expect((await install(patchId)).status).toBe(200);
   });
 });

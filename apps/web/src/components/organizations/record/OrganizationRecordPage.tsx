@@ -41,11 +41,9 @@ import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { statusLabelKeys } from '@/lib/orgStatus';
 import { usePermissions } from '@/lib/permissions';
-import { runAction, handleActionError } from '@/lib/runAction';
-import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { showToast } from '@/components/shared/Toast';
 import { useOrgStore, type Organization } from '@/stores/orgStore';
-import { erasureRefusalText } from '../erasureRefusalText';
+import { restoreOrganization } from '../restoreOrganization';
 import InactiveOrgCard, { inactiveOrgRow } from './InactiveOrgCard';
 import OrgActivityTab from './OrgActivityTab';
 import OrgBillingTab from './OrgBillingTab';
@@ -313,30 +311,13 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   const handleRestore = async () => {
     if (restoringRef.current) return;
     restoringRef.current = true;
-    const orgName = org?.name ?? '';
     keepFocus();
     setRestoring(true);
-    let unknown = false;
     try {
-      const answer = await runAction<{ erasureWithdrawn?: boolean } | null>({
-        request: () => orgFetch(`/orgs/organizations/${orgId}/restore`, { method: 'POST' }),
-        errorFallback: t('orgRecord.archived.restoreError'),
-        friendly: (code) => erasureRefusalText(code, orgName, t),
-        suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
-      });
-      const restored = t('orgRecord.archived.restored', { orgName });
-      showToast(answer?.erasureWithdrawn
-        ? { type: 'warning', message: `${restored} ${t('orgBoard.restore.erasureWithdrawnNote')}` }
-        : { type: 'success', message: restored });
-      await source.reload({ silent: true });
-      await refreshStore('restore');
-    } catch (err) {
-      if (unknown) {
-        showToast({ type: 'warning', message: t('orgRecord.archived.restoreNotKnown', { orgName }) });
+      const { outcome } = await restoreOrganization({ id: orgId, name: org?.name ?? '' }, orgFetch, t);
+      if (outcome !== 'refused') {
         await source.reload({ silent: true });
         await refreshStore('restore');
-      } else {
-        handleActionError(err, t('orgRecord.archived.restoreError'));
       }
     } finally {
       restoringRef.current = false;
@@ -366,7 +347,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       case 'devices':
         return <OrgDevicesTab orgId={orgId} orgName={orgName} />;
       case 'tickets':
-        return <OrgTicketsTab orgId={orgId} orgFetch={orgFetch} />;
+        return <OrgTicketsTab orgId={orgId} orgFetch={orgFetch} mode={mode} />;
       case 'billing':
         return <OrgBillingTab orgId={orgId} />;
       case 'service':

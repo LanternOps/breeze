@@ -262,7 +262,7 @@ export default function QuoteDetail({ detail, onChanged, actionsInHeader }: Prop
         {/* The Totals card keeps the shadow and the large "due" figure so it reads
             as the anchor; the surrounding meta/from/terms cards are flatter (border
             only) so the rail isn't a stack of equal-weight boxes. */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="rounded-lg border bg-card p-4" data-testid="quote-detail-summary">
             <div className="mb-3 flex items-center justify-between">
               <StatusPill
@@ -276,7 +276,7 @@ export default function QuoteDetail({ detail, onChanged, actionsInHeader }: Prop
               )}
             </div>
             <dl className="space-y-1 text-sm">
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('quotes.detail.customer')}</dt><dd className="text-right" data-testid="quote-detail-customer"><EntityLink kind="org" id={quote.orgId} name={orgName} /></dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t('quotes.detail.customer')}</dt><dd className="min-w-0 text-right" data-testid="quote-detail-customer"><EntityLink kind="org" id={quote.orgId} name={orgName} /></dd></div>
               <div className="flex justify-between"><dt className="text-muted-foreground">{t('quotes.detail.issued')}</dt><dd>{formatDate(quote.issueDate)}</dd></div>
               {(!quote.issueDate || formatDate(quote.issueDate) !== formatDate(quote.createdAt)) && (
                 <div className="flex justify-between"><dt className="text-muted-foreground">{t('quotes.detail.created')}</dt><dd>{formatDate(quote.createdAt)}</dd></div>

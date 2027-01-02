@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { AlertTriangle, X } from 'lucide-react';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
@@ -45,13 +45,15 @@ export default function CreateTicketFromAlertDialog({
   hasOpenTicket = Boolean(openTicketNumber), duplicateCheckFailed = false, onClose, onCreated
 }: CreateTicketFromAlertDialogProps) {
   const { t } = useTranslation(['alerts', 'tickets']);
+  // On a device's record the header may stand on another organization.
+  const send = useRecordFetch();
   // As the dialog opened: only what differs from it is somebody's work.
   const [filledIn] = useState({ subject: alertTitle, description: initialDescription, priority: SEVERITY_TO_PRIORITY[alertSeverity] ?? 'normal' });
   const [subject, setSubject] = useState(filledIn.subject);
   const [description, setDescription] = useState(filledIn.description);
   const [priority, setPriority] = useState<TicketPriority>(filledIn.priority);
   const [categoryId, setCategoryId] = useState('');
-  const categories = useTicketCategories();
+  const categories = useTicketCategories(send);
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
 
@@ -62,7 +64,7 @@ export default function CreateTicketFromAlertDialog({
     setSubmitting(true);
     try {
       await runAction<{ data?: { internalNumber?: string } }>({
-        request: () => fetchWithAuth(`/alerts/${alertId}/create-ticket`, {
+        request: () => send(`/alerts/${alertId}/create-ticket`, {
           method: 'POST',
           body: JSON.stringify(ticketDraftBody({ subject, description, priority, categoryId }))
         }),
@@ -80,7 +82,7 @@ export default function CreateTicketFromAlertDialog({
       setSubmitting(false);
     }
     onCreated();
-  }, [subject, description, priority, categoryId, alertId, onCreated, t]);
+  }, [subject, description, priority, categoryId, alertId, onCreated, send, t]);
 
   // Not while the ticket is being created: the outcome belongs to this dialog.
   const dirty = subject !== filledIn.subject || description !== filledIn.description || priority !== filledIn.priority || categoryId !== '';

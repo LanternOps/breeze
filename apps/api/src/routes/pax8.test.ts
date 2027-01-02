@@ -204,10 +204,14 @@ const CONTRACT_LINE_ID = '77777777-7777-7777-7777-777777777777';
 
 function partnerGlobalRequests() {
   return [
-    { name: 'GET /integration', path: '/pax8/integration', method: 'GET', body: undefined, fullPartnerStatus: 200 },
+    { name: 'GET /integration', path: '/pax8/integration', method: 'GET', body: undefined, fullPartnerStatus: 200, reads: INTEGRATION_READS },
     {
       name: 'POST /integration', path: '/pax8/integration', method: 'POST',
       body: { name: 'Pax8' }, fullPartnerStatus: 400,
+    },
+    {
+      name: 'POST /integration/disconnect', path: '/pax8/integration/disconnect', method: 'POST',
+      body: undefined, fullPartnerStatus: 200,
     },
     { name: 'POST /integration/test', path: '/pax8/integration/test', method: 'POST', body: {}, fullPartnerStatus: 404 },
     { name: 'POST /sync', path: '/pax8/sync', method: 'POST', body: {}, fullPartnerStatus: 404 },
@@ -237,10 +241,21 @@ function mockSelectOnce(rows: unknown[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn(() => ({
       where: vi.fn(() => ({
-        limit: vi.fn(async () => rows),
+        limit: vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(async () => rows) })),
       })),
     })),
   } as any);
+}
+
+/** The read of a disconnected connection: none. */
+/** The connection, then the disconnected one with its two counts as subqueries. */
+const INTEGRATION_READS = 4;
+
+function mockNoDisconnected() {
+  const chain: Record<string, any> = {};
+  for (const step of ['from', 'where', 'orderBy']) chain[step] = vi.fn(() => chain);
+  chain.limit = vi.fn(async () => []);
+  vi.mocked(db.select).mockReturnValue(chain as any);
 }
 
 /**
@@ -248,7 +263,7 @@ function mockSelectOnce(rows: unknown[]) {
  * .from().leftJoin().leftJoin().where().orderBy().limit()
  * Returns a spy on `where` so tests can assert on the conditions passed in.
  */
-function mockSubscriptionSelectOnce(integrationRows: unknown[], snapshotRows: unknown[]) {
+function mockSubscriptionSelectOnce(integrationRows: unknown[], snapshotRows: unknown[], unmappedTotal = 0) {
   const pages: Array<{ limit: number; offset: number }> = [];
   let whereConditions: unknown;
   const whereSpy = vi.fn((cond: unknown) => {
@@ -288,7 +303,13 @@ function mockSubscriptionSelectOnce(integrationRows: unknown[], snapshotRows: un
     })),
   } as any);
 
-  return { whereSpy, pages, getConditions: () => whereConditions };
+  // Third call, only where the caller's filter leaves unmapped rows out: their count.
+  const countWhereSpy = vi.fn(async (_cond: unknown) => [{ total: String(unmappedTotal) }]);
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: countWhereSpy })) })),
+  } as any);
+
+  return { whereSpy, countWhereSpy, pages, getConditions: () => whereConditions };
 }
 
 function mockCompanySelectOnce(integrationRows: unknown[], companyRows: unknown[]) {
@@ -350,8 +371,9 @@ describe('pax8 routes', () => {
     });
   });
 
-  it.each(partnerGlobalRequests())('allows full-partner access through the capability gate for $name', async ({ path, method, body, fullPartnerStatus }) => {
+  it.each(partnerGlobalRequests())('allows full-partner access through the capability gate for $name', async ({ path, method, body, fullPartnerStatus, ...expected }) => {
     authState.partnerOrgAccess = 'all';
+    mockNoDisconnected();
     mockSelectOnce([]);
 
     const res = await app.request(path, {
@@ -363,7 +385,7 @@ describe('pax8 routes', () => {
     });
 
     expect(res.status).toBe(fullPartnerStatus);
-    expect(db.select).toHaveBeenCalledOnce();
+    expect(db.select).toHaveBeenCalledTimes('reads' in expected ? expected.reads : 1);
   });
 
   it.each([
@@ -372,12 +394,13 @@ describe('pax8 routes', () => {
     { partnerOrgAccess: 'none' as const, expectedStatus: 403 },
   ])('applies the full-partner access matrix for shared integration reads: $partnerOrgAccess', async ({ partnerOrgAccess, expectedStatus }) => {
     authState.partnerOrgAccess = partnerOrgAccess;
+    mockNoDisconnected();
     mockSelectOnce([]);
 
     const res = await app.request('/pax8/integration');
 
     expect(res.status).toBe(expectedStatus);
-    expect(db.select).toHaveBeenCalledTimes(partnerOrgAccess === 'all' ? 1 : 0);
+    expect(db.select).toHaveBeenCalledTimes(partnerOrgAccess === 'all' ? INTEGRATION_READS : 0);
   });
 
   it('rejects integration upsert when billing permission is denied', async () => {
@@ -1375,6 +1398,38 @@ describe('pax8 routes', () => {
     expect(where).toContain(JSON.stringify('%100\\%%').slice(1, -1));
     // The search narrows the organizations the caller may see; it never replaces them.
     expect(orgConditionSpy).toHaveBeenCalledWith('pax8_subscription_snapshots.org_id');
+  });
+
+  it('GET /subscriptions says how many subscriptions without an organization the same search leaves out', async () => {
+    const integration = { id: '44444444-4444-4444-4444-444444444444', partnerId: authState.partnerId };
+    const { countWhereSpy } = mockSubscriptionSelectOnce([integration], [], 7);
+
+    const body = await (await app.request('/pax8/subscriptions?search=backup')).json() as any;
+
+    expect(body.unmappedTotal).toBe(7);
+    expect(JSON.stringify(countWhereSpy.mock.calls[0]?.[0])).toContain('%backup%');
+  });
+
+  it.each(['unmappedOnly=true', `orgId=${ORG_A}`])('GET /subscriptions?%s leaves nothing out and gives no such count', async (query) => {
+    const integration = { id: '44444444-4444-4444-4444-444444444444', partnerId: authState.partnerId };
+    const { countWhereSpy } = mockSubscriptionSelectOnce([integration], [], 7);
+
+    const body = await (await app.request(`/pax8/subscriptions?${query}`)).json() as any;
+
+    expect(body).not.toHaveProperty('unmappedTotal');
+    expect(countWhereSpy).not.toHaveBeenCalled();
+  });
+
+  it('GET /subscriptions refuses an unknown order, and names the one it used', async () => {
+    expect((await app.request('/pax8/subscriptions?sort=unitCost')).status).toBe(400);
+    const integration = { id: '44444444-4444-4444-4444-444444444444', partnerId: authState.partnerId };
+    mockSubscriptionSelectOnce([integration], []);
+    await expect((await app.request('/pax8/subscriptions?sort=quantity&order=desc')).json())
+      .resolves.toMatchObject({ sort: 'quantity', order: 'desc' });
+    // Also when there is no connection to list anything of.
+    mockSubscriptionSelectOnce([], []);
+    await expect((await app.request('/pax8/subscriptions?sort=product')).json())
+      .resolves.toMatchObject({ integrationId: null, data: [], sort: 'product', order: 'asc' });
   });
 
   it('GET /subscriptions with inaccessible orgId returns 403', async () => {

@@ -92,7 +92,7 @@ describe('navSections structure (#1321, #1324)', () => {
     expect(hrefsOf('fleet-management')).toEqual([
       '/devices/groups',
       // #9794 — Sites sits next to Device Groups (spec Decision 1).
-      '/settings/sites',
+      '/sites',
       // Parked devices awaiting assignment (full partner admins only).
       '/devices/unassigned',
       '/monitoring',
@@ -215,7 +215,7 @@ describe('endpoint messages nav entry', () => {
 
 describe('sites nav entry (#9794)', () => {
   it('sits in Fleet Management right after Device Groups, gated only on sites:read (Decisions 1-2)', () => {
-    const hits = [...topLevelNav, ...navSections.flatMap((s) => s.items)].filter((i) => i.href === '/settings/sites');
+    const hits = [...topLevelNav, ...navSections.flatMap((s) => s.items)].filter((i) => i.href === '/sites');
     expect(hits).toHaveLength(1);
     const item = hits[0]!;
     expect(item.labelKey).toBe('nav.sites');

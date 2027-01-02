@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Membership writers take the org export lock first; it is a database call
 // this file's mocked db cannot run. Each writer's lock order is checked on
 // real Postgres by its own race in groupMembershipWriteOrder.integration.test.ts.
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('./patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
   acquireMembershipExportOrgLock: vi.fn(async () => {}),

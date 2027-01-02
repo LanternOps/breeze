@@ -144,10 +144,7 @@
       }
     },
     "archived": {
-      "banner": "This organization is archived and read only. Restore it to make changes.",
-      "restored": "{{orgName}} was restored.",
-      "restoreNotKnown": "No answer came back, so it is not known whether {{orgName}} was restored. The record is being read again.",
-      "restoreError": "Could not restore this organization."
+      "banner": "This organization is archived and read only. Restore it to make changes."
     },
     "lifecycle": {
       "inaccessible": "This organization is {{status}}, so its live data is not available. You can still see it in the organizations list.",
@@ -322,10 +319,12 @@
         "saved": "Access settings saved.",
         "saveFailed": "Could not save the access settings.",
         "requestsHeading": "Requests",
-        "filterLabel": "Show",
-        "filterAll": "All requests",
+        "object": "access requests",
+        "search": "Search by name, email address, company or purpose",
+        "oneStatus": "This list takes one status at a time.",
+        "purposeMore": "Show all",
+        "purposeLess": "Show less",
         "empty": "No requests yet.",
-        "loadFailed": "Could not load the requests.",
         "ndaAccepted": "NDA accepted",
         "downloads": "Downloads: {{count}}",
         "expired": "Expired",
@@ -342,8 +341,7 @@
           "company": "Company",
           "purpose": "Purpose",
           "requested": "Requested",
-          "expires": "Expires",
-          "actions": "Actions"
+          "expires": "Expires"
         },
         "approve": "Approve",
         "approved": "Request approved. The requester was emailed a download link.",
@@ -768,8 +766,8 @@
       "billingAddress": "Billing address",
       "overdueInvoices_one": "{{count}} overdue invoice",
       "overdueInvoices_other": "{{count}} overdue invoices",
-      "invitation_one": "{{count}} invitation not accepted",
-      "invitation_other": "{{count}} invitations not accepted",
+      "invitation_one": "{{count}} invitation not accepted · open contacts",
+      "invitation_other": "{{count}} invitations not accepted · open contacts",
       "complete": "Complete",
       "notApplicable": "Not applicable",
       "unavailable": "Unavailable",
@@ -782,7 +780,8 @@
       "devices": "Open the Devices tab for {{orgName}}",
       "policies": "Open configuration policies for {{orgName}}",
       "contacts": "Open the Contacts tab for {{orgName}}",
-      "settings": "Open settings for {{orgName}}",
+      "overdueInvoices": "Open the overdue invoices of {{orgName}}",
+      "billingSettings": "Open the billing settings of {{orgName}}",
       "billing": "Open the Billing tab for {{orgName}}",
       "backup": "Open backup for {{orgName}}"
     },
@@ -862,6 +861,7 @@
       "recreateRequiredNote": "Before it's fully usable again: {{items}}",
       "suspendedNote": "It was suspended before being archived, so it has been restored as suspended — resolve that before it resumes normal access.",
       "erasureWithdrawnNote": "A permanent deletion of this organization was confirmed and had not begun. It is withdrawn, and nothing was deleted. If it is still wanted, it must be requested again.",
+      "notKnown": "No answer came back, so it is not known whether {{name}} was restored. Its current state is being read.",
       "errors": {
         "restore": "Failed to restore the organization",
         "mfaRequired": "Restoring organizations requires multi-factor authentication. Enable MFA in your profile security settings, then try again.",

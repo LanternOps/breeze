@@ -70,6 +70,10 @@ function row(
     },
   };
 }
+const signIn = (scope: 'partner' | 'organization') => useAuthStore.setState({
+  user: { id: 'u1', email: 'u@example.test', name: 'U' },
+  tokens: { accessToken: `x.${btoa(JSON.stringify({ scope }))}.x` },
+} as never);
 const result = (data: FleetTimeRow[] = []): FleetTimeResult => ({
   data,
   total: data.length,
@@ -93,7 +97,7 @@ beforeEach(() => {
   m.toast.mockReset();
   m.sites.mockReset().mockResolvedValue([]);
   window.localStorage.clear();
-  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U' } } as never);
+  signIn('partner');
 });
 it('keeps filters and view in the hash and sends scoped transport filters', async () => {
   render(<FleetTimeSyncReport />);
@@ -416,7 +420,18 @@ describe('the list of devices', () => {
     const line = within(await screen.findByTestId('time-row-Member'));
     expect(line.getByRole('link', { name: 'Member' })).toHaveAttribute('href', '/devices/Member');
     expect(line.getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
-    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/settings/sites/${site}`);
+    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/sites/${site}`);
+  });
+
+  it('names the organization and the site as text for a reader who may not open them', async () => {
+    signIn('organization');
+    m.can.mockImplementation((resource) => resource !== 'sites');
+    m.fetch.mockResolvedValue(page([{ ...row('Member'), siteId: site, siteName: 'Main office' }]));
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-Member'));
+    expect(line.getByText('Customer')).toBeInTheDocument();
+    expect(line.getByText('Main office')).toBeInTheDocument();
+    expect(line.getAllByRole('link').map((link) => link.textContent)).toEqual(['Member']);
   });
 
   it('ticks devices in their own rows, over more than one page, and sends the command to all of them', async () => {
@@ -629,7 +644,7 @@ describe('a device that changes while it is ticked', () => {
     response({ id, hostname: id, displayName: null, osType: 'windows', status: 'online', orgId: org, siteId: null, ...over });
   type Server = {
     /** The list; `deviceId`: the page asks about one device. */
-    list: (params: URLSearchParams) => Response;
+    list: (params: URLSearchParams) => Response | Promise<Response>;
     device?: (id: string) => Response;
     moved?: () => void;
     command?: (id: string) => void;
@@ -844,6 +859,136 @@ describe('a device that changes while it is ticked', () => {
     expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' });
   });
 
+  describe('several ticked devices that left the page', () => {
+    const names = ['Alpha', 'Bravo', 'Carol'];
+    /** Every question about single devices, as `one:<id>` or `several:<ids>`. */
+    const questions = () => m.fetch.mock.calls.flatMap(([url]) => {
+      if (!String(url).startsWith('/time-status?')) return [];
+      const q = new URLSearchParams(String(url).split('?')[1]);
+      return q.has('deviceIds') ? [`several:${q.get('deviceIds')}`] : q.has('deviceId') ? [`one:${q.get('deviceId')}`] : [];
+    });
+    /** All `names` are ticked beside Stays; then the page holds Stays only, and `answer` is asked about the rest. */
+    async function leave(answer: (q: URLSearchParams) => Response | Promise<Response>, leaving = names) {
+      const left = { now: false, back: [] as string[] };
+      serve({
+        device: (id) => read(id, left.now ? { displayName: 'Zulu' } : {}),
+        list: (q) => (q.has('deviceId') || q.has('deviceIds')
+          ? answer(q)
+          : page(left.now ? [...left.back.map((id) => row(id)), row('Stays')] : [...leaving.map((id) => row(id)), row('Stays')], 1, 400)),
+      });
+      const view = render(<FleetTimeSyncReport />);
+      await screen.findByTestId(`time-row-${leaving[0]}`);
+      fireEvent.click(screen.getByTestId('time-select-page'));
+      await count(new Set(leaving).size + 1);
+      left.now = true;
+      await openMenu(leaving[0]!);
+      await waitFor(() => expect(screen.queryByTestId(`time-row-${leaving[0]}`)).toBeNull());
+      return { ...view, left };
+    }
+    const asked = (q: URLSearchParams) => (q.get('deviceIds') ?? q.get('deviceId'))!.split(',');
+    const refused = () => ({ ...response({ error: 'Unrecognized key: "deviceIds"' }, false), status: 400 }) as Response;
+
+    it('are asked about at once, with the filters of the list; those that are nowhere in it are unticked', async () => {
+      window.location.hash = 'sort=device.asc&health=healthy';
+      await leave((q) => page(asked(q).filter((id) => id !== 'Bravo').map((id) => row(id))));
+      await count(3);
+      expect(questions()).toEqual(['several:Alpha,Bravo,Carol']);
+      const url = m.fetch.mock.calls.map(([u]) => String(u)).find((u) => u.includes('deviceIds='))!;
+      const q = Object.fromEntries(new URLSearchParams(url.split('?')[1]));
+      expect(q).toEqual({ deviceIds: 'Alpha,Bravo,Carol', limit: '100', health: 'healthy', includeDecommissioned: 'false' });
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('time-sync-resync'));
+      await screen.findByTestId('time-sync-outcome-Stays');
+      expect(commanded().sort()).toEqual(['Alpha', 'Carol', 'Stays']);
+    });
+
+    it('are unticked when they are in another organization now', async () => {
+      await leave((q) => page(asked(q).map((id) => (id === 'Carol' ? { ...row(id), orgId: other } : row(id)))));
+      await count(3);
+    });
+
+    it('lose the tick both when they are gone and when they moved, in one answer', async () => {
+      await leave((q) => page(asked(q).filter((id) => id !== 'Bravo').map((id) => (id === 'Carol' ? { ...row(id), orgId: other } : row(id)))));
+      await count(2);
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('time-sync-resync'));
+      await screen.findByTestId('time-sync-outcome-Stays');
+      expect(commanded().sort()).toEqual(['Alpha', 'Stays']);
+    });
+
+    it('are asked about in groups of 100', async () => {
+      const many = Array.from({ length: 205 }, (_, i) => `D${i}`);
+      await leave((q) => page(asked(q).map((id) => row(id))), many);
+      await waitFor(() => expect(questions()).toHaveLength(3));
+      expect(questions().map((question) => question.split(',').length)).toEqual([100, 100, 5]);
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      await count(206);
+    }, 20_000);
+
+    it('are all unticked when the question fails, which is said once', async () => {
+      await leave(() => response({}, false));
+      await count(1);
+      expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+      expect(questions()).toEqual(['several:Alpha,Bravo,Carol']);
+      expect(m.toast.mock.calls).toEqual([[{ type: 'error', message: 'Time synchronization data could not be loaded.' }]]);
+    });
+
+    it.each([
+      ['in which they are missing', () => page([]), 0],
+      ['that failed', () => response({}, false), 1],
+    ])('a late answer %s leaves the tick of one that a newer page shows again', async (_which, late, messages) => {
+      let arrive = (_answer: Response) => {};
+      const { left } = await leave(() => new Promise<Response>((resolve) => { arrive = resolve; }));
+      await waitFor(() => expect(questions()).toHaveLength(1));
+      left.back = ['Alpha'];
+      fireEvent.click(screen.getByTestId('time-sort-device'));
+      await screen.findByTestId('time-row-Alpha');
+      await count(4);
+      arrive(late());
+      await count(2);
+      expect(screen.getByTestId('time-select-Alpha')).toBeChecked();
+      expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+      expect(m.toast).toHaveBeenCalledTimes(messages);
+    });
+
+    it('a late failure says nothing when a newer page shows them all', async () => {
+      let arrive = (_answer: Response) => {};
+      const { left } = await leave(() => new Promise<Response>((resolve) => { arrive = resolve; }));
+      await waitFor(() => expect(questions()).toHaveLength(1));
+      left.back = names;
+      fireEvent.click(screen.getByTestId('time-sort-device'));
+      await screen.findByTestId('time-row-Alpha');
+      arrive(response({}, false));
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      await count(4);
+      expect(m.toast).not.toHaveBeenCalled();
+    });
+
+    it('are named once each, also when the page held one of them twice', async () => {
+      await leave((q) => (new Set(asked(q)).size < asked(q).length ? refused() : page(asked(q).map((id) => row(id)))), ['Bravo', 'Alpha', 'Alpha']);
+      await waitFor(() => expect(questions()).toEqual(['several:Bravo,Alpha']));
+      await count(3);
+    });
+
+    it('are asked about one by one on an older server, which is asked for several only once', async () => {
+      const { left } = await leave((q) => (q.has('deviceIds') ? refused() : page([row(q.get('deviceId')!)])));
+      await waitFor(() => expect(questions()).toHaveLength(4));
+      expect(questions().sort()).toEqual(['one:Alpha', 'one:Bravo', 'one:Carol', 'several:Alpha,Bravo,Carol']);
+      await count(4);
+      expect(m.toast).not.toHaveBeenCalled();
+
+      // They come back to the page, and leave it again.
+      left.now = false;
+      fireEvent.click(screen.getByTestId('time-sort-device'));
+      await screen.findByTestId('time-row-Alpha');
+      left.now = true;
+      await openMenu('Alpha');
+      await waitFor(() => expect(questions()).toHaveLength(7));
+      expect(questions().filter((question) => question.startsWith('several:'))).toHaveLength(1);
+      await count(4);
+    });
+  });
+
   it('takes the tick from a device that the next answer of the list shows in another organization', async () => {
     let moved = false;
     serve({ list: () => page([moved ? { ...row('Mover'), orgId: other } : row('Mover'), row('Stays')]) });
@@ -956,10 +1101,31 @@ describe('the organization', () => {
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');
     expect(screen.queryByRole('combobox', { name: /Organization/ })).toBeNull();
-    expect(screen.getByTestId('time-filter-org')).toHaveTextContent('Customer');
+    expect(within(screen.getByTestId('time-filter-org')).getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
     fireEvent.click(screen.getByTestId('time-clear-org'));
     await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('orgId='));
     expect(screen.queryByTestId('time-filter-org')).toBeNull();
+  });
+
+  it('is text in the filter for a person who may not open it', async () => {
+    m.can.mockImplementation((resource) => resource !== 'organizations');
+    window.location.hash = `orgId=${org}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    const filter = screen.getByTestId('time-filter-org');
+    expect(filter).toHaveTextContent('Customer');
+    expect(within(filter).queryByRole('link')).toBeNull();
+  });
+
+  it('stands beside each site to choose from, unless one organization is in view', async () => {
+    m.sites.mockResolvedValue([{ id: 's1', name: 'Main office', orgId: org }, { id: 's2', name: 'Main office', orgId: '99999999-9999-4999-8999-999999999999' }]);
+    const options = () => within(screen.getByTestId('time-filter-site')).getAllByRole('option').map((option) => option.textContent);
+    const { unmount } = render(<FleetTimeSyncReport />);
+    await waitFor(() => expect(options().slice(1)).toEqual(['Main office · Customer', 'Main office · Other customer']));
+    unmount();
+    m.currentOrgId = org;
+    render(<FleetTimeSyncReport />);
+    await waitFor(() => expect(options().slice(1)).toEqual(['Main office', 'Main office']));
   });
 
   it('is not repeated when the header names one', async () => {

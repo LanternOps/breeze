@@ -15,6 +15,7 @@ import {
   beforeTransportDeadline,
   claimRelaySend,
   claimRelaySendOnce,
+  earlierRelaySend,
   markRelaySendComplete,
   openRelayCommand,
   RELAY_SEND_JOB_NAME,
@@ -123,10 +124,8 @@ export async function processAgentCommandRelayJob(job: Job<RelayQueueJobData>): 
  * time withdraws it, and its caller then hands the command on.
  */
 async function processRelaySendJob(d: RelayJobData): Promise<void> {
-  const ack = (outcome: RelaySendAck) => writeRelayAckPayload(d.relayId, outcome);
-
-  if (Date.now() >= d.expiresAt) return ack({ status: 'expired' });
-  if (!isAgentConnected(d.agentId)) return ack({ status: 'offline', beforeClaim: true });
+  if (Date.now() >= d.expiresAt) return ackNotSent(d, { status: 'expired' });
+  if (!isAgentConnected(d.agentId)) return ackNotSent(d, { status: 'offline', beforeClaim: true });
 
   // A follow-up this process owes the agent because of a command result goes
   // first, as for a send that starts here (`dispatchCommandToAgent`): a
@@ -146,6 +145,18 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
     return;
   }
   return sendRelayed(d);
+}
+
+/**
+ * An answer, given before the claim, that nothing was sent. The caller then hands
+ * the command on, so it must also hold for an earlier run of this job (#15350): a
+ * process that wrote the command and died before it answered leaves the job to be
+ * run again. When that cannot be read, it is not known.
+ */
+async function ackNotSent(d: RelayJobData, outcome: RelaySendAck): Promise<void> {
+  const earlier = await earlierRelaySend(d.agentId, d.commandId, d.relayId).catch(() => 'unknown' as const);
+  if (earlier === 'sent') return writeRelayAckPayload(d.relayId, { status: 'sent', via: 'relay' } satisfies RelaySendAck);
+  return writeRelayAckPayload(d.relayId, earlier === 'no' ? outcome : { status: 'indeterminate' } satisfies RelaySendAck);
 }
 
 /** Relay sends waiting outside a worker slot for an owed follow-up (#14423); shutdown lets them end. */
@@ -175,8 +186,8 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
   const ack = (outcome: RelaySendAck) => writeRelayAckPayload(d.relayId, outcome);
 
   // Again after a wait, which may have used up the deadline or seen the agent go.
-  if (Date.now() >= d.expiresAt) return ack({ status: 'expired' });
-  if (!isAgentConnected(d.agentId)) return ack({ status: 'offline', beforeClaim: true });
+  if (Date.now() >= d.expiresAt) return ackNotSent(d, { status: 'expired' });
+  if (!isAgentConnected(d.agentId)) return ackNotSent(d, { status: 'offline', beforeClaim: true });
 
   const lease = await readAgentPresence(d.agentId);
   if (
@@ -185,7 +196,7 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
     || lease.connectionToken !== d.connectionToken
     || d.targetInstanceId !== INSTANCE_ID
   ) {
-    return ack({ status: 'owner_mismatch' });
+    return ackNotSent(d, { status: 'owner_mismatch' });
   }
 
   let claim: Awaited<ReturnType<typeof claimRelaySend>>;

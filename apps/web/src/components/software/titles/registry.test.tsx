@@ -73,6 +73,7 @@ describe('software title registry', () => {
       expect.stringContaining('Deny'),
       expect.stringContaining('Clear Status'),
       expect.stringContaining('Create Policy'),
+      expect.stringContaining('Add to existing policy'),
       expect.stringContaining('Remove from devices'),
     ]);
     fireEvent.click(screen.getByTestId(`software-titles-action-removeFromDevices-${zoom}`));

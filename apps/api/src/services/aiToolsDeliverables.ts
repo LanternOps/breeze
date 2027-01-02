@@ -220,7 +220,7 @@ export const MANAGE_DELIVERABLES_TOOL: AiTool = {
         effectiveFrom: { type: 'string', description: 'ISO date YYYY-MM-DD; defaults to the contract start date, else today (apply_template)' },
         ownerUserId: { type: 'string', description: 'Owner/assignee for every created deliverable (apply_template, UUID)' },
         occurrenceId: { type: 'string', description: 'Occurrence id (deliver, waive, reopen, reschedule, link_evidence)' },
-        input: { type: 'object', description: "Create fields: name, cadence (monthly|quarterly|semiannual|annual|one_time), anchorDueDate, effectiveFrom (YYYY-MM-DD); optional contract/evidence/owner fields." },
+        input: { type: 'object', description: "Create fields: name, cadence (monthly|quarterly|semiannual|annual|one_time), anchorDueDate, effectiveFrom; optional contract, owner, autoEvidenceReportType" },
         patch: { type: 'object', description: 'Update payload (any create field except cadence and anchorDueDate, plus active)' },
         note: { type: 'string', description: 'Delivery note (deliver)' },
         reason: { type: 'string', description: 'Waiver reason (waive)' },

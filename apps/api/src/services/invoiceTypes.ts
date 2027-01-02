@@ -89,6 +89,7 @@ export type InvoiceServiceErrorCode =
   // price but one or more components lack a price in the invoice's currency.
   | 'PRICE_BOOK_INCOMPLETE'
   | 'NOT_A_DRAFT'
+  | 'TIME_ENTRY_CHANGED'
   | 'NOTHING_TO_INVOICE'
   // Multi-currency wave 4 (#3776): assembly found unbilled work, but every row
   // is snapshotted in a currency other than the draft header's. Carries

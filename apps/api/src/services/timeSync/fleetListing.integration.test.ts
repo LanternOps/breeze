@@ -20,12 +20,12 @@ import {
   type FleetTimeListFilters,
 } from './fleet';
 import { listFleetTimeDomains } from './fleetDomains';
-import { getDeviceTimeStatusView } from './view';
+import { getDeviceTimeStatusViews } from './view';
 
 // The real view, counted.
 vi.mock('./view', async (original) => {
   const real = await original<typeof import('./view')>();
-  return { ...real, getDeviceTimeStatusView: vi.fn(real.getDeviceTimeStatusView) };
+  return { ...real, getDeviceTimeStatusViews: vi.fn(real.getDeviceTimeStatusViews) };
 });
 
 interface Seed {
@@ -297,12 +297,12 @@ it('reads the view of a device once for the choice by finding, and again only fo
   await addDevices(f.b.id, f.other.id, ['x-1', 'x-2', 'x-3', 'x-4'].map((hostname) => ({ hostname, status: { unavailable: true } })));
   await addDevices(f.b.id, f.other.id, ['x-5', 'x-6'].map((hostname) => ({ hostname, status: { findings: ['sync_stale'] } })));
   await withDbAccessContext(f.context, async () => {
-    const view = vi.mocked(getDeviceTimeStatusView);
+    const view = vi.mocked(getDeviceTimeStatusViews);
     for (const [finding, matches] of [['sync_stale', 2], ['source_local_clock', 0]] as const) {
       view.mockClear();
       const { total } = await hosts({ search: 'x-', sort: 'health', finding, limit: 1 }, f.auth);
       expect(total).toBe(matches);
-      expect(view.mock.calls.length, finding).toBe(6 + Math.min(matches, 1));
+      expect(view.mock.calls.flatMap(([ids]) => ids).length, finding).toBe(6 + Math.min(matches, 1));
     }
   });
 });

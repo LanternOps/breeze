@@ -12,6 +12,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 const ambient = vi.hoisted(() => ({ orgId: null as string | null }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   getAmbientOrgId: () => ambient.orgId,
   useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
@@ -143,6 +144,22 @@ describe('ScriptExecutionModal advanced filter', () => {
     fireEvent.click(selectAll()!);
     expect(await run()).toContain('2');
     expect(onExecute.mock.calls[0][1]).toEqual([uuid(1), uuid(2)]);
+  });
+
+  it('offers no device for a number nobody typed, and asks with the typed 0 (#13119)', async () => {
+    const queries: DeviceListQuery[] = [];
+    serveFleet(fleet, (q) => { queries.push(q); return json({ data: [], pagination: { page: 1, limit: 1, total: 0 } }); });
+    openDialog();
+    await waitFor(() => expect(box('alpha-1')).toBeInTheDocument());
+    toggleFilter();
+    fireEvent.click(screen.getByTestId('condition-field-button'));
+    fireEvent.click(screen.getByTestId('condition-field-hardware.cpuCores'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+    expect(queries).toEqual([]);
+    expect(box('alpha-1')).toBeNull();
+    fireEvent.change(screen.getByTestId('value-number-input'), { target: { value: '0' } });
+    await waitFor(() => expect(queries.length).toBeGreaterThan(0));
+    expect(JSON.stringify(queries[0]!.filter)).toContain('{"field":"hardware.cpuCores","operator":"equals","value":0}');
   });
 
   it('keeps offering a connected device in maintenance, as it does without a filter', async () => {

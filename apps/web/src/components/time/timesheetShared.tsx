@@ -144,32 +144,6 @@ const SKIP_REASONS: Record<string, string> = {
 /** The most entries the API approves in one request. */
 export const MAX_APPROVE = 200;
 
-/** Select all: ticked when every entry it covers is, half when some are. */
-export function SelectAll({ ids, selected, onChange, label, visibleLabel, testId }: {
-  ids: string[];
-  selected: ReadonlySet<string>;
-  onChange: (ids: string[], on: boolean) => void;
-  label: string;
-  visibleLabel?: boolean;
-  testId: string;
-}) {
-  const count = ids.filter((id) => selected.has(id)).length;
-  const all = count === ids.length;
-  return (
-    <label className="inline-flex items-center gap-2 text-sm">
-      <input
-        type="checkbox"
-        checked={all}
-        ref={(el) => { if (el) el.indeterminate = count > 0 && !all; }}
-        onChange={() => onChange(ids, !all)}
-        aria-label={visibleLabel ? undefined : label}
-        data-testid={testId}
-      />
-      {visibleLabel && label}
-    </label>
-  );
-}
-
 /** What came of an approval; undefined when nothing was sent. */
 export type ApproveOutcome = 'done' | 'notKnown' | 'failed' | undefined;
 

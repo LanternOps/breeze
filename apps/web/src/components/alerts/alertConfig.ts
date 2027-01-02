@@ -107,3 +107,6 @@ export const CONFIRM_BULK_FROM = 3;
 export function isOpenTicketStatus(status: string): boolean {
   return status !== 'resolved' && status !== 'closed';
 }
+
+/** `POST /alerts/bulk` takes this many alerts in one request, and `GET /alerts` gives as many in one answer. */
+export const MAX_BULK_ALERTS = 100;

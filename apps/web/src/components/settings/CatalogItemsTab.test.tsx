@@ -70,12 +70,20 @@ function catalogPage(url: string, all: CatalogItem[]): Response {
   const dir = q.get('dir') === 'desc' ? -1 : 1;
   const rows = all
     .filter((i) => !term || i.name.toLowerCase().includes(term) || (i.sku ?? '').toLowerCase().includes(term))
+    .map((i) => ({ ...i, isActive: q.get('isActive') !== 'false' }))
     .filter((i) => !q.get('itemType') || i.itemType === q.get('itemType'))
     .filter((i) => q.get('isBundle') !== 'false' || !i.isBundle)
     .sort((a, b) => {
-      if (q.get('sort') !== 'unitPrice') return a.name.localeCompare(b.name) * dir;
-      const [x, y] = [eur(a), eur(b)];
-      return x == null ? 1 : y == null ? -1 : (Number(x) - Number(y)) * dir;
+      const valueOf: Record<string, (i: CatalogItem) => string | number | null> = {
+        type: (i) => i.itemType,
+        sku: (i) => i.sku?.toLowerCase() ?? null,
+        cost: (i) => (i.costBasis != null && i.costCurrency === PARTNER_CURRENCY ? Number(i.costBasis) : null),
+        unitPrice: (i) => (eur(i) == null ? null : Number(eur(i))),
+      };
+      const value = valueOf[q.get('sort') ?? ''] ?? ((i: CatalogItem) => i.name);
+      const [x, y] = [value(a), value(b)];
+      if (x === y) return a.id < b.id ? -1 : 1;
+      return x === null ? 1 : y === null ? -1 : (x < y ? -1 : 1) * dir;
     });
   if (!q.get('page')) return jsonResponse({ data: rows, nextCursor: null, partnerCurrencyCode: PARTNER_CURRENCY });
   const [page, limit] = [Number(q.get('page')), Number(q.get('limit'))];
@@ -87,6 +95,8 @@ function catalogPage(url: string, all: CatalogItem[]): Response {
   });
 }
 
+/** In the table: the same item stands in the cards of a phone. */
+const inRow = (id: string, testId: string) => within(screen.getByTestId(`catalog-table-row-${id}`)).getByTestId(testId);
 const catalogCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/catalog?'));
 
 function seed(active: CatalogItem[] = [WIDGET, LAPTOP, BUNDLE], economics: Record<string, unknown> = ECONOMICS) {
@@ -107,21 +117,20 @@ function seed(active: CatalogItem[] = [WIDGET, LAPTOP, BUNDLE], economics: Recor
 }
 
 describe('CatalogItemsTab', () => {
-  beforeEach(() => { vi.clearAllMocks(); resetPartnerCurrencyCache(); seed(); });
+  beforeEach(() => { vi.clearAllMocks(); window.location.hash = ''; resetPartnerCurrencyCache(); seed(); });
 
-  it('renders translated (not raw) Active/Archived toggle labels and type filter labels (#9665)', async () => {
+  it('renders translated (not raw) Archived and type filter labels (#9665)', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Widget Service');
-    expect(screen.getByTestId('catalog-view-active')).toHaveTextContent(/^Active$/);
-    expect(screen.getByTestId('catalog-view-archived')).toHaveTextContent(/^Archived$/);
-    expect(screen.getByTestId('catalog-filter-type-hardware')).toHaveTextContent(/^Hardware$/);
-    expect(screen.getByTestId('catalog-filter-type-service')).toHaveTextContent(/^Service$/);
+    await screen.findByTestId('catalog-table-row-w1');
+    expect(screen.getByTestId('catalog-filter-quick-archived')).toHaveTextContent(/^Archived$/);
+    expect(screen.getByTestId('catalog-filter-quick-hardware')).toHaveTextContent(/^Hardware$/);
+    expect(screen.getByTestId('catalog-filter-quick-service')).toHaveTextContent(/^Service$/);
   });
 
   it('never asks for the partner record, which a billing role may not read', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Widget Service');
-    expect(screen.getByTestId('catalog-price-w1')).toHaveTextContent('100');
+    await screen.findByTestId('catalog-table-row-w1');
+    expect(inRow('w1', 'catalog-price-w1')).toHaveTextContent('100');
     fireEvent.click(screen.getByTestId('catalog-add-item'));
     expect(await screen.findByTestId('catalog-form-price-row-EUR')).toBeInTheDocument();
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain('/orgs/partners/me');
@@ -130,31 +139,31 @@ describe('CatalogItemsTab', () => {
   it('marks an item that is not taxable', async () => {
     seed([WIDGET, { ...LAPTOP, taxable: false }]);
     render(<CatalogItemsTab />);
-    expect(await screen.findByTestId('catalog-not-taxable-l1')).toHaveTextContent('Not taxable');
+    expect(within(await screen.findByTestId('catalog-table-row-l1')).getByTestId('catalog-not-taxable-l1')).toHaveTextContent('Not taxable');
     expect(screen.queryByTestId('catalog-not-taxable-w1')).not.toBeInTheDocument();
   });
 
   it('renders items with type chips and computed margin', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Widget Service');
-    expect(screen.getByText('Laptop')).toBeInTheDocument();
-    expect(screen.getByText('Starter Bundle')).toBeInTheDocument();
+    await screen.findByTestId('catalog-table-row-w1');
+    expect(screen.getByTestId('catalog-table-row-l1')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-table-row-b1')).toBeInTheDocument();
     // Widget: EUR price-book row 100 (NOT the 999 unitPrice mirror), cost 60 → 40%
-    await waitFor(() => expect(screen.getByTestId('catalog-margin-w1')).toHaveTextContent('40.0%'));
-    expect(screen.getByTestId('catalog-price-w1')).toHaveTextContent('100');
-    expect(screen.getByTestId('catalog-price-w1')).not.toHaveTextContent('999');
-    // Laptop: no cost basis → em-dash
-    expect(screen.getByTestId('catalog-margin-l1')).toHaveTextContent('—');
+    await waitFor(() => expect(inRow('w1', 'catalog-margin-w1')).toHaveTextContent('40.0%'));
+    expect(inRow('w1', 'catalog-price-w1')).toHaveTextContent('100');
+    expect(inRow('w1', 'catalog-price-w1')).not.toHaveTextContent('999');
+    // Laptop: no cost basis → a word, not a number
+    expect(inRow('l1', 'catalog-margin-l1')).toHaveTextContent('Unknown');
     // Type chip in the Laptop row (the word also appears in the type filter).
-    expect(within(screen.getByTestId('catalog-item-row-l1')).getByText('Hardware')).toBeInTheDocument();
+    expect(within(screen.getByTestId('catalog-table-row-l1')).getByText('Hardware')).toBeInTheDocument();
   });
 
   it('filters rows by search across name and SKU', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Widget Service');
-    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'LAP-9' } });
-    await waitFor(() => expect(screen.queryByText('Widget Service')).not.toBeInTheDocument());
-    expect(screen.getByText('Laptop')).toBeInTheDocument();
+    await screen.findByTestId('catalog-table-row-w1');
+    fireEvent.change(screen.getByTestId('catalog-filter-search'), { target: { value: 'LAP-9' } });
+    await waitFor(() => expect(screen.queryByTestId('catalog-table-row-w1')).not.toBeInTheDocument());
+    expect(screen.getByTestId('catalog-table-row-l1')).toBeInTheDocument();
     expect(catalogCalls().at(-1)).toContain('search=LAP-9');
   });
 
@@ -162,67 +171,92 @@ describe('CatalogItemsTab', () => {
     const many = Array.from({ length: 230 }, (_, i) => ({ ...WIDGET, id: `m${i}`, name: `Item ${String(i).padStart(3, '0')}`, sku: `S-${i}` }));
     seed(many);
     render(<CatalogItemsTab />);
-    await screen.findByText('Item 000');
-    expect(screen.queryByText('Item 229')).not.toBeInTheDocument();
+    await screen.findByTestId('catalog-table-row-m0');
+    expect(screen.queryByTestId('catalog-table-row-m229')).not.toBeInTheDocument();
     expect(screen.getByTestId('catalog-pager-range')).toHaveTextContent('230');
 
     fireEvent.click(screen.getByTestId('catalog-pager-next'));
-    expect(await screen.findByText('Item 050')).toBeInTheDocument();
+    expect(await screen.findByTestId('catalog-table-row-m50')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'item 229' } });
-    expect(await screen.findByText('Item 229')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('catalog-filter-search'), { target: { value: 'item 229' } });
+    expect(await screen.findByTestId('catalog-table-row-m229')).toBeInTheDocument();
     // A new question starts on its first page.
     expect(catalogCalls().at(-1)).toContain('page=1');
   });
 
   it('shows the error with Retry in place of the rows', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
+    await screen.findByTestId('catalog-table-row-l1');
     const ok = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url, opts) =>
       String(url).startsWith('/catalog?') ? jsonResponse({ error: 'down' }, 500) : ok(url, opts));
-    fireEvent.click(screen.getByTestId('catalog-filter-type-hardware'));
-    expect(await screen.findByTestId('catalog-items-error')).toBeInTheDocument();
-    expect(screen.queryByText('Laptop')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('catalog-filter-quick-hardware'));
+    expect(await screen.findByTestId('catalog-state-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-table-row-l1')).not.toBeInTheDocument();
     expect(screen.queryByTestId('catalog-items-empty')).not.toBeInTheDocument();
     fetchMock.mockImplementation(ok);
-    fireEvent.click(screen.getByTestId('catalog-items-error-retry'));
-    expect(await screen.findByText('Laptop')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('catalog-state-retry'));
+    expect(await screen.findByTestId('catalog-table-row-l1')).toBeInTheDocument();
   });
 
   it('a slow earlier answer does not replace the newer one', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
+    await screen.findByTestId('catalog-table-row-l1');
     const ok = fetchMock.getMockImplementation()!;
     let releaseSlow: () => void = () => {};
     fetchMock.mockImplementation(async (url, opts) => {
       if (String(url).includes('itemType=hardware')) await new Promise<void>((r) => { releaseSlow = r; });
       return ok(url, opts);
     });
-    fireEvent.click(screen.getByTestId('catalog-filter-type-hardware'));
-    fireEvent.click(screen.getByTestId('catalog-filter-type-service'));
-    await waitFor(() => expect(screen.queryByText('Laptop')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('catalog-filter-quick-hardware'));
+    fireEvent.click(screen.getByTestId('catalog-filter-quick-service'));
+    await waitFor(() => expect(screen.queryByTestId('catalog-table-row-l1')).not.toBeInTheDocument());
     await act(async () => { releaseSlow(); });
-    expect(screen.queryByText('Laptop')).not.toBeInTheDocument();
-    expect(screen.getByText('Widget Service')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-table-row-l1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('catalog-table-row-w1')).toBeInTheDocument();
+  });
+
+  it('asks the server once after a pause in typing, and Escape clears the search', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-w1');
+    const before = catalogCalls().length;
+    const box = screen.getByRole('textbox', { name: 'Search name or SKU' });
+    vi.useFakeTimers();
+    try {
+      for (const value of ['L', 'LA', 'LAP']) fireEvent.change(box, { target: { value } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(299); });
+      expect(catalogCalls()).toHaveLength(before);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(catalogCalls()).toHaveLength(before + 1);
+      expect(catalogCalls().at(-1)).toContain('search=LAP');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(catalogCalls()).toHaveLength(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.queryByTestId('catalog-table-row-w1')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(await screen.findByTestId('catalog-table-row-w1')).toBeInTheDocument();
+    expect(box).toHaveValue('');
   });
 
   it('no match offers to clear the search and the filter', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
-    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'zzz' } });
-    fireEvent.click(await screen.findByTestId('catalog-items-no-match-clear-filters'));
-    expect(await screen.findByText('Laptop')).toBeInTheDocument();
-    expect(screen.getByTestId('catalog-search')).toHaveValue('');
+    await screen.findByTestId('catalog-table-row-l1');
+    fireEvent.change(screen.getByTestId('catalog-filter-search'), { target: { value: 'zzz' } });
+    fireEvent.click(await screen.findByTestId('catalog-state-clear-filters'));
+    expect(await screen.findByTestId('catalog-table-row-l1')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-filter-search')).toHaveValue('');
   });
 
   it('expands a bundle to show its components and rolled-up economics', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Starter Bundle');
-    fireEvent.click(screen.getByTestId('catalog-bundle-toggle-b1'));
-    const detail = await screen.findByTestId('catalog-bundle-detail-b1');
+    await screen.findByTestId('catalog-table-row-b1');
+    fireEvent.click(inRow('b1', 'catalog-bundle-toggle-b1'));
+    const detail = await waitFor(() => inRow('b1', 'catalog-bundle-detail-b1'));
     // component line: 3× Widget Service, plus the economics rollup
-    expect(detail).toHaveTextContent('Widget Service');
+    await waitFor(() => expect(detail).toHaveTextContent('Widget Service'));
     expect(detail).toHaveTextContent('on invoice');
     await waitFor(() => expect(detail).toHaveTextContent('60.0%'));
     // Economics were requested in the partner currency.
@@ -233,44 +267,94 @@ describe('CatalogItemsTab', () => {
     const NO_EUR = { ...LAPTOP, id: 'n1', name: 'No Euro Price', sku: null, prices: [{ currencyCode: 'CAD', unitPrice: '5.00' }] };
     seed([WIDGET, LAPTOP, NO_EUR]);
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
-    await waitFor(() => expect(screen.getByTestId('catalog-price-l1')).toHaveTextContent('1,200'));
+    await screen.findByTestId('catalog-table-row-l1');
+    await waitFor(() => expect(inRow('l1', 'catalog-price-l1')).toHaveTextContent('1,200'));
     // Laptop has CAD + EUR → "+1 currency" badge; Widget (EUR only) has none.
-    expect(screen.getByTestId('catalog-price-more-l1')).toHaveTextContent('+1 currency');
+    expect(inRow('l1', 'catalog-price-more-l1')).toHaveTextContent('+1 currency');
     expect(screen.queryByTestId('catalog-price-more-w1')).not.toBeInTheDocument();
-    // No EUR row → em-dash, and its only (CAD) row still counts as "+1".
-    expect(screen.getByTestId('catalog-price-n1')).toHaveTextContent('—');
+    // No EUR row → a word, not a number, and its only (CAD) row still counts as "+1".
+    expect(inRow('n1', 'catalog-price-n1')).toHaveTextContent('None');
 
     // Sort by price ascending: Widget (100) < Laptop (1200) < No Euro Price (null, last).
-    fireEvent.click(screen.getByTestId('catalog-sort-unitPrice'));
-    await waitFor(() => expect(screen.getAllByTestId(/^catalog-item-row-/)[0]).toHaveTextContent('Widget Service'));
+    fireEvent.click(screen.getByTestId('catalog-table-sort-unitPrice'));
+    await waitFor(() => expect(screen.getAllByTestId(/^catalog-table-row-/)[0]).toHaveTextContent('Widget Service'));
     expect(catalogCalls().at(-1)).toMatch(/sort=unitPrice&dir=asc/);
-    const names = screen.getAllByTestId(/^catalog-item-row-/).map((r) => r.textContent ?? '');
+    const names = screen.getAllByTestId(/^catalog-table-row-/).map((r) => r.textContent ?? '');
     expect(names.findIndex((n) => n.includes('Widget Service'))).toBeLessThan(names.findIndex((n) => n.includes('Laptop')));
     expect(names.findIndex((n) => n.includes('Laptop'))).toBeLessThan(names.findIndex((n) => n.includes('No Euro Price')));
     // Descending still keeps the null last.
-    fireEvent.click(screen.getByTestId('catalog-sort-unitPrice'));
-    await waitFor(() => expect(screen.getAllByTestId(/^catalog-item-row-/)[0]).toHaveTextContent('Laptop'));
-    const desc = screen.getAllByTestId(/^catalog-item-row-/).map((r) => r.textContent ?? '');
+    fireEvent.click(screen.getByTestId('catalog-table-sort-unitPrice'));
+    await waitFor(() => expect(screen.getAllByTestId(/^catalog-table-row-/)[0]).toHaveTextContent('Laptop'));
+    const desc = screen.getAllByTestId(/^catalog-table-row-/).map((r) => r.textContent ?? '');
     expect(desc.findIndex((n) => n.includes('Laptop'))).toBeLessThan(desc.findIndex((n) => n.includes('Widget Service')));
     expect(desc[desc.length - 1]).toContain('No Euro Price');
   });
 
-  it('margin is — with the "cost in X" title when the cost currency differs from the partner currency', async () => {
+  it.each(['type', 'sku', 'cost'])('a press on the header %s orders the whole catalog on the server, in both directions', async (key) => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=asc`));
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=desc`));
+  });
+
+  // Item d4 has a cost in another currency only, and no SKU; d2 and d3 share a type.
+  it.each([
+    ['type', 'asc', ['Delta', 'Alpha', 'Bravo', 'Charlie']],
+    ['type', 'desc', ['Bravo', 'Charlie', 'Alpha', 'Delta']],
+    ['sku', 'asc', ['Charlie', 'Alpha', 'Bravo', 'Delta']],
+    ['sku', 'desc', ['Bravo', 'Alpha', 'Charlie', 'Delta']],
+    ['cost', 'asc', ['Bravo', 'Charlie', 'Alpha', 'Delta']],
+    ['cost', 'desc', ['Alpha', 'Charlie', 'Bravo', 'Delta']],
+  ])('by %s %s the rows on screen stand in the order the server answered', async (key, dir, names) => {
+    const item = (id: string, name: string, itemType: 'hardware' | 'service' | 'software', sku: string | null, costBasis: string, costCurrency = 'EUR') =>
+      ({ ...WIDGET, id, name, itemType, sku, costBasis, costCurrency });
+    seed([
+      item('d1', 'Alpha', 'service', 'm-5', '100.00'), item('d2', 'Bravo', 'software', 'z-9', '9.00'),
+      item('d3', 'Charlie', 'software', 'a-1', '20.00'), item('d4', 'Delta', 'hardware', null, '1.00', 'CAD'),
+    ]);
+    render(<CatalogItemsTab />);
+    const rows = () => screen.getAllByTestId(/^catalog-table-row-/).map((r) => /Alpha|Bravo|Charlie|Delta/.exec(r.textContent ?? '')?.[0]);
+    await screen.findByTestId('catalog-table-row-d1');
+    expect(rows()).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    if (dir === 'desc') {
+      await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=asc`));
+      fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    }
+    await waitFor(() => expect(rows()).toEqual(names));
+    expect(screen.getByTestId(`catalog-table-sort-${key}`).closest('th')).toHaveAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
+  });
+
+  it('an older server that refuses the order by cost leaves the list by name, and the header stops offering it', async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, opts) => (/sort=(type|sku|cost)&/.test(String(url))
+      ? Promise.resolve(jsonResponse({ error: 'Invalid option' }, 400)) : answer(url, opts)));
+    window.location.hash = '#sort=cost.desc';
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    expect(catalogCalls().at(-1)).toContain('sort=name&dir=asc');
+    expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+    for (const key of ['type', 'sku', 'cost']) expect(screen.queryByTestId(`catalog-table-sort-${key}`)).toBeNull();
+    expect(screen.getByTestId('catalog-table-sort-unitPrice')).toBeInTheDocument();
+  });
+
+  it('margin is unknown with the "cost in X" title when the cost currency differs from the partner currency', async () => {
     seed([WIDGET, CAD_COST]);
     render(<CatalogItemsTab />);
-    await screen.findByText('Cad Cost Item');
-    await waitFor(() => expect(screen.getByTestId('catalog-margin-w1')).toHaveTextContent('40.0%'));
-    const cell = screen.getByTestId('catalog-margin-c1');
-    expect(cell).toHaveTextContent('—');
+    await screen.findByTestId('catalog-table-row-c1');
+    await waitFor(() => expect(inRow('w1', 'catalog-margin-w1')).toHaveTextContent('40.0%'));
+    const cell = inRow('c1', 'catalog-margin-c1');
+    expect(cell).toHaveTextContent('Unknown');
     expect(cell).toHaveAttribute('title', 'Cost in CAD — margin unavailable');
   });
 
   it('bundle economics report an incomplete price book / unavailable margin instead of partial totals', async () => {
     seed([WIDGET, BUNDLE], { ...ECONOMICS, priceBookComplete: false, totalCost: null, margin: null, marginPct: null, missingPriceComponentIds: ['w1'] });
     const { unmount } = render(<CatalogItemsTab />);
-    await screen.findByText('Starter Bundle');
-    fireEvent.click(screen.getByTestId('catalog-bundle-toggle-b1'));
+    await screen.findByTestId('catalog-table-row-b1');
+    fireEvent.click(inRow('b1', 'catalog-bundle-toggle-b1'));
     const econ = await screen.findByTestId('catalog-bundle-economics-b1');
     expect(econ).toHaveTextContent('Incomplete price book');
     expect(econ).not.toHaveTextContent('60.0%');
@@ -278,8 +362,8 @@ describe('CatalogItemsTab', () => {
 
     seed([WIDGET, BUNDLE], { ...ECONOMICS, marginAvailable: false, totalCost: null, margin: null, marginPct: null });
     render(<CatalogItemsTab />);
-    await screen.findByText('Starter Bundle');
-    fireEvent.click(screen.getByTestId('catalog-bundle-toggle-b1'));
+    await screen.findByTestId('catalog-table-row-b1');
+    fireEvent.click(inRow('b1', 'catalog-bundle-toggle-b1'));
     const econ2 = await screen.findByTestId('catalog-bundle-economics-b1');
     expect(econ2).toHaveTextContent('Margin unavailable');
     expect(econ2).not.toHaveTextContent('60.0%');
@@ -288,8 +372,8 @@ describe('CatalogItemsTab', () => {
   it('bundle margin with an unknown (NULL) component cost reads as unknown, never a number (#9223)', async () => {
     seed([WIDGET, BUNDLE], { ...ECONOMICS, marginAvailable: false, totalCost: null, margin: null, marginPct: null, missingCostComponentIds: ['w1'] });
     render(<CatalogItemsTab />);
-    await screen.findByText('Starter Bundle');
-    fireEvent.click(screen.getByTestId('catalog-bundle-toggle-b1'));
+    await screen.findByTestId('catalog-table-row-b1');
+    fireEvent.click(inRow('b1', 'catalog-bundle-toggle-b1'));
     const econ = await screen.findByTestId('catalog-bundle-economics-b1');
     expect(econ).toHaveTextContent('Margin unknown — 1 component has no cost');
     expect(econ).not.toHaveTextContent('Margin unavailable');
@@ -299,8 +383,8 @@ describe('CatalogItemsTab', () => {
   it('unknown-cost margin: plural count, incomplete price book wins, and an older API payload without the field degrades (#9223)', async () => {
     const open = async () => {
       render(<CatalogItemsTab />);
-      await screen.findByText('Starter Bundle');
-      fireEvent.click(screen.getByTestId('catalog-bundle-toggle-b1'));
+      await screen.findByTestId('catalog-table-row-b1');
+      fireEvent.click(inRow('b1', 'catalog-bundle-toggle-b1'));
       return screen.findByTestId('catalog-bundle-economics-b1');
     };
     const unknown = { ...ECONOMICS, marginAvailable: false, totalCost: null, margin: null, marginPct: null };
@@ -320,13 +404,56 @@ describe('CatalogItemsTab', () => {
     expect(await open()).toHaveTextContent('Margin unavailable');
   });
 
+  it('opens the item its name names, also from a link that names a search', async () => {
+    window.location.hash = '#q=LAP-9&sort=unitPrice.desc';
+    render(<CatalogItemsTab />);
+    fireEvent.click(within(await screen.findByTestId('catalog-table-row-l1')).getByTestId('catalog-open-l1'));
+    expect(within(await screen.findByTestId('catalog-item-editor')).getByTestId('catalog-form-name')).toHaveValue('Laptop');
+    expect(catalogCalls()[0]).toContain('search=LAP-9');
+    expect(catalogCalls()[0]).toMatch(/sort=unitPrice&dir=desc/);
+    expect(screen.queryByTestId('catalog-table-row-w1')).toBeNull();
+  });
+
+  it('a catalog without an item says what to do, and offers it', async () => {
+    seed([]);
+    render(<CatalogItemsTab />);
+    expect(await screen.findByTestId('catalog-items-empty')).toHaveTextContent('Build your catalog');
+    fireEvent.click(screen.getByTestId('catalog-empty-add'));
+    expect(await screen.findByTestId('catalog-item-editor')).toBeInTheDocument();
+  });
+
+  it('keeps an opened bundle open when the list is read again, with its contents read again', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-b1');
+    fireEvent.click(inRow('b1', 'catalog-bundle-toggle-b1'));
+    await waitFor(() => expect(inRow('b1', 'catalog-bundle-detail-b1')).toHaveTextContent('Widget Service'));
+    const reads = () => fetchMock.mock.calls.filter((c) => String(c[0]) === '/catalog/b1').length;
+    const before = reads();
+    await askArchive();
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await waitFor(() => expect(inRow('b1', 'catalog-bundle-detail-b1')).toHaveTextContent('Widget Service'));
+  });
+
+  it('a bundle whose contents cannot be read says so and can be tried again', async () => {
+    const ok = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, opts) => (String(url) === '/catalog/b1' ? jsonResponse({ error: 'down' }, 500) : ok(url, opts)));
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-b1');
+    fireEvent.click(inRow('b1', 'catalog-bundle-toggle-b1'));
+    const retry = await screen.findByTestId('catalog-bundle-retry-b1');
+    expect(inRow('b1', 'catalog-bundle-detail-b1')).not.toHaveTextContent('no components');
+    fetchMock.mockImplementation(ok);
+    fireEvent.click(retry);
+    await waitFor(() => expect(inRow('b1', 'catalog-bundle-detail-b1')).toHaveTextContent('Widget Service'));
+  });
+
   it('archives an item from the row overflow (kebab) menu — after a confirm step (#1368)', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
+    await screen.findByTestId('catalog-table-row-l1');
     // Archive is hidden until the kebab is opened.
-    expect(screen.queryByTestId('catalog-archive-l1')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('catalog-actions-l1'));
-    fireEvent.click(await screen.findByTestId('catalog-archive-l1'));
+    expect(screen.queryByTestId('catalog-action-archive-l1')).not.toBeInTheDocument();
+    fireEvent.click(inRow('l1', 'catalog-menu-l1'));
+    fireEvent.click(await screen.findByTestId('catalog-action-archive-l1'));
 
     // Archive no longer fires on the menu click — a confirm dialog gates it.
     const confirm = await screen.findByTestId('catalog-archive-confirm');
@@ -341,21 +468,100 @@ describe('CatalogItemsTab', () => {
     });
   });
 
+  /** Holds the answer to one changing request until `release`. */
+  const hold = (path: string) => {
+    const ok = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (url, opts) => {
+      if (String(url) !== path) return ok(url, opts);
+      await held;
+      return jsonResponse({ data: {} });
+    });
+    return async () => {
+      const before = catalogCalls().length;
+      await act(async () => { release(); });
+      await waitFor(() => expect(catalogCalls()).toHaveLength(before + 1));
+      await act(async () => {});
+    };
+  };
+  const askArchive = async () => {
+    fireEvent.click(inRow('l1', 'catalog-menu-l1'));
+    fireEvent.click(await screen.findByTestId('catalog-action-archive-l1'));
+    fireEvent.click(await screen.findByTestId('catalog-archive-confirm'));
+  };
+
+  it('keeps the rows of a search that was typed while an item was being archived', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    const answer = hold('/catalog/l1/archive');
+    await askArchive();
+    fireEvent.change(screen.getByTestId('catalog-filter-search'), { target: { value: 'WID-1' } });
+    await waitFor(() => expect(screen.queryByTestId('catalog-table-row-l1')).not.toBeInTheDocument());
+
+    await answer();
+    expect(catalogCalls().at(-1)).toContain('search=WID-1');
+    expect(screen.getByTestId('catalog-table-row-w1')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-table-row-l1')).not.toBeInTheDocument();
+  });
+
+  it('keeps the type chosen while an item was being archived', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    const answer = hold('/catalog/l1/archive');
+    await askArchive();
+    fireEvent.click(screen.getByTestId('catalog-filter-quick-service'));
+    await waitFor(() => expect(screen.queryByTestId('catalog-table-row-l1')).not.toBeInTheDocument());
+
+    await answer();
+    expect(catalogCalls().at(-1)).toContain('itemType=service');
+    expect(screen.queryByTestId('catalog-table-row-l1')).not.toBeInTheDocument();
+  });
+
+  it('keeps the page chosen while an item was being archived', async () => {
+    seed([LAPTOP, ...Array.from({ length: 60 }, (_, i) => ({ ...WIDGET, id: `m${i}`, name: `Widget ${String(i).padStart(3, '0')}` }))]);
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    const answer = hold('/catalog/l1/archive');
+    await askArchive();
+    fireEvent.click(screen.getByTestId('catalog-pager-next'));
+    expect(await screen.findByTestId('catalog-table-row-m59')).toBeInTheDocument();
+
+    await answer();
+    expect(catalogCalls().at(-1)).toContain('page=2');
+    expect(screen.getByTestId('catalog-table-row-m59')).toBeInTheDocument();
+  });
+
+  it('keeps the view chosen while an item was being restored', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    fireEvent.click(screen.getByTestId('catalog-filter-quick-archived'));
+    await screen.findByTestId('catalog-table-row-l1');
+    const answer = hold('/catalog/l1');
+    fireEvent.click(inRow('l1', 'catalog-menu-l1'));
+    fireEvent.click(await screen.findByTestId('catalog-action-restore-l1'));
+    fireEvent.click(screen.getByTestId('catalog-filter-quick-archived'));
+    await screen.findByTestId('catalog-table-row-l1');
+
+    await answer();
+    await waitFor(() => expect(catalogCalls().at(-1)).toContain('isActive=true'));
+  });
+
   it('toasts archive failures in the CURRENT language after a locale switch (stale t / hard-coded copy)', async () => {
     i18n.addResourceBundle('xx', 'settings', {
       catalogItemsTab: { archiveFailedRetry: 'XX archive failed', itemArchived: 'XX archived' },
     }, true, true);
     try {
       render(<CatalogItemsTab />);
-      await screen.findByText('Laptop');
+      await screen.findByTestId('catalog-table-row-l1');
       await act(async () => { await i18n.changeLanguage('xx'); });
       const base = fetchMock.getMockImplementation()!;
       fetchMock.mockImplementation(async (url, opts) => {
         if (String(url) === '/catalog/l1/archive') return jsonResponse({}, 500);
         return base(url, opts);
       });
-      fireEvent.click(screen.getByTestId('catalog-actions-l1'));
-      fireEvent.click(await screen.findByTestId('catalog-archive-l1'));
+      fireEvent.click(inRow('l1', 'catalog-menu-l1'));
+      fireEvent.click(await screen.findByTestId('catalog-action-archive-l1'));
       fireEvent.click(await screen.findByTestId('catalog-archive-confirm'));
       await waitFor(() =>
         expect(vi.mocked(showToast)).toHaveBeenCalledWith(
@@ -370,7 +576,7 @@ describe('CatalogItemsTab', () => {
 
   it('creates a bundle and PUTs components including showOnInvoice', async () => {
     render(<CatalogItemsTab />);
-    await screen.findByText('Widget Service');
+    await screen.findByTestId('catalog-table-row-w1');
 
     fireEvent.click(screen.getByTestId('catalog-add-item'));
     const drawer = await screen.findByTestId('catalog-item-editor');

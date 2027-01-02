@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { zodJitlessAlias } from '../../packages/shared/zodJitlessAlias.mjs';
 import { browserModuleLimit } from '../../packages/shared/browserModuleLimit.mjs';
+import { sharedTreeShaking } from '../../packages/shared/sharedTreeShaking.mjs';
 import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
 import { englishTexts } from './src/lib/i18n/englishTexts.mjs';
 
@@ -123,7 +124,7 @@ export default defineConfig({
     allowedHosts: ['2breeze.app']
   },
   vite: {
-    plugins: [tailwindcss(), englishTexts(), browserModuleLimit()],
+    plugins: [tailwindcss(), englishTexts(), browserModuleLimit(), sharedTreeShaking()],
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: [

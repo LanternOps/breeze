@@ -35,6 +35,7 @@ const DEVICES_EXECUTE: readonly string[] = [
   'routes/backup/restore.ts',
   'routes/backup/vmrestore.ts',
   'routes/devices/brokenInstalls.ts',
+  'routes/devices/cancelRestart.ts',
   'routes/devices/commands.ts',
   'routes/devices/filesystem.ts',
   'routes/devices/forceReboot.ts',

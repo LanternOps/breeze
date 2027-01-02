@@ -98,11 +98,17 @@ export type ConditionEditorSlot = (
 
 export interface FilterBarProps {
   state: FilterBarState;
-  /** Every field the bar offers. It reads no field catalog of its own. */
+  /** Every field the bar offers. It reads no field catalog of its own. None, with neither `deviceFields` nor `groups`: no button to add one. */
   fields: FilterFieldDefinition[];
   /** Fields of the device a row belongs to, already named and categorized for this list. */
   deviceFields?: FilterFieldDefinition[];
   quickFilters?: readonly QuickFilter[];
+  /**
+   * Conditions the list starts with ("Open or in progress"). One in `state.filter` keeps its chip, which says so,
+   * but is no filter of the person's: it is not counted, and there is nothing to clear for it alone. The page's
+   * `clearFilters` goes back to them. An `ObjectList` takes the same ones for its empty text.
+   */
+  impliedConditions?: readonly FilterCondition[];
   /** Fields the list pins: never offered. */
   hiddenFields?: readonly string[];
   /** Asked before a field, operator or value is offered; a condition it refuses is shown marked, with the reason. */

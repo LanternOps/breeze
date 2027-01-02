@@ -16,10 +16,10 @@ vi.mock('../../jobs/automationWorker', async (orig) => ({
   enqueueAutomationRun,
 }));
 
-import { automationRuns, automations } from '../../db/schema';
+import { automationRuns, automations, devices } from '../../db/schema';
 import { automationRoutes, automationWebhookRoutes } from '../../routes/automations';
 import { encryptSecret } from '../../services/secretCrypto';
-import { createIntegrationTestClient, createOrganization, createPartner } from './db-utils';
+import { createIntegrationTestClient, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
 
 const SECRET = 'webhook-repeat-secret';
@@ -34,6 +34,17 @@ async function webhookAutomation(orgId?: string): Promise<string> {
     actions: [{ type: 'execute_command', command: 'echo ok' }],
   }).returning();
   return row!.id;
+}
+
+/** Without a device the run is over before it is queued. */
+async function orgWithDevice(): Promise<string> {
+  const org = await createOrganization({ partnerId: (await createPartner()).id });
+  const site = await createSite({ orgId: org.id });
+  await getTestDb().insert(devices).values({
+    orgId: org.id, siteId: site.id, agentId: `agent-${randomUUID()}`, hostname: `host-${randomUUID().slice(0, 8)}`,
+    osType: 'linux', osVersion: '22.04', architecture: 'x86_64', agentVersion: '1.0.0', status: 'online',
+  });
+  return org.id;
 }
 
 /** One delivery, signed once; `send` is the sender's (re)try of it. */
@@ -156,9 +167,9 @@ it('a signed delivery whose job is lost is started again, one with the secret al
   const { sweepUnfinishedAutomationRuns } = await import('../../jobs/automationRunSweep');
   const queue = getAutomationQueue();
   await queue.obliterate({ force: true });
-  const signed = await webhookAutomation();
+  const signed = await webhookAutomation(await orgWithDevice());
   expect((await delivery(signed)()).status).toBe(202);
-  const plain = await webhookAutomation();
+  const plain = await webhookAutomation(await orgWithDevice());
   vi.stubEnv('AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET', 'true');
   const res = await new Hono().route('/webhooks', automationWebhookRoutes).request(`/webhooks/${plain}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-automation-secret': SECRET }, body: '{}',

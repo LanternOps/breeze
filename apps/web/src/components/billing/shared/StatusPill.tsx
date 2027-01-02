@@ -14,6 +14,8 @@ interface StatusPillProps {
    *  where the pill sits in a flex row). */
   className?: string;
   testId?: string;
+  /** What the state rests on, shown on hover. */
+  title?: string;
 }
 
 /**
@@ -23,12 +25,13 @@ interface StatusPillProps {
  * announce aria-label on a plain <span>, so the sr-only text is the SSOT for the
  * spoken value. The visible `label` sits alongside it.
  */
-export function StatusPill({ role, label, className, testId }: StatusPillProps) {
+export function StatusPill({ role, label, className, testId, title }: StatusPillProps) {
   const { t } = useTranslation();
   return (
     <span
       className={className ? `${BASE} ${STATUS_PILL[role]} ${className}` : `${BASE} ${STATUS_PILL[role]}`}
       data-testid={testId}
+      title={title}
     >
       <span className="sr-only">{t('billing:shared.statusPill.prefix')} </span>{label}
     </span>

@@ -162,6 +162,21 @@ describe('QuoteDetail — to-be-ordered breakdown', () => {
     expect(screen.getByTestId('quote-order-breakdown-missing-cost')).toHaveTextContent('1 item has no cost recorded');
     expect(screen.getByTestId('quote-order-breakdown-cost-total')).toHaveTextContent('$900.00');
   });
+
+  it('tells a cost nobody entered from a cost of zero, which has no markup', async () => {
+    localStorage.setItem(SHOW_INTERNAL_MARGIN_KEY, '1');
+    render(<QuoteDetail detail={acceptedDetail([
+      line({ id: 'l-1', partNumber: 'MFG-1', unitCost: null }),
+      line({ id: 'l-2', sku: 'KB-5', procurementSource: 'td_synnex', unitCost: '0.00' }),
+    ])} />);
+    await waitFor(() => expect(screen.getByTestId('quote-order-breakdown')).toBeInTheDocument());
+    const cells = (id: string) => [...screen.getByTestId(`quote-order-breakdown-line-${id}`).querySelectorAll('td')].map((c) => c.textContent);
+    // Vendor, SKU, part number, quantity, unit cost, extended cost, markup.
+    const no = '—Not reported';
+    expect(cells('l-1').slice(-7)).toEqual([no, no, 'MFG-1', '1', no, no, no]);
+    expect(cells('l-2')[3]).toBe(no);
+    expect(cells('l-2').slice(-3)).toEqual(['$0.00', '$0.00', '—Not applicable']);
+  });
 });
 
 describe('QuoteDetail — part number required for the parts order (#8232)', () => {

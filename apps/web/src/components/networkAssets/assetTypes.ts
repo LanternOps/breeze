@@ -1,8 +1,7 @@
 // The types, labels and mappers of a discovered network asset, for every page
-// that shows one. `components/discovery/DiscoveredAssetList.tsx` exports them
-// again for the files that still import them from there.
+// that shows one.
 import { findWebPages, type WebPages } from '@breeze/shared';
-// A type import only: that file imports `DiscoveredAssetList`, which imports this one.
+// A type import only: that file imports this one.
 import type { AssetDetail, AssetReachability } from '../discovery/AssetDetailModal';
 import {
   parseDiscoveredAssetLinkSource,

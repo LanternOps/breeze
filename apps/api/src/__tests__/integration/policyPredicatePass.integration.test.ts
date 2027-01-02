@@ -118,7 +118,10 @@ describe('start-up policy pass', () => {
     expect(listed).toEqual(expect.arrayContaining([
       'public.devices', 'public.metric_rollups', 'public.device_custom_field_values', 'public.organizations',
       'public.device_patches', 'public.discovered_assets', 'public.snmp_devices', 'public.network_monitors',
-      'public.discovery_jobs', 'public.discovery_profiles', 'public.sites',
+      'public.discovery_jobs', 'public.discovery_profiles', 'public.sites', 'public.alerts', 'public.tickets',
+      'public.device_vulnerabilities', 'public.device_hardware', 'public.device_network', 'public.device_group_memberships',
+      'public.remote_sessions', 'public.security_status', 'public.script_executions', 'public.device_reliability',
+      'public.user_notifications',
     ]));
     expect(await remainingIn(scratch.owner, listed)).toBeGreaterThan(0);
   });
@@ -133,8 +136,7 @@ describe('start-up policy pass', () => {
     expect(await remainingIn(scratch.owner, listed)).toBe(0);
     const threeArgAfter = (await dependentRelations(scratch.owner, THREE_ARG)).map((r) => r.name);
     expect(threeArgAfter).toEqual([...new Set([...threeArgBefore, ...listed])].sort());
-    expect(threeArgAfter).not.toContain('public.tickets');
-    expect(threeArgAfter).not.toContain('public.alerts');
+    expect(threeArgAfter).not.toContain('public.agent_logs');
     expect(logger.lines).toEqual([expect.stringMatching(/^\[policy-predicates\] summary \{/)]);
   });
 
@@ -201,6 +203,14 @@ describe('start-up policy pass', () => {
     // So does each poll result.
     ['snmp_devices', 'writer', 'ROW EXCLUSIVE'],
     ['sites', 'reader', 'ACCESS SHARE'],
+    // An open transaction that raised an alert or changed a ticket.
+    ['alerts', 'writer', 'ROW EXCLUSIVE'],
+    ['tickets', 'writer', 'ROW EXCLUSIVE'],
+    ['device_vulnerabilities', 'reader', 'ACCESS SHARE'],
+    // An open transaction that stored a script's result or an inventory report.
+    ['script_executions', 'writer', 'ROW EXCLUSIVE'],
+    ['device_hardware', 'writer', 'ROW EXCLUSIVE'],
+    ['remote_sessions', 'reader', 'ACCESS SHARE'],
   ] as const)('%s held by a %s: it is skipped and logged, a later run converts it', async (name, _who, mode) => {
     const table = `public.${name}`;
     await perRowCanary();
@@ -244,6 +254,12 @@ describe('start-up policy pass', () => {
     ['device_patches', 'ROW EXCLUSIVE', 'UPDATE public.device_patches SET status = status WHERE false'],
     ['snmp_devices', 'ROW EXCLUSIVE', 'UPDATE public.snmp_devices SET poll_seq = poll_seq WHERE false'],
     ['sites', 'ACCESS SHARE', 'UPDATE public.sites SET name = name WHERE false'],
+    ['alerts', 'ROW EXCLUSIVE', 'UPDATE public.alerts SET title = title WHERE false'],
+    ['tickets', 'ROW EXCLUSIVE', 'UPDATE public.tickets SET subject = subject WHERE false'],
+    ['device_vulnerabilities', 'ROW EXCLUSIVE', 'UPDATE public.device_vulnerabilities SET status = status WHERE false'],
+    ['script_executions', 'ROW EXCLUSIVE', 'UPDATE public.script_executions SET status = status WHERE false'],
+    ['device_hardware', 'ROW EXCLUSIVE', 'UPDATE public.device_hardware SET model = model WHERE false'],
+    ['remote_sessions', 'ACCESS SHARE', 'UPDATE public.remote_sessions SET status = status WHERE false'],
   ] as const)('a write that queues behind the pass on %s completes while the table is still held', async (name, mode, write) => {
     // Every limit the procedure sets; the last one puts the caller's back.
     const [procedure] = await scratch.owner<{ src: string }[]>`
@@ -305,10 +321,10 @@ describe('start-up policy pass', () => {
 
   it('stop() while it waits on held tables: cancels the CALL, keeps committed tables, leaves no backend or lock', async () => {
     await perRowCanary();
-    // audit_logs sorts first and stays free, so it is committed before the
+    // The table that sorts first stays free, so it is committed before the
     // pass reaches the held tables; holding every other table makes a pass
     // that ignored stop() run for many seconds more.
-    const held = listed.filter((t) => t !== 'public.audit_logs');
+    const [first, ...held] = listed;
     const hold = await holdLocks(scratch.url, held);
     let outcome: PolicyPredicatePassOutcome;
     const t0 = Date.now();
@@ -333,7 +349,7 @@ describe('start-up policy pass', () => {
     expect(Date.now() - t0).toBeLessThan(held.length * 500);
     expect(await waitFor(async () => (await backendsNamed(APP_NAME)).length === 0, 5_000)).toBe(true);
     expect(await advisoryLockFree()).toBe(true);
-    expect(await remainingIn(scratch.owner, ['public.audit_logs'])).toBe(0);
+    expect(await remainingIn(scratch.owner, [first!])).toBe(0);
     expect(await remainingIn(scratch.owner, ['public.devices'])).toBeGreaterThan(0);
     expect(await run()).toMatchObject({ status: 'completed', remainingTables: 0 });
   }, 120_000);

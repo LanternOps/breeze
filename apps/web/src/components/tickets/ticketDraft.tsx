@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import type { RecordFetch } from '@/hooks/useRecordOrg';
 import { fetchWithAuth } from '../../stores/auth';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -41,21 +42,21 @@ export interface TicketCategories {
 }
 
 /** The active categories. The field is optional: a failure is said there and never blocks a form. */
-export function useTicketCategories(): TicketCategories {
+export function useTicketCategories(send: RecordFetch = fetchWithAuth): TicketCategories {
   const [categories, setCategories] = useState<TicketCategory[]>([]);
   const [error, setError] = useState<LoadError | null>(null);
   const seq = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      const body = await readBody<{ data?: Array<TicketCategory & { isActive: boolean }> }>(await fetchWithAuth('/ticket-categories'));
+      const body = await readBody<{ data?: Array<TicketCategory & { isActive: boolean }> }>(await send('/ticket-categories'));
       if (mine !== seq.current) return;
       setCategories((body.data ?? []).filter((c) => c.isActive).map((c) => ({ id: c.id, name: c.name, parentId: c.parentId ?? null })));
       setError(null);
     } catch (err) {
       if (mine === seq.current) setError(loadErrorFromThrown(err));
     }
-  }, []);
+  }, [send]);
   useEffect(() => { void reload(); }, [reload]);
   return { categories, error, reload };
 }

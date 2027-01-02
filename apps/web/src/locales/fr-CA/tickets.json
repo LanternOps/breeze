@@ -64,7 +64,7 @@
     },
     "clockPaused": "L’horloge s’est arrêtée alors que le billet était {{status}}.",
     "status": {
-      "onHold": "En attente",
+      "onHold": "Suspendu",
       "pending": "En attente"
     }
   },
@@ -78,8 +78,21 @@
       "readOnly": "Les chats précédents sont en lecture seule. Sélectionnez « Démarrer le chat » pour lancer une nouvelle conversation.",
       "ended": "Terminé"
     },
+    "loading": "Chargement des billets...",
     "loadFailed": "Les billets n’ont pas été chargés.",
-    "empty": "Aucun billet pour cet appareil."
+    "empty": "Aucun billet pour cet appareil.",
+    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
+    "newestMatching": "Les {{shown}} billets les plus récents sur {{count}} correspondants sont affichés.",
+    "olderFailed": "Les billets plus anciens n’ont pas pu être chargés.",
+    "refreshFailed": "La liste n’a pas pu être actualisée.",
+    "incomplete": "Des billets ont changé pendant la lecture de la liste. Elle est peut-être incomplète.",
+    "showMore": "Afficher plus",
+    "searchLabel": "Rechercher dans les billets de cet appareil",
+    "statusFilter": {
+      "any": "Tous les statuts",
+      "allOpen": "Tous les billets ouverts",
+      "allClosed": "Tous les billets fermés"
+    }
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} réponse non lue",
@@ -103,7 +116,7 @@
       "new": "Nouveau",
       "open": "Ouvert",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -206,7 +219,7 @@
       "new": "Nouveau",
       "open": "Ouvert",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -505,7 +518,7 @@
       "new": "Nouveau",
       "open": "Ouvert",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -515,12 +528,12 @@
       "viewClosed": "Afficher les billets fermés"
     },
     "bulk": {
-      "assignToAria": "Assignation en bloc à",
-      "assignTo": "Assigner à...",
+      "fieldAria": "Champ à modifier",
+      "field": "Modifier…",
+      "valueAria": "Nouvelle valeur : {{field}}",
+      "value": "Choisir…",
       "unassign": "Désattribuer",
-      "setStatusAria": "Définir le statut en bloc",
-      "setStatus": "Définir le statut...",
-      "chooseFirst": "Choisissez d’abord une personne ou un statut.",
+      "chooseFirst": "Choisissez d’abord un champ et sa nouvelle valeur.",
       "tooMany": "{{max}} billets au maximum peuvent être modifiés à la fois.",
       "running": "La dernière modification est encore en cours.",
       "loading": "La liste est encore en cours de chargement.",
@@ -534,9 +547,11 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} sauté{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "fieldOutcome": "{{field}} : {{outcome}}",
       "allUnchanged_one": "Le billet a déjà cette valeur. Rien n’a été modifié.",
       "allUnchanged_other": "Les {{count}} billets ont déjà cette valeur. Rien n’a été modifié.",
       "allMerged": "Rien n’a été supprimé : un billet fusionné ne peut pas être restauré, il est donc laissé de côté.",
+      "categoryRefused": "Cette catégorie ne peut plus être utilisée. Aucun billet n’a été modifié. Rechargez la page et choisissez une autre catégorie.",
       "failedSuffix": ", {{failed}} échoué",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -544,6 +559,8 @@
         "invalidTransition": "Changement de statut invalide",
         "assigneeNotFound": "assigné non trouvé",
         "assigneeWrongPartner": "la personne assignée appartient à un autre partenaire",
+        "categoryNotFound": "catégorie introuvable",
+        "categoryWrongPartner": "la catégorie appartient à un autre partenaire",
         "concurrentModification": "modifié par quelqu’un d’autre",
         "ticketPartnerUnresolvable": "partenaire du billet introuvable",
         "ticketMerged": "fusionné dans un autre billet",
@@ -561,6 +578,16 @@
       "assign_other": "Assigner {{count}} billets à {{name}}?",
       "unassign_one": "Retirer l’assignation de {{count}} billet?",
       "unassign_other": "Retirer l’assignation de {{count}} billets?",
+      "priority_one": "Changer la priorité de {{count}} billet à {{priority}}?",
+      "priority_other": "Changer la priorité de {{count}} billets à {{priority}}?",
+      "category_one": "Changer la catégorie de {{count}} billet à {{category}}?",
+      "category_other": "Changer la catégorie de {{count}} billets à {{category}}?",
+      "noCategory_one": "Retirer la catégorie de {{count}} billet?",
+      "noCategory_other": "Retirer la catégorie de {{count}} billets?",
+      "type_one": "Changer le type de {{count}} billet à {{type}}?",
+      "type_other": "Changer le type de {{count}} billets à {{type}}?",
+      "targetsAgain": "Pour les billets encore ouverts et sans première réponse, les cibles de réponse et de résolution sont recalculées, sauf celles fixées à la main.",
+      "targetsStay": "Les cibles de réponse et de résolution ne changent pas.",
       "openSteps_one": "{{count}} d’entre eux a des étapes de liste de vérification non terminées.",
       "openSteps_other": "{{count}} d’entre eux ont des étapes de liste de vérification non terminées.",
       "unchanged_one": "{{count}} autre billet a déjà cette valeur et reste tel quel.",
@@ -617,7 +644,7 @@
       "new": "Nouveau",
       "open": "Ouvert",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -828,7 +855,7 @@
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",
       "setPending": "Définir comme en attente",
-      "putOnHold": "Mettre en attente"
+      "putOnHold": "Suspendre"
     },
     "description": {
       "empty": "Aucune description.",

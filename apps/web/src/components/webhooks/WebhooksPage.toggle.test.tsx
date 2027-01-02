@@ -7,6 +7,8 @@ const fetchWithAuth = vi.fn();
 // them (organizations:write). Read-only behaviour is covered in
 // WebhooksPage.permissions.test.tsx.
 const GRANTED = vi.hoisted(() => new Set(['webhooks:read', 'organizations:write']));
+// The history draws each delivery also as a card for a phone: webhookDeliveries.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => GRANTED.has(`${r}:${a}`) }),
 }));

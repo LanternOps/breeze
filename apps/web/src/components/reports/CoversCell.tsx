@@ -1,5 +1,7 @@
 import { Building2, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
+import { EntityLink } from '../shared/EntityLink';
 
 /**
  * A multi-org series row's summary (W03 builds it from GET /reports/series).
@@ -13,7 +15,7 @@ export type CoversSeriesSummary = {
 
 /**
  * What a saved report or run covers (multi-org report series spec §3.7):
- *  - org: an org-owned report — its org's name;
+ *  - org: an org-owned report — its org's name, a link for who may open its record;
  *  - combined: a partner-owned report (`orgId` null — `reports_one_owner_chk`
  *    makes that partner-owned) — the existing cross-org aggregate;
  *  - series (W03): "All orgs · N" / "N orgs", one report per organization.
@@ -32,6 +34,7 @@ export function CoversCell({
   series?: CoversSeriesSummary | null;
 }) {
   const { t } = useTranslation('reports');
+  const opens = useOpensRecords();
 
   if (series?.seriesId) {
     const label =
@@ -72,9 +75,9 @@ export function CoversCell({
   }
 
   return (
-    <span data-testid={testId} data-covers-kind="org" className="inline-flex items-center gap-1 text-sm">
-      <Building2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-      {orgName ?? t('reports.reportsList.covers.unknownOrg')}
+    <span data-testid={testId} data-covers-kind="org" className="inline-flex min-w-0 items-center gap-1 text-sm">
+      <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <EntityLink kind="org" id={opens.org && orgName ? orgId : ''} name={orgName ?? t('reports.reportsList.covers.unknownOrg')} />
     </span>
   );
 }

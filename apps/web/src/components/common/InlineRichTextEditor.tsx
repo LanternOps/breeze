@@ -6,6 +6,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
 import { canonicalizeHrefForSchemeCheck } from '@breeze/shared';
+import { useLinkDialog } from './useLinkDialog';
 
 // A hard schema-level cap: StarterKit's own Document node accepts `block+`
 // (any number of paragraphs), which would let a paste insert extra
@@ -170,7 +171,7 @@ function ToolbarButton({ testId, label, isActive, onClick }: ToolbarButtonProps)
   );
 }
 
-function Toolbar({ editor, testId }: { editor: Editor; testId: string }) {
+function Toolbar({ editor, testId, onLink }: { editor: Editor; testId: string; onLink: () => void }) {
   const { t } = useTranslation('common');
 
   // Marks apply to the whole cell in one click rather than requiring the user
@@ -180,22 +181,6 @@ function Toolbar({ editor, testId }: { editor: Editor; testId: string }) {
   // keeps this reliably testable.
   const applyMark = (toggle: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => {
     toggle(editor.chain().focus().selectAll()).run();
-  };
-
-  const setLink = () => {
-    const previous = editor.getAttributes('link').href as string | undefined;
-    const input = window.prompt(t('richTextEditor.linkPrompt'), previous ?? 'https://');
-    if (input === null) return;
-    const url = input.trim();
-    if (url === '') {
-      editor.chain().focus().selectAll().unsetLink().run();
-      return;
-    }
-    if (!isHttpOrHttpsUri(url)) {
-      window.alert(t('richTextEditor.linkInvalid'));
-      return;
-    }
-    editor.chain().focus().selectAll().setLink({ href: url }).run();
   };
 
   return (
@@ -222,7 +207,7 @@ function Toolbar({ editor, testId }: { editor: Editor; testId: string }) {
         testId={`${testId}-link`}
         label={t('richTextEditor.link')}
         isActive={editor.isActive('link')}
-        onClick={setLink}
+        onClick={onLink}
       />
     </div>
   );
@@ -265,17 +250,22 @@ export default function InlineRichTextEditor({ value, onChange, ariaLabel, testI
     },
   });
 
+  // As the other marks, a link goes on the whole cell.
+  const { open: linkOpen, openLink, holdBlur, linkDialog } = useLinkDialog(editor, { isAllowed: isHttpOrHttpsUri, wholeText: true });
+
   useEffect(() => {
-    if (!editor) return;
+    // A new text waits until the link window is closed.
+    if (!editor || linkOpen) return;
     if (value !== editor.getHTML()) {
       editor.commands.setContent(value, { emitUpdate: false });
     }
-  }, [value, editor]);
+  }, [value, editor, linkOpen]);
 
   return (
-    <div className="rounded border bg-background focus-within:ring-2 focus-within:ring-ring">
-      {editor && <Toolbar editor={editor} testId={testId} />}
+    <div onBlur={holdBlur} className="rounded border bg-background focus-within:ring-2 focus-within:ring-ring">
+      {editor && <Toolbar editor={editor} testId={testId} onLink={openLink} />}
       <EditorContent editor={editor} />
+      {linkDialog}
     </div>
   );
 }

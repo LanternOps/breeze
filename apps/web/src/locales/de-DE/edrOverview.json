@@ -1,3 +1,20 @@
 {
-  "title": "Anbieterstatus"
+  "title": "Anbieterstatus",
+  "endpoints": "Endpunkte",
+  "unhealthy": "Fehlerhaft",
+  "unmapped": "Kunden ohne Zuordnung",
+  "stale": "Kunden mit alter Synchronisierung",
+  "failed": "Kunden mit fehlgeschlagener Synchronisierung",
+  "pending": "Kunden, deren erste Synchronisierung aussteht",
+  "lastSync": "Letzte Synchronisierung",
+  "never": "Nie",
+  "connection": {
+    "connected": "Verbunden",
+    "error": "Fehler",
+    "reauth_required": "Erneut anmelden"
+  },
+  "partial": "Breeze hat möglicherweise nicht alles, was diese Anbieter gefunden haben.",
+  "denied": "Sie haben keinen Zugriff auf den Status der anderen EDR-Anbieter.",
+  "loadFailed": "Der Status der anderen EDR-Anbieter konnte nicht geladen werden.",
+  "open": "Diese Anbieter auf der EDR-Seite öffnen"
 }

@@ -288,7 +288,7 @@ describe('SLA card details (#9940)', () => {
     routes['/alerts/summary'] = { openBySeverity: {} };
     render(<AnalyticsPage />);
     await settle();
-    expect(screen.getByText('Unable to load: sla')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Service levels')).toBeInTheDocument();
     expect(screen.queryByTestId('analytics-sla-empty')).not.toBeInTheDocument();
     expect(screen.queryByTestId('analytics-sla-card')).not.toBeInTheDocument();
   });

@@ -7,6 +7,7 @@ export const CIS_FACT_SORT_KEYS = [] as const;
 export const CIS_FACTS: DeviceFactFamilyDefinition = {
   family: 'cis',
   projection: 'cis',
+  sortKeys: CIS_FACT_SORT_KEYS,
   groupUse: true,
   fields: [],
 };

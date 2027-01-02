@@ -64,7 +64,7 @@
     },
     "clockPaused": "Bilet {{status}} iken saat duraklatıldı.",
     "status": {
-      "onHold": "beklemede",
+      "onHold": "askıda",
       "pending": "beklemede"
     }
   },
@@ -78,8 +78,21 @@
       "readOnly": "Önceki sohbetler salt okunurdur. Yeni bir konuşma için “Sohbeti başlat” seçeneğini kullanın.",
       "ended": "Sona erdi"
     },
+    "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
-    "empty": "Bu cihaz için bilet yok."
+    "empty": "Bu cihaz için bilet yok.",
+    "newestShown": "{{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
+    "newestMatching": "Eşleşen {{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
+    "olderFailed": "Daha eski biletler yüklenemedi.",
+    "refreshFailed": "Liste yenilenemedi.",
+    "incomplete": "Liste okunurken bazı biletler değişti. Liste eksik olabilir.",
+    "showMore": "Daha fazla göster",
+    "searchLabel": "Bu cihazın biletlerinde ara",
+    "statusFilter": {
+      "any": "Tüm durumlar",
+      "allOpen": "Tüm açık olanlar",
+      "allClosed": "Tüm kapalı olanlar"
+    }
   },
   "ticketQueueList": {
     "unreadReplies_one": "{{count}} okunmamış yanıt",
@@ -103,7 +116,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -206,7 +219,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -505,7 +518,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -515,12 +528,12 @@
       "viewClosed": "Kapalı biletleri görüntüle"
     },
     "bulk": {
-      "assignToAria": "Toplu atama",
-      "assignTo": "Ata…",
+      "fieldAria": "Değiştirilecek alan",
+      "field": "Değiştir…",
+      "valueAria": "Yeni değer: {{field}}",
+      "value": "Seçin…",
       "unassign": "Atamayı kaldır",
-      "setStatusAria": "Toplu ayarlama durumu",
-      "setStatus": "Durumu ayarla…",
-      "chooseFirst": "Önce bir kişi veya durum seçin.",
+      "chooseFirst": "Önce bir alan ve yeni değerini seçin.",
       "tooMany": "Tek seferde en fazla {{max}} bilet değiştirilebilir.",
       "running": "Son değişiklik hâlâ sürüyor.",
       "loading": "Liste hâlâ yükleniyor.",
@@ -534,9 +547,11 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} atlandı{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "fieldOutcome": "{{field}}: {{outcome}}",
       "allUnchanged_one": "Bilet zaten bu değere sahip. Hiçbir şey değiştirilmedi.",
       "allUnchanged_other": "{{count}} bilet zaten bu değere sahip. Hiçbir şey değiştirilmedi.",
       "allMerged": "Hiçbir şey silinmedi: birleştirilmiş bir bilet geri yüklenemez, bu yüzden dışarıda bırakılır.",
+      "categoryRefused": "Bu kategori artık kullanılamıyor. Hiçbir bilet değiştirilmedi. Sayfayı yeniden yükleyip başka bir kategori seçin.",
       "failedSuffix": ", {{failed}} başarısız oldu",
       "reasonsSuffix": "— {{reasons}}",
       "reason": {
@@ -544,6 +559,8 @@
         "invalidTransition": "geçersiz durum değişikliği",
         "assigneeNotFound": "atanan kişi bulunamadı",
         "assigneeWrongPartner": "atanan kişi başka bir ortağa ait",
+        "categoryNotFound": "kategori bulunamadı",
+        "categoryWrongPartner": "kategori başka bir ortağa ait",
         "concurrentModification": "başkası tarafından değiştirildi",
         "ticketPartnerUnresolvable": "bilet ortağı çözülemiyor",
         "ticketMerged": "başka bir biletle birleştirildi",
@@ -561,6 +578,16 @@
       "assign_other": "{{count}} bilet şu kişiye atansın mı: {{name}}?",
       "unassign_one": "{{count}} biletin ataması kaldırılsın mı?",
       "unassign_other": "{{count}} biletin ataması kaldırılsın mı?",
+      "priority_one": "{{count}} biletin önceliği “{{priority}}” olarak ayarlansın mı?",
+      "priority_other": "{{count}} biletin önceliği “{{priority}}” olarak ayarlansın mı?",
+      "category_one": "{{count}} biletin kategorisi “{{category}}” olarak ayarlansın mı?",
+      "category_other": "{{count}} biletin kategorisi “{{category}}” olarak ayarlansın mı?",
+      "noCategory_one": "{{count}} biletin kategorisi kaldırılsın mı?",
+      "noCategory_other": "{{count}} biletin kategorisi kaldırılsın mı?",
+      "type_one": "{{count}} biletin türü “{{type}}” olarak ayarlansın mı?",
+      "type_other": "{{count}} biletin türü “{{type}}” olarak ayarlansın mı?",
+      "targetsAgain": "Hâlâ açık olan ve ilk yanıtı verilmemiş biletlerde yanıt ve çözüm hedefleri, elle belirlenmedikçe yeniden hesaplanır.",
+      "targetsStay": "Yanıt ve çözüm hedefleri değişmez.",
       "openSteps_one": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
       "openSteps_other": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
       "unchanged_one": "{{count}} bilet daha zaten bu değere sahip ve olduğu gibi kalır.",
@@ -617,7 +644,7 @@
       "new": "Yeni",
       "open": "Aç",
       "pending": "Beklemede",
-      "on_hold": "Beklemede",
+      "on_hold": "Askıda",
       "resolved": "Çözüldü",
       "closed": "Kapalı"
     },
@@ -827,8 +854,8 @@
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",
-      "setPending": "Ayarlama bekleniyor",
-      "putOnHold": "Beklemeye al"
+      "setPending": "Beklemeye al",
+      "putOnHold": "Askıya al"
     },
     "description": {
       "empty": "Açıklama yok.",

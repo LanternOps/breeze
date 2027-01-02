@@ -313,6 +313,12 @@ describe('execution member reads', () => {
       expect(countCalls(body, 'executionGatedHierarchy'), `${name} reads the execution-gated hierarchy`).toBe(1);
       expect(countCalls(body, 'keepExecutionGroupRows'), `${name} keeps only execution-group rows`).toBe(1);
     }
-    expect(countCalls(functionBody(resolver, 'resolveSoftwarePolicyWinnersForDevices'), 'executionGroupsForDevices')).toBe(1);
+    // The batch delegates to the chunk resolver, which must keep asking for the execution-safe groups.
+    const batch = functionBody(resolver, 'resolveSoftwarePolicyWinnersForDevices');
+    expect(countCalls(batch, 'resolveFeatureLinkWinnerChunk')).toBe(1);
+    expect(batch).toContain("{ groups: 'executionSafe', scan }");
+    expect(countCalls(functionBody(resolver, 'resolveFeatureLinkWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationsForDevicesWithPolicy'), 'resolveAutomationWinnerChunk')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
   });
 });
