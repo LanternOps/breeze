@@ -553,6 +553,7 @@
     "nameMissing": "Saisissez un nom.",
     "title": "Livraison",
     "subtitle": "Qui est prévenu, et comment.",
+    "allOrganizations": "Ce sont les paramètres pour toutes les organisations. Choisissez une organisation pour voir ses propres canaux, son routage et son escalade.",
     "precedence": "Le réglage de notification propre au moniteur l'emporte ; sinon, la première ligne correspondante en partant du haut.",
     "sections": {
       "channels": "Canaux",
@@ -988,6 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Aucun canal de notification trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
     "noChannelsYet": "Aucun canal de notification pour l’instant. Créez-en un pour l’e-mail, Slack, Teams ou un webhook, puis sélectionnez-le dans une règle de routage.",
+    "noChannelsForAllOrganizations": "Aucun canal pour toutes les organisations pour l’instant.",
     "partnerWideChannelReceivesAlertsFromEvery": "Canal à l’échelle du partenaire : chaque organisation peut l’utiliser. Il transmet des alertes dès qu’il est sélectionné dans une règle de routage ou dans la ligne « Tout le reste ».",
     "testing": "Test...",
     "test": "Tester",

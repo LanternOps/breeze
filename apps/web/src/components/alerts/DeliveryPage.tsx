@@ -30,6 +30,8 @@ export default function DeliveryPage() {
   usePageHistory();
   const { currentOrgId } = useOrgStore();
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  // Without an organization the three lists hold only what belongs to the partner.
+  const allOrganizations = defaultOwnerScope === 'partner';
   const suffix = currentOrgId ? `&orgId=${encodeURIComponent(currentOrgId)}` : '';
   const channels = useDeliveryResource<NotificationChannel>(`/alerts/delivery/rails?rail=channels${suffix}`);
   const routing = useDeliveryResource<RoutingRule>(`/alerts/delivery/rails?rail=routing${suffix}`);
@@ -70,6 +72,7 @@ export default function DeliveryPage() {
   return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
     <TabIntro>{t('deliveryPage.subtitle')}</TabIntro>
+    {allOrganizations && <p className="max-w-prose text-pretty text-sm text-muted-foreground" data-testid="delivery-all-organizations">{t('deliveryPage.allOrganizations')}</p>}
     {siteLimited && mayWrite && <SiteLimitNotice about="alertDelivery" />}
     <ReadOnlyNote allowed={mayWrite || mayWriteUnknown} className="" />
     {outdated.length > 0 && <ReadFailed variant="warning" message={t('deliveryPage.refreshFailed')} testId="delivery-refresh-failed" retryTestId="delivery-refresh-retry"

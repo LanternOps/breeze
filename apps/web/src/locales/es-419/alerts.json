@@ -553,6 +553,7 @@
     "nameMissing": "Ingresa un nombre.",
     "title": "Entrega",
     "subtitle": "A quién se avisa y cómo.",
+    "allOrganizations": "Estos son los ajustes para todas las organizaciones. Elija una organización para ver sus propios canales, su enrutamiento y su escalamiento.",
     "precedence": "La configuración de notificación propia de un monitor gana; de lo contrario, la primera fila coincidente desde arriba.",
     "sections": {
       "channels": "Canales",
@@ -988,6 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "No se encontraron canales de notificación. Intente ajustar su búsqueda o filtros.",
     "noChannelsYet": "Aún no hay canales de notificación. Cree uno para correo, Slack, Teams o un webhook y luego selecciónelo en una regla de enrutamiento.",
+    "noChannelsForAllOrganizations": "Aún no hay canales para todas las organizaciones.",
     "partnerWideChannelReceivesAlertsFromEvery": "Canal en todo el socio: todas las organizaciones pueden usarlo. Entrega alertas cuando se selecciona en una regla de enrutamiento o en la fila «Todo lo demás».",
     "testing": "Probando...",
     "test": "Prueba",
