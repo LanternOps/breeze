@@ -34,7 +34,7 @@ import {
 } from '../../lib/api/contracts';
 import { CONTRACT_DECIMAL_RE } from '@breeze/shared';
 import { contractQuantityIssue, type ContractQuantityIssue, isOnlyManualQuantityError, validationFieldErrors } from './manualQuantity';
-import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import CatalogItemPicker, { type CatalogItemPickerHandle } from '../catalog/CatalogItemPicker';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import ReadFailed from '../shared/ReadFailed';
 import CatalogDistributorDrawer from '../settings/CatalogDistributorDrawer';
@@ -404,7 +404,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   // Where the add-line form goes on: the control that was pressed is gone or switched off.
   const [addFocus, setAddFocus] = useState<{ on: 'quantity' | 'search' } | null>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const lineSearchRef = useRef<HTMLDivElement>(null);
+  const lineSearchRef = useRef<CatalogItemPickerHandle>(null);
   const lineDescRef = useRef<HTMLInputElement>(null);
   const linePriceRef = useRef<HTMLInputElement>(null);
   const lineQtyRef = useRef<HTMLInputElement>(null);
@@ -412,7 +412,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     // Not when the person went on elsewhere while the line was sent.
     if (!addFocus || !(focusLost() || document.activeElement === addButtonRef.current)) return;
     if (addFocus.on === 'search') {
-      (lineSearchRef.current?.querySelector('input') ?? lineDescRef.current)?.focus();
+      (lineSearchRef.current ?? lineDescRef.current)?.focus();
       return;
     }
     // Only a manual line has a quantity of its own; the others go on with the price that the product brought.
@@ -2245,7 +2245,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                     </fieldset>
                   )}
                   {catalogItems.length > 0 && (
-                    <div ref={lineSearchRef} className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                       {t('contracts.contractEditor.addLine.linkCatalogItemOptional')}
                       {lineCatalogItem ? (
                         <span className="inline-flex h-9 items-center gap-1.5 self-start rounded-md border bg-muted/40 px-2.5 text-sm text-foreground" data-testid="contract-line-catalog-picked">
@@ -2254,6 +2254,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         </span>
                       ) : (
                         <CatalogItemPicker
+                          ref={lineSearchRef}
                           items={catalogItems}
                           currencyCode={contractCurrency ?? ''}
                           includeBundles={false}

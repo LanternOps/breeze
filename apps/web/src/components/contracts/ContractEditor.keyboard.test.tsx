@@ -128,6 +128,12 @@ describe('ContractEditor: the keyboard keeps its place from line to line', () =>
     await waitFor(() => expect(focused()).toBe(screen.queryByTestId('contract-line-catalog-picker-input')));
     expect(api.addContractLine).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.addContractLine).mock.calls[0]![1]).toMatchObject({ catalogItemId: 'cat-1', manualQuantity: '5' });
+    // The list waits until the person asks for it, so the next Enter takes no product.
+    expect(screen.queryByTestId('contract-line-catalog-picker-list')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByTestId('contract-line-catalog-picked')).toBeNull();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('contract-line-catalog-picker-list')).toBeInTheDocument();
   });
 
   it('a product on a line without a quantity of its own leads to its price', async () => {
@@ -155,6 +161,7 @@ describe('ContractEditor: the keyboard keeps its place from line to line', () =>
     await pick(user);
     await press(user, screen.getByRole('button', { name: 'Clear catalog link' }));
     expect(focused()).toBe(screen.getByTestId('contract-line-catalog-picker-input'));
+    expect(screen.queryByTestId('contract-line-catalog-picker-list')).toBeNull();
   });
 
   it('holds Add while the line is sent, and takes no second press', async () => {
