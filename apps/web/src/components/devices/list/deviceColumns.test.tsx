@@ -267,6 +267,23 @@ function cleanup() {
 }
 
 describe('status', () => {
+  it.each([
+    ['online', 'Responding'],
+    ['offline', 'Not responding'],
+    ['unknown', 'Unverified'],
+  ])('says of a network asset whose status is %s what its own page and Discovery say: %s', (status, word) => {
+    cell('status', row({ class: 'network', status }));
+    expect(screen.getByText(word)).toHaveAttribute('title', word);
+  });
+
+  it('keeps the words of a device and of a manual asset', () => {
+    cell('status', row({ status: 'offline' }));
+    expect(cellText()).toBe('Offline');
+    cleanup();
+    cell('status', row({ class: 'manual', status: 'unknown' }));
+    expect(cellText()).toBe('Unknown');
+  });
+
   it('shows the full status word', () => {
     cell('status', row({ status: 'online' }));
     expect(cellText()).toContain('Online');

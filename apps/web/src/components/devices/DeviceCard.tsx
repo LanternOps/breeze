@@ -1,5 +1,7 @@
 import { useStartChat } from "./startChat/useStartChat";
 import { DeviceActionMenuItems } from "./DeviceActionMenuItems";
+import { NetworkAssetRowActions } from "./networkDevice/NetworkAssetRowActions";
+import type { WebPage } from "@breeze/shared";
 import { useEffect, useState } from "react";
 import {
   Monitor,
@@ -18,6 +20,7 @@ import "../../lib/i18n";
 import { EntityLink } from "@/components/shared/EntityLink";
 import { DeviceAttentionPills, useDeviceAttentionCounts } from "./deviceAttentionCounts";
 import { formatDeviceSummaryOs } from "./osDisplay";
+import { deviceStatusKey } from "./list/deviceStatusWords";
 
 type DeviceCardProps = {
   device: Device;
@@ -26,6 +29,10 @@ type DeviceCardProps = {
   onAction?: (action: string, device: Device) => void;
   /** Names the customer: for a list of all organizations. */
   showOrganization?: boolean;
+  /** Of a network asset: the web pages the scan found; without them its button finds out on a press. */
+  webPages?: readonly WebPage[];
+  /** After a change to a network asset: read the list again. */
+  onNetworkAssetChanged?: () => unknown;
 };
 
 type MetricHistoryPoint = {
@@ -42,20 +49,6 @@ const statusColors: Record<DeviceStatus, string> = {
   updating: "bg-info",
   pending: "bg-muted-foreground",
   unknown: "bg-muted-foreground",
-};
-
-// Canonical status values stay untouched; only their presentation keys vary.
-// Mirrors DeviceList.tsx's statusFullLabelKeys so the sr-only status text
-// agrees with the visible label rendered elsewhere on the same card.
-const statusFullLabelKeys: Record<DeviceStatus, string> = {
-  online: "deviceList.statuses.full.online",
-  offline: "deviceList.statuses.full.offline",
-  maintenance: "deviceList.statuses.full.maintenance",
-  decommissioned: "deviceList.statuses.full.decommissioned",
-  quarantined: "deviceList.statuses.full.quarantined",
-  updating: "deviceList.statuses.full.updating",
-  pending: "deviceList.statuses.full.pending",
-  unknown: "deviceList.statuses.full.unknown",
 };
 
 const osIcons: Record<OSType, React.ReactNode> = {
@@ -217,6 +210,8 @@ export default function DeviceCard({
   onClick,
   onAction,
   showOrganization = false,
+  webPages,
+  onNetworkAssetChanged,
 }: DeviceCardProps) {
   const { t } = useTranslation("devices");
   const [historyState, setHistoryState] = useState<
@@ -232,15 +227,10 @@ export default function DeviceCard({
   // the full agent kebab for network-discovered assets. A `network` row's `id`
   // is a `discovered_assets.id`, NOT a `devices.id` (#1322) — every action here
   // posts that foreign id at a `/devices/:id` endpoint, where it resolves to no
-  // row and 404s. The list row already collapses to a single "View"
-  // (DeviceList.tsx); the grid card mirrors that treatment exactly, reusing the
-  // same `deviceList.view` copy and `-open-network` test id.
+  // row and 404s. It draws the menu every list of network assets draws.
   //
   // #4622 W04: a manual asset's `id` is a `manual_assets.id`, the same foreign-
-  // id problem as network — the fix here mirrors DeviceList.tsx's manual row
-  // Actions cell (Edit + Delete instead of the agent kebab) rather than the
-  // network arm's single "View", since a manual asset IS editable, just not
-  // through the agent action funnel.
+  // id problem, so it has Edit and Delete instead of the agent's menu.
   const deviceClass = device.deviceClass ?? "agent";
   const isNetwork = deviceClass === "network";
   const isManual = deviceClass === "manual";
@@ -296,6 +286,8 @@ export default function DeviceCard({
 
   // The badge follows the maintenance lease; the live readings follow the connection.
   const shownStatus = shownDeviceStatus(device);
+  const statusKey = deviceStatusKey(deviceClass, shownStatus);
+  const statusWord = statusKey ? t(/* i18n-dynamic */ statusKey) : shownStatus;
   const online = device.status === "online";
   // Round once: the row may carry a raw float; text and thresholds use the same value.
   // No sample stays null: a dash, never 0% (#14306).
@@ -347,10 +339,11 @@ export default function DeviceCard({
               </h3>
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${statusColors[shownStatus]}`}
+                title={statusWord}
                 aria-hidden="true"
               />
               <span className="sr-only">
-                {t(/* i18n-dynamic */ statusFullLabelKeys[shownStatus])}
+                {statusWord}
               </span>
             </div>
             {isNetwork ? (
@@ -426,20 +419,12 @@ export default function DeviceCard({
             </button>
           </div>
         ) : isNetwork ? (
-          // Mirrors DeviceList.tsx's network row: the whole action surface
-          // collapses to one "View", which opens the read-only network detail
-          // page (DevicesPage.handleSelectDevice routes `network` there).
-          <button
-            type="button"
-            data-testid={`device-${device.id}-open-network`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onClick?.(device);
-            }}
-            className="shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
-          >
-            {t("deviceList.view")}
-          </button>
+          // The card holds no facts of polling or approval: what needs them is left out.
+          <NetworkAssetRowActions
+            asset={{ id: device.id, name: device.displayName || device.hostname, ipAddress: device.lanIp ?? null }}
+            webPages={webPages}
+            onChanged={onNetworkAssetChanged}
+          />
         ) : (
           <DeviceActionMenuItems device={device} onAction={onAction} startChat={startChat} />
         )}

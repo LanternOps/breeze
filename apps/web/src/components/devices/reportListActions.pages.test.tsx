@@ -169,7 +169,7 @@ describe.each(LISTS)('the devices of $name', ({ list, element, beside }) => {
     render(element());
     await waitFor(async () => expect(await rowActions(list)).toContain('maintenance-off'));
     fireEvent.click(screen.getByTestId(`${list}-action-maintenance-off-${row}`));
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
     await waitFor(() => expect(exitMaintenanceMode).toHaveBeenCalledWith(uuid(1)));
     await waitFor(async () => expect(await rowActions(list)).toContain('maintenance-on'));
     expect(within(screen.getByTestId(`${list}-table`)).getAllByText(beside).length).toBeGreaterThan(0);
@@ -201,7 +201,7 @@ describe('the request of a failed CIS check', () => {
     render(element());
     await waitFor(async () => expect(await rowActions(list)).toContain('maintenance-off'));
     fireEvent.click(screen.getByTestId(`${list}-action-maintenance-off-${row}`));
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
     await waitFor(() => expect(screen.getByTestId(`${list}-table`)).toHaveTextContent('Removed'));
     expect(await rowActions(list)).not.toContain('lock');
   });
@@ -244,7 +244,7 @@ describe.each(LISTS.filter(({ list }) => list === 'cis-check-devices' || list ==
       render(element());
       await waitFor(async () => expect(await rowActions(list)).toContain('maintenance-off'));
       fireEvent.click(screen.getByTestId(`${list}-action-maintenance-off-${row}`));
-      fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+      fireEvent.click(await screen.findByTestId('confirm-device-action'));
       expect(await screen.findByText(/This could not be refreshed/)).toBeInTheDocument();
       expect(await rowActions(list)).toContain('reboot');
     });

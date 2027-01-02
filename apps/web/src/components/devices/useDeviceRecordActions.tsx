@@ -5,6 +5,7 @@ import { showToast } from "../shared/Toast";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ChangeSiteModal from "./ChangeSiteModal";
 import RemoveDeviceDialog from "./RemoveDeviceDialog";
+import { commandQueuedMessage } from "./commandQueuedMessage";
 import { useDeviceRemoval } from "./useDeviceRemoval";
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from "./ScriptPickerModal";
 import { toastUnknownScriptOutcome } from "./scriptOutcomeToast";
@@ -34,7 +35,6 @@ import { navigateTo } from "@/lib/navigation";
 import { scriptExecutionsHref } from "@/lib/deviceScriptsLink";
 import { deployDevicesPath } from "@/lib/selectionHandoff";
 import { runAction, ActionError } from "@/lib/runAction";
-import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
 import type { ScheduleTarget } from "../scripts/schedule/scheduleRules";
 import { useScheduleScript } from "../scripts/schedule/useScheduleScript";
@@ -246,9 +246,7 @@ export function useDeviceRecordActions({
             type: "success",
             message: result.delivery !== "queued_offline"
               ? t("deviceRecord.toasts.commandSent", { action: label, hostname: named(device) })
-              : result.deliverBy
-                ? t("devicesPage.toasts.runsWhenOnline", { date: formatDateTime(result.deliverBy, { timeZone: timezone }) })
-                : t("devicesPage.toasts.runsWhenOnlineNoExpiry"),
+              : commandQueuedMessage(t, { action: label, hostname: named(device), needsApproval: action !== "lock" && device.status === "quarantined", deliverBy: result.deliverBy, timeZone: timezone }),
           });
           if (result.delivery === "queued_offline") announceCommandQueued(device.id);
           break;
@@ -475,7 +473,7 @@ export function useDeviceRecordActions({
         type: "error",
         message:
           err instanceof Error
-            ? err.message
+            ? `${named(device)}: ${err.message}`
             : t("deviceRecord.toasts.actionFailed", { action, hostname: named(device) }),
       });
     } finally {
@@ -653,7 +651,7 @@ export function useDeviceRecordActions({
           open
           onClose={() => setMessageOpen(false)}
           targets={{ deviceIds: [device.id] }}
-          devices={[{ id: device.id, hostname: device.hostname, osType: device.os, agentVersion: device.agentVersion }]}
+          devices={[{ id: device.id, hostname: named(device), osType: device.os, agentVersion: device.agentVersion }]}
         />
       )}
       {addToGroup && (

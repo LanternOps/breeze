@@ -30,6 +30,7 @@ import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from "./list/de
 import { deviceMenuItems, POWER_IDS } from "./deviceRecordMenu";
 import { MenuSlot } from "./MenuSlot";
 import { LOCK_OFFLINE_WAIT_MINUTES } from "./lockEligibility";
+import { commandWaitsSentence } from "./commandQueuedMessage";
 import { REBOOT_QUESTION, rebootTiming } from "./rebootQuestion";
 import { useDeviceTimezone } from "./deviceTimezone";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
@@ -237,6 +238,7 @@ function getModalConfig(
   t: DeviceTranslation,
   timezone: string | undefined,
 ): ModalConfigEntry {
+  const withWait = (question: string) => [question, commandWaitsSentence(t, rebootTiming(device))].filter(Boolean).join(" ");
   switch (type) {
     case "reboot": {
       const question = REBOOT_QUESTION[rebootTiming(device)];
@@ -250,14 +252,14 @@ function getModalConfig(
     case "reboot_safe_mode":
       return {
         title: t("deviceActions.confirm.rebootSafeMode.title"),
-        message: t("deviceActions.confirm.rebootSafeMode.message", { hostname }),
+        message: withWait(t("deviceActions.confirm.rebootSafeMode.message", { hostname })),
         confirmLabel: t("deviceActions.confirm.rebootSafeMode.confirm"),
         variant: "warning",
       };
     case "shutdown":
       return {
         title: t("deviceActions.confirm.shutdown.title"),
-        message: t("deviceActions.confirm.shutdown.message", { hostname }),
+        message: withWait(t("deviceActions.confirm.shutdown.message", { hostname })),
         confirmLabel: t("deviceActions.confirm.shutdown.confirm"),
         variant: "destructive",
       };
@@ -731,7 +733,7 @@ function DeviceRecordActions({
     <DelegateToOperatorButton
       orgId={device.orgId}
       deviceId={device.id}
-      deviceLabel={device.displayName || device.hostname}
+      deviceLabel={deviceName}
       orgLabel={device.orgName}
       source={{ kind: "device", id: device.id }}
       className={OUTLINE_BUTTON}

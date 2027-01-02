@@ -725,6 +725,27 @@ describe('a device whose maintenance lease runs, while heartbeats report it onli
   const rowMenu = (r: DeviceRow) =>
     build().filter((a) => a.surfaces.includes('row') && (a.visibleFor?.(r) ?? true)).map((a) => a.id);
 
+  it('a device in maintenance that is connected has Shut down and no Wake; one that is not has Wake and no Shut down', () => {
+    const connected = row({ status: 'maintenance', lastSeenAt: new Date().toISOString() });
+    expect(rowMenu(connected)).toContain('shutdown');
+    expect(rowMenu(connected)).not.toContain('wake');
+    const silent = row({ status: 'maintenance', lastSeenAt: new Date(Date.now() - 3_600_000).toISOString() });
+    expect(rowMenu(silent)).toContain('wake');
+    expect(rowMenu(silent)).not.toContain('shutdown');
+  });
+
+  it.each([
+    ['online', { status: 'online' }, undefined],
+    ['offline', { status: 'offline' }, 'Run script when online'],
+    ['connected, in maintenance', { status: 'maintenance', lastSeenAt: new Date().toISOString() }, undefined],
+    ['silent, in maintenance', { status: 'maintenance', lastSeenAt: null }, 'Run script when online'],
+  ] as const)('the row says when a script runs on a device that is %s', (_state, over, expected) => {
+    const r = row(over as Partial<DeviceRow>);
+    const action = build().find((a) => a.id === 'run-script')!;
+    const label = action.rowLabel?.(r) ?? action.label;
+    expect(label).toBe(expected ?? action.label);
+  });
+
   it('offers End maintenance on the row, and Start maintenance again once the lease ended', () => {
     const leased = rowMenu(row({ maintenanceUntil: running() }));
     expect(leased).toContain('maintenance-off');

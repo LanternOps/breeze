@@ -213,8 +213,8 @@ describe('DeviceCard disabled-action reason is reachable without hover (#2630)',
     openCardMenu('offline');
     expect(terminalBtn()).toHaveAccessibleName(/Device is offline/);
     expect(terminalBtn()).not.toBeDisabled();
-    // Run Script still runs (queued), so it carries no reason.
-    expect(runScriptBtn()).toHaveAccessibleName('Run script');
+    // Run Script still runs (queued): it says when, and carries no reason.
+    expect(runScriptBtn()).toHaveAccessibleName('Run script when online');
 
     const items = screen.getAllByRole('menuitem');
     const terminalAt = items.indexOf(terminalBtn());
