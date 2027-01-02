@@ -1,9 +1,9 @@
 // Typeahead organization picker — a select-shaped disclosure for surfaces where
 // a native <select> stops scaling: an MSP with 150 orgs gets an unsearchable
-// browser list. Long names still truncate to a `title` tooltip, same as before;
-// what changes is that the list became searchable. The trigger shows the current
-// org as real text that truncates; opening it reveals a search input over a
-// filtered listbox.
+// browser list. The trigger shows the current org as real text that truncates to
+// a `title` tooltip (or wraps, `wraps`); opening it reveals a search input over a
+// filtered listbox, where long names wrap. In a form, in place of a <select>, use
+// `shared/OrgChoice.tsx`, which puts this or the browser's own choice.
 //
 // ARIA shape: this is NOT CatalogItemPicker's inline-input combobox — the
 // trigger has to show the selected org at rest, so the text input lives inside
@@ -16,10 +16,11 @@
 // on the committed value, no activedescendant) makes arrow navigation
 // completely silent to assistive tech, which on the quote header means
 // committing a customer reassignment the user was never told about.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
+import { cn } from '../../../lib/utils';
 import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 
@@ -45,6 +46,22 @@ interface Props {
   /** Trigger look: 'seamless' for the header meta line (borderless until
    *  hover/focus), 'field' for form rows (always-bordered input look). */
   variant?: 'seamless' | 'field';
+  /** For a form, see `shared/OrgChoice.tsx`: the id a `<label>` points to, and the id of that label,
+   *  which then names the field together with what is chosen. */
+  id?: string;
+  labelledBy?: string;
+  /** Said in the closed field while `value` is '' and no entry has that id. */
+  placeholder?: string;
+  invalid?: boolean;
+  describedBy?: string;
+  /** The closed field, e.g. to put the focus on it when Save is refused. */
+  fieldRef?: Ref<HTMLButtonElement>;
+  /** Look of the closed field in place of that of 'field'. */
+  fieldClassName?: string;
+  /** The closed field shows a long name in full, on several lines. */
+  wraps?: boolean;
+  /** Said when nothing matches. Defaults to the organization text. */
+  noResultsText?: string;
   testId: string;
   /** Server-search mode. When set, every change to the search text is reported
    *  here and `options` is shown exactly as given — no local filtering and no
@@ -67,6 +84,36 @@ interface Props {
 }
 
 const MAX_RESULTS = 50;
+
+/** Between the field and its list, and between the list and the edge of the window. */
+const GAP_PX = 4;
+/** `w-72`, for a field that is narrower. */
+const LIST_WIDTH_PX = 288;
+/** With less room than this beside the field, the list covers it: the keyboard of a phone leaves little. */
+const LIST_ROOM_PX = 220;
+
+/**
+ * Puts the list under its field, or above it where there is more room, inside what one sees of the
+ * window: the keyboard of a phone makes that smaller (`visualViewport`), not the window itself.
+ */
+function placeList(list: HTMLElement, field: HTMLElement): void {
+  const at = field.getBoundingClientRect();
+  const seen = window.visualViewport;
+  const top = (seen?.offsetTop ?? 0) + GAP_PX;
+  const bottom = (seen?.offsetTop ?? 0) + (seen?.height ?? window.innerHeight) - GAP_PX;
+  const width = Math.min(Math.max(at.width, LIST_WIDTH_PX), window.innerWidth - 2 * GAP_PX);
+  list.style.width = `${width}px`;
+  list.style.maxHeight = '';
+  const wanted = list.offsetHeight;
+  const below = bottom - at.bottom - GAP_PX;
+  const above = at.top - GAP_PX - top;
+  const over = wanted > below && above > below;
+  const height = Math.min(wanted, bottom - top, Math.max(over ? above : below, LIST_ROOM_PX));
+  const wish = over ? at.top - GAP_PX - height : at.bottom + GAP_PX;
+  list.style.maxHeight = `${height}px`;
+  list.style.top = `${Math.max(top, Math.min(wish, bottom - height))}px`;
+  list.style.left = `${Math.max(GAP_PX, Math.min(at.left, window.innerWidth - width - GAP_PX))}px`;
+}
 
 /**
  * Builds an options array that satisfies the `value ∈ options` invariant: sorts
@@ -91,7 +138,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, initialQuery = '', searchPlaceholder, note, onRetry, onMore }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, id, labelledBy, placeholder, invalid, describedBy, fieldRef, fieldClassName, wraps = false, noResultsText, onQueryChange, initialQuery = '', searchPlaceholder, note, onRetry, onMore }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -99,6 +146,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const valueId = useId();
   const listId = useId();
   const capNoteId = useId();
   const optionId = (id: string) => `${listId}-opt-${id}`;
@@ -126,8 +175,12 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   const { results, truncated } = useMemo(() => {
     // Server mode: the parent already searched; show its list untouched.
     if (serverMode) return { results: options, truncated: false };
-    const q = query.trim().toLowerCase();
-    const matches = options.filter((o) => !q || o.name.toLowerCase().includes(q));
+    // Each word may stand in the name or in the detail: "harbour main" finds the site Main of Harbour.
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = options.filter((o) => {
+      const text = `${o.name} ${o.detail ?? ''}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
     // Truncation must be ANNOUNCED, not merely drawn: an org past position 50
     // silently missing from the browse list reads as "not a valid target" — the
     // exact failure this component exists to prevent. Focus sits in the search
@@ -136,7 +189,13 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     return { results: matches.slice(0, MAX_RESULTS), truncated: matches.length > MAX_RESULTS };
   }, [options, query, serverMode]);
 
-  useEffect(() => { setActive(0); }, [query]);
+  // Where the cursor starts: at the first match, or in the whole list at the entry that is chosen. When
+  // that one stands past the cap it starts nowhere (-1), so Enter on a list just opened changes nothing.
+  const firstActive = (typed: string) => {
+    const at = typed === '' && selected && !serverMode ? options.indexOf(selected) : 0;
+    return at < MAX_RESULTS ? at : -1;
+  };
+  useEffect(() => { setActive(firstActive(query)); }, [query]);
   // Server results arrive after the query changes, so the list can shrink under
   // the cursor; keep it on a real option.
   useEffect(() => {
@@ -144,10 +203,40 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   }, [results.length]);
   // Focus lands in the search field on open; the list resets to the top. Focus
   // that moves on (Tab) closes the list, see `onBlur` below.
+  // The top layer of the browser draws the list over a window, a drawer and every bar, and nothing around
+  // it cuts it off, while it stays where it is in the page: the Tab order, the focus trap of a window and
+  // `aria-modal` need no exception. jsdom and old browsers have none; there it is a fixed box.
+  useLayoutEffect(() => {
+    const list = popupRef.current;
+    if (!open || !list || !('showPopover' in list)) return;
+    // Here and not in the markup: where nothing can open it, the attribute alone would hide the list.
+    list.popover = 'manual';
+    if (!list.matches(':popover-open')) list.showPopover();
+  }, [open]);
+  useLayoutEffect(() => {
+    const list = popupRef.current, field = triggerRef.current;
+    if (!open || !list || !field) return;
+    const place = (e?: Event) => {
+      // Its own list scrolls without the field moving.
+      if (!(e?.target instanceof Node && list.contains(e.target))) placeList(list, field);
+    };
+    place();
+    const seen = window.visualViewport;
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    seen?.addEventListener('resize', place);
+    seen?.addEventListener('scroll', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+      seen?.removeEventListener('resize', place);
+      seen?.removeEventListener('scroll', place);
+    };
+  }, [open, results, note]);
   useEffect(() => {
     if (!open) return;
     changeQuery(initialQuery);
-    setActive(0);
+    setActive(firstActive(initialQuery));
     searchRef.current?.focus();
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
@@ -171,7 +260,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); triggerRef.current?.focus(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
-    if (e.key === 'Enter' && results[active]) { e.preventDefault(); choose(results[active].id); }
+    // Without a match, too: Enter must not send the form around it.
+    if (e.key === 'Enter') { e.preventDefault(); if (results[active]) choose(results[active].id); }
   };
 
   const triggerLook =
@@ -189,29 +279,52 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
       {/* A disclosure button, not the combobox — the combobox is the search
           input this opens (see the ARIA note at the top of the file). */}
       <button
-        ref={triggerRef}
+        ref={(el) => {
+          triggerRef.current = el;
+          if (typeof fieldRef === 'function') fieldRef(el);
+          else if (fieldRef) fieldRef.current = el;
+        }}
+        id={id}
         type="button"
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={label}
+        aria-label={labelledBy ? undefined : label}
+        aria-labelledby={labelledBy && `${labelledBy} ${valueId}`}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         title={selected && inOneLine(selected)}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
+          if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); return; }
           if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpen(true); }
         }}
         data-testid={`${testId}-trigger`}
-        className={`inline-flex min-w-0 items-center transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${triggerLook}`}
+        className={cn(
+          'inline-flex min-w-0 items-center transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
+          triggerLook,
+          fieldClassName,
+          wraps && ['h-auto py-1.5', fieldClassName?.includes('h-10') ? 'min-h-10' : 'min-h-9'],
+        )}
       >
         {/* Falling back to the raw id is deliberately ugly: a blank trigger is
             indistinguishable from "no customer", so a violated `value ∈ options`
             invariant should look broken rather than look empty. */}
-        <span className="min-w-0 flex-1 truncate text-left">{selected ? inOneLine(selected) : value}</span>
+        <span id={valueId} className={cn('min-w-0 flex-1 text-left', wraps ? 'wrap-anywhere' : 'truncate', !selected && value === '' && 'text-muted-foreground')}>
+          {selected ? inOneLine(selected) : value || placeholder}
+        </span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[80vw] rounded-md border bg-card shadow-lg" data-testid={`${testId}-popover`}>
-          <div className="border-b p-1.5">
+        <div
+          ref={popupRef}
+          // A press beside the entries, on a note or an edge, leaves the focus in the search box: from
+          // the page itself the next Escape would close the window around.
+          onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
+          className="fixed inset-auto z-50 m-0 flex flex-col overflow-hidden rounded-md border bg-card p-0 text-left text-foreground shadow-lg"
+          data-testid={`${testId}-popover`}
+        >
+          <div className="shrink-0 border-b p-1.5">
             <input
               ref={searchRef}
               type="text"
@@ -256,7 +369,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
             </p>
           )}
           {results.length > 0 ? (
-            <ul id={listId} role="listbox" aria-label={label} className="max-h-64 overflow-auto py-1" data-testid={`${testId}-list`}>
+            <ul id={listId} role="listbox" aria-label={label} className="max-h-64 min-h-0 overflow-y-auto overscroll-contain py-1" data-testid={`${testId}-list`}>
               {results.map((o, idx) => (
                 // aria-selected tracks the KEYBOARD cursor, not the committed
                 // value — that is what makes arrow navigation audible. The
@@ -270,12 +383,12 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
                     onClick={() => choose(o.id)}
                     title={inOneLine(o)}
                     data-testid={`${testId}-option-${o.id}`}
-                    className={`block w-full ${o.detail ? '' : 'truncate'} px-3 py-1.5 text-left text-sm ${idx === active ? 'bg-muted' : ''} ${o.id === value ? 'font-medium' : ''}`}
+                    className={`block w-full wrap-anywhere px-3 py-1.5 text-left text-sm ${idx === active ? 'bg-muted' : ''} ${o.id === value ? 'font-medium' : ''}`}
                   >
                     {o.detail ? (
                       <>
-                        <span className="block wrap-anywhere">{o.name}</span>{' '}
-                        <span className="block text-xs text-muted-foreground wrap-anywhere">{o.detail}</span>
+                        <span className="block">{o.name}</span>{' '}
+                        <span className="block text-xs text-muted-foreground">{o.detail}</span>
                       </>
                     ) : o.name}
                   </button>
@@ -284,7 +397,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
             </ul>
           ) : (
             <p className="px-3 py-2 text-xs text-muted-foreground" data-testid={`${testId}-noresults`}>
-              {t('billingUi.orgCombobox.noResults')}
+              {noResultsText ?? t('billingUi.orgCombobox.noResults')}
             </p>
           )}
           {onMore && (

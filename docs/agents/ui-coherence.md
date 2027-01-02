@@ -425,6 +425,7 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | Rule | Shared part | Using it | Not using it |
 |---|---|---|---|
 | 1 | `ObjectList` (`components/shared/list/`), on `ResponsiveTable`; `HistoryTable` for logs | 112 files, counted in January 2027 | 268 files hand-wrote a table at the count above |
+| 1 | `OrgChoice` (`components/shared/OrgChoice.tsx`) to choose an organization in a form or a filter: a search from the eleventh on, up to ten the browser's own choice; `detail` tells two of one name apart | 16 files, counted in January 2027 | the settings pages and about 20 other places put every organization into a `<select>` |
 | 2 | `EntityLink` | 12 files | of 74 files that show a host name, about 24 link it (estimate) |
 | 3 | `ActionMenu` | 2 lists | 11 hand-written row menus |
 | 4 | `lib/dateTimeFormat.ts` (240 files), `lib/i18n/format.ts` (114) | | 69 files call `toLocaleDateString` or `toLocaleTimeString`; about 104 local date formatters; 14 local `formatBytes`; two `formatNumber` |
