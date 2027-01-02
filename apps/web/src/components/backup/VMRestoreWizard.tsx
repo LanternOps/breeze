@@ -1008,7 +1008,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
         </div>
 
         {/* Navigation */}
-        <div className="mt-6 flex items-center justify-between border-t pt-4">
+        <div className="mt-6 flex items-center justify-between gap-3 border-t pt-4">
           <button
             type="button"
             onClick={prevStep}
