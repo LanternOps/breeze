@@ -8,8 +8,9 @@ import {
 } from '../../db/schema';
 import { patchesAppliedTile } from '../../services/portal/patchReadModel';
 import { serviceTile } from '../../services/portal/serviceReadModel';
+import { createCalendar, type CalendarAuth } from '../../services/businessCalendars/service';
 import { resolveOrgTimezone } from '../../services/portal/timezone';
-import { createOrganization, createPartner } from './db-utils';
+import { createOrganization, createPartner, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
 /** The given names that this database does not know, all of them and not only the first. */
@@ -88,5 +89,30 @@ describe('a partner whose stored zone is Asia/Calcutta', () => {
       .resolves.toMatchObject({ month: '2026-10', timezone: 'Asia/Kolkata' });
     await expect(withDbAccessContext(portalContext, () => serviceTile(org!.id, args)))
       .resolves.toMatchObject({ deliveredOnTime: 0, deliveredLate: 1 });
+  });
+});
+
+// The table refuses a zone that pg_timezone_names does not have (a trigger).
+describe('business hours in a renamed zone', () => {
+  it('are saved for each zone, from both of its names', async () => {
+    const partner = await createPartner();
+    const user = await createUser({ partnerId: partner!.id });
+    const auth = {
+      scope: 'partner', partnerId: partner!.id, orgId: null, partnerOrgAccess: 'all', accessibleOrgIds: null,
+      canAccessOrg: () => true, user: { id: user!.id },
+    } as unknown as CalendarAuth;
+    const context: DbAccessContext = {
+      scope: 'partner', orgId: null, accessibleOrgIds: [], accessiblePartnerIds: [partner!.id],
+      userId: user!.id, currentPartnerId: partner!.id,
+    };
+    const answers: Record<string, string> = {};
+    for (const timezone of Object.entries(CURRENT_ZONE_NAMES).flat()) {
+      answers[timezone] = await withDbAccessContext(context, () => createCalendar(auth, {
+        ownerScope: 'partner', name: timezone, timezone, intervals: [{ weekday: 1, startMinute: 540, endMinute: 1020 }],
+      })).then((calendar) => calendar.currentRevision!.timezone, (error: Error) => `refused: ${error.message}`);
+    }
+    expect(answers).toEqual(Object.fromEntries(
+      Object.entries(CURRENT_ZONE_NAMES).flatMap(([former, current]) => [[former, current], [current, current]]),
+    ));
   });
 });

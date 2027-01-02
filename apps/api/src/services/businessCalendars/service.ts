@@ -19,7 +19,7 @@
  * holiday edit (date > today in the calendar's time zone) queues the
  * business-calendar-recompute job after commit.
  */
-import { validateRevision, type CalendarInterval, type BusinessCalendarDto, type ResolvedBusinessCalendarDto, type CreateBusinessCalendarInput, type UpdateBusinessCalendarInput } from '@breeze/shared';
+import { canonicalizeTimezone, validateRevision, type CalendarInterval, type BusinessCalendarDto, type ResolvedBusinessCalendarDto, type CreateBusinessCalendarInput, type UpdateBusinessCalendarInput } from '@breeze/shared';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../../db';
 import type { AuthContext } from '../../middleware/auth';
 import { isPgUniqueViolation } from '../../utils/pgErrors';
@@ -116,10 +116,12 @@ function assertHours(timezone: string, intervals: repo.IntervalValues[]): void {
 
 /**
  * Intl accepts any letter case ("europe/london"); the database check compares
- * exactly against pg_timezone_names, so store Intl's canonical spelling.
+ * exactly against pg_timezone_names, so store Intl's canonical spelling. For a
+ * zone that was renamed Intl gives the former name, which Postgres may not know.
  */
 function canonicalTimezone(timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone: timezone }).resolvedOptions().timeZone;
+  const spelled = new Intl.DateTimeFormat('en-US', { timeZone: timezone }).resolvedOptions().timeZone;
+  return canonicalizeTimezone(spelled) ?? spelled;
 }
 
 /** Revision n+1 with the canonical zone. Call it in `inCalendarWrite`, which maps the DB time-zone check. */

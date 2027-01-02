@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CURRENT_ZONE_NAMES } from '@breeze/shared';
 
 const repo = vi.hoisted(() => ({
   findCalendar: vi.fn(),
@@ -148,6 +149,14 @@ describe('createCalendar', () => {
       { weekday: 1, startMinute: 0, endMinute: 600 }, { weekday: 1, startMinute: 500, endMinute: 700 },
     ] }), 400, 'OVERLAP');
     expect(repo.insertCalendar).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.entries(CURRENT_ZONE_NAMES))('stores %s, and its name of today, as %s', async (former, current) => {
+    repo.insertCalendar.mockResolvedValue(wide);
+    for (const timezone of [former, current, former.toLowerCase(), current.toLowerCase()]) {
+      await createCalendar(auth(), { ownerScope: 'partner', name: 'X', timezone, intervals: weekdays });
+      expect(repo.insertRevision).toHaveBeenLastCalledWith(wide, current, weekdays, 'u-1');
+    }
   });
 
   it('stores the canonical IANA spelling of a time zone (the DB check is exact)', async () => {
