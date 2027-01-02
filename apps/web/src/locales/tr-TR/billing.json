@@ -253,7 +253,9 @@
         "edit": "Düzenle",
         "editNamed": "Düzenle: {{item}}",
         "removeNamed": "Kaldır: {{item}}",
-        "listName": "Sözleşme satırları"
+        "listName": "Sözleşme satırları",
+        "count_one": "{{count}} satır",
+        "count_other": "{{count}} satır"
       },
       "addLine": {
         "integrationHint": "Entegrasyondan ekleme — bir satırı önceden doldurur.",

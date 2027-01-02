@@ -253,7 +253,9 @@
         "edit": "Modifica",
         "editNamed": "Modifica: {{item}}",
         "removeNamed": "Rimuovi: {{item}}",
-        "listName": "Righe del contratto"
+        "listName": "Righe del contratto",
+        "count_one": "{{count}} riga",
+        "count_other": "{{count}} righe"
       },
       "addLine": {
         "integrationHint": "Aggiungi da un'integrazione: precompila una riga.",

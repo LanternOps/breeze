@@ -113,6 +113,26 @@ describe('ContractEditor — inline line edit (#3205 W03)', () => {
     expect(screen.getByTestId('line-edit-form-0')).toHaveClass('sticky', 'w-[calc(100cqw-1.5rem)]');
   });
 
+  it('says above the table how many lines there are, and leads to the first field of the form for a new one', async () => {
+    renderEdit([baseLine, { ...baseLine, id: 'l2' }]);
+    expect(await screen.findByTestId('contract-editor-lines-count')).toHaveTextContent('2 lines');
+    const link = screen.getByRole('link', { name: 'Add line' });
+    const before = window.location.hash;
+    // Twice: the second press does the same.
+    for (let i = 0; i < 2; i++) {
+      link.focus();
+      fireEvent.click(link);
+      expect(screen.getByTestId('contract-line-type')).toHaveFocus();
+    }
+    expect(window.location.hash).toBe(before);
+  });
+
+  it('counts the lines, but offers no way to add one, where no line can be added', async () => {
+    renderEdit([baseLine], 'cancelled' as ContractStatus);
+    expect(await screen.findByTestId('contract-editor-lines-count')).toHaveTextContent('1 line');
+    expect(screen.queryByTestId('contract-editor-go-add-line')).toBeNull();
+  });
+
   // Decision 11: Remove was gated on permission alone and 409'd on click for a
   // cancelled or expired contract. Edit and Remove now share one predicate.
   it.each(['draft', 'active'] as const)('renders Edit and Remove on a %s contract', async (status) => {

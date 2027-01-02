@@ -253,7 +253,9 @@
         "edit": "Edit",
         "editNamed": "Edit: {{item}}",
         "removeNamed": "Remove: {{item}}",
-        "listName": "Contract lines"
+        "listName": "Contract lines",
+        "count_one": "{{count}} line",
+        "count_other": "{{count}} lines"
       },
       "addLine": {
         "integrationHint": "Add from an integration — it pre-fills a line.",

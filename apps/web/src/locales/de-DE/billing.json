@@ -253,7 +253,9 @@
         "edit": "Bearbeiten",
         "editNamed": "Bearbeiten: {{item}}",
         "removeNamed": "Entfernen: {{item}}",
-        "listName": "Vertragspositionen"
+        "listName": "Vertragspositionen",
+        "count_one": "{{count}} Position",
+        "count_other": "{{count}} Positionen"
       },
       "addLine": {
         "integrationHint": "Aus einer Integration hinzufügen – eine Position wird vorab ausgefüllt.",

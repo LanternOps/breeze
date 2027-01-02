@@ -253,7 +253,9 @@
         "edit": "Editar",
         "editNamed": "Editar: {{item}}",
         "removeNamed": "Eliminar: {{item}}",
-        "listName": "Líneas del contrato"
+        "listName": "Líneas del contrato",
+        "count_one": "{{count}} línea",
+        "count_other": "{{count}} líneas"
       },
       "addLine": {
         "integrationHint": "Agregar desde una integración: rellena previamente una línea.",
