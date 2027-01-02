@@ -41,11 +41,11 @@ beforeEach(() => {
   } as never);
 });
 
-const showAll = () => render(
+const showAll = (readOnly?: boolean) => render(
   <>
     <ConversionPendingBanner orgId={null} onReview={vi.fn()} />
-    <NeedsConversionPanel policyId="pol-1" hasLegacyRows onChanged={vi.fn()} />
-    <ConversionLedger />
+    <NeedsConversionPanel policyId="pol-1" hasLegacyRows readOnly={readOnly} onChanged={vi.fn()} />
+    <ConversionLedger readOnly={readOnly} />
   </>,
 );
 const WRITES = ['conversion-convert-everything', 'conversion-convert-all', 'conversion-retire-no', 'ledger-undo-c1'];
@@ -61,6 +61,16 @@ describe('the conversion notices ask for alerts:write', () => {
     expect(await screen.findByText(/Ping/)).toBeInTheDocument();
     expect(await screen.findByTestId('conversion-pending-review')).toBeEnabled();
     for (const id of WRITES) expect(screen.queryByTestId(id), id).toBeNull();
+  });
+
+  it('with it, on a policy the person may not change, the lists are read and have no button', async () => {
+    signIn(['alerts:read', 'alerts:write']);
+    showAll(true);
+    expect(await screen.findByText('Own rule')).toBeInTheDocument();
+    expect(await screen.findByText(/Ping/)).toBeInTheDocument();
+    for (const id of ['needs-conversion-panel', 'conversion-ledger']) {
+      expect(screen.getByTestId(id).querySelectorAll('button'), id).toHaveLength(0);
+    }
   });
 
   it('with it all four are there, also when the permissions come late', async () => {

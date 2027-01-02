@@ -19,6 +19,7 @@ vi.mock('../../../stores/auth', () => ({
 }));
 
 import MonitorsTab from './MonitorsTab';
+import { FeatureReadOnlyContext } from './featureEditing';
 
 const show = async (orgId?: string | null) => {
   render(<MonitorsTab orgId={orgId} policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
@@ -65,4 +66,19 @@ it.each([
   await show('org-1');
   expect(screen.queryAllByTestId('monitors-tab-create')).toHaveLength(offered ? 1 : 0);
   expect(screen.getByTestId('monitors-tab-attach-select')).toBeEnabled();
+});
+
+it.each([
+  ['alerts:read', 1],
+  // Both reads would be refused.
+  ['devices:read', 0],
+])('a reader of the policy with %s sees %i list of what waits for conversion', async (grant, lists) => {
+  h.granted.add(grant);
+  render(
+    <FeatureReadOnlyContext.Provider value>
+      <MonitorsTab policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />
+    </FeatureReadOnlyContext.Provider>,
+  );
+  await screen.findByRole('option', { name: /High CPU/ });
+  expect(screen.queryAllByTestId('monitors-tab-conversion-reading')).toHaveLength(lists);
 });

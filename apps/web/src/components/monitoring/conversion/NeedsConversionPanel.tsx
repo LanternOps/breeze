@@ -16,16 +16,18 @@ export interface NeedsConversionPanelProps {
   policyId: string;
   /** False when the policy has no legacy link — nothing renders and nothing is fetched. */
   hasLegacyRows: boolean;
+  /** The viewer may not change this policy: what waits is shown, and nothing that writes. */
+  readOnly?: boolean;
   /** Fired after a successful convert or retirement so the tab reloads its links. */
   onChanged: () => void;
 }
 
 type Load = { status: 'idle' | 'loading' | 'ready' | 'error'; error?: string };
 
-export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChanged }: NeedsConversionPanelProps) {
+export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly = false, onChanged }: NeedsConversionPanelProps) {
   const { t } = useTranslation(['monitoring', 'common']);
   // Convert and Retire; what would be converted is for readers too.
-  const mayConvert = usePermissions().can('alerts', 'write');
+  const mayConvert = usePermissions().can('alerts', 'write') && !readOnly;
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [preview, setPreview] = useState<PolicyConversionPreview | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'idle' });

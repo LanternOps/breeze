@@ -10,12 +10,14 @@ import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadErr
 import { LoadErrorState } from '../../shared/states/LoadErrorState';
 import { StateRegion } from '../../shared/states/StateRegion';
 import { conversionFriendly, conversionPaths, fetchLedgerPage, type ConversionLedgerEntry } from './conversionApi';
-export default function ConversionLedger({ orgId, policyId, sourceTable, revision = 0, onChanged }: {
+export default function ConversionLedger({ orgId, policyId, sourceTable, revision = 0, readOnly = false, onChanged }: {
   orgId?: string; policyId?: string; sourceTable?: ConversionLedgerEntry['sourceTable']; revision?: number; onChanged?: () => void;
+  /** The viewer may not change the policy the history belongs to. */
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation(['monitoring', 'common']);
   // POST /conversion/:id/revert; the history itself is for readers too.
-  const mayUndo = usePermissions().can('alerts', 'write');
+  const mayUndo = usePermissions().can('alerts', 'write') && !readOnly;
   const [rows, setRows] = useState<ConversionLedgerEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

@@ -485,8 +485,8 @@ describe('MonitorsTab — inheritance switch (W05c2)', () => {
 });
 
 vi.mock('../../monitoring/conversion/NeedsConversionPanel', () => ({
-  default: (p: { hasLegacyRows: boolean; onChanged: () => void }) => (
-    <div data-testid="needs-conversion-panel" data-legacy={String(p.hasLegacyRows)}>
+  default: (p: { hasLegacyRows: boolean; readOnly?: boolean; onChanged: () => void }) => (
+    <div data-testid="needs-conversion-panel" data-legacy={String(p.hasLegacyRows)} data-read-only={String(p.readOnly)}>
       <button type="button" data-testid="needs-conversion-panel-changed" onClick={p.onChanged}>changed</button>
     </div>
   ),
@@ -503,15 +503,21 @@ describe('MonitorsTab — conversion after legacy feature retirement', () => {
     expect(reporter).not.toHaveBeenCalledWith(true);
   });
 
-  it('a read-only viewer gets no conversion controls (#12469)', async () => {
+  it('a read-only viewer reads what waits for conversion, outside the locked form, and is offered no control (#12469)', async () => {
     render(
       <FeatureReadOnlyContext.Provider value>
         <MonitorsTab {...baseProps} siblingLinks={[]} />
       </FeatureReadOnlyContext.Provider>,
     );
-    await screen.findByRole('heading', { name: 'Monitors' });
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByTestId('needs-conversion-panel')).toBeNull();
+    const panel = await screen.findByTestId('needs-conversion-panel');
+    expect(panel).toHaveAttribute('data-read-only', 'true');
+    // In the locked form Retry and "more" could not be pressed.
+    expect(panel.closest('fieldset')).toBeNull();
+  });
+
+  it('a person who may change the policy gets the panel with its controls', async () => {
+    render(<MonitorsTab {...baseProps} siblingLinks={[]} />);
+    expect(await screen.findByTestId('needs-conversion-panel')).toHaveAttribute('data-read-only', 'false');
   });
 
   it('checks conversion state even when retired feature links are absent', async () => {
