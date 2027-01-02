@@ -205,7 +205,7 @@ const ACTION_DISPLAY: Record<string, string> = {
   'ai.session.unflag': 'Unflagged a Breeze AI conversation',
   'ai.message.interrupt': 'Stopped AI response',
   'ai.command.executed': 'AI queued a command',
-  'ai.script.executed': 'Requested an AI-assisted script run',
+  'ai.script.executed': 'Requested a script run (AI or flow)',
   'ai.external_tool.call': 'AI called an external tool',
   'ai.plan_approval.update': 'Updated AI plan approval',
   'ai.plan.abort': 'Aborted AI plan',

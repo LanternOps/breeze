@@ -1272,7 +1272,7 @@
       "ai.session.unflag": "Markierung einer Unterhaltung mit Breeze AI entfernt",
       "ai.message.interrupt": "KI-Antwort gestoppt",
       "ai.command.executed": "KI hat einen Befehl eingereiht",
-      "ai.script.executed": "KI-gestützte Skriptausführung angefordert",
+      "ai.script.executed": "Skriptausführung angefordert (KI oder Ablauf)",
       "ai.external_tool.call": "KI hat ein externes Tool aufgerufen",
       "ai.plan_approval.update": "KI-Planfreigabe aktualisiert",
       "ai.plan.abort": "KI-Plan abgebrochen",

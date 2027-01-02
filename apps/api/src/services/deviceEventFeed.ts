@@ -638,7 +638,7 @@ const shownNames: Record<string, string> = {
   'backup.restore.cancel': 'Cancelled a restore',
   'backup.restore.unattested_override': 'Confirmed restore of an unverified snapshot',
   'ai.command.executed': 'AI queued a command',
-  'ai.script.executed': 'Requested an AI-assisted script run',
+  'ai.script.executed': 'Requested a script run (AI or flow)',
   'script.run': 'Ran script',
   'script.execute': 'Requested a script run on device',
   'script.create': 'Created script',

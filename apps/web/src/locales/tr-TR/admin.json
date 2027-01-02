@@ -1272,7 +1272,7 @@
       "ai.session.unflag": "Bir Breeze AI görüşmesinin işaretini kaldırdı",
       "ai.message.interrupt": "AI yanıtı durduruldu",
       "ai.command.executed": "AI bir komutu kuyruğa aldı",
-      "ai.script.executed": "AI destekli betik çalıştırması istendi",
+      "ai.script.executed": "Betik çalıştırması istendi (AI veya akış)",
       "ai.external_tool.call": "AI harici bir araç çağırdı",
       "ai.plan_approval.update": "AI plan onayı güncellendi",
       "ai.plan.abort": "AI planı iptal edildi",
