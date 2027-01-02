@@ -51,6 +51,7 @@ import { TICKET_FOCUS_SUBJECT_ID } from './TicketFocusHeader';
 import { useTicketRowActions } from './ticketRowActions';
 import { SortedByDueDate } from './TicketRowSummary';
 import { assignTicketToMe, deleteTicket } from './ticketRowRequests';
+import { useOptionList } from './useOptionList';
 import { UNCHANGED, categoryRefusal, showBulkOutcomeToast, withLeftOut, type BulkResult, type LeftOut } from './ticketBulkOutcome';
 import {
   NO_BULK_CHOICE, bulkQuestionTitle, bulkTargetsNote, chosenBulkChange, hasBulkValue,
@@ -69,6 +70,7 @@ import { formatNumber } from '@/lib/i18n/format';
 const stripHash = (hash: string): string => hash.replace(/^#/, '');
 
 const TICKET_READS = ['tickets'] as const;
+const NO_CATEGORIES: never[] = [];
 // `#site=<id>` (#14528): the queue lists only tickets on that site's devices.
 // The site resolves, and the header switches to its organization, before the
 // queue reads anything (spec 2026-12-19 §4.4).
@@ -230,10 +232,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const siteFilter = siteFromHash.siteId;
   const siteHeld = !siteFromHash.canRead || (queueHash.siteId !== undefined && siteFilter === undefined);
   const siteNamed = siteStatus !== 'none' && siteStatus !== 'reading';
-  const [categories, setCategories] = useState<Array<{ id: string; name: string; isActive?: boolean }>>([]);
+  // Filter options load once reads are allowed (under a site, once the header
+  // shows its organization); a field of the ticket says when its list could not be read.
+  const mayReadOptions = !siteHeld && ticketsRead === 'ask';
+  const categoryList = useOptionList<{ id: string; name: string; isActive?: boolean }>(mayReadOptions ? '/ticket-categories' : null);
+  const categories = categoryList.rows ?? NO_CATEGORIES;
   const activeCategories = useMemo(() => categories.filter((cat) => cat.isActive !== false), [categories]);
   // null = assignee select hidden (e.g. caller lacks USERS_READ); graceful degradation, no error UI.
-  const [assignees, setAssignees] = useState<UserOption[] | null>(null);
+  const { rows: assignees, readAgain: readAssigneesAgain } = useOptionList<UserOption>(mayReadOptions ? '/users' : null);
   // Bulk selection (UI brief §6): checkbox column + slide-up action bar.
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(new Set());
   // The board's active row (roving focus): j/k move it, Enter opens it.
@@ -270,31 +276,6 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const savedScroll = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const fillHeight = useFillAvailableHeight(rootRef);
-
-  // Filter options load once reads are allowed (under a site, once the header
-  // shows its organization); failures degrade per-select (not critical path).
-  useEffect(() => {
-    if (siteHeld || ticketsRead !== 'ask') return;
-    let cancelled = false;
-    const readJson = async (res: Response): Promise<unknown> => (res.ok ? res.json() : null);
-    void (async () => {
-      const [catRes, userRes] = await Promise.allSettled([
-        fetchWithAuth('/ticket-categories').then(readJson),
-        fetchWithAuth('/users').then(readJson)
-      ]);
-      if (cancelled) return;
-      if (catRes.status === 'fulfilled' && catRes.value) {
-        const body = catRes.value as { data?: Array<{ id: string; name: string; isActive?: boolean }> };
-        setCategories(body.data ?? []);
-      }
-      if (userRes.status === 'fulfilled' && userRes.value) {
-        const body = userRes.value as { data?: UserOption[] };
-        const rows = Array.isArray(body) ? body : body.data;
-        if (Array.isArray(rows)) setAssignees(rows.filter((u) => u.id));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [siteHeld, ticketsRead]);
 
   // The /tickets query for the current tab + filters, without the page; null on the
   // review tab, which isn't a ticket query (InboundReviewQueue loads its own data).
@@ -1400,6 +1381,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 refreshToken={paneRefresh}
                 assignees={assignees}
                 categories={activeCategories}
+                readListAgain={{ assignees: readAssigneesAgain, categories: categoryList.readAgain }}
                 onTicketPatched={onWorkbenchPatched}
                 onDeleted={onWorkbenchDeleted}
                 onMerged={onWorkbenchMerged}

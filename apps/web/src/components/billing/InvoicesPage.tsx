@@ -4,6 +4,7 @@ import '../../lib/i18n';
 import { formatNumber } from '../../lib/i18n/format';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
+import { organizationName } from '@/lib/organizationName';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -158,6 +159,7 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
   const canOfferBulkPush = can('invoices', 'write') && can('accounting', 'manage') && !isOrgScoped;
   const pushProvider = useActivePushProvider(canOfferBulkPush);
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsSettled, setOrgsSettled] = useState(false);
   // The host that knows its organization spares the read of them all.
   const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
@@ -251,8 +253,8 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
   const shownRefusal = mode === 'assemble' && refused?.of === assembleWork ? refused : null;
 
   const orgName = useCallback(
-    (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
-    [orgs],
+    (id: string) => organizationName(orgs, id, orgsSettled),
+    [orgs, orgsSettled],
   );
 
   const loadOrgs = useCallback(async () => {
@@ -263,6 +265,7 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
       const messageNow = () => stableT('invoicesPage.errors.loadOrganizations');
       showToast({ type: 'error', message: messageNow(), messageNow });
+      setOrgsSettled(true);
       return;
     }
     // Now pages through every organization the caller can see, but a
@@ -278,6 +281,7 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
       if (lockedOrg?.id) list.unshift(lockedOrg);
     }
     setOrgs(list);
+    setOrgsSettled(true);
   }, [stableT, lockedOrgId]);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);

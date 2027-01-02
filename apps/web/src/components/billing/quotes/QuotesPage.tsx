@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
+import { organizationName } from '@/lib/organizationName';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { useOrgStore } from '../../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -110,6 +111,7 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
   const { can } = usePermissions();
   const canWrite = can('quotes', 'write');
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsSettled, setOrgsSettled] = useState(false);
   // The host that knows its organization spares the read of them all.
   const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
@@ -180,8 +182,8 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
   });
 
   const orgName = useCallback(
-    (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
-    [orgs],
+    (id: string) => organizationName(orgs, id, orgsSettled),
+    [orgs, orgsSettled],
   );
 
   const loadOrgs = useCallback(async () => {
@@ -192,6 +194,7 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
       const messageNow = () => stableT('quotes.page.errors.loadOrganizations');
       showToast({ type: 'error', message: messageNow(), messageNow });
+      setOrgsSettled(true);
       return;
     }
     // Now pages through every organization the caller can see, but a
@@ -207,6 +210,7 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       if (lockedOrg?.id) list.unshift(lockedOrg);
     }
     setOrgs(list);
+    setOrgsSettled(true);
   }, [stableT, lockedOrgId]);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
