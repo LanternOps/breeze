@@ -178,7 +178,7 @@
     "unflagConversation": "Retirer le signalement de la conversation",
     "flagConversation": "Signaler la conversation pour examen",
     "flaggedLocked": "Signalée pour examen. Seul votre fournisseur de services peut retirer le signalement.",
-    "closeShortcut": "Fermeture (Cmd+Shift+A)",
+    "closeShortcut": "Fermeture ({{keys}})",
     "searchPlaceholder": "Rechercher des conversations...",
     "noResults": "Aucun résultat trouvé",
     "untitledConversation": "Conversation sans titre",
@@ -621,7 +621,7 @@
     "renameHint": "Double-cliquez pour renommer"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Nouvel onglet (Cmd+Shift+N)",
+    "newTabShortcut": "Nouvel onglet ({{keys}})",
     "new": "Nouveau"
   },
   "createTicketFromChatModal": {

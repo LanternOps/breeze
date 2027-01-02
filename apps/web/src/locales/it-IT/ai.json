@@ -178,7 +178,7 @@
     "unflagConversation": "Rimuovi segnalazione conversazione",
     "flagConversation": "Segnala conversazione per revisione",
     "flaggedLocked": "Segnalata per la revisione. Solo il fornitore di servizi può rimuovere la segnalazione.",
-    "closeShortcut": "Chiudi (Cmd+Shift+A)",
+    "closeShortcut": "Chiudi ({{keys}})",
     "searchPlaceholder": "Cerca conversazioni...",
     "noResults": "Nessun risultato trovato",
     "untitledConversation": "Conversazione senza titolo",
@@ -621,7 +621,7 @@
     "renameHint": "Fai doppio clic per rinominare"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Nuova scheda (Cmd+Shift+N)",
+    "newTabShortcut": "Nuova scheda ({{keys}})",
     "new": "Nuova"
   },
   "createTicketFromChatModal": {

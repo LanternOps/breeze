@@ -72,7 +72,7 @@ describe('the "+" menu', () => {
     renderBar(1);
     const trigger = screen.getByTestId('workspace-new-tab-menu');
     expect(trigger).toHaveTextContent('New');
-    expect(trigger).toHaveAttribute('title', 'New tab (Cmd+Shift+N)');
+    expect(trigger).toHaveAttribute('title', 'New tab (Ctrl+Shift+N)');
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
     await user.click(trigger);
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['New chat', 'Open a past conversation']);

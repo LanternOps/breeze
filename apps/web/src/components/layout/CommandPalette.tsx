@@ -39,6 +39,7 @@ import { dialogInHash, setDevicesDialogHash } from '../devices/devicesDialogHash
 import { currentSiteAddress } from '../../lib/siteAddress';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
 import { identifierLookup } from '../../lib/paletteIdentifiers';
+import { modifierKey } from '../../lib/keyboard/shortcutKeys';
 import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useUiStore } from '../../stores/uiStore';
@@ -508,7 +509,7 @@ export default function CommandPalette() {
 
   useEffect(() => {
     if (typeof navigator !== 'undefined') {
-      setModifierLabel(/mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl');
+      setModifierLabel(modifierKey());
     }
   }, []);
 

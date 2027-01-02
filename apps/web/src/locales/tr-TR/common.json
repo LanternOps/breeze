@@ -862,10 +862,10 @@
       "menu": "Menü",
       "openMenu": "Gezinme menüsünü aç",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Yardım ve dokümanlar",
       "ticketReply": "Bilet yanıtı",
-      "helpTitle": "Yardım ve Belgeler (Cmd+Shift+H)",
+      "helpTitle": "Yardım ve Belgeler ({{keys}})",
       "theme": "Tema",
       "themeOptions": {
         "light": "Işık",
@@ -2630,7 +2630,7 @@
       "HelpPanel": {
         "documentation": "Belgeler",
         "openInNewTab": "Yeni sekmede aç",
-        "closeShortcut": "Kapat (Cmd+Shift+H)",
+        "closeShortcut": "Kapat ({{keys}})",
         "loadError": "Yan paneldeki belgeler yüklenemedi.",
         "embedBlocked": "Katıştırılmış dokümanlar bu uygulama kaynağında engellendi. Bunun yerine sayfayı yeni bir sekmede açın."
       }
@@ -2969,7 +2969,7 @@
           },
           "search": {
             "title": "İstediğiniz şeyi arayın",
-            "description": "Cihazları, biletleri, komut dosyalarını, uyarıları veya ayarları anında bulmak için Cmd+K tuşlarına basın."
+            "description": "Cihazları, biletleri, komut dosyalarını, uyarıları veya ayarları anında bulmak için {{keys}} tuşlarına basın."
           },
           "switchOrgs": {
             "title": "Kuruluşları değiştir",
@@ -2977,7 +2977,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Filonuzla ilgili sorular sorun, sorunları giderin veya raporlar oluşturun. İstediğiniz zaman ⌘⇧A tuşlarına basın."
+            "description": "Filonuzla ilgili sorular sorun, sorunları giderin veya raporlar oluşturun. İstediğiniz zaman {{keys}} tuşlarına basın."
           }
         },
         "skipTour": "Turu atla",

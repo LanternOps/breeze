@@ -862,10 +862,10 @@
       "menu": "Menu",
       "openMenu": "Open navigation menu",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Help and docs",
       "ticketReply": "Ticket reply",
-      "helpTitle": "Help & Docs (Cmd+Shift+H)",
+      "helpTitle": "Help & Docs ({{keys}})",
       "theme": "Theme",
       "themeOptions": {
         "light": "Light",
@@ -2630,7 +2630,7 @@
       "HelpPanel": {
         "documentation": "Documentation",
         "openInNewTab": "Open in new tab",
-        "closeShortcut": "Close (Cmd+Shift+H)",
+        "closeShortcut": "Close ({{keys}})",
         "loadError": "Could not load documentation in the side panel.",
         "embedBlocked": "Embedded docs are blocked on this app origin. Open the page in a new tab instead."
       }
@@ -2969,7 +2969,7 @@
           },
           "search": {
             "title": "Search anything",
-            "description": "Press Cmd+K to instantly find devices, tickets, scripts, alerts, or settings."
+            "description": "Press {{keys}} to instantly find devices, tickets, scripts, alerts, or settings."
           },
           "switchOrgs": {
             "title": "Switch organizations",
@@ -2977,7 +2977,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Ask about your fleet in plain language, troubleshoot issues, or generate reports. Press ⌘⇧A anywhere."
+            "description": "Ask about your fleet in plain language, troubleshoot issues, or generate reports. Press {{keys}} anywhere."
           }
         },
         "skipTour": "Skip tour",

@@ -178,7 +178,7 @@
     "unflagConversation": "Konuşmanın işaretini kaldır",
     "flagConversation": "Konuşmayı incelenmek üzere işaretle",
     "flaggedLocked": "İncelenmek üzere işaretlendi. İşareti yalnızca hizmet sağlayıcınız kaldırabilir.",
-    "closeShortcut": "Kapat (Cmd+Shift+A)",
+    "closeShortcut": "Kapat ({{keys}})",
     "searchPlaceholder": "Konuşmaları arayın...",
     "noResults": "Sonuç bulunamadı",
     "untitledConversation": "Başlıksız görüşme",
@@ -621,7 +621,7 @@
     "renameHint": "Yeniden adlandırmak için çift tıklayın"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Yeni sekme (Cmd+Shift+N)",
+    "newTabShortcut": "Yeni sekme ({{keys}})",
     "new": "Yeni"
   },
   "createTicketFromChatModal": {

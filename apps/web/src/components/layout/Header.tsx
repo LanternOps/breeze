@@ -39,6 +39,7 @@ import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useJwtClaims } from '../../lib/authScope';
+import { useShortcutKeys } from '../../lib/keyboard/shortcutKeys';
 import { claimDock, releaseDock, useDockStore } from '../../stores/dockStore';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useHelpStore } from '../../stores/helpStore';
@@ -76,6 +77,7 @@ interface LogoutBearerLease {
 
 export default function Header() {
   const { t } = useTranslation('common');
+  const keys = useShortcutKeys();
   const [mounted, setMounted] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>('system');
   // Interface density: account-wide preference (breeze.density) shared with
@@ -456,7 +458,7 @@ export default function Header() {
             data-testid="ai-assistant-toggle"
             onClick={toggleAi}
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
-            title={t('layout.header.aiTitle')}
+            title={t('layout.header.aiTitle', { keys: keys('Shift+A') })}
             aria-label={t('layout.header.ai')}
             aria-pressed={isAiOpen}
           >
@@ -473,7 +475,7 @@ export default function Header() {
             type="button"
             onClick={toggleHelp}
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
-            title={t('layout.header.helpTitle')}
+            title={t('layout.header.helpTitle', { keys: keys('Shift+H') })}
             aria-label={t('layout.header.help')}
             aria-pressed={isHelpOpen}
           >

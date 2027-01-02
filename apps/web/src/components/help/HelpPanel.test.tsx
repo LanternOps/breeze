@@ -39,6 +39,14 @@ describe('HelpPanel keyboard shortcut', () => {
 
     expect(screen.getByText('Documentação')).toBeInTheDocument();
   });
+  it.each([['MacIntel', 'Cmd'], ['Win32', 'Ctrl']])('on %s its close button names %s', (platform, modifier) => {
+    const system = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+    useHelpStore.setState({ isOpen: true });
+    render(<HelpPanel />);
+    expect(screen.getByRole('button', { name: `Close (${modifier}+Shift+H)` })).toHaveAttribute('title', `Close (${modifier}+Shift+H)`);
+    system.mockRestore();
+  });
+
   it('Cmd+Shift+H (uppercase H) toggles the panel open', () => {
     render(<HelpPanel />);
     expect(useHelpStore.getState().isOpen).toBe(false);

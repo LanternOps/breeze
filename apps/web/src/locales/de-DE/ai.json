@@ -178,7 +178,7 @@
     "unflagConversation": "Markierung der Unterhaltung aufheben",
     "flagConversation": "Unterhaltung zur Überprüfung markieren",
     "flaggedLocked": "Zur Überprüfung markiert. Nur Ihr Dienstleister kann die Markierung aufheben.",
-    "closeShortcut": "Schließen (Cmd+Shift+A)",
+    "closeShortcut": "Schließen ({{keys}})",
     "searchPlaceholder": "Unterhaltungen suchen…",
     "noResults": "Keine Ergebnisse gefunden",
     "untitledConversation": "Unbenannte Unterhaltung",
@@ -621,7 +621,7 @@
     "renameHint": "Doppelklicken zum Umbenennen"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Neuer Tab (Cmd+Shift+N)",
+    "newTabShortcut": "Neuer Tab ({{keys}})",
     "new": "Neu"
   },
   "createTicketFromChatModal": {
