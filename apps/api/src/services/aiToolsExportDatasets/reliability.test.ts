@@ -42,6 +42,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1, D2],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -123,7 +124,7 @@ describe('reliability_scores', () => {
   it('second page starts strictly after the last device id', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1, D2]));
     runExportQuery.mockResolvedValueOnce([scoreRow(D1), scoreRow(D2)]).mockResolvedValueOnce([]);
-    const pager = await reliabilityScoresAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await reliabilityScoresAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.rows).toHaveLength(1);
     expect(first.nextCursor).not.toBeNull();
@@ -187,7 +188,7 @@ describe('reliability_history', () => {
   it('cursor carries collected_at::text and the next page uses keysetBefore', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([historyRow(1), historyRow(2, '2026-11-09 00:00:00')]).mockResolvedValueOnce([]);
-    const pager = await reliabilityHistoryAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await reliabilityHistoryAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.nextCursor).not.toBeNull();
     await pager(first.nextCursor);
@@ -332,7 +333,7 @@ describe('reliability_events', () => {
     }));
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.slice(0, 4)).mockResolvedValue([]);
-    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.rows).toHaveLength(4);
     expect(cursorOf(first.nextCursor)).toEqual(['2026-11-10 00:00:05', id(304), '0']);
@@ -347,7 +348,7 @@ describe('reliability_events', () => {
     const r2 = eventsHistory(H2, { collectedAtText: '2026-11-09 00:00:00' });
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([r1, r2]).mockResolvedValueOnce([r1]);
-    const page = await (await reliabilityEventsAdapter.createPager(req({}, { pageSize: 1 })))(null);
+    const page = await (await reliabilityEventsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 })))(null);
     expect(page.rows).toEqual([]);
     expect(cursorOf(page.nextCursor)).toEqual([r1.collectedAtText, H1, '0']);
   });
@@ -369,7 +370,7 @@ describe('reliability_events', () => {
     // Key query sees A (the cursor row), B and C; the arrays query finds only B.
     runExportQuery.mockResolvedValueOnce([a, b, c]).mockResolvedValueOnce([b]);
     // pageSize 1: budget 4. need = 4 + offset 1 = 5; A 3 + B 3 = 6 > 5, so A and B are chosen.
-    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const page = await pager(cursorFor([a.collectedAtText, H1, '1']));
     expect(page.rows.map((r) => r.historyId)).toEqual([H2, H2, H2]);
     expect(cursorOf(page.nextCursor)).toEqual([b.collectedAtText, H2, '0']);
@@ -390,7 +391,7 @@ describe('reliability_events', () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValue([a, b]);
     // pageSize 100: budget 400. Resuming A at 300 leaves 200 of A; B must be read too.
-    const page = await (await reliabilityEventsAdapter.createPager(req({}, { pageSize: 100 })))(cursorFor([a.collectedAtText, H1, '300']));
+    const page = await (await reliabilityEventsAdapter.createPager(req({}, { pageSize: 100, maxRows: 200_000 })))(cursorFor([a.collectedAtText, H1, '300']));
     expect(compiled(1).params).toContainEqual([H1, H2]);
     expect(page.rows).toHaveLength(400);
     expect(cursorOf(page.nextCursor)).toEqual([b.collectedAtText, H2, '200']);
@@ -515,7 +516,7 @@ describe('reliability_events', () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     // pageSize 100: budget 400. Each page runs the key query, then the arrays query.
     runExportQuery.mockResolvedValueOnce([rowA, rowB]).mockResolvedValueOnce([rowA, rowB]);
-    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 100 }));
+    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 100, maxRows: 200_000 }));
     const p1 = await pager(null);
     expect(p1.rows).toHaveLength(400);
     // Row A is fully consumed; the cursor must resume strictly after A, not after B.
@@ -531,7 +532,7 @@ describe('reliability_events', () => {
     const fresh = Array.from({ length: 700 }, (_, n) => ({ type: 'bsod', timestamp: new Date(Date.UTC(2026, 10, 9) + n * 1000).toISOString() }));
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValue([eventsHistory(H1, { crashEvents: [...old, ...fresh], appHangs: [], serviceFailures: [], hardwareErrors: [] })]);
-    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 100 })); // budget 400
+    const pager = await reliabilityEventsAdapter.createPager(req({}, { pageSize: 100, maxRows: 200_000 })); // budget 400
     const out: Array<Record<string, unknown>> = [];
     let cursor: string | null = null;
     let guard = 0;

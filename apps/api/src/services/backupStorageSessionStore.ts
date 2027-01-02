@@ -22,7 +22,8 @@ import {
   joinedAttestation,
   snapshotPredatesDeviceIncarnationSql,
 } from './backupRestoreIntegrity';
-import { evaluateStorageSessionBudget } from './backupStorageSessionBudget';
+import { storageSessionBoost } from './backupStorageSessionBoost';
+import { getAdmissionRuntime } from './admission/admissionRuntime';
 import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { loadOriginKeyRootRows, type KeyRootPair } from './backupOriginKeyRoots';
 import { isSnapshotWriteInFlight } from './backupSnapshotIdReservations';
@@ -292,7 +293,7 @@ export const drizzleBrokeredReadStore: BrokeredReadStore = {
       .limit(1)
       .for('update');
     if (!row) return null;
-    const decision = evaluateStorageSessionBudget(row, request, now);
+    const decision = storageSessionBoost.evaluate(row, request, now, getAdmissionRuntime());
     if (decision.kind !== 'granted') return decision;
     await db
       .update(backupStorageSessions)

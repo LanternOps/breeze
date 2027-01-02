@@ -136,3 +136,41 @@ describe('buildBe9Recommendations affectedByOrg', () => {
     expect(byOrg?.has(ORG_B)).toBe(false);
   });
 });
+
+describe('buildBe9Recommendations: devices with no data', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const ok = { score: 100 };
+  const gap = (score: number) => ({ score, dataGap: 'not read', evidence: {} });
+  const item = (deviceId: string, factors: Record<string, unknown>) => ({
+    deviceId, orgId: ORG_A, capturedAt: T0.toISOString(),
+    factors: { av_health: ok, firewall: ok, encryption: ok, password_policy: ok, admin_exposure: ok, patch_compliance: ok, open_ports: ok, os_currency: ok, ...factors },
+  });
+  const noThreats = () => vi.mocked(db.select).mockReturnValue({
+    from: () => ({ innerJoin: () => ({ where: () => ({ orderBy: () => Promise.resolve([]) }) }) }),
+  } as never);
+
+  it('are not affected, and are counted apart per category and once overall', async () => {
+    noThreats();
+    vi.mocked(listLatestSecurityPosture).mockResolvedValue([
+      item('d1', { firewall: { score: 0 } }),
+      item('d2', { firewall: gap(50), encryption: gap(50) }),
+      item('d3', { firewall: gap(50) }),
+      item('d4', {}),
+    ] as never);
+    const built = await buildBe9Recommendations(auth);
+    expect(built.recommendations.map((r) => [r.category, r.affectedDevices, r.noDataDevices])).toEqual([['firewall', 1, 2]]);
+    expect(built.noData).toEqual({ devices: 2, categories: [{ category: 'firewall', devices: 2 }, { category: 'encryption', devices: 1 }] });
+    // The breakdown per organization counts the affected device alone.
+    expect(built.affectedByOrg!.get('rec-enable-firewall')!.get(ORG_A)!.affectedDevices).toBe(1);
+  });
+
+  it('exposure: a measured problem beside a missing reading is still a problem', async () => {
+    noThreats();
+    vi.mocked(listLatestSecurityPosture).mockResolvedValue([
+      item('d1', { open_ports: gap(60), os_currency: { score: 45, evidence: { osVersion: 'Windows 7' } } }),
+      item('d2', { open_ports: gap(60) }),
+    ] as never);
+    const built = await buildBe9Recommendations(auth);
+    expect(built.recommendations.map((r) => [r.category, r.affectedDevices, r.noDataDevices])).toEqual([['vulnerability_management', 1, 1]]);
+  });
+});

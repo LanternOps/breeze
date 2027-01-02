@@ -1,32 +1,46 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Filter,
   Loader2,
-  Search,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import { cn, friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
+import { cn } from "@/lib/utils";
+import { rowsIn } from "./readListBody";
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { runAction, ActionError } from "@/lib/runAction";
 import { showToast } from "../shared/Toast";
-import AccessDenied from "../shared/AccessDenied";
+import { EmptyState } from "../shared/EmptyState";
+import { NoMatchState, ReadRegion, StateRegion, readBody, useRead } from "../shared/states";
+import { UnreadableFilterState } from "../shared/filter/UnreadableFilterState";
+import type { FilterBarState } from "../shared/filter/types";
+import ThreatFilterBar from "./ThreatFilterBar";
+import { THREATS_TAB_LINK } from "./scansHash";
+import { useThreatFilter } from "./useThreatFilter";
+import ThreatsPager from "./ThreatsPager";
+import { severityLabel, threatCategoryLabel, threatStatusLabel } from "./securityLabels";
+import { useListPaging } from "./useListPaging";
 import {
   ResponsiveTable,
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
 import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { ThreatActionDialog, type ThreatActionRequest } from "./ThreatActionDialog";
+import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from "./threatRequests";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
-type ThreatStatus = "active" | "quarantined" | "removed";
+type ThreatStatus = "active" | "quarantined" | "removed" | "restored";
 type Threat = {
   id: string;
   deviceId: string;
+  orgId?: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   name: string;
   category: string;
   severity: ThreatSeverity;
@@ -35,23 +49,32 @@ type Threat = {
   filePath: string;
 };
 const severityBadge: Record<ThreatSeverity, string> = {
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 const statusBadge: Record<ThreatStatus, string> = {
-  active: "bg-red-500/15 text-red-700 border-red-500/30",
-  quarantined: "bg-amber-500/20 text-amber-800 border-amber-500/40",
-  removed: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+  active: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  quarantined: "bg-warning/15 text-warning-ink border-warning/40",
+  removed: "bg-success/15 text-success-ink border-success/40",
+  restored: "bg-muted text-muted-foreground border-border",
 };
 function formatDetectedAt(value: string, timezone?: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return formatDateTime(date, { timeZone: timezone });
 }
+const PAGE_SIZE = 100;
+type Pagination = { page: number; limit: number; total: number; totalPages: number };
+type ThreatsAnswer = { threats: Threat[]; total: number; totalPages: number };
+const NO_THREATS: Threat[] = [];
 interface ThreatListProps {
   timezone?: string;
+  /** The page, when the address keeps it. */
+  page?: number;
+  /** `replace`: the page goes with a change of the filter, and is no step of its own. */
+  onPageChange?: (page: number, options?: { replace?: boolean }) => void;
   /**
    * Selects a threat for the detail view (#MSA-3 — `ThreatDetail` shipped in
    * #6573 but was never mounted, so a quarantined threat had no UI path to
@@ -61,79 +84,65 @@ interface ThreatListProps {
    */
   onSelectThreat?: (threatId: string) => void;
 }
-export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps) {
+export default function ThreatList({
+  timezone,
+  onSelectThreat,
+  page: keptPage,
+  onPageChange,
+}: ThreatListProps) {
   const { t } = useTranslation("security");
-  const [query, setQuery] = useState("");
-  const [severityFilter, setSeverityFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [deviceFilter, setDeviceFilter] = useState<string>("all");
-  const [startDate, setStartDate] = useState<string>("");
-  const [endDate, setEndDate] = useState<string>("");
+  const [ownPage, setOwnPage] = useState(1);
+  const page = keptPage ?? ownPage;
+  const goToPage: NonNullable<ThreatListProps["onPageChange"]> = onPageChange ?? setOwnPage;
+  // The filter and the search are in the address, where they outlive this list: it is gone while a threat is open.
+  const { state, supports, path: listPath, deviceName, rememberDevices } = useThreatFilter(THREATS_TAB_LINK, PAGE_SIZE);
+  const { held, setFilter, setSearch, clearFilters } = state;
+  const toFirstPage = useRef(() => {});
+  toFirstPage.current = () => { if (page !== 1) goToPage(1, { replace: true }); };
+  // Another filter starts at page 1. The page goes first, so that the rows are asked for once.
+  const bar = useMemo<FilterBarState>(() => ({
+    ...state,
+    setFilter: (...change) => { toFirstPage.current(); setFilter(...change); },
+    setSearch: (next) => { toFirstPage.current(); setSearch(next); },
+    clearFilters: () => { toFirstPage.current(); clearFilters(); },
+  }), [state, setFilter, setSearch, clearFilters]);
+  const filtered = state.filter !== null || state.search.trim() !== "";
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [threats, setThreats] = useState<Threat[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(false);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const abortRef = useRef<AbortController | null>(null);
-  const fetchThreats = useCallback(async () => {
-    setError(undefined);
-    setErrorKind("none");
-    setLoading(true);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const params = new URLSearchParams({ limit: "100" });
-      if (query.trim()) params.set("search", query.trim());
-      if (severityFilter !== "all") params.set("severity", severityFilter);
-      if (statusFilter !== "all") params.set("status", statusFilter);
-      if (startDate) params.set("startDate", new Date(startDate).toISOString());
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        params.set("endDate", end.toISOString());
-      }
-      const response = await fetchWithAuth(
-        `/security/threats?${params.toString()}`,
-        { signal: controller.signal },
-      );
-      // HttpError (not a bare Error) so a 403 survives the throw and the render
-      // can tell "you may not see this" from "this broke, try again" (#2472).
-      throwIfNotOk(response);
-      const payload = await response.json();
-      let nextThreats: Threat[] = Array.isArray(payload.data)
-        ? payload.data
-        : [];
-      if (deviceFilter !== "all") {
-        nextThreats = nextThreats.filter(
-          (threat) => threat.deviceName === deviceFilter,
-        );
-      }
-      setThreats(nextThreats);
-      setSelectedIds(new Set());
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      // 'denied' renders AccessDenied, which supplies its own copy.
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceFilter, endDate, query, severityFilter, startDate, statusFilter]);
+  const [sending, setSending] = useState(false);
+  const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  // The detail panel beside this list can have a request out for the same threat.
+  const acting = sending || [...selectedIds].some((id) => inFlight.has(threatRequestKey(id)));
+  const answer = useRead<ThreatsAnswer>(listPath === null || page === 1 ? listPath : `${listPath}&page=${page}`, async (url, signal) => {
+    const { data, pagination } = await readBody<{ data?: Threat[]; pagination?: Pagination }>(
+      await fetchWithAuth(url, { signal }),
+    );
+    const rows = rowsIn(data);
+    return { threats: rows, total: pagination?.total ?? rows.length, totalPages: pagination?.totalPages ?? 1 };
+  }, { keepOnFailure: (data) => data.threats.length > 0 });
+  const { read, totalPages, known } = useListPaging(answer, {
+    listKey: listPath ?? "",
+    page,
+    goToPage,
+    rowsOf: (data: ThreatsAnswer) => data.threats.length,
+    pagesOf: (data: ThreatsAnswer) => data.totalPages,
+  });
+  const threats = read.data?.threats ?? NO_THREATS;
+  // Another answer: the ticks, and the question about them, were for other rows.
   useEffect(() => {
-    fetchThreats();
-    return () => abortRef.current?.abort();
-  }, [fetchThreats]);
-  const deviceOptions = useMemo(
-    () =>
-      Array.from(new Set(threats.map((threat) => threat.deviceName))).sort(),
-    [threats],
-  );
+    setSelectedIds(new Set());
+    setQuestion(null);
+  }, [threats]);
+  // A batch can outlast a change of the filters: the read after it takes the
+  // ones on screen at that moment.
+  const reloadRef = useRef(read.reload);
+  reloadRef.current = read.reload;
+  useEffect(() => rememberDevices(threats), [threats, rememberDevices]);
+  // Only an active threat still has its file where it was found.
+  const selectable = threats.filter((threat) => threat.status === "active");
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedIds(new Set(threats.map((threat) => threat.id)));
+      setSelectedIds(new Set(selectable.map((threat) => threat.id)));
     } else {
       setSelectedIds(new Set());
     }
@@ -144,18 +153,26 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     else next.delete(id);
     setSelectedIds(next);
   };
+  const ask = (action: "quarantine" | "remove") => {
+    const targets = threats.filter((threat) => selectedIds.has(threat.id));
+    if (acting || targets.length === 0) return;
+    setQuestion({ action, targets: targets.map((threat) => ({ ...threat, threatName: threat.name })) });
+  };
   // Sequential runAction per id (rather than Promise.all + one throw) so each
   // failure surfaces its own toast instead of one call silently masking the
   // rest, and a single aggregate success toast fires once at the end instead
   // of N toasts for an N-device bulk action.
-  const handleBulkAction = async (action: "quarantine" | "remove") => {
-    if (selectedIds.size === 0) return;
-    setActing(true);
-    setError(undefined);
-    const ids = Array.from(selectedIds);
+  const handleBulkAction = async (action: "quarantine" | "remove", ids: string[]) => {
+    setSending(true);
     let succeeded = 0;
+    const held = claimThreatRequests(ids.map(threatRequestKey));
     try {
       for (const id of ids) {
+        const key = threatRequestKey(id);
+        if (!held.has(key)) {
+          showToast({ message: t("threatActionDialog.threatInFlight"), type: "error" });
+          continue;
+        }
         try {
           await runAction({
             request: () =>
@@ -167,6 +184,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
           // Non-401 ActionErrors were already toasted by runAction; keep going
           // so one failing device doesn't block the rest of the batch.
+        } finally {
+          releaseThreatRequests([key]);
         }
       }
       if (succeeded > 0) {
@@ -175,24 +194,16 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           type: "success",
         });
       }
-      await fetchThreats();
+      // The rows can stay when this read fails, and their ticks were for the batch that is done.
+      setSelectedIds(new Set());
+      reloadRef.current();
     } finally {
-      setActing(false);
+      releaseThreatRequests(held);
+      setSending(false);
     }
   };
-  // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the filter bar and table: falling through would paint an empty
-  // threats list and tell someone who may not see the data that there are no
-  // threats. Fabricated emptiness is worse than an error. (#2472)
-  if (errorKind === "denied") {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <AccessDenied testId="security-threat-list-denied" />
-      </div>
-    );
-  }
   const allSelected =
-    threats.length > 0 && threats.every((threat) => selectedIds.has(threat.id));
+    selectable.length > 0 && selectable.every((threat) => selectedIds.has(threat.id));
   const someSelected = threats.some((threat) => selectedIds.has(threat.id));
   // Row pieces shared by the desktop table and the mobile cards.
   const renderSelectCheckbox = (threat: Threat) => (
@@ -200,6 +211,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
       type="checkbox"
       data-testid={`threat-row-select-${threat.id}`}
       checked={selectedIds.has(threat.id)}
+      disabled={threat.status !== "active"}
+      title={threat.status !== "active" ? t("threatActionDialog.onlyActive") : undefined}
       onChange={(event) => handleSelectOne(threat.id, event.target.checked)}
       onClick={(event) => event.stopPropagation()}
       className="h-4 w-4 rounded border-border"
@@ -216,7 +229,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         }
       : {};
   const renderDevice = (threat: Threat) => (
-    <DeviceCell device={{ id: threat.deviceId, name: threat.deviceName }} showOrg={false} />
+    <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }} showOrg={false} />
   );
   const renderThreatName = (threat: Threat) =>
     onSelectThreat ? (
@@ -241,7 +254,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         severityBadge[threat.severity],
       )}
     >
-      {t(/* i18n-dynamic */ `securityThreatList.${threat.severity}`)}
+      {severityLabel(threat.severity, t)}
     </span>
   );
   const renderStatusBadge = (threat: Threat) => (
@@ -251,104 +264,36 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         statusBadge[threat.status],
       )}
     >
-      {t(/* i18n-dynamic */ `securityThreatList.${threat.status}`)}
+      {threatStatusLabel(threat.status, t)}
     </span>
   );
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
-      {error && (
-        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
             {t("securityThreatList.threats")}
           </h2>
+          {known && !read.error && (
           <p className="text-sm text-muted-foreground">
             {t("securityThreatList.threatsMatchYourFilters", {
-              count: threats.length,
+              count: known.total,
             })}
           </p>
+          )}
         </div>
-        <div className="flex flex-1 flex-col gap-2 lg:flex-row lg:items-center lg:justify-end">
-          <div className="relative w-full lg:w-64">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              placeholder={t("securityThreatList.searchByThreatName")}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <select
-              value={severityFilter}
-              onChange={(event) => setSeverityFilter(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">
-                {t("securityThreatList.allSeverities")}
-              </option>
-              <option value="low">{t("securityThreatList.low")}</option>
-              <option value="medium">{t("securityThreatList.medium")}</option>
-              <option value="high">{t("securityThreatList.high")}</option>
-              <option value="critical">
-                {t("securityThreatList.critical")}
-              </option>
-            </select>
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">{t("securityThreatList.allStatuses")}</option>
-              <option value="active">{t("securityThreatList.active")}</option>
-              <option value="quarantined">
-                {t("securityThreatList.quarantined")}
-              </option>
-              <option value="removed">{t("securityThreatList.removed")}</option>
-            </select>
-            <select
-              value={deviceFilter}
-              onChange={(event) => setDeviceFilter(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">{t("securityThreatList.allDevices")}</option>
-              {deviceOptions.map((device) => (
-                <option key={device} value={device}>
-                  {device}
-                </option>
-              ))}
-            </select>
-            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-              <Filter className="h-4 w-4 text-muted-foreground" />
-              <input
-                type="date"
-                value={startDate}
-                onChange={(event) => setStartDate(event.target.value)}
-                className="bg-transparent text-sm focus:outline-hidden"
-              />
-              <span className="text-muted-foreground">to</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
-                className="bg-transparent text-sm focus:outline-hidden"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={fetchThreats}
-              className="h-10 rounded-md border bg-background px-3 text-sm hover:bg-muted"
-            >
-              {t("securityThreatList.refresh")}
-            </button>
-          </div>
-        </div>
+        {!held && read.error?.kind !== "forbidden" && (
+        <button
+          type="button"
+          onClick={read.reload}
+          className="h-10 self-start rounded-md border bg-background px-3 text-sm hover:bg-muted"
+        >
+          {t("securityThreatList.refresh")}
+        </button>
+        )}
+      </div>
+      <div className="mt-4 flex">
+        <ThreatFilterBar state={bar} supports={supports} deviceName={deviceName} />
       </div>
 
       {selectedIds.size > 0 && (
@@ -359,9 +304,10 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           <button
             type="button"
             data-testid="threat-bulk-quarantine"
-            onClick={() => handleBulkAction("quarantine")}
-            disabled={acting}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            onClick={() => ask("quarantine")}
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {acting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -373,9 +319,10 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           <button
             type="button"
             data-testid="threat-bulk-remove"
-            onClick={() => handleBulkAction("remove")}
-            disabled={acting}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            onClick={() => ask("remove")}
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
             {t("securityThreatList.removeSelected")}
@@ -390,8 +337,26 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         </div>
       )}
 
+      <StateRegion label={t("securityThreatList.threats")} className="mt-6">
+      {held ? (
+        <UnreadableFilterState onClear={bar.clearFilters} testId="security-threat-list-held" />
+      ) : (
+      <ReadRegion
+        read={read}
+        label={t("securityThreatList.threats")}
+        errorTitle={t("securityVulnerabilitiesPage.loadFailed")}
+        layout="rows"
+        size="sm"
+        testId="security-threat-list"
+      >
+        {() => threats.length === 0 ? (
+          filtered ? (
+            <NoMatchState object={t('common:stateParts.objects.threats')} size="sm" variant="plain" onClearFilters={bar.clearFilters} testId="security-threat-list-no-match" />
+          ) : (
+            <EmptyState size="sm" variant="plain" title={t("securityThreatList.noThreatsFound")} testId="security-threat-list-none" />
+          )
+        ) : (
       <ResponsiveTable
-        className="mt-6"
         table={
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
@@ -421,29 +386,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t("securityThreatList.loadingThreats")}
-                    </span>
-                  </td>
-                </tr>
-              ) : threats.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t("securityThreatList.noThreatsFound")}
-                  </td>
-                </tr>
-              ) : (
-                threats.map((threat) => (
+              {threats.map((threat) => (
                   <tr
                     key={threat.id}
                     className={cn(
@@ -459,8 +402,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                       {renderDevice(threat)}
                     </td>
                     <td className="px-4 py-3">{renderThreatName(threat)}</td>
-                    <td className="px-4 py-3 capitalize text-muted-foreground">
-                      {threat.category}
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {threatCategoryLabel(threat.category, t)}
                     </td>
                     <td className="px-4 py-3">{renderSeverityBadge(threat)}</td>
                     <td className="px-4 py-3">{renderStatusBadge(threat)}</td>
@@ -468,26 +411,11 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                       {formatDetectedAt(threat.detectedAt, timezone)}
                     </td>
                   </tr>
-                ))
-              )}
+                ))}
             </tbody>
           </table>
         }
         cards={
-          loading ? (
-            <DataCard>
-              <p className="inline-flex items-center justify-center gap-2 py-2 text-center text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("securityThreatList.loadingThreats")}
-              </p>
-            </DataCard>
-          ) : threats.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t("securityThreatList.noThreatsFound")}
-              </p>
-            </DataCard>
-          ) : (
             threats.map((threat) => (
               <DataCard
                 key={threat.id}
@@ -503,8 +431,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                         <div className="truncate font-semibold">
                           {renderThreatName(threat)}
                         </div>
-                        <div className="truncate text-xs capitalize text-muted-foreground">
-                          {threat.category}
+                        <div className="truncate text-xs text-muted-foreground">
+                          {threatCategoryLabel(threat.category, t)}
                         </div>
                       </div>
                       <div className="shrink-0">
@@ -528,9 +456,37 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                 </div>
               </DataCard>
             ))
-          )
         }
       />
+        )}
+      </ReadRegion>
+      )}
+      </StateRegion>
+      {/* It leads back from a page that could not be read, but not from a refusal. */}
+      {known && read.error?.kind !== "forbidden" && (
+        <div className="mt-4">
+          <ThreatsPager
+            page={page}
+            totalPages={totalPages}
+            total={known.total}
+            onPageChange={goToPage}
+            testId="security-threat-list-pager"
+          />
+        </div>
+      )}
+      {question && (
+        <ThreatActionDialog
+          request={question}
+          onClose={() => setQuestion(null)}
+          onConfirm={() => {
+            setQuestion(null);
+            void handleBulkAction(
+              question.action as "quarantine" | "remove",
+              question.targets.map((target) => target.id),
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

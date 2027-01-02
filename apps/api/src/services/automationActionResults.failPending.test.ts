@@ -19,6 +19,8 @@ function tableName(table: unknown): string {
   return '';
 }
 
+const context = vi.hoisted(() => ({ scope: 'system' as string | undefined }));
+
 vi.mock('../db', () => ({
   db: {
     select: () => ({
@@ -44,7 +46,7 @@ vi.mock('../db', () => ({
       }),
     }),
   },
-  getCurrentDbAccessContext: () => ({ scope: 'system' }),
+  getCurrentDbAccessContext: () => ({ scope: context.scope }),
   runOutsideDbContext: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   withDbTransactionIfHeld: (fn: () => unknown) => fn(),
@@ -53,11 +55,12 @@ vi.mock('../db', () => ({
 const publishEventMock = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('./eventBus', () => ({ publishEvent: publishEventMock }));
 
-import { failPendingAutomationActions } from './automationActionResults';
+import { failPendingAutomationActions, skipLaterAutomationActionsInDispatch } from './automationActionResults';
 
 beforeEach(() => {
   calls.length = 0;
   publishEventMock.mockClear();
+  context.scope = 'system';
 });
 
 describe('failPendingAutomationActions', () => {
@@ -82,5 +85,34 @@ describe('failPendingAutomationActions', () => {
     expect(rendered.params).toEqual(['run-1', 'pending']);
     // Reconciling (and publishing the run's outcome) is the caller's single step.
     expect(publishEventMock).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #15407 — closes a device's later actions inside the dispatch transaction that
+ * recorded its offline skip. It must not take the run row FOR UPDATE: the claim
+ * holds it FOR KEY SHARE, and two devices upgrading at once would deadlock.
+ */
+describe('skipLaterAutomationActionsInDispatch', () => {
+  const input = { runId: 'run-1', deviceId: 'device-1', afterActionIndex: 2, message: 'left out' };
+
+  it('skips the pending later actions of that device in one statement, without locking the run or publishing', async () => {
+    await skipLaterAutomationActionsInDispatch(input);
+
+    expect(calls.map((call) => [call.op, call.table])).toEqual([['update', 'automation_action_results']]);
+    expect(calls[0]!.patch).toMatchObject({
+      status: 'skipped', terminalSource: 'dispatch', message: 'left out', completedAt: expect.any(Date),
+    });
+    const rendered = new PgDialect().sqlToQuery(calls[0]!.where as SQL);
+    expect(rendered.sql).toContain('"automation_action_results"."device_id" = $2');
+    expect(rendered.sql).toContain('"automation_action_results"."action_index" > $3');
+    expect(rendered.params).toEqual(['run-1', 'device-1', 2, 'pending']);
+    expect(publishEventMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses to run outside the dispatch transaction', async () => {
+    context.scope = undefined;
+    await expect(skipLaterAutomationActionsInDispatch(input)).rejects.toThrow('dispatch transaction');
+    expect(calls).toEqual([]);
   });
 });

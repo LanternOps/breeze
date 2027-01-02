@@ -6,7 +6,7 @@ import PsaAlertTicketingCard, { type AlertTicketingView } from './PsaAlertTicket
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -195,6 +195,12 @@ describe('PsaAlertTicketingCard', () => {
     expect(await screen.findByTestId('psa-alert-ticketing-status')).toHaveTextContent(
       "This connection's credentials are incomplete or unreadable. Edit the connection and re-enter them.",
     );
+  });
+
+  it('names the pause of the connection as the reason that no alert tickets are created', async () => {
+    install({ view: makeView({ status: { active: false, reason: 'connection_paused' } }) });
+    render(<PsaAlertTicketingCard connectionId="c1" connectionName="CW" />);
+    expect(await screen.findByTestId('psa-alert-ticketing-status')).toHaveTextContent(/paused, so no new alert tickets/i);
   });
 
   it('shows the partner-wide note, status, and paused banner', async () => {

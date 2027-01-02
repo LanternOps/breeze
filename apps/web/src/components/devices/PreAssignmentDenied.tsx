@@ -2,6 +2,7 @@ import { ShieldAlert } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth';
 import AccessDenied from '../shared/AccessDenied';
+import { hasPermission } from '../../lib/permissions';
 import '../../lib/i18n';
 
 /**
@@ -31,7 +32,17 @@ export default function PreAssignmentDenied({ denial, testId }: { denial: PreAss
   const isSsoOnlyAccount = useAuthStore((s) => s.user?.hasPassword) === false;
   const mfaEnabled = useAuthStore((s) => s.user?.mfaEnabled) === true;
 
-  if (denial === 'permission') return <AccessDenied testId={testId} />;
+  // A partner user who is not a full partner admin and has no devices:write
+  // (the built-in Partner Technician role) is told what the holding area
+  // needs, instead of a bare refusal (#14488 review). `=== false`: unknown
+  // keeps the generic copy.
+  const notPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === false;
+  const permissions = useAuthStore((s) => s.user?.permissions);
+  const roleNeeded = notPartnerWide && permissions !== undefined && !hasPermission(permissions, 'devices', 'write');
+
+  if (denial === 'permission') {
+    return <AccessDenied testId={testId} message={roleNeeded ? t('unassignedDevices.technicianRoleNeeded') : undefined} />;
+  }
 
   return (
     <div

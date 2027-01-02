@@ -53,6 +53,20 @@ export function describeApproverReason(reason: string | null): string | null {
   if (reason === 'legacy_path_on_ios') {
     return 'This phone’s app build doesn’t include hardware attestation yet. Update to the latest version from the App Store, then sign in again.';
   }
+  // This phone still signs with the key it registered before the app could
+  // attest. Its registration works; only the replacement is outstanding.
+  if (reason === 'reattest_needs_sign_in') {
+    return 'This phone can now use a hardware-attested key. Sign out and back in to set it up.';
+  }
+  if (reason === 'reattest_failed' || reason === 'reattest_probe_failed') {
+    return 'This phone could not finish setting up its hardware-attested key, so it kept its existing one. Sign out and back in to try again, and accept the Face ID prompt.';
+  }
+  if (reason === 'attestation_unavailable') {
+    return 'Hardware attestation isn’t available on this phone with this version of the app. Check that Face ID or a fingerprint is set up and allowed for Breeze, and that the app is up to date.';
+  }
+  if (reason === 'attestation_protocol_absent') {
+    return 'This Breeze server is too old to accept hardware attestation. Ask your administrator to update it.';
+  }
   if (reason === 'ownership_unavailable') {
     return 'This phone’s existing approver registration could not be checked with the server, so it was kept and no new one was made. Try again when the server is reachable.';
   }
@@ -93,7 +107,10 @@ export function approverBannerCopy(
       body:
         'This phone is registered and can approve ordinary requests, but its key isn’t hardware-attested, so critical-tier approvals (privileged access, destructive actions) aren’t available from it. This is not about Face ID being switched on.',
       detail,
-      actionLabel: 'Update the app, then sign in again',
+      actionLabel:
+        reason === 'reattest_needs_sign_in'
+          ? 'Sign out and back in'
+          : 'Update the app, then sign in again',
     };
   }
 

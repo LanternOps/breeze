@@ -69,6 +69,15 @@ export const preAssignmentTriageGates = [
 
 export const STEP_UP_REQUIRED_BODY = { error: 'Step-up required', code: 'STEP_UP_REQUIRED' } as const;
 
+/**
+ * A holding-area refusal for a caller without full partner org access. The
+ * console reads `code` to show its own message (#14488 follow-up).
+ */
+export const PARTNER_WIDE_WRITE_DENIED_BODY = {
+  error: PARTNER_WIDE_WRITE_DENIED_MESSAGE,
+  code: 'PARTNER_WIDE_WRITE_DENIED',
+} as const;
+
 export const partnerQuerySchema = z.object({ partnerId: z.string().uuid().optional() });
 
 export type PartnerResolution = { ok: true; partnerId: string } | { ok: false; response: Response };
@@ -80,7 +89,7 @@ export type PartnerResolution = { ok: true; partnerId: string } | { ok: false; r
  */
 export function resolvePartner(c: Context, auth: AuthContext, requested: string | undefined): PartnerResolution {
   if (!canManagePartnerWidePolicies(auth)) {
-    return { ok: false, response: c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403) };
+    return { ok: false, response: c.json(PARTNER_WIDE_WRITE_DENIED_BODY, 403) };
   }
   if (auth.scope === 'system') {
     if (!requested) {

@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, eq, like, desc, sql, gte, lte, or, isNull } from 'drizzle-orm';
+import { and, eq, like, desc, sql, gte, lte, or, isNull, inArray } from 'drizzle-orm';
 import {
   authMiddleware,
   requireMfa,
@@ -19,6 +19,7 @@ import { enqueueMonitorCheck } from '../jobs/monitorWorker';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { buildMonitorCommand } from '../services/monitorCommands';
 import { managedByMonitorResponse } from '../services/monitors/managedRowGuard';
+import { resolveSiteListFilter } from '../services/assetAccessScope';
 import { selectMonitorExecutor } from '../services/networkExecutorSelection';
 
 // --- Helpers ---
@@ -63,6 +64,8 @@ type AuthContext = {
  * #5291 W04 — `network_monitors.org_id` is nullable now (org XOR partner). A
  * partner-wide row owns no org, so it can carry no org-scoped discovered asset
  * and therefore no site; site gating for it is vacuously "no site".
+ *
+ * {@link monitorAtSiteCondition} is this rule as SQL. Change both together.
  */
 async function getMonitorSiteId(monitor: { orgId: string | null; assetId: string | null; siteId?: string | null }): Promise<string | null> {
   if (!monitor.orgId) return null;
@@ -74,6 +77,25 @@ async function getMonitorSiteId(monitor: { orgId: string | null; assetId: string
     .where(and(eq(discoveredAssets.id, monitor.assetId), eq(discoveredAssets.orgId, monitor.orgId)))
     .limit(1);
   return asset?.siteId ?? null;
+}
+
+/**
+ * `getMonitorSiteId(monitor) === siteId` as a WHERE fragment, for the list's
+ * `siteId` filter (#14512): the check's own site, else its asset's current
+ * site. Pinned to the site's organization, which leaves out partner-wide rows.
+ */
+function monitorAtSiteCondition({ siteId, orgId }: { siteId: string; orgId: string }) {
+  const assetsAtSite = db
+    .select({ id: discoveredAssets.id })
+    .from(discoveredAssets)
+    .where(and(eq(discoveredAssets.orgId, orgId), eq(discoveredAssets.siteId, siteId)));
+  return and(
+    eq(networkMonitors.orgId, orgId),
+    or(
+      eq(networkMonitors.siteId, siteId),
+      and(isNull(networkMonitors.siteId), inArray(networkMonitors.assetId, assetsAtSite)),
+    ),
+  )!;
 }
 
 async function hasMonitorSiteAccess(
@@ -214,6 +236,7 @@ const monitorTypes = ['icmp_ping', 'tcp_port', 'http_check', 'dns_check'] as con
 
 const listMonitorsSchema = z.object({
   orgId: z.string().guid().optional(),
+  siteId: z.string().guid().optional(),
   assetId: z.string().guid().optional(),
   monitorType: z.enum(monitorTypes).optional(),
   status: z.enum(['online', 'offline', 'degraded', 'unknown']).optional(),
@@ -267,6 +290,11 @@ monitorRoutes.get(
     const auth = c.get('auth');
     const query = c.req.valid('query');
 
+    const site = query.siteId
+      ? await resolveSiteListFilter(auth, c.get('permissions') as UserPermissions | undefined, query.siteId, query.orgId)
+      : null;
+    if (site && 'error' in site) return c.json({ error: site.error }, site.status);
+
     let inferredOrgId = query.orgId;
     if (!inferredOrgId && query.assetId) {
       const [asset] = await db
@@ -281,6 +309,10 @@ monitorRoutes.get(
       }
       inferredOrgId = asset.orgId;
     }
+    if (site) {
+      if (inferredOrgId && inferredOrgId !== site.orgId) return c.json({ error: 'Site not found' }, 404);
+      inferredOrgId = site.orgId;
+    }
 
     const orgResult = resolveOrgId(auth, inferredOrgId);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
@@ -288,6 +320,7 @@ monitorRoutes.get(
     const conditions: ReturnType<typeof eq>[] = [];
     const ownerCondition = monitorReadOwnerCondition(auth as AuthContext, orgResult.orgId);
     if (ownerCondition) conditions.push(ownerCondition);
+    if (site) conditions.push(monitorAtSiteCondition(site));
     if (query.includeRetired !== 'true') conditions.push(isNull(networkMonitors.retiredAt));
     if (query.assetId) conditions.push(eq(networkMonitors.assetId, query.assetId));
     if (query.monitorType) conditions.push(eq(networkMonitors.monitorType, query.monitorType));

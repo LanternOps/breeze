@@ -57,6 +57,15 @@ export function writeAdmissionStateToHash(state: GroupAdmissionState | null, org
   }
 }
 
+/**
+ * The hash of a partner-wide group's review list after a switch of the header's
+ * organization. The group exists in every scope; the organization that the
+ * filter was narrowed to belongs to the scope before.
+ */
+export function reviewHashAcrossOrgSwitch(hash: string): string {
+  return hashParts(hash).filter((part) => !part.startsWith(`${ADMISSION_ORG_HASH_KEY}=`)).join('&');
+}
+
 /** The Devices list showing `groupId`'s review list, optionally narrowed to one admission state. */
 export function reviewListHref(groupId: string, state?: GroupAdmissionState): string {
   return devicesListHref({

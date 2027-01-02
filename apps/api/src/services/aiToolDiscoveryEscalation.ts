@@ -22,6 +22,7 @@ import {
   isInputAwareTier3,
   resolveActionForTool,
 } from './aiGuardrails';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { getToolTier } from './aiTools';
 
 export function isEscalatedCall(toolName: string, input: Record<string, unknown>): boolean {
@@ -30,6 +31,8 @@ export function isEscalatedCall(toolName: string, input: Record<string, unknown>
   if (baseTier === undefined) return false;
 
   const action = resolveActionForTool(toolName, input);
+  // Refused before every tier (checkGuardrails): there is nothing to approve.
+  if (refusedToolAction(toolName, action)) return false;
   if (action && TIER1_ACTIONS[toolName]?.includes(action)) return false;
   if (isInputAwareTier3(toolName, action, input)) return true;
   if (action && TIER3_ACTIONS[toolName]?.includes(action)) return true;

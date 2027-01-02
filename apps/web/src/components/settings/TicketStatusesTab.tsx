@@ -1,12 +1,15 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChangeTicketSetup } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 import { statusConfig, type TicketStatus } from '../tickets/ticketConfig';
+import { useUnsavedForm } from './unsavedForms';
+import { useDiscardGuard } from './useDiscardGuard';
 
 export interface StatusRow {
   id: string;
@@ -32,15 +35,16 @@ const CORE_STATUS_ORDER = Object.keys(statusConfig) as TicketStatus[];
 const byRank = (a: StatusRow, b: StatusRow) =>
   a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
 
-// Compute the new id order after a one-step move in the FLAT list (all statuses
-// regardless of coreStatus, sorted by current sortOrder). Returns null when the
-// move would fall off either edge. Exported for testing.
-export function moveFlatList(statuses: StatusRow[], id: string, dir: -1 | 1): string[] | null {
+// The new id order of ALL statuses (what the endpoint ranks) after `id` trades
+// places with its neighbour in its own table, the group of its core status.
+// Null at the end of the group. Exported for testing.
+export function moveWithinGroup(statuses: StatusRow[], id: string, dir: -1 | 1): string[] | null {
   const sorted = [...statuses].sort(byRank);
   const idx = sorted.findIndex((s) => s.id === id);
   if (idx === -1) return null;
-  const swap = idx + dir;
-  if (swap < 0 || swap >= sorted.length) return null;
+  let swap = idx + dir;
+  while (sorted[swap] && sorted[swap].coreStatus !== sorted[idx].coreStatus) swap += dir;
+  if (!sorted[swap]) return null;
   const order = sorted.map((s) => s.id);
   [order[idx], order[swap]] = [order[swap], order[idx]];
   return order;
@@ -57,8 +61,11 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 
 const DEFAULT_COLOR = '#1c8a9e';
 
+const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.coreStatus, color: s.color ?? DEFAULT_COLOR });
+
 export default function TicketStatusesTab() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChangeTicketSetup();
   const friendlyCode = (code: string): string | undefined =>
     FRIENDLY_CODE_KEYS[code] ? t(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
   const [statuses, setStatuses] = useState<StatusRow[]>([]);
@@ -70,10 +77,39 @@ export default function TicketStatusesTab() {
   const [addName, setAddName] = useState('');
   const [addCore, setAddCore] = useState<TicketStatus>('new');
   const [addColor, setAddColor] = useState(DEFAULT_COLOR);
+  const [adding, setAdding] = useState(false);
 
   // Edit state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft>({ name: '', coreStatus: 'new', color: DEFAULT_COLOR });
+
+  const addDirty = addOpen && (addName.trim() !== '' || addCore !== 'new' || addColor !== DEFAULT_COLOR);
+  const editing = statuses.find((s) => s.id === editingId);
+  const editDirty = editing !== undefined && JSON.stringify(draft) !== JSON.stringify(draftOf(editing));
+  useUnsavedForm(addDirty || editDirty);
+
+  const closeAdd = useCallback(() => {
+    setAddName('');
+    setAddCore('new');
+    setAddColor(DEFAULT_COLOR);
+    setAddOpen(false);
+  }, []);
+  const addGuard = useDiscardGuard({ dirty: addDirty, busy: adding, onClose: closeAdd });
+
+  // Edit on another row, or Cancel, drops what was typed, so it asks.
+  const nextEdit = useRef<StatusRow | null>(null);
+  const editGuard = useDiscardGuard({
+    dirty: editDirty,
+    onClose: () => {
+      setEditingId(nextEdit.current?.id ?? null);
+      if (nextEdit.current) setDraft(draftOf(nextEdit.current));
+    },
+  });
+  const openEdit = (next: StatusRow | null) => {
+    if (next && next.id === editing?.id) return;
+    nextEdit.current = next;
+    editGuard.requestClose();
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -95,7 +131,8 @@ export default function TicketStatusesTab() {
   useEffect(() => { void load(); }, [load]);
 
   const create = useCallback(async () => {
-    if (!addName.trim()) return;
+    if (!addName.trim() || adding) return;
+    setAdding(true);
     const body: Record<string, unknown> = {
       name: addName.trim(),
       coreStatus: addCore,
@@ -110,21 +147,15 @@ export default function TicketStatusesTab() {
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       });
-      setAddName('');
-      setAddCore('new');
-      setAddColor(DEFAULT_COLOR);
-      setAddOpen(false);
+      closeAdd();
       invalidateTicketConfig();
       void load();
     } catch (err) {
       handleActionError(err, 'Status creation failed. Retry.');
+    } finally {
+      setAdding(false);
     }
-  }, [addName, addCore, addColor, load]);
-
-  const startEdit = useCallback((s: StatusRow) => {
-    setEditingId(s.id);
-    setDraft({ name: s.name, coreStatus: s.coreStatus, color: s.color ?? DEFAULT_COLOR });
-  }, []);
+  }, [addName, addCore, addColor, adding, closeAdd, load]);
 
   const saveEdit = useCallback(async (id: string, isSystem: boolean) => {
     if (!draft.name.trim()) return;
@@ -156,6 +187,9 @@ export default function TicketStatusesTab() {
             body: JSON.stringify({ isActive: !s.isActive }),
           }),
         errorFallback: t('ticketStatusesTab.updateFailedRetry'),
+        successMessage: s.isActive
+          ? t('ticketStatusesTab.statusDeactivated', { name: s.name })
+          : t('ticketStatusesTab.statusActivated', { name: s.name }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       });
@@ -167,7 +201,7 @@ export default function TicketStatusesTab() {
   }, [load]);
 
   const move = useCallback(async (s: StatusRow, dir: -1 | 1) => {
-    const order = moveFlatList(statuses, s.id, dir);
+    const order = moveWithinGroup(statuses, s.id, dir);
     if (!order) return;
     // Optimistic: apply the new ranks locally, restore on failure.
     const rank = new Map(order.map((id, i) => [id, i]));
@@ -180,6 +214,7 @@ export default function TicketStatusesTab() {
             body: JSON.stringify({ ids: order }),
           }),
         errorFallback: t('ticketStatusesTab.reorderFailedRetry'),
+        successMessage: t('ticketStatusesTab.orderSaved'),
         onUnauthorized: UNAUTHORIZED,
       });
       invalidateTicketConfig();
@@ -197,8 +232,6 @@ export default function TicketStatusesTab() {
     }));
   }, [statuses]);
 
-  const flatSorted = useMemo(() => [...statuses].sort(byRank), [statuses]);
-
   return (
     <div className="max-w-3xl" data-testid="ticket-statuses-tab">
       <div className="flex items-center justify-between">
@@ -207,18 +240,24 @@ export default function TicketStatusesTab() {
           <p className="mt-1 text-sm text-muted-foreground">
             {t('ticketStatusesTab.manageTheStatusesAvailableInYourTicketingQueueBuiltInSta')}</p>
         </div>
-        <button
+        {mayChange && <button
           type="button"
-          onClick={() => setAddOpen((o) => !o)}
+          onClick={() => (addOpen ? addGuard.requestClose() : setAddOpen(true))}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
           data-testid="status-add-toggle"
         >
           {addOpen ? t('ticketStatusesTab.cancel') : t('ticketStatusesTab.addStatus')}
-        </button>
+        </button>}
       </div>
 
+      <ReadOnlyNote allowed={mayChange} className="mt-4" />
+
       {addOpen && (
-        <div className="mt-4 rounded-md border bg-muted/30 p-4" data-testid="status-add-form">
+        <form
+          className="mt-4 rounded-md border bg-muted/30 p-4"
+          data-testid="status-add-form"
+          onSubmit={(e) => { e.preventDefault(); void create(); }}
+        >
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium" htmlFor="status-form-name-input">{t('ticketStatusesTab.name')}</label>
@@ -259,21 +298,21 @@ export default function TicketStatusesTab() {
           </div>
           <div className="mt-3 flex gap-2">
             <button
-              type="button"
-              onClick={() => void create()}
-              disabled={!addName.trim()}
+              type="submit"
+              disabled={!addName.trim() || adding}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
               data-testid="status-form-submit"
             >
               {t('ticketStatusesTab.add')}</button>
             <button
               type="button"
-              onClick={() => setAddOpen(false)}
+              onClick={addGuard.requestClose}
               className="rounded-md border px-3 py-1.5 text-sm font-medium"
+              data-testid="status-form-cancel"
             >
               {t('ticketStatusesTab.cancel')}</button>
           </div>
-        </div>
+        </form>
       )}
 
       <div className="mt-6 space-y-6">
@@ -327,10 +366,11 @@ export default function TicketStatusesTab() {
                             )}
                           </td>
                           <td className="px-4 py-2 text-right space-x-2">
+                            {mayChange && <>
                             <button
                               type="button"
                               onClick={() => void move(s, -1)}
-                              disabled={moveFlatList(flatSorted, s.id, -1) === null}
+                              disabled={moveWithinGroup(statuses, s.id, -1) === null}
                               className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
                               aria-label={t('ticketStatusesTab.moveUp', { name: s.name })}
                               data-testid={`status-up-${s.id}`}
@@ -340,7 +380,7 @@ export default function TicketStatusesTab() {
                             <button
                               type="button"
                               onClick={() => void move(s, 1)}
-                              disabled={moveFlatList(flatSorted, s.id, 1) === null}
+                              disabled={moveWithinGroup(statuses, s.id, 1) === null}
                               className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
                               aria-label={t('ticketStatusesTab.moveDown', { name: s.name })}
                               data-testid={`status-down-${s.id}`}
@@ -349,7 +389,7 @@ export default function TicketStatusesTab() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => startEdit(s)}
+                              onClick={() => openEdit(s)}
                               className="text-sm text-muted-foreground hover:text-foreground"
                               data-testid={`status-edit-${s.id}`}
                             >
@@ -364,6 +404,7 @@ export default function TicketStatusesTab() {
                                 {s.isActive ? t('ticketStatusesTab.deactivate') : t('ticketStatusesTab.activate')}
                               </button>
                             )}
+                            </>}
                           </td>
                         </tr>
                         {editingId === s.id && (
@@ -418,7 +459,7 @@ export default function TicketStatusesTab() {
                                   {t('ticketStatusesTab.save')}</button>
                                 <button
                                   type="button"
-                                  onClick={() => setEditingId(null)}
+                                  onClick={() => openEdit(null)}
                                   className="rounded-md border px-3 py-1.5 text-sm font-medium"
                                   data-testid={`status-cancel-${s.id}`}
                                 >
@@ -436,6 +477,8 @@ export default function TicketStatusesTab() {
           })
         )}
       </div>
+      {addGuard.discardDialog}
+      {editGuard.discardDialog}
     </div>
   );
 }

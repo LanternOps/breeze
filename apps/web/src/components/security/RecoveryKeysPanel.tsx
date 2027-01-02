@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Copy,
   Eye,
@@ -9,16 +9,23 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
-import { cn, friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
+import { cn } from "@/lib/utils";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "@/stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import {
   suppressSecondFactorStepUpToast,
   useSecondFactorStepUp,
 } from "../shared/useSecondFactorStepUp";
+import { usePermissions } from "@/lib/permissions";
 import AccessDenied from "../shared/AccessDenied";
+import { Dialog } from "../shared/Dialog";
+import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { StateRegion } from "../shared/states/StateRegion";
+import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { readBody } from "../shared/states/useRead";
+import ReadFailed from "../shared/ReadFailed";
 type KeyMeta = {
   id: string;
   keyType: "bitlocker_recovery_password" | "filevault_personal_recovery_key";
@@ -45,25 +52,31 @@ type PanelData = {
   keys: KeyMeta[];
   accessHistory: AccessEvent[];
 };
-function fmt(value: string | null, timezone?: string): string {
-  if (!value) return "-";
+function fmt(value: string | null, notReported: string, timezone?: string): string {
   return formatUserDateTime(
     value,
-    timezone ? { timeZone: timezone, fallback: "-" } : { fallback: "-" },
+    timezone ? { timeZone: timezone, fallback: notReported } : { fallback: notReported },
   );
 }
-export default function RecoveryKeysPanel({
-  deviceId,
-  timezone,
-}: {
-  deviceId: string;
-  timezone?: string;
-}) {
+type RecoveryKeysPanelProps = { deviceId: string; timezone?: string };
+/** One panel per device: keys, revealed keys and failures of another device never stay on screen. */
+export default function RecoveryKeysPanel(props: RecoveryKeysPanelProps) {
   const { t } = useTranslation("security");
+  return (
+    <StateRegion label={t("securityRecoveryKeysPanel.recoveryKeys")}>
+      <DeviceRecoveryKeys key={props.deviceId} {...props} />
+    </StateRegion>
+  );
+}
+function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
+  const fetchWithAuth = useRecordFetch();
+  const { t } = useTranslation("security");
+  const { can } = usePermissions();
+  const canExecute = can("devices", "execute");
+  const rotateTitleId = useId();
   const [data, setData] = useState<PanelData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
+  const [failure, setFailure] = useState<LoadError | null>(null);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [busyKeyId, setBusyKeyId] = useState<string | null>(null);
   const [rotateOpen, setRotateOpen] = useState(false);
@@ -96,29 +109,27 @@ export default function RecoveryKeysPanel({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setError(undefined);
-    setErrorKind("none");
     try {
       const res = await fetchWithAuth(
         `/security/encryption/devices/${deviceId}/recovery-keys`,
         { signal: controller.signal },
       );
-      // HttpError (not a bare Error) so a 403 survives the throw and the render
-      // can tell "you may not see this" from "this broke, try again". Recovery
-      // keys are one of the most tightly gated reads in the product, so a 403
-      // here is an ordinary outcome, not a malfunction. (#2472)
-      throwIfNotOk(res);
-      const json = await res.json();
-      setData(json.data ?? null);
+      const json = await readBody<{ data?: PanelData | null }>(res);
+      if (controller.signal.aborted) return;
+      if (!json.data) throw new Error("Unexpected recovery keys response");
+      setData(json.data);
+      setFailure(null);
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      // 'denied' renders AccessDenied, which supplies its own copy.
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
+      if (controller.signal.aborted) return;
+      const next = loadErrorFromThrown(err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!next) return;
+      // Recovery keys are one of the most tightly gated reads in the product: a
+      // refusal is an ordinary outcome, and nothing read before it stays. (#2472)
+      if (next.kind === "forbidden") setData(null);
+      setFailure(next);
     }
+    setLoading(false);
   }, [deviceId]);
   useEffect(() => {
     fetchKeys();
@@ -231,22 +242,38 @@ export default function RecoveryKeysPanel({
   };
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-8">
+      <div role="status" data-state-loading="" className="flex items-center justify-center py-8">
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
   // Not an error state: this tech simply may not read recovery keys. A retry
   // would hit the same gate, so show the denial instead of a red failure. (#2472)
-  if (errorKind === "denied") {
+  if (failure?.kind === "forbidden") {
     return <AccessDenied testId="recovery-keys-denied" />;
   }
-  if (error) {
-    return <p className="py-4 text-sm text-destructive">{error}</p>;
+  if (failure && !data) {
+    return (
+      <LoadErrorState
+        error={failure}
+        title={t("securityRecoveryKeysPanel.loadFailed")}
+        onRetry={() => {
+          setLoading(true);
+          setFailure(null);
+          void fetchKeys();
+        }}
+        testId="recovery-keys-error"
+      />
+    );
   }
   const os = data?.device.os ?? "";
-  const canRotate = os === "windows" || os === "macos";
-  const canCollect = os === "windows";
+  // Both routes ask for the right to run things on the device.
+  const canRotate = canExecute && (os === "windows" || os === "macos");
+  const canCollect = canExecute && os === "windows";
+  // The server rotates the key of a volume it holds one for.
+  const nothingToRotate = os === "windows" && escrowedVolumes.length === 0;
+  const credentialsMissing =
+    os === "macos" && !((rotateForm.username && rotateForm.password) || rotateForm.currentRecoveryKey);
   return (
     <div className="space-y-4" data-testid="recovery-keys-panel">
       <div className="flex items-center justify-between">
@@ -270,7 +297,8 @@ export default function RecoveryKeysPanel({
             <button
               type="button"
               onClick={() => setRotateOpen(true)}
-              disabled={os === "windows" && escrowedVolumes.length === 0}
+              disabled={nothingToRotate}
+              aria-describedby={nothingToRotate ? "recovery-rotate-blocked" : undefined}
               data-testid="recovery-rotate-open"
               className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted/40 disabled:opacity-50"
             >
@@ -281,7 +309,24 @@ export default function RecoveryKeysPanel({
         </div>
       </div>
 
+      {canRotate && nothingToRotate && (
+        <p id="recovery-rotate-blocked" className="text-xs text-muted-foreground">
+          {t("securityRecoveryKeysPanel.rotateNeedsEscrowedKey")}
+        </p>
+      )}
+
       {secondFactor.prompt}
+
+      {/* The keys stay: one of them may have been revealed a moment ago. */}
+      {failure && (
+        <ReadFailed
+          variant="warning"
+          message={t("securityRecoveryKeysPanel.refreshFailed")}
+          onRetry={fetchKeys}
+          testId="recovery-keys-refresh-failed"
+          retryTestId="recovery-keys-refresh-retry"
+        />
+      )}
 
       {(data?.keys.length ?? 0) === 0 ? (
         <p
@@ -319,17 +364,19 @@ export default function RecoveryKeysPanel({
                     className={cn(
                       "ml-2 inline-flex rounded-full border px-2 py-0.5 text-xs",
                       k.status === "active"
-                        ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"
+                        ? "bg-success/15 text-success-ink border-success/30"
                         : "bg-muted text-muted-foreground",
                     )}
                   >
-                    {k.status}
+                    {k.status === "active"
+                      ? t("securityRecoveryKeysPanel.statusActive")
+                      : t("securityRecoveryKeysPanel.statusSuperseded")}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>
                     {t("securityRecoveryKeysPanel.escrowed", {
-                      time: fmt(k.escrowedAt, timezone),
+                      time: fmt(k.escrowedAt, t("securityDeviceList.notReported"), timezone),
                     })}
                   </span>
                   {revealed[k.id] ? (
@@ -395,7 +442,7 @@ export default function RecoveryKeysPanel({
               <li key={event.id} data-testid={`recovery-access-${event.id}`}>
                 {event.userName || event.userEmail}{" "}
                 {accessActionLabel(event.action)} ·{" "}
-                {fmt(event.createdAt, timezone)}
+                {fmt(event.createdAt, t("securityDeviceList.notReported"), timezone)}
               </li>
             ))}
           </ul>
@@ -403,18 +450,19 @@ export default function RecoveryKeysPanel({
       )}
 
       {rotateOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          data-testid="recovery-rotate-dialog"
-          onClick={() => !rotating && setRotateOpen(false)}
+        <Dialog
+          open
+          onClose={() => !rotating && setRotateOpen(false)}
+          title={t("securityRecoveryKeysPanel.rotateRecoveryKey")}
+          labelledBy={rotateTitleId}
+          maxWidth="md"
+          className="p-5"
         >
-          <div
-            className="w-full max-w-md rounded-lg border bg-card p-5 shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h4 className="text-sm font-semibold">
+          <div data-testid="recovery-rotate-dialog">
+            <h2 id={rotateTitleId} className="text-sm font-semibold">
               {t("securityRecoveryKeysPanel.rotateRecoveryKey")}
-            </h4>
+            </h2>
+            <p className="text-sm">{data?.device.hostname}</p>
             {os === "macos" ? (
               <>
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -423,34 +471,44 @@ export default function RecoveryKeysPanel({
                   )}
                 </p>
                 <div className="mt-3 space-y-2">
+                  <label className="block text-sm">
+                    <span className="mb-1 block text-xs text-muted-foreground">
+                      {t("securityRecoveryKeysPanel.filevaultUsername")}
+                    </span>
                   <input
+                    autoComplete="off"
                     type="text"
-                    placeholder={t(
-                      "securityRecoveryKeysPanel.filevaultUsername",
-                    )}
                     value={rotateForm.username}
                     onChange={(e) =>
                       setRotateForm((f) => ({ ...f, username: e.target.value }))
                     }
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="mb-1 block text-xs text-muted-foreground">
+                      {t("securityRecoveryKeysPanel.password")}
+                    </span>
                   <input
+                    autoComplete="new-password"
                     type="password"
-                    placeholder={t("securityRecoveryKeysPanel.password")}
                     value={rotateForm.password}
                     onChange={(e) =>
                       setRotateForm((f) => ({ ...f, password: e.target.value }))
                     }
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   />
+                  </label>
                   <p className="text-center text-xs text-muted-foreground">
                     {t("securityRecoveryKeysPanel.or")}
                   </p>
+                  <label className="block text-sm">
+                    <span className="mb-1 block text-xs text-muted-foreground">
+                      {t("securityRecoveryKeysPanel.currentRecoveryKey")}
+                    </span>
                   <input
+                    autoComplete="off"
                     type="text"
-                    placeholder={t(
-                      "securityRecoveryKeysPanel.currentRecoveryKey",
-                    )}
                     value={rotateForm.currentRecoveryKey}
                     onChange={(e) =>
                       setRotateForm((f) => ({
@@ -460,6 +518,7 @@ export default function RecoveryKeysPanel({
                     }
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   />
+                  </label>
                 </div>
               </>
             ) : (
@@ -490,6 +549,11 @@ export default function RecoveryKeysPanel({
                 )}
               </>
             )}
+            {credentialsMissing && (
+              <p id="recovery-rotate-needs" className="mt-3 text-xs text-muted-foreground">
+                {t("securityRecoveryKeysPanel.rotateNeedsCredentials")}
+              </p>
+            )}
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
@@ -503,15 +567,8 @@ export default function RecoveryKeysPanel({
               <button
                 type="button"
                 data-testid="recovery-rotate-confirm"
-                disabled={
-                  rotating ||
-                  (os === "windows" && !volumeChoice) ||
-                  (os === "macos" &&
-                    !(
-                      (rotateForm.username && rotateForm.password) ||
-                      rotateForm.currentRecoveryKey
-                    ))
-                }
+                disabled={rotating || (os === "windows" && !volumeChoice) || credentialsMissing}
+                aria-describedby={credentialsMissing ? "recovery-rotate-needs" : undefined}
                 onClick={rotate}
                 className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
               >
@@ -523,7 +580,7 @@ export default function RecoveryKeysPanel({
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

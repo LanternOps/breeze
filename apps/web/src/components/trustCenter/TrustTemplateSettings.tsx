@@ -13,6 +13,8 @@ import {
 import RichTextEditor from '@/components/common/RichTextEditor';
 import { usePartnerSettingsDraftStore } from '@/components/settings/partnerSettings/partnerSettingsDraftStore';
 import { TRUST_INTRO_FIELD_ID, useTrustCenterDraft, type TrustCenterValue } from '@/components/settings/partnerSettings/units/trustCenterUnit';
+import { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
+import { useFormLocked } from '../settings/partnerSettings/formLock';
 import { useTrustControlCopy } from './trustControlCopy';
 
 type BoolKey = 'showManagedBy' | 'showPercentages' | 'showDeviceCount' | 'searchIndexable' | 'showHistory';
@@ -24,6 +26,8 @@ const fromTri = (v: TriState): boolean | null => (v === 'inherit' ? null : v ===
 
 export default function TrustTemplateSettings() {
   const { t } = useTranslation('organizations');
+  const mayWriteOrganizations = useMayChange('organizations', 'write');
+  const formLocked = useFormLocked();
   const tr = useCallback(
     (key: string, vars?: Record<string, unknown>) => t(/* i18n-dynamic */ `orgRecord.trust.${key}`, vars ?? {}),
     [t],
@@ -55,7 +59,8 @@ export default function TrustTemplateSettings() {
   }
 
   const { meta: state, draft, intro } = slice.draft;
-  const { defaults, canManage } = state;
+  const { defaults } = state;
+  const canManage = state.canManage && mayWriteOrganizations && !formLocked;
   const disabled = !canManage;
   const introTooLong = intro.length > TRUST_INTRO_MAX_CHARS;
   const conflict = slice.lastOutcome?.status === 'conflict';
@@ -78,7 +83,8 @@ export default function TrustTemplateSettings() {
       <div>
         <h3 className="text-base font-semibold">{tr('inheritance.template.heading')}</h3>
         <p className="mt-1 text-sm text-muted-foreground">{tr('inheritance.template.description')}</p>
-        {!canManage && (
+        <ReadOnlyNote allowed={mayWriteOrganizations || !state.canManage} className="mt-2" />
+        {!state.canManage && (
           <p className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="trust-template-readonly">
             {tr('inheritance.template.readOnly')}
           </p>

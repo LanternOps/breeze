@@ -4,7 +4,7 @@ import { isDeviceOwned } from '../../services/alertOwner';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, desc, eq, gte, inArray, or, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 import { db, withDbTransaction } from '../../db';
 import { alertCorrelationGroups, alertCorrelationMembers, alertCorrelations, alerts, devices, mlFeedbackEvents } from '../../db/schema';
@@ -167,14 +167,26 @@ export async function getAccessibleAlert(alertId: string, auth: AuthContext): Pr
   return alert;
 }
 
-async function listAccessibleAlerts(auth: AuthContext): Promise<AlertRow[]> {
+/** Binds the whole list as one parameter; `inArray` binds one per id and the driver allows 65,533. */
+const idIn = (column: AnyColumn, ids: string[]): SQL => sql`${column} = ANY(${sql.param(ids)}::uuid[])`;
+
+/** The caller's alerts that take part in a correlation link; an alert without one cannot form a group. */
+async function listAccessibleLinkedAlerts(auth: AuthContext): Promise<AlertRow[]> {
   const orgConditions = orgConditionsForAuth(auth);
   if (orgConditions === null) {
     return [];
   }
-  const rows = orgConditions.length === 0
-    ? await db.select().from(alerts)
-    : await db.select().from(alerts).where(and(...orgConditions));
+  const links = await db
+    .select({ parentAlertId: alertCorrelations.parentAlertId, childAlertId: alertCorrelations.childAlertId })
+    .from(alertCorrelations)
+    .innerJoin(alerts, eq(alerts.id, alertCorrelations.parentAlertId))
+    .where(and(...orgConditions));
+  const linkedIds = [...new Set(links.flatMap((link) => [link.parentAlertId, link.childAlertId]))];
+  if (linkedIds.length === 0) {
+    return [];
+  }
+  // The org condition is repeated: a link's child is not covered by the join above.
+  const rows = await db.select().from(alerts).where(and(...orgConditions, idIn(alerts.id, linkedIds)));
   // Site axis (RLS does NOT enforce it): drop alerts on out-of-site devices so
   // correlation grouping/listing/evaluation never expose another site's alerts.
   return filterAlertsBySiteScope(auth, rows);
@@ -233,7 +245,7 @@ function correlationTypeForUi(link: CorrelationRow): 'causal' | 'symptom' | 'dup
 }
 
 export async function buildCorrelationGroups(auth: AuthContext): Promise<CorrelationGroupForUi[]> {
-  const orgAlerts = await listAccessibleAlerts(auth);
+  const orgAlerts = await listAccessibleLinkedAlerts(auth);
   const orgAlertIds = orgAlerts.map((alert) => alert.id);
   if (orgAlertIds.length === 0) {
     return [];
@@ -257,8 +269,8 @@ export async function buildCorrelationGroups(auth: AuthContext): Promise<Correla
     .from(alertCorrelations)
     .where(
       and(
-        inArray(alertCorrelations.parentAlertId, orgAlertIds),
-        inArray(alertCorrelations.childAlertId, orgAlertIds)
+        idIn(alertCorrelations.parentAlertId, orgAlertIds),
+        idIn(alertCorrelations.childAlertId, orgAlertIds)
       )
     )
     .orderBy(desc(alertCorrelations.createdAt));
@@ -585,7 +597,7 @@ export async function getPersistedGroupAlerts(groupId: string, auth: AuthContext
   const groupAlerts = await db
     .select()
     .from(alerts)
-    .where(and(eq(alerts.orgId, group.orgId), inArray(alerts.id, alertIds)));
+    .where(and(eq(alerts.orgId, group.orgId), idIn(alerts.id, alertIds)));
   // Site axis: a restricted caller acking/resolving a group must not mutate
   // members on out-of-site devices.
   return filterAlertsBySiteScope(auth, groupAlerts);
@@ -639,7 +651,7 @@ async function reportUnwrittenAlerts(action: 'acknowledge' | 'resolve', unwritte
     visible = await withDbTransaction(async () => db
       .select({ id: alerts.id, status: alerts.status })
       .from(alerts)
-      .where(inArray(alerts.id, unwrittenIds)));
+      .where(idIn(alerts.id, unwrittenIds)));
   } catch (error) {
     captureException(error instanceof Error ? error : new Error(String(error)));
     return;
@@ -698,7 +710,7 @@ export async function mutateAlerts(alertRows: AlertRow[], action: 'acknowledge' 
       ? { status: 'acknowledged', acknowledgedAt: now, acknowledgedBy: userId }
       : { status: 'resolved', resolvedAt: now, resolvedBy: userId, resolutionReason: 'manual' as const })
     .where(and(
-      inArray(alerts.id, alertIds),
+      idIn(alerts.id, alertIds),
       action === 'acknowledge'
         ? eq(alerts.status, 'active')
         : inArray(alerts.status, [...RESOLVABLE_ALERT_STATUSES])
@@ -790,7 +802,7 @@ export async function mutateCorrelationGroup(
   // Defense-in-depth: persistedGroupAlerts is already site-filtered, but the
   // in-memory fallback re-fetches by id unfiltered, so re-apply the site axis
   // (RLS does NOT enforce it). No-op for in-scope ids / unrestricted callers.
-  const groupAlerts = persistedGroupAlerts ?? await filterAlertsBySiteScope(auth, await db.select().from(alerts).where(inArray(alerts.id, groupAlertIds)));
+  const groupAlerts = persistedGroupAlerts ?? await filterAlertsBySiteScope(auth, await db.select().from(alerts).where(idIn(alerts.id, groupAlertIds)));
   const result = await mutateAlerts(groupAlerts, action, auth.user.id);
   if (persistedGroupAlerts !== null && groupAlerts[0]) {
     await updatePersistedGroupStatus(groupId, groupAlerts[0].orgId, action === 'acknowledge' ? 'acknowledged' : 'resolved');
@@ -836,7 +848,7 @@ export async function acknowledgeAlertWithRelated(auth: AuthContext, alertId: st
     .where(or(eq(alertCorrelations.parentAlertId, alertId), eq(alertCorrelations.childAlertId, alertId)));
   const relatedIdsForMutation = links.map((link) => link.parentAlertId === alertId ? link.childAlertId : link.parentAlertId);
   const relatedAlertsRaw = relatedIdsForMutation.length > 0
-    ? await db.select().from(alerts).where(and(eq(alerts.orgId, alert.orgId), inArray(alerts.id, relatedIdsForMutation)))
+    ? await db.select().from(alerts).where(and(eq(alerts.orgId, alert.orgId), idIn(alerts.id, relatedIdsForMutation)))
     : [];
   // Site axis: a restricted caller must not acknowledge related alerts on
   // out-of-site devices via the correlation fan-out.

@@ -53,21 +53,26 @@ The MFA part reads the session's second factor. An MCP client signed in with an 
 
 ## The Privileged Access Console
 
-The console is organized into five tabs. A **Live / Offline** indicator in the header shows whether the page is receiving real-time updates -- when an elevation is requested, decided, activated, expired, or revoked anywhere in the fleet, the open tab refreshes itself.
+The console is organized into five tabs. An indicator in the header shows how fresh the open tab is:
+
+- **Live** -- the page receives real-time updates. When an elevation is requested, decided, activated, expired, or revoked anywhere in the fleet, the open tab refreshes itself.
+- **Refreshes every 10 seconds** -- there is no real-time connection, but the tab still reads its data again every ten seconds. The time of the last read stands beside it.
+- **Partly out of date** -- a part of the Overview could not be read. The tab names that part and says from when its data is.
+- **Offline** -- the last read failed or got no answer, so what you see can be out of date. The time of the last read that worked stands beside it.
 
 ### Overview
 
 The Overview tab is the at-a-glance dashboard:
 
-- **Active elevations** -- how many approval windows are currently open, with a table showing the device, user, target, flow, and a live **expires-in** countdown for each.
+- **Active elevations** -- how many approval windows are currently open, with a table showing the device, user, target, flow, and a live **expires-in** countdown for each. Click **Revoke** on a row to end it early.
 - **Pending requests** -- how many requests are waiting on a decision right now.
-- **Recent decisions** -- the latest approvals, denials, expirations, and revocations, each tagged with who or what decided it.
+- **Recent decisions** -- the latest approvals, denials, expirations, and revocations, each tagged with who or what decided it. A revoked elevation also says so while the device has not confirmed the end yet.
 
 On a brand-new instance the tab shows a short "Getting started" checklist instead of empty stat cards.
 
 ### Requests
 
-The Requests tab is the working queue. It opens filtered to **Pending** -- the requests waiting on you -- and you can re-filter by status (Pending, Approved, Auto-approved, Denied, Expired, Revoked, Actuating, Withdrawn) and by flow type (UAC intercept, Tech JIT admin, AI tool action). Each row shows when the request came in, the device, the requesting user, the target (the executable being elevated, or the AI tool being called), and the current status. AI tool actions also carry a **risk-tier** badge (T2 / T3).
+The Requests tab is the working queue. It opens filtered to **Pending** -- the requests waiting on you -- and you can re-filter by status (Pending, Approved, Auto-approved, Denied, Expired, Revoked, Actuating, Withdrawn) by flow type (UAC intercept, Tech JIT admin, AI tool action), and by device. With **All organizations** selected you can also narrow the list to one organization. The search box finds a request by user, device, organization, program, or reason. The search and the organization filter look at the requests on the current page only; when there are more pages, the tab says so. A shared link that asks for another organization than the one selected in the header says that its organization filter does not apply. The filters stay in the address, so you can bookmark or share a filtered list. Each row shows when the request came in, the device, the requesting user, the target (the executable being elevated, or the AI tool being called), and the current status. AI tool actions also carry a **risk-tier** badge (T2 / T3).
 
 To decide a request:
 
@@ -85,7 +90,7 @@ To decide a request:
 
 </Steps>
 
-While an approved elevation is still live you can end it early -- click **Revoke** on any active row, supply a reason (required), and the access is pulled back at once.
+While an approved elevation is still live you can end it early -- click **Revoke** on any active row, here or on the Overview tab, and supply a reason (required). Breeze records the revocation and tells the device to remove the access. Until the device confirms that, the row says **Not confirmed by the device yet**, so treat the access as possibly still live -- for example while the device is offline.
 
 Every row also has a **Rule…** action that opens the rule editor pre-filled from that request, so a one-off decision you keep making can become an automatic one.
 
@@ -110,7 +115,7 @@ Criteria identify *what* is being elevated and *who* is asking. A rule must carr
 
 - **Executable rules** match on code-signer (a single publisher or a reusable **signer group**), file hash, file path (glob), parent process, or the launched **command line** (a case-insensitive substring match).
 - **AI tool-action rules** match on the tool name and risk tier. The risk tier is matched *exactly*, and tool tiers are set by the Breeze release -- so if an upgrade re-classifies a tool, a rule pinned to the old tier stops covering it. Such a rule is flagged with a warning badge on the Rules tab (and rejected outright if the tier it names can no longer occur at all); see [Risk-tier drift](/reference/pam-api/#risk-tier-drift).
-- Both shapes can additionally narrow by **user**, **AD group**, and a **time window** (with day-of-week and time-zone awareness, including windows that wrap past midnight).
+- Both shapes can additionally narrow by **user**, **AD group**, and a **time window** (with day-of-week and time-zone awareness, including windows that wrap past midnight). A day counts from midnight to midnight: Monday 22:00 to 06:00 means Monday 00:00 to 06:00 and Monday 22:00 to 24:00, not the night from Monday to Tuesday.
 
 Any criterion can be **negated** — turn on "does not match" beneath a field to make the rule fire when that criterion is *not* satisfied (for example, "signer is *not* Microsoft Corporation"). Negation never turns missing data into a match: if the agent didn't report the value a negated criterion checks, the rule simply doesn't match.
 
@@ -124,7 +129,7 @@ Evaluation order is: a **Software Policy** allowlist/blocklist match decides fir
   **Upgrade note: existing auto-approve rules require re-approval.** If your organization had a rule with verdict **Auto-approve** at the time of an upgrade that introduced the dedicated PAM permissions above, that rule is automatically switched to **Require approval** and badged "**Auto-approve suspended**" on the Rules tab -- it keeps matching the same requests (so nothing bypasses your rule chain unnoticed), but every match now waits for a human decision instead of auto-granting. An admin holding `pam:manage_policy` restores the original auto-approve behavior with one click on **Re-approve**. This is a one-time, one-directional migration: it never re-suspends a rule you've already re-approved, and it does not affect the separate Software Policy allowlist/blocklist auto-approval path (evaluated before PAM rules, described above).
 </Aside>
 
-The Rules tab also carries a **Default verdict** control — what happens to an elevation that matches no software policy and no rule. The default is **Require approval** (the request waits for a human); you can switch it to **Auto-deny** to fail unmatched elevations closed instead.
+The Rules tab also carries a **Default verdict** control — what happens to an elevation that matches no software policy and no rule. The default is **Require approval** (the request waits for a human); you can switch it to **Auto-deny** to fail unmatched elevations closed instead. The setting belongs to one organization: with **All organizations** selected, the tab asks you to pick one. If the setting cannot be read, the tab shows an error with **Retry** and no value.
 
 ### Signer Groups
 
@@ -140,7 +145,7 @@ Signer Groups let you define a named list of trusted code-signing publishers onc
 
 </Steps>
 
-In a rule's **Executable** criteria, pick the group from the **Signer group** dropdown instead of typing a single signer — the rule then matches when the executable is signed by *any* publisher in the group. A rule references either a direct signer (name and/or thumbprint, see above) *or* a signer group, never both. A group that's still referenced by a rule can't be deleted; remove those references first.
+In a rule's **Executable** criteria, pick the group from the **Signer group** dropdown instead of typing a single signer — the rule then matches when the executable is signed by *any* publisher in the group. A rule references either a direct signer (name and/or thumbprint, see above) *or* a signer group, never both. A group that's still referenced by a rule can't be deleted: the delete question names the rules that use it, so you can change those first.
 
 <Aside type="note">
   Each publisher entry in a group can also be pinned to that publisher's exact **SHA-256 Authenticode thumbprint**, instead of or in addition to its name -- the same strong-vs-weak distinction described above applies per entry. As with the rule-level thumbprint field, **pinning a thumbprint on a group member is API-only today**; there's no row-level field for it in the console yet. And it's fail-closed the same way: a binary that doesn't report a thumbprint (unsigned, or an older agent that hasn't yet started extracting Authenticode thumbprints) will never match a group entry that has one pinned, regardless of whether the signer name matches.
@@ -250,7 +255,7 @@ Whether a device captures UAC prompts at all is controlled through a **Configura
 
 <Steps>
 
-1. Open **Configuration Policies** and edit (or create) a policy.
+1. Open **Fleet → Config Policies** and edit (or create) a policy.
 
 2. Open the **Privileged Access** feature tab.
 
@@ -288,7 +293,7 @@ The **Audit** tab is the permanent, immutable record of every elevation decision
 
 <Steps>
 
-1. Open **PAM** from the sidebar and select the **Audit** tab.
+1. Open **Security → PAM** and select the **Audit** tab.
 
 2. Filter by status, flow type, and date range to scope the report (for example, all approvals in the previous quarter).
 

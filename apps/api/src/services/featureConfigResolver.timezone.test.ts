@@ -25,10 +25,11 @@ let mockRow: Record<string, unknown> | undefined;
 // precedence chain, not the RLS escape; the escape is proved against real
 // Postgres in __tests__/integration/partnerAxisSystemContext.integration.test.ts.
 vi.mock('../db', () => {
-  const deviceLimit = vi.fn(() =>
+  const deviceRows = vi.fn(() =>
     Promise.resolve(
       mockRow
         ? [{
+          deviceId: 'dev-1',
           siteTimezone: mockRow.siteTimezone,
           orgSettings: mockRow.orgSettings,
           partnerId: mockRow.partnerId ?? 'partner-1',
@@ -52,7 +53,10 @@ vi.mock('../db', () => {
         ? { where: vi.fn(() => ({ limit: partnerLimit })) }
         : {
           innerJoin: vi.fn(() => ({
-            leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: deviceLimit })) })),
+            // The single read ends in `.limit(1)`; the bulk read awaits `.where()`.
+            leftJoin: vi.fn(() => ({
+              where: vi.fn(() => Object.assign(Promise.resolve().then(deviceRows), { limit: deviceRows })),
+            })),
           })),
         }
     ),
@@ -87,7 +91,7 @@ vi.mock('../db/schema', () => ({
   softwarePolicies: {},
 }));
 
-import { resolveDeviceTimezone } from './featureConfigResolver';
+import { resolveDeviceTimezone, resolveDeviceTimezones } from './featureConfigResolver';
 
 describe('resolveDeviceTimezone (#1318 partner fallback)', () => {
   beforeEach(() => {
@@ -184,5 +188,26 @@ describe('resolveDeviceTimezone (#1318 partner fallback)', () => {
   it('returns UTC when the device row is missing', async () => {
     mockRow = undefined;
     expect(await resolveDeviceTimezone('missing')).toBe('UTC');
+  });
+});
+
+describe('resolveDeviceTimezones', () => {
+  it.each([
+    ['site zone', { siteTimezone: 'America/Chicago', orgSettings: { timezone: 'America/Denver' } }, 'America/Chicago'],
+    ['no site', { siteTimezone: null, orgSettings: { timezone: 'America/Denver' } }, 'America/Denver'],
+    ['invalid site zone', { siteTimezone: 'Not/AZone', orgSettings: {} }, 'Europe/London'],
+    ['non-string org zone', { siteTimezone: null, orgSettings: { timezone: 5 } }, 'Europe/London'],
+    ['no org settings', { siteTimezone: null, orgSettings: null }, 'Europe/London'],
+    ['no device row', undefined, 'Europe/London'],
+  ])('matches resolveDeviceTimezone: %s', async (_name, row, expected) => {
+    mockRow = row;
+    const bulk = await resolveDeviceTimezones(['dev-1'], 'Europe/London');
+    expect(bulk).toEqual(new Map([['dev-1', expected]]));
+    expect(await resolveDeviceTimezone('dev-1', { partnerTz: 'Europe/London' })).toBe(expected);
+  });
+
+  it('falls back to UTC without a partner zone', async () => {
+    mockRow = undefined;
+    expect(await resolveDeviceTimezones(['missing'], null)).toEqual(new Map([['missing', 'UTC']]));
   });
 });

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { AlertTriangle, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { AlertTriangle, TrendingUp, TrendingDown, Minus, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { severityConfig, severityOrder, type AlertSeverity } from './alertConfig';
 
@@ -14,6 +14,13 @@ type AlertCount = {
 type AlertsSummaryProps = {
   alerts: AlertCount[];
   onFilterBySeverity?: (severity: AlertSeverity) => void;
+  /** The severity whose counted alerts the list shows. */
+  activeSeverity?: AlertSeverity;
+  /** Open alerts whose device is offline; left out when unknown. */
+  staleCount?: number;
+  /** Whether the list shows only those. */
+  staleActive?: boolean;
+  onFilterStale?: () => void;
   className?: string;
 };
 
@@ -30,6 +37,10 @@ function getTrendInfo(count: number, previousCount?: number) {
 export default function AlertsSummary({
   alerts,
   onFilterBySeverity,
+  activeSeverity,
+  staleCount,
+  staleActive = false,
+  onFilterStale,
   className
 }: AlertsSummaryProps) {
   const { t } = useTranslation('alerts');
@@ -62,12 +73,27 @@ export default function AlertsSummary({
       'rounded-lg border bg-linear-to-b from-card to-secondary/30 p-5',
       className
     )}>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('alertsSummary.activeAlerts')}</span>
+          <span className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('alertsSummary.activeAndAcknowledged')}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {staleCount !== undefined && (staleCount > 0 || staleActive) && (
+            <button
+              type="button"
+              data-testid="alerts-summary-stale"
+              aria-pressed={staleActive}
+              onClick={onFilterStale}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-foreground transition hover:bg-muted',
+                staleActive && 'ring-2 ring-inset ring-primary',
+              )}
+            >
+              <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {t('alertStale.summary', { count: staleCount })}
+            </button>
+          )}
           <span className="text-3xl font-bold tracking-tight">{totalActive}</span>
           {totalTrend.direction !== 'stable' && (
             <div
@@ -100,6 +126,7 @@ export default function AlertsSummary({
             <button
               key={alert.severity}
               type="button"
+              aria-pressed={alert.severity === activeSeverity}
               onClick={() => onFilterBySeverity?.(alert.severity)}
               className={cn(
                 'flex flex-1 flex-col items-center justify-center rounded-lg border py-3 transition-all',
@@ -109,6 +136,7 @@ export default function AlertsSummary({
                 isUrgent && 'ring-1 ring-inset',
                 alert.severity === 'critical' && hasAlerts && 'ring-red-500/40',
                 alert.severity === 'high' && hasAlerts && 'ring-orange-500/30',
+                alert.severity === activeSeverity && 'ring-2 ring-inset ring-primary',
                 'cursor-pointer'
               )}
               title={t('alertsSummary.viewSeverityAlerts', { severity: t(/* i18n-dynamic */ `alertsSummary.severity.${alert.severity}`).toLowerCase() })}

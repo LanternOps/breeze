@@ -96,11 +96,14 @@ type reparseSkips struct {
 	byKind    map[reparseKind]int
 	sample    []skippedReparsePoint
 	junctions []SnapshotJunction
+	// linkedRoots are the selected paths that are links to folders.
+	linkedRoots []linkedRoot
 	// notLocalTotal/notLocalSample record files and directories skipped
 	// because their data is not on this machine (#7326, placeholder.go).
 	// They are not reparse-point skips and do not count toward total.
 	notLocalTotal  int
 	notLocalSample []skippedReparsePoint
+	systemFiles    int // left out by neverBackedUp
 }
 
 func newReparseSkips() *reparseSkips {
@@ -245,16 +248,22 @@ func livePathForVSS(p string, shadowPaths map[string]string) string {
 
 // Report a match separately so identity mappings still populate originalPath.
 func mappedPathForVSS(p string, shadowPaths map[string]string) (string, bool) {
+	vol, ok := shadowVolumeOf(p, shadowPaths)
+	if !ok {
+		return p, false
+	}
+	return vol + p[len(shadowPaths[vol]):], true
+}
+
+// shadowVolumeOf is the volume whose shadow copy p lies in.
+func shadowVolumeOf(p string, shadowPaths map[string]string) (string, bool) {
 	for vol, shadow := range shadowPaths {
 		if shadow == "" {
 			continue
 		}
-		if p == shadow {
+		if p == shadow || strings.HasPrefix(p, shadow+string(filepath.Separator)) {
 			return vol, true
 		}
-		if strings.HasPrefix(p, shadow+string(filepath.Separator)) {
-			return vol + p[len(shadow):], true
-		}
 	}
-	return p, false
+	return "", false
 }

@@ -734,6 +734,26 @@ describe('metrics routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(2);
   });
 
+  it('sends null for the one of processor and memory that a day has no measurement of', async () => {
+    const { db } = await import('../db');
+    const selectMock = vi.mocked(db.select);
+    mockRollupTrendRows(selectMock, [
+      { bucket: new Date('2026-06-17T00:00:00.000Z'), metricName: 'ram_percent', value: 66.6 },
+      { bucket: new Date('2026-06-18T00:00:00.000Z'), metricName: 'cpu_percent', value: 0 },
+      { bucket: new Date('2026-06-18T00:00:00.000Z'), metricName: 'ram_percent', value: null },
+    ]);
+    const rollups = await app.request('/trends?range=7d', { headers: { Authorization: 'Bearer token' } });
+    expect(await rollups.json()).toEqual([
+      { timestamp: '2026-06-17T00:00:00.000Z', cpu: null, memory: 67 },
+      { timestamp: '2026-06-18T00:00:00.000Z', cpu: 0, memory: null },
+    ]);
+
+    mockRollupTrendRows(selectMock, []);
+    mockRawTrendRows(selectMock, [{ bucket: '2026-06-18T00:00:00.000Z', cpu: null, memory: 75.8 }]);
+    const raw = await app.request('/trends?range=7d', { headers: { Authorization: 'Bearer token' } });
+    expect(await raw.json()).toEqual([{ timestamp: '2026-06-18T00:00:00.000Z', cpu: null, memory: 76 }]);
+  });
+
   it('normalises the raw fallback bucket to ISO UTC, matching the rollup path (#11284)', async () => {
     const { db } = await import('../db');
     const selectMock = vi.mocked(db.select);
@@ -1678,7 +1698,7 @@ describe('metrics routes', () => {
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
       expect(body.data.remoteSessions).toBe(1);
       expect(body.data.sessions).toBe(2);
       expect(body.data.business_metrics).toEqual({
@@ -1709,7 +1729,7 @@ describe('metrics routes', () => {
           uptime: 0,
           remoteSessions: 0,
           sessions: 0,
-          devices: { total: 0, online: 0, offline: 0, pending: 0 },
+          devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
           business_metrics: {
             devices_total: 0,
             devices_active: 0,
@@ -1762,7 +1782,7 @@ describe('metrics routes', () => {
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0, byStatus: { online: 2, offline: 1 } });
       expect(body.data.remoteSessions).toBe(3);
       expect(body.data.sessions).toBe(4);
 

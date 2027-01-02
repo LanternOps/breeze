@@ -4,6 +4,7 @@ import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useJwtClaims } from '@/lib/authScope';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { conversionFriendly, conversionPaths, fetchPendingCounts, readPartnerConvertResult, readPartnerPreview, unconvertibleReasonKeys, type PartnerConversionPreview, type PartnerConvertResult, type PendingCounts } from './conversionApi';
 
 export interface ConversionPendingBannerProps {
@@ -137,31 +138,34 @@ export default function ConversionPendingBanner({ orgId, onReview, onConverted, 
           <button type="button" data-testid="conversion-pending-review" onClick={onReview} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
             {t('monitoring:conversion.banner.review')}
           </button>
-          {isPartnerScope && canManagePartnerWide && !confirming && (
+          {isPartnerScope && canManagePartnerWide && (
             <button type="button" data-testid="conversion-convert-everything" disabled={running} onClick={() => void previewEverything()} className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground hover:opacity-90">
               {t('monitoring:conversion.banner.convertEverything')}
             </button>
           )}
         </div>
       </div>
-      {confirming && partnerPreview && (
-        <div className="mt-3 rounded-md border bg-background p-3" data-testid="conversion-convert-everything-confirm">
-          <p className="font-medium">{t('monitoring:conversion.banner.confirmTitle')}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t('monitoring:conversion.banner.confirmBody', { rows: confirmRowsText, policies: confirmPoliciesText })}
-          </p>
-          <ul>{partnerPreview.unconvertible.map((item) => <li key={`${item.sourceTable}:${item.sourceId}`}>
-            {item.policyName ?? item.policyId ?? '—'} · {item.name} · {t(/* i18n-dynamic */ unconvertibleReasonKeys(item.reason))}
-          </li>)}</ul>
-          <div className="mt-2 flex justify-end gap-2">
-            <button type="button" onClick={() => setConfirming(false)} className="rounded-md border px-3 py-1.5">{t('common:actions.cancel')}</button>
-            <button type="button" data-testid="conversion-convert-everything-run" disabled={running} onClick={() => void convertEverything()} className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-60">
-              {t('monitoring:conversion.banner.confirmRun')}
-            </button>
-          </div>
-        </div>
-      )}
     </div>}
+    <ConfirmDialog
+      open={confirming && partnerPreview !== null}
+      onClose={() => setConfirming(false)}
+      onConfirm={() => void convertEverything()}
+      isLoading={running}
+      variant="warning"
+      title={t('monitoring:conversion.banner.confirmTitle')}
+      message={t('monitoring:conversion.banner.confirmBody', { rows: confirmRowsText, policies: confirmPoliciesText })}
+      confirmLabel={t('monitoring:conversion.banner.confirmRun')}
+      dialogTestId="conversion-convert-everything-confirm"
+      confirmTestId="conversion-convert-everything-run"
+    >
+      {partnerPreview && partnerPreview.unconvertible.length > 0 && (
+        <ul className="max-h-60 space-y-1 overflow-y-auto break-words text-xs text-muted-foreground">
+          {partnerPreview.unconvertible.map((item) => <li key={`${item.sourceTable}:${item.sourceId}`}>
+            {item.policyName ?? item.policyId ?? '—'} · {item.name} · {t(/* i18n-dynamic */ unconvertibleReasonKeys(item.reason))}
+          </li>)}
+        </ul>
+      )}
+    </ConfirmDialog>
     {!hidden && counts.unconvertible.length > 0 && (
       <div role="status" data-testid="legacy-retirement-banner" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -69,6 +69,12 @@ const BLOCKED_V4_RANGES: readonly V4Range[] = [
   },
   // 169.254.0.0/16 also carries the cloud instance-metadata endpoints.
   { cidr: '169.254.0.0/16', category: 'link-local', match: (o) => o[0] === 169 && o[1] === 254 },
+  // Azure platform virtual IP, reachable from guests but not a public target.
+  {
+    cidr: '168.63.129.16/32',
+    category: 'link-local',
+    match: (o) => o[0] === 168 && o[1] === 63 && o[2] === 129 && o[3] === 16
+  },
   {
     cidr: '100.64.0.0/10',
     category: 'carrier-nat',
@@ -315,6 +321,17 @@ const BLOCKED_V6_RANGES: ReadonlyArray<{
     cidr: '::1/128',
     category: 'loopback',
     match: (g) => g.slice(0, 7).every((x) => x === 0) && g[7] === 1
+  },
+  // IPv6 cloud metadata must remain blocked when private networking is allowed.
+  {
+    cidr: 'fd00:ec2::254/128',
+    category: 'link-local',
+    match: (g) => g[0] === 0xfd00 && g[1] === 0x0ec2 && g.slice(2, 7).every((x) => x === 0) && g[7] === 0x254
+  },
+  {
+    cidr: 'fd20:ce::254/128',
+    category: 'link-local',
+    match: (g) => g[0] === 0xfd20 && g[1] === 0x00ce && g.slice(2, 7).every((x) => x === 0) && g[7] === 0x254
   },
   // Unique Local Addresses — first byte 0xfc or 0xfd.
   { cidr: 'fc00::/7', category: 'private', match: (g) => (g[0]! >> 9) === 0x7e },

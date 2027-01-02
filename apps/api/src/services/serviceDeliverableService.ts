@@ -16,8 +16,9 @@ import { checklistCountsForTickets } from './ticketChecklistService';
 import { ticketComments, tickets } from '../db/schema/portal';
 import type {
   CreateDeliverableInput, UpdateDeliverableInput, MoveDeliverablesInput, DeliverOccurrenceInput, WaiveOccurrenceInput,
-  RescheduleOccurrenceInput, EvidenceRef,
+  RescheduleOccurrenceInput, ListOccurrencesQuery, EvidenceRef, ManagedEvidenceReportType,
 } from '@breeze/shared';
+import { isDeliverableEvidenceReportType } from '@breeze/shared';
 import { transition, InvalidTransitionError, type OccurrenceStatus } from './serviceDeliverableState';
 import { isInLeadWindow, isPastGrace, nextPlannedDueDate, planOccurrences, rebasedSchedule, type Cadence } from './recurrence';
 import { addDaysISO } from './contractMath';
@@ -28,7 +29,7 @@ import { assertTicketNotMerged } from './ticketMerge/errors';
 import { captureException } from './sentry';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import { assertChecklistTemplateUsableByOrg } from './checklistTemplateReference';
-import { isMspStaffReportType } from './reportRegistry';
+import { resolveManagedEvidenceDefinition } from './managedEvidenceDefinitions';
 
 /**
  * Spec #5573 §5–§7, §12. Every read and write filters by `orgId` in addition to
@@ -117,7 +118,9 @@ function withSavepoint<T>(executor: DbExecutor, fn: (tx: DbExecutor) => Promise<
 
 const NON_TERMINAL: readonly OccurrenceStatus[] = ['scheduled', 'open', 'awaiting_evidence', 'missed'];
 const ACTIONABLE: readonly OccurrenceStatus[] = ['open', 'awaiting_evidence', 'missed'];
-const RESCHEDULABLE: ReadonlySet<OccurrenceStatus> = new Set(NON_TERMINAL);
+/** The statuses an occurrence can be moved from, which are also those of a list with `state: 'live'`. */
+export const RESCHEDULABLE_STATUSES: readonly OccurrenceStatus[] = NON_TERMINAL;
+const RESCHEDULABLE: ReadonlySet<OccurrenceStatus> = new Set(RESCHEDULABLE_STATUSES);
 
 const notFound = () => new DeliverableServiceError('Not found', 404, 'NOT_FOUND');
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -253,7 +256,7 @@ async function validateReferences(orgId: string, input: RefInput, executor: DbEx
     const [r] = await executor.select({ id: reports.id, type: reports.type }).from(reports)
       .where(and(eq(reports.id, input.autoEvidenceReportId), eq(reports.orgId, orgId))).limit(1);
     if (!r) throw notFound();
-    if (isMspStaffReportType(r.type)) throw internalReportType();
+    if (!isDeliverableEvidenceReportType(r.type)) throw internalReportType();
   }
 }
 
@@ -266,6 +269,25 @@ async function validateReferences(orgId: string, input: RefInput, executor: DbEx
  */
 const internalReportType = () =>
   new DeliverableServiceError('Internal business reports cannot be attached as deliverable evidence', 400, 'INTERNAL_REPORT_TYPE');
+
+/**
+ * #11566: the id behind a picked evidence report TYPE — the organization's
+ * managed definition, created when it is missing, exactly as template apply
+ * does. `tx` must be the transaction that writes the deliverable, so a refused
+ * write leaves no definition behind. A definition carries USER provenance, so
+ * a caller without a user (API key, system) must name an owner.
+ */
+async function evidenceReportIdForType(
+  orgId: string, type: ManagedEvidenceReportType, ownerUserId: string | null | undefined, actor: DeliverableActor, tx: DbExecutor,
+): Promise<string> {
+  const definitionOwner = ownerUserId ?? actor.userId;
+  if (!definitionOwner) {
+    throw new DeliverableServiceError(
+      'Choosing an evidence report type requires ownerUserId when the caller has no user', 400, 'EVIDENCE_OWNER_REQUIRED',
+    );
+  }
+  return (await resolveManagedEvidenceDefinition(orgId, type, definitionOwner, tx)).id;
+}
 
 const duplicateName = () =>
   new DeliverableServiceError('A deliverable with this name already exists for this contract', 409, 'DUPLICATE_NAME');
@@ -338,28 +360,33 @@ export async function createDeliverable(orgId: string, input: CreateDeliverableI
   let row: ServiceDeliverableRow | undefined;
   try {
     // Savepoint: see assertNameAvailable — keeps a 23505 from poisoning the request transaction.
-    [row] = await withSavepoint(executor, async (tx) => tx.insert(serviceDeliverables).values({
-      orgId,
-      contractId: input.contractId ?? null,
-      name: input.name,
-      description: input.description ?? null,
-      cadence: input.cadence,
-      anchorDueDate: input.anchorDueDate,
-      effectiveFrom: input.effectiveFrom,
-      effectiveUntil: input.effectiveUntil ?? null,
-      leadDays: input.leadDays,
-      graceDays: input.graceDays,
-      artifactRequired: input.artifactRequired,
-      completionMode: input.completionMode,
-      autoEvidenceReportId: input.autoEvidenceReportId ?? null,
-      ownerUserId: input.ownerUserId ?? null,
-      ticketCategoryId: input.ticketCategoryId ?? null,
-      instructions: input.instructions ?? null,
-      checklistTemplateId: input.checklistTemplateId ?? null,
-      portalVisible: input.portalVisible,
-      sortOrder: input.sortOrder,
-      createdBy: actor.userId,
-    }).returning());
+    [row] = await withSavepoint(executor, async (tx) => {
+      const evidenceReportId = input.autoEvidenceReportType
+        ? await evidenceReportIdForType(orgId, input.autoEvidenceReportType, input.ownerUserId, actor, tx)
+        : input.autoEvidenceReportId ?? null;
+      return tx.insert(serviceDeliverables).values({
+        orgId,
+        contractId: input.contractId ?? null,
+        name: input.name,
+        description: input.description ?? null,
+        cadence: input.cadence,
+        anchorDueDate: input.anchorDueDate,
+        effectiveFrom: input.effectiveFrom,
+        effectiveUntil: input.effectiveUntil ?? null,
+        leadDays: input.leadDays,
+        graceDays: input.graceDays,
+        artifactRequired: input.artifactRequired,
+        completionMode: input.completionMode,
+        autoEvidenceReportId: evidenceReportId,
+        ownerUserId: input.ownerUserId ?? null,
+        ticketCategoryId: input.ticketCategoryId ?? null,
+        instructions: input.instructions ?? null,
+        checklistTemplateId: input.checklistTemplateId ?? null,
+        portalVisible: input.portalVisible,
+        sortOrder: input.sortOrder,
+        createdBy: actor.userId,
+      }).returning();
+    });
   } catch (err) {
     mapUniqueViolation(err);
   }
@@ -384,13 +411,19 @@ export async function updateDeliverable(orgId: string, id: string, patch: Update
       id,
     );
   }
+  const { autoEvidenceReportType, ...columns } = patch;
   let row: { id: string } | undefined;
   try {
     // Savepoint: see assertNameAvailable — keeps a 23505 from poisoning the request transaction.
-    [row] = await db.transaction(async (tx) => tx.update(serviceDeliverables)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(and(eq(serviceDeliverables.id, id), eq(serviceDeliverables.orgId, orgId)))
-      .returning({ id: serviceDeliverables.id }));
+    [row] = await db.transaction(async (tx) => {
+      const evidence = autoEvidenceReportType
+        ? { autoEvidenceReportId: await evidenceReportIdForType(orgId, autoEvidenceReportType, patch.ownerUserId, actor, tx) }
+        : {};
+      return tx.update(serviceDeliverables)
+        .set({ ...columns, ...evidence, updatedAt: new Date() })
+        .where(and(eq(serviceDeliverables.id, id), eq(serviceDeliverables.orgId, orgId)))
+        .returning({ id: serviceDeliverables.id });
+    });
   } catch (err) {
     mapUniqueViolation(err);
   }
@@ -625,7 +658,7 @@ async function insertEvidenceRef(orgId: string, occurrenceId: string, ref: Evide
         .where(and(eq(reportRuns.id, ref.reportRunId), eq(reports.orgId, orgId)))
         .limit(1);
       if (!run) throw notFound();
-      if (isMspStaffReportType(run.type)) throw internalReportType();
+      if (!isDeliverableEvidenceReportType(run.type)) throw internalReportType();
       await executor.insert(serviceDeliverableEvidence).values({
         orgId, occurrenceId, kind: 'report_run', documentId: null, reportId: run.reportId, reportRunId: run.id, createdByUserId: actor.userId,
       });
@@ -702,21 +735,27 @@ async function updateOccurrenceFrom(
 // Occurrences
 // ---------------------------------------------------------------------------
 
+/** The newest first, unless `order` says otherwise; `state: 'live'` leaves only those that can still be moved. */
 export async function listOccurrences(
-  orgId: string, deliverableId: string, q: { limit: number }, actor: DeliverableActor,
+  orgId: string, deliverableId: string, q: ListOccurrencesQuery, actor: DeliverableActor,
 ): Promise<OccurrenceView[]> {
   requireOrgAccess(actor, orgId);
   const [d] = await db.select({ id: serviceDeliverables.id }).from(serviceDeliverables)
     .where(and(eq(serviceDeliverables.id, deliverableId), eq(serviceDeliverables.orgId, orgId))).limit(1);
   if (!d) throw notFound();
+  const direction = q.order === 'asc' ? asc : desc;
   const rows = await db.select(occurrenceWithDeliverable)
     .from(serviceDeliverableOccurrences)
     .innerJoin(serviceDeliverables, and(
       eq(serviceDeliverables.id, serviceDeliverableOccurrences.deliverableId),
       eq(serviceDeliverables.orgId, serviceDeliverableOccurrences.orgId),
     ))
-    .where(and(eq(serviceDeliverableOccurrences.deliverableId, deliverableId), eq(serviceDeliverableOccurrences.orgId, orgId)))
-    .orderBy(desc(serviceDeliverableOccurrences.dueAt))
+    .where(and(
+      eq(serviceDeliverableOccurrences.deliverableId, deliverableId), eq(serviceDeliverableOccurrences.orgId, orgId),
+      q.state === 'live' ? inArray(serviceDeliverableOccurrences.status, [...RESCHEDULABLE_STATUSES]) : undefined,
+    ))
+    // Two can have the same due date after a move: then by their period.
+    .orderBy(direction(serviceDeliverableOccurrences.dueAt), direction(serviceDeliverableOccurrences.periodStart), direction(serviceDeliverableOccurrences.id))
     .limit(q.limit);
   if (rows.length === 0) return [];
   const evidence = await selectEvidence(db)

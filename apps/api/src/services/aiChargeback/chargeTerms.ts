@@ -80,13 +80,15 @@ export function computeInvocationCharge(input: {
   servedModel: string;
   tokens: TokenComponents;
   costCents: number | null;
+  /** The session's org was never chosen, so its use is the MSP's own (`aiSessionOrgAnchor.ts`). */
+  orgIsFallback?: boolean;
 }): InvocationCharge {
   const { card } = input;
   if (!card) return { ...NO_CARD_CHARGE };
   const notCharged = (coverage: Exclude<ChargeCoverage, 'billable'>): NotCharged => ({
     chargeable: false, billingProfileId: card.id, coverage, basis: null, currency: null, amount: null,
   });
-  if (!ELIGIBLE.has(input.surface)) return notCharged('not_eligible');
+  if (input.orgIsFallback || !ELIGIBLE.has(input.surface)) return notCharged('not_eligible');
   if (card.aiCoverage !== 'billable') return notCharged(card.aiCoverage);
   const priced = (basis: ChargedPriced['basis'], amount: string): ChargedPriced => ({
     chargeable: true, billingProfileId: card.id, coverage: 'billable', basis, currency: card.currencyCode, amount,

@@ -114,8 +114,7 @@ func newSMART(extra []string, run toolRunner, now func() time.Time) Source {
 		kind: "smartctl",
 		tier: TierDisk,
 		detect: func(context.Context) Availability {
-			p, ok := lookupTool([]string{"smartctl"}, extra)
-			return Availability{Path: p, Available: ok}
+			return lookupTool([]string{"smartctl"}, extra)
 		},
 		collect: func(parent context.Context, a Availability) (Result, error) {
 			ctx, cancel := context.WithTimeout(parent, 3*time.Minute)

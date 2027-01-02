@@ -31,6 +31,21 @@ describe('localDateInputValue', () => {
     expect(endOfLocalDayIso('2026-03-08')).toBe('2026-03-09T05:59:59.999Z');
   });
 
+  it.each([
+    // The clocks go back at midnight: the day has 25 hours, and 23:00 to 24:00 comes twice.
+    ['America/Santiago', '2026-04-04', '2026-04-05T03:59:59.999Z'],
+    ['Asia/Beirut', '2026-10-24', '2026-10-24T21:59:59.999Z'],
+    // They go forward at midnight: the next day starts at 01:00.
+    ['America/Santiago', '2026-09-05', '2026-09-06T03:59:59.999Z'],
+  ])('endOfLocalDayIso leaves out no hour where the clocks change at midnight (%s, %s)', (zone, day, end) => {
+    process.env.TZ = zone;
+    try {
+      expect(endOfLocalDayIso(day)).toBe(end);
+    } finally {
+      process.env.TZ = 'America/Denver';
+    }
+  });
+
   it('endOfLocalDayIso rejects malformed and non-existent dates', () => {
     for (const bad of ['2026-02-31', '2026-13-01', '2026-00-10', '31/12/2026', '2026-1-5', '']) {
       expect(endOfLocalDayIso(bad)).toBeNull();

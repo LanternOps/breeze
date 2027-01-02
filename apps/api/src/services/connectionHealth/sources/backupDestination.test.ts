@@ -94,6 +94,17 @@ describe('backup destination source (#11772)', () => {
     expect(failing.detail).toMatch(/^2 of 2 devices failing since 2026-11-11 10:00 UTC\. /);
   });
 
+  it('refusals on some devices and missing data on the others open at once, with advice for both (#11781)', () => {
+    const jobs = [job('a', 2, 'failed', DENIED), job('b', 2, 'failed', DENIED), job('c', 1, 'failed', NOT_FOUND), job('d', 1, 'failed', NOT_FOUND)];
+    const mixed = backupDestinationObservation(row(jobs), NOW);
+    expect(mixed).toMatchObject({ state: 'broken', severity: 'permanent', condition: 'destination_refusing' });
+    expect(mixed.detail).toMatch(/^4 of 4 devices failing since .*check the access key, that the bucket still exists/);
+    expect(mixed.detail!.length).toBeLessThanOrEqual(HEALTH_DETAIL_MAX);
+    expect(sanitizeHealthDetail(mixed.detail)).toBe(mixed.detail);
+    expect(backupDestinationObservation(row([...jobs, job('e', 1, 'completed')]), NOW))
+      .toMatchObject({ severity: 'transient', condition: 'destination_failing' });
+  });
+
   it('a provider cap is transient and names the provider account, not the key or bucket (#12623)', () => {
     const capped = backupDestinationObservation(row([job('a', 2, 'failed', CAPPED), job('b', 1, 'failed', CAPPED)]), NOW);
     expect(capped).toMatchObject({ state: 'broken', severity: 'transient', condition: 'destination_failing' });

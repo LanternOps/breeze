@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => 
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -16,8 +17,8 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 let granted = new Set<string>();
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
-    permissions: undefined,
-    can: (resource: string, action: string) => granted.has(`${resource}:${action}`),
+    permissions: [],
+    can: (resource: string, action: string) => resource === 'reports' || granted.has(`${resource}:${action}`),
   }),
 }));
 
@@ -48,6 +49,7 @@ async function openCard() {
 
 describe('ReportTemplates: SLA performance card (#11018)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     granted = new Set(['tickets:read']);
     mockFetch();

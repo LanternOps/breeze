@@ -13,6 +13,7 @@ import { getJwtClaims } from "../../lib/authScope";
 import { useOrgStore } from "../../stores/orgStore";
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),
@@ -20,6 +21,7 @@ vi.mock("../../stores/auth", () => ({
 
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(),
+  useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -300,6 +302,16 @@ describe("HuntressIntegration", () => {
       apiKey: "hk_14b7a762d4770fe29e47:hs_9d3e49c689f781a453d028374ff665ab",
       isActive: true,
     });
+  });
+
+  it("ties the four secret fields to their labels (#12858)", async () => {
+    mockPartnerLoad();
+
+    render(<HuntressIntegration />);
+
+    for (const name of [/^Deployment Account Key/, /^API Key/, /^API Secret/, /^Webhook Secret/]) {
+      expect((await screen.findByLabelText(name)).tagName).toBe("INPUT");
+    }
   });
 
   it("blocks a half-credential (key without secret): shows an error, disables Save, and never POSTs", async () => {
@@ -781,26 +793,39 @@ describe("HuntressIntegration", () => {
     });
   });
 
-  it("paginates the mapping table beyond the page size", async () => {
+  const shownOrgs = () => screen.getAllByText(/^ID h-/).map((id) => id.textContent!.replace("ID ", "").split(" ")[0]);
+
+  it("has pages in the mapping table, and a search starts at the first one", async () => {
     useOrgStore.setState({ currentOrgId: null });
-    const many = Array.from({ length: 30 }, (_, i) => ({
-      ...discoveredHuntressOrg,
-      huntressOrgId: `h${i}`,
-      huntressOrgName: `Org ${String(i).padStart(2, "0")}`,
-      mappedOrgId: null,
-      mappedOrgName: null,
-    }));
-    mockPartnerLoad({ integration: existingIntegration, mappings: many });
+    mockPartnerLoad({ integration: existingIntegration, mappings: Array.from({ length: 60 }, (_, i) => ({
+      ...discoveredHuntressOrg, huntressOrgId: `h-${i}`, huntressOrgName: `Org ${i}`,
+    })) });
 
     render(<HuntressIntegration />);
-    await waitFor(() => expect(screen.getByText("Org 00")).toBeInTheDocument());
-    expect(screen.getByText("Org 24")).toBeInTheDocument();
-    expect(screen.queryByText("Org 25")).not.toBeInTheDocument();
-    expect(screen.getByText(/Page 1 of 2/)).toBeInTheDocument();
+    await screen.findByText("Org 0");
+    expect(shownOrgs()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId("huntress-orgs-pager-next"));
+    expect(shownOrgs()).toHaveLength(10);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Huntress or Breeze organizations" }), { target: { value: "org" } });
+    expect(shownOrgs()[0]).toBe("h-0");
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Org 25")).toBeInTheDocument();
-    expect(screen.queryByText("Org 24")).not.toBeInTheDocument();
+  it("sorts the mapping table; organizations without a mapping stand last", async () => {
+    useOrgStore.setState({ currentOrgId: null });
+    mockPartnerLoad({ integration: existingIntegration, mappings: [
+      { ...discoveredHuntressOrg, huntressOrgId: "h-b", huntressOrgName: "Bravo", agentsCount: 10, incidentsCount: 0, mappedOrgId: "o-1", mappedOrgName: "Zulu" },
+      { ...discoveredHuntressOrg, huntressOrgId: "h-a", huntressOrgName: "Alpha", agentsCount: 9, incidentsCount: 7 },
+      { ...discoveredHuntressOrg, huntressOrgId: "h-c", huntressOrgName: "Charlie", agentsCount: 1, incidentsCount: 3, mappedOrgId: "o-2", mappedOrgName: "Acme" },
+    ] });
+    render(<HuntressIntegration />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sort by Huntress org" }));
+    expect(shownOrgs()).toEqual(["h-a", "h-b", "h-c"]);
+    fireEvent.click(screen.getByTestId("huntress-orgs-sort-agents"));
+    expect(shownOrgs()).toEqual(["h-c", "h-a", "h-b"]);
+    fireEvent.click(screen.getByTestId("huntress-orgs-sort-incidents"));
+    expect(shownOrgs()).toEqual(["h-b", "h-c", "h-a"]);
+    fireEvent.click(screen.getByTestId("huntress-orgs-sort-org"));
+    expect(shownOrgs()).toEqual(["h-c", "h-b", "h-a"]);
   });
 
   it("polls the sync to a terminal state and reports the result counts", async () => {

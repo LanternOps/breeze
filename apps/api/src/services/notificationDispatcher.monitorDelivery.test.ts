@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Monitor delivery, default-row routing, and independent escalation through resolveDelivery. */
 
@@ -26,7 +26,9 @@ vi.mock('../db', () => {
     return chain;
   };
   return {
-    db: { execute: vi.fn(async () => selectQueue.shift() ?? []), select: vi.fn((fields?: Record<string, unknown>) => {
+    db: { insert: () => ({ values: (rows: Array<{ channelId: string }>) => ({ onConflictDoNothing: () => ({
+      returning: async () => rows.map(({ channelId }) => ({ channelId })),
+    }) }) }), update: () => ({ set: () => ({ where: async () => undefined }) }), execute: vi.fn(async () => selectQueue.shift() ?? []), select: vi.fn((fields?: Record<string, unknown>) => {
       if (fields && 'enabled' in fields && 'orgId' in fields && 'partnerId' in fields) {
         return { from: () => ({ where: () => channelEligibilityMock() }) };
       }
@@ -140,7 +142,13 @@ function makeJobStub(id: string, state: string = 'waiting') {
   return { id, getState: vi.fn().mockResolvedValue(state), retry: vi.fn().mockResolvedValue(undefined) };
 }
 
+const NOW = new Date('2026-09-11T00:00:00.000Z');
+afterEach(() => { vi.useRealTimers(); });
+
 beforeEach(() => {
+  // Escalation delays count from now; a frozen clock keeps them exact.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
   selectQueue.length = 0;
   queueDelayedMock.mockReset().mockResolvedValue([]);
   channelEligibilityMock.mockReset().mockResolvedValue(
@@ -187,7 +195,7 @@ describe('processAlertNotifications monitor delivery (#5290, on resolveDelivery 
     const bulkJobs = queueAddBulkMock.mock.calls[0]![0] as Array<{ data: { channelId: string } }>;
     expect(bulkJobs.map((j) => j.data.channelId)).toEqual(['aaaaaaaa-0000-4000-8000-000000000011']);
     expect(deliveryAddCalls()).toHaveLength(1);
-    expect(deliveryAddCalls()[0]![1]).toEqual({ type: 'send', alertId: 'alert-1', channelId: 'aaaaaaaa-0000-4000-8000-000000000011', escalationStep: 1 });
+    expect(deliveryAddCalls()[0]![1]).toEqual({ type: 'send', alertId: 'alert-1', channelId: 'aaaaaaaa-0000-4000-8000-000000000011', escalationStep: 1, dueAt: new Date(NOW.getTime() + 300000).toISOString() });
     expect(eventAddCalls()).toHaveLength(1);
   });
 
@@ -432,7 +440,7 @@ it('enqueues channel and user occurrences as one-shot jobs without domain repeat
     expect(data).not.toHaveProperty('repeat');
     expect(data).not.toHaveProperty('renotify');
     expect(data).toEqual({
-      type: name, alertId: 'alert-1', escalationStep: expect.any(Number),
+      type: name, alertId: 'alert-1', escalationStep: expect.any(Number), dueAt: new Date(NOW.getTime() + (options.delay as number)).toISOString(),
       ...(name === 'send' ? { channelId: REVIEW_CHANNEL } : { userId }),
     });
   }
@@ -456,9 +464,11 @@ describe('alert.escalated scheduling (#10565)', () => {
     await processAlertNotifications({ type: 'process-alert', alertId: 'alert-1' });
     expect(deliveryAddCalls()).toHaveLength(6); // 2 occurrences x (2 channels + 1 user)
     expect(eventAddCalls()).toEqual([
-      ['escalation-event', { type: 'escalation-event', alertId: 'alert-1', escalationStep: 1, escalationPolicyId: 'ep1' },
+      ['escalation-event', { type: 'escalation-event', alertId: 'alert-1', escalationStep: 1, escalationPolicyId: 'ep1', dueAt: new Date(NOW.getTime() + 300000).toISOString(), nextDueAt: new Date(NOW.getTime() + 900000).toISOString(),
+        channelIds: [REVIEW_CHANNEL, second], userIds: [userId] },
         expect.objectContaining({ delay: 300000, jobId: 'escalation-alert-1-step1-event' })],
-      ['escalation-event', { type: 'escalation-event', alertId: 'alert-1', escalationStep: 11, escalationPolicyId: 'ep1' },
+      ['escalation-event', { type: 'escalation-event', alertId: 'alert-1', escalationStep: 11, escalationPolicyId: 'ep1', dueAt: new Date(NOW.getTime() + 900000).toISOString(), nextDueAt: null,
+        channelIds: [REVIEW_CHANNEL, second], userIds: [userId] },
         expect.objectContaining({ delay: 900000, jobId: 'escalation-alert-1-step11-event' })],
     ]);
   });
@@ -482,7 +492,10 @@ describe('alert.escalated delivery path (#10565)', () => {
     publishEventMock.mockClear().mockResolvedValue('evt');
     selectQueue.push([{ id: 'alert-1', orgId: 'org-1', ruleId: null, deviceId: 'device-1', status: 'active' }]);
     await workerProcessorRef.current!({ name: 'escalation-event', data: eventJob });
-    expect(dbModule.withSystemDbAccessContext).toHaveBeenCalledTimes(1);
+    // The read with the publish, and then the note that the step has fired.
+    expect(dbModule.withSystemDbAccessContext).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(dbModule.withSystemDbAccessContext).mock.invocationCallOrder[1])
+      .toBeGreaterThan(publishEventMock.mock.invocationCallOrder[0]!);
     expect(publishEventMock).toHaveBeenCalledTimes(1);
     expect(publishEventMock.mock.calls[0]![0]).toBe('alert.escalated');
   });

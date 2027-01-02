@@ -139,7 +139,7 @@ func forwardToBackupHelperWithin(h *Heartbeat, cmd Command, forwardTimeout func(
 	queueAsync := h.wsClient != nil && h.wsClient.HasServerCapability(backupQueueAsyncCapability) &&
 		backupipc.IsQueuedWorkload(cmd.Type)
 	async := queueAsync || shouldForwardBackupRunAsync(cmd.Type, hasAsyncCapability)
-	if cmd.Type == tools.CmdBackupRun && cmd.Payload["seed"] != nil {
+	if cmd.needsSeedDrain() {
 		// Recheck after spawn. Count the handoff until the broker owns the
 		// run so an upgrade cannot see an empty helper between check and send.
 		h.seedForwarding.Add(1)

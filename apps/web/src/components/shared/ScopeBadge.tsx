@@ -23,18 +23,18 @@ export function ScopeBadge({
   testId?: string;
 }) {
   const { t } = useTranslation('common');
-  let icon = <Building2 className="h-3 w-3" />;
+  let icon = <Building2 className="h-3 w-3 shrink-0" />;
   let label = orgName ?? t('labels.organization');
   let tone = 'bg-muted text-muted-foreground';
 
   if (isSystem) {
-    icon = <Package className="h-3 w-3" />;
+    icon = <Package className="h-3 w-3 shrink-0" />;
     label = t('shared.scope.system');
   } else if (orgId === null && partnerId !== null) {
     // Layers, not Globe: the Globe is reserved for the VIEW scope (the header's
     // All-organizations fleet view). Ownership is a different axis and must not
     // wear the same icon.
-    icon = <Layers className="h-3 w-3" />;
+    icon = <Layers className="h-3 w-3 shrink-0" />;
     label = t('shared.scope.partnerWide');
     tone = 'bg-primary/10 text-primary';
   } else if (orgId === null && partnerId === null && import.meta.env.DEV) {
@@ -49,10 +49,11 @@ export function ScopeBadge({
   return (
     <span
       data-testid={testId}
-      className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', tone, className)}
+      title={label}
+      className={cn('inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', tone, className)}
     >
       {icon}
-      {label}
+      <span className="min-w-0 truncate">{label}</span>
     </span>
   );
 }

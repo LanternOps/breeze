@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardPage from './DashboardPage';
 import { useRecentsStore } from '../../stores/recentsStore';
 
-vi.mock('../../stores/auth', () => ({ useAuthStore: () => ({ user: { name: 'Test' } }) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select = (s: any) => s) => select({ user: { name: 'Test' } }) }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (fn: any) => fn({ currentOrgId: 'org' }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: vi.fn() }) } }));
 vi.mock('../../hooks/useDashboardQuery', () => ({
@@ -51,7 +51,8 @@ describe('DashboardPage — recently viewed card', () => {
     const card = await screen.findByTestId('dashboard-recently-viewed');
     expect(screen.getAllByTestId('dashboard-recently-viewed-link')).toHaveLength(8);
     const row = screen.getByTestId('recent-activity-stub').parentElement!.parentElement!;
-    expect(row).toBe(card.parentElement);
+    // The right column holds the Device groups card (hidden here) above this one.
+    expect(row).toBe(card.parentElement!.parentElement);
     expect(row.className).toContain('lg:grid-cols-3');
   });
 

@@ -7,6 +7,8 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useUnsavedGuard } from '../partnerSettings/useUnsavedGuard';
 import SetupStepper from '../../setup/SetupStepper';
 import { useAgentToolCatalog } from './useAgentToolCatalog';
 import { useAgentFormLists } from './useAgentFormLists';
@@ -15,6 +17,7 @@ import {
   authorizedScriptCountFor,
   buildAgentSaveBody,
   type Draft,
+  draftChanged,
   draftFrom,
   firstFreeKind,
   freeKinds,
@@ -25,6 +28,7 @@ import PurposeStep from './steps/PurposeStep';
 import WhatItDoesStep from './steps/WhatItDoesStep';
 import SafetyStep from './steps/SafetyStep';
 import ReviewStep from './steps/ReviewStep';
+import { useMayChange } from '../PermissionFieldset';
 
 export interface AgentCreateFlowProps {
   /** Every agent visible to this session — same prop `AiAgentForm.tsx` takes,
@@ -68,6 +72,7 @@ export default function AgentCreateFlow({
   onCreated,
 }: AgentCreateFlowProps) {
   const { t } = useTranslation('settings');
+  const mayCreateForAll = useMayChange('ai_agents', 'write', { partnerWide: true });
   const orgScope = useOrgScope();
 
   const [draft, setDraft] = useState<Draft>(() => {
@@ -79,15 +84,20 @@ export default function AgentCreateFlow({
     const orgKind = firstFreeKind(agents, 'organization', orgScope.orgId) ?? AI_AGENT_KINDS[0];
     const partnerWideInstead =
       showOwnerScope
+      && mayCreateForAll
       && defaultOwnerScope === 'organization'
       && !partnerBaselineKinds.has(orgKind)
       && freeKinds(agents, 'partner', orgScope.orgId).length > 0;
-    const ownerScope: OwnerScope = partnerWideInstead ? 'partner' : defaultOwnerScope;
+    const ownerScope: OwnerScope = partnerWideInstead ? 'partner' : mayCreateForAll ? defaultOwnerScope : 'organization';
     return draftFrom(null, {
       ownerScope,
       kind: firstFreeKind(agents, ownerScope, orgScope.orgId) ?? AI_AGENT_KINDS[0],
     });
   });
+  const [initialDraft] = useState(draft);
+  const dirty = draftChanged(initialDraft, draft);
+  useUnsavedGuard(dirty, t('aiAgentsPage.unsavedAgent.leaveConfirm'));
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const patch = useCallback((values: Partial<Draft>) => setDraft((current) => ({ ...current, ...values })), []);
 
   const [step, setStep] = useState(0);
@@ -233,11 +243,21 @@ export default function AgentCreateFlow({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="agent-create-flow">
+      <ConfirmDialog
+        open={confirmDiscard}
+        onClose={() => setConfirmDiscard(false)}
+        onConfirm={onCancel}
+        variant="warning"
+        title={t('aiAgentsPage.unsavedAgent.discardNewTitle')}
+        message={t('aiAgentsPage.unsavedAgent.discardNewMessage')}
+        confirmLabel={t('aiAgentsPage.unsavedAgent.discardConfirm')}
+        confirmTestId="agent-create-flow-discard-confirm"
+      />
       <div className="flex items-center justify-between border-b px-5 py-4">
         <h2 className="text-lg font-semibold">{t('aiAgentsPage.flow.title')}</h2>
         <button
           type="button"
-          onClick={onCancel}
+          onClick={() => (dirty ? setConfirmDiscard(true) : onCancel())}
           className="rounded-md border px-3 py-1.5 text-sm font-medium"
           data-testid="agent-create-flow-cancel"
         >
@@ -274,6 +294,7 @@ export default function AgentCreateFlow({
               agents={agents}
               orgId={orgScope.orgId}
               showOwnerScope={showOwnerScope}
+              mayCreateForAll={mayCreateForAll}
               partnerBaselineKinds={partnerBaselineKinds}
               actSupported={actSupported}
               actAck={actAck}

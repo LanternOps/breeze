@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -68,6 +69,9 @@ func uploadWithDigest(ctx context.Context, provider providers.BackupProvider, st
 			return providers.UploadDigest{}, err
 		}
 		return prepared[0].digest, uploadSnapshotFile(ctx, provider, localPath, remotePath)
+	}
+	if configured, ok := ctx.Value(uploadCopyDirKey{}).(string); ok {
+		stagingDir = configured
 	}
 	return uploadStagedCopy(ctx, provider, stagingDir, localPath, remotePath)
 }
@@ -191,7 +195,7 @@ func uploadStagedCopy(ctx context.Context, provider providers.BackupProvider, st
 // it writes. The source's open/read errors are returned wrapped (%w), so the
 // caller's upload-failure classification still sees the underlying error.
 func stageCopy(ctx context.Context, dir, src string) (string, providers.UploadDigest, error) {
-	in, err := os.Open(src)
+	in, err := literalpath.Open(src)
 	if err != nil {
 		return "", providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
@@ -256,6 +260,7 @@ func digestLocalFile(path string) (providers.UploadDigest, error) {
 type controlRecorder struct {
 	journal *snapshotJournal
 	objects map[string]PublishedObject
+	limits  manifestLimits // zero in production
 }
 
 func newControlRecorder(journal *snapshotJournal) *controlRecorder {
@@ -284,8 +289,8 @@ func publishControlObject(ctx context.Context, provider providers.BackupProvider
 	}
 	intended := PublishedObject{Role: role, Key: key, SHA256: local.SHA256, Size: local.Size}
 	if rec != nil && rec.journal != nil {
-		// Best effort, like every journal write: a failed checkpoint only
-		// costs the attestation of a later resumed run.
+		// Best effort: a lost record can cost a later attestation or
+		// require a brokered retry to rebuild the manifest.
 		_ = rec.journal.RecordPublishedObject(intended)
 	}
 	d, err := uploadWithDeadline(ctx, provider, stagingDir, localPath, key, local.Size, prepared...)

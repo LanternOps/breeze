@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { cn } from '@/lib/utils';
 
 /**
  * Shared sortable table header. Lifted from `components/billing/shared` (W02 of
@@ -26,6 +28,10 @@ export interface SortableThProps<K extends string> {
   /** Catalog holding `shared.sortableTh.{sortBy,sortByWithDirection,ascending,descending}`.
    *  Defaults to `billing`, the namespace this component was lifted from. */
   namespace?: string;
+  /** Classes of the cell, for a table with other padding or a column that is hidden on a narrow page. */
+  className?: string;
+  /** Drawn after the sort button, such as a help mark. */
+  after?: ReactNode;
 }
 
 export function SortableTh<K extends string>({
@@ -37,6 +43,8 @@ export function SortableTh<K extends string>({
   align = 'left',
   testId,
   namespace = 'billing',
+  className,
+  after,
 }: SortableThProps<K>) {
   // Bound to `billing` so the keyUsage contract resolves the literal keys; the
   // runtime `ns` option redirects the lookup to the caller's catalog.
@@ -56,7 +64,7 @@ export function SortableTh<K extends string>({
       ? 'inline-flex flex-row-reverse items-center gap-1 hover:text-foreground'
       : 'inline-flex items-center gap-1 hover:text-foreground';
   return (
-    <th className={thClass} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+    <th className={cn(thClass, className)} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => onSort(sortKey)} className={buttonClass} data-testid={testId} aria-label={ariaLabel}>
         {label}
         {active ? (
@@ -69,6 +77,7 @@ export function SortableTh<K extends string>({
           <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
         )}
       </button>
+      {after}
     </th>
   );
 }

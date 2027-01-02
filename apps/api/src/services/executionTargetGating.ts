@@ -84,12 +84,14 @@ export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
  *    exclusion is read once for the whole scan; the device's own rows are
  *    read every time and never kept in the scan. For a caller that judges
  *    many devices in one request or pass.
+ *    With `batch`, the device's own rows come from one read for all the
+ *    devices of the batch ({@link DeviceRowsBatch}); the answer is the same.
  *  - `group`: every row of each judged group. For a caller that acts on all of
  *    a group's members, which it reads anyway. With `scan`, each group is read
  *    once for the whole scan, however many resolutions ask for it.
  */
 export type ExecutionTargetMembers =
-  | { scope: 'device'; deviceId: string; scan?: ExecutionTargetScan }
+  | { scope: 'device'; deviceId: string; scan?: ExecutionTargetScan; batch?: DeviceRowsBatch }
   | { scope: 'group'; scan?: ExecutionTargetScan };
 
 /**
@@ -128,6 +130,22 @@ export function createExecutionTargetScan(): ExecutionTargetScan {
 }
 
 /**
+ * The groups read once for the `device` checks of several devices: each group
+ * with the devices of the batch whose own membership row its definition does
+ * not explain. One per batch read, never kept: a judgement repeated because a
+ * group changed reads the device's rows itself, without it.
+ */
+export interface DeviceRowsBatch {
+  readonly deviceIds: readonly string[];
+  /** By lower-case group id; null for a group the context cannot see. */
+  readonly groups: Map<string, { group: GatedGroup; unexplained: ReadonlySet<string> } | null>;
+}
+
+export function createDeviceRowsBatch(deviceIds: readonly string[]): DeviceRowsBatch {
+  return { deviceIds, groups: new Map() };
+}
+
+/**
  * Whether a group holds a member its definition does not explain. Members are
  * the materialized `device_group_memberships`. A static group, and a dynamic
  * group with no rules, holds only members added by hand or pinned, so a member
@@ -146,7 +164,20 @@ export function createExecutionTargetScan(): ExecutionTargetScan {
  * an interpolated column bare, and a bare "id" would bind to the log's own id
  * inside the subquery.
  */
-function unexplainedMembers(members: ExecutionTargetMembers) {
+function unexplainedMembers(members: ExecutionTargetMembers | DeviceRowsBatch) {
+  if (!('scope' in members)) {
+    // The same two checks, answered with the devices they are true for.
+    return sql<unknown>`CASE
+    WHEN device_groups.type = 'static' OR device_groups.filter_conditions IS NULL OR device_groups.filter_conditions = 'null'::jsonb THEN
+      (SELECT coalesce(jsonb_agg(m.device_id), '[]'::jsonb) FROM device_group_memberships m
+        WHERE m.group_id = device_groups.id
+          AND m.device_id IN (${sql.join(members.deviceIds.map((id) => sql`${id}::uuid`), sql`, `)})
+          AND (m.added_by <> 'manual' OR (m.is_pinned = false AND EXISTS (
+            SELECT 1 FROM group_membership_log l
+             WHERE l.group_id = m.group_id AND l.device_id = m.device_id AND l.created_at >= m.added_at AND l.reason = 'pinned'))))
+    ELSE '[]'::jsonb
+  END`;
+  }
   const onDevice = members.scope === 'device' ? sql` AND m.device_id = ${members.deviceId}` : sql``;
   return sql<boolean>`CASE
     WHEN device_groups.type = 'static' OR device_groups.filter_conditions IS NULL OR device_groups.filter_conditions = 'null'::jsonb THEN (
@@ -166,18 +197,47 @@ async function loadExecutionTargetGroups(ids: string[], members: ExecutionTarget
   if (wanted.length === 0) return [];
   onRead?.();
   return db
-    .select({
-      id: deviceGroups.id,
-      orgId: deviceGroups.orgId,
-      type: deviceGroups.type,
-      siteId: deviceGroups.siteId,
-      filterFieldsUsed: deviceGroups.filterFieldsUsed,
-      filterConditions: deviceGroups.filterConditions,
-      filterRevision: deviceGroups.filterRevision,
-      hasRuleMembers: unexplainedMembers(members),
-    })
+    .select({ ...groupColumns(), hasRuleMembers: unexplainedMembers(members) })
     .from(deviceGroups)
     .where(inArray(deviceGroups.id, wanted)) as Promise<GatedGroup[]>;
+}
+
+const groupColumns = () => ({
+  id: deviceGroups.id,
+  orgId: deviceGroups.orgId,
+  type: deviceGroups.type,
+  siteId: deviceGroups.siteId,
+  filterFieldsUsed: deviceGroups.filterFieldsUsed,
+  filterConditions: deviceGroups.filterConditions,
+  filterRevision: deviceGroups.filterRevision,
+});
+
+/** `load` for one device of a batch: a group no device of the batch asked for yet is read once, for all of them. */
+function batchReader(batch: DeviceRowsBatch, deviceId: string, onRead?: () => void): (ids: string[]) => Promise<GatedGroup[]> {
+  return async (ids) => {
+    const keys = [...new Set(ids.map((id) => id.toLowerCase()))];
+    const unread = keys.filter((id) => !batch.groups.has(id) && isGroupId(id));
+    if (unread.length > 0) {
+      onRead?.();
+      const rows = await db
+        .select({ ...groupColumns(), unexplained: unexplainedMembers(batch) })
+        .from(deviceGroups)
+        .where(inArray(deviceGroups.id, unread));
+      for (const id of unread) batch.groups.set(id, null);
+      for (const { unexplained, ...group } of rows) {
+        // Fails the judgement rather than read a list it cannot use as "nobody".
+        if (!Array.isArray(unexplained)) throw new Error('execution target judge: the unexplained members are not a list');
+        batch.groups.set(group.id.toLowerCase(), {
+          group: { ...group, hasRuleMembers: false } as GatedGroup,
+          unexplained: new Set(unexplained.map((id) => String(id).toLowerCase())),
+        });
+      }
+    }
+    return keys.flatMap((id) => {
+      const read = batch.groups.get(id);
+      return read ? [{ ...read.group, hasRuleMembers: read.unexplained.has(deviceId.toLowerCase()) }] : [];
+    });
+  };
 }
 
 /**
@@ -203,6 +263,7 @@ export async function createRuleAloneScan(groupIds: readonly string[]): Promise<
  * before its first `await`, so a concurrent call waits for them.
  */
 function groupReader(members: ExecutionTargetMembers, onRead?: () => void): (ids: string[]) => Promise<GatedGroup[]> {
+  if (members.scope === 'device' && members.batch) return batchReader(members.batch, members.deviceId, onRead);
   const scan = members.scope === 'group' ? members.scan : undefined;
   if (!scan) return (ids) => loadExecutionTargetGroups(ids, members, onRead);
   return async (ids) => {

@@ -36,8 +36,8 @@ type restoreFileListEntry struct {
 // backup file. LogicalName (column 1) and Type (column 3) are the two
 // oldest, most stable columns in FILELISTONLY's result set — present since
 // SQL Server 2000 — chosen deliberately over deep column-position parsing
-// keyed to a specific SQL Server version, which is exactly what makes
-// parseLSNInfo's HEADERONLY parsing (backup.go) fragile.
+// keyed to a specific SQL Server version (parseHeaderOnly reads its columns
+// by name for the same reason).
 func parseFileListOnly(output string) ([]restoreFileListEntry, error) {
 	var entries []restoreFileListEntry
 	for _, line := range strings.Split(output, "\n") {

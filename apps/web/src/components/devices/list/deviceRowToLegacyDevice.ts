@@ -6,7 +6,7 @@
  */
 import type { DeviceRole } from '@/lib/deviceRoles';
 import type { DeviceRow } from '../../../lib/deviceList/types';
-import type { Device, DeviceStatus, OSType } from '../DeviceList';
+import type { Device, DeviceStatus, OSType } from '../deviceTypes';
 
 const linkRole = (role: string | null): Device['linkGroupRole'] =>
   role === 'host' || role === 'guest' ? role : null;
@@ -22,6 +22,7 @@ export function deviceRowToLegacyDevice(row: DeviceRow): Device {
     osBuild: row.osBuild ?? undefined,
     architecture: row.architecture ?? undefined,
     status: row.status as DeviceStatus,
+    maintenanceUntil: row.maintenanceUntil ?? null,
     cpuPercent: row.cpuPercent,
     ramPercent: row.ramPercent,
     lastSeen: row.lastSeenAt ?? '',

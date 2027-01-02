@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { formatTime } from '@/lib/dateTimeFormat';
 import { ALL_TABS, TAB_BY_KEY, type TabKey } from './tabRegistry';
 import { isUnitValid, unitOrder, type SaveOutcome, type SaveUnit, type SaveUnitId } from './saveUnits';
 
@@ -74,21 +75,17 @@ export function deriveStatus(input: StatusInput): StatusState {
 
 const TAB_SLOT = '⁣tab⁣';
 
-function formatTime(ms: number, lng: string): string {
-  try {
-    return new Intl.DateTimeFormat(lng, { hour: 'numeric', minute: '2-digit' }).format(ms);
-  } catch {
-    return new Date(ms).toLocaleTimeString();
-  }
-}
+const savedTime = (ms: number) => formatTime(ms, { hour: 'numeric', minute: '2-digit' });
 
 type Props = {
+  /** Read-only because of the role, not because some organizations are missing. */
+  roleRefuses?: boolean;
   state: StatusState;
   onOpenTab: (key: TabKey, fieldId?: string | null) => void;
 };
 
-export default function PartnerSettingsStatus({ state, onOpenTab }: Props) {
-  const { t, i18n } = useTranslation('settings');
+export default function PartnerSettingsStatus({ state, onOpenTab, roleRefuses = false }: Props) {
+  const { t } = useTranslation('settings');
   const label = (key: TabKey) => t(/* i18n-dynamic */ TAB_BY_KEY[key].label);
 
   const tabLink = (key: TabKey, fieldId?: string | null) => (
@@ -117,7 +114,7 @@ export default function PartnerSettingsStatus({ state, onOpenTab }: Props) {
     case 'clean':
       content = state.savedAt === null
         ? t('partnerSettingsPage.status.cleanNoTime')
-        : t('partnerSettingsPage.status.clean', { time: formatTime(state.savedAt, i18n.language) });
+        : t('partnerSettingsPage.status.clean', { time: savedTime(state.savedAt) });
       break;
     case 'dirty':
       content = <Trans i18nKey="partnerSettingsPage.status.dirty" t={t} components={{ tabs: tabList(state.tabs) }} />;
@@ -139,13 +136,13 @@ export default function PartnerSettingsStatus({ state, onOpenTab }: Props) {
       content = <Trans i18nKey="partnerSettingsPage.status.failed" t={t} components={{ tabs: tabList(state.tabs) }} />;
       break;
     case 'autosaved':
-      content = t('partnerSettingsPage.status.autosaved', { time: formatTime(state.savedAt, i18n.language) });
+      content = t('partnerSettingsPage.status.autosaved', { time: savedTime(state.savedAt) });
       break;
     case 'autosaveFailed':
       content = t('partnerSettingsPage.status.autosaveFailed');
       break;
     case 'readOnly':
-      content = t('partnerSettingsPage.status.readOnly');
+      content = roleRefuses ? t('permissionFieldset.readOnly') : t('partnerSettingsPage.status.readOnly');
       break;
   }
 

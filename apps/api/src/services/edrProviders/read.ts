@@ -166,6 +166,7 @@ export function buildListEdrDetectionsQuery(scope: EdrReadScope, q: ListEdrDetec
       breezeDeviceId: edrDetections.breezeDeviceId,
       deviceDetachedAt: edrDetections.deviceDetachedAt,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       promotedIncidentId: sql<string | null>`(
         SELECT i.id::text FROM incidents i
         WHERE i.org_id = ${edrDetections.orgId}
@@ -217,6 +218,7 @@ export async function listEdrDetections(
       endpointId: r.endpointId,
       breezeDeviceId: r.breezeDeviceId,
       deviceName: r.deviceName ?? null,
+      deviceDisplayName: r.deviceDisplayName ?? null,
       detached: r.breezeDeviceId === null && r.deviceDetachedAt !== null,
       promotedIncidentId: r.promotedIncidentId ?? null,
     })),

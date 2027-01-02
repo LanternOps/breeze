@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * AI Backup/DR tools — shared site-aware snapshot loader.
  *
@@ -32,6 +33,8 @@ export type SiteScopedSnapshot = {
   providerSnapshotId: string;
   /** Source device the snapshot was captured from. */
   deviceId: string;
+  /** The run that wrote it: only the run says whether it stored the whole machine. */
+  jobId: string;
   /** backup_configs.id this snapshot was written under (nullable on legacy rows). */
   configId: string | null;
   coverageKind: string | null;
@@ -39,6 +42,10 @@ export type SiteScopedSnapshot = {
   seedDroppedAt: Date | null;
   fileIndexStatus: string;
   metadata: unknown;
+  backupType: string | null;
+  timestamp: Date;
+  systemStateManifest: unknown;
+  layoutManifest: unknown;
   size: number | null;
   hardwareProfile: unknown;
 };
@@ -68,12 +75,17 @@ export async function loadSnapshotWithSiteAccess(
       orgId: backupSnapshots.orgId,
       providerSnapshotId: backupSnapshots.snapshotId,
       deviceId: backupSnapshots.deviceId,
+      jobId: backupSnapshots.jobId,
       configId: backupSnapshots.configId,
       coverageKind: backupSnapshots.coverageKind,
       seedPromotedAt: backupSnapshots.seedPromotedAt,
       seedDroppedAt: backupSnapshots.seedDroppedAt,
       fileIndexStatus: backupSnapshots.fileIndexStatus,
       metadata: backupSnapshots.metadata,
+      backupType: backupSnapshots.backupType,
+      timestamp: backupSnapshots.timestamp,
+      systemStateManifest: backupSnapshots.systemStateManifest,
+      layoutManifest: backupSnapshots.layoutManifest,
       size: backupSnapshots.size,
       hardwareProfile: backupSnapshots.hardwareProfile,
     })
@@ -102,5 +114,6 @@ export async function loadSnapshotWithSiteAccess(
     }
   }
 
+  if (isPrivateCheckpoint(row)) return { error: PRIVATE_CHECKPOINT.error };
   return { snapshot: row };
 }

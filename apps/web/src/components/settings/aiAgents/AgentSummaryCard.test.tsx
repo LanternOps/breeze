@@ -57,6 +57,12 @@ describe('AgentSummaryCard', () => {
     expect(screen.getAllByTestId(/^agent-summary-chip-/)).toHaveLength(8);
   });
 
+  it('shows a flow by its own name (#13749)', () => {
+    const operations = [{ ...baseOperations[5]!, key: 'flow__qa1210_tier1_flow', label: 'QA1210 tier1 flow' }];
+    render(<AgentSummaryCard preview={buildPreview({ operations })} name="Triage bot" orgName="Acme" />);
+    expect(screen.getByTestId('agent-summary-chip-flow__qa1210_tier1_flow')).toHaveTextContent(/^QA1210 tier1 flow$/);
+  });
+
   it('names the org in the "Can read" sentence, or "all organizations" when partner-wide', () => {
     const { rerender } = render(<AgentSummaryCard preview={buildPreview()} name="Bot" orgName="Acme" />);
     expect(screen.getByTestId('agent-summary-row-canRead')).toHaveTextContent('Acme');

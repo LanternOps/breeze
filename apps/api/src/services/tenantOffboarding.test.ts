@@ -42,6 +42,8 @@ const {
   releaseEmptyEvidenceHoldsMock: vi.fn(),
 }));
 
+const { followRecentFoldedAlertRulesMock } = vi.hoisted(() => ({ followRecentFoldedAlertRulesMock: vi.fn(async () => 0) }));
+vi.mock('./foldedAlertRules', () => ({ followRecentFoldedAlertRules: followRecentFoldedAlertRulesMock }));
 vi.mock('../db', () => {
   const surface = { select: selectMock, update: updateMock, insert: insertMock, execute: executeMock };
   return {
@@ -157,14 +159,20 @@ vi.mock('./orgEvidenceHold', async (importActual) => ({
 
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
-const { ensureSystemErasureRequestMock, clearLapsedConfirmationsMock } = vi.hoisted(() => ({
+const { ensureSystemErasureRequestMock, clearLapsedConfirmationsMock, erasureHasBegunMock } = vi.hoisted(() => ({
+  erasureHasBegunMock: vi.fn(async (_orgIds: string[]) => false),
   ensureSystemErasureRequestMock: vi.fn(async (orgId: string, basis: string) => ({ id: `req-${orgId}-${basis}` })),
   clearLapsedConfirmationsMock: vi.fn(async () => 0),
 }));
 
+const sweepAdminErasuresMock = vi.hoisted(() => vi.fn(async () => ({ offered: 0, lapsed: 0 })));
+// Real queue, worker and database: adminErasureRecovers.integration.test.ts.
+vi.mock('./adminErasureSweep', () => ({ sweepAdminErasures: sweepAdminErasuresMock }));
+
 vi.mock('./orgJobRequests', () => ({
   ensureSystemErasureRequest: (...args: unknown[]) => ensureSystemErasureRequestMock(...(args as [string, string])),
   clearLapsedOrgJobRequestConfirmations: () => clearLapsedConfirmationsMock(),
+  erasureHasBegun: (orgIds: string[]) => erasureHasBegunMock(orgIds),
 }));
 
 vi.mock('../jobs/tenantErasure', () => ({
@@ -1388,7 +1396,7 @@ describe('sweepOffboardingTenants', () => {
     expect(result).toMatchObject({ failures: 0 });
   });
 
-  it('a failure clearing lapsed confirmations is counted and does not stop the pass', async () => {
+  it('a failure of either request-record step is counted and does not stop the pass', async () => {
     queueCandidates([{ id: 'org-1', startedAt: WITHIN_WINDOW }], []);
     queueSelect([]); // outstanding = 0
     queueSelect([{ startedAt: WITHIN_WINDOW }]); // finalize stamp read
@@ -1396,11 +1404,12 @@ describe('sweepOffboardingTenants', () => {
     queueSelect([]); // terminal
     queueSelect([]); // outstanding (finalize)
     queueSelect([{ status: 'churned' }]); // pre-sever re-check
+    sweepAdminErasuresMock.mockRejectedValueOnce(new Error('queue down'));
     clearLapsedConfirmationsMock.mockRejectedValueOnce(new Error('db down'));
 
     const result = await sweepOffboardingTenants(NOW);
 
-    expect(result).toMatchObject({ orgsFinalized: 1, failures: 1 });
+    expect(result).toMatchObject({ orgsFinalized: 1, failures: 2 });
   });
 
   it('finalizes an org whose fleet fully drained (before the deadline)', async () => {
@@ -1831,6 +1840,20 @@ describe('sweepOffboardingTenants', () => {
         expect(result.purgingRecoveryExhausted).toBe(0);
       });
 
+      it('waits, and counts no attempt, while an erasure of the organization is open', async () => {
+        queueCandidates([], [], [], [], [], [], [], [], [candidate]);
+        erasureHasBegunMock.mockResolvedValueOnce(true);
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const result = await sweepOffboardingTenants(NOW);
+          expect(erasureHasBegunMock).toHaveBeenCalledWith([candidate.id]);
+          expect(enqueueTenantErasureMock).not.toHaveBeenCalled();
+          expect(result).toMatchObject({ purgingRecoveryReenqueued: 0, purgingRecoveryExhausted: 0, failures: 0 });
+        } finally {
+          err.mockRestore();
+        }
+      });
+
       it('skips a row that left purging between the snapshot and the attempt claim', async () => {
         queueCandidates([], [], [], [], [], [], [], [], [candidate]);
         executeQueue.push([]); // the status-guarded increment matched nothing
@@ -2214,6 +2237,13 @@ describe('sweepOffboardingTenants', () => {
       );
       expect(result.mergeUnfenced).toBe(0);
       expect(result.failures).toBe(0);
+    });
+
+    it('counts a failed look for settings that name a combined alert rule, and finishes the sweep', async () => {
+      queueCandidates([], [], [], []);
+      followRecentFoldedAlertRulesMock.mockRejectedValueOnce(new Error('boom'));
+      expect((await sweepOffboardingTenants(NOW)).failures).toBe(1);
+      expect(followRecentFoldedAlertRulesMock).toHaveBeenCalled();
     });
 
     it('SKIPS unfencing (fail safe) when the BullMQ queue cannot be reached', async () => {

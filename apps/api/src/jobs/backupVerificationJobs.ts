@@ -51,11 +51,12 @@ function createBackupVerificationWorker(): Worker<BackupVerificationJobData> {
   return new Worker<BackupVerificationJobData>(
     BACKUP_VERIFICATION_QUEUE,
     async (job: Job<BackupVerificationJobData>) => {
+      // Has a transaction of its own for each backup.
+      if (job.data.type === 'post-backup-integrity-check') {
+        const created = await ensurePostBackupIntegrityChecks();
+        return { created };
+      }
       return runWithSystemDbAccess(async () => {
-        if (job.data.type === 'post-backup-integrity-check') {
-          const created = await ensurePostBackupIntegrityChecks();
-          return { created };
-        }
         if (job.data.type === 'test-restore-sampler' || job.data.type === LEGACY_WEEKLY_RESTORE_JOB) {
           return enqueueScheduledTestRestores();
         }

@@ -93,6 +93,8 @@ const LIVE: readonly string[] = [
   // Caller verification (#6354 W02): a challenge with its own short deadline;
   // delivering it after the caller hung up would prompt a user out of context.
   C.CALLER_VERIFY,
+  // A cancel that waited for an offline device could stop another restart, booked later.
+  C.CANCEL_REBOOT,
   C.LIST_PROCESSES,
   C.GET_PROCESS,
   C.KILL_PROCESS,
@@ -179,6 +181,13 @@ const LIVE: readonly string[] = [
   // self-consistent class for them.
   'network_discovery',
   'network_discovery_guarded',
+  // Like the base types, which are sent to a connected agent only: a check is one
+  // measurement for one interval, and a late one is of no use.
+  'snmp_poll_guarded',
+  'network_ping_guarded',
+  'network_tcp_check_guarded',
+  'network_http_check_guarded',
+  'network_dns_check_guarded',
   'update_agent',
   'update_watchdog',
   'restart_agent',
@@ -296,6 +305,11 @@ const EXTRA_ROUTE_TYPES: readonly string[] = [
   'wake',
   'network_discovery',
   'network_discovery_guarded',
+  'snmp_poll_guarded',
+  'network_ping_guarded',
+  'network_tcp_check_guarded',
+  'network_http_check_guarded',
+  'network_dns_check_guarded',
   'update_agent',
   'update_watchdog',
   'restart_agent',
@@ -319,7 +333,10 @@ const STANDARD_REVIEWED: readonly string[] = [
   C.CIS_BENCHMARK,
   C.APPLY_CIS_REMEDIATION,
   C.PATCH_SCAN,
+  // #14130: a re-check queues like a scan; a repair like an install.
+  C.VERIFY_PACKAGES,
   C.INSTALL_PATCHES,
+  C.REPAIR_PACKAGE,
   C.ROLLBACK_PATCHES,
   C.SECURITY_SCAN,
   C.SECURITY_THREAT_QUARANTINE,

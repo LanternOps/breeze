@@ -47,12 +47,18 @@ concurrency:
 env:
   PNPM_VERSION: '10.34.5'
   GO_VERSION: '1.26.12'
+  # Some checkouts crawl: on 2026-12-28 several took 10 to 63 minutes instead of 13
+  # seconds. With these, git gives up after 120 s below 500 KB/s, and
+  # actions/checkout tries again on a new connection (three attempts).
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
 
 # SR-007: least-privilege default. CI runs on every PR (including forks) and
 # only needs to read the repo. Any job needing more must opt in per-job.
 permissions:
   contents: read
 
+# Every job sets `timeout-minutes`: without one a hung job may run for 360 minutes.
 jobs:
   # ─── Docs-only detection ─────────────────────────────────────────────
   # Classifies the PR diff so a docs-only PR (docs/**, apps/docs/**, *.md,
@@ -94,6 +100,7 @@ jobs:
   changes:
     name: Detect Code Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -102,7 +109,7 @@ jobs:
       selection_mode: ${{ steps.queue_thin.outputs.selection_mode || (github.event_name == 'pull_request' && 'pr' || 'full') }}
       selection_reason: ${{ steps.queue_thin.outputs.selection_reason || (steps.queue_thin.outcome == 'failure' && 'thin_step_failed') || '' }}
       # W05 (#10749): the jobs the pinned CI Gate's selection lets this queue entry
-      # skip, as ",a,b,", or '' (skip nothing). Only the 28 thinnable jobs read it, each
+      # skip, as ",a,b,", or '' (skip nothing). Only the 29 thinnable jobs read it, each
       # for its own id, and CI Success counts a listed job that was skipped as
       # satisfied. Empty on every PR, on a failed or skipped step, when the
       # CI_THIN_QUEUE repository variable is unset or `off`, and whenever the gate's
@@ -293,6 +300,7 @@ jobs:
   docs-check:
     name: Docs Check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.docs == 'true'
     steps:
@@ -337,6 +345,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     steps:
@@ -354,6 +363,7 @@ jobs:
 
       - name: Guard guided setup behavior
         run: |
+          bash scripts/check-guided-setup-compose-files.sh
           bash scripts/check-guided-setup-compose-rewrites.sh
           bash scripts/check-guided-setup-default-project.sh
           bash scripts/check-selfhost-db-urls.sh
@@ -445,6 +455,12 @@ jobs:
       # Caddyfile (#11647); keep it able to parse the current repo file.
       - name: Test Caddy route parity checker
         run: node --test --test-timeout=300000 scripts/prod/caddy-route-parity.test.mjs
+        timeout-minutes: 10
+
+      # Operators run this script against production to roll the API processes
+      # of a multi-API stack (#14774). The test runs it against a fake docker.
+      - name: Test multi-API roll script
+        run: node --test --test-timeout=300000 scripts/prod/multi-api-roll.test.mjs
         timeout-minutes: 10
 
       - name: Test mobile native CI contract
@@ -539,7 +555,7 @@ jobs:
 
       # security-audit's base/head advisory comparison (W1, #10744).
       - name: Test dependency audit comparison
-        run: node --test --test-timeout=300000 .github/scripts/new-findings.test.mjs .github/scripts/security-audit-compare.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/new-findings.test.mjs .github/scripts/security-audit-compare.test.mjs .github/scripts/fixable-findings.test.mjs
         timeout-minutes: 10
 
       # The Windows viewer update bundle must be a STORED zip — the updater
@@ -600,15 +616,13 @@ jobs:
   typecheck:
     name: Type Check
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     env:
-      # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
-      # default heap. The old single api program needed ~9.9 GB and OOMed at
-      # 8 GB (2026-09-18); since #6270 it is split into two project-reference
-      # programs of ~7.2 GB each, which also passed at 8 GB. By 2026-12 the
-      # build peaked at ~12 GB of heap and ran out of memory at a 12 GB cap,
-      # so the cap is 14 GB (peak resident memory ~13.5 GB at this cap).
+      # astro check exceeds the default Node heap: it peaks at ~9 GB of resident
+      # memory. apps/api uses the native TypeScript 7 compiler, which has no
+      # Node heap and ignores this.
       NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
@@ -634,11 +648,16 @@ jobs:
 
       # Build mode checks apps/api src once (tsconfig.src.json, emits .d.ts
       # into apps/api/.tsbuild) and then the test files against those
-      # declarations (tsconfig.tests.json), instead of one program holding
-      # both (#6270). Together the two cover every file the old
-      # `tsc --noEmit -p apps/api/tsconfig.json` did.
+      # declarations, one part after another (tsconfig.tests.json lists the
+      # parts, #6270). Together they cover every file that
+      # `tsc --noEmit -p apps/api/tsconfig.json` does;
+      # apiTypecheckProjects.test.ts proves that no file is left out.
+      #
+      # The runtime half has a process of its own, so nothing of it is in memory
+      # while the tests are checked, and the parts are checked one at a time
+      # (--builders 1). --diagnostics shows the memory used by each part.
       - name: Run TypeScript type check
-        run: pnpm exec tsc --build apps/api/tsconfig.tests.json
+        run: pnpm --filter @breeze/api typecheck --diagnostics
 
       # packages/shared is consumed through source imports, so apps/api's tsc
       # only reaches the files it happens to import; its own test files were
@@ -859,7 +878,7 @@ jobs:
         if: matrix.shard == 2
         run: |
           docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
-            rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+            rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rustfs)
           for _ in $(seq 1 30); do curl -fsS "http://${ip}:9000/health" >/dev/null && break; sleep 2; done
           S3_ENDPOINT="http://${ip}:9000" S3_ACCESS_KEY=rustfsadmin S3_SECRET_KEY=rustfsadmin \
@@ -868,6 +887,7 @@ jobs:
   test-m365-graph-read-executor:
     name: Test M365 Graph Read Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-graph-read-executor,')
     steps:
@@ -898,6 +918,7 @@ jobs:
   test-m365-graph-actions-executor:
     name: Test M365 Graph Actions Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-graph-actions-executor,')
     steps:
@@ -928,6 +949,7 @@ jobs:
   test-m365-communications-executor:
     name: Test M365 Communications Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-communications-executor,')
     services:
@@ -979,6 +1001,7 @@ jobs:
   check-migrations:
     name: Check Migrations
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.api == 'true'
     services:
@@ -1136,6 +1159,7 @@ jobs:
   check-migrations-nonsuperuser:
     name: Check Migrations (non-superuser)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true'
     services:
@@ -1227,22 +1251,22 @@ jobs:
         run: pnpm --filter @breeze/api run check:migrations:nonsuperuser
 
   test-web:
-    name: Test Web (shard ${{ matrix.shard }}/4)
+    name: Test Web (shard ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-web,')
-    # ~1030 jsdom vitest files, 17 min unsharded — the longest job on an
-    # api-only queue entry once the iOS build is gated. Split like test-api;
-    # vitest partitions by file so `clearMocks`/`restoreMocks` in
+    # 3,119 jsdom vitest files (2026-12-28), about 65 min unsharded. Split like
+    # test-api; vitest partitions by file so `clearMocks`/`restoreMocks` in
     # vitest.config.ts keep each shard order-independent.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    # Room for a whole-shard retry (W1, #10744): "Run Web tests" measured
-    # 10.7 min median / 11.9 max, setup ≤ 1 min, across six CI runs
-    # 2026-10-29..30. Explicit so retry-shard's --budget-minutes (this minus a
-    # 5-min setup allowance) has a real ceiling to fit a retry inside.
+        shard: [1, 2, 3, 4, 5, 6]
+    # Room for a whole-shard retry (W1, #10744): "Run Web tests" took 8.8 to
+    # 14.9 min in the first run with six shards (2026-12-28), setup ≤ 1.5 min. With
+    # four, more than a third took over 17.5 min and had no time to retry.
+    # Explicit so retry-shard's --budget-minutes (this minus a 5-min setup
+    # allowance) has a real ceiling to fit a retry inside.
     timeout-minutes: 40
     # The flaky ledger is read from the BASE commit, never the PR head
     # (retry-shard + flaky-ledger.mjs, W1 #10744). Empty for other events →
@@ -1302,7 +1326,7 @@ jobs:
         # Source aliases in vitest.config.ts avoid a production Astro build.
         # build-web still runs prebuild (checksums/Monaco assets) and Astro.
         # Whole-shard retry once on visible test failures (W1, #10744).
-        run: node .github/scripts/retry-shard.mjs --runner vitest --label web-${{ matrix.shard }} --budget-minutes 35 -- pnpm --filter=@breeze/web test --run --shard=${{ matrix.shard }}/4
+        run: node .github/scripts/retry-shard.mjs --runner vitest --label web-${{ matrix.shard }} --budget-minutes 35 -- pnpm --filter=@breeze/web test --run --shard=${{ matrix.shard }}/6
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
@@ -1321,6 +1345,7 @@ jobs:
   test-mobile:
     name: Test Mobile
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-mobile,')
     steps:
@@ -1357,6 +1382,7 @@ jobs:
   mobile-native-changes:
     name: Detect Mobile Native Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     permissions:
@@ -1406,7 +1432,11 @@ jobs:
           # not have, and an unfetched base would read as "no mobile change" —
           # fail-open, the exact shape this step exists to remove. Fetch it here
           # so a genuine failure is loud instead.
-          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}" && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           echo "ref=${BASE_SHA}" >> "$GITHUB_OUTPUT"
           echo "Merge group entry: comparing against its own base ${BASE_SHA}."
 
@@ -1455,7 +1485,11 @@ jobs:
             echo "No base sha for ${GITHUB_EVENT_NAME}; treating the lockfile change as a mobile input."
             exit 0
           fi
-          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}" && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           git show "${BASE_SHA}:pnpm-lock.yaml" > "${RUNNER_TEMP}/pnpm-lock.base.yaml"
           node .github/scripts/mobile-lockfile-closure.mjs "${RUNNER_TEMP}/pnpm-lock.base.yaml" pnpm-lock.yaml | tee -a "$GITHUB_OUTPUT"
 
@@ -1551,6 +1585,7 @@ jobs:
   test-portal:
     name: Test Portal
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-portal,')
     steps:
@@ -1588,6 +1623,7 @@ jobs:
   test-viewer:
     name: Test Viewer
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-viewer,')
     steps:
@@ -1664,6 +1700,7 @@ jobs:
   test-shared:
     name: Test Shared
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-shared,')
     steps:
@@ -1694,6 +1731,7 @@ jobs:
   test-office-addin-core:
     name: Test Office Add-in Core
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-office-addin-core,')
     steps:
@@ -1730,6 +1768,7 @@ jobs:
   test-document-ui:
     name: Test Document UI
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-document-ui,')
     steps:
@@ -1760,9 +1799,48 @@ jobs:
       - name: Typecheck Document UI
         run: pnpm --filter=@breeze/document-ui typecheck
 
+  # @breeze/remote-desktop-ui (#9557): the viewer's Tauri-free streaming and input
+  # libraries, consumed by apps/viewer (and later the web app). App-gated like
+  # test-document-ui, not area-gated: any packages/** diff classifies as code+app,
+  # and the viewer's own job (test-viewer) runs in the same gate.
+  test-remote-desktop-ui:
+    name: Test Remote Desktop UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-remote-desktop-ui,')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+
+      - name: Restore pnpm cache
+        uses: ./.github/actions/restore-pnpm-cache
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Remote Desktop UI tests
+        run: pnpm --filter @breeze/remote-desktop-ui exec vitest run
+
+      - name: Typecheck Remote Desktop UI
+        run: pnpm --filter=@breeze/remote-desktop-ui typecheck
+
   test-excel-addin:
     name: Test Excel Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-excel-addin,')
     steps:
@@ -1793,6 +1871,7 @@ jobs:
   test-word-addin:
     name: Test Word Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-word-addin,')
     steps:
@@ -1826,6 +1905,7 @@ jobs:
   test-powerpoint-addin:
     name: Test PowerPoint Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-powerpoint-addin,')
     steps:
@@ -1868,6 +1948,7 @@ jobs:
   test-outlook-addin:
     name: Test Outlook Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-outlook-addin,')
     steps:
@@ -1908,6 +1989,7 @@ jobs:
   release-ledger:
     name: Release Ledger
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     steps:
@@ -1942,6 +2024,7 @@ jobs:
   security-audit:
     name: Security Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     # The dependency audit compares head against the BASE commit and blocks
@@ -2065,7 +2148,11 @@ jobs:
       - name: Check built-in YARA pack version lock
         run: |
           set -euo pipefail
-          git fetch --quiet --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          for attempt in 1 2 3; do
+            git fetch --quiet --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           base="$RUNNER_TEMP/base-pack.lock"
           if git cat-file -e refs/remotes/origin/main:scripts/security/yara-pack/pack.lock 2>/dev/null; then
             git show refs/remotes/origin/main:scripts/security/yara-pack/pack.lock > "$base"
@@ -2124,6 +2211,7 @@ jobs:
   build-api:
     name: Build API
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-api,')
     steps:
@@ -2172,6 +2260,7 @@ jobs:
   build-m365-graph-read-executor:
     name: Build M365 Graph Read Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-graph-read-executor,')
     steps:
@@ -2208,6 +2297,7 @@ jobs:
   build-m365-graph-actions-executor:
     name: Build M365 Graph Actions Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-graph-actions-executor,')
     steps:
@@ -2246,6 +2336,7 @@ jobs:
   build-m365-communications-executor:
     name: Build M365 Communications Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-communications-executor,')
     steps:
@@ -2284,6 +2375,7 @@ jobs:
   build-web:
     name: Build Web
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-web,')
     steps:
@@ -2329,6 +2421,7 @@ jobs:
   build-portal:
     name: Build Portal
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-portal,')
     steps:
@@ -2370,6 +2463,7 @@ jobs:
   build-agent:
     name: Build Agent (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     needs: [lint, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-agent,')
     strategy:
@@ -2506,6 +2600,7 @@ jobs:
   agent-windows-manifest-guard:
     name: Agent Windows manifest guard
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
     steps:
@@ -2610,6 +2705,62 @@ jobs:
       - name: Run Go tests
         run: CGO_ENABLED=0 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent --budget-minutes 25 -- go test -v -coverprofile=coverage.out ./...
 
+      # The command store's crash and disk-full tests need its fault points,
+      # which exist only under this build tag, so the step above skips them.
+      # The grep fails the step if the tag ever stops selecting them.
+      - name: Run command store fault-point tests (must not skip)
+        working-directory: agent
+        run: |
+          set -o pipefail
+          go test -race -tags cmdstore_faults -count=1 -v ./internal/cmdstore 2>&1 | tee "$RUNNER_TEMP/cmdstore-faults.log"
+          grep -q '^--- PASS: TestKillDuringCompactionLeavesOldOrNewLogNeverMixed' "$RUNNER_TEMP/cmdstore-faults.log"
+
+      # The guarded scan (#12374) on real virtual interfaces in a network
+      # namespace, and its bound ICMP socket. Both need root, so the step above
+      # skips them. The grep fails the step if one of them does not run.
+      - name: Run guarded scan tests that need root (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -o pipefail
+          go test -c -o "$RUNNER_TEMP/netguard.test" ./internal/netguard
+          go test -c -o "$RUNNER_TEMP/discovery.test" ./internal/discovery
+          sudo BREEZE_REQUIRE_NETNS=1 "$RUNNER_TEMP/netguard.test" -test.run '^TestNetns$' -test.v 2>&1 | tee "$RUNNER_TEMP/guard-root.log"
+          sudo "$RUNNER_TEMP/discovery.test" -test.run '^TestBoundOpeners_ListenICMPUsesBinding$' -test.v 2>&1 | tee -a "$RUNNER_TEMP/guard-root.log"
+          grep -q '^--- PASS: TestNetns' "$RUNNER_TEMP/guard-root.log"
+          grep -q '^--- PASS: TestBoundOpeners_ListenICMPUsesBinding' "$RUNNER_TEMP/guard-root.log"
+
+      # The system's own links on the way to a file, and the owner and set-ID
+      # bit of a restored file. Only root can set either up, so the step above
+      # does not reach them. The count fails the step if a test does not run.
+      - name: Run file place tests that need root (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -o pipefail
+          go test -c -o "$RUNNER_TEMP/tools.test" ./internal/remote/tools
+          go test -c -o "$RUNNER_TEMP/security.test" ./internal/security
+          sudo "$RUNNER_TEMP/tools.test" -test.run '^TestFolderPlainFollowsOnlyTheSystemsOwnLink$' -test.v 2>&1 | tee "$RUNNER_TEMP/place-root.log"
+          sudo "$RUNNER_TEMP/security.test" -test.run '^TestFilePlaceRestoreAsRootGivesOwnerAndSetIDBack$' -test.v 2>&1 | tee -a "$RUNNER_TEMP/place-root.log"
+          passes="$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/place-root.log" || true)"
+          [ "$passes" -eq 2 ] || { echo "expected 2 passes, got $passes: a test was skipped, renamed or removed"; exit 1; }
+
+      # Two users of the store need its fault points as well: the agent's intake
+      # (a full disk, a hanging fsync, every step failing) and the simulator's
+      # model, which is compared with the real store flush by flush.
+      - name: Run command store fault-point tests of its users (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -o pipefail
+          go test -tags cmdstore_faults -count=1 -v -run '^Test(DiskFullAtAcceptance_CleanupStillAcceptedViaReserve|HangingFsyncOfTheStoreHoldsUpNothingElse|HangingStoreDoesNotHoldUpTheStart|QuestionsToAHangingStoreAreAnswered|StoreFailingAtAnyStepNeverStopsCommands|ModelAgreesWithTheRealStore)$' \
+            ./internal/heartbeat ./tools/agentsim/sim 2>&1 | tee "$RUNNER_TEMP/cmdstore-users.log"
+          passes="$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/cmdstore-users.log")"
+          [ "$passes" -eq 6 ] || { echo "expected 6 passes, got $passes: a test was renamed or removed"; exit 1; }
+
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
         if: always()
@@ -2693,7 +2844,7 @@ jobs:
     runs-on: windows-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -2890,11 +3041,56 @@ jobs:
       # and disk-full classification under the streaming file pass. Its Windows
       # half (locking, GetDiskFreeSpaceEx, ERROR_DISK_FULL / quota codes) ran on no
       # Windows runner before the pass became the default.
+      # ./internal/cmdstore (#14621) is the agent's durable command log. Its
+      # Windows half is the directory access list, truncating and replacing files
+      # that were just open, and moving a damaged store directory aside. Its
+      # dependencies are securefs, atomicrename and logging: no remote/desktop, no
+      # cgo.
+      #
+      # ./internal/netattach (#12369) builds the heartbeat's network attachment
+      # report. Its Windows-specific paths are the bridged-uplink reader
+      # (GetIfTable2Ex, resolved with Find before Call) and the state-file
+      # replace, which goes through the Windows atomicrename.Replace. The state
+      # tests replace an existing file; TestReadHardwareInterfaces_Live and
+      # TestCurrent_Live read the runner's real tables. It stays cgo-free and
+      # does not depend on remote/desktop.
+      #
+      # ./internal/gatewayproof (#12369 W02b) carries windows-tagged tests that
+      # run nowhere else: that the ResolveIpNetEntry2, GetIpNetEntry2 and
+      # DeleteIpNetEntry2 exports resolve on the runner, that a missing export
+      # is an error, the SOCKADDR_INET bytes the calls are given, that a row is
+      # newly allocated each time, and that a rejected request reaches no
+      # iphlpapi call (the MIB_IPNET_ROW2 layout is also asserted at compile
+      # time). None of them sends a frame; TestProve_Lab skips unless
+      # GATEWAYPROOF_LAB=1. Verified with GOOS=windows GOARCH=amd64
+      # CGO_ENABLED=0: it vets, its test binary compiles, and its dependency
+      # graph has no remote/desktop and no cgo.
+      #
+      # ./internal/netbind and ./internal/netguard (#12369 W02c, #12374): the
+      # Windows half of binding a socket to an interface (IP_UNICAST_IF), and the
+      # Windows readers behind the guarded scan. No cgo, no remote/desktop.
+      # ./internal/discovery: the scan itself, with the openers a test replaces.
+      #
+      # ./internal/collectors/hwhealth finds and starts vendor tools. Which folders it
+      # accepts is decided by Windows permissions, so those tests run only here. No cgo.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/collectors/hwhealth ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach ./internal/gatewayproof ./internal/netbind ./internal/netguard ./internal/discovery
+
+      # See the same step in test-agent: these tests exist only under the tag.
+      - name: Run Windows command store fault-point tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test -tags cmdstore_faults -count=1 -v ./internal/cmdstore 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          if (-not ($out | Select-String -Pattern '^--- PASS: TestKillDuringCompactionLeavesOldOrNewLogNeverMixed')) { throw "the fault-point tests did not run" }
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -2978,8 +3174,12 @@ jobs:
       # Progressive seeding (#13547) starts only on Windows helpers, and no other
       # job runs its tests there. Both packages also hold tests that were never
       # run on Windows, so this step selects the seed tests. The checkpoint and
-      # slice tests belong to them under other names. seedinventory is the file
-      # inventory and runs whole. The counts guard against a rename that would
+      # slice tests belong to them under other names. TestAutoNameWindowsMembership
+      # compares folder names with the real Windows path functions. The bare drive
+      # tests (#13810) run with them: only here is `C:` a drive. The tests for
+      # reserved names need real files called nul or aux, also in literalpath and
+      # storagesession. seedinventory is
+      # the file inventory and runs whole. The counts guard against a rename that would
       # leave the filter matching nothing.
       - name: Run Windows backup seeding tests
         working-directory: agent
@@ -2987,17 +3187,35 @@ jobs:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          # Collect both native exit codes even under pwsh's Stop preference.
-          $PSNativeCommandUseErrorActionPreference = $false
+          # The runs go side by side to save time.
+          # The three of internal/backup share one pattern, and each -skip is the
+          # -run of another, so that no test can fall between them.
+          $seeding = 'Seed|^TestCheckpoint|^TestSlice|^TestBareD|^TestDriveRoot|^TestAutoNameWindowsMembership$|^TestReservedNames'
+          $tests = @(
+            @{ name = 'internal/backup, selected folders'; pkg = './internal/backup'; run = '^TestSeedRootFo'; skip = '^$'; min = 8 }
+            @{ name = 'internal/backup, other selected items'; pkg = './internal/backup'; run = '^TestSeedRoot'; skip = '^TestSeedRootFo'; min = 13 }
+            @{ name = 'internal/backup, the rest'; pkg = './internal/backup'; run = $seeding; skip = '^TestSeedRoot'; min = 175 }
+            @{ name = 'cmd/breeze-backup'; pkg = './cmd/breeze-backup'; run = 'Seed'; skip = '^$'; min = 20 }
+            @{ name = 'seedinventory'; pkg = './internal/backup/seedinventory'; run = '.'; skip = '^$'; min = 42 }
+            @{ name = 'literalpath'; pkg = './internal/backup/literalpath'; run = '.'; skip = '^$'; min = 3 }
+            @{ name = 'storagesession, reserved names'; pkg = './internal/backup/storagesession'; run = '^TestReservedNames'; skip = '^$'; min = 1 }
+          )
+          $results = @($tests | ForEach-Object -ThrottleLimit 4 -Parallel {
+            # Collect every native exit code even under pwsh's Stop preference.
+            $PSNativeCommandUseErrorActionPreference = $false
+            $out = go test $_.pkg -run $_.run -skip $_.skip -timeout 20m -v 2>&1
+            @{ name = $_.name; min = $_.min; exit = $LASTEXITCODE; out = $out }
+          })
           $failures = @()
-          foreach ($t in @(@('./internal/backup', 'Seed|^TestCheckpoint|^TestSlice', 125), @('./cmd/breeze-backup', 'Seed', 20), @('./internal/backup/seedinventory', '.', 38))) {
-            $out = go test $t[0] -run $t[1] -timeout 20m -v 2>&1
-            $exit = $LASTEXITCODE
-            $out | ForEach-Object { Write-Host $_ }
-            if ($exit -ne 0) { $failures += "go test $($t[0]) failed (exit $exit)" }
-            $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-            if ($passes -lt $t[2]) { $failures += "only $passes seeding tests passed in $($t[0]), expected at least $($t[2])" }
+          foreach ($r in $results) {
+            Write-Host "::group::$($r.name)"
+            $r.out | ForEach-Object { Write-Host $_ }
+            Write-Host '::endgroup::'
+            if ($r.exit -ne 0) { $failures += "go test $($r.name) failed (exit $($r.exit))" }
+            $passes = @($r.out | Select-String -Pattern '^--- PASS: Test').Count
+            if ($passes -lt $r.min) { $failures += "only $passes seeding tests passed in $($r.name), expected at least $($r.min)" }
           }
+          if ($results.Count -ne $tests.Count) { $failures += "only $($results.Count) of $($tests.Count) test runs finished" }
           if ($failures.Count) { throw ($failures -join "`n") }
 
       # The local backup store resolves every key through one root handle and
@@ -3021,6 +3239,33 @@ jobs:
           if ($skips -ne 0) { throw "$skips local store tests or subtests SKIPPED - the link and junction cases have no Windows coverage" }
           $junction = @($out | Select-String -Pattern '^--- PASS: TestLocalStoreRefusesJunction(InsideStore|Root) ').Count
           if ($junction -ne 2) { throw "expected 2 passing junction tests, got $junction" }
+
+      # Back up a file over 2 GiB to a local store, check it and restore it
+      # (about a minute), and stop an object that is larger than its entry.
+      # A vault copy that an earlier version cut at 2 GiB is replaced.
+      - name: Run Windows large file tests for the local backup store (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          # The two runs go side by side to save time.
+          $results = @('^TestLocalStore_', '^TestVaultSync_Replaces' | ForEach-Object -Parallel {
+            $PSNativeCommandUseErrorActionPreference = $false
+            $out = go test ./internal/backup -run $_ -v 2>&1
+            @{ run = $_; exit = $LASTEXITCODE; out = $out }
+          })
+          $out = @($results | ForEach-Object { $_.out })
+          $out | ForEach-Object { Write-Host $_ }
+          if ($results.Count -ne 2) { throw "only $($results.Count) of 2 test runs finished" }
+          $failed = @($results | Where-Object { $_.exit -ne 0 } | ForEach-Object { "$($_.run) (exit $($_.exit))" })
+          if ($failed.Count -ne 0) { throw "go test failed: $($failed -join ', ')" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test(LocalStore|VaultSync)').Count
+          if ($skips -ne 0) { throw "$skips large file tests or subtests SKIPPED" }
+          $vault = @($out | Select-String -Pattern '^--- PASS: TestVaultSync_ReplacesACopyCutAt2GiB ').Count
+          if ($vault -ne 1) { throw "the vault copy test over 2 GiB did not run" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: TestLocalStore_').Count
+          if ($passes -lt 3) { throw "expected at least 3 passing large file tests, got $passes" }
 
       # #9253: the YARA-X engine never started under a Windows service because
       # yaraxwasm hands os.Stderr (an invalid handle without a console) to the
@@ -3145,6 +3390,48 @@ jobs:
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 1) { throw "expected exactly 1 top-level PASS line, got $passes - the test was renamed or removed" }
+
+      # #14621: command results stay on disk until the server acknowledges
+      # them. ./internal/heartbeat is not in the package list above, so this step
+      # names the tests whose Windows half runs nowhere else: the private DACL on
+      # the outbox directory (new, and left open by an older release), the
+      # publish-by-rename of an entry, the removal of an answered one while its id
+      # is written again, and what a process ended with TerminateProcess at each
+      # point leaves for the next one. The count keeps a renamed test from
+      # silently dropping out of the filter.
+      - name: Run Windows command result outbox tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/heartbeat -run '^Test(OutboxDirAclSystemAndAdministratorsOnly|ExistingOutboxDirPermissionsTightenedOnStart|PutFsyncsFileAndDirectoryBeforeReturning|FlushNoLongerDeletesOnSend|AckDeletesEntry|AckDuringAWriteOfTheSameID|BoundsStripBodiesPastTotalBytes|DamagedEntryMovedAsideOthersReplayed|EnvelopeReadableByPreviousReleaseDecoder|KillAfterResultFsyncBeforeQueue_ResultReplayedOnce|KillBetweenExecuteAndResultWrite_JournalReportsInterrupted|KillAfterSocketWriteBeforeAck_ReplayedAndAcked|DiskFullOnResultWrite_DeliveredDirectly_JournalKept)$' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the command result outbox tests SKIPPED" }
+          if ($passes -ne 13) { throw "expected exactly 13 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # #14621: the same for the command store behind every intake path: what a
+      # process ended with TerminateProcess leaves for the next one, the lock a
+      # dead process may hold a moment longer, a damaged or foreign store that is
+      # moved aside, and the import of an older release's files.
+      - name: Run Windows command intake tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/heartbeat -run '^Test(KillAfterAcceptFsyncBeforeQueue_ReportedInterruptedNeverRun|KillBetweenExecuteAndResultWrite_ReportedInterruptedNeverRerun|KillAfterResultFsyncBeforeFinishedLine_ResultWinsReplayed|KillAfterFinishedBeforeHandOff_Replayed|KillAfterAckBeforeAckedLine_ReplayedOnceMoreAndAcked|DamagedLogAtStartup_ResultsSalvagedAndReplayed_NewStore|ReenrolWithNewAgentIdStartsNewStore|ExistingJournalAndOutboxImportedOnFirstStart|ImportDoneTwice|DowngradeAndBack|SecondAgentProcessRunsWithoutAStore|StartWaitsForItsPredecessorToLetGoOfTheStore|StopClosesTheStore|KillAfterDisownFsyncBeforeAnswer_LaterAskAnswersIndeterminate)$' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the command intake tests SKIPPED" }
+          if ($passes -ne 14) { throw "expected exactly 14 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #7765: the heartbeat DHCP check reads adapter flags in-process
       # (GetAdaptersAddresses) instead of spawning powershell Get-NetIPInterface
@@ -3358,6 +3645,46 @@ jobs:
             if (-not ($out | Select-String -SimpleMatch "--- PASS: $must ")) { throw "$must did not PASS" }
           }
 
+      # File copy and move across junctions and 8.3 short names: a folder must
+      # not be copied into itself through a junction, and a short name must not
+      # replace another file. TestFolderPlain opens the folder of a file with no
+      # link or junction on the way, which quarantine and restore use. They run
+      # by name for the same reason as the step above, which also switches short
+      # names on for the temp volume. The tests skip where no junction can be
+      # made; here one can, so a skip fails.
+      - name: Run Windows folder copy tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/remote/tools -run '^TestFolder(Junction|ShortName|Plain)' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the folder copy tests SKIPPED" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 17) { throw "expected exactly 17 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Quarantine, remove and restore of a threat's file: nothing is
+      # overwritten, and on Windows no link is followed. These run by name; the
+      # other tests of internal/security run in the Linux job.
+      - name: Run Windows quarantine place tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/security -run '^TestFilePlace' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the quarantine place tests SKIPPED" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 21) { throw "expected exactly 21 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
       # sd_windows.go/winpriv_windows.go are the HiveNightmare-class fix
       # (CVE-2021-36934) this wave depends on: a rebuilt C:\ with no
       # captured security descriptors gives Authenticated Users Modify on
@@ -3408,6 +3735,29 @@ jobs:
           if ($skips -ne 0) { throw "$skips of the security-descriptor / hive-privilege tests SKIPPED - the HiveNightmare-class fix or the hive privilege scope has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 44) { throw "expected exactly 44 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Restore folders and inherited permissions (#14549). On a real NTFS
+      # volume these prove that a restore given no work folder makes a private
+      # one, that a folder the restore did not create is not reported as having
+      # inherited permissions, that the inherited and protected flags of a
+      # captured descriptor come back unchanged, and that temporary folders left
+      # by older agents are removed only when the agent owns them. internal/backup
+      # is excluded from the bare package list above (#2523), so name the tests
+      # and assert they PASSED.
+      - name: Run Windows restore folder and inherited permission tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/backup -run '^Test(RestoreWithoutWorkRoot|ExistingPlaceholderDidNotInheritPermissions|RestoreInheritanceRoundTrip|RestoreInheritanceControl|VerifyScratchLegacy|VerifyScratchLegacyLinkedRoot|VerifyScratchLegacyOtherOwner)$' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the restore folder / inherited permission tests SKIPPED - they have no live Windows coverage here" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 7) { throw "expected exactly 7 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Whole-machine Windows capture path. internal/backup and
       # internal/backup/systemstate are both excluded from the bare package
@@ -3636,23 +3986,51 @@ jobs:
 
       # Junctions backed up as links and recreated on restore (#7325). These
       # plant real junctions with `mklink /J` and restore one to another
-      # location; the rest of the junction logic is covered by the portable
-      # tests in test-agent. internal/backup is excluded from the bare package
-      # list above, so name the tests and assert they PASSED.
+      # location. The RestoreLinks tests restore content that was backed up
+      # through a junction or link beside the link itself, and check that
+      # nothing is written through a junction already in the target. The
+      # LinkedRoot tests select a link itself, or a folder where a volume is
+      # mounted, and read the job's note. The rest
+      # of the junction logic is covered by the portable tests in test-agent.
+      # internal/backup is excluded from the bare package list above, so name
+      # the tests and assert they PASSED.
       - name: Run Windows junction backup/restore tests (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^Test(PlatformSkippedReparsePoint_ClassifiesRealJunction|CollectBackupFiles_JunctionCapturedNotTraversed|Junction_BackupRestoreRoundTripOnWindows)$' -v 2>&1
+          $out = go test ./internal/backup -run '^Test(PlatformSkippedReparsePoint_ClassifiesRealJunction|CollectBackupFiles_JunctionCapturedNotTraversed|Junction_BackupRestoreRoundTripOnWindows|RestoreLinks_ContentBehindLinksOnWindows|RestoreLinks_NeverWritesThroughAnExistingJunctionOnWindows|LinkedRoot(IsReported|IsNotFollowed|sMakeOneNote|LeadsNowhere|FolderSelectedInAnotherCase|InParts|Junction|JunctionAlone|MountedVolume|FolderOnAMountedVolume|AtAReparsePoint|sLookOnceAtEachPath|sStopWithTheRun)|MountedRootsMakeANoteOfTheirOwn|DriveNote)$' -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the junction tests SKIPPED - junction capture/restore has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 3) { throw "expected exactly 3 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 20) { throw "expected exactly 20 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Two source names that are one place in the target: the restore keeps the
+      # first file and reports the other. One test backs up a folder made
+      # case-sensitive with fsutil, one meets a file through its 8.3 name, so
+      # those names are switched on first. A folder that cannot be made
+      # case-sensitive fails its tests. internal/backup is excluded from the
+      # bare package list above, so select the tests by their prefix and assert
+      # that all PASSED.
+      - name: Run Windows restore tests for names that clash (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          fsutil 8dot3name set (Split-Path -Qualifier $env:TEMP) 0 | Out-Null
+          $out = go test ./internal/backup -run '^TestRestorePlaces_' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the tests for names that clash SKIPPED - they have no live coverage here" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 39) { throw "expected exactly 39 top-level PASS lines, got $passes - a TestRestorePlaces_ test was renamed, removed, or added without updating this count" }
 
       # WOF-compressed files and cloud placeholders (#7326). These compress a
       # real file with `compact /exe`, register a throwaway Cloud Files sync
@@ -3675,6 +4053,24 @@ jobs:
           if ($skips -ne 0) { throw "$skips of the placeholder tests SKIPPED - WOF and cloud placeholder handling has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # internal/remote/desktop is excluded from the package list above (#2523).
+      # These tests cover the Windows half of the GDI fallback's display rule
+      # (#15082) with DXGI and the display list faked, and the virtual-screen
+      # metrics a click is converted with (#15100, #15188) with GetSystemMetrics
+      # faked, so they need no display.
+      - name: Run Windows GDI fallback and screen metrics tests
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/remote/desktop -run '^(TestWindowsGDIFallback|TestRefreshScreenMetricsReadsNegativeOrigin$)' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 7) { throw "expected exactly 7 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # -race requires cgo, which remote/desktop cannot satisfy on Windows, so
       # this covers only packages that do not import it (heartbeat, agentapp and
@@ -3833,6 +4229,7 @@ jobs:
   lint-agent:
     name: Lint Agent (Go)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
     # CGO off (matches test-agent): the agent's only cgo files are the linux
@@ -3920,7 +4317,9 @@ jobs:
         working-directory: agent
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: golangci-lint run --new-from-rev="refs/remotes/origin/${BASE_REF}" ./...
+        # The merge base, not the tip: the tip can be newer than the merge commit
+        # under test, and lines that were fixed there would count as new here.
+        run: golangci-lint run --new-from-merge-base="refs/remotes/origin/${BASE_REF}" ./...
 
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the
@@ -3931,14 +4330,22 @@ jobs:
   # concurrency logic under test is platform-independent. Windows-only
   # concurrency is covered by the agent's own windows race jobs.
   test-agent-race:
-    name: Test Agent (race)
+    name: Test Agent (race, shard ${{ matrix.shard }}/2)
     runs-on: macos-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
-    # Room for a whole-run retry (W1, #10744). "go test -race" first attempts took
-    # 23.2 and 27.6 min on 2026-12-16 (16.5 median / 19.2 max in late October;
-    # macOS runners vary ~2×), and the 45-min budget refused both retries.
-    # 2 × 27.6 = 55.2, so a 60-min budget fits one (first attempt up to 30 min).
+    # Two shards, so that a whole-shard retry fits (#15190): as one job the run
+    # had grown to 27-35 min, more than half of the 60-min retry budget.
+    strategy:
+      fail-fast: false # A red shard must not hide the result of the other.
+      matrix:
+        # `first`: slow packages to start first, so that they overlap the rest.
+        include:
+          - shard: 1
+            first: ./internal/heartbeat ./internal/backup
+          - shard: 2
+            first: ./internal/yarascan/...
+    # Room for a whole-shard retry (W1, #10744); macOS runners vary ~2×.
     # retry-shard's --budget-minutes is this minus a 5-min setup allowance.
     timeout-minutes: 65
     # The flaky ledger is read from the BASE commit, never the PR head
@@ -3983,19 +4390,39 @@ jobs:
         working-directory: agent
         run: go mod download
 
-      # Start the two slow yarascan packages early so they overlap other tests.
-      # Go runs each package once per attempt, even when both patterns match.
-      - name: go test -race ./...
+      # Shard 1 takes what matches SHARD_1 (about half of the test time), shard 2
+      # takes everything else, so a new package is always in exactly one of them.
+      - name: Choose the packages of this shard
+        working-directory: agent
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+          SHARD: ${{ matrix.shard }}
+          SHARD_1: '/(internal/backup|internal/heartbeat|cmd/breeze-backup)(/|$)'
+        run: |
+          all="$(go list ./...)"
+          case "${SHARD}" in
+            1) packages="$(grep -E "${SHARD_1}" <<< "${all}")" ;;
+            2) packages="$(grep -vE "${SHARD_1}" <<< "${all}")" ;;
+          esac
+          echo "${packages}"
+          # go test without a package would test the current directory only.
+          [ -n "${packages}" ]
+          echo "RACE_PACKAGES=${packages//$'\n'/ }" >> "${GITHUB_ENV}"
+
+      # Go runs each package once per attempt, even when it is named twice.
+      # -timeout is per package: internal/backup takes 17-19 min here (2026-12-31).
+      - name: go test -race
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 60 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 30m ${{ matrix.first }} ${RACE_PACKAGES}
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: flake-report-agent-race
+          name: flake-report-agent-race-${{ matrix.shard }}
           path: flake-report-*.json
           if-no-files-found: ignore
           retention-days: 14
@@ -5700,7 +6127,8 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [path-read-contracts, changes, workspace-runtime, docs-check, lint, release-ledger, typecheck, check-migrations, test-api, test-m365-graph-read-executor, test-m365-graph-actions-executor, test-m365-communications-executor, test-web, test-mobile, mobile-native-changes, build-mobile-ios, test-portal, test-viewer, test-helper, test-shared, test-document-ui, test-office-addin-core, test-excel-addin, test-word-addin, test-powerpoint-addin, test-outlook-addin, security-audit, build-api, build-m365-graph-read-executor, build-m365-graph-actions-executor, build-m365-communications-executor, build-web, build-portal, build-agent, lint-agent, test-agent, agent-windows-manifest-guard, test-agent-windows, recovery-media-e2e, windows-runtime-smoke, integration-test, check-migrations-nonsuperuser, rust-check, build-smoke-images, smoke-test, guided-setup-smoke, auth-browser-transition-browser-contract, topology-browser-gate]
+    timeout-minutes: 10
+    needs: [path-read-contracts, changes, workspace-runtime, docs-check, lint, release-ledger, typecheck, check-migrations, test-api, test-m365-graph-read-executor, test-m365-graph-actions-executor, test-m365-communications-executor, test-web, test-mobile, mobile-native-changes, build-mobile-ios, test-portal, test-viewer, test-helper, test-shared, test-document-ui, test-remote-desktop-ui, test-office-addin-core, test-excel-addin, test-word-addin, test-powerpoint-addin, test-outlook-addin, security-audit, build-api, build-m365-graph-read-executor, build-m365-graph-actions-executor, build-m365-communications-executor, build-web, build-portal, build-agent, lint-agent, test-agent, agent-windows-manifest-guard, test-agent-windows, recovery-media-e2e, windows-runtime-smoke, integration-test, check-migrations-nonsuperuser, rust-check, build-smoke-images, smoke-test, guided-setup-smoke, auth-browser-transition-browser-contract, topology-browser-gate]
     if: ${{ !cancelled() }}
     steps:
       # W02 (#10746): what this job saw as needs.<job>.result, for the gate's
@@ -5758,6 +6186,7 @@ jobs:
           TEST_HELPER_RESULT: ${{ needs.test-helper.result }}
           TEST_SHARED_RESULT: ${{ needs.test-shared.result }}
           TEST_DOCUMENT_UI_RESULT: ${{ needs.test-document-ui.result }}
+          TEST_REMOTE_DESKTOP_UI_RESULT: ${{ needs.test-remote-desktop-ui.result }}
           TEST_OFFICE_ADDIN_CORE_RESULT: ${{ needs.test-office-addin-core.result }}
           TEST_EXCEL_ADDIN_RESULT: ${{ needs.test-excel-addin.result }}
           TEST_WORD_ADDIN_RESULT: ${{ needs.test-word-addin.result }}
@@ -5835,6 +6264,7 @@ jobs:
               test-helper) [[ "${TEST_HELPER_RESULT}" != "skipped" ]] || TEST_HELPER_RESULT=success ;;
               test-shared) [[ "${TEST_SHARED_RESULT}" != "skipped" ]] || TEST_SHARED_RESULT=success ;;
               test-document-ui) [[ "${TEST_DOCUMENT_UI_RESULT}" != "skipped" ]] || TEST_DOCUMENT_UI_RESULT=success ;;
+              test-remote-desktop-ui) [[ "${TEST_REMOTE_DESKTOP_UI_RESULT}" != "skipped" ]] || TEST_REMOTE_DESKTOP_UI_RESULT=success ;;
               test-office-addin-core) [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]] || TEST_OFFICE_ADDIN_CORE_RESULT=success ;;
               test-excel-addin) [[ "${TEST_EXCEL_ADDIN_RESULT}" != "skipped" ]] || TEST_EXCEL_ADDIN_RESULT=success ;;
               test-word-addin) [[ "${TEST_WORD_ADDIN_RESULT}" != "skipped" ]] || TEST_WORD_ADDIN_RESULT=success ;;
@@ -5887,6 +6317,7 @@ jobs:
              [[ "${TEST_HELPER_RESULT}" != "success" ]] || \
              [[ "${TEST_SHARED_RESULT}" != "success" ]] || \
              [[ "${TEST_DOCUMENT_UI_RESULT}" != "success" ]] || \
+             [[ "${TEST_REMOTE_DESKTOP_UI_RESULT}" != "success" ]] || \
              { [[ "${ADDINS_CHANGED}" == "true" ]] && [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "success" ]]; } || \
              { [[ "${ADDINS_CHANGED}" != "true" ]] && [[ "${ADDINS_CHANGED}" != "false" ]]; } || \
              { [[ "${ADDINS_CHANGED}" == "false" ]] && [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]]; } || \
@@ -5975,6 +6406,7 @@ jobs:
              [[ "${TEST_HELPER_RESULT}" != "skipped" ]] || \
              [[ "${TEST_SHARED_RESULT}" != "skipped" ]] || \
              [[ "${TEST_DOCUMENT_UI_RESULT}" != "skipped" ]] || \
+             [[ "${TEST_REMOTE_DESKTOP_UI_RESULT}" != "skipped" ]] || \
              [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]] || \
              [[ "${TEST_EXCEL_ADDIN_RESULT}" != "skipped" ]] || \
              [[ "${TEST_WORD_ADDIN_RESULT}" != "skipped" ]] || \
@@ -6052,6 +6484,7 @@ jobs:
   main-red-alert:
     name: Main Red Alert
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [ci-success]
     # Fires on the emergency lane (manual dispatch on main after an admin bypass
     # merge) and on the nightly full run, the thin queue's backstop (W05,

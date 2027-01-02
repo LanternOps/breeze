@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import {
   contractLines,
   organizations,
@@ -547,12 +547,13 @@ export async function linkPax8SubscriptionToContractLine(input: {
   // contract_line_id, so linking a *different* subscription to an
   // already-linked contract line raises a raw 23505. Map it to a clear message
   // instead of surfacing the opaque Postgres constraint error to the caller.
+  const { orgId } = snapshot;
   let link: typeof pax8ContractLineLinks.$inferSelect | undefined;
   try {
-    [link] = await db.insert(pax8ContractLineLinks).values({
+    [link] = await withDbTransactionIfHeld(() => db.insert(pax8ContractLineLinks).values({
       integrationId: input.integrationId,
       partnerId: input.partnerId,
-      orgId: snapshot.orgId,
+      orgId,
       subscriptionSnapshotId: input.subscriptionSnapshotId,
       contractLineId: input.contractLineId,
       syncEnabled: input.syncEnabled,
@@ -566,7 +567,7 @@ export async function linkPax8SubscriptionToContractLine(input: {
         syncEnabled: sql`excluded.sync_enabled`,
         updatedAt: sql`excluded.updated_at`,
       },
-    }).returning();
+    }).returning());
   } catch (err) {
     if (isUniqueViolation(err, 'pax8_contract_line_links_contract_line_uq')) {
       throw new Error('This contract line is already linked to another Pax8 subscription.');

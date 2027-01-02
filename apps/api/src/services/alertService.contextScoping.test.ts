@@ -205,6 +205,13 @@ vi.mock('./alertCooldown', () => ({
   isFlapping: vi.fn(async () => false),
 }));
 
+// The policy read runs in the prelude's context; its own reads are not under test here.
+vi.mock('./alertEvaluationPolicySet', () => ({
+  loadAlertEvaluationPolicies: vi.fn(async () => {
+    h.record('loadAlertEvaluationPolicies');
+    return undefined;
+  }),
+}));
 vi.mock('./featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => {
     h.record('resolveMaintenanceConfigForDevice');
@@ -333,6 +340,7 @@ describe('evaluateDeviceAlerts — DB context scoping (#10859)', () => {
       'alertEvaluation.rule',
     ]);
     expect(opsIn(1)).toEqual([
+      'loadAlertEvaluationPolicies',
       'resolveMaintenanceConfigForDevice',
       'select:device',
       'select:groupMemberships',

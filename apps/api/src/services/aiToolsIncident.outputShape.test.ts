@@ -13,6 +13,7 @@ vi.mock('./eventBus', () => ({ publishEvent: vi.fn() }));
 
 import { db } from '../db';
 import { registerIncidentTools } from './aiToolsIncident';
+import { compactToolResultForChat } from './aiToolOutput';
 import type { AiTool } from './aiTools';
 import type { AuthContext } from '../middleware/auth';
 
@@ -41,7 +42,7 @@ function unrestrictedAuth(): AuthContext {
 const INCIDENT = {
   id: 'inc-1', orgId: 'org-1', title: 'Incident', classification: 'malware',
   severity: 'p1', status: 'open', summary: 'summary', relatedAlerts: [], affectedDevices: [],
-  timeline: Array.from({ length: 150 }, (_, i) => ({ at: `t${i}`, note: `note-${i}` })),
+  timeline: Array.from({ length: 150 }, (_, i) => ({ at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), type: 'note', actor: 'user', summary: `note-${i}` })),
   detectedAt: null, containedAt: null, resolvedAt: null, closedAt: null,
 };
 
@@ -52,14 +53,16 @@ function evidenceRow(i: number) {
   return { id: `ev-${i}`, evidenceType: 'logs', description: `evidence ${i}`, collectedAt: new Date(), collectedBy: 'u1', hash: 'abc', metadata: { secret: 'SECRET' } };
 }
 
+const TOOLS = ['get_incident_timeline', 'generate_incident_report'];
+
 describe('get_incident_timeline output shape (A-W05 5c)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  function mockReads() {
+  function mockReads(incident: unknown = INCIDENT) {
     const actions = Array.from({ length: 80 }, (_, i) => action(i));
     const evidence = Array.from({ length: 80 }, (_, i) => evidenceRow(i));
     mockDb.select
-      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: () => Promise.resolve([INCIDENT]) }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: () => Promise.resolve([incident]) }) }) })
       .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(actions) }) }) })
       .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(evidence) }) }) });
   }
@@ -79,6 +82,27 @@ describe('get_incident_timeline output shape (A-W05 5c)', () => {
     expect(out.timelineCount).toBe(150);
     // metadata excluded by default
     expect(out.evidence[0]!.metadata).toBeUndefined();
+  });
+
+  it.each(TOOLS)('%s gives the newest 100 entries in the order of time, and says how many older ones there are', async (tool) => {
+    // Stored in another order than they happened: a result can arrive late.
+    mockReads({ ...INCIDENT, timeline: [...INCIDENT.timeline.slice(120), ...INCIDENT.timeline.slice(0, 120)] });
+    const out = JSON.parse(await handlerFor(tool)({ incidentId: 'inc-1' }, unrestrictedAuth()));
+    expect(out.timeline.map((e: { summary: string }) => e.summary)).toEqual(Array.from({ length: 100 }, (_, i) => `note-${i + 50}`));
+    expect(out.olderTimelineEntries).toBe(50);
+
+    mockReads({ ...INCIDENT, timeline: INCIDENT.timeline.slice(0, 100) });
+    expect(JSON.parse(await handlerFor(tool)({ incidentId: 'inc-1' }, unrestrictedAuth()))).not.toHaveProperty('olderTimelineEntries');
+  });
+
+  it.each(TOOLS)('%s keeps the newest entries when the result is shortened for the assistant', async (tool) => {
+    mockReads({ ...INCIDENT, timeline: INCIDENT.timeline.map((e) => ({ ...e, summary: `${e.summary} ${'x'.repeat(200)}` })) });
+    const raw = await handlerFor(tool)({ incidentId: 'inc-1' }, unrestrictedAuth());
+    const out = JSON.parse(compactToolResultForChat(tool, raw));
+    const shown = out.timeline.filter((e: unknown) => typeof e === 'object') as { summary: string }[];
+    expect(shown.length).toBeLessThan(100);
+    expect(shown.at(-1)!.summary).toContain('note-149');
+    expect(out.olderTimelineEntries + shown.length).toBe(150);
   });
 
   it('includes evidence metadata only when includeEvidenceMetadata is true', async () => {

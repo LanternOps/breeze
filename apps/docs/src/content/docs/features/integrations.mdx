@@ -110,6 +110,10 @@ PSA (Professional Services Automation) integrations are backed by a dedicated da
 4. Test the connection to verify credentials are valid (see [Testing Connections](#testing-connections) below).
 </Steps>
 
+The base URL in the credentials may contain a path, but no query, fragment, user name or password.
+
+The connection's `settings` in a response have these keys: `defaultQueue`, `defaultBoard`, `defaultStatus` and `autoSync`.
+
 ### Updating a PSA Connection
 
 Update the name, credentials, or settings of an existing connection. Only the fields you include will be changed.
@@ -155,7 +159,7 @@ QuickBooks Online connects through Intuit's standard OAuth consent flow:
 
 <Steps>
 
-1. Open **Integrations → Accounting** and click **Connect to QuickBooks**.
+1. Open **Settings → Integrations → Accounting** and click **Connect to QuickBooks**.
 2. You're taken to Intuit's consent screen to authorize Breeze; approving it returns you to Breeze with the connection established.
 3. The tab then shows the connection status, the connected environment, and a **Disconnect** option. You can also choose whether issued invoices push to QuickBooks automatically or manually.
 
@@ -187,14 +191,14 @@ Distributor integrations live on the **Distributors** tab of the Integrations pa
 
 ### Pax8
 
-Pax8 syncs your clients and their subscription/license quantities, which you can map to organizations and link to recurring contract lines. After connecting your Pax8 account and mapping companies to Breeze organizations, open the **Subscriptions** tab to manage how each subscription connects to a contract line.
+Pax8 syncs your clients and their subscription/license quantities, which you can map to organizations and link to recurring contract lines. After connecting your Pax8 account and mapping companies to Breeze organizations, use the **Subscriptions** list below them to manage how each subscription connects to a contract line.
 
-Each subscription row offers these actions:
+**Link for observation** stands on the row; the other actions are in the row's menu:
 
 | Action | Description | Requires MFA |
 |--------|-------------|:------------:|
 | **Link for observation** | Connect the subscription to an existing contract line, or create a new manual line on the spot, so Pax8-reported quantities can be compared with Breeze billing | Yes |
-| **Change** | Re-point the subscription to a different contract line | Yes |
+| **Change link** | Re-point the subscription to a different contract line | Yes |
 | **Pause observations** | Stop recording new Pax8 quantity observations while keeping the link intact | Yes |
 | **Resume observations** | Resume recording Pax8 quantity observations and surfacing drift | Yes |
 | **Unlink** | Remove the connection between the subscription and the contract line | Yes |
@@ -235,7 +239,7 @@ On success, the API updates the connection's `syncSettings` with a `lastTestedAt
 { "success": true, "message": "Credentials verified" }
 ```
 
-This endpoint also writes an audit log entry with action `psa.connection.test`.
+This endpoint also writes an audit log entry with action `psa.connection.test`. Each user can test one connection up to 20 times an hour.
 
 ---
 
@@ -276,7 +280,7 @@ DELETE /psa/connections/:id
 
 ### Updating Connection Status
 
-Set a custom status on a connection (e.g., `active`, `paused`, `error`):
+Set the status of a connection. The allowed values are `active`, `paused` and `error`:
 
 ```bash
 POST /psa/connections/:id/status

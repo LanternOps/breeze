@@ -13,6 +13,7 @@ import { quoteProcessingFee } from './processingFee';
 import { acceptedCollectionFee } from './collectionFee';
 import { acceptedAutopayCap, autopayCapReason } from './authorizedCap';
 import { enqueueAutopayNotice, type AutopayTerms } from './chargingNotice';
+import { NOTICE_DELIVERY_FAILED_REASON } from './types';
 type Tx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 import type { AutopayOffsetRule, AutopayPaymentMethodType, AccountHolderType } from '@breeze/shared';
@@ -172,7 +173,8 @@ export async function closeSettledAutopaySchedules(): Promise<void> {
   `), 'autopay.closeSettled');
 }
 
-/** Recover canceled/stale/missing notices without enrolling historical invoices. */
+/** Recover canceled/stale/missing notices without enrolling historical invoices.
+ * A schedule on hold because its old notice could not be confirmed is left to staff. */
 export async function sweepOrphanAutopayNotices(): Promise<void> {
   await closeSettledAutopaySchedules();
   let cursor: string | undefined;
@@ -180,13 +182,14 @@ export async function sweepOrphanAutopayNotices(): Promise<void> {
     const rows=await withSystemDbAccessContext(()=>db.select({id:invoiceAutopaySchedules.id,invoiceId:invoiceAutopaySchedules.invoiceId})
       .from(invoiceAutopaySchedules).where(and(eq(invoiceAutopaySchedules.state,'awaiting_notice'),
         cursor?gt(invoiceAutopaySchedules.id,cursor):undefined,
+        sql`${invoiceAutopaySchedules.stateReason} IS DISTINCT FROM ${NOTICE_DELIVERY_FAILED_REASON}`,
         sql`NOT EXISTS (SELECT 1 FROM billing_notice_outbox n WHERE n.id=${invoiceAutopaySchedules.noticeOutboxId}
           AND n.status IN ('pending','sending'))`)).orderBy(asc(invoiceAutopaySchedules.id)).limit(200));
     if(!rows.length)return;
     for(const row of rows) await withSystemDbAccessContext(async()=>{
       await db.select({id:invoices.id}).from(invoices).where(eq(invoices.id,row.invoiceId)).for('update');
       const [current]=await db.select().from(invoiceAutopaySchedules).where(eq(invoiceAutopaySchedules.id,row.id)).limit(1);
-      if(!current || current.state!=='awaiting_notice')return;
+      if(!current || current.state!=='awaiting_notice' || current.stateReason===NOTICE_DELIVERY_FAILED_REASON)return;
       const [live]=current.noticeOutboxId?await db.select().from(billingNoticeOutbox).where(and(eq(billingNoticeOutbox.id,current.noticeOutboxId),inArray(billingNoticeOutbox.status,['pending','sending']))).limit(1):[];
       if(!live)await planAutopayForInvoice(db,row.invoiceId,true);
     },'autopay.renoticeOrphan');

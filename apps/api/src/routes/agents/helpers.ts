@@ -1,13 +1,12 @@
 import { z } from 'zod';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
-import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction } from '../../db';
+import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction, withDbTransactionIfHeld } from '../../db';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import {
   devices,
   deviceCommands,
   deviceDisks,
-  deviceFilesystemSnapshots,
   cisBaselines,
   cisBaselineResults,
   cisRemediationActions,
@@ -41,6 +40,7 @@ import {
   recordSoftwareRemediationDecision
 } from '../metrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { capturedRequesterStillAuthorized, capturedSessionScope } from '../../services/commandAuthorizationSubject';
 import { followUpAfterCommit } from '../../services/commandResultFollowUp';
 import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { releaseFilesystemScanGenerationForCommand } from '../../services/filesystemScanGenerationRelease';
@@ -57,6 +57,11 @@ import {
   saveFilesystemSnapshot,
   upsertFilesystemScanState,
 } from '../../services/filesystemAnalysis';
+import {
+  AUTOMATIC_SCAN_WORKERS, decideAutomaticScan, loadAutomaticScanFacts, volumeUsedPercent,
+  type AutomaticScanDecision,
+} from '../../services/filesystemAutomaticScan';
+import { BoundedTtlMap } from '../../utils/boundedTtlMap';
 import { evaluateSoftwarePolicyArming, recordSoftwarePolicyAudit } from '../../services/softwarePolicyService';
 import { MAX_DERIVED_SERVICE_WATCHES, serviceObservationKey } from '../../services/softwarePolicyServiceRules';
 import {
@@ -95,12 +100,15 @@ import { getBinaryEdition } from '../../services/binaryEdition';
 import { isUpgradeTargetServable } from '../../services/localBinaryBuild';
 import { evaluateOsFloor, noteOsFloorHold, type DeviceOsFacts, type OsFloorHoldReason } from '../../services/agentOsFloor';
 import { redactSecretsDeep, redactOptionalSecretText } from '../../services/secretRedaction';
+import { threatDetailsWithActionFailure, usableQuarantinePath, type ThreatAction } from '../../services/threatActions';
+import { removalRunIdFromPayload, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
 import { CloudflareMtlsService, parseIssuedLeafCertificate } from '../../services/cloudflareMtls';
 import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '../../services/deviceMtlsCertificateIssuance';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { MONITOR_KIND_SPECS, applyOverrides } from '../../services/monitors/kinds';
 import { monitorDefinitions } from '../../db/schema/monitorDefinitions';
-import { PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
+import { withSecurityFactChanges } from '../../services/deviceFacts/securityChanges';
+import { PAM_APPLICABILITY, PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
 import {
   resolveAgentUpdateConfig,
   type AgentUpdateConfig,
@@ -391,11 +399,21 @@ export {
 // Security Operations
 // ============================================
 
-export function getSecurityStatusFromResult(resultData: Record<string, unknown> | undefined): SecurityStatusPayload | undefined {
+/**
+ * The device's security status in a command result: the object under `status`,
+ * or the whole result when the command asked for the status and nothing else.
+ * Any other result (a scan, a threat action) says nothing about the status and
+ * leaves the stored one as it is.
+ */
+export function getSecurityStatusFromResult(
+  commandType: string,
+  resultData: Record<string, unknown> | undefined,
+): SecurityStatusPayload | undefined {
   if (!resultData) return undefined;
 
   const nested = isObject(resultData.status) ? resultData.status : undefined;
-  const candidate = nested ?? resultData;
+  const candidate = nested ?? (commandType === securityCommandTypes.collectStatus ? resultData : undefined);
+  if (!candidate) return undefined;
   const parsed = securityStatusIngestSchema.safeParse(candidate);
   if (!parsed.success) {
     // Previously this dropped the whole update with no trace at all, which is
@@ -413,7 +431,8 @@ export function getSecurityStatusFromResult(resultData: Record<string, unknown> 
 /**
  * Upsert the device's single security_status row. Returns the normalized
  * `provider` and `threatCount` it wrote so the ingest route can tell a real
- * change from a re-report (#4340).
+ * change from a re-report (#4340). The facts the write changed are announced
+ * to the device's groups once the caller's transaction has committed.
  */
 export async function upsertSecurityStatusForDevice(
   deviceId: string,
@@ -444,7 +463,7 @@ export async function upsertSecurityStatusForDevice(
       : normalizedProvider;
   const threatCount = payload.threatCount ?? 0;
 
-  await db
+  await withSecurityFactChanges(deviceId, orgId, () => db
     .insert(securityStatus)
     .values({
       deviceId,
@@ -486,12 +505,33 @@ export async function upsertSecurityStatusForDevice(
         gatekeeperEnabled: payload.gatekeeperEnabled ?? payload.guardianEnabled ?? null,
         updatedAt: new Date()
       }
-    });
+    }));
 
   return { provider, threatCount };
 }
 
-async function updateThreatStatusForAction(command: typeof deviceCommands.$inferSelect): Promise<void> {
+/** The threat's details after an action that worked: no reason of an earlier failure, and the place of the file as given. */
+function threatDetailsAfterAction(quarantinedTo?: string | null) {
+  const { details } = securityThreats;
+  if (quarantinedTo) {
+    return sql`(CASE WHEN jsonb_typeof(${details}) = 'object' THEN ${details} - 'lastActionFailure' ELSE '{}'::jsonb END) || jsonb_build_object('quarantinedTo', ${quarantinedTo}::text)`;
+  }
+  return quarantinedTo === undefined
+    ? sql`CASE WHEN jsonb_typeof(${details}) = 'object' THEN ${details} - 'lastActionFailure' ELSE ${details} END`
+    : sql`CASE WHEN jsonb_typeof(${details}) = 'object' THEN ${details} - 'lastActionFailure' - 'quarantinedTo' ELSE ${details} END`;
+}
+
+const THREAT_ACTION_OF_COMMAND: Record<string, ThreatAction> = {
+  [securityCommandTypes.quarantine]: 'quarantine',
+  [securityCommandTypes.remove]: 'remove',
+  [securityCommandTypes.restore]: 'restore',
+};
+
+async function updateThreatForAction(
+  command: typeof deviceCommands.$inferSelect,
+  resultData: z.infer<typeof commandResultSchema>,
+  resultJson: Record<string, unknown> | undefined,
+): Promise<void> {
   const payload = isObject(command.payload) ? command.payload : {};
   const threatId = payload.threatId;
   const threatPath = asString(payload.path);
@@ -518,27 +558,59 @@ async function updateThreatStatusForAction(command: typeof deviceCommands.$infer
     eq(securityThreats.deviceId, command.deviceId),
   );
   const now = new Date();
-  if (command.type === securityCommandTypes.quarantine) {
+  const action = THREAT_ACTION_OF_COMMAND[command.type];
+  if (!action) return;
+  if (resultData.status !== 'completed') {
+    // The threat stays as it is; its page says why the device could not do it.
+    const reason = redactSecretsDeep(asString(resultData.error) ?? asString(resultData.stderr) ?? '');
     await db
       .update(securityThreats)
-      .set({ status: 'quarantined', resolvedAt: null, resolvedBy: null })
+      .set({ details: threatDetailsWithActionFailure(action, String(reason), now) })
+      .where(onReportingDevice);
+    return;
+  }
+  if (action === 'quarantine') {
+    // A restore sends the file back from the place the agent reports here
+    // (services/threatActions.ts). Redacted like every other string
+    // in the details; a place that is not usable is not kept.
+    const quarantinedTo = usableQuarantinePath(redactSecretsDeep(resultJson?.quarantinedTo));
+    await db
+      .update(securityThreats)
+      .set({
+        status: 'quarantined', resolvedAt: null, resolvedBy: null,
+        details: threatDetailsAfterAction(quarantinedTo),
+      })
       .where(onReportingDevice);
     return;
   }
 
-  if (command.type === securityCommandTypes.remove) {
+  if (action === 'remove') {
     await db
       .update(securityThreats)
-      .set({ status: 'removed', resolvedAt: now, resolvedBy: 'agent' })
+      .set({ status: 'removed', resolvedAt: now, resolvedBy: 'agent', details: threatDetailsAfterAction() })
       .where(onReportingDevice);
     return;
   }
 
-  if (command.type === securityCommandTypes.restore) {
+  if (action === 'restore') {
+    // One file can carry several threats, all kept at one place. The file is
+    // back, so none of them is in quarantine any more.
+    const restoredFrom = asString(payload.quarantinedPath);
     await db
       .update(securityThreats)
-      .set({ status: 'allowed', resolvedAt: now, resolvedBy: 'agent' })
-      .where(onReportingDevice);
+      .set({
+        status: 'allowed', resolvedAt: now, resolvedBy: 'agent',
+        details: threatDetailsAfterAction(null),
+      })
+      .where(restoredFrom
+        ? and(
+            eq(securityThreats.deviceId, command.deviceId),
+            or(
+              eq(securityThreats.id, targetId),
+              and(eq(securityThreats.status, 'quarantined'), sql`${securityThreats.details} ->> 'quarantinedTo' = ${restoredFrom}`),
+            ),
+          )
+        : onReportingDevice);
   }
 }
 
@@ -626,7 +698,7 @@ export async function handleSecurityCommandResult(
   if (!orgId) return;
 
   const resultJson = parseResultJson(resultData.stdout);
-  const parsedStatus = getSecurityStatusFromResult(resultJson);
+  const parsedStatus = getSecurityStatusFromResult(command.type, resultJson);
   if (parsedStatus) {
     await upsertSecurityStatusForDevice(command.deviceId, orgId, parsedStatus);
   }
@@ -796,9 +868,7 @@ export async function handleSecurityCommandResult(
     command.type === securityCommandTypes.remove ||
     command.type === securityCommandTypes.restore
   ) {
-    if (resultData.status === 'completed') {
-      await updateThreatStatusForAction(command);
-    }
+    await updateThreatForAction(command, resultData, resultJson);
   }
 }
 
@@ -1142,8 +1212,18 @@ export async function handleSoftwareRemediationCommandResult(
   }
 
   const payload = isObject(command.payload) ? command.payload : {};
+  // #8959 W3b (C4): a removal-run uninstall settles its run target first;
+  // one that also names a policy (keep removing) then falls through to its
+  // compliance row.
+  const removalRunId = removalRunIdFromPayload(payload);
+  if (removalRunId) await settleRemovalRunTargetFromResult(command, removalRunId);
+
   const policyId = readTrimmedString(payload.policyId);
-  if (!policyId || !isUuid(policyId)) {
+  // A device-tab or removal-run uninstall carries no policyId and has no
+  // compliance row to update; since both transports call this (#14640 W1),
+  // that is routine and not worth a warning.
+  if (!policyId) return;
+  if (!isUuid(policyId)) {
     console.warn(
       `[agents/helpers] software_uninstall command ${command.id} for device ${command.deviceId} ` +
       `has missing or invalid policyId — cannot update compliance status`
@@ -1170,6 +1250,7 @@ export async function handleSoftwareRemediationCommandResult(
   const [compliance] = await db
     .select({
       id: softwareComplianceStatus.id,
+      remediationStatus: softwareComplianceStatus.remediationStatus,
       remediationErrors: softwareComplianceStatus.remediationErrors,
     })
     .from(softwareComplianceStatus)
@@ -1205,7 +1286,9 @@ export async function handleSoftwareRemediationCommandResult(
     await db
       .update(softwareComplianceStatus)
       .set({
-        remediationStatus: 'failed',
+        // #14640 W1: a late failed result (a command the reaper had already
+        // timed out) records its error but does not undo a give-up.
+        remediationStatus: compliance.remediationStatus === 'gave_up' ? 'gave_up' : 'failed',
         lastRemediationAttempt: new Date(),
         remediationErrors: nextErrors,
       })
@@ -1269,6 +1352,174 @@ export async function handleSoftwareRemediationCommandResult(
     console.error('[agents/helpers] Audit write failed for software_uninstalled:', err);
   });
   recordSoftwareRemediationDecision('command_result_completed');
+}
+
+/**
+ * #8959 W3b: re-derive the removal target from the run's commands and recount
+ * the run. Both transports call this inside their result transaction; the
+ * write runs in a savepoint and its failure is reported, not thrown, so a
+ * broken target write never loses the command result or the compliance
+ * update. Re-deriving is idempotent: a repeated or late result is a no-op or a
+ * repair, never a double count.
+ */
+async function settleRemovalRunTargetFromResult(
+  command: typeof deviceCommands.$inferSelect,
+  runId: string,
+): Promise<void> {
+  try {
+    await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId: command.deviceId }));
+  } catch (err) {
+    console.error(
+      `[agents/helpers] could not settle removal run ${runId} for device ${command.deviceId} from command ${command.id}:`,
+      err,
+    );
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
+/** How a policy uninstall ended without an agent result. */
+export type SoftwareUninstallEndedWithoutResult = 'cancelled' | 'expired' | 'timeout';
+
+/** Statuses a command that ended without a result may settle (#14640 W1). */
+const SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress', 'failed'] as const;
+
+/**
+ * #14640 W1: a policy uninstall whose command ended without a result (expired
+ * undelivered, or timed out) settles its compliance row to `failed` with the
+ * reason; a cancelled one goes back to `none` instead (#14794, see
+ * settleCancelledSoftwareUninstall). Otherwise nothing ever moves the row off
+ * `pending`, and the compliance pass reads `pending` as in progress, so the
+ * title is never queued again.
+ *
+ * Writes through `executor`, the caller's transaction (the cancel or the
+ * reaper's propagation), and only a row still waiting on a command
+ * (`pending`, `in_progress`) or already `failed`: a row a later pass settled
+ * (`completed`, `none`) or that gave up keeps its state. The attempt stamp is
+ * left alone, so the cooldown runs from the dispatch. A command without a
+ * `policyId` (a device-tab or removal-run uninstall) is not this row's.
+ *
+ * @returns whether a row was settled.
+ */
+export async function settleSoftwareUninstallWithoutResult(
+  executor: Pick<typeof db, 'select' | 'update'>,
+  input: {
+    commandId: string;
+    payload: Record<string, unknown> | null;
+    status: SoftwareUninstallEndedWithoutResult;
+    message: string;
+  },
+): Promise<boolean> {
+  const payload = isObject(input.payload) ? input.payload : {};
+  const policyId = readTrimmedString(payload.policyId);
+  if (!policyId || !isUuid(policyId)) return false;
+  const complianceStatusId = readTrimmedString(payload.complianceStatusId);
+  if (!complianceStatusId || !isUuid(complianceStatusId)) {
+    // Every policy uninstall the remediation worker queues names its row; one
+    // that does not cannot be settled, so say so rather than leave it silent.
+    console.warn(
+      `[agents/helpers] software_uninstall command ${input.commandId} for policy ${policyId} has no valid ` +
+      `complianceStatusId; its compliance row is not settled (${input.status})`,
+    );
+    return false;
+  }
+
+  const [row] = await executor
+    .select({
+      id: softwareComplianceStatus.id,
+      deviceId: softwareComplianceStatus.deviceId,
+      remediationStatus: softwareComplianceStatus.remediationStatus,
+      remediationErrors: softwareComplianceStatus.remediationErrors,
+    })
+    .from(softwareComplianceStatus)
+    .where(and(
+      eq(softwareComplianceStatus.id, complianceStatusId),
+      eq(softwareComplianceStatus.policyId, policyId),
+    ))
+    .limit(1)
+    .for('update');
+  if (!row || !(SETTLEABLE_UNINSTALL_STATUSES as readonly string[]).includes(row.remediationStatus ?? '')) {
+    return false;
+  }
+
+  if (input.status === 'cancelled') return settleCancelledSoftwareUninstall(executor, row, input.commandId);
+
+  const existingErrors = Array.isArray(row.remediationErrors) ? row.remediationErrors : [];
+  const entry = {
+    commandId: input.commandId,
+    softwareName: readTrimmedString(payload.name) ?? 'unknown',
+    softwareVersion: readTrimmedString(payload.version) ?? null,
+    message: input.message,
+    status: input.status,
+    failedAt: new Date().toISOString(),
+  };
+  const updated = await executor
+    .update(softwareComplianceStatus)
+    .set({
+      remediationStatus: 'failed',
+      remediationErrors: [...existingErrors, entry].slice(-25),
+    })
+    .where(and(
+      eq(softwareComplianceStatus.id, row.id),
+      inArray(softwareComplianceStatus.remediationStatus, [...SETTLEABLE_UNINSTALL_STATUSES]),
+    ))
+    .returning({ id: softwareComplianceStatus.id });
+  if (updated.length === 0) return false;
+
+  recordSoftwareRemediationDecision('command_settled_without_result');
+  return true;
+}
+
+/** The row statuses a cancel moves back to `none` (#14794). */
+const CANCEL_SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress'] as const;
+
+/**
+ * #14794: a cancel is not a failure. The command never reached the device (a
+ * policy save that stops removing, Clear, Approve, Stop removing, or a
+ * claim-time re-check), so the row goes back to `none` and the attempt the
+ * remediation worker counted when it queued the command is given back: a
+ * cancel never brings the device closer to "Gave up". Nothing is appended to
+ * `remediation_errors`; the command keeps its own cancel reason.
+ *
+ * Settled once, by the last of the row's commands: while another of its
+ * uninstalls is still queued or on the device, the row keeps waiting on that
+ * one (the remediation worker counts one attempt per job, however many titles
+ * it queued). A row a result already settled `failed` keeps its failure and
+ * its attempt. The attempt stamp is left alone, so the cooldown runs from the
+ * dispatch.
+ */
+async function settleCancelledSoftwareUninstall(
+  executor: Pick<typeof db, 'select' | 'update'>,
+  row: { id: string; deviceId: string },
+  commandId: string,
+): Promise<boolean> {
+  const [stillInFlight] = await executor
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(
+      eq(deviceCommands.deviceId, row.deviceId),
+      eq(deviceCommands.type, softwareUninstallCommandType),
+      inArray(deviceCommands.status, ['pending', 'sent']),
+      sql`${deviceCommands.payload} ->> 'complianceStatusId' = ${row.id}`,
+      sql`${deviceCommands.id} <> ${commandId}`,
+    ))
+    .limit(1);
+  if (stillInFlight) return false;
+
+  const updated = await executor
+    .update(softwareComplianceStatus)
+    .set({
+      remediationStatus: 'none',
+      uninstallRemediationAttempts: sql`GREATEST(${softwareComplianceStatus.uninstallRemediationAttempts} - 1, 0)`,
+    })
+    .where(and(
+      eq(softwareComplianceStatus.id, row.id),
+      inArray(softwareComplianceStatus.remediationStatus, [...CANCEL_SETTLEABLE_UNINSTALL_STATUSES]),
+    ))
+    .returning({ id: softwareComplianceStatus.id });
+  if (updated.length === 0) return false;
+
+  recordSoftwareRemediationDecision('command_cancelled');
+  return true;
 }
 
 export async function handleCisCommandResult(
@@ -1655,9 +1906,34 @@ const filesystemPolicySkipLoggedAt = new Map<string, number>();
 // never engages for that device. Remember the refusal briefly so a locked-down
 // device, or one whose organization or partner is not active, at >= threshold
 // does not repeat the cooldown selects, policy lookup and status read on every
-// heartbeat.
-const FILESYSTEM_POLICY_DENY_TTL_MS = 5 * 60 * 1000;
-const filesystemThresholdDeniedUntil = new Map<string, number>();
+// heartbeat. The answer "no scan is due" is remembered for the same time: it is
+// what almost every heartbeat of a nearly full device gets.
+const FILESYSTEM_THRESHOLD_ANSWER_TTL_MS = 5 * 60 * 1000;
+/** Bounded: a full map forgets its oldest answer, which costs that device one more check. */
+export const filesystemThresholdQuiet = new BoundedTtlMap<string, true>({
+  maxEntries: 10_000,
+  ttlMs: FILESYSTEM_THRESHOLD_ANSWER_TTL_MS,
+  now: () => Date.now(),
+});
+
+function rememberNoThresholdScan(deviceId: string): { queued: false } {
+  // Also the answers of devices that never came back.
+  filesystemThresholdQuiet.prune();
+  filesystemThresholdQuiet.set(deviceId, true);
+  return { queued: false };
+}
+
+async function decideThresholdScan(deviceId: string, osType: unknown, scanPath: string): Promise<AutomaticScanDecision> {
+  const facts = await loadAutomaticScanFacts(deviceId, osType, scanPath);
+  if (!facts) return { due: false };
+  return decideAutomaticScan(facts, {
+    osType,
+    scanPath,
+    now: Date.now(),
+    intervalMs: filesystemThresholdCooldownMinutes * 60 * 1000,
+    maxResumeRuns: filesystemAutoResumeMaxRuns,
+  });
+}
 
 /**
  * The automatic triggers (disk-threshold scan, auto-resume continuation) must
@@ -1690,65 +1966,72 @@ export async function maybeQueueThresholdFilesystemAnalysis(
   if (!Number.isFinite(diskPercent) || diskPercent < filesystemDiskThresholdPercent) {
     return { queued: false };
   }
-  if ((filesystemThresholdDeniedUntil.get(device.id) ?? 0) > Date.now()) {
+  if (filesystemThresholdQuiet.has(device.id)) {
     return { queued: false };
   }
   // A device parked in a holding org receives lifecycle removal only.
   if (await isParkedDevice(db, device.id)) {
     return { queued: false };
   }
-  const cooldownStart = new Date(Date.now() - filesystemThresholdCooldownMinutes * 60 * 1000);
-  const [recentSnapshot] = await db
-    .select({ id: deviceFilesystemSnapshots.id })
-    .from(deviceFilesystemSnapshots)
-    .where(
-      and(
-        eq(deviceFilesystemSnapshots.deviceId, device.id),
-        gte(deviceFilesystemSnapshots.capturedAt, cooldownStart)
-      )
-    )
-    .orderBy(desc(deviceFilesystemSnapshots.capturedAt))
-    .limit(1);
 
-  if (recentSnapshot) {
-    return { queued: false };
+  const path = getFilesystemThresholdScanPath(device.osType);
+  if (!(await decideThresholdScan(device.id, device.osType, path)).due) {
+    return rememberNoThresholdScan(device.id);
   }
 
-  const [recentCommand] = await db
-    .select({ id: deviceCommands.id })
-    .from(deviceCommands)
-    .where(
-      and(
-        eq(deviceCommands.deviceId, device.id),
-        eq(deviceCommands.type, filesystemAnalysisCommandType),
-        gte(deviceCommands.createdAt, cooldownStart)
-      )
-    )
-    .orderBy(desc(deviceCommands.createdAt))
-    .limit(1);
-
-  if (recentCommand) {
-    return { queued: false };
-  }
-
-  // Last, so an allowed device looks the policy up at most once per cooldown;
-  // a refused one is remembered for FILESYSTEM_POLICY_DENY_TTL_MS.
+  // After the interval check, so a device inside it never looks the policy up;
+  // a refused one is remembered for FILESYSTEM_THRESHOLD_ANSWER_TTL_MS.
   if (!(await automaticFilesystemScanAllowed(device.id, 'threshold'))) {
-    filesystemThresholdDeniedUntil.set(device.id, Date.now() + FILESYSTEM_POLICY_DENY_TTL_MS);
-    return { queued: false };
+    return rememberNoThresholdScan(device.id);
   }
-  filesystemThresholdDeniedUntil.delete(device.id);
+  filesystemThresholdQuiet.delete(device.id);
 
   // Nor does a device of a tenant that is not active get a new scan. Read
   // last, just before the insert, so a device inside its cooldown (almost
   // every heartbeat) pays no status read. A refusal is remembered like a
   // policy refusal, so the heartbeats that follow skip every read above.
   if (!(await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'filesystem_analysis' }))) {
-    filesystemThresholdDeniedUntil.set(device.id, Date.now() + FILESYSTEM_POLICY_DENY_TTL_MS);
-    return { queued: false };
+    return rememberNoThresholdScan(device.id);
   }
 
-  const path = getFilesystemThresholdScanPath(device.osType);
+  // The caller catches: a failed statement in here must not take the rest of
+  // the heartbeat's transaction with it.
+  const queued = await withDbTransaction(() => queueThresholdFilesystemScan(device, path));
+  if (!queued) return { queued: false };
+
+  return {
+    queued: true,
+    path,
+    thresholdPercent: filesystemDiskThresholdPercent,
+  };
+}
+
+/**
+ * Decides again, because a person can have started a scan while the policy and
+ * the tenant were read, then writes the command and what goes with it. Two
+ * heartbeats of a device are never in here together: each one locks the row of
+ * the device with its first statement (`selectOwnDeviceRowForUpdate`) until it
+ * commits, and the next one then sees this command.
+ */
+async function queueThresholdFilesystemScan(
+  device: Pick<typeof devices.$inferSelect, 'id' | 'osType' | 'orgId'>,
+  path: string,
+): Promise<boolean> {
+  const decision = await decideThresholdScan(device.id, device.osType, path);
+  if (!decision.due) return false;
+
+  const pendingDirs = decision.resume
+    ? readCheckpointPendingDirectories((await getFilesystemScanState(device.id, path))?.checkpoint, 50_000)
+    : [];
+  const resume = pendingDirs.length > 0;
+  if (!resume) {
+    // A result is added to the stored aggregate. A scan that starts at the root
+    // must not count what a dropped checkpoint had already counted.
+    await upsertFilesystemScanState(device.id, device.orgId, path, { checkpoint: {}, aggregate: {} });
+  }
+
+  // The scan it continues may be a person's: same volume, same picture. Neither
+  // their name nor their options go with it.
   const [thresholdCommand] = await db.insert(deviceCommands).values({
     deviceId: device.id,
     type: filesystemAnalysisCommandType,
@@ -1760,11 +2043,14 @@ export async function maybeQueueThresholdFilesystemAnalysis(
       topFiles: 50,
       topDirs: 30,
       maxEntries: 10_000_000,
-      workers: 6,
+      workers: AUTOMATIC_SCAN_WORKERS,
       timeoutSeconds: 300,
+      // Never 'incremental': the page shows the newest snapshot, and a short
+      // scan of a few folders would replace the complete picture.
       scanMode: 'baseline',
+      ...(resume ? { checkpoint: { pendingDirs } } : {}),
       autoContinue: true,
-      resumeAttempt: 0,
+      resumeAttempt: resume ? decision.resumeAttempt : 0,
       followSymlinks: false,
     },
     status: 'pending',
@@ -1773,12 +2059,7 @@ export async function maybeQueueThresholdFilesystemAnalysis(
   if (thresholdCommand) {
     await setFilesystemScanGeneration(device.id, device.orgId, path, thresholdCommand.id);
   }
-
-  return {
-    queued: true,
-    path,
-    thresholdPercent: filesystemDiskThresholdPercent,
-  };
+  return true;
 }
 
 /**
@@ -1907,11 +2188,7 @@ export async function handleFilesystemAnalysisCommandResult(
     // baseline and every later `D:\` scan read a huge delta and forced a full
     // rescan. No match means no figure, which means the next scan takes a
     // baseline rather than comparing against an unrelated disk.
-    const matchedDisk = diskRows.find(
-      (disk) => normalizeScanPath(osType, disk.mountPoint) === scanPath
-    );
-    const currentDiskUsedPercent =
-      typeof matchedDisk?.usedPercent === 'number' ? matchedDisk.usedPercent : null;
+    const currentDiskUsedPercent = volumeUsedPercent(osType, scanPath, diskRows);
 
     const existingAggregate = isObject(currentState?.aggregate) ? currentState.aggregate : {};
     const mergedPayload = scanMode === 'baseline'
@@ -1955,7 +2232,11 @@ export async function handleFilesystemAnalysisCommandResult(
       lastBaselineCompletedAt: baselineCompleted
         ? new Date()
         : currentState?.lastBaselineCompletedAt ?? null,
-      lastDiskUsedPercent: currentDiskUsedPercent ?? currentState?.lastDiskUsedPercent ?? null,
+      // The figure belongs to the last COMPLETE scan, which is what later ones
+      // are compared with. A short or unfinished scan must not move it, or a
+      // disk that fills slowly never looks changed; a complete one without a
+      // figure stores none rather than keep an older scan's.
+      lastDiskUsedPercent: baselineCompleted ? currentDiskUsedPercent : currentState?.lastDiskUsedPercent ?? null,
       checkpoint: hasCheckpoint ? { pendingDirs } : {},
       aggregate: scanMode === 'baseline' && !baselineCompleted ? mergedPayload : {},
       hotDirectories: mergedHotDirectories,
@@ -2003,6 +2284,26 @@ export async function handleFilesystemAnalysisCommandResult(
     return;
   }
 
+  // #5137: the next step is queued on the strength of whoever started the scan,
+  // maybe hours ago, so their access is checked again first. If they have since
+  // lost it, the chain stops here and keeps what it found. If that cannot be
+  // read, the step waits for the heartbeat claim, which decides.
+  let requesterChecked = true;
+  try {
+    if (!(await capturedRequesterStillAuthorized(db, command.deviceId, command.authorizationSubject))) {
+      console.info('[agents] filesystem scan not continued: its requester no longer has access', {
+        commandId: command.id, deviceId: command.deviceId,
+      });
+      return;
+    }
+  } catch (err) {
+    requesterChecked = false;
+    console.error('[agents] could not re-check the requester of a filesystem scan; leaving the next step to the heartbeat', {
+      commandId: command.id, deviceId: command.deviceId, error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+
   const nextPayload: Record<string, unknown> = {
     ...(isObject(payload) ? payload : {}),
     path: scanPath,
@@ -2012,6 +2313,8 @@ export async function handleFilesystemAnalysisCommandResult(
     resumeAttempt: resumeAttempt + 1,
   };
   delete nextPayload.targetDirectories;
+  // Also for a chain an earlier release started with more.
+  if (trigger === 'threshold') nextPayload.workers = AUTOMATIC_SCAN_WORKERS;
 
   const queued = await queueCommandForExecution(
     command.deviceId,
@@ -2019,7 +2322,9 @@ export async function handleFilesystemAnalysisCommandResult(
     nextPayload,
     {
       userId: command.createdBy ?? undefined,
-      preferHeartbeat: false,
+      requesterSession: Boolean(command.authorizationSubject),
+      requesterScope: capturedSessionScope(command.authorizationSubject),
+      preferHeartbeat: !requesterChecked,
       deferDelivery: true,
     }
   );
@@ -2051,6 +2356,7 @@ export async function handleFilesystemAnalysisCommandResult(
     payload: nextPayload,
     status: 'pending',
     createdBy: command.createdBy,
+    authorizationSubject: command.authorizationSubject,
   }).returning({ id: deviceCommands.id });
 
   if (fallbackCommand) {
@@ -3639,9 +3945,6 @@ export interface PamConfigUpdateOptions extends DevicePolicyCacheOpts {
   skipCacheWrite?: boolean;
 }
 
-/** #8142: PAM's own rules (raw partner, no role/OS filter). */
-const PAM_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' };
-
 /** Level DESC, then assignment priority ASC. */
 function compareLevelThenPriority(a: { level: string; assignmentPriority: number }, b: { level: string; assignmentPriority: number }): number {
   const levelDiff = (LEVEL_PRIORITY[b.level] ?? 0) - (LEVEL_PRIORITY[a.level] ?? 0);
@@ -3668,9 +3971,9 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
   }
   // 1. Load device
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
@@ -3726,6 +4029,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
       eq(configurationPolicies.status, 'active'),
       policyOwnershipCondition({ orgId: device.orgId, partnerId: org?.partnerId ?? null }),
       or(...targetConditions),
+      ...buildRoleOsFilterConditions({ deviceRole: device.deviceRole, osType: device.osType }),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
@@ -3906,8 +4210,8 @@ export interface OnedriveConfigUpdate {
   }>;
 }
 
-/** #8142: OneDrive's own rules — ORG-ONLY ownership (ORG_SCOPED_ONLY_FEATURE_TYPES), raw partner target, no role/OS. */
-const ONEDRIVE_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOnly', partnerTarget: 'partner', roleOs: 'none' };
+/** #8142: OneDrive's own rules — ORG-ONLY ownership (ORG_SCOPED_ONLY_FEATURE_TYPES), raw partner target, the assignment's role and OS filters. */
+const ONEDRIVE_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOnly', partnerTarget: 'partner', roleOs: 'sql' };
 
 type OnedriveLibraryRow = typeof configPolicyOnedriveLibraries.$inferSelect;
 type OnedriveWinnerRow = {
@@ -3961,9 +4265,9 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
   }
   // ---- read path: the former resolveDeviceOnedriveSettings steps 1–6, plus ORDER BY.
   const [device] = passed
-    ? [{ orgId: passed.orgId, siteId: passed.siteId }]
+    ? [{ orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
     : await db
-      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
       .from(devices)
       .where(eq(devices.id, deviceId))
       .limit(1);
@@ -4029,6 +4333,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
       eq(configurationPolicies.status, 'active'),
       eq(configurationPolicies.orgId, device.orgId),
       or(...targetConditions),
+      ...buildRoleOsFilterConditions({ deviceRole: device.deviceRole, osType: device.osType }),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 

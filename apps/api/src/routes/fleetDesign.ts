@@ -35,19 +35,23 @@
  */
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   enableFleetDesignerSchema,
   fleetDesignApprovalSchema,
   triggerFleetDesignRunSchema,
+  type FleetDesignReportSummary,
 } from '@breeze/shared';
+import { db } from '../db';
+import { devices } from '../db/schema';
 import { zValidator } from '../lib/validation';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../services/permissions';
 import { PartnerWideWriteDeniedError } from '../services/partnerWideAccess';
 import { applyFleetDesign } from '../services/fleetDesign/apply';
 import { loadLedger, toLedgerItem } from '../services/fleetDesign/ledger';
-import { listFleetDesigns } from '../services/fleetDesign/listing';
+import { FLEET_DESIGN_LIST_LIMIT, listFleetDesigns } from '../services/fleetDesign/listing';
 import { FleetDesignApplyError, previewFleetDesignApply } from '../services/fleetDesign/preview';
 import { rollbackFleetDesign } from '../services/fleetDesign/rollback';
 import { fileFleetDesignDocument } from '../services/fleetDesign/documents';
@@ -265,8 +269,31 @@ fleetDesignRoutes.post(
 
 fleetDesignRoutes.get('/', scopes, requireAiRead, async (c) => {
   const auth = c.get('auth');
-  return c.json({ items: await listFleetDesigns(auth, c.req.query('orgId')) });
+  // One more than the list holds is read, to know whether it is cut.
+  const items = await listFleetDesigns(auth, c.req.query('orgId'), FLEET_DESIGN_LIST_LIMIT + 1);
+  return c.json({ items: items.slice(0, FLEET_DESIGN_LIST_LIMIT), truncated: items.length > FLEET_DESIGN_LIST_LIMIT });
 });
+
+/** Names of the devices the design singles out, for those the caller may read. */
+async function designDeviceNames(c: Context, orgId: string, summary: FleetDesignReportSummary | null): Promise<Record<string, string>> {
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  if (!perms || !hasPermission(perms, PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action)) return {};
+  const unsure = summary?.fleetDesign?.outcome?.sections?.unsure;
+  const ids = [...new Set([
+    ...(unsure?.roleCorrections ?? []).map((r) => r.deviceId),
+    ...(unsure?.unreachableDevices ?? []),
+  ])];
+  if (ids.length === 0) return {};
+  const auth = c.get('auth');
+  const rows = await db
+    .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName, siteId: devices.siteId })
+    .from(devices)
+    // Compared as text: the ids come from a stored document.
+    .where(and(eq(devices.orgId, orgId), inArray(sql`${devices.id}::text`, ids)));
+  return Object.fromEntries(rows
+    .filter((d) => !auth.canAccessSite || auth.canAccessSite(d.siteId))
+    .map((d) => [d.id, d.displayName?.trim() || d.hostname]));
+}
 
 fleetDesignRoutes.get('/:reportRunId', scopes, requireAiRead, async (c) => {
   const auth = c.get('auth');
@@ -285,6 +312,7 @@ fleetDesignRoutes.get('/:reportRunId', scopes, requireAiRead, async (c) => {
     summary: row.summary,
     markdown: row.summary?.fleetDesign?.outcome?.markdown ?? '',
     downloadPath: `/api/reports/runs/${row.reportRunId}/download`,
+    deviceNames: await designDeviceNames(c, row.orgId, row.summary),
   });
 });
 

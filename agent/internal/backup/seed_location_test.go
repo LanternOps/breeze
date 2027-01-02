@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -170,7 +171,9 @@ func TestSeedShadowExclusions(t *testing.T) {
 	state := seedTestHome(t, live)
 	stage := filepath.Join(live, "stage")
 	shadows := map[string]string{filepath.VolumeName(live): t.TempDir()}
-	paths, _ := rewritePathsForVSS([]string{live, stage, state}, shadows, noStagingIdx)
+	scratch := filepath.Join(live, "scratch")
+	ctx := context.WithValue(t.Context(), backupScratchKey{}, scratch)
+	paths, _ := rewritePathsForVSS([]string{live, stage, state, scratch}, shadows, noStagingIdx)
 	for _, dir := range paths[1:] {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
@@ -179,7 +182,7 @@ func TestSeedShadowExclusions(t *testing.T) {
 	}
 	createTempFile(t, paths[0], "visible", "ok")
 	m := NewBackupManager(BackupConfig{Paths: []string{live}, StagingDir: stage})
-	files, err := m.collectBackupFilesFromPaths(t.Context(), paths[:1], newExcludeMatcher(nil), withJournalShadows(m.journalExclusions(), shadows))
+	files, err := m.collectBackupFilesFromPaths(t.Context(), paths[:1], newExcludeMatcher(nil), withJournalShadows(m.runExclusions(ctx), shadows))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +200,7 @@ func TestSeedShadowExclusions(t *testing.T) {
 	}
 	var seen []string
 	err = m.collectInventory(&inventoryRequest{
-		ctx: t.Context(), stateDir: privateStreamStage(t, t.TempDir()),
+		ctx: ctx, stateDir: privateStreamStage(t, t.TempDir()),
 		layout: "layout", filter: "filter", shadows: shadows,
 		visit: func(r seedinventory.Record) error { seen = append(seen, r.Path); return nil },
 	})

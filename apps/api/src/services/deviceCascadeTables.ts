@@ -200,6 +200,9 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Vendor update status (#11068) — FK (device_id, org_id) -> devices(id, org_id)
   // ON DELETE CASCADE; leaf table, no children.
   'device_oem_update_status',
+  // Patch compliance against the ring (#15191) — FK (device_id, org_id) -> devices(id, org_id)
+  // ON DELETE CASCADE; leaf table, no children.
+  'device_patch_compliance',
   // Per-volume disk history (#13090) — both FK (device_id, org_id) -> devices(id, org_id)
   // ON DELETE CASCADE. The history row also FKs its catalog row ((volume_id, device_id)
   // -> device_volumes(id, device_id) ON DELETE CASCADE), so it is listed first.
@@ -235,6 +238,11 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'device_function_assessments',
   // Patches
   'device_patches', 'patch_job_results', 'patch_rollbacks',
+  // Third-party patch outcomes (#14129). The broken-install record names its opening
+  // outcome ((opened_outcome_id, org_id), NO ACTION on delete), so it goes first; it also
+  // cascades from devices. The outcomes carry no device key (history that stays with the
+  // source org on a move), so this list is the only thing that reclaims them.
+  'device_broken_installs', 'patch_install_outcomes',
   // Deployments & software
   'deployment_devices', 'deployment_results', 'software_inventory',
   'software_compliance_status', 'software_policy_audit', 'software_remediation_requests',

@@ -5,7 +5,11 @@ import ContractEditor from './ContractEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import * as api from '../../lib/api/contracts';
 
+// The signed agreements under the lines read on their own; not under test here.
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) =>
@@ -97,7 +101,8 @@ describe('ContractEditor — allowance block (#3205 W04)', () => {
     renderEdit();
     fireEvent.change(screen.getByTestId('contract-line-type'), { target: { value: 'per_device' } });
     fireEvent.change(screen.getByTestId('contract-line-desc'), { target: { value: 'Endpoints' } });
-    expect(screen.getByTestId('add-line-btn')).not.toBeDisabled();
+    // The site choice opens once the sites were read.
+    await waitFor(() => expect(screen.getByTestId('add-line-btn')).not.toBeDisabled());
     fireEvent.click(await screen.findByTestId('contract-line-allowance-toggle'));
     expect(screen.getByTestId('add-line-btn')).toBeDisabled();
     fireEvent.change(screen.getByTestId('contract-line-included-qty'), { target: { value: '25' } });
@@ -214,6 +219,7 @@ describe('ContractEditor — allowance block (#3205 W04)', () => {
     renderEdit();
     fireEvent.change(screen.getByTestId('contract-line-type'), { target: { value: 'per_device' } });
     fireEvent.change(screen.getByTestId('contract-line-desc'), { target: { value: 'Endpoints' } });
+    await waitFor(() => expect(screen.getByTestId('add-line-btn')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('add-line-btn'));
     await waitFor(() => expect(api.addContractLine).toHaveBeenCalled());
     const plain = (api.addContractLine as any).mock.calls[0][1];

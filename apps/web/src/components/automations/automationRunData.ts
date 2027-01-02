@@ -9,6 +9,10 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+function isRunTriggerKind(value: unknown): value is NonNullable<AutomationRun['triggerKind']> {
+  return value === 'schedule' || value === 'event' || value === 'webhook' || value === 'manual';
+}
+
 /** One run of either run list (`/automations/:id/runs` or a policy's `automation-runs`). */
 export function toRunHistoryRun(raw: unknown, automation: { id: string; name: string }): AutomationRun {
   const run = isPlainRecord(raw) ? raw : {};
@@ -36,6 +40,18 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
       .filter((value): value is string => Boolean(value))
     : [];
 
+  const devicesTotal = Number(run.devicesTargeted ?? 0);
+  const devicesSuccess = Number(run.devicesSucceeded ?? 0);
+  const devicesFailed = Number(run.devicesFailed ?? 0);
+  const devicesCancelled = Number(run.devicesCancelled ?? 0);
+  // The API stores no skipped count. In a completed or partial run a targeted device
+  // in no other count was skipped, or was deleted before the run started (#15407).
+  // A failed run says nothing about
+  // the rest: it may have been closed before its devices were counted or started.
+  const devicesSkipped = status === 'success' || status === 'partial'
+    ? Math.max(0, devicesTotal - devicesSuccess - devicesFailed - devicesCancelled)
+    : 0;
+
   return {
     id: asString(run.id) ?? '',
     automationId: automation.id,
@@ -44,12 +60,14 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
     startedAt: asString(run.startedAt) ?? new Date().toISOString(),
     completedAt: asString(run.completedAt),
     status,
-    devicesTotal: Number(run.devicesTargeted ?? 0),
-    devicesSuccess: Number(run.devicesSucceeded ?? 0),
-    devicesFailed: Number(run.devicesFailed ?? 0),
-    devicesSkipped: 0,
-    devicesCancelled: Number(run.devicesCancelled ?? 0),
+    devicesTotal,
+    devicesSuccess,
+    devicesFailed,
+    devicesSkipped,
+    devicesCancelled,
     skipReason: asString(run.skipReason),
+    triggerKind: isRunTriggerKind(run.triggerKind) ? run.triggerKind : null,
+    triggerKey: asString(run.triggerKey) ?? null,
     devicesNotAdmitted: typeof run.devicesNotAdmitted === 'number' ? run.devicesNotAdmitted : undefined,
     itemName: asString(run.itemName),
     deviceResults: [],

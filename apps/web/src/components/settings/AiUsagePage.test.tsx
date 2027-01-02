@@ -2,9 +2,21 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, within, waitFor, act } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const viewer = vi.hoisted(() => ({ user: { id: 'viewer', name: 'Sam Reed', permissions: [{ resource: 'users', action: 'read' }] } }));
+// Who may open an organization has its own test (recordLinks.test.tsx).
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign((select: (s: typeof viewer) => unknown) => select(viewer), { getState: () => viewer, subscribe: () => () => {} }),
+}));
 const orgState: { currentOrgId: string | null } = { currentOrgId: null };
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: orgState.currentOrgId }) }));
+vi.mock('../../stores/orgStore', () => {
+  const now = () => ({ currentOrgId: orgState.currentOrgId, organizations: [{ id: 'org-9', name: 'Acme' }] });
+  return { useOrgStore: Object.assign((select?: (state: unknown) => unknown) => (select ? select(now()) : now()), { getState: now, subscribe: () => () => {} }) };
+});
+// Each session is also a card for a phone: aiUsageSessions.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 
 import AiUsagePage from './AiUsagePage';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -472,10 +484,69 @@ describe('AiUsagePage sessions removed by retention (#4342 W4)', () => {
     expect(r.getByTestId('ai-usage-session-title-s-1')).not.toHaveTextContent('Untitled');
   });
 
+  it('says the state of a conversation, and why it is flagged, in words', async () => {
+    mockSessions([session({ status: 'expired', flaggedAt: '2026-01-03T00:00:00Z' })]);
+    const r = renderPage();
+    expect(await r.findByTestId('ai-usage-session-status-s-1')).toHaveTextContent(/^Expired$/);
+    expect(r.getByTestId('ai-usage-session-flag-s-1')).not.toHaveAttribute('title');
+  });
+
   it('keeps Untitled when the session was not purged', async () => {
     mockSessions([session({ transcriptPurgedAt: null })]);
     const r = renderPage();
     await waitFor(() => expect(r.getByTestId('ai-usage-session-title-s-1')).toHaveTextContent('Untitled'));
     expect(r.getByTestId('ai-usage-session-title-s-1')).not.toHaveTextContent('Removed by retention');
+  });
+});
+
+describe('AiUsagePage says what it shows', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({
+    id: `s${i}`, userId: 'u', title: `Chat ${i}`, model: 'claude-x', turnCount: 1, totalCostCents: 1, status: 'closed',
+    flaggedAt: null, flaggedBy: null, flagReason: null, createdAt: '2026-10-20T10:00:00.000Z',
+  }));
+  const mockSessions = (n: number) => fetchWithAuth.mockImplementation((url: string) => Promise.resolve(jsonRes(
+    url === '/ai/usage' ? usageBody() : { data: url.startsWith('/ai/admin/sessions') ? rows(n) : [] })));
+  afterEach(() => { orgState.currentOrgId = null; });
+
+  it('names the organization', async () => {
+    orgState.currentOrgId = 'org-9';
+    mockSessions(0);
+    const { findByTestId } = renderPage();
+    expect(within(await findByTestId('ai-usage-organization')).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-9');
+  });
+
+  it.each([[403, false], [500, true]])('says that the names could not be loaded only when Retry can help (%i)', async (status, said) => {
+    orgState.currentOrgId = 'org-9';
+    fetchWithAuth.mockImplementation((url: string) => Promise.resolve(
+      url === '/users' ? jsonRes({ error: 'x' }, status)
+        : jsonRes(url === '/ai/usage' ? usageBody() : { data: url.startsWith('/ai/admin/sessions') ? rows(1) : [] })));
+    const { findByText, queryByTestId } = renderPage();
+    await findByText('Name not available');
+    expect(queryByTestId('ai-usage-people-failed') !== null).toBe(said);
+  });
+
+  it('says whose conversation it is', async () => {
+    orgState.currentOrgId = 'org-9';
+    const [first] = rows(1);
+    fetchWithAuth.mockImplementation((url: string) => Promise.resolve(jsonRes(
+      url === '/ai/usage' ? usageBody()
+        : url === '/users' ? { data: [{ id: 'u1', name: 'Robin Vale' }] }
+          : { data: url.startsWith('/ai/admin/sessions') ? [
+            { ...first, id: 'a', userId: 'u1' }, { ...first, id: 'b', userId: 'viewer' }, { ...first, id: 'c', userId: 'gone' }, { ...first, id: 'd', userId: null },
+          ] : [] })));
+    const { findByTestId, findByRole } = renderPage();
+    expect(await findByRole('link', { name: 'Robin Vale' })).toHaveAttribute('href', '/settings/users#u1');
+    expect(await findByTestId('ai-usage-session-person-b')).toHaveTextContent('Sam Reed');
+    expect(await findByTestId('ai-usage-session-person-c')).toHaveTextContent('Name not available');
+    expect(await findByTestId('ai-usage-session-person-d')).toHaveTextContent('—');
+  });
+
+  it('does not call a conversation untitled when its title is held back', async () => {
+    orgState.currentOrgId = 'org-9';
+    const [first] = rows(1);
+    fetchWithAuth.mockImplementation((url: string) => Promise.resolve(jsonRes(
+      url === '/ai/usage' ? usageBody() : { data: url.startsWith('/ai/admin/sessions') ? [{ ...first, id: 'a', title: null, contentWithheld: true }] : [] })));
+    const { findByTestId } = renderPage();
+    expect(await findByTestId('ai-usage-session-title-a')).toHaveTextContent('Title not shown');
   });
 });

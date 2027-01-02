@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import * as creation from './backupJobCreation';
-import { supersedeSeed, seedSelectionLock, buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
+import { openSeriesParentSql, supersedeSeed, seedSelectionLock, buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
 
 const layout = {
   storageIdentity: 's3::bucket', root: {layout: 'legacy_flat', prefix: null} as const,
@@ -76,20 +76,42 @@ it('opens a first series under the selection lock and stamps the job before deli
   }));
 });
 
-it('leaves later runs series-less until they checkpoint and keeps full fallback without an eligible base', async () => {
+it('leaves the ordinary incremental or full fallback and its fullBackupReason untouched', async () => {
   for (const candidate of [null, {snapshotId: 'base', baseAttestation: {manifestSha256: 'b'.repeat(64)}}]) {
     const {tx, set, values} = fakeTx([], [{id: 'complete'}]);
     const plan = await prepareSeedDispatch(tx, input);
     const block = await stampSeedDispatch(tx, plan!, candidate);
     expect(values).not.toHaveBeenCalled();
-    if (candidate) {
-      expect(block).toMatchObject({seriesId: null, baseSnapshotId: 'base'});
-      expect(set).toHaveBeenCalledOnce();
-    } else {
-      expect(block).toBeUndefined();
-      expect(set).not.toHaveBeenCalled();
-    }
+    expect(block).toBeUndefined();
+    expect(set).not.toHaveBeenCalled();
   }
+});
+
+it('still refuses an unattested candidate before ordinary incremental dispatch', async () => {
+  const {tx, set, values} = fakeTx();
+  const plan = await prepareSeedDispatch(tx, input);
+  await expect(stampSeedDispatch(tx, plan!, {snapshotId: 'base', baseAttestation: null})).rejects.toThrow('base_unavailable');
+  expect(values).not.toHaveBeenCalled();
+  expect(set).not.toHaveBeenCalled();
+});
+
+it('preserves a series-less stamp on delivery retry after an upgrade', async () => {
+  const {tx, values} = fakeTx([], [], {seedOrdinal: 1});
+  const plan = await prepareSeedDispatch(tx, input);
+  const candidate = {snapshotId: 'base', baseAttestation: {manifestSha256: 'b'.repeat(64)}};
+  expect(await stampSeedDispatch(tx, plan!, candidate)).toMatchObject({seriesId: null, baseSnapshotId: 'base'});
+  expect(values).not.toHaveBeenCalled();
+});
+
+it('continues an open series with its pinned base', async () => {
+  const {tx, set, values} = fakeTx([openSeries], [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, input);
+  const candidate = {snapshotId: 'checkpoint', baseAttestation: {manifestSha256: 'b'.repeat(64)}};
+  expect(await stampSeedDispatch(tx, plan!, candidate)).toMatchObject({
+    seriesId: 'series', ordinal: 2, baseSnapshotId: 'checkpoint',
+  });
+  expect(values).not.toHaveBeenCalled();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: 'series', fullBackupReason: null}));
 });
 
 it('does not build from a held or pending series', async () => {
@@ -147,11 +169,19 @@ it.each([null, 'unsupported_destination'])('supersedes layout changes, including
   expect(plan).toMatchObject({seriesId: 'opened', ordinal: 1, baseEpoch: 0, sliceKind: 'seed'});
 });
 
+it('transfers the original protection to the restarted series before dispatch', async () => {
+  const {tx, set} = fakeTx([{...openSeries, storageIdentity: 'old'}], [], {seedSeriesId: 'series'});
+  await prepareSeedDispatch(tx, input);
+  const transfer = set.mock.calls.map(([v]) => v.seedResult).find(Boolean);
+  expect(transfer).toBeDefined();
+  expect(new PgDialect().sqlToQuery(transfer).params).toContain('opened');
+});
+
 it('updates only filters and keeps the existing checkpoint', async () => {
   const {tx, set, values} = fakeTx([{...openSeries, filterFingerprint: 'old'}], [], {seedSeriesId: 'series'});
   expect(await prepareSeedDispatch(tx, input)).toMatchObject({seriesId: 'series', ordinal: 2, baseEpoch: 1});
   expect(values).not.toHaveBeenCalled();
-  expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, updatedAt: expect.any(Date)});
+  expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, bytesCovered: null, updatedAt: expect.any(Date)});
 });
 
 it('supersedes an epoch-zero first attempt after an ordinary completion and clears the creation stamp', async () => {
@@ -223,4 +253,89 @@ it.each(['base_lost', 'layout_changed'] as const)('queues held breaches on %s wi
   const {tx, set} = fakeTx();
   await supersedeSeed(tx, 'series', input.orgId, input.deviceId, new Date(), reason);
   expect(set).toHaveBeenCalledWith(expect.objectContaining({notificationHeld: false, details: expect.anything()}));
+});
+
+const verified = {id: 'prior-complete', snapshotId: 'base', baseAttestation: {manifestSha256: 'b'.repeat(64)}};
+const auto = {autoSlice: true, ordinal: 1, baseEpoch: 0, sliceKind: 'reconcile', seriesId: null,
+  sliceMaxSeconds: 28800, protocolVersion: 1, baseSnapshotId: 'base', baseManifestSha256: 'b'.repeat(64)};
+
+it('stamps a verified later run without opening a series, retaining its dispatch identity', async () => {
+  const {tx, set, values} = fakeTx();
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject({...auto, ...seedFingerprints(layout)});
+  expect(values).not.toHaveBeenCalled();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({
+    seedSliceKind: 'reconcile', seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0,
+    seedResult: {dispatch: expect.objectContaining({...seedFingerprints(layout), autoSlice: true,
+      orgId: input.orgId, baseSnapshotDbId: verified.id, baseManifestSha256: verified.baseAttestation.manifestSha256})},
+  }));
+  const close = new Date(9000_000);
+  expect(buildSeedBlock({...auto, sliceKind: 'reconcile', ...seedFingerprints(layout)}, verified, close, new Date(0)))
+    .toMatchObject({sliceMaxSeconds: 9000, windowClosesAt: close.toISOString()});
+});
+
+it('keeps the original auto stamp on redispatch and refuses a different base or selection', async () => {
+  const dispatch = {...seedFingerprints(layout), autoSlice: true, orgId: input.orgId,
+    baseSnapshotDbId: verified.id, baseManifestSha256: verified.baseAttestation.manifestSha256,
+    dispatchedAt: new Date(0).toISOString()};
+  const job = {seedOrdinal: 1, seedResult: {dispatch}};
+  const {tx, set} = fakeTx([], [], job);
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject(auto);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedResult: {dispatch}}));
+  await expect(stampSeedDispatch(tx, plan!, {...verified, id: 'other'})).rejects.toThrow('base_unavailable');
+  const changed = fakeTx([], [], job);
+  await expect(async () => {
+    const retry = await prepareSeedDispatch(changed.tx, {...input, autoSlice: true, payload: {paths: ['changed']}});
+    await stampSeedDispatch(changed.tx, retry!, verified);
+  }).rejects.toThrow('base_unavailable');
+});
+
+it('retries a dropped reconcile checkpoint with the same wire mode and keeps the series on the job', async () => {
+  const {tx, set} = fakeTx([{...openSeries, phase: 'reconciling', epoch: 0, nextOrdinal: 1,
+    baseSnapshotDbId: verified.id}], [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject(auto);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: 'series', seedSliceKind: 'reconcile'}));
+});
+
+it('supersedes an automatic retry after a more recent ordinary completion', async () => {
+  const {tx, set} = fakeTx([{...openSeries, phase: 'reconciling', epoch: 0, nextOrdinal: 1,
+    baseSnapshotDbId: verified.id, openedAt: new Date(1)}], [{id: 'newer'}], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(plan?.seriesId).toBeNull();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'ordinary_backup_completed'}));
+});
+
+it('detaches an unstamped scheduled catch-up joined before a later series stalled', async () => {
+  const {tx, set} = fakeTx([{...openSeries, phase: 'reconciling', epoch: 0, nextOrdinal: 1,
+    baseSnapshotDbId: verified.id, hold: 'stalled'}], [], {seedSeriesId: 'series', type: 'scheduled'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toBeUndefined();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: null}));
+});
+
+it.each([0, 1])('selects a complete base again after changing paths at epoch %i', async epoch => {
+  const {tx, set, values} = fakeTx([{...openSeries, laterSeries: true, epoch, nextOrdinal: epoch + 1,
+    phase: 'reconciling', layoutFingerprint: 'old'}], [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded'}));
+  expect(plan?.seriesId).toBeNull();
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject(auto);
+  expect(values).not.toHaveBeenCalledWith(expect.objectContaining({phase: 'inventorying'}));
+});
+
+it('uses an ordinary full backup when a changed bucket has no usable complete base', async () => {
+  const {tx, values} = fakeTx([{...openSeries, laterSeries: true, storageIdentity: 'old'}],
+    [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, null)).toBeUndefined();
+  expect(values).not.toHaveBeenCalled();
+});
+
+it.each(['feature_link_id', 'backup_mode'])('matches the parent, request and original part by %s', column => {
+  const {sql} = new PgDialect().sqlToQuery(openSeriesParentSql('org', 'job'));
+  expect(sql).toContain(`demand.${column} is not distinct from active.${column}`);
+  expect(sql).toContain(`active.${column} is not distinct from "backup_jobs"."${column}"`);
+  expect(sql).toContain(`pin.${column} is not distinct from active.${column}`);
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -94,4 +95,16 @@ describe('RecordApprovalDialog', () => {
     expect(showToast.mock.calls[0][0].message).not.toBe('changed');
     expect(onClose).toHaveBeenCalled();
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  fetchWithAuth.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  render(<RecordApprovalDialog open request={request} onClose={onClose} onRecorded={vi.fn()} />);
+  fill('record-approval-reference', 'ref');
+  fill('record-approval-signer-name', 'Pat');
+  await userEvent.click(screen.getByTestId('record-approval-submit'));
+  expect(screen.getByTestId('record-approval-submit')).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

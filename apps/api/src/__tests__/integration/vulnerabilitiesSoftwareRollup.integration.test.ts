@@ -633,7 +633,7 @@ describe('fleet software rollup (#2262)', () => {
     expect(chrome?.targetVersion).toBe('141.0.10');
   });
 
-  runDb('targetVersion: vendorless software resolves through a NULL lookup_vendor (#7071)', async () => {
+  runDb('targetVersion: vendorless software resolves through a NULL lookup_vendor, and mobile-only ranges are left out (#7071, #15185)', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const d1 = await seedDevice(env, 'rollup-target-nullvendor');
     const inv = await seedInventory(env, d1, '7-Zip', null, '23.0');
@@ -654,6 +654,8 @@ describe('fleet software rollup (#2262)', () => {
       resolvedAt: new Date(),
     });
     await getTestDb().insert(softwareVulnerabilities).values({ productId: product!.id, vulnerabilityId: cve, versionEndExcluding: '23.01' });
+    // A mobile-only range of the same CVE is not a fix for this device (#15185).
+    await getTestDb().insert(softwareVulnerabilities).values({ productId: product!.id, vulnerabilityId: cve, versionEndExcluding: '99.0', platforms: [] });
     const list = await get<{ items: Array<{ groupKey: string; targetVersion: string | null }> }>(env, '/software');
     expect(list.body.items.find((g) => g.groupKey === 'sw:7-zip|')?.targetVersion).toBe('23.01');
   });

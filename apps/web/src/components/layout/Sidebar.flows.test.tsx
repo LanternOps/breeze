@@ -11,7 +11,7 @@ const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 // the RBAC gate is exercised in Sidebar.rbac.test.tsx; this suite isolates the
 // SERVER flag.
 const state = vi.hoisted(() => ({
-  user: { isPlatformAdmin: false, permissions: [{ resource: 'automations', action: 'read' }] },
+  user: { isPlatformAdmin: false, permissions: [{ resource: 'automations', action: 'read' }], preferences: {} as { navPins?: string[] } },
 }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
@@ -148,7 +148,8 @@ describe('Sidebar — one Automations entry (Flows server gate)', () => {
     expect(container.querySelector('[data-testid="nav-preview-tag"]')).toBeNull();
   });
 
-  it('names the entry on the collapsed rail', async () => {
+  it('names the entry on the collapsed rail when it is pinned', async () => {
+    state.user.preferences = { navPins: ['/jobs'] };
     localStorage.setItem('sidebar-mode', 'collapsed');
     mockConfig({ features: { flows: true } });
     const { container } = render(<Sidebar currentPath="/" />);
@@ -156,6 +157,7 @@ describe('Sidebar — one Automations entry (Flows server gate)', () => {
     const link = container.querySelector('a[href="/flows"]')!;
     expect(link.getAttribute('title')).toBe('Automations');
     expect(link.textContent).toBe('Automations');
+    state.user.preferences = {};
   });
 
   it('without automations.read there is no entry', async () => {

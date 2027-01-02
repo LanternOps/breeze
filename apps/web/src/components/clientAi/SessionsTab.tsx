@@ -1,18 +1,28 @@
-import { useCallback, useEffect, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Flag,
-  FlagOff,
-  Loader2,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ListPageSize } from "@breeze/shared";
+import { Flag, FlagOff, Loader2, MessagesSquare } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
+import { CHIP_TONE } from "../shared/chipTones";
+import { OrgName } from "../scripts/ScriptScope";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
+import { ObjectList, type ListColumn, type ListQueryState } from "../shared/list";
+import HashLink from "../shared/HashLink";
+import ReadFailed from "../shared/ReadFailed";
+import { EmptyState, MissingValue, readBody, useRead } from "../shared/states";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
-import { formatCurrency } from "@/lib/i18n/format";
+import { parseDateOnly } from "@/lib/dateOnly";
+import { endOfLocalDayIso } from "@/lib/localDate";
+import { usePermissions } from "@/lib/permissions";
+import { pushUrl, replaceUrl } from "@/lib/replaceUrl";
+import { setHashParams, useHashParam } from "@/lib/useHashParam";
+import { useHashState } from "@/lib/useHashState";
+import { formatCurrency, formatNumber } from "@/lib/i18n/format";
+import { useClientAiOrgs, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import TranscriptPurgedNotice from "../ai/TranscriptPurgedNotice";
@@ -27,7 +37,23 @@ import TranscriptPurgedNotice from "../ai/TranscriptPurgedNotice";
  * client_ai.* audit actions.
  */
 
-const PAGE_SIZE = 50;
+// The most the endpoint gives at once is 100 (adminSessionListQuerySchema).
+const PAGE_SIZES: readonly ListPageSize[] = [10, 25, 50, 100];
+const COLUMNS = ["started", "organization", "user", "title", "turns", "cost", "flagged"];
+
+const sessionHash = (sessionId: string): string => `sessions/${sessionId}`;
+function sessionFromHash(hash: string): string | undefined {
+  // The id goes into request paths, and the API knows only UUIDs: anything else shows the list.
+  return /^sessions\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:&|$)/i.exec(hash)?.[1];
+}
+/** This page at `view`, with the keys the list keeps behind it (page, filters): opening a session or closing it loses none. */
+function addressOf(view: string): string {
+  const { pathname, search, hash } = window.location;
+  const keys = hash.indexOf("&");
+  return `${pathname}${search}#${view}${keys === -1 ? "" : hash.slice(keys)}`;
+}
+const isPlainClick = (e: React.MouseEvent) =>
+  e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
 
 /** Row shape of GET /client-ai/admin/sessions (Plan-4 Task 3). */
 interface SessionListRow {
@@ -150,128 +176,106 @@ function ToolStatusBadge({ status }: { status: string }) {
 export default function SessionsTab() {
   const { t } = useTranslation("ai");
   // Filters
-  const [orgs, setOrgs] = useState<{ orgId: string; orgName: string }[]>([]);
-  const [orgUsers, setOrgUsers] = useState<{ id: string; email: string }[]>([]);
-  const [orgFilter, setOrgFilter] = useState("");
-  const [userFilter, setUserFilter] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [flaggedOnly, setFlaggedOnly] = useState(false);
-  const [offset, setOffset] = useState(0);
-  // List
-  const [rows, setRows] = useState<SessionListRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  // Detail drawer
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const { orgs, failed: orgsFailed, reload: reloadOrgs } = useClientAiOrgs();
+  const [orgFilter, setOrgFilter] = useHeaderOrgFilter();
+  const orgOptions = useOrgFilterOptions(orgs, orgFilter);
+  // The API filter is clientUserId, a portal_users UUID, so free text won't do.
+  const usersRead = useRead(
+    orgFilter ? `/client-ai/admin/orgs/${orgFilter}/users` : null,
+    async (url) =>
+      (await readBody<{ data?: { id: string; email: string }[] }>(await fetchWithAuth(url))).data ?? [],
+  );
+  const orgUsers = usersRead.data ?? [];
+  // A person of the organization before is no filter for this one.
+  const [userPick, setUserPick] = useState({ orgId: "", userId: "" });
+  const userFilter = userPick.orgId === orgFilter ? userPick.userId : "";
+  const [fromDate] = useHashParam("sessions.from");
+  const [toDate] = useHashParam("sessions.to");
+  const [flagged] = useHashParam("sessions.flagged");
+  const flaggedOnly = flagged === "1";
+  const [refreshToken, setRefreshToken] = useState(0);
+  // The open session is the one the address names (`#sessions/<id>`).
+  const [detailId, setDetailId] = useHashState<string | null>(null, sessionFromHash);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  // Flag/unflag
+  // Flag/unflag: the server asks organizations:write for both.
+  const { can } = usePermissions();
+  const canFlag = can("organizations", "write");
   const [flagOpen, setFlagOpen] = useState(false);
   const [flagReason, setFlagReason] = useState("");
   const [unflagOpen, setUnflagOpen] = useState(false);
   const [mutating, setMutating] = useState(false);
 
-  // Org names for the filter select (the Task-2 status endpoint already has them).
-  useEffect(() => {
-    void fetchWithAuth("/client-ai/admin/orgs")
-      .then((r) =>
-        r.ok
-          ? (r.json() as Promise<{
-              data?: { orgId: string; orgName: string }[];
-            }>)
-          : null,
-      )
-      .then((b) => {
-        if (b?.data)
-          setOrgs(b.data.map(({ orgId, orgName }) => ({ orgId, orgName })));
-      })
-      .catch(() => {});
-  }, []);
+  const filterQuery = useMemo(() => {
+    const qs = new URLSearchParams();
+    if (orgFilter) qs.set("orgId", orgFilter);
+    if (userFilter) qs.set("clientUserId", userFilter);
+    // Whole days as the person has them, like the times in the table.
+    const from = fromDate ? parseDateOnly(fromDate) : null;
+    if (from && !Number.isNaN(from.getTime())) qs.set("from", from.toISOString());
+    const to = endOfLocalDayIso(toDate);
+    if (to) qs.set("to", to);
+    if (flaggedOnly) qs.set("flagged", "true");
+    return qs.toString();
+  }, [orgFilter, userFilter, fromDate, toDate, flaggedOnly]);
 
-  // User filter options once an org is chosen (GET /orgs/:orgId/users, decision 9 —
-  // the API filter is clientUserId, a portal_users UUID, so free-text won't do).
-  useEffect(() => {
-    setOrgUsers([]);
-    setUserFilter("");
-    if (!orgFilter) return;
-    let cancelled = false;
-    void fetchWithAuth(`/client-ai/admin/orgs/${orgFilter}/users`)
-      .then((r) =>
-        r.ok
-          ? (r.json() as Promise<{ data?: { id: string; email: string }[] }>)
-          : null,
-      )
-      .then((b) => {
-        if (!cancelled && b?.data) setOrgUsers(b.data);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+  const toServerQuery = useCallback(({ page, pageSize }: ListQueryState) => {
+    const paging = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) });
+    return filterQuery ? `${paging.toString()}&${filterQuery}` : paging.toString();
+  }, [filterQuery]);
+  const load = useCallback(async (query: string, signal: AbortSignal) => {
+    const res = await fetchWithAuth(`/client-ai/admin/sessions?${query}`, {
+      signal,
+      skipOrgIdInjection: !orgFilter,
+    });
+    if (res.status === 401) void navigateTo("/login", { replace: true });
+    const body = await readBody<{ data?: SessionListRow[]; pagination?: { total: number } }>(res);
+    return { rows: body.data ?? [], total: body.pagination?.total ?? 0 };
   }, [orgFilter]);
+  const readAgain = () => setRefreshToken((n) => n + 1);
 
-  const loadSessions = useCallback(async () => {
-    try {
-      setLoading(true);
-      setLoadError(false);
-      const qs = new URLSearchParams({
-        limit: String(PAGE_SIZE),
-        offset: String(offset),
-      });
-      if (orgFilter) qs.set("orgId", orgFilter);
-      if (userFilter) qs.set("clientUserId", userFilter);
-      if (fromDate) qs.set("from", fromDate);
-      if (toDate) qs.set("to", `${toDate}T23:59:59.999Z`); // include the whole end day
-      if (flaggedOnly) qs.set("flagged", "true");
-      const res = await fetchWithAuth(
-        `/client-ai/admin/sessions?${qs.toString()}`,
-      );
-      if (res.status === 401) {
-        void navigateTo("/login", { replace: true });
-        return;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as {
-        data: SessionListRow[];
-        pagination: { total: number; limit: number; offset: number };
-      };
-      setRows(body.data ?? []);
-      setTotal(body.pagination?.total ?? 0);
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [orgFilter, userFilter, fromDate, toDate, flaggedOnly, offset]);
-
-  useEffect(() => {
-    void loadSessions();
-  }, [loadSessions]);
-
+  // Only the open session's answer is shown: a late one belongs to the session before.
+  const detailSeq = useRef(0);
   const loadDetail = useCallback(async (sessionId: string) => {
+    const seq = ++detailSeq.current;
     try {
       setDetailLoading(true);
       const res = await fetchWithAuth(`/client-ai/admin/sessions/${sessionId}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setDetail((await res.json()) as SessionDetail);
+      const body = (await res.json()) as SessionDetail;
+      if (seq === detailSeq.current) setDetail(body);
     } catch {
-      setDetail(null);
+      if (seq === detailSeq.current) setDetail(null);
     } finally {
-      setDetailLoading(false);
+      if (seq === detailSeq.current) setDetailLoading(false);
     }
   }, []);
 
-  const openDetail = (sessionId: string) => {
+  // An answer about one session must not touch the session, or the question, opened meanwhile.
+  const openId = useRef(detailId);
+  useEffect(() => {
+    openId.current = detailId;
+    setDetail(null);
+    setFlagOpen(false);
+    setFlagReason("");
+    setUnflagOpen(false);
+    if (detailId) void loadDetail(detailId);
+    else detailSeq.current += 1;
+  }, [detailId, loadDetail]);
+
+  const openDetail = useCallback((sessionId: string) => {
+    pushUrl(addressOf(sessionHash(sessionId)));
     setDetailId(sessionId);
-    setDetail(null);
-    void loadDetail(sessionId);
-  };
+  }, [setDetailId]);
   const closeDetail = () => {
+    replaceUrl(addressOf("sessions"));
     setDetailId(null);
-    setDetail(null);
   };
+  const closeFlag = () => {
+    setFlagOpen(false);
+    setFlagReason("");
+  };
+  const flagGuard = useDiscardGuard({ dirty: flagReason.trim() !== "", busy: mutating, onClose: closeFlag });
 
   const flagSession = async () => {
     if (!detailId || mutating) return;
@@ -290,9 +294,11 @@ export default function SessionsTab() {
         successMessage: t("sessionsTab.messages.flagged"),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
-      setFlagOpen(false);
-      setFlagReason("");
-      await Promise.all([loadDetail(detailId), loadSessions()]);
+      if (openId.current === detailId) {
+        closeFlag();
+        void loadDetail(detailId);
+      }
+      readAgain();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.flag"));
     } finally {
@@ -313,8 +319,11 @@ export default function SessionsTab() {
         successMessage: t("sessionsTab.messages.unflagged"),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
-      setUnflagOpen(false);
-      await Promise.all([loadDetail(detailId), loadSessions()]);
+      if (openId.current === detailId) {
+        setUnflagOpen(false);
+        void loadDetail(detailId);
+      }
+      readAgain();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.unflag"));
     } finally {
@@ -322,39 +331,81 @@ export default function SessionsTab() {
     }
   };
 
+  const columns = useMemo<ListColumn<SessionListRow>[]>(() => [
+    {
+      id: "started", label: t("sessionsTab.columns.started"), card: "subtitle",
+      cell: (s) => <span className="whitespace-nowrap text-muted-foreground">{formatTime(s.startedAt)}</span>,
+    },
+    {
+      // The organization is chosen here, not in the header only.
+      id: "organization", label: t("common:labels.organization"), available: () => orgFilter === "",
+      cell: (s) => (s.orgName ? <OrgName orgId={s.orgId} name={s.orgName} /> : <MissingValue reason="unknown" />),
+    },
+    {
+      id: "user", label: t("common:labels.user"),
+      cell: (s) => (s.userEmail ? <span className="block min-w-40 break-all">{s.userEmail}</span> : <MissingValue reason="unknown" />),
+    },
+    {
+      // A title is words of the conversation: it is shown, and stands in no address and no title attribute.
+      id: "title", label: t("sessionsTab.columns.title"), locked: true, card: "title",
+      cell: (s) => (
+        <HashLink
+          hash={sessionHash(s.id)}
+          onClick={(e) => {
+            if (!isPlainClick(e)) return;
+            e.preventDefault();
+            openDetail(s.id);
+          }}
+          className={ENTITY_LINK_CLASS}
+        >
+          <span className="block max-w-[16rem] truncate">
+            {s.title || (s.transcriptPurgedAt ? t("transcriptRetention.removedLabel") : t("sessionsTab.untitled"))}
+          </span>
+        </HashLink>
+      ),
+    },
+    { id: "turns", label: t("sessionsTab.columns.turns"), align: "right", cell: (s) => formatNumber(s.turnCount) },
+    { id: "cost", label: t("sessionsTab.columns.cost"), align: "right", cell: (s) => formatCost(s.totalCostCents) },
+    {
+      id: "flagged", label: t("sessionsTab.columns.flagged"),
+      cell: (s) => (s.flaggedAt ? (
+        <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.warning}`}>
+          <Flag className="h-3 w-3" aria-hidden="true" /> {t("sessionsTab.flagged")}
+        </span>
+      ) : null),
+    },
+  ], [t, orgFilter, openDetail]);
+
   return (
     <div className="space-y-4">
       {/* Filter bar */}
       <div className="flex flex-wrap items-end gap-2">
-        <label className="text-xs">
+        <label className="min-w-0 max-w-full text-xs">
           {t("common:labels.organization")}
           <select
             value={orgFilter}
-            onChange={(e) => {
-              setOrgFilter(e.target.value);
-              setOffset(0);
-            }}
-            className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm"
+            onChange={(e) => setOrgFilter(e.target.value)}
+            className="mt-0.5 block max-w-full rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid="ai-office-sessions-org"
           >
             <option value="">{t("sessionsTab.allOrganizations")}</option>
-            {orgs.map((o) => (
+            {orgOptions.map((o) => (
               <option key={o.orgId} value={o.orgId}>
                 {o.orgName}
               </option>
             ))}
           </select>
         </label>
-        <label className="text-xs">
+        <label className="min-w-0 max-w-full text-xs">
           {t("common:labels.user")}
           <select
             value={userFilter}
             onChange={(e) => {
-              setUserFilter(e.target.value);
-              setOffset(0);
+              setUserPick({ orgId: orgFilter, userId: e.target.value });
+              setHashParams({ "sessions.page": "" });
             }}
             disabled={!orgFilter}
-            className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-50"
+            className="mt-0.5 block max-w-full rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-50"
             data-testid="ai-office-sessions-user"
           >
             <option value="">{t("sessionsTab.allUsers")}</option>
@@ -370,10 +421,7 @@ export default function SessionsTab() {
           <input
             type="date"
             value={fromDate}
-            onChange={(e) => {
-              setFromDate(e.target.value);
-              setOffset(0);
-            }}
+            onChange={(e) => setHashParams({ "sessions.from": e.target.value, "sessions.page": "" })}
             className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid="ai-office-sessions-from"
           />
@@ -383,10 +431,7 @@ export default function SessionsTab() {
           <input
             type="date"
             value={toDate}
-            onChange={(e) => {
-              setToDate(e.target.value);
-              setOffset(0);
-            }}
+            onChange={(e) => setHashParams({ "sessions.to": e.target.value, "sessions.page": "" })}
             className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid="ai-office-sessions-to"
           />
@@ -395,10 +440,7 @@ export default function SessionsTab() {
           <input
             type="checkbox"
             checked={flaggedOnly}
-            onChange={(e) => {
-              setFlaggedOnly(e.target.checked);
-              setOffset(0);
-            }}
+            onChange={(e) => setHashParams({ "sessions.flagged": e.target.checked ? "1" : "", "sessions.page": "" })}
             className="rounded border-border"
             data-testid="ai-office-sessions-flagged"
           />
@@ -406,136 +448,51 @@ export default function SessionsTab() {
         </label>
       </div>
 
-      {/* Session table */}
-      <div className="rounded-lg border bg-card">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : loadError ? (
-          <div
-            className="p-6 text-sm text-muted-foreground"
-            data-testid="ai-office-sessions-load-error"
-          >
-            {t("sessionsTab.errors.load")}{" "}
-            <button
-              type="button"
-              className="text-primary underline"
-              onClick={() => void loadSessions()}
-            >
-              {t("common:actions.retry")}
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-2">
-                    {t("sessionsTab.columns.started")}
-                  </th>
-                  <th className="px-4 py-2">
-                    {t("common:labels.organization")}
-                  </th>
-                  <th className="px-4 py-2">{t("common:labels.user")}</th>
-                  <th className="px-4 py-2">
-                    {t("sessionsTab.columns.title")}
-                  </th>
-                  <th className="px-4 py-2 text-right">
-                    {t("sessionsTab.columns.turns")}
-                  </th>
-                  <th className="px-4 py-2 text-right">
-                    {t("sessionsTab.columns.cost")}
-                  </th>
-                  <th className="px-4 py-2">
-                    {t("sessionsTab.columns.flagged")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((s) => (
-                  <tr
-                    key={s.id}
-                    onClick={() => openDetail(s.id)}
-                    className={`cursor-pointer border-b last:border-0 hover:bg-muted/20 ${s.flaggedAt ? "border-l-2 border-l-amber-500" : ""}`}
-                    data-testid={`ai-office-session-row-${s.id}`}
-                  >
-                    <td className="px-4 py-2.5 text-xs text-muted-foreground">
-                      {formatTime(s.startedAt)}
-                    </td>
-                    <td className="px-4 py-2.5">{s.orgName ?? "—"}</td>
-                    <td className="px-4 py-2.5">{s.userEmail ?? "—"}</td>
-                    <td className="max-w-[220px] truncate px-4 py-2.5">
-                      {s.title ||
-                        (s.transcriptPurgedAt
-                          ? t("transcriptRetention.removedLabel")
-                          : t("sessionsTab.untitled"))}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">{s.turnCount}</td>
-                    <td className="px-4 py-2.5 text-right">
-                      {formatCost(s.totalCostCents)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {s.flaggedAt ? (
-                        <span
-                          className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400"
-                          title={s.flagReason || t("sessionsTab.flagged")}
-                        >
-                          <Flag className="h-3 w-3" />{" "}
-                          {t("sessionsTab.flagged")}
-                        </span>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="px-4 py-8 text-center text-muted-foreground"
-                    >
-                      {t("sessionsTab.empty")}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {/* Pagination */}
-        {!loading && !loadError && total > 0 && (
-          <div className="flex items-center justify-between border-t px-4 py-2 text-xs text-muted-foreground">
-            <span>
-              {t("sessionsTab.pagination", {
-                from: offset + 1,
-                to: Math.min(offset + PAGE_SIZE, total),
-                total,
-              })}
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                disabled={offset === 0}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted disabled:opacity-50"
-                data-testid="ai-office-sessions-prev"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" /> {t("sessionsTab.prev")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setOffset(offset + PAGE_SIZE)}
-                disabled={offset + PAGE_SIZE >= total}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted disabled:opacity-50"
-                data-testid="ai-office-sessions-next"
-              >
-                {t("common:actions.next")}{" "}
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      {orgsFailed && (
+        <ReadFailed
+          variant="warning"
+          message={t("sessionsTab.errors.organizations")}
+          onRetry={reloadOrgs}
+          testId="ai-office-sessions-orgs-failed"
+          retryTestId="ai-office-sessions-orgs-retry"
+        />
+      )}
+      {usersRead.error && (
+        <ReadFailed
+          variant="warning"
+          message={t("sessionsTab.errors.users")}
+          onRetry={usersRead.reload}
+          testId="ai-office-sessions-users-failed"
+        />
+      )}
+
+      <ObjectList<SessionListRow, string>
+        listId="ai-office-sessions"
+        hashPrefix="sessions"
+        label={t("sessionsTab.label")}
+        object={t("sessionsTab.object")}
+        columns={columns}
+        defaultColumns={COLUMNS}
+        source={{ kind: "server", toServerQuery, load }}
+        // Another organization starts at page 1, and nothing of the one before stays on screen.
+        // The filters go to page 1 where they are changed: an address that is read keeps its page.
+        sourceKey={orgFilter}
+        refreshToken={refreshToken}
+        pageSizes={PAGE_SIZES}
+        getRowId={(s) => s.id}
+        getRowLabel={(s) => formatTime(s.startedAt)}
+        rowSelection={false}
+        states={{
+          empty: (
+            <EmptyState
+              icon={<MessagesSquare className="h-7 w-7" aria-hidden="true" />}
+              title={t("sessionsTab.empty")}
+              testId="ai-office-sessions-empty"
+            />
+          ),
+        }}
+        testId="ai-office-sessions-list"
+      />
 
       {/* Transcript drawer */}
       {detailId && (
@@ -590,7 +547,7 @@ export default function SessionsTab() {
                     </p>
                   )}
                 </div>
-                <div className="flex gap-2">
+                {canFlag && <div className="flex gap-2">
                   {detail.session.flaggedAt ? (
                     <button
                       type="button"
@@ -610,7 +567,7 @@ export default function SessionsTab() {
                       <Flag className="h-4 w-4" /> {t("sessionsTab.flag")}
                     </button>
                   )}
-                </div>
+                </div>}
               </div>
 
               <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-1">
@@ -722,7 +679,7 @@ export default function SessionsTab() {
       {/* Flag dialog (reason prompt) */}
       <Dialog
         open={flagOpen}
-        onClose={() => setFlagOpen(false)}
+        onClose={flagGuard.requestClose}
         title={t("sessionsTab.flagDialog.title")}
         maxWidth="md"
         className="p-6"
@@ -749,7 +706,7 @@ export default function SessionsTab() {
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
-            onClick={() => setFlagOpen(false)}
+            onClick={flagGuard.requestClose}
             className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
           >
             {t("common:actions.cancel")}
@@ -767,6 +724,8 @@ export default function SessionsTab() {
           </button>
         </div>
       </Dialog>
+
+      {flagGuard.discardDialog}
 
       {/* Unflag confirm */}
       <ConfirmDialog

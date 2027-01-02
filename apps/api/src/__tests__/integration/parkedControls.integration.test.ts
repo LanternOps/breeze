@@ -617,7 +617,7 @@ describe('UniFi site mapping stays inside the connection\'s partner', () => {
     app.route('/unifi', unifiRoutes);
     const client = await createIntegrationTestClient(app, { scope: 'system' });
     await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, client.env.user.id));
-    await getTestDb().insert(unifiIntegrations).values({ partnerId, apiKeyEncrypted: 'enc:v1:placeholder' });
+    await getTestDb().insert(unifiIntegrations).values({ partnerId });
     const stranger = await createPartner({ status: 'active' });
     const strangerOrg = await createOrganization({ partnerId: stranger.id, status: 'active' });
     const strangerSite = await createSite({ orgId: strangerOrg.id });

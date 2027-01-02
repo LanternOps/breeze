@@ -4,11 +4,13 @@ import UnifiIntegration from "./UnifiIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
 }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(() => ({ scope: "partner" })),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner" } }),
   loginPathWithNext: vi.fn(() => "/login"),
 }));
 
@@ -197,7 +199,7 @@ describe("UnifiIntegration cloud multi-key save (#11808)", () => {
     );
   });
 
-  it("self-hosted save still sends hostIds", async () => {
+  it("self-hosted save names its removals and sends no hostIds", async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === "/unifi")
         return Promise.resolve(
@@ -243,7 +245,7 @@ describe("UnifiIntegration cloud multi-key save (#11808)", () => {
     fireEvent.click(screen.getByTestId("unifi-controller-mapping-save"));
     await waitFor(() => expect(putCall()).toBeTruthy());
     const body = JSON.parse((putCall()![1] as RequestInit).body as string);
-    expect(body.hostIds).toEqual(["col-1"]);
-    expect(body).not.toHaveProperty("removeMappingIds");
+    expect(body.removeMappingIds).toEqual([]);
+    expect(body).not.toHaveProperty("hostIds");
   });
 });

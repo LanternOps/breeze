@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { canManagePartnerWideMock, mfaState } = vi.hoisted(() => ({
   canManagePartnerWideMock: vi.fn(),
@@ -17,6 +17,21 @@ vi.mock('../../middleware/auth', () => ({
 const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForceMock: vi.fn() }));
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
+}));
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
+  },
+}));
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 
 import { checkAddArming, checkAddLevel, checkPolicyAssignableBy, policyArmsGatedFeature } from './assignmentGates';
@@ -265,6 +280,62 @@ describe('assignment gates (one module for the single POST and Apply)', () => {
         mfaState.satisfied = false;
         expect(await checkAddArming(AUTH, PAM, policy({ featureLinks: [swLink(SW_ID)] })))
           .toMatchObject({ ok: false, body: { code: 'MFA_REQUIRED' } });
+      });
+    });
+
+    describe('a linked software policy that uninstalls software by itself', () => {
+      const SW_ID = '77777777-7777-7777-7777-777777777777';
+      const swLink = { id: 'sw-link', featureType: 'software_policy', featurePolicyId: SW_ID };
+      beforeEach(() => {
+        executableRulesInForceMock.mockResolvedValue(false);
+        changes.inForce.mockResolvedValue('uninstall');
+      });
+      afterEach(() => { changes.inForce.mockReset().mockResolvedValue(null); });
+
+      it('own or inherited, it needs devices.execute and MFA', async () => {
+        const doors = [
+          policy({ featureLinks: [swLink] }),
+          policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [swLink] } }),
+          policy({ orgId: null, partnerId: PARTNER_ID, featureLinks: [swLink] }),
+        ];
+        for (const door of doors) {
+          mfaState.satisfied = true;
+          expect(await checkAddArming(AUTH, WRITE_ONLY, door))
+            .toMatchObject({ ok: false, status: 403, body: { code: 'ARM_REMOVE_EXECUTE_DENIED' } });
+          expect(await checkAddArming(AUTH, undefined, door)).toMatchObject({ ok: false, status: 403 });
+          expect(await checkAddArming(AUTH, EXECUTE, door)).toEqual({ ok: true });
+          mfaState.satisfied = false;
+          expect(await checkAddArming(AUTH, EXECUTE, door)).toMatchObject({ ok: false, body: { code: 'MFA_REQUIRED' } });
+        }
+        expect(changes.inForce).toHaveBeenCalledWith(SW_ID);
+      });
+
+      it('one that installs software by itself needs the same right, with a refusal of its own', async () => {
+        changes.inForce.mockResolvedValue('install');
+        for (const door of [
+          policy({ featureLinks: [swLink] }),
+          policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [swLink] } }),
+        ]) {
+          mfaState.satisfied = true;
+          const denied = await checkAddArming(AUTH, WRITE_ONLY, door);
+          expect(denied).toMatchObject({ ok: false, status: 403, body: { code: 'DEVICES_EXECUTE_REQUIRED' } });
+          expect((denied as unknown as { body: { error: string } }).body.error).toMatch(/installs software automatically/);
+          expect(await checkAddArming(AUTH, EXECUTE, door)).toEqual({ ok: true });
+          mfaState.satisfied = false;
+          expect(await checkAddArming(AUTH, EXECUTE, door)).toMatchObject({ ok: false, body: { code: 'MFA_REQUIRED' } });
+          expect(await policyArmsGatedFeature(door)).toBe(true);
+        }
+      });
+
+      it('one that changes nothing by itself needs nothing more', async () => {
+        changes.inForce.mockResolvedValue(null);
+        expect(await checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [swLink] }))).toEqual({ ok: true });
+      });
+
+      it('policyArmsGatedFeature names it, so a setup flow does not assign it', async () => {
+        expect(await policyArmsGatedFeature(policy({ featureLinks: [swLink] }))).toBe(true);
+        changes.inForce.mockResolvedValue(null);
+        expect(await policyArmsGatedFeature(policy({ featureLinks: [swLink] }))).toBe(false);
       });
     });
 

@@ -130,7 +130,7 @@ func (s *store) directory(pos int64) (queuedDirectory, int64, error) {
 	q.root, q.rel, q.fileRoot = int(root), string(rel), b[32] == 1
 	q.id.volume = order.Uint64(b[8:])
 	copy(q.id.file[:], b[16:32])
-	if n != 0 && (!filepath.IsLocal(q.rel) || filepath.Clean(q.rel) != q.rel || q.rel == ".") {
+	if n != 0 && (!LocalPath(q.rel) || filepath.Clean(q.rel) != q.rel || q.rel == ".") {
 		return q, 0, errTorn
 	}
 	return q, pos + int64(n), nil
@@ -156,13 +156,22 @@ func (s *store) validateRecords() error {
 			if err := r.advance(s); err != nil {
 				return err
 			}
+			if s.neverRecord(r.head.Record) {
+				s.dropped.SeedFilesInventoried++
+				s.dropped.SeedBytesInventoried += r.head.Size
+			}
 		}
 	}
 	return nil
 }
 
 func (s *store) reset() error {
-	s.batch = nil
+	if s.BeforeReset != nil {
+		if err := s.BeforeReset(); err != nil {
+			return err
+		}
+	}
+	s.batch, s.accepted, s.dropped = nil, 0, Progress{}
 	s.pathBytes = 0
 	s.cursor = cursor{Version: formatVersion, RootHash: s.rootHash(), Layout: s.LayoutFingerprint, Filter: s.FilterFingerprint, Progress: Progress{SeedPhase: "inventorying"}}
 	for _, f := range []*stream{&s.data, &s.queue, &s.skipped} {

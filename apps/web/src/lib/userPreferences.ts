@@ -15,7 +15,9 @@ export async function saveUserPreferences(
   const updated = await runAction<{ preferences?: unknown }>({
     request: () => fetchWithAuth('/users/me', {
       method: 'PATCH',
-      body: JSON.stringify({ preferences: next })
+      // Only what changed: the server merges, and this browser's copy of the
+      // rest can be older than what another browser saved.
+      body: JSON.stringify({ preferences: patch })
     }),
     errorFallback
   });

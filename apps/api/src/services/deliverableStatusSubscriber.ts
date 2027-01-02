@@ -17,6 +17,8 @@ import { serviceDeliverableOccurrences } from '../db/schema/serviceDeliverables'
 import { applyTicketStatusChange } from './serviceDeliverableService';
 import type { BreezeEvent } from './eventBus';
 
+const isDone = (status: string): boolean => status === 'resolved' || status === 'closed';
+
 export async function handleDeliverableTicketStatusChanged(event: BreezeEvent): Promise<void> {
   const payload = event.payload as { ticketId?: unknown; to?: unknown } | null | undefined;
   const ticketId = typeof payload?.ticketId === 'string' ? payload.ticketId : null;
@@ -36,8 +38,11 @@ export async function handleDeliverableTicketStatusChanged(event: BreezeEvent): 
       .limit(1);
     if (linked.length === 0) return;
 
-    const [ticket] = await db.select({ resolutionNote: tickets.resolutionNote })
+    const [ticket] = await db.select({ status: tickets.status, resolutionNote: tickets.resolutionNote })
       .from(tickets).where(and(eq(tickets.id, ticketId), eq(tickets.orgId, orgId))).limit(1);
+    // An event that had to be repeated can arrive after a newer one. The ticket
+    // was reopened (or resolved) since; that change has its own event.
+    if (ticket && isDone(ticket.status) !== isDone(to)) return;
 
     const [statusComment] = await db.select({ userId: ticketComments.userId })
       .from(ticketComments)

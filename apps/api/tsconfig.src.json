@@ -1,8 +1,8 @@
 {
   // Runtime-code half of the api type check (#6270). A composite project so it
-  // emits .d.ts, which tsconfig.tests.json type-checks against instead of
-  // re-checking all of src inside one ~10 GB program. Run both with:
-  //   tsc -b apps/api/tsconfig.tests.json
+  // emits .d.ts, which the test projects type-check against instead of
+  // re-checking all of src inside one ~10 GB program. Run all of them with:
+  //   pnpm --filter @breeze/api typecheck
   // tsconfig.json (the full single program) is unchanged for the IDE and tsup.
   "extends": "./tsconfig.json",
   "compilerOptions": {
@@ -25,7 +25,7 @@
     "../../packages/extension-sdk/src/**/*",
     "../../ee/workspace/src/**/*"
   ],
-  // Test-only files belong to tsconfig.tests.json. Runtime code must never
+  // Test-only files belong to the tsconfig.tests.*.json projects. Runtime code must never
   // import them: that is reported here as TS6307.
   "exclude": [
     "node_modules",

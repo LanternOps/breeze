@@ -21,9 +21,10 @@ import {
   CONNECTABLE_TUNNEL_STATUSES, activateTunnelSessionOnExchange, HTTP_TUNNEL_COOKIE_TTL_SECONDS,
   authorizeTunnelContinuation, bumpTunnelActivity, collectForwardableHeaders, decodeUpstreamBody,
   deviceTargetOrigin, dispatchTunnelHttpRequest, loadOwnedTunnelSession, loadTunnelRow,
-  runTunnelRequestGates, signTunnelCookie, upstreamHeaderValue, verifyTunnelCookie,
+  runTunnelRequestGates, signTunnelCookie, upstreamHeaderValue, nextTunnelCookie, readTunnelCookie,
 } from './tunnelHttpCore';
 import { isNullBodyStatus, isPassedPathModeDeviceResponseHeader, parseDeviceSetCookie } from './tunnelDeviceResponse';
+import { isEmbeddedFrameRequest, isMainPageRequest, tunnelFailureCsp, tunnelFailureResponse, tunnelRefusalResponse } from './tunnelTargetFailure';
 
 // Re-exported: tunnels.ts and tunnelHttp.test.ts import these from here.
 export {
@@ -125,7 +126,7 @@ function tunnelHttpCrossSiteDenialReason(c: Context): string | null {
 // in-document URLs; it is never sent to, or derivable by, a page that has not
 // already completed that exchange. Derived (HMAC over the JWT signing key),
 // not stored, so no schema/persistence change and no separate revocation
-// path is needed — it's invalidated the instant `verifyTunnelCookie` would
+// path is needed — it's invalidated the instant `readTunnelCookie` would
 // also start failing (userId no longer resolvable), and rotates whenever the
 // JWT signing key rotates.
 //
@@ -164,6 +165,8 @@ const DEVICE_COOKIE_PREFIX = 'bzdev_';
 // (null origin — can't read app cookies/storage or reach the parent) while still
 // letting the device's own scripts/forms run, and forbid third-party framing.
 const PROXY_RESPONSE_CSP = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'";
+/** Our own failure page: the same rules, and it may load and run nothing. */
+const FAILURE_PAGE_CSP = tunnelFailureCsp(PROXY_RESPONSE_CSP);
 
 /**
  * Rebuild a Cookie header containing only the device's own (prefixed) cookies,
@@ -352,10 +355,13 @@ function privateCacheControl(value: string | null): string {
 // success path already sets the same value explicitly (it needs to construct
 // its own `Response` object to attach the rewritten body) — `next()` runs
 // first there too, so this is a harmless no-op overwrite with the same value,
-// not a conflict.
+// not a conflict. The one other policy that stays is that of our own failure
+// page, which is this one made stricter; a device's CSP is never passed on.
 tunnelHttpRoutes.use('*', async (c, next) => {
   await next();
-  c.res.headers.set('content-security-policy', PROXY_RESPONSE_CSP);
+  if (c.res.headers.get('content-security-policy') !== FAILURE_PAGE_CSP) {
+    c.res.headers.set('content-security-policy', PROXY_RESPONSE_CSP);
+  }
   // The path token is a credential (see authenticateByPathToken) and every
   // proxied URL carries it — never let it ride out in a Referer header.
   c.res.headers.set('referrer-policy', 'no-referrer');
@@ -416,11 +422,10 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   // 1. Authn: cookie first; else path token alone (cookie-less opaque-origin
   // subresources); else one-time ticket → set cookie → redirect.
   const ticket = c.req.query('__bzt');
-  let userId = await verifyTunnelCookie(getCookie(c, authCookieName), tunnelId);
-  let pathTokenOnly = false;
+  const authCookie = await readTunnelCookie(getCookie(c, authCookieName), tunnelId);
+  let userId = authCookie?.userId ?? null;
   if (!userId && !ticket) {
     userId = await authenticateByPathToken(candidateToken, tunnelId);
-    pathTokenOnly = userId !== null;
   }
   if (!userId) {
     if (!ticket) {
@@ -461,7 +466,10 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     // `active` = "a client established a session"; startedAt only when still
     // null. Conditional on the row still being connectable (spec §4): a ticket
     // racing Close must not reopen the session.
-    if (!(await activateTunnelSessionOnExchange(tunnelId, !ownedAtMint.startedAt))) {
+    // Frame and tab share this mode's cookie, so a tab's ticket ends the claim.
+    // Browsers that say nothing about the destination count as the frame.
+    const framed = (c.req.header('sec-fetch-dest')?.trim().toLowerCase() || 'iframe') === 'iframe';
+    if (!(await activateTunnelSessionOnExchange(tunnelId, !ownedAtMint.startedAt, { retry: framed }))) {
       return c.text('Not found', 404);
     }
 
@@ -474,7 +482,7 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     const basePath = `${publicRootPath}${pathToken}/`;
 
     // Subresources originate in the sandbox's opaque origin: Lax is insufficient.
-    setCookie(c, authCookieName, await signTunnelCookie(consumed.userId, tunnelId), {
+    setCookie(c, authCookieName, await signTunnelCookie(consumed.userId, tunnelId, { first: framed }), {
       httpOnly: true,
       secure: true,
       sameSite: 'None',
@@ -500,10 +508,12 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   const requestBasePath = `${tunnelRootPath}${candidateToken}/`;
 
   // 2. Authz — shared core (identical gates/order/responses in both modes).
+  const mainPage = isMainPageRequest(c.req.method, (name) => c.req.header(name));
+  const page = { mainPage, frameRules: PROXY_RESPONSE_CSP };
   const gate = await runTunnelRequestGates(tunnelId, userId);
   if (!gate.ok) {
     recordTunnelHttpOutcome('path', 'gate_denied');
-    return c.text(gate.message, gate.status);
+    return tunnelRefusalResponse(gate, page);
   }
   const { session } = gate;
 
@@ -523,21 +533,12 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     });
   }
 
-  // All gates passed — ONE code point for the sliding cookie refresh and the
-  // throttled lastActivityAt bump. A request rejected by any gate above must
+  // All gates passed — the one code point for the throttled lastActivityAt
+  // bump; the sliding cookie refresh is further down still. A request rejected by any gate above must
   // NOT reach here: bumping activity (or refreshing the cookie) over a
   // rejected request could paper over a policy-denied/offline stretch with a
   // stale-green session over a dead cookie.
   await bumpTunnelActivity(tunnelId, session.lastActivityAt);
-  // Built here (not via setCookie(c, …), which no-ops against the hand-built
-  // Response returned below) and appended to respHeaders once it exists.
-  const refreshedCookie = pathTokenOnly ? null : generateCookie(authCookieName, await signTunnelCookie(userId, tunnelId), {
-    httpOnly: true,
-    secure: true,
-    sameSite: 'None',
-    path: basePath,
-    maxAge: HTTP_TUNNEL_COOKIE_TTL_SECONDS,
-  });
 
   // 3. Build + dispatch the http_request command.
   const wildcard = c.req.path.startsWith(requestBasePath) ? c.req.path.slice(requestBasePath.length) : '';
@@ -561,10 +562,14 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     bodyB64 = buf.toString('base64');
   }
 
-  const outcome = await dispatchTunnelHttpRequest(tunnelId, session, { method, path, headers, bodyB64 });
+  const firstPage = (authCookie?.first ?? false) && isEmbeddedFrameRequest(method, (name) => c.req.header(name));
+  const outcome = await dispatchTunnelHttpRequest(tunnelId, session, {
+    method, path, headers, bodyB64, firstPage, signal: c.req.raw.signal,
+  });
   if (!outcome.ok) {
     recordTunnelHttpOutcome('path', 'dispatch_failed');
-    return c.text(outcome.message, outcome.status);
+    console.warn(`[tunnel-http] dispatch failed tunnel=${tunnelId} reason=${outcome.reason}`);
+    return tunnelFailureResponse(outcome, page);
   }
 
   const upstream = outcome.upstream;
@@ -610,11 +615,21 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   }
   respHeaders.append('vary', 'Origin');
 
-  // Sliding refresh: append (not set) so this doesn't clobber any device
+  // Sliding refresh, not via setCookie(c, …), which no-ops against the
+  // hand-built Response: append (not set) so this doesn't clobber any device
   // Set-Cookie headers already appended above. Never on a path-token-only
   // request — that would convert a URL token into a cookie that outlives the
   // owner's viewer presence.
-  if (refreshedCookie) respHeaders.append('set-cookie', refreshedCookie);
+  const refreshed = authCookie && nextTunnelCookie(authCookie, { firstPage, status: upstream.status });
+  if (refreshed) {
+    respHeaders.append('set-cookie', generateCookie(authCookieName, await signTunnelCookie(userId, tunnelId, refreshed), {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'None',
+      path: basePath,
+      maxAge: HTTP_TUNNEL_COOKIE_TTL_SECONDS,
+    }));
+  }
 
   // 204, 205 and 304 go out with no body (a Response refuses one), and so
   // with no content-encoding; the validators and freshness headers stay.
@@ -631,7 +646,7 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   if (isHtml || contentType.toLowerCase().includes('text/css')) {
     const decoded = await decodeUpstreamBody(body as Buffer, respHeaders.get('content-encoding'));
     if (!decoded.ok) {
-      return c.text('Malformed upstream content encoding', 502);
+      return tunnelRefusalResponse({ status: 502, message: 'Malformed upstream content encoding' }, page);
     }
     if (decoded.decoded) {
       const rewrite = rewriteTunnelBody(decoded.body, isHtml ? 'html' : 'css', rewriteOptions);
@@ -645,7 +660,9 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
         const status = noteTunnelRewriteOversize('path', tunnelId, rewrite);
         if (rewrite.action === 'refuse') {
           recordTunnelHttpOutcome('path', 'dispatch_failed');
-          return c.text(tunnelRewriteRefusalMessage(rewrite), 502, { [TUNNEL_REWRITE_STATUS_HEADER]: status });
+          return tunnelRefusalResponse(
+            { status: 502, message: tunnelRewriteRefusalMessage(rewrite), headers: { [TUNNEL_REWRITE_STATUS_HEADER]: status } }, page,
+          );
         }
         respHeaders.set(TUNNEL_REWRITE_STATUS_HEADER, status);
       }

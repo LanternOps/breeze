@@ -62,6 +62,7 @@ vi.mock('../db', () => ({
       })),
     })),
   },
+  withDbTransaction: (fn: () => unknown) => fn(),
 }));
 
 vi.mock('../db/schema', () => ({

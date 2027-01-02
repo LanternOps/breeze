@@ -9,7 +9,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 import { MonitoringSection } from './MonitoringSection';
 import { showToast } from '@/components/shared/Toast';
 import { fetchWithAuth } from '@/stores/auth';
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
@@ -157,7 +157,7 @@ describe('MonitoringSection — SNMP configuration', () => {
 
     expect(await screen.findByTestId('network-settings-monitoring-disable')).toHaveTextContent('Disable SNMP monitoring');
     fireEvent.click(screen.getByTestId('network-settings-monitoring-disable'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Network checks remain managed under Monitors.');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Stop SNMP polling for core-sw-01 (10.0.0.2)? Network checks remain managed under Monitors.');
     fireEvent.click(await screen.findByTestId('network-settings-monitoring-disable-confirm'));
 
     await waitFor(() => expect(writeCalls()).toHaveLength(1));

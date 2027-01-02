@@ -417,6 +417,12 @@ describe('aiToolsAgentLogs', () => {
 
       const parsed = JSON.parse(result);
       expect(parsed.error).toMatch(/not confirm/i);
+      // The wait closed the command (`waitForCommandResult`): it is failed, and no
+      // claim takes it any more. What the agent already had may still count (#15086).
+      expect(parsed.error).toMatch(/closed as failed/);
+      expect(parsed.error).toMatch(/not be sent again/);
+      expect(parsed.error).toMatch(/already received it/);
+      expect(parsed.error).not.toMatch(/when the agent picks/);
       expect(parsed.commandId).toBe('cmd-t');
       expect(parsed.status).toBeUndefined();
     });

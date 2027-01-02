@@ -112,13 +112,40 @@ With `auto`, the API decides in this order:
 
 3. If no baseline has ever completed for this volume, a `baseline` scan is started.
 
-4. If the volume's disk usage has changed by more than 3% since its last baseline, a `baseline` scan is triggered.
+4. If the volume's disk usage has changed by more than 3 percentage points since its last complete baseline, a `baseline` scan is triggered. Incremental scans in between do not reset the comparison.
 
 5. Otherwise, if hot directories exist from the previous scan, an `incremental` scan targets only those.
 
 </Steps>
 
 Scan state is keyed by **(device, scan path)**. Scanning `D:\` no longer resets the `C:\` baseline, pollutes its hot-directory list, or becomes the snapshot a `C:\` preview would delete from.
+
+### Automatic scans
+
+When a device reports a disk usage of 85% or more, the API queues a full `baseline` scan of the system volume by itself, with the trigger `threshold`. Normally that happens once a day: a scan of any kind in the last 24 hours, of any volume, is enough. A person can start a scan at any time.
+
+A full scan runs in steps of up to five minutes. A step that does not finish stores a checkpoint and starts the next one directly, so the steps of one scan follow each other without a pause until the scan is complete or has used up its continuations in a row (`FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS`).
+
+Two things start an automatic scan sooner than the interval, but never less than two hours after the last scan of the device ended:
+
+- **The last scan of the system volume stopped before it was complete**, for example because a step failed. The automatic scan continues from its checkpoint instead of starting again, also when a person started it. If the scan has used up its continuations in a row, it waits for the interval and then goes on. A checkpoint older than seven days is dropped and the scan starts new.
+- **The disk changed.** The used share of the system volume moved by 3 points or more, up or down, since the last complete scan. The API compares the figures of that volume in the device's disk inventory; if one is missing, it waits for the interval. Short (`incremental`) and unfinished scans do not change the stored figure.
+
+If a continuation, or a scan that started because the disk changed, fails, it is tried once more after two hours. After two failures in a row, and after any other failed scan, the device waits for the interval. While any scan of the device is queued or running, no automatic one is added.
+
+Automatic scans are always full scans, never `incremental`, so the page keeps showing the whole volume. They use 2 workers to stay out of the user's way, which makes them slower than a scan you start yourself.
+
+Self-hosted servers can change these values in `.env`:
+
+| Variable | Default | Range | Description |
+|----------|---------|-------|-------------|
+| `FILESYSTEM_ANALYSIS_DISK_THRESHOLD` | `85` | 50–100 | Disk usage in percent from which automatic scans start. |
+| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` | 5–1440 | The interval: minutes without any scan after which an automatic one starts in any case. |
+| `FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS` | `200` | 1–5000 | How many times in a row an unfinished scan is continued by itself. |
+
+With an interval below two hours, the two hours still apply to a scan that stopped before it was complete: it is continued two hours after the last scan ended, not when the interval is over. A new scan from the root starts when the interval is over.
+
+An empty value, or one outside its range, is ignored and the default applies. Recreate the API container after a change.
 
 ### Resumable state
 
@@ -131,7 +158,7 @@ Long baseline scans checkpoint into `device_filesystem_scan_state`: which direct
 | `scanGeneration` | UUID | The command that owns the current scan; results from a superseded command are rejected. |
 | `lastRunMode` | string | `baseline` or `incremental`. |
 | `lastBaselineCompletedAt` | timestamp | When the last full baseline finished. |
-| `lastDiskUsedPercent` | real | Usage at the last baseline, used for the 3% rescan rule. |
+| `lastDiskUsedPercent` | real | Usage at the last complete baseline, used for the 3-point rescan rule. |
 | `checkpoint` | JSONB | Pending directories and depth information for resume. |
 | `aggregate` | JSONB | Accumulated results from completed subtrees. |
 | `hotDirectories` | JSONB | High-churn directories for incremental scans (up to 24). |
@@ -252,7 +279,7 @@ An incremental scan is merged into the volume's existing snapshot: summary count
 
 File cleanup is **select → confirm → execute → result**, inside the tab:
 
-1. The **Cleanup panel** shows category cards with byte totals and a candidate table sorted by size, with per-row checkboxes and "select all in category". The panel reads the selected volume's latest snapshot.
+1. The **Cleanup panel** shows category cards with byte totals and a candidate table sorted by size, with per-row checkboxes, one checkbox for all files, and "select all in category". Hold **Shift** to tick a range. One run takes at most 200 files. The panel reads the selected volume's latest snapshot.
 2. **Execute** opens a destructive confirmation naming the volume, the count and bytes, and the first paths. Recycle-bin and trash rows carry a note that their *contents* are deleted, not the folder.
 3. The request is pinned to the preview's `cleanupRunId`. The result panel reports reclaimed bytes and the `completed / skipped_locked / rejected / skipped_budget` counts; failures are listed in an amber list, never a green box.
 
@@ -445,7 +472,7 @@ The AI assistant has three tools. Tiers and rate limits are the ones enforced by
 | Tool | Tier | What changed |
 |---|---|---|
 | `analyze_disk_usage` | 1 / 2 with `refresh: true` | Gains `path` (normalised server-side; default OS root). Without `refresh` it reads the latest stored snapshot **for that path** (`devices.read`) and never scans; with no stored snapshot it says so. `refresh: true` scans that path on the device, which needs `devices.execute`, like `POST /devices/:id/filesystem/scan`. |
-| `disk_cleanup` | 1 for `preview` / 3 for `execute` | Gains `path`. `preview` returns a `cleanupRunId`, which the tool remembers; `execute` runs against that run, or against an explicit `cleanupRunId` -- without either it answers `cleanup_run_required`. Same pinning, expiry, `rejectedPaths` and permanent-delete semantics as the route. |
+| `disk_cleanup` | 1 for `preview` / 3 for `execute` | Needs `devices:execute` for both. Gains `path`. `preview` returns a `cleanupRunId`, which the tool remembers; `execute` runs against that run, or against an explicit `cleanupRunId` -- without either it answers `cleanup_run_required`. Same pinning, expiry, `rejectedPaths` and permanent-delete semantics as the route. |
 | `system_cleanup` | 2 for `list` / 1 for `status` / 3 for `run` and `cancel` | Four actions; the first three are used in order. `list` asks the device for its catalog, so it needs `devices.execute` like the route, and is a read-only Tier 2 action (no prompt, audit-logged). It queues a catalog request and waits up to 60 seconds for the device; if the device has not answered by then it returns `status: "pending"` with a `commandId`, and calling `list` again with that `commandId` re-checks the same request instead of starting a new one. `run` requires `actionIds` from the shared allowlist (plus optional `params.journalVacuumBytes`), starts the run and returns **immediately** with a `cleanupRunId`, the `commandId` and the run's stored `deadlineAt` -- it never waits, because a run can take hours (DISM alone is capped at 90 minutes). `status` takes that `cleanupRunId` and returns the persisted state of the run -- `running`, `executed` or `failed` -- with `freedBytes`, per-action status and volume deltas once the agent has reported; it is the same code path as the web panel's poll, including the lazy deadline timeout that finalises a run the device never answered. A run whose every action failed reports `failed`. `cancel` takes a `cleanupRunId` and ends a `running` run through the same code path as `POST .../system-cleanup/run/:cleanupRunId/cancel`: the run is marked `failed` (`cancelled_by_operator`) and its command is cancelled if the device has not claimed it yet; a cleaner the device already started can still finish, and its late result is recorded without changing the status. A run that is no longer running is refused with its actual status. `run` and `cancel` are supervised Tier 3: they always take human approval. The per-tool rate limit is **30 calls per hour** across all four actions; the single-run-per-device claim, not the rate limit, is what stops a second run starting while one is in flight. |
 
 All three refuse an agent below the minimum version with `agent_update_required` and the required version.
@@ -566,9 +593,9 @@ Audit actions: `device.filesystem.cleanup.preview`, `device.filesystem.cleanup.e
 
 ## Troubleshooting
 
-### "No filesystem analysis available yet" (404)
+### `GET /devices/:id/filesystem` returns `data: null`
 
-No snapshot exists for **this volume**. Run `POST /devices/:id/filesystem/scan` with the volume's `path` and wait for it to complete. Scanning another volume does not help -- snapshots are per scan path.
+No snapshot exists for **this volume**. The route answers `200` with `{ "success": true, "data": null, "scanPath": "..." }`. Earlier versions answered `404` with "No filesystem analysis available yet"; `404` now means only that the device was not found. Run `POST /devices/:id/filesystem/scan` with the volume's `path` and wait for it to complete. Scanning another volume does not help -- snapshots are per scan path.
 
 ### "No filesystem snapshot available. Run a scan first." (404 on cleanup-preview)
 

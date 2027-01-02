@@ -21,6 +21,13 @@ func TestOrdinaryPauseDrainsUntilTimeout(t *testing.T) {
 	})
 }
 
+func seedRunRequest(id string) backupipc.BackupCommandRequest {
+	return backupipc.BackupCommandRequest{
+		CommandID: id, CommandType: backupipc.CommandBackupRun,
+		Payload: []byte(`{"seed":{"stopPublishSeconds":900}}`),
+	}
+}
+
 func TestSeedStopIPC(t *testing.T) {
 	for _, tc := range []struct{ name, payload, want string }{
 		{"pause", `{"jobId":"job","reason":"cancelled"}`, `{"stopped":true,"drained":false}`},
@@ -36,7 +43,7 @@ func TestSeedStopIPC(t *testing.T) {
 				defer finish()
 				called := 0
 				run := &activeCommandCanceller{commandTracking: c.commandTracking}
-				unregister := run.registerSeedStop("job", func() { called++ })
+				unregister := run.registerSeedStop(seedRunRequest("job"), func() { called++ })
 				defer unregister()
 				start := time.Now()
 				for range 2 {
@@ -54,4 +61,21 @@ func TestSeedStopIPC(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAutoSliceStopDrainsAsOrdinary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newActiveCommandCanceller()
+		req := seedRunRequest("job")
+		req.Payload = []byte(`{"seed":{"autoSlice":true,"stopPublishSeconds":900}}`)
+		ctx, done := c.track(req.CommandID)
+		defer done()
+		unregister := c.registerSeedStop(req, func() { t.Error("unexpected checkpoint request") })
+		defer unregister()
+		start := time.Now()
+		result := executeCommand(backupipc.BackupCommandRequest{CommandType: "backup_stop", Payload: []byte(`{"jobId":"job","reason":"update"}`)}, nil, nil, nil, c)
+		if elapsed := time.Since(start); !result.Success || result.Stdout != `{"stopped":true,"drained":false}` || elapsed != backupStopDrainTimeout || ctx.Err() == nil {
+			t.Fatalf("auto stop after %s: %+v, context err=%v", elapsed, result, ctx.Err())
+		}
+	})
 }

@@ -35,9 +35,25 @@ function action(f: Fetcher, orgId: string, requestId: string, verb: 'approve' | 
   });
 }
 
-export async function listTrustAccessRequests(f: Fetcher, orgId: string, status?: TrustAccessRequestStatus): Promise<TrustAccessRequestItem[]> {
-  const path = status ? `${base(orgId)}?status=${encodeURIComponent(status)}` : base(orgId);
-  return (await unwrapData<{ requests: TrustAccessRequestItem[] }>(await f(path))).requests;
+export type TrustAccessRequestSort = 'status' | 'requester' | 'company' | 'requested' | 'expires';
+export interface TrustAccessRequestPageQuery {
+  status?: TrustAccessRequestStatus;
+  search?: string;
+  sort?: TrustAccessRequestSort;
+  order?: 'asc' | 'desc';
+  limit: number;
+  offset: number;
+}
+
+/** One page, and how many requests match. Without a sort: the open ones first, then the newest. */
+export async function pageTrustAccessRequests(
+  f: Fetcher, orgId: string, query: TrustAccessRequestPageQuery, signal?: AbortSignal,
+): Promise<{ requests: TrustAccessRequestItem[]; total: number }> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value));
+  const answer = await unwrapData<{ requests: TrustAccessRequestItem[]; total?: unknown }>(await f(`${base(orgId)}?${params}`, { signal }));
+  if (!Array.isArray(answer?.requests) || typeof answer.total !== 'number') throw new Error('trust access requests: the answer has no list or no total');
+  return { requests: answer.requests, total: answer.total };
 }
 
 /** Needs MFA (403 MFA_REQUIRED otherwise). */

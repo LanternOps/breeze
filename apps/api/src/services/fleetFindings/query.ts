@@ -39,6 +39,12 @@ import {
   type FleetTargetStatus,
 } from '../../db/schema/fleetFindings';
 import type { AuthContext } from '../../middleware/auth';
+import {
+  projectRunParameters,
+  summarizeRunTargets,
+  visibleRunProgress,
+  type VisibleRunTargets,
+} from './runProjection';
 
 export interface FleetFindingRow {
   id: string;
@@ -120,18 +126,6 @@ type RunCountProjection = Pick<
   FleetFindingRun,
   'targetCount' | 'succeededCount' | 'failedCount' | 'skippedCount'
 >;
-
-function countVisibleRunTargets(targets: Array<{ status: FleetTargetStatus }>): RunCountProjection {
-  let succeededCount = 0;
-  let failedCount = 0;
-  let skippedCount = 0;
-  for (const target of targets) {
-    if (target.status === 'succeeded') succeededCount += 1;
-    else if (target.status === 'failed') failedCount += 1;
-    else if (target.status === 'skipped') skippedCount += 1;
-  }
-  return { targetCount: targets.length, succeededCount, failedCount, skippedCount };
-}
 
 const RUN_LIST_METADATA_COLUMNS = {
   id: fleetRemediationRuns.id,
@@ -270,6 +264,14 @@ const FINDING_KIND_LABELS: Record<string, string> = {
 };
 
 /**
+ * A finding's name for the audit log: its kind, without the producer's title or
+ * a device count.
+ */
+export function fleetFindingAuditName(kind: string): string {
+  return FINDING_KIND_LABELS[kind] ?? 'Fleet finding';
+}
+
+/**
  * Project a finding's cached producer metadata onto the member devices the
  * caller can actually see.
  *
@@ -280,6 +282,10 @@ const FINDING_KIND_LABELS: Record<string, string> = {
  * longer matches current membership, they are replaced with a neutral title
  * built from the visible member count. Per-device detail stays available
  * through the (scoped) member list.
+ *
+ * The dismissal note is free text about the whole finding, so only a caller
+ * without a scope restriction gets it. It is not derived
+ * from the cache, so a stale cache alone does not remove it.
  */
 function projectFindingMetadata(
   row: RawFindingRow,
@@ -297,9 +303,10 @@ function projectFindingMetadata(
   return {
     ...row,
     deviceCount: count,
-    title: `${FINDING_KIND_LABELS[row.kind] ?? 'Fleet finding'}: ${count} ${count === 1 ? 'device' : 'devices'}`,
+    title: `${fleetFindingAuditName(row.kind)}: ${count} ${count === 1 ? 'device' : 'devices'}`,
     summary: null,
     evidence: { totalDevices: count },
+    dismissNotes: scopeRestricted ? null : row.dismissNotes,
   };
 }
 
@@ -545,9 +552,9 @@ export async function getFleetFinding(auth: AuthContext, id: string): Promise<Fl
 
   const restricted = callerIsScopeRestricted(auth);
 
-  // Recent run history. For a scope-restricted caller the per-run counts are
-  // recomputed from the targets whose device is CURRENTLY in scope (and in the
-  // run's org); the stored totals would reveal activity on hidden devices.
+  // Recent run history. For a scope-restricted caller the per-run counts,
+  // status and times are recomputed from the targets whose device is CURRENTLY
+  // in scope (and in the run's org).
   // Runs with no visible target drop out. Visibility is applied in SQL before
   // the 10-row cap so hidden-only runs cannot crowd out visible ones.
   let runRows: RunListRow[];
@@ -568,13 +575,17 @@ export async function getFleetFinding(auth: AuthContext, id: string): Promise<Fl
     const targetConditions: SQL[] = [eq(fleetRemediationRuns.findingId, id)];
     if (allowedSiteIds) targetConditions.push(inArray(devices.siteId, allowedSiteIds));
     if (allowedDeviceIds) targetConditions.push(inArray(fleetRemediationRunTargets.targetDeviceUuid, [...allowedDeviceIds]));
-    runRows = await db
+    const scopedRows: Array<RunListRow & VisibleRunTargets> = await db
       .select({
         ...RUN_LIST_METADATA_COLUMNS,
         targetCount: sql<number>`count(*)::int`,
         succeededCount: sql<number>`(count(*) filter (where ${fleetRemediationRunTargets.status} = 'succeeded'))::int`,
         failedCount: sql<number>`(count(*) filter (where ${fleetRemediationRunTargets.status} = 'failed'))::int`,
         skippedCount: sql<number>`(count(*) filter (where ${fleetRemediationRunTargets.status} = 'skipped'))::int`,
+        inFlightCount: sql<number>`(count(*) filter (where ${fleetRemediationRunTargets.status} in ('pending', 'queued')))::int`,
+        startedCount: sql<number>`(count(*) filter (where ${fleetRemediationRunTargets.status} not in ('pending', 'skipped')))::int`,
+        firstQueuedAt: sql<Date | null>`min(${fleetRemediationRunTargets.queuedAt})`.mapWith(fleetRemediationRunTargets.queuedAt),
+        lastCompletedAt: sql<Date | null>`max(${fleetRemediationRunTargets.completedAt})`.mapWith(fleetRemediationRunTargets.completedAt),
       })
       .from(fleetRemediationRuns)
       .innerJoin(fleetRemediationRunTargets, eq(fleetRemediationRunTargets.runId, fleetRemediationRuns.id))
@@ -589,6 +600,7 @@ export async function getFleetFinding(auth: AuthContext, id: string): Promise<Fl
       .groupBy(...Object.values(RUN_LIST_METADATA_COLUMNS))
       .orderBy(desc(fleetRemediationRuns.createdAt))
       .limit(10);
+    runRows = scopedRows.map((r) => ({ ...r, ...visibleRunProgress(r.status, r) }));
   }
 
   return {
@@ -648,7 +660,8 @@ export interface FleetRemediationRunDetail extends FleetFindingRun {
   orgId: string;
   findingId: string;
   findingRevision: number;
-  parameterSnapshot: Record<string, unknown>;
+  /** Null when the caller may not read them; see `projectRunParameters`. */
+  parameterSnapshot: Record<string, unknown> | null;
   targets: FleetRemediationRunTargetRow[];
 }
 
@@ -658,8 +671,16 @@ export interface FleetRemediationRunDetail extends FleetFindingRun {
  * condition on the run's own `orgId` column, then — for a scope-restricted
  * caller — a join from each target to its device's CURRENT org and site. A
  * device can move after a run was created, so the site/hostname snapshots are
- * never trusted for authorization, and the run's counts are recomputed from
- * the visible targets rather than returned as stored global totals.
+ * never trusted for authorization, and the run's counts, status and times are
+ * recomputed from the visible targets rather than returned as stored for the
+ * whole run. `createdBy` and `scriptId` stay: script execution and automation
+ * run reads keep who started a run, and device command history names the script.
+ *
+ * `canReadScripts` says whether the caller holds `scripts:read`, which the
+ * script pages and script executions ask for before they give a run's parameters
+ * and output. It defaults to false, so a caller that does not decide gets
+ * neither. Without it a script target keeps its
+ * status, but its stored result (output and exit code in one text) is null.
  *
  * Returns `null` when the run doesn't exist, isn't in an accessible org, or
  * (for a site-restricted caller) has zero targets in an allowed site —
@@ -669,7 +690,11 @@ export interface FleetRemediationRunDetail extends FleetFindingRun {
  * activity on devices the caller cannot see, so returning it with an empty
  * `targets` array would leak exactly the thing the site axis exists to hide.
  */
-export async function getRemediationRun(auth: AuthContext, runId: string): Promise<FleetRemediationRunDetail | null> {
+export async function getRemediationRun(
+  auth: AuthContext,
+  runId: string,
+  { canReadScripts = false }: { canReadScripts?: boolean } = {}
+): Promise<FleetRemediationRunDetail | null> {
   const conditions: SQL[] = [eq(fleetRemediationRuns.id, runId)];
   const orgCondition = auth.orgCondition(fleetRemediationRuns.orgId);
   if (orgCondition) conditions.push(orgCondition);
@@ -736,14 +761,10 @@ export async function getRemediationRun(auth: AuthContext, runId: string): Promi
 
   if (restricted && visibleTargets.length === 0) return null;
 
-  const counts: RunCountProjection = restricted
-    ? countVisibleRunTargets(visibleTargets)
-    : {
-        targetCount: run.targetCount,
-        succeededCount: run.succeededCount,
-        failedCount: run.failedCount,
-        skippedCount: run.skippedCount,
-      };
+  const visible = restricted ? summarizeRunTargets(visibleTargets) : null;
+  const { targetCount, succeededCount, failedCount, skippedCount } = visible ?? run;
+  const progress = visible ? visibleRunProgress(run.status, visible) : run;
+  const canReadResults = run.actionKind !== 'script' || canReadScripts;
 
   return {
     id: run.id,
@@ -754,13 +775,16 @@ export async function getRemediationRun(auth: AuthContext, runId: string): Promi
     scriptId: run.scriptId ?? null,
     runAs: run.runAs ?? null,
     commandType: run.commandType ?? null,
-    parameterSnapshot: (run.parameterSnapshot ?? {}) as Record<string, unknown>,
-    status: run.status,
-    ...counts,
+    parameterSnapshot: await projectRunParameters(run, canReadScripts),
+    status: progress.status,
+    targetCount,
+    succeededCount,
+    failedCount,
+    skippedCount,
     createdBy: run.createdBy ?? null,
     createdAt: run.createdAt.toISOString(),
-    startedAt: isoOrNull(run.startedAt),
-    completedAt: isoOrNull(run.completedAt),
+    startedAt: isoOrNull(progress.startedAt),
+    completedAt: isoOrNull(progress.completedAt),
     targets: visibleTargets.map((t) => ({
       deviceId: t.targetDeviceUuid,
       hostname: t.hostnameSnapshot ?? null,
@@ -768,7 +792,7 @@ export async function getRemediationRun(auth: AuthContext, runId: string): Promi
       status: t.status,
       skipReason: t.skipReason ?? null,
       deviceCommandId: t.deviceCommandId ?? null,
-      resultSummary: t.resultSummary ?? null,
+      resultSummary: canReadResults ? t.resultSummary ?? null : null,
       queuedAt: isoOrNull(t.queuedAt),
       completedAt: isoOrNull(t.completedAt),
     })),

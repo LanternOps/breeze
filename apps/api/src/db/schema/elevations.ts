@@ -310,6 +310,13 @@ export const pamActuations = pgTable(
       table.deviceId,
       table.generation,
     ),
+    // The two reads of jobs/pamActuationSweep.ts.
+    openCleanupIdx: index('pam_actuations_open_cleanup_idx')
+      .on(table.updatedAt)
+      .where(sql`${table.desiredState} = 'cleanup' AND ${table.observedState} <> 'cleaned'`),
+    pendingDispatchIdx: index('pam_actuations_pending_dispatch_idx')
+      .on(table.createdAt)
+      .where(sql`${table.desiredState} = 'active' AND ${table.observedState} = 'pending_dispatch'`),
   }),
 );
 

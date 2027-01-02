@@ -22,6 +22,8 @@
  */
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
 
@@ -32,7 +34,6 @@ const {
   capturedProcessor,
   executeConfigPolicyAutomationRunMock,
   resolveWithPolicyMock,
-  resolveMaintenanceMock,
   recordRunMock,
   queueAddMock,
   isCronDueMock,
@@ -46,7 +47,6 @@ const {
   capturedProcessor: { current: null as null | ((job: unknown) => Promise<unknown>) },
   executeConfigPolicyAutomationRunMock: vi.fn(),
   resolveWithPolicyMock: vi.fn(),
-  resolveMaintenanceMock: vi.fn(),
 }));
 
 vi.mock('bullmq', () => ({
@@ -67,10 +67,18 @@ vi.mock('bullmq', () => ({
   Job: class {},
 }));
 
+// The age of a run is checked against Postgres (automationRunRecovery.integration.test.ts).
+vi.mock('./automationRunSweep', () => ({
+  RUN_ITEM_REPLACED_REASON: 'replaced',
+  closeAutomationRunComingTooLate: vi.fn(async () => false),
+  sweepUnfinishedAutomationRuns: vi.fn(async () => ({ requeued: 0, closed: 0 })),
+}));
+
 vi.mock('../db', () => ({
   db: { select: selectMock, update: updateMock },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -106,7 +114,9 @@ vi.mock('../services/featureConfigResolver', () => ({
   scanScheduledAutomations: vi.fn(),
   resolveAutomationsForDevice: vi.fn(),
   resolveAutomationsForDeviceWithPolicy: (...a: unknown[]) => resolveWithPolicyMock(...(a as [])),
-  resolveMaintenanceConfigForDevice: (...a: unknown[]) => resolveMaintenanceMock(...(a as [])),
+  resolveAutomationsForDevicesWithPolicy: async (ids: string[]) =>
+    (await import('../__tests__/helpers/automationWinnersMock')).resolveAutomationsForDevicesWithPolicy(ids),
+  resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
 vi.mock('../services/redis', () => ({
@@ -139,9 +149,15 @@ vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../services/automationQuietPeriod', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
-vi.mock('../services/automationRunExecutionClaim', () => ({
+vi.mock('../services/maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn(async () => new Map()),
+  resolveMaintenanceSettingsForDevices: vi.fn(async () => new Map()),
+}));
+vi.mock('../services/automationRunExecutionClaim', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/automationRunExecutionClaim')>()),
   claimConfigPolicyRunExecution: (...a: unknown[]) => claimRunExecutionMock(...(a as [])),
   closeUnexecutedConfigPolicyRun: (...a: unknown[]) => closeUnexecutedRunMock(...(a as [])),
+  leaveOutRunDevicesInMaintenance: vi.fn(async () => new Set()),
 }));
 
 import { __testOnly, createAutomationWorker } from './automationWorker';
@@ -177,6 +193,7 @@ function runRow(overrides: Record<string, unknown> = {}) {
     occurrenceKey: `${CPA}:schedule:202612051000`,
     triggeredBy: 'schedule:202612051000',
     targetDeviceIds: [WIN, LOSE],
+    itemRowId: CPA,
     ...overrides,
   };
 }
@@ -507,6 +524,7 @@ describe('schedule triggers bound the payload slot and scan time', () => {
   it.each([
     ['a slot that is not the minute of the scan time', { slotKey: '202612050900', scanAt: '2026-12-05T10:00:00.000Z' }, 'schedule_slot_mismatch'],
     ['a scan time hours in the past', { slotKey: '202612020300', scanAt: '2026-12-02T03:00:00.000Z' }, 'schedule_slot_out_of_window'],
+    ['a scan time more than an hour in the past', { slotKey: '202612050859', scanAt: '2026-12-05T08:59:00.000Z' }, 'schedule_slot_out_of_window'],
     ['a scan time in the future', { slotKey: '202612061000', scanAt: '2026-12-06T10:00:00.000Z' }, 'schedule_slot_out_of_window'],
   ])('trigger-schedule refuses %s before reading anything', async (_label, slot, reason) => {
     const result = await __testOnly.processTriggerSchedule({ type: 'trigger-schedule', automationId: CPA, ...slot } as never);
@@ -597,7 +615,6 @@ describe('schedule triggers bound the payload slot and scan time', () => {
       .mockReturnValueOnce(chain([{ id: 'fl' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: WIN }]))
       .mockReturnValue(chain([{ id: WIN }]));
-    resolveMaintenanceMock.mockResolvedValue(null);
     resolveWithPolicyMock.mockResolvedValue({ configPolicyId: POLICY, automations: [{ id: CPA }] });
     recordRunMock.mockResolvedValue({ runId: RUN, reused: false });
 

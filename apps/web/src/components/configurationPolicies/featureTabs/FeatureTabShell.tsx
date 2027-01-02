@@ -48,6 +48,8 @@ type FeatureTabShellProps = {
   error?: string;
   /** May be async; the shell reveals any validation error once it settles. */
   onSave: () => void | Promise<unknown>;
+  /** Called at every edit the shell sees (the ones that make the tab unsaved). */
+  onEdit?: () => void;
   onRemove?: () => void;
   /** True when this tab is showing inherited settings from a parent policy */
   isInherited?: boolean;
@@ -75,6 +77,7 @@ export default function FeatureTabShell({
   saveTestId,
   error,
   onSave,
+  onEdit,
   onRemove,
   isInherited,
   unlocked,
@@ -149,9 +152,12 @@ export default function FeatureTabShell({
   const reportDirty = useContext(FeatureDirtyReporterContext);
   const [dirty, setDirty] = useState(false);
   const editSeq = useRef(0);
+  const onEditRef = useRef(onEdit);
+  onEditRef.current = onEdit;
   const noteEdit = useCallback(() => {
     editSeq.current += 1;
     setDirty(true);
+    onEditRef.current?.();
   }, []);
   const saveRun = useRef({ editSeqAtClick: 0, sentRequest: false, threw: false });
   const markDirty = noteEdit;
@@ -286,11 +292,11 @@ export default function FeatureTabShell({
         ? featureStateLabel("set_here")
         : featureStateLabel("not_set");
   const badgeClass = isInherited
-    ? "border-blue-500/40 bg-blue-500/20 text-blue-700"
+    ? "border-primary/40 bg-primary/15 text-primary-ink"
     : savedInactive
-      ? "border-amber-500/40 bg-amber-500/20 text-amber-700"
+      ? "border-warning/40 bg-warning/15 text-warning-ink"
       : isConfigured
-        ? "border-green-500/40 bg-green-500/20 text-green-700"
+        ? "border-success/40 bg-success/15 text-success-ink"
         : "border-muted bg-muted/50 text-muted-foreground";
   return (
     <div className="space-y-6">
@@ -344,7 +350,7 @@ export default function FeatureTabShell({
             data-testid="feature-tab-error"
             role="alert"
             tabIndex={-1}
-            className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           >
             {error}
           </div>
@@ -392,7 +398,7 @@ export default function FeatureTabShell({
                 type="button"
                 onClick={() => setPendingAction("revert")}
                 disabled={saving}
-                className="inline-flex items-center gap-2 rounded-md border border-blue-500/40 px-3 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-500/10 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md border border-primary/40 px-3 py-2 text-sm font-medium text-primary-ink transition hover:bg-primary/10 disabled:opacity-50"
               >
                 <RotateCcw className="h-4 w-4" />
                 {i18n.t(

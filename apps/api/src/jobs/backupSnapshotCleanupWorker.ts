@@ -25,7 +25,10 @@
 import { randomUUID } from 'node:crypto';
 import { Job, Queue, Worker } from 'bullmq';
 import { getBullMQConnection, getRedis } from '../services/redis';
-import { initializeGcBudgetMetrics } from '../services/backupMetrics';
+import { drainRetiredBackupObjects } from './backupRetiredDrain';
+import { BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP } from './backupRetention';
+import { backupGcDrainHasCeiling, resolveBackupGcDrainRetired } from '../services/backupGcKnobs';
+import { backupGcSkipReasons, initializeGcBudgetMetrics, recordBackupGcCounts } from '../services/backupMetrics';
 import { captureException } from '../services/sentry';
 import { collectUnreferencedCheckpoints, type CheckpointGcResult } from '../services/backupTreeCheckpointGc';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
@@ -131,6 +134,77 @@ async function saveCursors(redis: RedisClient, cursors: BackupSnapshotCleanupCur
   if (failure) throw failure.reason;
 }
 
+const DRAIN_CURSOR = 'backup:snapshot-cleanup:cursor:retired';
+
+function publishDrainCounts(counts: Parameters<typeof recordBackupGcCounts>[0]) {
+  try {
+    recordBackupGcCounts(counts);
+  } catch (error) {
+    console.warn('[BackupGC] Could not update expired restore point counts. Check the cleanup log for this run.', error);
+  }
+}
+
+// The sweep and checkpoints have their full deadlines even when the backlog
+// turns out to be empty. With a backlog, reserve part of the lease for the
+// first batch of a slow unit. Only that batch can run past the short start
+// window. Even a late start stops by 1 2/3 budgets, before renewal stops at 2.
+// A report has no overrun allowance, including its first batch.
+function drainDeadlines(mode: 'on' | 'report', end: number, budgetMs: number) {
+  const now = Date.now();
+  const quarter = Math.floor(budgetMs / 4);
+  if (mode === 'report') {
+    const deadlineMs = Math.min(end, now + quarter, now + 15 * 60_000);
+    return { deadlineMs, hardDeadlineMs: deadlineMs };
+  }
+  const startWindow = Math.min(60_000, quarter);
+  return {
+    deadlineMs: Math.max(end, Math.min(now, end) + startWindow),
+    // Measure from the run deadline so a unit started near the end gets the
+    // same chance to finish marking as the first one.
+    hardDeadlineMs: end + Math.floor(budgetMs * 2 / 3),
+  };
+}
+
+async function cleanupRetired(redis: RedisClient, cap: number, end: number, budgetMs: number) {
+  const requested = resolveBackupGcDrainRetired();
+  const empty = { objects: 0, snapshots: 0, runs: 0, partial: false };
+  if (requested === 'off' || !cap) {
+    publishDrainCounts(empty);
+    return;
+  }
+  const capped = backupGcDrainHasCeiling() && requested === 'on';
+  const mode = capped ? 'report' : requested;
+  const deadlines = drainDeadlines(mode, end, budgetMs);
+  if (Date.now() >= deadlines.deadlineMs) {
+    publishDrainCounts({ ...empty, partial: true, skips: { no_time: 1 } });
+    console.log('[BackupGC] Extra cleanup had no time left. The count is incomplete. Cleanup will try again next run.');
+    return;
+  }
+  const counts = await drainRetiredBackupObjects({
+    mode, ...deadlines,
+    cursor: await readCursor(redis, DRAIN_CURSOR),
+    saveCursor: async (value) => {
+      if (value) await redis.set(DRAIN_CURSOR, value, 'PX', CURSOR_TTL_MS);
+      else await redis.del(DRAIN_CURSOR);
+    },
+  });
+  const runs = Math.ceil(Math.max(
+    counts.objects / cap,
+    (counts.maxFolderObjects ?? 0) / BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP,
+  ));
+  publishDrainCounts({ ...counts, runs });
+  const skipped = Object.entries(counts.skips ?? {}).map(([reason, count]) =>
+    ' Skipped ' + count + ' because ' + backupGcSkipReasons[reason as keyof typeof backupGcSkipReasons] + '.',
+  ).join('');
+  console.log(
+    '[BackupGC] ' + (capped ? 'BACKUP_GC_MAX_DELETES_PER_RUN limits deletions, so this pass only counted files. ' : '') +
+    (mode === 'report' ? 'Cleanup could remove ' : 'Cleanup removed ') +
+    counts.objects + ' files from ' + counts.snapshots + ' expired restore points. ' +
+    'That would take about ' + runs + ' capped cleanup runs.' + skipped +
+    (counts.partial ? ' The count is incomplete. Cleanup will try again next run.' : ''),
+  );
+}
+
 async function processCleanupJob(
   job: Job<BackupSnapshotCleanupQueueJobData>,
 ): Promise<
@@ -183,7 +257,9 @@ async function processCleanupJob(
       readCursor(redis, BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.retention),
       readCursor(redis, BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.gc),
     ]);
+    let reachedCap = 0;
     const retention = await processCleanupExpiredSnapshots({
+      onGcCapReached: (cap) => { reachedCap = cap; },
       retentionDeadlineMs: startedAt + Math.floor(budgetMs / 2),
       gcDeadlineMs: startedAt + budgetMs,
       retentionCursor,
@@ -199,6 +275,17 @@ async function processCleanupJob(
       console.error('[BackupSnapshotCleanupWorker] File-index checkpoint GC failed; the next run tries again:', err);
       captureException(err instanceof Error ? err : new Error(String(err)));
       checkpointGc = 'error';
+    }
+    try {
+      await cleanupRetired(redis, reachedCap, startedAt + budgetMs, budgetMs);
+    } catch (error) {
+      console.error('[BackupGC] Cleanup of expired restore points stopped. The count is incomplete. Cleanup will retry next run.', error);
+      publishDrainCounts({ objects: 0, snapshots: 0, runs: 0, partial: true });
+      try {
+        captureException(error instanceof Error ? error : new Error(String(error)));
+      } catch (reportError) {
+        console.warn('[BackupGC] Could not send the cleanup error report. Check the cleanup log for this run.', reportError);
+      }
     }
     return { ...retention, checkpointGc };
   } finally {

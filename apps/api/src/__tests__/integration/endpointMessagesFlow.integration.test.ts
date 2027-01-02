@@ -248,6 +248,30 @@ describe('endpoint messaging W02 flow (real Postgres)', () => {
     expect(retractCmd!.payload).toEqual({ messageId: input.clientMessageId });
   });
 
+  it.each([
+    ['pending', null, 'waiting', 1],
+    ['sent', null, 'waiting', 1],
+    ['completed', null, 'confirmed', 0],
+    ['failed', null, 'failed', 1],
+    ['completed', 'retract_failed', 'failed', 1],
+    [null, null, 'confirmed', 0], // cancelled before the device had it: no command was needed
+  ])('history: a retract whose command is %s (error %s) reads as %s', async (commandStatus, errorCode, state, open) => {
+    const input = sendInput(f, { devices: [{ deviceId: f.devA1, orgId: f.orgA, status: 'queued' }] });
+    const map = await persistSend(input);
+    const command = commandStatus === null ? null : await insertCommand(f.devA1, { messageId: input.clientMessageId }, commandStatus as 'pending');
+    await sys(() => db.update(endpointMessageDeliveries)
+      .set({ status: 'retracted', retractedAt: new Date(), retractCommandId: command, errorCode })
+      .where(eq(endpointMessageDeliveries.id, map.get(f.devA1)!)));
+    const [msg] = await sys(() => db.select({ id: endpointMessages.id }).from(endpointMessages).where(eq(endpointMessages.batchId, input.batchId)));
+
+    const auth = fakeAuth(f.userId, f.orgA);
+    const detail = await asOrg(f.orgA, f.partnerId, () => getEndpointMessageDetail({ auth, messageRowId: msg!.id }));
+    expect(detail?.deliveries[0]?.retractState).toBe(state);
+    expect(detail?.retractOpen).toBe(open);
+    const list = await asOrg(f.orgA, f.partnerId, () => listEndpointMessages({ auth, limit: 10 }));
+    expect(list.items.find((i) => i.id === msg!.id)?.retractOpen).toBe(open);
+  });
+
   it('review fixes: a queued delivery with no command yet is retracted without a command, and the send then refuses to attach', async () => {
     const input = sendInput(f, { devices: [{ deviceId: f.devA1, orgId: f.orgA, status: 'queued' }] });
     const map = await persistSend(input);

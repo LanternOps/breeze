@@ -255,7 +255,8 @@ describe('DeviceListView page filter fields', () => {
     // Control: a catalog field's chip is previewed here.
     fireEvent.click(screen.getByTestId('filter-more-button'));
     fireEvent.click(screen.getByTestId('filter-add-field-daysSinceLastSeen'));
-    fireEvent.click(screen.getByTestId('filter-chip-daysSinceLastSeen'));
+    // The first chip's editor is still open: the new one is the last.
+    fireEvent.change(screen.getAllByTestId('value-number-input').at(-1)!, { target: { value: '7' } });
     await waitFor(() => expect(server.calls.some((c) => c.url === '/filters/preview')).toBe(true), { timeout: 4_000 });
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     const save = await screen.findByTestId('device-group-menu-save-as-group');
@@ -281,8 +282,9 @@ describe('DeviceListView page filter fields', () => {
     await loaded();
     fireEvent.click(screen.getByTestId('quick-add-compliant'));
     fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
-    fireEvent.click(await screen.findByTestId('sentence-add-condition-0'));
-    fireEvent.change(await screen.findByTestId('sentence-field-0-1'), { target: { value: 'patch.compliant' } });
+    fireEvent.click(within(await screen.findByTestId('device-filter-advanced-panel')).getByRole('button', { name: 'Condition' }));
+    fireEvent.click(screen.getAllByTestId('condition-field-button')[1]!);
+    fireEvent.click(screen.getByTestId('condition-field-patch.compliant'));
     await waitFor(() => expect(lastFilter()?.conditions).toHaveLength(2));
     expect(lastFilter()?.conditions.map((c) => (c as { operator: string }).operator)).toEqual(['equals', 'equals']);
   });

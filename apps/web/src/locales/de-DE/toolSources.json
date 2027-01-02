@@ -14,6 +14,8 @@
     "lastDiscovered": "Zuletzt erkannt",
     "never": "Nie",
     "toolCount": "{{enabled}} von {{total}} aktiviert",
+    "actionsFor": "Weitere Aktionen für {{name}}",
+    "deleteTitle": "Tool-Quelle „{{name}}“ löschen?",
     "loadFailed": "Tool-Quellen konnten nicht geladen werden."
   },
   "form": {
@@ -57,14 +59,15 @@
       "scope": "Bereich",
       "keepExisting": "Leer lassen, um die gespeicherten Anmeldedaten zu behalten.",
       "required": "Geben Sie die Zugangsdaten für die gewählte Authentifizierungsmethode ein."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Nur diese Organisation ({{name}})"
   },
   "detail": {
     "back": "Zurück zu den Tool-Quellen",
+    "object": "Tool-Quelle",
     "rediscover": "Tools erneut erkennen",
     "edit": "Bearbeiten",
     "delete": "Löschen",
-    "deleteTitle": "Diese Tool-Quelle löschen?",
     "deleteConfirm": "Die erkannten Tools werden Breeze AI sofort nicht mehr angeboten und die gespeicherten Zugangsdaten werden vernichtet. Dies kann nicht rückgängig gemacht werden.",
     "endpoint": "Endpunkt",
     "specUrl": "OpenAPI-Dokument",
@@ -90,7 +93,9 @@
       "active": "Aktiv",
       "error": "Fehler",
       "disabled": "Deaktiviert"
-    }
+    },
+    "stillDiscovering": "Die Erkennung dauert länger als eine Minute und läuft im Hintergrund weiter.",
+    "checkAgain": "Erneut prüfen"
   },
   "tools": {
     "heading": "Erkannte Tools",
@@ -112,6 +117,31 @@
     "enableReadsConfirmMessage": "{{count}} Tool(s) können von Breeze AI ohne Genehmigung aufgerufen werden:",
     "enableReadsConfirmEmpty": "Keine Tools sind berechtigt — die übrigen sind bereits aktiviert, nicht Stufe 1, oder benötigen noch eine Überprüfung.",
     "enableReadsConfirmSkipped": "{{count}} weitere(s) Tool(s) benötigen noch eine Überprüfung und werden nicht aktiviert.",
+    "enableSelected": "Ausgewählte aktivieren",
+    "enableSelectedTitle_one": "{{count}} Tool aktivieren?",
+    "enableSelectedTitle_other": "{{count}} Tools aktivieren?",
+    "enableSelectedMessage": "Breeze AI kann aufrufen, was Sie hier aktivieren.",
+    "enableSelectedActs_one": "{{count}} davon kann im verbundenen System etwas ändern:",
+    "enableSelectedActs_other": "{{count}} davon können im verbundenen System etwas ändern:",
+    "enableSelectedReads_one": "{{count}} ist in Breeze als nur lesend eingestuft und wird ohne Genehmigung aufgerufen:",
+    "enableSelectedReads_other": "{{count}} sind in Breeze als nur lesend eingestuft und werden ohne Genehmigung aufgerufen:",
+    "enableSelectedUnchecked": "Das ist die in Breeze festgelegte Risikostufe. Breeze prüft nicht, was ein Aufruf beim Anbieter bewirkt.",
+    "enableSelectedChanged": "Es wurde nichts aktiviert. Diese Tools haben sich seit der Frage geändert, prüfen Sie die Liste daher erneut:",
+    "enableSelectedChange": {
+      "gone": "nicht mehr verfügbar",
+      "definition": "Definition geändert",
+      "review": "muss überprüft werden"
+    },
+    "enableSelectedNoneLeft": "Keines der ausgewählten Tools kann jetzt aktiviert werden.",
+    "enableSelectedUnread": "Die Tools konnten nicht erneut gelesen werden, daher wurde nichts aktiviert. Versuchen Sie es erneut.",
+    "enableSelectedUnsent": {
+      "left": "die Seite wurde verlassen",
+      "signedOut": "Ihre Sitzung wurde beendet"
+    },
+    "notSelectable": {
+      "enabled": "Bereits aktiviert",
+      "review": "Legen Sie zuerst die Risikostufe fest: Die Definition muss überprüft werden"
+    },
     "disableAll": "Alle deaktivieren",
     "test": "Testen",
     "tier1": "Stufe 1 — Lesen",
@@ -132,7 +162,9 @@
     "created": "Tool-Quelle hinzugefügt. Die Erkennung wurde in die Warteschlange gestellt.",
     "saved": "Tool-Quelle gespeichert.",
     "deleted": "Tool-Quelle gelöscht.",
+    "alreadyDeleted": "Diese Tool-Quelle war bereits gelöscht.",
     "discoveryQueued": "Erkennung in die Warteschlange gestellt.",
+    "rediscoveryNotQueued": "Die Erkennung konnte nicht in die Warteschlange gestellt werden. Versuchen Sie es erneut.",
     "toolUpdated": "Tool aktualisiert.",
     "bulkUpdated": "{{count}} Tools aktualisiert.",
     "testSucceeded": "Testaufruf erfolgreich.",

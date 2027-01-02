@@ -1,61 +1,37 @@
+import { useCallback, useMemo } from "react";
+import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Info, Loader2, RefreshCw } from "lucide-react";
-import {
-  EDR_DETECTION_STATUSES,
-  EDR_SEVERITIES,
-  type EdrDetectionStatus,
-  type EdrSeverity,
-} from "@breeze/shared";
-import { navigateTo } from "@/lib/navigation";
-import { cn, friendlyFetchError } from "../../lib/utils";
-import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
-import { ActionError } from "../../lib/runAction";
-import { showToast } from "../shared/Toast";
-import AccessDenied from "../shared/AccessDenied";
-import { FilterSelect } from "../shared/FilterSelect";
-import { formatDateTime } from "../../lib/dateTimeFormat";
+import { cn } from "../../lib/utils";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import {
   fetchEdrDetections,
-  type EdrCoverage,
   type EdrDetectionDto,
+  type EdrDetectionPage,
+  type EdrDetectionQuery,
   type EdrStatusProviderSummary,
   type EdrStatusSummary,
 } from "../../lib/edrProviders";
-import { edrDetectionToIncident, promoteToIncident } from "../../lib/incidents";
-import { DeviceCell } from "../shared/list";
+import { edrDetectionToIncident } from "../../lib/incidents";
+import HashLink from "../shared/HashLink";
+import { EmptyState, NoMatchState } from "../shared/states";
+import EdrFindingList from "./edr/EdrFindingList";
+import { edrHash } from "./edr/edrFilter";
+import { namesIn, When, type Finding } from "./edr/finding";
+import { useEdrList, type EdrListRequest } from "./edr/useEdrList";
+import { threatCategoryLabel } from "./securityLabels";
+import { usePromotion } from "./usePromotion";
 
-const PAGE_SIZE = 50;
+/** Without a status the route leaves the closed ones out. The filter let only values through that the route knows. */
+const load = ({ severity, status = "open", orgId, provider, limit, offset }: EdrListRequest) =>
+  fetchEdrDetections({
+    severity: severity ? [severity as EdrDetectionDto["severity"]] : undefined,
+    status: status as EdrDetectionQuery["status"],
+    orgId, provider, limit, offset,
+  });
 
-const severityBadge: Record<string, string> = {
-  info: "bg-slate-500/15 text-slate-700 border-slate-500/30",
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
-};
-const statusBadge: Record<string, string> = {
-  open: "bg-red-500/15 text-red-700 border-red-500/30",
-  in_progress: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  mitigated: "bg-amber-500/20 text-amber-800 border-amber-500/40",
-  resolved: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
-};
-const neutralBadge = "bg-muted text-muted-foreground border-border";
-
-function badgeClass(value: string, classes: Record<string, string>): string {
-  return Object.prototype.hasOwnProperty.call(classes, value)
-    ? classes[value]
-    : neutralBadge;
-}
-
-function formatWhen(value: string | null | undefined): string {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : formatDateTime(date);
-}
-
-function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
+/** `alone`: the provider has no second connection, so its number is that of the list with the provider chosen. */
+function StatusStrip({ p, alone }: { p: EdrStatusProviderSummary; alone: boolean }) {
   const { t } = useTranslation("security");
   const partnerScope = p.connectionStatus !== undefined;
   const tenantCounts: [string, number | undefined][] = [
@@ -76,8 +52,8 @@ function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
             className={cn(
               "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
               p.connectionStatus === "connected"
-                ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/40"
-                : "bg-red-500/15 text-red-700 border-red-500/30",
+                ? "bg-success/15 text-success-ink border-success/40"
+                : "bg-destructive/15 text-destructive-ink border-destructive/30",
             )}
           >
             {t(
@@ -91,7 +67,18 @@ function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
           <dt className="text-muted-foreground">
             {t("securityOtherEdr.openDetections")}
           </dt>
-          <dd className="font-medium">{p.openDetections}</dd>
+          <dd className="font-medium">
+            {alone && p.openDetections > 0 ? (
+              <HashLink
+                hash={edrHash("other-edr", { conditions: [{ field: "provider", operator: "equals", value: p.provider }] })}
+                aria-label={t("edrFindings.showOpen", { count: p.openDetections, provider: p.label })}
+                data-testid={`other-edr-open-detections-${p.provider}`}
+                className="text-primary underline-offset-2 hover:underline"
+              >
+                {p.openDetections}
+              </HashLink>
+            ) : p.openDetections}
+          </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">
@@ -117,7 +104,7 @@ function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
           </dt>
           <dd className="font-medium">
             {p.lastDetectionSyncAt ? (
-              formatWhen(p.lastDetectionSyncAt)
+              <When value={p.lastDetectionSyncAt} />
             ) : (
               <span>{t("securityOtherEdr.never")}</span>
             )}
@@ -139,383 +126,115 @@ function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
   );
 }
 
-export default function OtherEdrDetectionList({
-  status,
-}: {
-  status: EdrStatusSummary;
-}) {
-  const { t } = useTranslation("security");
-  const [severity, setSeverity] = useState<"all" | EdrSeverity>("all");
-  const [statusFilter, setStatusFilter] = useState<"open" | "all" | EdrDetectionStatus>("open");
-  const [providerFilter, setProviderFilter] = useState("all");
-  const [offset, setOffset] = useState(0);
-  const [rows, setRows] = useState<EdrDetectionDto[]>([]);
-  const [total, setTotal] = useState(0);
-  const [pageCoverage, setPageCoverage] = useState<EdrCoverage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [promotingId, setPromotingId] = useState<string | null>(null);
-  const [alreadyPromoted, setAlreadyPromoted] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const requestSeq = useRef(0);
+export default function OtherEdrDetectionList({ status, onRefresh }: { status: EdrStatusSummary; onRefresh?: () => void }) {
+  const { t } = useTranslation(["security", "common"]);
+  const list = useEdrList<EdrDetectionDto, EdrDetectionPage>({ tab: "other-edr", defaultPageSize: 50, load });
+  const promotion = usePromotion("other-edr");
+  const providers = useMemo(() => new Map(status.providers.map((p) => [p.provider, p.label])), [status.providers]);
+  const coverage = list.read.data?.coverage ?? status.coverage;
+  const statusChosen = list.bar.filter?.conditions.some((entry) => "field" in entry && entry.field === "status") ?? false;
 
-  const providerKeys = useMemo(
-    () => Array.from(new Set(status.providers.map((p) => p.provider))),
-    [status.providers],
-  );
-  const providerLabels = useMemo(() => {
-    const labels = new Map<string, string>();
-    for (const p of status.providers) if (!labels.has(p.provider)) labels.set(p.provider, p.label);
-    return labels;
-  }, [status.providers]);
-
-  const load = useCallback(async () => {
-    const seq = ++requestSeq.current;
-    setLoading(true);
-    setError(undefined);
-    setErrorKind("none");
-    try {
-      const page = await fetchEdrDetections({
-        severity: severity === "all" ? undefined : [severity],
-        status: statusFilter,
-        provider: providerFilter === "all" ? undefined : providerFilter,
-        limit: PAGE_SIZE,
-        offset,
-      });
-      if (seq !== requestSeq.current) return;
-      setRows(page.rows);
-      setTotal(page.total);
-      setPageCoverage(page.coverage);
-    } catch (err) {
-      if (seq !== requestSeq.current) return;
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      if (kind === "other") setError(friendlyFetchError(err));
-      setRows([]);
-      setTotal(0);
-      setPageCoverage(null);
-    } finally {
-      if (seq === requestSeq.current) setLoading(false);
-    }
-  }, [severity, statusFilter, providerFilter, offset]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const promote = async (d: EdrDetectionDto) => {
-    setPromotingId(d.id);
-    try {
-      const { id } = await promoteToIncident(edrDetectionToIncident(d), {
-        suppressErrorToast: (s) => s === 409,
-      });
-      navigateTo(`/incidents/${id}`);
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 409) {
-        setAlreadyPromoted((prev) => new Set(prev).add(d.id));
-      } else if (err instanceof ActionError && err.status === 401) {
-        return; // auth redirect handles it
-      } else if (!(err instanceof ActionError)) {
-        showToast({
-          type: "error",
-          message: t("securityOtherEdr.promoteFailed"),
-        });
-      }
-      // other ActionErrors were already toasted by runAction
-    } finally {
-      setPromotingId(null);
-    }
-  };
-
-  if (errorKind === "denied") {
-    return (
-      <div
-        className="rounded-lg border bg-card p-6 shadow-xs"
-        data-testid="other-edr-list"
-      >
-        <AccessDenied testId="other-edr-denied" />
-      </div>
-    );
-  }
-
-  const coverage = pageCoverage ?? status.coverage;
-  const showBanner = coverage.partial || coverage.notes.length > 0;
-  const from = total === 0 ? 0 : offset + 1;
-  const to = Math.min(offset + rows.length, total);
+  const describe = useCallback((d: EdrDetectionDto): Finding => ({
+    id: d.id,
+    orgId: d.orgId,
+    name: d.threatName || d.title || t("securityOtherEdr.unnamedDetection"),
+    deviceId: d.breezeDeviceId,
+    deviceLabel: deviceDisplayLabel(d.deviceDisplayName, d.deviceName, d.breezeDeviceId ?? ""),
+    hostname: d.deviceName,
+    deviceMarker: d.detached && (
+      <span data-testid={`other-edr-detached-${d.id}`} className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+        {t("securityOtherEdr.detached")}
+      </span>
+    ),
+    severity: d.severity,
+    status: d.status,
+    at: d.detectedAt,
+    extra: <span className="inline-flex rounded-full border bg-muted px-2.5 py-1 text-xs font-semibold">{d.providerLabel}</span>,
+    facts: [
+      { label: t("securityOtherEdr.table.provider"), value: d.providerLabel },
+      { label: t("edrFindings.title"), value: d.threatName ? d.title : null },
+      { label: t("edrFindings.classification"), value: d.category && threatCategoryLabel(d.category, t) },
+      { label: t("securityThreatDetail.filePath"), value: d.filePath },
+      { label: t("edrFindings.process"), value: d.processName },
+      { label: t("edrFindings.techniques"), value: namesIn(d.mitreTechniques) },
+      { label: t("edrFindings.resolvedAt"), value: d.resolvedAt && <When value={d.resolvedAt} /> },
+      { label: t("edrFindings.providerId"), value: d.vendorDetectionId },
+    ],
+  }), [t]);
 
   return (
-    <div
-      className="space-y-4 rounded-lg border bg-card p-6 shadow-xs"
-      data-testid="other-edr-list"
-    >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">
-            {t("securityOtherEdr.title")}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {loading
-              ? t("securityOtherEdr.loading")
-              : t("securityOtherEdr.showing", { from, to, total })}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <FilterSelect
-            label={t("securityOtherEdr.filters.severity")}
-            data-testid="other-edr-filter-severity"
-            value={severity}
-            onChange={(e) => {
-              setOffset(0);
-              setSeverity(e.target.value as "all" | EdrSeverity);
-            }}
-          >
-            <option value="all">{t("securityOtherEdr.filters.allSeverities")}</option>
-            {EDR_SEVERITIES.map((s) => (
-              <option key={s} value={s}>
-                {t(/* i18n-dynamic */ `securityOtherEdr.severities.${s}`)}
-              </option>
-            ))}
-          </FilterSelect>
-          <FilterSelect
-            label={t("securityOtherEdr.filters.status")}
-            data-testid="other-edr-filter-status"
-            value={statusFilter}
-            onChange={(e) => {
-              setOffset(0);
-              setStatusFilter(e.target.value as "open" | "all" | EdrDetectionStatus);
-            }}
-          >
-            <option value="open">{t("securityOtherEdr.filters.openDefault")}</option>
-            <option value="all">{t("securityOtherEdr.filters.allStatuses")}</option>
-            {EDR_DETECTION_STATUSES.filter((s) => s !== "open").map((s) => (
-              <option key={s} value={s}>
-                {t(/* i18n-dynamic */ `securityOtherEdr.statuses.${s}`)}
-              </option>
-            ))}
-          </FilterSelect>
-          <FilterSelect
-            label={t("securityOtherEdr.filters.provider")}
-            data-testid="other-edr-filter-provider"
-            value={providerFilter}
-            onChange={(e) => {
-              setOffset(0);
-              setProviderFilter(e.target.value);
-            }}
-          >
-            <option value="all">{t("securityOtherEdr.filters.allProviders")}</option>
-            {providerKeys.map((key) => (
-              <option key={key} value={key}>
-                {providerLabels.get(key) ?? key}
-              </option>
-            ))}
-          </FilterSelect>
-          <button
-            type="button"
-            data-testid="other-edr-refresh"
-            onClick={() => void load()}
-            className="inline-flex h-10 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted"
-          >
-            <RefreshCw className="h-4 w-4" />
-            {t("securityOtherEdr.refresh")}
-          </button>
-        </div>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2" data-testid="other-edr-status-strip">
-        {status.providers.map((p) => (
-          <StatusStrip key={`${p.provider}-${p.connectionId ?? "org"}`} p={p} />
-        ))}
-      </div>
-
-      {showBanner && (
-        <div
-          role="status"
-          data-testid="other-edr-coverage-banner"
-          className="rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-sm text-blue-900 dark:text-blue-200"
-        >
-          <div className="flex items-center gap-2 font-medium">
-            <Info className="h-4 w-4" />
-            {t("securityOtherEdr.coverageHeading")}
-          </div>
-          {coverage.notes.length > 0 && (
-            <ul className="mt-1 list-disc space-y-0.5 pl-6">
-              {coverage.notes.map((note, i) => (
-                <li key={i}>{note}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="other-edr-error"
-        >
-          {error}
-        </div>
-      )}
-
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t("securityOtherEdr.table.provider")}</th>
-              <th className="px-4 py-3">{t("securityOtherEdr.table.detection")}</th>
-              <th className="px-4 py-3">{t("securityOtherEdr.table.severity")}</th>
-              <th className="px-4 py-3">{t("securityOtherEdr.table.status")}</th>
-              <th className="px-4 py-3">{t("securityOtherEdr.table.device")}</th>
-              <th className="px-4 py-3">{t("securityOtherEdr.table.detected")}</th>
-              <th className="px-4 py-3">{t("securityOtherEdr.table.actions")}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t("securityOtherEdr.loading")}
-                  </span>
-                </td>
-              </tr>
-            ) : rows.length === 0 && !error ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  data-testid="other-edr-empty"
-                  className="px-4 py-8 text-center text-sm text-muted-foreground"
-                >
-                  {coverage.partial
-                    ? t("securityOtherEdr.emptyPartial")
-                    : t("securityOtherEdr.empty")}
-                </td>
-              </tr>
-            ) : (
-              rows.map((d) => {
-                const promoted = d.promotedIncidentId;
-                return (
-                  <tr key={d.id} data-testid={`other-edr-row-${d.id}`} className="text-sm">
-                    <td className="px-4 py-3">
-                      <span className="inline-flex rounded-full border bg-muted px-2.5 py-1 text-xs font-semibold">
-                        {d.providerLabel}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {d.threatName ?? d.title ?? t("securityOtherEdr.unnamedDetection")}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={cn(
-                          "inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold",
-                          badgeClass(d.severity, severityBadge),
-                        )}
-                      >
-                        {t(/* i18n-dynamic */ `securityOtherEdr.severities.${d.severity}`)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={cn(
-                          "inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold",
-                          badgeClass(d.status, statusBadge),
-                        )}
-                      >
-                        {t(/* i18n-dynamic */ `securityOtherEdr.statuses.${d.status}`)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {d.breezeDeviceId ? (
-                        <div data-testid={`other-edr-device-link-${d.id}`}>
-                          <DeviceCell
-                            device={{ id: d.breezeDeviceId, name: d.deviceName ?? d.breezeDeviceId }}
-                            showOrg={false}
-                          />
-                        </div>
-                      ) : (
-                        <span className="inline-flex items-center gap-2">
-                          <span>{d.deviceName ?? "-"}</span>
-                          {d.detached && (
-                            <span
-                              data-testid={`other-edr-detached-${d.id}`}
-                              className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
-                            >
-                              {t("securityOtherEdr.detached")}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatWhen(d.detectedAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      {promoted ? (
-                        <a
-                          href={`/incidents/${promoted}`}
-                          data-testid={`other-edr-promoted-${d.id}`}
-                          className="text-xs font-medium text-primary hover:underline"
-                        >
-                          {t("securityOtherEdr.promoted")}
-                        </a>
-                      ) : alreadyPromoted.has(d.id) ? (
-                        <span
-                          data-testid={`other-edr-already-promoted-${d.id}`}
-                          className="text-xs text-muted-foreground"
-                        >
-                          {t("securityOtherEdr.alreadyPromoted")}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          data-testid={`other-edr-promote-${d.id}`}
-                          onClick={() => void promote(d)}
-                          disabled={promotingId === d.id}
-                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                        >
-                          {promotingId === d.id && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          )}
-                          {t("securityOtherEdr.promoteToIncident")}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
+    <>
+      <EdrFindingList
+        id="other-edr"
+        tab="other-edr"
+        list={list}
+        title={t("securityOtherEdr.title")}
+        count={(count) => t("edrFindings.detectionCount", { count })}
+        labels={{
+          name: t("securityOtherEdr.table.detection"),
+          extra: t("securityOtherEdr.table.provider"),
+          at: t("securityOtherEdr.table.detected"),
+        }}
+        providers={providers}
+        describe={describe}
+        renderActions={(d) => promotion.renderAction({
+          id: d.id,
+          incidentId: d.promotedIncidentId,
+          request: () => ({
+            id: d.id,
+            threat: d.threatName ?? d.title,
+            device: deviceDisplayLabel(d.deviceDisplayName, d.deviceName, ""),
+            input: edrDetectionToIncident(d),
+          }),
+        })}
+        onRefresh={() => {
+          list.reload();
+          onRefresh?.();
+        }}
+        notes={
+          <>
+            {!list.held && !statusChosen && (
+              <p className="text-sm text-muted-foreground" data-testid="other-edr-open-only">{t("edrFindings.openOnly")}</p>
             )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">
-          {t("securityOtherEdr.showing", { from, to, total })}
-        </p>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            data-testid="other-edr-prev"
-            disabled={offset === 0 || loading}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-            className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
-          >
-            {t("securityOtherEdr.previous")}
-          </button>
-          <button
-            type="button"
-            data-testid="other-edr-next"
-            disabled={offset + PAGE_SIZE >= total || loading}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-            className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
-          >
-            {t("securityOtherEdr.next")}
-          </button>
-        </div>
-      </div>
-    </div>
+            <div className="grid gap-3 md:grid-cols-2" data-testid="other-edr-status-strip">
+              {status.providers.map((p) => (
+                <StatusStrip
+                  key={`${p.provider}-${p.connectionId ?? "org"}`}
+                  p={p}
+                  alone={status.providers.filter((other) => other.provider === p.provider).length === 1}
+                />
+              ))}
+            </div>
+            {(coverage.partial || coverage.notes.length > 0) && (
+              <div
+                role="status"
+                data-testid="other-edr-coverage-banner"
+                className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary-ink"
+              >
+                <div className="flex items-center gap-2 font-medium">
+                  <Info className="h-4 w-4" />
+                  {t("securityOtherEdr.coverageHeading")}
+                </div>
+                {coverage.notes.length > 0 && (
+                  <ul className="mt-1 list-disc space-y-0.5 pl-6">
+                    {coverage.notes.map((note, i) => <li key={i}>{note}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+          </>
+        }
+        errorTitle={t("securityOtherEdr.loadFailed")}
+        empty={list.filtered ? (
+          <>
+            <NoMatchState object={t("edrFindings.detections")} onClearFilters={list.bar.clearFilters} testId="other-edr-no-match" />
+            {coverage.partial && <p className="mt-2 text-center text-sm text-muted-foreground">{t("securityOtherEdr.emptyPartial")}</p>}
+          </>
+        ) : (
+          <EmptyState title={coverage.partial ? t("securityOtherEdr.emptyPartial") : t("edrFindings.noneOpen")} testId="other-edr-empty" />
+        )}
+      />
+      {promotion.dialog}
+    </>
   );
 }

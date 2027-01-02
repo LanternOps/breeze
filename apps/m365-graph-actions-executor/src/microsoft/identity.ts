@@ -1,5 +1,7 @@
+import type { IdentityFailureReason } from '@breeze/shared/m365';
 import {
   createRemoteJWKSet,
+  errors as joseErrors,
   jwtVerify,
   type CryptoKey,
   type JWTPayload,
@@ -27,7 +29,8 @@ export type MicrosoftIdentityFailureCode =
 export class MicrosoftIdentityFailure extends Error {
   override readonly name = 'MicrosoftIdentityFailure';
 
-  constructor(readonly code: MicrosoftIdentityFailureCode) {
+  /** `reason` only with `identity_token_invalid`. */
+  constructor(readonly code: MicrosoftIdentityFailureCode, readonly reason?: IdentityFailureReason) {
     super(code);
   }
 }
@@ -53,8 +56,32 @@ const microsoftJwks = createRemoteJWKSet(new URL(MICROSOFT_JWKS_URL), {
   cooldownDuration: 30 * 1_000,
 });
 
-function failure(code: MicrosoftIdentityFailureCode): MicrosoftIdentityFailure {
+function failure(code: Exclude<MicrosoftIdentityFailureCode, 'identity_token_invalid'>): MicrosoftIdentityFailure {
   return new MicrosoftIdentityFailure(code);
+}
+
+function invalid(reason: IdentityFailureReason): MicrosoftIdentityFailure {
+  return new MicrosoftIdentityFailure('identity_token_invalid', reason);
+}
+
+/** Only the kind of the error and the name of the claim are read, never a value. */
+function verificationFailureReason(error: unknown): IdentityFailureReason {
+  if (error instanceof joseErrors.JWTExpired) return 'token_expired';
+  if (error instanceof joseErrors.JWTClaimValidationFailed) {
+    if (error.reason === 'missing') return error.claim === 'wids' ? 'roles_claim_missing' : 'claim_missing';
+    if (error.claim === 'aud') return 'audience_mismatch';
+    return error.claim === 'nbf' ? 'token_expired' : 'token_malformed';
+  }
+  if (
+    error instanceof joseErrors.JWSSignatureVerificationFailed
+    || error instanceof joseErrors.JWKSNoMatchingKey
+    || error instanceof joseErrors.JOSEAlgNotAllowed
+  ) {
+    return 'signature_invalid';
+  }
+  if (error instanceof joseErrors.JWSInvalid || error instanceof joseErrors.JWTInvalid) return 'token_malformed';
+  // What is left is the read of Microsoft's signing keys.
+  return 'signing_keys_unavailable';
 }
 
 function canonicalExpectedGuid(value: string): boolean {
@@ -94,7 +121,7 @@ export async function verifyMicrosoftAdminIdentity(
     || typeof idToken !== 'string'
     || idToken.length === 0
   ) {
-    throw failure('identity_token_invalid');
+    throw invalid('request_invalid');
   }
 
   let payload: JWTPayload;
@@ -110,8 +137,8 @@ export async function verifyMicrosoftAdminIdentity(
     } else {
       ({ payload } = await jwtVerify(idToken, microsoftJwks, options));
     }
-  } catch {
-    throw failure('identity_token_invalid');
+  } catch (error) {
+    throw invalid(verificationFailureReason(error));
   }
 
   const tenantId = canonicalClaimGuid(payload.tid);
@@ -127,17 +154,17 @@ export async function verifyMicrosoftAdminIdentity(
   if (
     !tenantId
     || !administratorObjectId
-    || payload.iss !== expectedIssuer
-    || payload.aud !== expected.clientId
     || typeof payload.sub !== 'string'
     || payload.sub.length === 0
-    || payload.nonce !== expected.nonce
     || !Number.isSafeInteger(payload.exp)
     || !Number.isSafeInteger(payload.nbf)
     || !roles
   ) {
-    throw failure('identity_token_invalid');
+    throw invalid('token_malformed');
   }
+  if (payload.iss !== expectedIssuer) throw invalid('issuer_mismatch');
+  if (payload.aud !== expected.clientId) throw invalid('audience_mismatch');
+  if (payload.nonce !== expected.nonce) throw invalid('nonce_mismatch');
 
   if (expected.expectedTenantId !== null && tenantId !== expected.expectedTenantId) {
     throw failure('tenant_mismatch');

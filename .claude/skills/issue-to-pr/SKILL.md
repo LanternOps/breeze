@@ -171,7 +171,7 @@ node-pinned commands: `PATH=$HOME/.nvm/versions/node/v26.15.0/bin:$PATH`.
 - Run `pnpm pre-pr` directly and resolve every failure before local review. It queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait.
   `pnpm pre-pr` type-checks each changed package. For changes under `apps/web`,
   including `.astro` files, it runs `pnpm exec astro check`.
-- Go changes: `cd agent && go test -race ./internal/<pkg>/...`.
+- Go changes: `cd agent && go test -race ./internal/<pkg>/...`. For `internal/heartbeat`, run `scripts/dev/heavy --slots 4 -- scripts/dev/go-race ./internal/heartbeat` from the repo root instead.
 
 Do not proceed to the ready comment on red tests. **REQUIRED SUB-SKILL:**
 `superpowers:verification-before-completion`.

@@ -8,7 +8,7 @@
 // route rejects them, so offering them here would 400 with no explanation.
 // assetTypeGroups.test.ts pins the list against the route's enum.
 
-import type { DiscoveredAssetType } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAssetType } from '@/components/networkAssets/assetTypes';
 
 export const ASSET_TYPE_GROUPS = [
   {

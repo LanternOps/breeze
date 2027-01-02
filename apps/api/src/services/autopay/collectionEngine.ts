@@ -8,11 +8,12 @@ import {autopaySetupAttempts} from '../../db/schema/autopaySetupAttempts';
 import { captureException } from '../sentry';
 import { classifyCollectionFailure } from './failureClassifier';
 import { retryAt } from './retryDates';
+import { partnersBehindUtcDay } from '../partnerCalendarDay';
 import { enqueueAttemptNotice, enqueueMethodUnusableNotice, noticeDedupeKey, notifyPaymentAttention } from './paymentNotices';
 import { resolveMergedOrgIds } from '../orgMergeProvenance';
 import { requestInvoiceSessionRevocation } from '../stripeSessionRevocation';
 import { collectionFenced, finalizeInvoiceControl, isControllableSchedule, pendingInvoiceControl } from './collectionControl';
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte, notExists, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { invoices, invoiceLines, contracts, organizations, partners, orgAutopayEnrollments, orgPaymentMethods,
   invoiceAutopaySchedules, invoiceCollectionAttempts, invoiceStripePayments, billingNoticeOutbox, billingLinkTokens } from '../../db/schema';
@@ -1250,15 +1251,21 @@ export async function runAutopayCollection(now = new Date()): Promise<{ attempte
   let attempted = 0;
   let deferred = 0;
   let cursor: string | undefined;
+  // collect_on is the partner's calendar day: while it is still the day before
+  // there, a charge announced for today (UTC) would be a day early.
+  const today = now.toISOString().slice(0,10);
+  const behind = await withSystemDbAccessContext(() => partnersBehindUtcDay(now));
   const errors:unknown[]=[];
   let total=0;
   for (;;) {
     const due = await withSystemDbAccessContext(() => db.select({id:invoiceAutopaySchedules.id,
       invoiceId:invoiceAutopaySchedules.invoiceId,orgId:invoiceAutopaySchedules.orgId}).from(invoiceAutopaySchedules).where(and(
       inArray(invoiceAutopaySchedules.state,['scheduled','retry_scheduled']),
-      lte(invoiceAutopaySchedules.collectOn,now.toISOString().slice(0,10)),
+      lte(invoiceAutopaySchedules.collectOn,today),
       or(isNull(invoiceAutopaySchedules.nextAttemptAt),lte(invoiceAutopaySchedules.nextAttemptAt,now)),
       cursor ? gt(invoiceAutopaySchedules.id,cursor) : undefined,
+      behind.length ? or(lt(invoiceAutopaySchedules.collectOn,today), notExists(db.select({one:sql`1`}).from(invoices)
+        .where(and(eq(invoices.id,invoiceAutopaySchedules.invoiceId),inArray(invoices.partnerId,behind))))) : undefined,
     )).orderBy(asc(invoiceAutopaySchedules.id)).limit(200));
     if (!due.length) break;
     for (const row of due) {

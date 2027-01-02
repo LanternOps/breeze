@@ -30,6 +30,11 @@ const { resolveMock, inserted, contextCalls, dbMock, writes } = vi.hoisted(() =>
 
 vi.mock('../db', () => ({
   db: dbMock,
+  getCurrentDbAccessContext: () => undefined,
+  withDbTransactionIfHeld: async (fn: () => Promise<unknown>) => {
+    contextCalls.push('withDbTransactionIfHeld');
+    return fn();
+  },
   runOutsideDbContext: (fn: () => unknown) => {
     contextCalls.push('runOutsideDbContext');
     return fn();
@@ -49,7 +54,10 @@ vi.mock('./featureConfigResolver', () => ({
 
 import {
   buildRestorePointRequest,
+  discardRecordedRestorePointRequest,
   discardRestorePointRequest,
+  recordRestorePointRequest,
+  resolveRestorePointRequest,
   linkRestorePointCommand,
   type BuildRestorePointRequestInput,
 } from './restorePointRequest';
@@ -247,6 +255,41 @@ describe('ledger helpers', () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]!.op).toBe('delete');
     expect(boundValues(writes[0]!.where)).toEqual([BLOCK.requestId, 'requested']);
+  });
+
+  // #15416: a script dispatch decides before its first write and records on its own transaction.
+  it('resolve writes nothing; record writes the same row build would, on the held transaction', async () => {
+    mockResolved({ beforeScripts: true });
+    const block = await resolveRestorePointRequest(base);
+    expect(block).toMatchObject({ enabled: true });
+    expect(inserted).toHaveLength(0);
+    contextCalls.length = 0;
+    await recordRestorePointRequest(block, { ...base, deviceCommandId: 'cmd-1', scriptExecutionId: 'exec-1' });
+    expect(contextCalls).toEqual(['withSystemDbAccessContext', 'withDbTransactionIfHeld', 'insert']);
+    expect(inserted).toEqual([expect.objectContaining({
+      requestId: block!.requestId, status: 'requested', deviceCommandId: 'cmd-1', scriptExecutionId: 'exec-1',
+      policyRevision: block!.policyRevision || null, requestedAt: new Date(block!.resolvedAt),
+    })]);
+  });
+
+  it('record and discardRecorded are no-ops without a requested checkpoint', async () => {
+    for (const block of [null, { ...BLOCK, enabled: false }]) {
+      await recordRestorePointRequest(block, base);
+      await discardRecordedRestorePointRequest(block);
+    }
+    expect(inserted).toHaveLength(0);
+    expect(writes).toHaveLength(0);
+  });
+
+  it('discardRecorded deletes on the held transaction, and swallows its own failure', async () => {
+    contextCalls.length = 0;
+    await discardRecordedRestorePointRequest(BLOCK);
+    expect(contextCalls).not.toContain('runOutsideDbContext');
+    expect(boundValues(writes[0]!.where)).toEqual([BLOCK.requestId, 'requested']);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    dbMock.delete.mockImplementationOnce(() => ({ where: vi.fn(async () => { throw new Error('db down'); }) }) as any);
+    await expect(discardRecordedRestorePointRequest(BLOCK)).resolves.toBeUndefined();
+    expect(captureMock).toHaveBeenCalledTimes(1);
   });
 
   it('discard and link are no-ops for null and enabled:false blocks', async () => {

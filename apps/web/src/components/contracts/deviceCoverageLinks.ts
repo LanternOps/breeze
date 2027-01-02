@@ -1,6 +1,7 @@
 // The one producer of coverage-notice deep links (#3205 W06). Built with the
 // devices list's OWN hash writer so producer and consumer cannot drift:
 // `#orgId=…` (the org switcher's) + the list's `filters` and `class` (C8).
+import { withRemovedInHash } from '../devices/list/removedDevices';
 import { devicesListHref } from '../devices/list/devicesHref';
 import { isOrgIdForHash } from '../devices/orgIdShape';
 import { DEVICE_ROLES } from '@/lib/deviceRoles';
@@ -18,6 +19,14 @@ export function siteDevicesHref(orgId: string, siteId: string): string | null {
     cls: 'agent',
     filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: siteId }] },
   });
+}
+
+/** The same list with the removed devices shown: the ones that keep a site from being deleted. */
+export function siteRemovedDevicesHref(orgId: string, siteId: string): string | null {
+  const href = siteDevicesHref(orgId, siteId);
+  if (!href) return null;
+  const [path, hash] = href.split('#');
+  return `${path}${withRemovedInHash(`#${hash}`, true)}`;
 }
 
 /** The devices list filtered to one device role, in one org. Returns null for a

@@ -460,7 +460,7 @@ describe('processAlertNotifications — partner-wide rail fan-out (#2130)', () =
     expect(sendJobs.length).toBe(1);
     expect(sendJobs[0]!.data.channelId).toBe(channelId);
     expect(escalationJobs.filter((job) => job.data.type === 'escalation-event').map((job) => job.data))
-      .toEqual([{ type: 'escalation-event', alertId, escalationStep: 1, escalationPolicyId: policy!.id }]);
+      .toEqual([{ type: 'escalation-event', alertId, escalationStep: 1, escalationPolicyId: policy!.id, dueAt: expect.any(String), nextDueAt: null, channelIds: [channelId], userIds: [] }]);
     expect(escalationJobs.length).toBe(2);
     for (const job of escalationJobs) {
       await job.remove();

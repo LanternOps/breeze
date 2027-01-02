@@ -15,9 +15,9 @@
  *   send_email_reason is stamped 'send_failed' so the UI can show a persistent
  *   "scheduled send failed" banner — the user saw a success toast at schedule
  *   time and may be long gone, so an ephemeral signal is not enough.
- * - the job is lost entirely (Redis flush): nothing runs, so the stale
- *   schedule columns survive; the UI treats a past send_scheduled_at on a
- *   draft as "not scheduled" and restores the Send button.
+ * - the job is gone: nothing runs. The quote sweep (services/quoteSendRecovery.ts)
+ *   finds the overdue schedule on the row, clears it and stamps the same
+ *   'schedule_failed'. It never sends: recipients and message are in the job only.
  *
  * Ownership is an atomic DB claim on send_job_id (unique per schedule): the
  * worker, an undo, a reschedule, and a direct send each take the row's jobId

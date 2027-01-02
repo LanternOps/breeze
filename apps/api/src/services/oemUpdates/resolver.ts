@@ -53,6 +53,8 @@ export type ResolvedOemUpdatesLink = {
   configPolicyId: string;
   /** The policy whose assignment won for this device. */
   assignedPolicyId: string;
+  /** Its name, read for one device only. */
+  assignedPolicyName?: string;
   settings: OemUpdatesInlineSettings;
   /** True when the stored settings did not parse and `settings` are the disabled defaults. */
   invalidStoredSettings: boolean;
@@ -66,6 +68,7 @@ function toResolved(winner: {
   linkId: string;
   sourcePolicyId: string;
   assignedPolicyId: string;
+  assignedPolicyName?: string;
   inlineSettings: unknown;
   linkUpdatedAt?: Date | null;
   assignmentCreatedAt?: Date | null;
@@ -93,6 +96,7 @@ function toResolved(winner: {
     linkId: winner.linkId,
     configPolicyId: winner.sourcePolicyId,
     assignedPolicyId: winner.assignedPolicyId,
+    ...(winner.assignedPolicyName ? { assignedPolicyName: winner.assignedPolicyName } : {}),
     settings: parsed.success ? parsed.data : (OEM_UPDATES_POLICY_DEFAULTS as OemUpdatesInlineSettings),
     invalidStoredSettings: !parsed.success,
   };
@@ -112,6 +116,7 @@ export async function resolveOemUpdatesLinkForDevice(deviceId: string): Promise<
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       linkUpdatedAt: configPolicyEffectiveFeatureLinks.updatedAt,
       assignedPolicyId: configurationPolicies.id,
+      assignedPolicyName: configurationPolicies.name,
       assignmentLevel: configPolicyAssignments.level,
       assignmentPriority: configPolicyAssignments.priority,
       assignmentCreatedAt: configPolicyAssignments.createdAt,

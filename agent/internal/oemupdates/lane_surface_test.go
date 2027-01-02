@@ -79,6 +79,7 @@ func newSurfaceRig(t *testing.T) *surfaceRig {
 		manageBde:      boundManageBde,
 	}
 	rig.bootAt = rig.clock.Now().Add(-24 * time.Hour)
+	rig.runFixture.bootAt = func() time.Time { return rig.bootAt }
 	rig.deps.Power = fakePower{status: rig.power}
 	rig.guardDeps = bitlockerguard.Deps{
 		Store:    rig.store,
@@ -456,7 +457,9 @@ func TestSurfaceRunBeforeTheOwedRebootSaysARebootIsOwed(t *testing.T) {
 	rig.searches = 0
 	rig.pending = false // Windows set no flag; the lane staged on its own judgment
 	res := rig.runIt(t)
-	if res.Outcome != OutcomeBlockedRebootPending || !res.RebootRequired || code(res) != "bitlocker_guard_open" {
+	// The flash guard's restart hold (#14541) answers first; the lane's own
+	// BitLocker check would give the same outcome.
+	if res.Outcome != OutcomeBlockedRebootPending || !res.RebootRequired || code(res) != "firmware_awaiting_restart" {
 		t.Fatalf("second run = %+v", res)
 	}
 	if rig.searches != 0 {
@@ -464,6 +467,7 @@ func TestSurfaceRunBeforeTheOwedRebootSaysARebootIsOwed(t *testing.T) {
 	}
 	// Rebooted, guard still settling: nothing is owed any more, so try again later.
 	rig.bootAt = rig.clock.Now().Add(time.Hour)
+	rig.clock.Set(rig.bootAt.Add(time.Minute)) // the machine is up again
 	res = rig.runIt(t)
 	if res.Outcome != OutcomeRetryLater || res.RebootRequired {
 		t.Fatalf("after the reboot = %+v", res)
@@ -966,7 +970,9 @@ func TestResumeBitLockerPastTheDeadlineReports(t *testing.T) {
 	rig.updates = []patching.DriverUpdate{fwUpdate("f1")}
 	rig.runIt(t)
 	logs := captureLogs(t)
-	rig.guardDeps.Now = func() time.Time { return rig.clock.Now().Add(bitlockerguard.ResumeDeadline) }
+	// The clock moves for the flash guard too: its restart hold ended at its TTL
+	// long before the BitLocker deadline.
+	rig.clock.Set(rig.clock.Now().Add(bitlockerguard.ResumeDeadline))
 	r, err := ResumeBitLocker(context.Background(), rig.deps, rig.guardDeps)
 	if err != nil || r.Reason != bitlockerguard.ReasonDeadline {
 		t.Fatalf("res=%+v err=%v", r, err)

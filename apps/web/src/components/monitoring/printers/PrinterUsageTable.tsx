@@ -1,12 +1,14 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Loader2 } from 'lucide-react';
 import type { PageBreak, PrinterUsageOrg, PrinterUsageRow } from '@breeze/shared';
 import { ResponsiveTable, DataCard, CardField } from '../../shared/ResponsiveTable';
+import { EntityLink, entityHref } from '../../shared/EntityLink';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { LoadingLine, printerHref } from './PrinterSuppliesTable';
 
-const DASH = '–';
+const NOT_REPORTED = <MissingValue reason="notReported" />;
 const BREAK_KEYS: Record<PageBreak['kind'], string> = {
   reset: 'printers.usage.break.reset',
   implausible_jump: 'printers.usage.break.implausibleJump',
@@ -14,16 +16,34 @@ const BREAK_KEYS: Record<PageBreak['kind'], string> = {
 
 const shortDate = (date: string) => formatDate(`${date}T00:00:00Z`, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const rowKey = (row: PrinterUsageRow) => `${row.assetId}-${row.serialNumber ?? 'none'}`;
-const num = (value: number | null) => (value === null ? DASH : formatNumber(value));
+const num = (value: number | null) => (value === null ? NOT_REPORTED : formatNumber(value));
+const printerHref = (assetId: string) => entityHref('networkDevice', assetId);
+
+function LoadingLine() {
+  const { t } = useTranslation('monitoring');
+  return (
+    <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      {t('printers.loading')}
+    </div>
+  );
+}
 
 /**
  * Pages printed per printer over the period, grouped by organization. A
  * printer that reported two serial numbers is two rows: each is a different
  * physical device whose counter must not be differenced against the other.
  */
-export function PrinterUsageTable({ orgs, days, loading = false }: {
+export function PrinterUsageTable({ orgs, siteIds, days, truncated = false, loading = false }: {
   orgs: readonly PrinterUsageOrg[];
+  /** The site of a printer by asset id: the report names the site only. */
+  siteIds?: ReadonlyMap<string, string>;
   days: number;
+  /**
+   * The report was cut (`truncated` of the usage answer, which does not say
+   * which part): replacements may be missing, so nothing claims all of them.
+   */
+  truncated?: boolean;
   loading?: boolean;
 }) {
   const { t } = useTranslation('monitoring');
@@ -32,7 +52,7 @@ export function PrinterUsageTable({ orgs, days, loading = false }: {
   const orgTotal = (org: PrinterUsageOrg) => [
     t('printers.usage.orgTotal.pages', { count: org.totalPages, formatted: formatNumber(org.totalPages) }),
     t('printers.usage.orgTotal.printers', { count: org.printerCount, formatted: formatNumber(org.printerCount) }),
-    t('printers.usage.orgTotal.replaced', { count: org.replacements, formatted: formatNumber(org.replacements) }),
+    ...(truncated ? [] : [t('printers.usage.orgTotal.replaced', { count: org.replacements, formatted: formatNumber(org.replacements) })]),
   ].join(', ');
 
   const renderName = (row: PrinterUsageRow) => (
@@ -46,8 +66,13 @@ export function PrinterUsageTable({ orgs, days, loading = false }: {
     </div>
   );
 
+  const renderSite = (row: PrinterUsageRow) => (row.siteName
+    ? <EntityLink kind="site" id={siteIds?.get(row.assetId) ?? ''} name={row.siteName} tone="muted" />
+    // Every printer has a site, so only its name can be missing.
+    : <MissingValue reason="unknown" />);
+
   const renderReplaced = (row: PrinterUsageRow) => (row.replaced.length === 0
-    ? <span className="text-muted-foreground">{DASH}</span>
+    ? <MissingValue reason={truncated ? 'unknown' : 'none'} />
     : (
       <div className="space-y-0.5">
         {row.replaced.map((r) => (
@@ -98,15 +123,15 @@ export function PrinterUsageTable({ orgs, days, loading = false }: {
             <tbody key={org.orgId} className="divide-y" data-testid={`printers-usage-org-${org.orgId}`}>
               <tr className="bg-muted/20">
                 <td colSpan={9} className="px-4 py-2">
-                  <span className="font-semibold">{org.orgName}</span>
+                  <EntityLink kind="org" id={org.orgId} name={org.orgName} className="font-semibold" />
                   <span className="ml-3 text-xs text-muted-foreground">{orgTotal(org)}</span>
                 </td>
               </tr>
               {org.printers.map((row) => (
                 <tr key={rowKey(row)} data-testid={`printer-usage-row-${rowKey(row)}`}>
                   <td className={td}>{renderName(row)}</td>
-                  <td className={`${td} text-muted-foreground`}>{row.siteName ?? DASH}</td>
-                  <td className={`${td} font-mono text-xs`}>{row.serialNumber ?? DASH}</td>
+                  <td className={`${td} text-muted-foreground`}>{renderSite(row)}</td>
+                  <td className={`${td} font-mono text-xs`}>{row.serialNumber ?? NOT_REPORTED}</td>
                   <td className={tdNum}>{num(row.startCount)}</td>
                   <td className={tdNum}>{num(row.endCount)}</td>
                   <td className={`${tdNum} font-medium`}>{formatNumber(row.pages)}</td>
@@ -122,15 +147,15 @@ export function PrinterUsageTable({ orgs, days, loading = false }: {
       cards={loading ? <LoadingLine /> : orgs.map((org) => (
         <Fragment key={org.orgId}>
           <div className="px-1 pt-2">
-            <div className="font-semibold">{org.orgName}</div>
+            <EntityLink kind="org" id={org.orgId} name={org.orgName} className="font-semibold" />
             <div className="text-xs text-muted-foreground">{orgTotal(org)}</div>
           </div>
           {org.printers.map((row) => (
             <DataCard key={rowKey(row)}>
               <div data-testid={`printer-usage-row-${rowKey(row)}`} className="space-y-2">
                 {renderName(row)}
-                <CardField label={t('printers.columns.site')}>{row.siteName ?? DASH}</CardField>
-                <CardField label={t('printers.usage.columns.serial')}>{row.serialNumber ?? DASH}</CardField>
+                <CardField label={t('printers.columns.site')}>{renderSite(row)}</CardField>
+                <CardField label={t('printers.usage.columns.serial')}>{row.serialNumber ?? NOT_REPORTED}</CardField>
                 <CardField label={t('printers.usage.columns.startCount')}>{num(row.startCount)}</CardField>
                 <CardField label={t('printers.usage.columns.endCount')}>{num(row.endCount)}</CardField>
                 <CardField label={t('printers.usage.columns.pages')}>{formatNumber(row.pages)}</CardField>

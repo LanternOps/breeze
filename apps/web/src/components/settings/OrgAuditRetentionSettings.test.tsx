@@ -60,6 +60,19 @@ describe('OrgAuditRetentionSettings', () => {
     expect(screen.queryByTestId('org-audit-retention-unconfigured')).toBeNull();
   });
 
+  it('keeps a number typed while the save runs', async () => {
+    mockApi({ orgId: ORG_ID, configured: true, retentionDays: 90, lastCleanupAt: null });
+    const onSaving = vi.fn();
+    render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSaving={onSaving} onSave={onSave} />);
+    const field = (await screen.findByTestId('org-audit-retention-days')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: '400' } });
+    fireEvent.click(screen.getByTestId('org-audit-retention-save'));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.change(field, { target: { value: '500' } });
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(field.value).toBe('500');
+  });
+
   it('shows the enforced window in the field, with the pending one and its date beside it', async () => {
     mockApi({
       orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null,
@@ -197,8 +210,11 @@ describe('OrgAuditRetentionSettings', () => {
     mockApi({ orgId: ORG_ID, configured: true, retentionDays: 90, lastCleanupAt: null });
     render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('org-audit-retention-days')).toBeInTheDocument());
+    expect(onDirty).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('org-audit-retention-days'), { target: { value: '120' } });
-    expect(onDirty).toHaveBeenCalled();
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByTestId('org-audit-retention-days'), { target: { value: '90' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 
   it('save button is disabled while saving', async () => {

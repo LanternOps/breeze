@@ -500,7 +500,7 @@ describe('unifiSyncService.applySyncData: one site failing keeps the other site'
   runDb('the failed site is rolled back with its counts, the other site is written, the run is partial', async () => {
     const t = await tenant();
     const secondSite = await createSite({ orgId: t.orgId });
-    const [integration] = await getTestDb().insert(unifiIntegrations).values({ partnerId: t.partnerId, apiKeyEncrypted: 'k' }).returning({ id: unifiIntegrations.id });
+    const [integration] = await getTestDb().insert(unifiIntegrations).values({ partnerId: t.partnerId }).returning({ id: unifiIntegrations.id });
     const mappings = await getTestDb().insert(unifiSiteMappings).values([t.siteId, secondSite.id].map((siteId, index) => ({
       integrationId: integration!.id, orgId: t.orgId, siteId, unifiHostId: `host-${index}`, unifiSiteId: `site-${index}`,
     }))).returning();

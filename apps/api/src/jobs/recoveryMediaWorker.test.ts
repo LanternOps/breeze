@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const CLAIMED_AT = new Date('2026-12-01T00:00:00.000Z');
 const shared = vi.hoisted(() => ({
   getJobMock: vi.fn(),
   addMock: vi.fn(),
@@ -52,7 +53,7 @@ describe('recovery media queueing', () => {
     vi.clearAllMocks();
     shared.getJobMock.mockResolvedValue(null);
     shared.addMock.mockResolvedValue({ id: 'queue-job-1' });
-    shared.authorizeAndClaimMock.mockResolvedValue(true);
+    shared.authorizeAndClaimMock.mockResolvedValue(CLAIMED_AT);
     shared.buildMock.mockResolvedValue(undefined);
     shared.recordFailureMock.mockResolvedValue(undefined);
     await shutdownRecoveryMediaWorker();
@@ -79,8 +80,8 @@ describe('recovery media queueing', () => {
     'api_key',
     'oauth_grant',
     'ai_agent',
-  ])('reloads and claims durable %s authority before invoking the builder', async (principalKind) => {
-    shared.authorizeAndClaimMock.mockResolvedValueOnce({ claimed: true, principalKind });
+  ])('reloads and claims durable %s authority before invoking the builder', async (_principalKind) => {
+    shared.authorizeAndClaimMock.mockResolvedValueOnce(CLAIMED_AT);
 
     await processRecoveryMediaBuildJob({
       id: 'job-1',
@@ -92,7 +93,7 @@ describe('recovery media queueing', () => {
     expect(shared.authorizeAndClaimMock.mock.invocationCallOrder[0]).toBeLessThan(
       shared.buildMock.mock.invocationCallOrder[0]!,
     );
-    expect(shared.buildMock).toHaveBeenCalledWith('artifact-1');
+    expect(shared.buildMock).toHaveBeenCalledWith('artifact-1', CLAIMED_AT);
   });
 
   it('turns a durable known denial into an unrecoverable job with zero builder effects', async () => {
@@ -122,7 +123,7 @@ describe('recovery media queueing', () => {
   });
 
   it('retries a stale authorization-subject claim conflict without invoking the builder', async () => {
-    shared.authorizeAndClaimMock.mockResolvedValueOnce(false);
+    shared.authorizeAndClaimMock.mockResolvedValueOnce(null);
 
     await expect(processRecoveryMediaBuildJob({
       id: 'job-1',
@@ -145,7 +146,7 @@ describe('recovery media queueing', () => {
     await expect(processRecoveryMediaBuildJob(job)).rejects.toBe(failure);
     await processRecoveryMediaBuildJob(job);
 
-    expect(shared.recordFailureMock).toHaveBeenCalledWith('artifact-1', failure);
+    expect(shared.recordFailureMock).toHaveBeenCalledWith('artifact-1', failure, CLAIMED_AT);
     expect(shared.authorizeAndClaimMock).toHaveBeenCalledTimes(2);
   });
 });

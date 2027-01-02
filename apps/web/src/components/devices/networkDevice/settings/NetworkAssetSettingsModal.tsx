@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Info, Link2, Radio, ShieldAlert } from 'lucide-react';
 
 import { Dialog } from '@/components/shared/Dialog';
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import type { NetworkAssetExtras } from '../types';
 import { SETTINGS_SECTIONS, type SettingsSection } from './settingsHash';
 import { IdentitySection } from './IdentitySection';
@@ -28,7 +28,8 @@ export type NetworkAssetSettingsModalProps = {
   section: SettingsSection | null;
   assetId: string;
   onClose: () => void;
-  onSaved: () => void | boolean | Promise<void | boolean>;
+  /** `monitoring`: the save changed what is monitored, or by what. */
+  onSaved: (change?: { monitoring: boolean }) => void | boolean | Promise<void | boolean>;
   asset: DiscoveredAsset;
   extras: NetworkAssetExtras;
   onSectionChange: (section: SettingsSection) => void;

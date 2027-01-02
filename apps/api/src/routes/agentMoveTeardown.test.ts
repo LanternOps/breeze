@@ -6,22 +6,22 @@ const ends = vi.hoisted(() => ({
 const holds = vi.hoisted(() => ({
   terminal: vi.fn(() => false), desktop: vi.fn(() => false), tunnel: vi.fn(() => false), unattached: vi.fn(() => false), http: vi.fn(() => false),
 }));
-const readAgentPresence = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
+const readAgentPresenceBatch = vi.hoisted(() => vi.fn(async (ids: string[]): Promise<Map<string, unknown>> => new Map(ids.map((id) => [id, null]))));
 vi.mock('../db', () => ({ runOutsideDbContext: ends.outside }));
-vi.mock('../services/agentPresence', () => ({ readAgentPresence }));
+vi.mock('../services/agentPresence', () => ({ readAgentPresenceBatch }));
 vi.mock('./terminalWs', () => ({ endTerminalsOnAgentMove: ends.terminal, holdsTerminals: holds.terminal }));
 vi.mock('./desktopWs', () => ({ endDesktopRelaysOnAgentMove: ends.desktop, holdsDesktopRelays: holds.desktop }));
 vi.mock('./tunnelWs', () => ({ endTunnelsOnAgentMove: ends.tunnel, holdsTunnels: holds.tunnel }));
 vi.mock('./tunnelRelayState', () => ({ endUnattachedTunnelsOnAgentMove: ends.unattached, holdsTunnelRelays: holds.unattached }));
 vi.mock('./tunnelHttpSessions', () => ({ endHttpTunnelsOnAgentMove: ends.http, servesHttpTunnels: holds.http }));
 
-import { AGENT_RECONNECT_GRACE_MS, agentReturnedHere, isAwaitingAgentReturn } from '../services/agentReconnectGrace';
+import { __resetAgentReconnectGraceForTest, AGENT_RECONNECT_GRACE_MS, agentReturnedHere, isAwaitingAgentReturn } from '../services/agentReconnectGrace';
 import { agentSocketEnded, endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 
 const kinds = [ends.terminal, ends.desktop, ends.tunnel, ends.unattached, ends.http];
 
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2'); });
-afterEach(() => { agentReturnedHere('agent-1'); vi.unstubAllEnvs(); vi.useRealTimers(); });
+afterEach(() => { __resetAgentReconnectGraceForTest(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 describe('endRemoteSessionsOnAgentMove (#13656 W3b)', () => {
   it('with no slots configured nothing ends: a session outlives its agent\'s reconnect, as on main', () => {
@@ -52,7 +52,7 @@ describe('agentSocketEnded (#13656 W3b)', () => {
     vi.stubEnv('BREEZE_API_SLOTS', '');
     agentSocketEnded('agent-1');
     await vi.advanceTimersByTimeAsync(AGENT_RECONNECT_GRACE_MS);
-    for (const call of [...kinds, ...Object.values(holds), ends.outside, readAgentPresence]) expect(call).not.toHaveBeenCalled();
+    for (const call of [...kinds, ...Object.values(holds), ends.outside, readAgentPresenceBatch]) expect(call).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -74,7 +74,7 @@ describe('agentSocketEnded (#13656 W3b)', () => {
   });
 
   it.each(Object.keys(holds) as Array<keyof typeof holds>)('a session of any kind (%s) makes it look for the agent on another process', async (kind) => {
-    readAgentPresence.mockResolvedValueOnce({ instanceId: 'other', connectionToken: 't' });
+    readAgentPresenceBatch.mockResolvedValueOnce(new Map([['agent-1', { instanceId: 'other', connectionToken: 't' }]]));
     holds[kind].mockReturnValueOnce(true);
     agentSocketEnded('agent-1');
     await vi.advanceTimersByTimeAsync(0);
@@ -85,6 +85,6 @@ describe('agentSocketEnded (#13656 W3b)', () => {
   it('with no session it does not look', async () => {
     agentSocketEnded('agent-1');
     await vi.advanceTimersByTimeAsync(AGENT_RECONNECT_GRACE_MS);
-    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(readAgentPresenceBatch).not.toHaveBeenCalled();
   });
 });

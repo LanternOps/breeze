@@ -5,6 +5,11 @@ const PATCH_ANALYSIS_MAX_TOKENS = 512;
 
 const execFileAsync = promisify(execFile);
 
+// Deliberately narrower than the winget id rule used elsewhere
+// (WINGET_PACKAGE_ID_RE, which also allows "+", #14566). This runner puts the
+// id into a single command string that ssh hands to the test VM's remote
+// shell, so it keeps the original letters, digits, ".", "_" and "-" only. Do
+// not widen it without quoting the id for that remote shell.
 const VALID_PACKAGE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
 const VALID_VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 

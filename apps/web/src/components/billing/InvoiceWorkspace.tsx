@@ -4,17 +4,20 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { DocumentWorkspace, type DocumentTab } from './shared/DocumentWorkspace';
-import { StatusPill } from './shared/StatusPill';
-import AccessDenied from '../shared/AccessDenied';
+import { EntityLink } from '../shared/EntityLink';
+import { RecordPage, type RecordStatus } from '../shared/record';
+import ReadFailed from '../shared/ReadFailed';
 import { MarginToggle, useShowMargin } from './billingUi';
 import InvoiceEditor from './InvoiceEditor';
 import InvoiceDetail from './InvoiceDetail';
 import InvoiceDocumentPreview from './InvoiceDocument';
 import InvoiceActions from './InvoiceActions';
-import { type InvoiceDetail as InvoiceDetailData, STATUS_ROLES } from './invoiceTypes';
+import { useStaleRead } from './shared/useStaleRead';
+import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, STATUS_ROLES } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { usePageItemName } from '../layout/usePageItemName';
+import { UnsavedDraft, type DraftState } from './shared/draftWork';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../shared/states/loadError';
+import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -41,30 +44,35 @@ interface Props {
 // would misread `devices=<id>` as the tab and fall through to the default.
 // Parse segment-AWARE instead of position-aware: the tab is whichever segment
 // (in any position) matches a known tab value.
-function readTab(isDraft: boolean): Tab {
-  if (typeof window === 'undefined') return isDraft ? 'editor' : 'detail';
-  const segments = window.location.hash.replace(/^#/, '').split('&');
-  const match = segments.find((s) => TAB_LABELS.some((t) => t.value === s));
-  if (match) return match as Tab;
-  return isDraft ? 'editor' : 'detail';
+function tabInHash(hash: string): Tab | null {
+  const match = hash.split('&').find((s) => TAB_LABELS.some((t) => t.value === s));
+  return (match as Tab | undefined) ?? null;
 }
 
+/** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function InvoiceWorkspace({ id }: Props) {
+  const { t } = useTranslation('billing');
+  return (
+    <UnsavedDraft key={id} question={t('invoiceWorkspace.unsavedConfirm')}>
+      {(draft) => <InvoiceRecord id={id} draft={draft} />}
+    </UnsavedDraft>
+  );
+}
+
+function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [detail, setDetail] = useState<InvoiceDetailData | null>(null);
-  usePageItemName(detail?.invoice.invoiceNumber);
   useRecordPageContext(detail ? { kind: 'invoice', id: detail.invoice.id, orgId: detail.invoice.orgId, label: detail.invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle') } : null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [tab, setTab] = useState<Tab>('editor');
+  const [status, setStatus] = useState<RecordStatus>('loading');
+  // Null: the address names no tab, and the invoice's own state decides.
+  const [hashTab, setHashTab] = useHashState<Tab | null>(null, tabInHash);
   // True while the editor has work genuinely in flight — the header Issue
   // buttons wait for quiescence so they can't race a blur-save.
   const [editorSavePending, setEditorSavePending] = useState(false);
   // Label of a field left dirty with nothing in flight (its save failed, or
   // never fired). Kept separate from editorSavePending because the two need
   // opposite handling: one is worth waiting for, the other never resolves.
-  const [editorUnsavedField, setEditorUnsavedField] = useState<string | null>(null);
   // Monotonic count of editor save FAILURES. A failed save can still produce
   // "quiescence" (a failed delete-flush restores its rows; a failed line
   // blur-save clears its in-flight key), so InvoiceActions must cancel a
@@ -89,58 +97,57 @@ export default function InvoiceWorkspace({ id }: Props) {
     pendingDeleteFlushRef.current?.();
   }, []);
 
-  const [denied, setDenied] = useState(false);
-  // A `quiet` reload (after an inline edit) refetches without flipping `loading`,
-  // so the editor stays mounted — a full-page spinner would remount the form and
+  // Set when the invoice on screen could not be read again.
+  const { stale, readingSaved, reads } = useStaleRead();
+  const [retrying, setRetrying] = useState(false);
+  // A `quiet` reload (after an inline edit) refetches without leaving the page,
+  // so the editor stays mounted — a loading state would remount the form and
   // discard the user's in-progress local state and cursor position. Only the
-  // initial load shows the spinner / replaces the view on error.
-  const fetchDetail = useCallback(async (quiet = false) => {
-    if (!id) { setError(stableT('invoiceWorkspace.errors.missingId')); setLoading(false); return; }
+  // initial load and its Retry replace the view.
+  const fetchDetail = useCallback(async (quiet = false, done = false, afterSave = false) => {
+    if (!id) { setStatus({ kind: 'error', message: stableT('invoiceWorkspace.errors.missingId'), retryable: false }); return; }
+    const seq = reads.begin(done, afterSave);
+    // A failed quiet reload leaves the page intact and says that it may be old.
+    const failed = (failure: RecordStatus | null) => {
+      if (quiet) reads.fail(seq);
+      else if (failure) setStatus(failure);
+    };
     try {
-      if (!quiet) setLoading(true);
-      setError(undefined);
-      setDenied(false);
+      if (!quiet) setStatus('loading');
       const res = await fetchWithAuth(`/invoices/${id}`);
       if (res.status === 401) return UNAUTHORIZED();
-      if (res.status === 403) { if (!quiet) setDenied(true); return; }
-      if (res.status === 404) { if (!quiet) setError(stableT('invoiceWorkspace.errors.notFound')); return; }
-      if (!res.ok) throw new Error(stableT('invoiceWorkspace.errors.loadFailed'));
-      const body = (await res.json()) as { data: InvoiceDetailData };
+      if (!res.ok) { failed(loadErrorFromStatus(res.status, await res.json().catch(() => null))); return; }
+      const body = (await res.json()) as { data?: InvoiceDetailData } | null;
+      if (!body?.data?.invoice) { failed({ kind: 'error', retryable: true }); return; }
+      // Of another invoice, or older than what is on the page.
+      if (!reads.accept(seq)) return;
       setDetail(body.data);
+      setStatus('ready');
     } catch (err) {
-      // A failed quiet reload leaves the editor intact; the inline action's own
-      // runAction toast already surfaced the failure.
-      if (!quiet) setError(err instanceof Error ? err.message : stableT('invoiceWorkspace.errors.loadFailed'));
-    } finally {
-      if (!quiet) setLoading(false);
+      failed(loadErrorFromThrown(err));
     }
-  }, [id, stableT]);
+  }, [id, stableT, reads]);
 
   const load = useCallback(() => fetchDetail(false), [fetchDetail]);
-  const reload = useCallback(() => fetchDetail(true), [fetchDetail]);
+  const reload = useCallback<InvoiceReload>((outcome) => fetchDetail(true, outcome === 'done'), [fetchDetail]);
+  // After an edit: Issue waits until its result is on the page, not only until it is saved.
+  const reloadSaved = useCallback<InvoiceReload>((outcome) => fetchDetail(true, outcome === 'done', true), [fetchDetail]);
+  // The Detail tab also reads without a change (the accounting sync): only 'done' is one.
+  const reloadFromDetail = useCallback<InvoiceReload>((outcome) => (outcome === 'done' ? reloadSaved(outcome) : reload()), [reload, reloadSaved]);
+  const retryReload = useCallback(async () => {
+    setRetrying(true);
+    try { await fetchDetail(true); } finally { setRetrying(false); }
+  }, [fetchDetail]);
 
   useEffect(() => { void load(); }, [load]);
 
-  // Initialise the active tab from the hash once we know whether it's a draft.
   const isDraft = detail?.invoice.status === 'draft';
-  useEffect(() => {
-    if (!detail) return;
-    setTab(readTab(detail.invoice.status === 'draft'));
-  }, [detail]);
-
-  // React to back/forward hash changes.
-  useEffect(() => {
-    const onHash = () => setTab(readTab(detail?.invoice.status === 'draft'));
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, [detail]);
 
   const selectTab = useCallback((next: string) => {
-    setTab(next as Tab);
-    if (typeof window === 'undefined') return;
+    setHashTab(next as Tab);
     // Mirror InvoiceLineDevices' own writer (writeOpenIds): keep every segment
     // that ISN'T a known tab value (e.g. `devices=<ids>`) regardless of where
-    // it sits — the tab segment may be absent entirely (see readTab above) —
+    // it sits — the tab segment may be absent entirely (see tabInHash above) —
     // and write the new tab first. Only replacing the whole hash, or assuming
     // the tab is positionally first, is what produced the composed-hash bugs
     // this guards against.
@@ -149,118 +156,139 @@ export default function InvoiceWorkspace({ id }: Props) {
       .split('&')
       .filter((s) => s && !TAB_LABELS.some((t) => t.value === s));
     window.location.hash = [next, ...otherSegments].join('&');
-  }, []);
+  }, [setHashTab]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16" data-testid="invoice-workspace-loading">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
+  // The Editor only applies to drafts: no dead-end tab that just shows a "can't
+  // edit" message. A stale #editor hash on an issued invoice falls back to Detail.
+  const activeTab: Tab = hashTab === 'editor' && !isDraft ? 'detail' : hashTab ?? (isDraft ? 'editor' : 'detail');
 
-  // A 403 is a permission state, not a transient failure — no error card / retry.
-  if (denied) return <AccessDenied testId="invoice-workspace-denied" />;
+  // Every field of an invoice stands on the Editor tab.
+  const showRefused = () => {
+    if (activeTab !== 'editor') selectTab('editor');
+    draft.showRefused();
+  };
 
-  if (error || !detail) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive" data-testid="invoice-workspace-error">
-        {error ?? t('invoiceWorkspace.errors.unavailable')}
-        <div>
-          <a href="/billing/invoices" className="mt-3 inline-block rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted">
-            {t('invoiceWorkspace.backToInvoices')}
-          </a>
+  const titleOf = ({ invoice }: InvoiceDetailData) => invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle');
+  const notices = (detail?.unappliedCount ?? 0) > 0 || stale ? (
+    // In the panel, not in the pinned block: read once, they may scroll away.
+    <div className="mb-4 space-y-3">
+      {stale && (
+        <ReadFailed
+          variant="warning"
+          testId="invoice-stale"
+          message={stale === 'done' ? t('invoiceWorkspace.stale.done') : t('invoiceWorkspace.stale.unknown')}
+          onRetry={() => retryReload()}
+          retrying={retrying}
+        />
+      )}
+      {(detail?.unappliedCount ?? 0) > 0 && (
+        <div role="status" data-testid="autopay-unapplied-banner" className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-amber-950">
+          {t('autopay.unapplied', { count: detail?.unappliedCount })}
         </div>
-      </div>
-    );
-  }
-
-  // The Editor only applies to drafts, so it's hidden once an invoice is issued —
-  // no dead-end tab that just shows a "can't edit" message. A stale #editor hash
-  // on a non-draft falls back to Detail.
-  const tabs: DocumentTab[] = TAB_LABELS.map((tabDef) => ({
-    id: tabDef.value,
-    label: t(/* i18n-dynamic */ tabDef.labelKey),
-    hidden: tabDef.value === 'editor' && !isDraft,
-  }));
-  const activeTab: Tab = tabs.some((t) => t.id === tab && !t.hidden) ? tab : 'detail';
-
-  const roles = STATUS_ROLES[detail.invoice.status];
-  const invoiceStatusLabel = detail.invoice.status === 'sent' && !detail.invoice.sentAt
-    ? t('invoice.status.issued')
-    : t(/* i18n-dynamic */ `invoice.status.${detail.invoice.status}`);
-  const statusPill = (
-    <StatusPill
-      role={roles.role}
-      label={invoiceStatusLabel}
-      className={roles.className ? `${roles.className} shrink-0` : 'shrink-0'}
-      testId="invoice-workspace-status"
-    />
-  );
+      )}
+    </div>
+  ) : null;
 
   return (
-    <DocumentWorkspace
-      idPrefix="invoice"
-      backHref="/billing/invoices"
-      backLabel={t('invoiceWorkspace.backLabel')}
-      title={detail.invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle')}
-      statusPill={statusPill}
-      // Primary actions live in the header so Issue / Issue & Send (the
-      // money-moment) and Download are reachable from any tab, not buried inside
-      // the Editor tab. The Detail tab suppresses its rail copy (actionsInHeader)
-      // so the two never render at once.
-      // The cost/margin toggle joins the header actions while the Editor tab is
-      // up, so the "no margin on screen" control is available without scrolling
-      // (same placement + testid grammar as QuoteWorkspace).
-      actions={
-        <>
-          {isDraft && activeTab === 'editor' && (
-            <MarginToggle show={showMargin} onToggle={toggleShowMargin} testId="invoice-editor-toggle-internal" size="md" />
-          )}
-          <WispTalkButton kind="invoice" id={detail.invoice.id} orgId={detail.invoice.orgId} label={detail.invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle')} />
-          <InvoiceActions
-            detail={detail}
-            onChanged={reload}
-            variant="header"
-            savePending={editorSavePending}
-            unsavedFieldLabel={editorUnsavedField}
-            saveFailureNonce={saveFailureNonce}
-            onIssueWhilePending={flushEditorPendingDeletes}
-          />
-        </>
-      }
-      tabs={tabs}
-      activeTab={activeTab}
-      onTabChange={selectTab}
-    >
-      {(detail.unappliedCount ?? 0) > 0 && <div role="status" data-testid="autopay-unapplied-banner" className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-amber-950">{t('autopay.unapplied', { count: detail.unappliedCount })}</div>}
-      {/* The editor stays MOUNTED across tab switches (hidden, not unmounted):
-          unmounting discarded any half-typed add-line input the moment a tech
-          flipped to Preview "just to check" — brutal mid-flow data loss.
-          Hidden-but-mounted also keeps the savePending gate live while
-          previewing (mirrors QuoteWorkspace). */}
-      {isDraft && (
-        <div className={activeTab === 'editor' ? '' : 'hidden'}>
-          <InvoiceEditor
-            detail={detail}
-            onChanged={() => void reload()}
-            onPendingEditsChange={setEditorSavePending}
-            onUnsavedEditsChange={setEditorUnsavedField}
-            onSaveFailure={reportSaveFailure}
-            onRegisterPendingDeleteFlush={registerPendingDeleteFlush}
-            showMargin={showMargin}
-          />
-        </div>
-      )}
-      {activeTab === 'preview' && (
-        <InvoiceDocumentPreview detail={detail} />
-      )}
-      {/* `reload` is passed through unwrapped (not `() => void reload()`) so
-          the accounting-sync watch can await the refetch it triggers and never
-          overlap two polls — see AccountingSyncCard. */}
-      {activeTab === 'detail' && (
-        <InvoiceDetail detail={detail} onChanged={reload} actionsInHeader />
-      )}
-    </DocumentWorkspace>
+    <div data-testid={status === 'ready' ? 'invoice-workspace' : undefined}>
+      <RecordPage<InvoiceDetailData>
+        kind="invoice"
+        id={id ?? ''}
+        object={t('invoiceWorkspace.object')}
+        home={{ href: '/billing/invoices', label: t('invoiceWorkspace.backToInvoices') }}
+        copy={{ errorTitle: t('invoiceWorkspace.errors.loadFailed') }}
+        testId="invoice-workspace"
+        // Issue (the money-moment) and the tabs never need a scroll hunt.
+        pinned
+        record={detail}
+        status={status}
+        reload={(opts) => fetchDetail(opts?.silent)}
+        breadcrumbs={(d) => [{ label: t('invoiceWorkspace.backLabel'), href: '/billing/invoices' }, { label: titleOf(d) }]}
+        header={(d) => {
+          const { invoice, source } = d;
+          const issuedOnly = invoice.status === 'sent' && !invoice.sentAt;
+          const hasSource = !!source && (source.contracts.length > 0 || !!source.quote?.quoteNumber);
+          return {
+            title: titleOf(d),
+            heading: { compact: true },
+            status: {
+              ...STATUS_ROLES[invoice.status],
+              label: issuedOnly ? t('invoice.status.issued') : t(/* i18n-dynamic */ `invoice.status.${invoice.status}`),
+            },
+            // An issued invoice says who it was billed to; a draft names that in the editor.
+            scope: { orgId: isDraft ? null : invoice.orgId, orgName: invoice.billToName || undefined },
+            facts: hasSource
+              ? [
+                  <p className="flex min-w-0 max-w-full flex-wrap gap-x-3 text-sm text-muted-foreground" data-testid="invoice-workspace-source">
+                    {source?.contracts.map((c) => (
+                      <EntityLink key={c.id} kind="contract" id={c.id} name={t('invoiceWorkspace.fromContract', { name: c.name })} tone="muted" />
+                    ))}
+                    {source?.quote?.quoteNumber && (
+                      <EntityLink kind="quote" id={source.quote.id} name={t('agreements.contractPill.fromQuote', { number: source.quote.quoteNumber })} tone="muted" />
+                    )}
+                  </p>,
+                ]
+              : [],
+            testIds: { scope: 'invoice-workspace-customer' },
+            // `InvoiceActions` stays one piece: it holds an Issue back until the
+            // editor's saves have landed, and draws why under its buttons. It is
+            // here on every tab; the Detail tab leaves its copy out (actionsInHeader).
+            actions: [],
+            aside: (
+              <>
+                {isDraft && activeTab === 'editor' && (
+                  <MarginToggle show={showMargin} onToggle={toggleShowMargin} testId="invoice-editor-toggle-internal" size="md" />
+                )}
+                <WispTalkButton kind="invoice" id={invoice.id} orgId={invoice.orgId} label={titleOf(d)} />
+                <InvoiceActions
+                  detail={d}
+                  onChanged={reload}
+                  onDocumentDone={draft.documentDone}
+                  variant="header"
+                  savePending={editorSavePending || readingSaved}
+                  unsavedFieldLabel={draft.refused?.name ?? null}
+                  onShowUnsaved={showRefused}
+                  saveFailureNonce={saveFailureNonce}
+                  onIssueWhilePending={flushEditorPendingDeletes}
+                  stale={stale !== null}
+                />
+              </>
+            ),
+          };
+        }}
+        activeTab={activeTab}
+        onTabChange={selectTab}
+        tabIdPrefix="invoice-tab-"
+        tabStripTestId="invoice-workspace-tabs"
+        tabs={() => TAB_LABELS.filter(({ value }) => value !== 'editor' || isDraft).map(({ value, labelKey }) => ({
+          id: value,
+          label: t(/* i18n-dynamic */ labelKey),
+          icon: null,
+          // Unmounting it discarded a half-typed line the moment a tech flipped to
+          // Preview "just to check", and would end the wait for its saves (savePending).
+          keepMounted: value === 'editor',
+          render: (d) => (
+            <>
+              {value === activeTab && notices}
+              {value === 'editor' && (
+                <InvoiceEditor
+                  detail={d}
+                  onChanged={() => void reloadSaved()}
+                  onPendingEditsChange={setEditorSavePending}
+                  onSaveFailure={reportSaveFailure}
+                  onRegisterPendingDeleteFlush={registerPendingDeleteFlush}
+                  showMargin={showMargin}
+                />
+              )}
+              {value === 'preview' && <InvoiceDocumentPreview detail={d} />}
+              {/* Passed through so that its promise is the read's:
+                  the accounting-sync watch can await the refetch it triggers and never
+                  overlap two polls — see AccountingSyncCard. */}
+              {value === 'detail' && <InvoiceDetail detail={d} onChanged={reloadFromDetail} actionsInHeader stale={stale !== null} />}
+            </>
+          ),
+        }))}
+      />
+    </div>
   );
 }

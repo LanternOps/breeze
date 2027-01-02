@@ -180,7 +180,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
   runDb('the stats total equals the fleet step\'s resolved set for the same filter in the same org', async () => {
     const filter: FleetFilter = { osType: 'windows' };
     const counted = await stats(f.orgAuth, filter, f.orgA);
-    const resolved = await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS);
+    const resolved = await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS, runA());
     expect(resolved).toEqual({ count: 2, deviceIds: [f.w1, f.w2].sort(), problems: [] });
     expect(counted).toEqual({ total: resolved.count, ids: resolved.deviceIds });
     for (const id of [f.d1, f.e1, f.b1, f.p1]) expect(resolved.deviceIds).not.toContain(id);
@@ -203,7 +203,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
     ];
     for (const [filter, expected] of cases) {
       const label = JSON.stringify(filter);
-      const resolved = await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS);
+      const resolved = await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS, runA());
       expect(resolved, label).toEqual({ count: expected.length, deviceIds: [...expected].sort(), problems: [] });
       expect(await stats(f.orgAuth, filter, f.orgA), label).toEqual({ total: resolved.count, ids: resolved.deviceIds });
     }
@@ -211,42 +211,42 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
 
   runDb('an empty filter counts every device and selects none', async () => {
     expect((await stats(f.orgAuth, {}, f.orgA)).total).toBe(3);
-    expect(await resolveFleetFilterOnce(runA(), {}, FLEET_MAX_TARGETS)).toEqual({ count: 0, deviceIds: [], problems: [FLEET_FILTER_EMPTY_PROBLEM] });
+    expect(await resolveFleetFilterOnce(runA(), {}, FLEET_MAX_TARGETS, runA())).toEqual({ count: 0, deviceIds: [], problems: [FLEET_FILTER_EMPTY_PROBLEM] });
   });
 
   runDb('a partner-wide count is wider than any one run org\'s set (a flow never crosses orgs)', async () => {
     const filter: FleetFilter = { osType: 'windows' };
     expect(await stats(f.partnerAuth, filter)).toEqual({ total: 3, ids: [f.w1, f.w2, f.b1].sort() });
-    expect((await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS)).count).toBe(2);
-    expect((await resolveFleetFilterOnce({ orgId: f.orgB, partnerId: f.partnerId }, filter, FLEET_MAX_TARGETS)).deviceIds).toEqual([f.b1]);
+    expect((await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS, runA())).count).toBe(2);
+    expect((await resolveFleetFilterOnce({ orgId: f.orgB, partnerId: f.partnerId }, filter, FLEET_MAX_TARGETS, { orgId: f.orgB, partnerId: f.partnerId })).deviceIds).toEqual([f.b1]);
   });
 
   runDb('a run in a holding org resolves no parked device', async () => {
-    expect(await resolveFleetFilterOnce({ orgId: f.holding, partnerId: f.partnerId }, { osType: 'windows' }, FLEET_MAX_TARGETS))
+    expect(await resolveFleetFilterOnce({ orgId: f.holding, partnerId: f.partnerId }, { osType: 'windows' }, FLEET_MAX_TARGETS, { orgId: f.holding, partnerId: f.partnerId }))
       .toEqual({ count: 0, deviceIds: [], problems: [] });
   });
 
   runDb('an execution-refused field resolves to a problem, not a set', async () => {
     // The read side counts the same filter, so the refusal is the gate and not an empty match.
     expect((await stats(f.orgAuth, { softwareInstalled: '7-Zip' }, f.orgA)).ids).toEqual([f.w1]);
-    const resolved = await resolveFleetFilterOnce(runA(), { softwareInstalled: '7-Zip' }, FLEET_MAX_TARGETS);
+    const resolved = await resolveFleetFilterOnce(runA(), { softwareInstalled: '7-Zip' }, FLEET_MAX_TARGETS, runA());
     expect(resolved).toMatchObject({ count: 0, deviceIds: [] });
     expect(resolved.problems).toHaveLength(1);
     for (const filter of [{ hostnameContains: 'w' }, { agentVersion: '1.0.0' }, { softwareMissing: 'zzz' }, { softwareVersionBelow: { name: '7-Zip', version: '23' } }] as FleetFilter[]) {
       expect((await stats(f.orgAuth, filter, f.orgA)).total, JSON.stringify(filter)).toBeGreaterThan(0);
-      expect((await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS)).problems, JSON.stringify(filter)).toHaveLength(1);
+      expect((await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS, runA())).problems, JSON.stringify(filter)).toHaveLength(1);
     }
   });
 
   runDb('a dynamic group whose rules change to a device-reported field is refused at resolve, with its members unchanged', async () => {
     const filter: FleetFilter = { groupId: f.dynamicGroup };
-    expect((await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS)).count).toBe(2);
+    expect((await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS, runA())).count).toBe(2);
     await getTestDb().update(deviceGroups).set({
       filterFieldsUsed: ['hostname'],
       filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'w' }] },
     }).where(eq(deviceGroups.id, f.dynamicGroup));
     expect((await stats(f.orgAuth, filter, f.orgA)).total).toBe(2); // still counted
-    const resolved = await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS);
+    const resolved = await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS, runA());
     expect(resolved).toMatchObject({ count: 0, deviceIds: [] });
     expect(resolved.problems).toEqual([expect.stringContaining('a device reports about itself')]);
   });
@@ -258,7 +258,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
         filterFieldsUsed, filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'w' }] },
       }).where(eq(deviceGroups.id, f.dynamicGroup));
       expect((await stats(f.orgAuth, filter, f.orgA)).total).toBe(2);
-      expect(await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS)).toEqual({ count: 0, deviceIds: [], problems: [expect.stringContaining('a device reports about itself')] });
+      expect(await resolveFleetFilterOnce(runA(), filter, FLEET_MAX_TARGETS, runA())).toEqual({ count: 0, deviceIds: [], problems: [expect.stringContaining('a device reports about itself')] });
     }
   });
 
@@ -269,11 +269,11 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
     }).returning({ id: deviceGroups.id });
     await getTestDb().insert(deviceGroupMemberships).values({ groupId: outer!.id, deviceId: f.w1, orgId: f.orgA });
     // Resolved through the named group's rules (windows).
-    expect((await resolveFleetFilterOnce(runA(), { groupId: outer!.id }, FLEET_MAX_TARGETS)).deviceIds).toEqual([f.w1, f.w2].sort());
+    expect((await resolveFleetFilterOnce(runA(), { groupId: outer!.id }, FLEET_MAX_TARGETS, runA())).deviceIds).toEqual([f.w1, f.w2].sort());
     await getTestDb().update(deviceGroups).set({
       filterConditions: { operator: 'AND', conditions: [{ field: 'tags', operator: 'contains', value: 'x' }] },
     }).where(eq(deviceGroups.id, f.dynamicGroup));
-    expect(await resolveFleetFilterOnce(runA(), { groupId: outer!.id }, FLEET_MAX_TARGETS)).toMatchObject({ count: 0, deviceIds: [], problems: [expect.any(String)] });
+    expect(await resolveFleetFilterOnce(runA(), { groupId: outer!.id }, FLEET_MAX_TARGETS, runA())).toMatchObject({ count: 0, deviceIds: [], problems: [expect.any(String)] });
   });
 
   runDb('save reads the group in the owner org, on its live rules', async () => {
@@ -290,7 +290,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
       filterConditions: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: f.groupB }] },
     }).returning({ id: deviceGroups.id });
     expect(await issuesAt(outer!.id)).toEqual(['input_invalid']);
-    expect((await resolveFleetFilterOnce(runA(), { groupId: outer!.id }, FLEET_MAX_TARGETS)).problems).toHaveLength(1);
+    expect((await resolveFleetFilterOnce(runA(), { groupId: outer!.id }, FLEET_MAX_TARGETS, runA())).problems).toHaveLength(1);
     await getTestDb().update(deviceGroups).set({
       filterConditions: { operator: 'OR', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }, { field: 'hostname', operator: 'contains', value: 'w' }] },
     }).where(eq(deviceGroups.id, f.dynamicGroup));
@@ -301,7 +301,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
     // The membership test alone would match w1 through the partner-wide group.
     expect((await stats(f.orgAuth, { groupId: f.wide }, f.orgA)).ids).toEqual([f.w1]);
     for (const groupId of [f.wide, f.groupB, randomUUID()]) {
-      const resolved = await resolveFleetFilterOnce(runA(), { groupId }, FLEET_MAX_TARGETS);
+      const resolved = await resolveFleetFilterOnce(runA(), { groupId }, FLEET_MAX_TARGETS, runA());
       expect(resolved).toMatchObject({ count: 0, deviceIds: [] });
       expect(resolved.problems).toEqual(['The device group this filter names is not available to this flow run.']);
     }
@@ -309,9 +309,9 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
 
   runDb('above the ceiling the exact count is named and no device id leaves the resolver', async () => {
     for (let i = 0; i < 9; i++) await seedDevice({ orgId: f.orgA, siteId: f.s1, name: `x${i}` });
-    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
+    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, owner: { orgId: f.orgA, partnerId: f.partnerId }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
     const input = { scriptId: randomUUID(), whenOffline: 'queue', fleetFilter: { osType: 'windows' } } as RunScriptOnTargetsInput;
-    expect(await resolveFleetFilterOnce(runA(), { osType: 'windows' }, 10)).toEqual({ count: 11, deviceIds: [], problems: [] });
+    expect(await resolveFleetFilterOnce(runA(), { osType: 'windows' }, 10, runA())).toEqual({ count: 11, deviceIds: [], problems: [] });
     expect(await resolveFleetSelection(input, ctx, undefined, { maxTargets: 10 })).toEqual({ kind: 'outcome', outcome: {
       kind: 'failed', code: 'targets_over_cap', policy: true, message: aiCeilingMessage(11),
       output: { resolvedCount: 11, ceiling: 10, selectorKind: 'fleetFilter' },
@@ -338,7 +338,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
       await Promise.race([released, new Promise((r) => setTimeout(r, 4_000))]);
     });
     await Promise.race([isLocked, holder]);
-    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
+    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, owner: { orgId: f.orgA, partnerId: f.partnerId }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
     const input = { scriptId: randomUUID(), whenOffline: 'queue', fleetFilter: { pendingPatches: true } } as RunScriptOnTargetsInput;
     let out: unknown;
     const started = Date.now();

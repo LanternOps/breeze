@@ -8,6 +8,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { i18n } from '@/lib/i18n';
 
 vi.mock('../../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (select: (s: unknown) => unknown) => select({ user: null }),
 }));

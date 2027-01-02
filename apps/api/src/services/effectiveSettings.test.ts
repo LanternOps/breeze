@@ -106,6 +106,37 @@ describe('assertNotLocked', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
+  // Every save of the organization editor sends the whole blob, so a value the
+  // organization stored before the partner set the field comes back unchanged.
+  it('allows sending back a locked field as the organization has it stored', async () => {
+    primeSelect(
+      [{ partnerId: 'partner-1', settings: { notifications: { fromAddress: 'own@example.com' } } }],
+      [{ settings: { notifications: { fromAddress: 'partner@example.com' } } }],
+    );
+
+    await expect(
+      assertNotLocked('org-1', 'notifications', { fromAddress: 'own@example.com' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('still rejects a new value for that field, and never reads AI budgets from the settings blob', async () => {
+    primeSelect(
+      [{ partnerId: 'partner-1', settings: { notifications: { fromAddress: 'own@example.com' } } }],
+      [{ settings: { notifications: { fromAddress: 'partner@example.com' } } }],
+    );
+    await expect(
+      assertNotLocked('org-1', 'notifications', { fromAddress: 'new@example.com' }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    primeSelect(
+      [{ partnerId: 'partner-1', settings: { aiBudgets: { enabled: true } } }],
+      [{ settings: { aiBudgets: { enabled: false } } }],
+    );
+    await expect(
+      assertNotLocked('org-1', 'aiBudgets', { enabled: true }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
   it('names every diverging field in the 403 message', async () => {
     primeSelect(
       [{ partnerId: 'partner-1' }],

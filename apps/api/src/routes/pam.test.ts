@@ -91,7 +91,7 @@ vi.mock('../db/schema', async () => ({
   normalizeSignerGroupEntries: (
     await vi.importActual<typeof import('../db/schema')>('../db/schema')
   ).normalizeSignerGroupEntries,
-  devices: { id: 'id', hostname: 'hostname' },
+  devices: { id: 'id', hostname: 'hostname', displayName: 'displayName' },
   deviceOwnershipEpochClosures: {
     deviceId: 'deviceId',
     epoch: 'epoch',
@@ -430,6 +430,29 @@ describe('GET /pam/elevation-requests and /pam/active — decider display names'
     expect(projection).toHaveProperty('revokedByName');
     expect(projection).toHaveProperty('enforcementStatus');
     expect(projection).toHaveProperty('cleanupReceivedAt');
+  });
+
+  it('list and active rows carry the device display name next to the hostname (#14589)', async () => {
+    mockListSelect([{ ...listRow, deviceDisplayName: 'Front Desk PC' }], 1);
+    let res = await app().request('/pam/elevation-requests');
+    let body = await res.json();
+    expect(body.requests[0]).toMatchObject({ deviceHostname: 'WS-ALPHA', deviceDisplayName: 'Front Desk PC' });
+    expect(vi.mocked(db.select).mock.calls[0]![0]).toHaveProperty('deviceDisplayName');
+
+    vi.mocked(db.select).mockReset();
+    mockListSelect([{ ...listRow, deviceDisplayName: 'Front Desk PC' }]);
+    res = await app().request('/pam/active');
+    body = await res.json();
+    expect(body.active[0]).toMatchObject({ deviceHostname: 'WS-ALPHA', deviceDisplayName: 'Front Desk PC' });
+    expect(vi.mocked(db.select).mock.calls[0]![0]).toHaveProperty('deviceDisplayName');
+  });
+
+  it('a row whose device is gone keeps the snapshot hostname and has no display name (#14589)', async () => {
+    mockListSelect([{ ...listRow, deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null }], 1);
+    const res = await app().request('/pam/elevation-requests');
+    const body = await res.json();
+    expect(body.requests[0].deviceHostname).toBe('SNAPSHOT-HOST');
+    expect(body.requests[0].deviceDisplayName).toBeNull();
   });
 
   it('active rows carry the decider name fields', async () => {
@@ -1807,6 +1830,84 @@ describe('PATCH /pam/rules/:id shape validation (Phase 1)', () => {
     });
     expect(res.status).toBe(400);
     expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+  });
+});
+
+describe('the time zone of a rule time window is checked when it is saved', () => {
+  const RULE_ID = '7b41c9a2-0000-4000-8000-000000000009';
+  const window = (over: Record<string, unknown> = {}) => ({ start: '08:00', end: '18:00', timezone: 'UTC', ...over });
+  const request = (method: string, path: string, body: unknown) => app().request(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const expectZoneRefusal = async (res: Response) => {
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { issues: unknown }).issues).toEqual([
+      expect.objectContaining({ path: ['timeWindow', 'timezone'], message: 'Invalid IANA timezone' }),
+    ]);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setAuth();
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+      select: db.select, insert: db.insert, update: db.update, delete: db.delete,
+    }));
+  });
+
+  it('a new rule with an unknown time zone is refused on the field, an alias is saved', async () => {
+    const values = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: RULE_ID, name: 'r', verdict: 'require_approval', priority: 100 }]) }));
+    vi.mocked(db.insert).mockReturnValue({ values } as any);
+    const create = (timezone: string) => request('POST', '/pam/rules', {
+      name: 'office hours', verdict: 'require_approval', matchToolName: 'manage_services', timeWindow: window({ timezone }),
+    });
+
+    await expectZoneRefusal(await create('Not/A_Zone'));
+    expect(values).not.toHaveBeenCalled();
+    expect((await create('US/Mountain')).status).toBe(201);
+    expect((await create(' US/Mountain ')).status).toBe(201);
+    expect(values.mock.calls.at(-1)).toEqual([expect.objectContaining({ timeWindow: window({ timezone: 'US/Mountain' }) })]);
+  });
+
+  it('turning on a rule whose stored time zone is unknown is refused on the field', async () => {
+    const patch = (stored: Record<string, unknown>, body: Record<string, unknown>) => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn().mockResolvedValue([{
+          id: RULE_ID, orgId: ORG_ID, name: 'office hours', matchToolName: 'manage_services', verdict: 'require_approval',
+          suspendedVerdict: null, enabled: false, timeWindow: window({ timezone: 'Not/A_Zone' }), ...stored,
+        }]) })) })),
+      } as any);
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: RULE_ID }]) })) })),
+      } as any);
+      return request('PATCH', `/pam/rules/${RULE_ID}`, body);
+    };
+    await expectZoneRefusal(await patch({}, { enabled: true }));
+    await expectZoneRefusal(await patch({}, { enabled: true, timeWindow: window({ timezone: 'Not/A_Zone' }) }));
+    expect((await patch({}, { enabled: true, timeWindow: null })).status).toBe(200);
+    expect((await patch({}, { enabled: true, timeWindow: window() })).status).toBe(200);
+    expect((await patch({ enabled: true }, { enabled: true, name: 'renamed' })).status).toBe(200);
+    expect((await patch({ timeWindow: null }, { enabled: true })).status).toBe(200);
+  });
+
+  it('an update may send the stored window back; a change to it must name a known time zone', async () => {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn().mockResolvedValue([{
+        id: RULE_ID, orgId: ORG_ID, name: 'office hours', matchToolName: 'manage_services', verdict: 'require_approval',
+        suspendedVerdict: null, enabled: true, timeWindow: window({ timezone: 'Not/A_Zone', days: [1, 2] }),
+      }]) })) })),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: RULE_ID }]) })) })),
+    } as any);
+    const patch = (body: Record<string, unknown>) => request('PATCH', `/pam/rules/${RULE_ID}`, body);
+
+    expect((await patch({ name: 'renamed' })).status).toBe(200);
+    expect((await patch({ name: 'renamed', timeWindow: window({ timezone: 'Not/A_Zone', days: [1, 2] }) })).status).toBe(200);
+    expect((await patch({ timeWindow: null })).status).toBe(200);
+    await expectZoneRefusal(await patch({ timeWindow: window({ timezone: 'Not/A_Zone', days: [1] }) }));
+    await expectZoneRefusal(await patch({ timeWindow: window({ timezone: 'Other/Zone', days: [1, 2] }) }));
   });
 });
 

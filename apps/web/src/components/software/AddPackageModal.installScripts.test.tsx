@@ -5,7 +5,7 @@ import AddPackageModal from './AddPackageModal';
 import { fetchWithAuth } from '../../stores/auth';
 import { uploadPackageVersion } from '../../lib/softwarePackageUpload';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: { getState: () => ({ tokens: null }) } }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: Object.assign((selector: (s: unknown) => unknown) => selector({ tokens: null }), { getState: () => ({ tokens: null }) }) }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
@@ -34,7 +34,7 @@ const fillUrl = (url: string) => {
 const selectFile = (name: string) => {
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Tool' } });
   fireEvent.change(screen.getByLabelText('Version'), { target: { value: '1.0.0' } });
-  fireEvent.click(screen.getByRole('tab', { name: /upload file/i }));
+  fireEvent.click(screen.getByRole('radio', { name: /upload file/i }));
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File([new Uint8Array(8)], name)] } });
 };
@@ -66,7 +66,7 @@ describe('AddPackageModal install scripts (#6958 PR D)', () => {
 
   it('accepts .zip in the file input and infers zip from the file name', async () => {
     renderModal();
-    fireEvent.click(screen.getByRole('tab', { name: /upload file/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /upload file/i }));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(input.getAttribute('accept')).toContain('.zip');
     selectFile('tool.zip');

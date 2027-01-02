@@ -42,12 +42,13 @@ import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
 import { flowStepPinSchema, type FlowStepPin } from '../flowValidator';
 import { canAccessOrg, type UserPermissions } from '../permissions';
 import { captureException } from '../sentry';
-import { hasSiteCeiling } from '../siteCeilingAccess';
+import { canMutateOrgWideGovernance, hasSiteCeiling } from '../siteCeilingAccess';
 import type { ToolOwnerRef } from '../toolSources/resolver';
 import { MAX_FLOW_CHAIN_DEPTH } from './flowExecutionContext';
 import { chargeFlowRun, lockFlowRunAdmission, recordAdmissionRefusal } from './budgets';
 import { assertFlowRunAdmission, type FlowRunAdmissionRefusal } from './runAdmission';
 import { runBodiesRestricted } from './runBodyAccess';
+import { createdAtKey, encodeFlowRunsCursor, runsFromCursor, type FlowRunsCursor } from './runsCursor';
 import { TERMINAL_FLOW_RUN_STATUSES } from './runStore';
 import type { FlowTriggerScope } from './triggerScope';
 import { clampToCallerCredential, triggererPermissions, triggererPermsCleared } from './triggererAccess';
@@ -178,7 +179,7 @@ export type StartManualRunResult =
 
 export type CancelFlowRunResult =
   | { ok: true; status: FlowRunStatus }
-  | { ok: false; error: 'run_not_found' | 'already_terminal' };
+  | { ok: false; error: 'run_not_found' | 'already_terminal' | 'delegation_scope_restricted' };
 
 export interface ListFlowRunsFilter {
   flowId?: string;
@@ -186,6 +187,22 @@ export interface ListFlowRunsFilter {
   status?: FlowRunStatus;
   limit?: number;
   offset?: number;
+  /** Where the page starts, in place of `offset`. */
+  cursor?: FlowRunsCursor;
+  /** Leaves `total` and `newer` out (null): the count reads every run that matches. */
+  skipCount?: boolean;
+}
+
+export interface FlowRunsPage {
+  runs: FlowRunSummaryDto[];
+  /** Every run the filter matches, on whichever page; null when `skipCount` left it out. */
+  total: number | null;
+  /** How many of them stand before this page; null like `total`. */
+  newer: number | null;
+  /** Reads this page again from its own first run; null when it is empty. */
+  startCursor: string | null;
+  /** Reads the page after this one; null on the last page. */
+  nextCursor: string | null;
 }
 
 /** What `get_flow_run` (A11) inlines per step: the output capped for the model. */
@@ -738,7 +755,9 @@ export async function startManualRun(
  *    does (`cancelOpenFlowRunIntents` + the terminal outbox wake); the wake
  *    reads `cancel_requested_at` and ends the run `cancelled`, never `drift`;
  *  - running ⇒ the flag only; the slice stops at its next checkpoint.
- * The returned status is the run's status after this call.
+ * The returned status is the run's status after this call. A caller limited to
+ * sites or devices is refused: a run works across its organization and has no
+ * site of its own (startManualRun refuses them too).
  */
 export async function cancelFlowRun(auth: AuthContext, runId: string): Promise<CancelFlowRunResult> {
   const reach = auth.orgCondition?.(flowRuns.orgId);
@@ -749,6 +768,7 @@ export async function cancelFlowRun(auth: AuthContext, runId: string): Promise<C
     .for('update')
     .limit(1);
   if (!run) return { ok: false, error: 'run_not_found' };
+  if (!canMutateOrgWideGovernance(auth)) return { ok: false, error: 'delegation_scope_restricted' };
   if (TERMINAL.has(run.status)) return { ok: false, error: 'already_terminal' };
 
   const now = new Date();
@@ -940,9 +960,9 @@ async function loadPublications(refs: Array<{ flowVersionId: string; flowId: str
   }));
 }
 
-export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Promise<{ runs: FlowRunSummaryDto[]; total: number }> {
+export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Promise<FlowRunsPage> {
   const limit = Math.min(Math.max(1, Math.trunc(f.limit ?? FLOW_RUN_LIST_DEFAULT_LIMIT)), FLOW_RUN_LIST_MAX_LIMIT);
-  const offset = Math.max(0, Math.trunc(f.offset ?? 0));
+  const offset = f.cursor ? 0 : Math.max(0, Math.trunc(f.offset ?? 0));
   const conditions: SQL[] = [];
   const reach = auth.orgCondition?.(flowRuns.orgId);
   if (reach) conditions.push(reach);
@@ -950,19 +970,40 @@ export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Pr
   if (f.orgId) conditions.push(eq(flowRuns.orgId, f.orgId));
   if (f.status) conditions.push(eq(flowRuns.status, f.status));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const onward = f.cursor ? runsFromCursor(f.cursor) : undefined;
 
-  const rows = await db
-    .select(SUMMARY_COLUMNS)
+  const read = await db
+    .select({ ...SUMMARY_COLUMNS, createdAtKey })
     .from(flowRuns)
-    .where(where)
+    .where(and(where, onward))
     .orderBy(desc(flowRuns.createdAt), desc(flowRuns.id))
-    .limit(limit)
+    .limit(limit + 1) // the one after the page says that there is a next page
     .offset(offset);
-  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(flowRuns).where(where);
+  const rows = read.slice(0, limit);
+  let total: number | null = null;
+  let newer: number | null = null;
+  if (!f.skipCount) {
+    const [count] = await db
+      .select({
+        n: sql<number>`count(*)::int`,
+        ...(onward ? { newer: sql<number>`(count(*) filter (where not (${onward})))::int` } : {}),
+      })
+      .from(flowRuns)
+      .where(where);
+    const counted = Number(count?.n ?? 0);
+    newer = onward ? Number((count as { newer?: number } | undefined)?.newer ?? 0) : Math.min(offset, counted);
+    // The count is a second read: never less than what the first one found.
+    total = Math.max(counted, newer + read.length);
+  }
   const pubs = await loadPublications(rows, false);
+  const first = rows[0];
+  const last = rows[rows.length - 1];
   return {
     runs: rows.map((r) => toRunSummaryDto(r, pubs.get(r.flowVersionId)?.name ?? '')),
-    total: Number(count?.n ?? 0),
+    total,
+    newer,
+    startCursor: first ? encodeFlowRunsCursor({ t: first.createdAtKey, id: first.id, from: true }) : null,
+    nextCursor: last && read.length > limit ? encodeFlowRunsCursor({ t: last.createdAtKey, id: last.id }) : null,
   };
 }
 

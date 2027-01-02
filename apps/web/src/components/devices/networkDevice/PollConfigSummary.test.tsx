@@ -26,4 +26,17 @@ describe('PollConfigSummary', () => {
     await userEvent.click(screen.getByTestId('network-detail-template-retry'));
     expect(onRetry).toHaveBeenCalledOnce();
   });
+
+  const snmpDevice = { id: 's-1', templateId: null, pollingInterval: 300, port: 161, snmpVersion: 'v2c', isActive: true, lastPolled: null, lastStatus: null };
+  const fact = (name: string) => screen.getByTestId(`network-detail-poll-${name}`).querySelector('dd')!.textContent;
+  it('says template, interval and transport do not apply to an asset nothing polls', () => {
+    render(<PollConfigSummary {...props} />);
+    expect(['template', 'interval', 'transport'].map(fact)).toEqual(['—Not applicable', '—Not applicable', '—Not applicable']);
+  });
+  it('tells a poller without a template from one whose template has no readable name', () => {
+    const { rerender } = render(<PollConfigSummary {...props} snmpDevice={snmpDevice} />);
+    expect(['template', 'interval', 'transport'].map(fact)).toEqual(['None', 'every 5 min', 'v2c · 161']);
+    rerender(<PollConfigSummary {...props} snmpDevice={{ ...snmpDevice, templateId: 't-1' }} />);
+    expect(fact('template')).toBe('Unknown');
+  });
 });

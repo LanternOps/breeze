@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import DeviceDetails from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();

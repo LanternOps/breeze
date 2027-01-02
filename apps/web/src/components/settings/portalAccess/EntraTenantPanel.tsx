@@ -1,9 +1,10 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
+import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -15,11 +16,14 @@ import {
   type PortalEntraTenantView,
 } from './types';
 import { PasswordFallbackNotice } from './PasswordFallbackNotice';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 export interface EntraTenantPanelProps {
   orgId: string;
   /** After a proof or a removal: the policy view's `entraTenantProven` has changed. */
   onChanged?: () => void;
+  /** Takes the keyboard focus once the tenant is removed, where that remounts this panel. */
+  focusHome?: RefObject<HTMLElement | null>;
 }
 
 const ID = 'entra-tenant';
@@ -93,6 +97,11 @@ function CopyField({ testId, label, value }: { testId: string; label: string; va
   );
 }
 
+/** One organization's panel: nothing of it stays, or still answers, when another one is shown. */
+export function EntraTenantPanel(props: EntraTenantPanelProps) {
+  return <OrgEntraTenant key={props.orgId} {...props} />;
+}
+
 /**
  * The org's Microsoft tenant proof (portal registration W4 #11381, spec §5.4),
  * shown under the Microsoft row of the Sign-in & registration card. Proof is a
@@ -100,7 +109,7 @@ function CopyField({ testId, label, value }: { testId: string; label: string; va
  * while the deployment has no portal Entra app (the routes answer 404
  * `PORTAL_ENTRA_NOT_CONFIGURED`).
  */
-export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
+function OrgEntraTenant({ orgId, onChanged, focusHome }: EntraTenantPanelProps) {
   const { t } = useTranslation('settings');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [hint, setHint] = useState('');
@@ -108,6 +117,8 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
   const [busy, setBusy] = useState<'prove' | 'link' | 'remove' | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const seq = useRef(0);
+  /** The panel went, with its organization: what answers now has nowhere to go. */
+  const left = useRef(false);
   const hintRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -137,8 +148,9 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
   }, [orgId]);
 
   useEffect(() => {
+    left.current = false;
     void load();
-    return () => { seq.current += 1; };
+    return () => { seq.current += 1; left.current = true; };
   }, [load]);
 
   const handleError = (err: unknown, fallback: string) => {
@@ -157,6 +169,7 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
         friendly: (code) => entraErrorMessage(code, t),
         onUnauthorized: toLogin,
       });
+      if (left.current) return;
       setLink(null);
       onChanged?.();
       await load();
@@ -207,10 +220,11 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
         friendly: (code) => entraErrorMessage(code, t),
         onUnauthorized: toLogin,
       });
+      if (left.current) return;
       setConfirmRemove(false);
       setLink(null);
       onChanged?.();
-      await load();
+      void load();
     } catch (err) {
       handleError(err, t('portalAccessPolicy.entraTenant.errors.remove'));
     } finally {
@@ -218,10 +232,12 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
     }
   };
 
+  const notePressed = useDialogReturnFocus(confirmRemove, confirmRemove, focusHome);
+
   if (state.status === 'not_configured') return null;
 
   const shell = (children: ReactNode) => (
-    <div id={ID} data-testid={`${ID}-panel`} className="mt-2 space-y-3 rounded-md border bg-muted/20 p-3 text-sm">
+    <div id={ID} onClickCapture={notePressed} data-testid={`${ID}-panel`} className="mt-2 space-y-3 rounded-md border bg-muted/20 p-3 text-sm">
       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('portalAccessPolicy.entraTenant.title')}</h4>
       {children}
     </div>
@@ -243,11 +259,12 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
 
   const { tenant } = state;
   const proven = tenant.state === 'proven';
+  const unreadable = t('common:stateParts.missing.unknown');
   const passwordFallback = passwordFallbackOf(tenant);
   const statusText = proven
     ? t('portalAccessPolicy.entraTenant.status.proven', {
       tenantId: tenant.tenantId ?? '',
-      date: tenant.provenAt ? new Date(tenant.provenAt).toLocaleDateString() : '',
+      date: tenant.provenAt ? formatDate(tenant.provenAt, { fallback: unreadable }) : '',
       method: tenant.provenVia ? t(/* i18n-dynamic */ VIA_KEYS[tenant.provenVia] ?? VIA_KEYS.proof_run) : '',
     })
     : tenant.state === 'unproven'
@@ -336,7 +353,7 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
               <CopyField testId={`${ID}-link-url`} label={t('portalAccessPolicy.entraTenant.linkLabel')} value={link.url} />
               <p data-testid={`${ID}-link-expiry`} className="text-xs text-muted-foreground">
                 {t('portalAccessPolicy.entraTenant.linkExpires', {
-                  date: new Date(link.expiresAt).toLocaleString(),
+                  date: formatDateTime(link.expiresAt, { fallback: unreadable }),
                   tenantId: link.expectedTenantId,
                 })}
               </p>

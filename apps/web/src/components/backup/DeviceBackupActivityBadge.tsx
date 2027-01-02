@@ -59,7 +59,7 @@ export default function DeviceBackupActivityBadge({ deviceId, orgId }: { deviceI
       hash="backup"
       data-testid="device-backup-running-badge"
       title={t('deviceDetails.backupRunningTooltip')}
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary-ink hover:bg-primary/15"
     >
       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
       {t('deviceDetails.backupRunning')}

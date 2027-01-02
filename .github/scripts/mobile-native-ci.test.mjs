@@ -128,12 +128,12 @@ test('CI Success keeps existing required checks and requires both new jobs', () 
   assert.match(job('lint'), /node --test --test-timeout=\d+ \.github\/scripts\/mobile-lockfile-closure\.test\.mjs/u);
 });
 
-test('Test Web is sharded four ways like Test API', () => {
+test('Test Web is sharded six ways like Test API', () => {
   const web = job('test-web');
-  assert.match(web, /name: Test Web \(shard \$\{\{ matrix\.shard \}\}\/4\)/u);
-  assert.match(web, /shard: \[1, 2, 3, 4\]/u);
+  assert.match(web, /name: Test Web \(shard \$\{\{ matrix\.shard \}\}\/6\)/u);
+  assert.match(web, /shard: \[1, 2, 3, 4, 5, 6\]/u);
   assert.match(web, /fail-fast: false/u);
-  assert.match(web, /pnpm --filter=@breeze\/web test --run --shard=\$\{\{ matrix\.shard \}\}\/4/u);
+  assert.match(web, /pnpm --filter=@breeze\/web test --run --shard=\$\{\{ matrix\.shard \}\}\/6/u);
 });
 
 // Execute the real summary shell, with other required jobs successful. A path

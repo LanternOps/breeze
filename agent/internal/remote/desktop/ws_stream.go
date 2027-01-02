@@ -2,9 +2,12 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // StreamConfig holds configuration for WebSocket-based desktop streaming
@@ -12,6 +15,9 @@ type StreamConfig struct {
 	Quality     int     `json:"quality"`     // JPEG quality 1-100
 	ScaleFactor float64 `json:"scaleFactor"` // 0.1-1.0
 	MaxFPS      int     `json:"maxFps"`      // 1-30
+	// KeepWallpaper is the start payload's wallpaper choice, fixed for the
+	// stream's life.
+	KeepWallpaper bool `json:"-"`
 }
 
 // DefaultStreamConfig returns sensible defaults for streaming
@@ -50,34 +56,38 @@ type WsStreamSession struct {
 	leaseState *revocationLeaseState
 	// skipWallpaper leaves the host wallpaper alone (test streams only).
 	skipWallpaper bool
+	// keepWallpaper is the remote access policy's "don't black out" choice.
+	keepWallpaper bool
+	wallpaper     wallpaperClaim
+	// inputOrigin is the input offset last applied. Capture goroutine only.
+	inputOrigin image.Point
 }
 
 // newWsStreamSession creates a new streaming session (called by WsSessionManager)
 func newWsStreamSession(id string, capturer ScreenCapturer, inputHandler InputHandler, sendFrame SendFrameFunc, config StreamConfig) *WsStreamSession {
 	return &WsStreamSession{
-		id:           id,
-		capturer:     capturer,
-		inputHandler: inputHandler,
-		sendFrame:    sendFrame,
-		config:       config,
-		done:         make(chan struct{}),
-		isActive:     true,
-		differ:       newFrameDiffer(),
-		cursor:       newCursorOverlay(),
-		metrics:      newStreamMetrics(),
-		adaptive:     newAdaptiveQuality(config.Quality),
+		keepWallpaper: config.KeepWallpaper,
+		id:            id,
+		capturer:      capturer,
+		inputHandler:  inputHandler,
+		sendFrame:     sendFrame,
+		config:        config,
+		done:          make(chan struct{}),
+		isActive:      true,
+		differ:        newFrameDiffer(),
+		cursor:        newCursorOverlay(),
+		metrics:       newStreamMetrics(),
+		adaptive:      newAdaptiveQuality(config.Quality),
 	}
 }
 
 // Start begins the capture loop and metrics logger in goroutines
 func (s *WsStreamSession) Start() {
-	if !s.skipWallpaper {
-		if err := GetWallpaperManager().Suppress(); err != nil {
-			slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
-		}
+	if err := s.wallpaper.acquire(s.skipWallpaper || s.keepWallpaper, sessionWallpaperManager); err != nil {
+		slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
 	}
-	go s.captureLoop()
-	go s.metricsLogger()
+	go rtcguard.Func("stream capture loop", s.captureLoop)()
+	go rtcguard.Func("stream metrics loop", s.metricsLogger)()
 }
 
 // captureLoop runs at the configured FPS and sends JPEG frames
@@ -142,6 +152,14 @@ func (s *WsStreamSession) captureAndSend() {
 		bgraToRGBAInPlace(img.Pix)
 	}
 
+	// On the GDI fallback the picture starts at the captured display's origin;
+	// input follows it, also when the pixels did not change (#15082).
+	origin, _ := gdiFallbackOrigin(s.capturer)
+	if s.inputHandler != nil && origin != s.inputOrigin {
+		s.inputHandler.SetDisplayOffset(origin.X, origin.Y)
+		s.inputOrigin = origin
+	}
+
 	// 2. Frame differencing — skip encode+send if pixels unchanged
 	if !s.differ.HasChanged(img.Pix) {
 		captureImagePool.Put(img)
@@ -150,7 +168,7 @@ func (s *WsStreamSession) captureAndSend() {
 	}
 
 	// 3. Cursor compositing (drawn at full resolution, scales naturally)
-	s.cursor.CompositeCursor(img)
+	s.cursor.CompositeCursor(img, origin)
 
 	// 4. Fast scale using direct Pix manipulation
 	var scaled = img
@@ -282,10 +300,8 @@ func (s *WsStreamSession) Stop() {
 		s.capturer.Close()
 	}
 
-	if !s.skipWallpaper {
-		if err := GetWallpaperManager().Restore(); err != nil {
-			slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
-		}
+	if err := s.wallpaper.release(sessionWallpaperManager); err != nil {
+		slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
 	}
 
 	// Log final metrics

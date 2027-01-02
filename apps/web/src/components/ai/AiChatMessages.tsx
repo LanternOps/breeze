@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { shouldAutoScroll } from "./aiChatScroll";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -14,7 +14,10 @@ import AiPlanProgressBar from "./AiPlanProgressBar";
 import type { ActionPlanStep } from "@breeze/shared";
 import { isDocsUrl } from "@/lib/safeHref";
 import { SafeMarkdownImage } from "@/lib/safeMarkdownImage";
+import { useFrameCoalescedMessages } from "@/lib/useFrameCoalescedMessages";
 import { useHelpStore } from "@/stores/helpStore";
+import { MentionLink, useChatMentions } from "./ChatMentions";
+import { rehypeMentions } from "./mentionIndex";
 import { useTranslation } from "react-i18next";
 // Single source of truth: the store owns the shape the stream writes (incl.
 // intentBacked / selfApprovalRequestId). Redeclaring it here meant both
@@ -155,7 +158,7 @@ function isCardCall(call: ToolCall): boolean {
 }
 
 export default function AiChatMessages({
-  messages,
+  messages: liveMessages,
   pendingApproval,
   pendingPlan,
   activePlan,
@@ -181,6 +184,7 @@ export default function AiChatMessages({
   transcriptPurgedAt = null,
 }: AiChatMessagesProps) {
   const { t, i18n } = useTranslation("ai");
+  const messages = useFrameCoalescedMessages(liveMessages);
   const quickActions = [
     {
       label: t("aiChatMessages.quickActions.serverHealth.label"),
@@ -597,6 +601,7 @@ export default function AiChatMessages({
           input={pendingApproval.input}
           deviceContext={pendingApproval.deviceContext}
           ticketContext={pendingApproval.ticketContext}
+          deviceList={pendingApproval.deviceList}
           onApprove={() => onApprove(pendingApproval.executionId)}
           onReject={() => onReject(pendingApproval.executionId)}
           intentBacked={pendingApproval.intentBacked}
@@ -607,6 +612,7 @@ export default function AiChatMessages({
           approvalExpiresAt={pendingApproval.approvalExpiresAt}
           scriptRunContext={pendingApproval.scriptRunContext}
           standingInstructionConflict={pendingApproval.standingInstructionConflict}
+          askReason={pendingApproval.askReason}
           resolution={pendingApproval.resolution}
           policyRefusal={pendingApproval.policyRefusal}
           onIntentDecided={onIntentDecided}
@@ -629,6 +635,24 @@ export default function AiChatMessages({
           status={activePlan.status}
           onAbort={onAbortPlan}
         />
+      )}
+
+      {isPaused && onPauseAi && (
+        <div
+          data-testid="ai-chat-paused"
+          role="status"
+          className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm"
+        >
+          <span>{t("aiChatMessages.paused")}</span>
+          <button
+            type="button"
+            data-testid="ai-chat-resume"
+            onClick={() => onPauseAi(false)}
+            className="rounded-md border px-3 py-1 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            {t("aiChatMessages.resumeAi")}
+          </button>
+        </div>
       )}
 
       {approvalMode === "auto_approve" && !isPaused && onPauseAi && (
@@ -659,14 +683,25 @@ export default function AiChatMessages({
   );
 }
 
-/** An assistant reply: prose, no avatar, no bubble (spec D2). */
-function AssistantMarkdown({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
+/**
+ * An assistant reply: prose, no avatar, no bubble (spec D2). Memoized because
+ * the list renders on every streamed delta, and parsing markdown is its main
+ * cost: keep the props primitive, so a finished reply is parsed once.
+ */
+const AssistantMarkdown = memo(function AssistantMarkdown({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
+  const mentions = useChatMentions();
   return (
     <div className="prose prose-sm max-w-none break-words text-sm text-foreground prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-pre:my-2 prose-pre:overflow-x-auto prose-code:text-xs prose-code:before:content-none prose-code:after:content-none [&_blockquote_p:first-of-type]:before:content-none [&_blockquote_p:last-of-type]:after:content-none dark:prose-invert">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[rehypeMentions, mentions]]}
         components={{
-          a: ({ href, children }) => {
+          a: ({ href, children, node }) => {
+            // Only rehypeMentions sets this, from a name the server resolved:
+            // markdown has no way to write a data attribute.
+            const name = node?.properties["data-mention"];
+            const mention = typeof name === "string" ? mentions.byName.get(name) : undefined;
+            if (mention) return <MentionLink mention={mention} />;
             // Origin check (not a string prefix): a docs-lookalike host
             // (e.g. docs.breezermm.com.evil.com) is NOT treated as a
             // trusted in-app docs link and instead falls through to the
@@ -710,4 +745,4 @@ function AssistantMarkdown({ content, isStreaming }: { content: string; isStream
       )}
     </div>
   );
-}
+});

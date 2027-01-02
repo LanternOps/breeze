@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { ShieldCheck, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { formatTimeAgo } from '@/lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { DEVICE_WARRANTY_SECTION_ID } from './revealDeviceTab';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
@@ -8,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { loginPathWithNext } from '../../lib/authScope';
+import { formatDate as formatDateCentral } from '@/lib/dateTimeFormat';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -64,9 +66,7 @@ function formatDate(dateStr: string | null): string {
   if (!dateStr) return '\u2014';
   // A bare YYYY-MM-DD is a calendar date: parseDateOnly keeps it on its own day
   // west of UTC (new Date() would read it as UTC midnight and render the day before).
-  const d = parseDateOnly(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return formatDateCentral(parseDateOnly(dateStr), { year: 'numeric', month: 'short', day: 'numeric', fallback: dateStr });
 }
 
 // Stored `device_warranty.data_source` tokens → locale keys (#9862). The column
@@ -105,20 +105,6 @@ function refreshRefusalReason(body: unknown): string | null {
   const { code, reason } = body as { code?: unknown; reason?: unknown };
   if (code !== 'WARRANTY_REFRESH_NOT_AVAILABLE' || typeof reason !== 'string') return null;
   return reason in REFRESH_REFUSAL_TOAST_KEYS ? reason : null;
-}
-
-function timeAgo(dateStr: string | null): string {
-  if (!dateStr) return 'Never';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  const diffMs = Date.now() - d.getTime();
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
 }
 
 // The refresh runs asynchronously in a BullMQ worker (the route returns 200 the
@@ -387,7 +373,7 @@ export default function DeviceWarrantyCard({
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>{t('deviceWarrantyCard.lastChecked', { time: timeAgo(warranty.lastSyncAt) })}</span>
+        <span>{t('deviceWarrantyCard.lastChecked', { time: warranty.lastSyncAt ? formatTimeAgo(warranty.lastSyncAt) : t('recordWords.never') })}</span>
         {warranty.dataSource && (
           <span>
             {t('deviceWarrantyCard.source', {

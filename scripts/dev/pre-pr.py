@@ -16,6 +16,7 @@ NODE_MODULES = ROOT / "node_modules"
 REPORT_LOCK = Lock()
 CONTRACTS = [
     ".github/scripts/check-workflow-security.test.mjs",
+    ".github/scripts/hide-lure-comments.test.mjs",
     ".github/scripts/ci-area-gating.test.mjs",
     ".github/scripts/ci-build-reuse.test.mjs",
     ".github/scripts/ci-cache-policy.test.mjs",
@@ -24,6 +25,7 @@ CONTRACTS = [
     ".github/scripts/ci-pr-selection.test.mjs",
     ".github/scripts/classify-pr-paths.test.mjs",
     ".github/scripts/docs-automation-retirement.test.mjs",
+    ".github/scripts/fixable-findings.test.mjs",
     ".github/scripts/flaky-ledger.test.mjs",
     ".github/scripts/integration-suites.test.mjs",
     ".github/scripts/mobile-lockfile-closure.test.mjs",
@@ -49,7 +51,9 @@ CONTRACTS = [
     "scripts/check-tauri-versions.test.mjs",
     "scripts/ci-shepherd/*.test.mjs",
     "scripts/eslint/no-direct-sqlstate.test.mjs",
+    "scripts/patch-advisory-feed/*.test.mjs",
     "scripts/prod/caddy-route-parity.test.mjs",
+    "scripts/prod/multi-api-roll.test.mjs",
     "scripts/release/attest-macos-pkg.test.mjs",
     "scripts/release/macho-min-os.test.mjs",
     "scripts/release/package-viewer-windows-updater.test.mjs",
@@ -68,9 +72,14 @@ def output(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True)
 
 
+def merge_base():
+    # A fork's own main lags. Its upstream's main, when fetched, is the closer base.
+    upstream = output("git", "for-each-ref", "--format=%(refname)", "refs/remotes/upstream/main").split()
+    return output("git", "merge-base", "HEAD", "origin/main", *upstream).strip()
+
+
 def changed_paths():
-    base = output("git", "merge-base", "origin/main", "HEAD").strip()
-    tracked = output("git", "diff", "--no-renames", "--name-only", "-z", base)
+    tracked = output("git", "diff", "--no-renames", "--name-only", "-z", merge_base())
     new = output("git", "ls-files", "--others", "--exclude-standard", "-z")
     return set((tracked + new).split("\0")) - {""}
 
@@ -106,8 +115,6 @@ def lint_files(directory, paths):
 def typecheck(package):
     directory = Path(package["path"])
     manifest = json.loads((directory / "package.json").read_text())
-    if directory == ROOT / "apps/api":
-        return ["pnpm", "exec", "tsc", "--build", "tsconfig.tests.json"]
     if "typecheck" in manifest.get("scripts", {}):
         return ["pnpm", "run", "typecheck"]
     if "astro" in manifest.get("dependencies", {}):
@@ -208,7 +215,7 @@ def main():
     if any(path.startswith("agent/") for path in paths):
         if shutil.which("golangci-lint"):
             results.append(check("golangci-lint", ROOT / "agent",
-                                 ["golangci-lint", "run", "--new-from-rev=origin/main", "./..."]))
+                                 ["golangci-lint", "run", f"--new-from-rev={merge_base()}", "./..."]))
         else:
             skipped += 1
             warnings.append("WARN: Go lint NOT RUN (golangci-lint not installed); CI will run it")

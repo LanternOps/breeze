@@ -231,7 +231,7 @@ const SORT_KEYS = DEVICE_LIST_PROJECTION_SORT_KEYS.filter((key) => key.startsWit
 describe('POST /devices/query: the work of a onedrive sort and a onedrive filter', () => {
   runDb('a onedrive sort reads one state row per matching device, and the whole projection for the page only', async () => {
     const f = await seed();
-    expect(SORT_KEYS.length).toBe(7);
+    expect(SORT_KEYS.length).toBe(8);
     const misses: string[] = [];
     for (const key of SORT_KEYS) {
       for (const dir of ['asc', 'desc']) {

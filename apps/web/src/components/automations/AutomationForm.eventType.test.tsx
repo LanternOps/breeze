@@ -34,7 +34,7 @@ describe('AutomationForm event type picker', () => {
     expect(select.value).toBe('legacy.custom_event');
     expect(screen.getByRole('option', { name: 'legacy.custom_event' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0].eventType).toBe('legacy.custom_event');
   });

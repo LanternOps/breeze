@@ -8,6 +8,7 @@ import { backupConfigs, backupJobs, backupSnapshots, backupSnapshotRetirements }
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import { applyBackupCommandResultToJob, LATE_RESULT_FENCE_REASON_PATTERN } from './backupResultPersistence';
+import { canReconcileSnapshotSql } from './backupAutoSlice';
 import { loadSnapshotIdClaims } from './backupSnapshotIdReservations';
 import { captureException, captureMessage } from './sentry';
 import { recordSnapshotFileIndex } from './backupMetrics';
@@ -246,13 +247,14 @@ export type ReconcileResult = {
 };
 
 type ClaimingJob = {
-  seedSeriesId: string | null;
+  canReconcile: boolean;
   jobId: string;
   orgId: string;
   deviceId: string;
   configId: string | null;
   status: string;
   createdAt: Date | null;
+  firstClaimAt: Date | null;
   // D18 W01 review fix: needed to detect a job the late-result fence
   // (backupResultPersistence.ts) already rejected.
   errorLog: string | null;
@@ -286,7 +288,7 @@ type SnapshotClaims = {
 };
 
 type AdoptableJob = {
-  seedSeriesId: string | null;
+  canReconcile: boolean;
   id: string;
   deviceId: string;
   startedAt: Date | null;
@@ -581,7 +583,7 @@ async function loadClaimsAndSharing(params: {
             deviceId: backupJobs.deviceId,
             configId: backupJobs.configId,
             status: backupJobs.status,
-            seedSeriesId: backupJobs.seedSeriesId,
+            canReconcile: canReconcileSnapshotSql(),
             createdAt: backupJobs.createdAt,
             snapshotId: backupJobs.snapshotId,
             errorLog: backupJobs.errorLog,
@@ -592,12 +594,13 @@ async function loadClaimsAndSharing(params: {
           if (!row.snapshotId) continue;
           const claim: ClaimingJob = {
             jobId: row.id,
-            seedSeriesId: row.seedSeriesId,
+            canReconcile: row.canReconcile,
             orgId: row.orgId,
             deviceId: row.deviceId,
             configId: row.configId ?? null,
             status: row.status,
             createdAt: row.createdAt ?? null,
+            firstClaimAt: row.createdAt ?? null,
             errorLog: row.errorLog ?? null,
           };
           if (claim.orgId !== orgId) {
@@ -612,6 +615,15 @@ async function loadClaimsAndSharing(params: {
           const existingHolds = !!existing && holder(row.snapshotId, existing.jobId);
           if (!existing || (claimHolds && !existingHolds) || (claimHolds === existingHolds && outranks(claim, existing))) {
             jobs.set(row.snapshotId, claim);
+          }
+        }
+        // A journal resume may have inherited an already written manifest.
+        // Keep the winning job, but date the id from its first matching claim.
+        for (const row of jobRows) {
+          const winner = row.snapshotId && jobs.get(row.snapshotId);
+          if (winner && row.orgId === winner.orgId && row.deviceId === winner.deviceId &&
+              row.configId === winner.configId && row.createdAt && (!winner.firstClaimAt || row.createdAt < winner.firstClaimAt)) {
+            winner.firstClaimAt = row.createdAt;
           }
         }
       }
@@ -666,7 +678,7 @@ async function loadUnattributedJobs(params: {
       id: backupJobs.id,
       deviceId: backupJobs.deviceId,
       startedAt: backupJobs.startedAt,
-      seedSeriesId: backupJobs.seedSeriesId,
+      canReconcile: canReconcileSnapshotSql(),
       completedAt: backupJobs.completedAt,
       createdAt: backupJobs.createdAt,
     })
@@ -695,6 +707,12 @@ async function loadUnattributedJobs(params: {
   return rows.filter((row) => !claimedJobIds.has(row.id));
 }
 
+// Apply the same clock allowance to explicit snapshot IDs and time matches.
+// Some storage listings do not include a last-modified time.
+function predatesJob(writtenAt: Date | null, createdAt: Date | null): boolean {
+  return !!writtenAt && !!createdAt && writtenAt.getTime() < createdAt.getTime() - RECONCILE_TIME_WINDOW_SKEW_MS;
+}
+
 /**
  * True when `writtenAt` falls inside the job's run window (both ends widened
  * by RECONCILE_TIME_WINDOW_SKEW_MS). The manifest is uploaded LAST, so its
@@ -702,7 +720,7 @@ async function loadUnattributedJobs(params: {
  */
 function jobCoversWriteTime(job: AdoptableJob, writtenAt: Date, now: Date): boolean {
   const start = job.startedAt ?? job.createdAt;
-  if (!start) {
+  if (!start || predatesJob(writtenAt, job.createdAt)) {
     return false;
   }
   // An open-ended (still `running`) window is capped so an old hung job cannot
@@ -1043,7 +1061,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
   const now = new Date();
   const candidates: ReconcileCandidate[] = [];
   const adoptable: {
-    seedSeriesId: string | null;
+    canReconcile: boolean;
     snapshotId: string;
     jobId: string;
     deviceId: string;
@@ -1146,14 +1164,15 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         skip('late-result-fenced');
         continue;
       }
-      if (allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) {
+      if ((allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) ||
+          predatesJob(writtenAt, claimingJob.firstClaimAt)) {
         skip('no-matching-job');
         continue;
       }
       adoptable.push({
         snapshotId,
         jobId: claimingJob.jobId,
-        seedSeriesId: claimingJob.seedSeriesId,
+        canReconcile: claimingJob.canReconcile,
         deviceId: claimingJob.deviceId,
         matchedBy: 'job-snapshot-id',
         writtenAt,
@@ -1205,7 +1224,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     adoptable.push({
       snapshotId,
       jobId: job.id,
-      seedSeriesId: job.seedSeriesId,
+      canReconcile: job.canReconcile,
       deviceId: job.deviceId,
       matchedBy: 'time-window',
       writtenAt,
@@ -1341,8 +1360,15 @@ export async function reconcileOrphanedBackupSnapshots(params: {
 
     // Storage alone cannot attest a checkpoint or prove that a series
     // completed without skips or errors. Report the same refusal in previews.
-    if (coverageKind === 'seed_checkpoint' || (coverageKind === 'selection_complete' && entry.seedSeriesId)) {
+    if (coverageKind !== undefined) {
       candidate.skipReason = coverageKind === 'seed_checkpoint' ? 'seed-checkpoint' : 'seed-series-job';
+      candidates.push(candidate);
+      continue;
+    }
+    // A fitting auto-slice writes an ordinary manifest. Preview the same
+    // eligibility check that persistence repeats when it updates the job.
+    if (!entry.canReconcile) {
+      candidate.skipReason = 'job-not-adoptable';
       candidates.push(candidate);
       continue;
     }

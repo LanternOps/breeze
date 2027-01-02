@@ -32,9 +32,19 @@ export interface PublicConsumerReadinessSummary {
 export interface WorkerReadinessRegistry {
   expect(name: string, required: boolean): void;
   disable(name: string, reasonCode: string): void;
-  attach(name: string, worker: Worker): void;
+  /**
+   * `replace` (#14533): this consumer's own supervisor started it again (the
+   * agent command relay with slots). The new worker replaces any earlier
+   * attachment, a terminal initialization failure included, and the earlier
+   * worker's events stop counting.
+   */
+  attach(name: string, worker: Worker, options?: { replace?: boolean }): void;
   recordInitializationFailure(name: string, error: unknown): void;
-  attachedWorkers(): Worker[];
+  /**
+   * A required condition that is not a queue consumer and can recover (the
+   * recurring jobs, #13592): not runnable while `error` is set.
+   */
+  report(name: string, error: unknown): void;
   snapshot(): Readonly<Record<string, ConsumerReadinessState>>;
   requiredConsumersRunnable(): boolean;
 }
@@ -203,7 +213,19 @@ export function createWorkerReadinessRegistry(options: {
       notify();
     },
 
-    attach(name, worker): void {
+    attach(name, worker, attachOptions): void {
+      if (attachOptions?.replace && consumers.has(name)) {
+        // The old attachment's listeners check `live()` below and go quiet.
+        attached.delete(name);
+        refreshers.delete(name);
+        terminallyFailed.delete(name);
+        const consumer = getExpected(name);
+        consumer.state = 'expected';
+        consumer.running = false;
+        consumer.redisConnected = false;
+        consumer.transitionedAt = timestamp();
+        notify();
+      }
       if (!consumers.has(name)) {
         // Task 2 declares the complete manifest before initialization. Keeping
         // attachment fail-closed here also makes this task safe in isolation:
@@ -235,6 +257,8 @@ export function createWorkerReadinessRegistry(options: {
         throw new Error(`Worker readiness consumer already attached: ${name}`);
       }
       attached.set(name, worker);
+      /** False once a later attachment replaced this one. */
+      const live = (): boolean => attached.get(name) === worker;
 
       const clients = new Set<ReadinessClient>();
       const disconnected = new Set<ReadinessClient>();
@@ -245,7 +269,7 @@ export function createWorkerReadinessRegistry(options: {
       // blocking client directly without implementing waitUntilReady().
       const expectedClients = runtime.waitUntilReady ? 2 : 1;
       const reconcile = (): void => {
-        if (shuttingDown || terminallyFailed.has(name) || resolvedClients < expectedClients) return;
+        if (!live() || shuttingDown || terminallyFailed.has(name) || resolvedClients < expectedClients) return;
         const connected = [...clients].every((client) => client.status === 'ready' && !disconnected.has(client));
         const running = runtime.isRunning!() && !runtime.isPaused?.();
         updateLifecycle(name, !connected ? 'redis_disconnected' : running ? 'running' : 'stopped', running && connected, connected);
@@ -264,28 +288,31 @@ export function createWorkerReadinessRegistry(options: {
       worker.on('paused', reconcile);
       worker.on('ioredis:close', reconcile);
       worker.on('error', (error) => {
+        if (!live()) return;
         // BullMQ also emits `error` for lost job locks and processing errors.
         // Only actual connection status or lifecycle proves unavailability.
         recordError(name, error);
         reconcile();
       });
       worker.on('completed', () => {
+        if (!live()) return;
         const consumer = getExpected(name);
         if (terminallyFailed.has(name)) return;
         consumer.lastSuccessfulJobAt = timestamp();
         reconcile();
       });
       worker.on('failed', (_job, error) => {
+        if (!live()) return;
         recordError(name, error);
         reconcile();
       });
       worker.on('closing', () => {
         shuttingDown = true;
-        updateLifecycle(name, 'stopping', false, false);
+        if (live()) updateLifecycle(name, 'stopping', false, false);
       });
       worker.on('closed', () => {
         shuttingDown = true;
-        updateLifecycle(name, 'stopped', false, false);
+        if (live()) updateLifecycle(name, 'stopped', false, false);
       });
 
       const observeClient = (promise: Promise<ReadinessClient>, replace = false): void => {
@@ -301,6 +328,7 @@ export function createWorkerReadinessRegistry(options: {
           if (!replace) resolvedClients += 1;
           reconcile();
         }).catch((error: unknown) => {
+          if (!live()) return;
           recordError(name, error);
           if (!shuttingDown) updateLifecycle(name, 'redis_disconnected', false, false);
         });
@@ -315,8 +343,11 @@ export function createWorkerReadinessRegistry(options: {
       recordInitializationFailure(name, error);
     },
 
-    attachedWorkers(): Worker[] {
-      return [...attached.values()];
+    report(name, error): void {
+      if (!consumers.has(name)) createExpected(name, true);
+      const ok = error === null || error === undefined;
+      if (!ok) recordError(name, error);
+      updateLifecycle(name, ok ? 'running' : 'failed', ok, ok);
     },
 
     snapshot(): Readonly<Record<string, ConsumerReadinessState>> {

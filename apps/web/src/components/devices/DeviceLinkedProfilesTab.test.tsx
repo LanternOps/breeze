@@ -9,9 +9,13 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
-// The table under test is the one shown while the device_list_v2 preview is off.
-vi.mock('./list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
+// The list's own reads are not under test here (DeviceLinkedProfilesTab.list.test.tsx).
+vi.mock('@/lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
+vi.mock('./deviceAttentionCounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./deviceAttentionCounts')>()),
+  useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
 }));
 
 vi.mock('../../lib/runAction', async (importOriginal) => ({
@@ -27,6 +31,9 @@ const runActionMock = vi.mocked(runAction);
 
 const jsonResponse = (payload: unknown, ok = true): Response =>
   ({ ok, status: ok ? 200 : 500, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+
+/** One member's row in the list (jsdom draws the phone cards too). */
+const memberRow = (deviceId: string) => screen.queryByTestId(`linked-profiles-list-table-row-agent:${deviceId}`);
 
 describe('DeviceLinkedProfilesTab', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -50,9 +57,10 @@ describe('DeviceLinkedProfilesTab', () => {
     render(<DeviceLinkedProfilesTab deviceId="dev-1" />);
 
     await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
-    expect(screen.getByTestId('linked-profile-dev-1')).toBeInTheDocument();
-    expect(screen.getByTestId('linked-profile-dev-2')).toBeInTheDocument();
-    expect(screen.getByText('v1.2.3')).toBeInTheDocument();
+    expect(memberRow('dev-1')).toBeInTheDocument();
+    expect(memberRow('dev-2')).toBeInTheDocument();
+    expect(memberRow('dev-1')).toHaveTextContent('1.2.3');
+    expect(memberRow('dev-2')).toHaveTextContent('1.2.4');
   });
 
   it('shows an access-denied state (no Retry) on a 403', async () => {
@@ -76,8 +84,8 @@ describe('DeviceLinkedProfilesTab', () => {
     );
     render(<DeviceLinkedProfilesTab deviceId="dev-1" />);
     await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
-    expect(screen.getByTestId('linked-profile-dev-1')).toBeInTheDocument();
-    expect(screen.getByTestId('linked-profile-dev-2')).toBeInTheDocument();
+    expect(memberRow('dev-1')).toBeInTheDocument();
+    expect(memberRow('dev-2')).toBeInTheDocument();
     expect(screen.queryByTestId('linked-profiles-conflict')).not.toBeInTheDocument();
   });
 
@@ -98,6 +106,10 @@ describe('DeviceLinkedProfilesTab', () => {
     await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('linked-profiles-unlink-self'));
+    // Two devices: without this one there is no group left.
+    expect(await screen.findByRole('dialog')).toHaveTextContent('the whole group is removed');
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('linked-profiles-unlink-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('linked-profiles-empty')).toBeInTheDocument());
     const patchCall = fetchWithAuthMock.mock.calls[1]!;
@@ -135,11 +147,7 @@ describe('DeviceLinkedProfilesTab', () => {
       );
     });
 
-    it('closes the dialog on a FAILED dissolve so the error toast is not hidden behind it', async () => {
-      // The Toast island and the Dialog portal are both z-50 and the portal is
-      // appended later, so a modal left open paints over the only failure signal
-      // runAction gives the user. Leaving it open turns a failed destructive
-      // action into a silent no-op.
+    it('keeps the question open on a FAILED dissolve, to be sent again; the error toast stands above it', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(groupPayload)); // initial load
       runActionMock.mockRejectedValueOnce(new Error('boom')); // DELETE fails
 
@@ -149,12 +157,9 @@ describe('DeviceLinkedProfilesTab', () => {
       fireEvent.click(screen.getByTestId('linked-profiles-dissolve'));
       fireEvent.click(await screen.findByTestId('linked-profiles-dissolve-confirm'));
 
-      // Dialog is gone (toast is visible), the failure was handled, and the
-      // group was NOT optimistically removed from the UI.
-      await waitFor(() =>
-        expect(screen.queryByTestId('linked-profiles-dissolve-confirm')).not.toBeInTheDocument(),
-      );
-      expect(handleActionError).toHaveBeenCalled();
+      // The failure was told, and the group was NOT taken out of the page.
+      await waitFor(() => expect(handleActionError).toHaveBeenCalled());
+      expect(screen.getByTestId('linked-profiles-dissolve-confirm')).toBeInTheDocument();
       expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument();
     });
 
@@ -192,12 +197,12 @@ describe('DeviceLinkedProfilesTab', () => {
       await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
 
       expect(screen.getByText('VM host + guests')).toBeInTheDocument();
-      expect(screen.getByText('1 guests')).toBeInTheDocument();
-      expect(screen.getByTestId('linked-profile-dev-host-role')).toHaveTextContent('Host');
-      expect(screen.getByTestId('linked-profile-dev-vm1-role')).toHaveTextContent('Guest');
+      expect(screen.getByText('1 guest')).toBeInTheDocument();
+      expect(memberRow('dev-host')).toHaveTextContent('Host');
+      expect(memberRow('dev-vm1')).toHaveTextContent('Guest');
       // Host row sorted above the guest despite arriving second from the API.
-      const rows = screen.getAllByTestId(/^linked-profile-dev-(host|vm1)$/);
-      expect(rows[0]!.getAttribute('data-testid')).toBe('linked-profile-dev-host');
+      const rows = screen.getAllByTestId(/^linked-profiles-list-table-row-/);
+      expect(rows[0]).toBe(memberRow('dev-host'));
     });
 
     it('renders no Role column for multiboot groups', async () => {
@@ -213,18 +218,22 @@ describe('DeviceLinkedProfilesTab', () => {
       render(<DeviceLinkedProfilesTab deviceId="dev-1" />);
       await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
 
-      expect(screen.queryByText('Role')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('linked-profile-dev-1-role')).not.toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: /Role/ })).not.toBeInTheDocument();
+      expect(memberRow('dev-1')).not.toHaveTextContent(/Host|Guest/);
       expect(screen.getByText('2 profiles')).toBeInTheDocument();
     });
 
-    it('warns on the unlink button when the current device is the host', async () => {
+    it('asks before unlinking the host, and says that the whole group goes', async () => {
       fetchWithAuthMock.mockResolvedValue(jsonResponse(vmPayload));
       render(<DeviceLinkedProfilesTab deviceId="dev-host" />);
       await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
 
-      const unlink = screen.getByTestId('linked-profiles-unlink-self');
-      expect(unlink.getAttribute('title')).toContain('host');
+      fireEvent.click(screen.getByTestId('linked-profiles-unlink-self'));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('This device is the host');
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
     });
   });
 

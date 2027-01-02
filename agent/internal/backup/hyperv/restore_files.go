@@ -402,15 +402,15 @@ func restoreManifestFiles(ctx context.Context, files []vmRestoreManifFile, provi
 // per-file warning and warnings are result-level warnings (a vault copy
 // replaced by the primary copy, say).
 func stageManifestFile(ctx context.Context, provider providers.BackupProvider, file vmRestoreManifFile, staged string, expect *integrity.Expectation) (warnings []string, reason string, ok bool) {
+	want := integrity.Stored{Size: file.Size, SHA256: file.Checksum, Volatile: file.Volatile}
 	if expect.Present() {
-		want := integrity.Stored{Size: file.Size, SHA256: file.Checksum, Volatile: file.Volatile}
 		res, w, err := integrity.DownloadChecked(ctx, provider, file.BackupPath, staged, want, expect)
 		if err != nil {
 			return nil, err.Error(), false
 		}
 		return w, res.Warning, true
 	}
-	if err := downloadObject(ctx, provider, file.BackupPath, staged); err != nil {
+	if err := integrity.DownloadUpTo(ctx, provider, file.BackupPath, staged, want.DownloadLimit(expect), expect); err != nil {
 		return nil, fmt.Sprintf("download: %v", err), false
 	}
 	msg, ok := verifyRestoredFile(staged, file)
@@ -433,14 +433,6 @@ func underRoot(root, target string) bool {
 		prefix += string(filepath.Separator)
 	}
 	return len(target) > len(prefix) && strings.HasPrefix(target, prefix)
-}
-
-// downloadObject uses the provider's cancellable download when it has one.
-func downloadObject(ctx context.Context, provider providers.BackupProvider, key, target string) error {
-	if cd, ok := provider.(providers.ContextDownloader); ok {
-		return cd.DownloadContext(ctx, key, target)
-	}
-	return provider.Download(key, target)
 }
 
 // verifyRestoredFile checks the downloaded bytes against the manifest's size

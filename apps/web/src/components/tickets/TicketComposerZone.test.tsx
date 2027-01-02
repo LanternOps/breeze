@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { createStore } from 'zustand/vanilla';
 import { fetchWithAuth } from '../../stores/auth';
 import { useDockStore } from '../../stores/dockStore';
 import { resetTicketSessionStoreForTests, useTicketSessionStore } from '../../stores/ticketSessionStore';
@@ -7,6 +8,7 @@ import { clearTicketComposerDrafts } from '@/lib/ticketComposerDrafts';
 import TicketComposerZone from './TicketComposerZone';
 import type { TicketAiDraft, TicketReplyState } from './ticketWorkbenchTypes';
 import type { AssistLive } from './useAssistLive';
+import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
 vi.mock('../../stores/auth', async importOriginal => ({
   ...await importOriginal<typeof import('../../stores/auth')>(), fetchWithAuth: vi.fn(),
@@ -42,11 +44,12 @@ function renderZone(draft: TicketAiDraft, aiOverrides: Record<string, unknown> =
     <TicketComposerZone
       ticket={{ id: 'tk-1' } as never}
       merged={false}
+      canWrite
       config={null}
       categories={[]}
       ai={ai as never}
-      resolve={{ open: false, note: '', setNote: vi.fn(), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
-      pending={{ open: null, reason: '', setReason: vi.fn(), onCancel: vi.fn(), onSubmit: vi.fn() }}
+      resolve={{ open: false, note: createStore(() => ''), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
+      pending={{ open: null, reason: createStore(() => ''), onCancel: vi.fn(), onSubmit: vi.fn() }}
       checklistConfirm={null}
       checklistCounts={null}
       onChecklistConfirmCancel={vi.fn()}
@@ -198,11 +201,12 @@ function liveZone(live: AssistLive | null, ticketOverrides: Record<string, unkno
     <TicketComposerZone
       ticket={{ id: 'tk-1', orgId: 'org', subject: 'Help', internalNumber: 'T-1', deviceId: null, status: 'open', submitterName: 'Pat (form)', assist: assistInfo, ...ticketOverrides } as never}
       merged={false}
+      canWrite
       config={null}
       categories={[]}
       ai={ai as never}
-      resolve={{ open: false, note: '', setNote: vi.fn(), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
-      pending={{ open: null, reason: '', setReason: vi.fn(), onCancel: vi.fn(), onSubmit: vi.fn() }}
+      resolve={{ open: false, note: createStore(() => ''), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
+      pending={{ open: null, reason: createStore(() => ''), onCancel: vi.fn(), onSubmit: vi.fn() }}
       checklistConfirm={null}
       checklistCounts={null}
       onChecklistConfirmCancel={vi.fn()}
@@ -308,7 +312,7 @@ describe('TicketComposerZone Join live', () => {
   it.each([
     { elsewhere: { id: 'tk-2', number: 'T-2' }, elsewhereUnknown: false },
     { elsewhere: null, elsewhereUnknown: true },
-  ])('offers to switch from another live ticket (unknown: $elsewhereUnknown)', (state) => {
+  ])('offers to switch from another live ticket (unknown: $elsewhereUnknown)', async (state) => {
     const live = liveState(state);
     renderLiveZone(live);
     expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent(state.elsewhere?.number ?? 'another ticket');
@@ -317,6 +321,7 @@ describe('TicketComposerZone Join live', () => {
       expect(link).toHaveAttribute('href', '/tickets#T-2');
       expect(link).toHaveTextContent(/^T-2$/);
       expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You are live on T-2.');
+      await expectSamePageClick(link!);
     } else {
       expect(link).toBeNull();
     }

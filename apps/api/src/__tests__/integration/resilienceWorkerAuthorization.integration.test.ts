@@ -21,9 +21,6 @@ vi.mock('../../services/commandQueue', async (importOriginal) => {
   return {
     ...actual,
     queueCommandForExecution: effects.queueCommand,
-    // DR group dispatch now runs post-commit through the system-precheck
-    // variant (dispatchDrPendingWork); it is the same agent-dispatch boundary.
-    queueCommandForExecutionWithSystemPrecheck: effects.queueCommand,
   };
 });
 
@@ -336,6 +333,7 @@ async function insertMediaArtifact(
 async function insertDrExecution(
   world: World,
   subject: CapturedRecoveryAuthorizationSubject,
+  executionType = 'failover',
 ): Promise<string> {
   const db = getTestDb();
   const [plan] = await db.insert(drPlans).values({
@@ -357,7 +355,7 @@ async function insertDrExecution(
   const [execution] = await db.insert(drExecutions).values({
     planId: plan.id,
     orgId: world.orgId,
-    executionType: 'rehearsal',
+    executionType,
     status: 'pending',
     startedAt: new Date(),
     initiatedBy: world.operator.id,
@@ -394,6 +392,7 @@ function mediaJob(artifactId: string): Job<RecoveryMediaQueueJobData> {
 
 function drJob(executionId: string) {
   const moveToDelayed = vi.fn().mockResolvedValue(undefined);
+  const updateData = vi.fn().mockResolvedValue(undefined);
   return {
     job: {
       id: `dr-execution-${executionId}`,
@@ -401,8 +400,10 @@ function drJob(executionId: string) {
       token: 'queued-recovery-integration-token',
       data: { type: 'reconcile-execution', executionId },
       moveToDelayed,
+      updateData,
     } as unknown as Job<DrExecutionQueueJobData>,
     moveToDelayed,
+    updateData,
   };
 }
 
@@ -510,6 +511,8 @@ describe('queued recovery authorization against real PostgreSQL', () => {
     await expect(processDrExecutionReconcileJob(activeDrJob.job)).rejects.toBeInstanceOf(DelayedError);
     expect(effects.queueCommand).toHaveBeenCalledTimes(1);
     expect(activeDrJob.moveToDelayed).toHaveBeenCalledTimes(1);
+    // The entry says that its next turn is for a worker that keeps to the time limits.
+    expect(activeDrJob.updateData).toHaveBeenCalledWith(expect.objectContaining({ executionId: drId, limits: 1 }));
     expect(await readDr(drId)).toMatchObject({ status: 'running', authorizationState: 'authorized' });
 
     vi.clearAllMocks();
@@ -553,6 +556,37 @@ describe('queued recovery authorization against real PostgreSQL', () => {
     const verificationRows = await getTestDb().select().from(backupVerifications)
       .where(eq(backupVerifications.backupJobId, world.backupJobId));
     expect(verificationRows).toHaveLength(1);
+  });
+
+  // The same plan and subject as the authorized control above, which queues one
+  // command: only the execution type differs.
+  it('a queued DR rehearsal of a step without a rehearsal form fails and queues nothing', async () => {
+    const world = await seedWorld();
+    const executionId = await insertDrExecution(
+      world,
+      await capture(world, authContext(world, { kind: 'user_session' }), {
+        operation: 'restore',
+        requiredPermission: { resource: 'devices', action: 'execute' },
+        requiredDelegatedScopesAny: ['ai:execute', 'devices:execute'],
+        requiredAiTool: 'execute_dr_plan',
+      }),
+      'rehearsal',
+    );
+    const activeDrJob = drJob(executionId);
+    const before = await readEffectCounts();
+
+    await processDrExecutionReconcileJob(activeDrJob.job);
+
+    const execution = await readDr(executionId);
+    expect(execution).toMatchObject({ status: 'failed', authorizationState: 'authorized' });
+    expect(execution.completedAt).toBeInstanceOf(Date);
+    expect(execution.results).toMatchObject({
+      dispatchStatus: 'failed',
+      haltReason: 'Group Restore group cannot run in a rehearsal',
+      queuedCommands: [],
+      failedDispatches: [{ commandType: 'vm_restore_from_backup', error: 'This step type has no rehearsal form' }],
+    });
+    await expectNoEffects(before, activeDrJob.moveToDelayed);
   });
 
   it('denies user-session media after the source moves outside the captured site', async () => {

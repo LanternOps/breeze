@@ -15,7 +15,11 @@ type Perm = { resource: string; action: string };
 // able to build a draft contract but NOT activate it.
 const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
+// The signed agreements under the lines read on their own; not under test here.
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>

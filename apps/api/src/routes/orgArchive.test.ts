@@ -75,8 +75,12 @@ vi.mock('../services/orgArchive', () => {
       this.name = 'OrgArchiveStateError';
     }
   }
+  class OrgErasureBegunError extends Error {}
+  class OrgPartlyErasedError extends Error {}
   return {
     OrgArchiveStateError,
+    OrgErasureBegunError,
+    OrgPartlyErasedError,
     beginOrgArchive: beginOrgArchiveMock,
     restoreOrgFromArchive: restoreOrgFromArchiveMock,
   };
@@ -434,6 +438,23 @@ describe('org archive routes', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ aborted: true, uninstallsCancelled: 12 });
+    });
+
+    it('says that the restore withdrew an erasure', async () => {
+      restoreOrgFromArchiveMock.mockResolvedValueOnce({
+        status: 'active', recreateRequired: [], aborted: false, uninstallsCancelled: 0, erasureWithdrawn: true,
+      });
+      const res = await postJson(`/orgs/organizations/${ORG_ID}/restore`, {});
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ erasureWithdrawn: true, message: expect.stringMatching(/withdrawn; nothing was deleted/) });
+    });
+
+    it.each([['OrgErasureBegunError', 'ERASURE_BEGUN'], ['OrgPartlyErasedError', 'PARTLY_ERASED']] as const)('answers 409 with its own code for %s', async (name, code) => {
+      const refusal = (await import('../services/orgArchive'))[name];
+      restoreOrgFromArchiveMock.mockRejectedValueOnce(new refusal('its erasure has begun'));
+      const res = await postJson(`/orgs/organizations/${ORG_ID}/restore`, {});
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'its erasure has begun', code });
     });
 
     it('maps a purging restore refusal to 410', async () => {

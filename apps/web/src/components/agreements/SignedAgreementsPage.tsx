@@ -1,73 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileText } from 'lucide-react';
-import { QUOTE_ACCEPT_ON_BEHALF_METHODS } from '@breeze/shared';
 import '@/lib/i18n';
-import { navigateTo } from '@/lib/navigation';
-import { useHashState } from '@/lib/useHashState';
-import { fetchWithAuth } from '../../stores/auth';
+import { setHashParams, useHashParam } from '@/lib/useHashParam';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
-import { runAction, handleActionError } from '../../lib/runAction';
-import { listContractDocuments, contractDocumentPdfPath, linkContractDocument, signedAgreementFilename, type ContractDocument, type SignedAgreementCopy } from '../../lib/api/contractDocuments';
-import { listContracts, type ContractSummary } from '../../lib/api/contracts';
-import { usePdfDownload } from '../billing/shared/usePdfDownload';
-import { formatDate } from '../billing/invoiceTypes';
-import { useStableT } from '@/lib/i18n/useStableT';
+import type { AgreementRequestBucket } from '../../lib/api/agreementRequests';
 import { usePermissions } from '../../lib/permissions';
-import { showToast } from '../shared/Toast';
+import { PageHeader } from '../shared/PageHeader';
 import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
 import SendAgreementDialog from './SendAgreementDialog';
 import AgreementRequestsTable from './AgreementRequestsTable';
+import SignedAgreementsList from './SignedAgreementsList';
+import { isSignedAgreementsAnchor } from './signedAgreementsAnchor';
 
-type StatusView = 'pending' | 'signed' | 'closed';
+export type StatusView = AgreementRequestBucket;
 const STATUS_VIEWS: readonly StatusView[] = ['pending', 'signed', 'closed'];
-
-const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 interface Organization {
   id: string;
   name: string;
-}
-
-/** Same reasoning as ContractDocumentsSection's DocumentDownloadButton - the
- *  download hook must be called once per row, not inside a `.map()`. The
- *  certified copy is always a PDF (agreement + signature certificate); the
- *  original streams the stored bytes, which for an externally signed scan is a
- *  PNG/JPEG. */
-function DocumentDownloadButton({ doc, copy }: { doc: ContractDocument; copy: SignedAgreementCopy }) {
-  const { t } = useTranslation('billing');
-  const { download, downloading } = usePdfDownload({
-    path: contractDocumentPdfPath(doc.id, copy),
-    filename: signedAgreementFilename(doc, copy),
-    errorMessage: t('contracts.contractDetail.documents.downloadError'),
-    // The API serves the original instead when the certificate can't be built
-    // and says so in X-Agreement-Copy; name the file for what it really is.
-    onResponse: copy === 'certified'
-      ? (res) => {
-          if (res.headers.get('X-Agreement-Copy') !== 'original') return;
-          showToast({ type: 'warning', message: t('agreements.signedPage.certifiedUnavailable') });
-          return { filename: signedAgreementFilename(doc, 'original') };
-        }
-      : undefined,
-  });
-  const original = copy === 'original';
-  return (
-    <button
-      type="button"
-      onClick={() => void download()}
-      disabled={downloading}
-      data-testid={original ? `contract-document-download-original-${doc.id}` : `contract-document-download-${doc.id}`}
-      className={
-        original
-          ? 'rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50'
-          : 'rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50'
-      }
-    >
-      {downloading
-        ? t('contracts.documentsTab.preparing')
-        : original ? t('agreements.signedPage.downloadOriginal') : t('contracts.documentsTab.download')}
-    </button>
-  );
 }
 
 export interface SignedAgreementsPageProps {
@@ -75,8 +26,8 @@ export interface SignedAgreementsPageProps {
   lockedOrgId?: string;
   /** Contract-detail embed: pin the list to one contract, hide the Contract column and the link action. */
   lockedContractId?: string;
-  /** Start with the "Unlinked only" chip on. Default false (W03 scope decision 2). */
-  defaultUnlinkedOnly?: boolean;
+  /** The view to open on. Default: signed. */
+  defaultStatus?: StatusView;
 }
 
 /**
@@ -89,10 +40,10 @@ export interface SignedAgreementsPageProps {
 export default function SignedAgreementsPage({
   lockedOrgId,
   lockedContractId,
-  defaultUnlinkedOnly = false,
+  defaultStatus = 'signed',
 }: SignedAgreementsPageProps = {}) {
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  usePageHistory();
   const locked = Boolean(lockedOrgId || lockedContractId);
   const { can } = usePermissions();
   // UX only — the record-signed route re-checks agreements:send server-side
@@ -102,79 +53,52 @@ export default function SignedAgreementsPage({
   const canSendRequest = can('agreements', 'send') && can('agreements', 'write');
   const [recordOpen, setRecordOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
-  const [requestsReload, setRequestsReload] = useState(0);
+  // Asks the list that is shown to read again.
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // CLAUDE.md: hash for transient UI state, never query params. Embeds do NOT
-  // read the hash — two lists on one page (org record) would fight over it.
-  const [unlinkedOnly, setUnlinkedOnly] = useHashState<boolean>(
-    defaultUnlinkedOnly,
-    (h) => (locked ? undefined : new URLSearchParams(h).get('unlinked') === '1' || undefined),
-  );
-  // `#status=pending|closed` (omitted for the default signed view), combined
-  // with `unlinked=1`, which only applies to the signed view. Embeds keep the
-  // chip state local for the same two-lists-fight-over-the-hash reason.
-  const [status, setStatus] = useHashState<StatusView>('signed', (h) => {
-    if (locked) return undefined;
-    const v = new URLSearchParams(h).get('status');
-    return STATUS_VIEWS.includes(v as StatusView) ? (v as StatusView) : undefined;
-  });
-  const writeHash = (nextStatus: StatusView, nextUnlinked: boolean) => {
-    if (locked) return;
-    const params = new URLSearchParams();
-    if (nextStatus !== 'signed') params.set('status', nextStatus);
-    else if (nextUnlinked) params.set('unlinked', '1');
-    window.location.hash = params.toString();
-  };
-  const toggleUnlinked = () => {
-    const next = !unlinkedOnly;
-    setUnlinkedOnly(next);
-    writeHash(status, next);
-  };
-  const selectStatus = (next: StatusView) => {
-    setStatus(next);
-    writeHash(next, unlinkedOnly);
-  };
-
-  const [documents, setDocuments] = useState<ContractDocument[]>([]);
-  const [orgNames, setOrgNames] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-
-  // Link dialog state.
-  const [linkingDoc, setLinkingDoc] = useState<ContractDocument | null>(null);
-  const [orgContracts, setOrgContracts] = useState<ContractSummary[]>([]);
-  const [contractsLoading, setContractsLoading] = useState(false);
-  const [selectedContractId, setSelectedContractId] = useState('');
-  const [linkError, setLinkError] = useState<string>();
-  const [linking, setLinking] = useState(false);
-
-  const load = useCallback(async () => {
-    if (status !== 'signed') { setLoading(false); return; }
-    try {
-      setLoading(true);
-      setError(undefined);
-      // `linked` MUST be sent explicitly — an omitted param means 'unlinked'
-      // server-side (W03 Task 1), so the inventory would silently look empty.
-      const res = await listContractDocuments(
-        lockedContractId
-          ? { contractId: lockedContractId }
-          : { orgId: lockedOrgId, linked: unlinkedOnly ? 'unlinked' : 'all' },
-      );
-      if (res.status === 401) return UNAUTHORIZED();
-      if (!res.ok) throw new Error(stableT('contracts.documentsTab.loadError'));
-      const body = (await res.json().catch(() => null)) as { data?: ContractDocument[] } | null;
-      if (!body) throw new Error(stableT('contracts.documentsTab.loadError'));
-      setDocuments(body.data ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('contracts.documentsTab.loadError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [stableT, status, unlinkedOnly, lockedOrgId, lockedContractId]);
-
+  // `#status=pending|closed` (omitted for the signed view) with `unlinked=1`,
+  // which filters the signed view and stays in the address while another view is
+  // open. In an organization's record the keys stand beside the open tab, under
+  // the prefix of this list. A contract's list keeps both to itself: nothing
+  // that the address says about another list changes it.
+  const prefix = lockedOrgId ? 'agreements.' : '';
+  const [statusParam] = useHashParam(`${prefix}status`);
+  const [unlinkedParam] = useHashParam(`${prefix}unlinked`);
+  const [contractView, setContractView] = useState(defaultStatus);
+  const status = lockedContractId ? contractView : STATUS_VIEWS.find((view) => view === statusParam) ?? defaultStatus;
+  const unlinkedOnly = !lockedContractId && unlinkedParam === '1';
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!lockedContractId) return undefined;
+    // The "under agreement" mark of the contract page names a signed one. Only a click
+    // counts, not an address that still ends in it when this list is mounted again.
+    const onHash = () => { if (isSignedAgreementsAnchor(window.location.hash)) setContractView('signed'); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [lockedContractId]);
+
+  /** Shows a view; the one that is shown already is read again. `found`: a new row must be seen there, so no search or page hides it. */
+  const show = (nextStatus: StatusView, nextUnlinked: boolean, found = false) => {
+    if (nextStatus === status && nextUnlinked === unlinkedOnly) {
+      setReloadKey((n) => n + 1);
+      if (!found) return;
+    }
+    const own: Record<string, string> = lockedContractId ? {} : {
+      [`${prefix}status`]: nextStatus === defaultStatus ? '' : nextStatus,
+      [`${prefix}unlinked`]: nextUnlinked ? '1' : '',
+    };
+    // The page, the order and the search are of the view that is left. The list does
+    // not go to page 1 by itself: the address that Back or a reload brings has its own.
+    const left = nextStatus !== status ? ['page', 'sort', 'q'] : found ? ['page', 'q'] : ['page'];
+    for (const key of left) own[`${lockedContractId ? 'agreements.' : prefix}${key}`] = '';
+    // On its own page each view is a step of the history, as it always was.
+    setHashParams(own, { push: !locked });
+    // After the address, whose anchor would name the signed view again.
+    if (lockedContractId) setContractView(nextStatus);
+  };
+  const toggleUnlinked = () => show(status, !unlinkedOnly);
+  const selectStatus = (next: StatusView) => { if (next !== status) show(next, unlinkedOnly); };
+
+  const [orgNames, setOrgNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     void (async () => {
@@ -188,74 +112,42 @@ export default function SignedAgreementsPage({
     })();
   }, []);
 
-  const openLinkDialog = (doc: ContractDocument) => {
-    setLinkingDoc(doc);
-    setSelectedContractId('');
-    setLinkError(undefined);
-    setOrgContracts([]);
-    setContractsLoading(true);
-    void (async () => {
-      try {
-        const res = await listContracts({ orgId: doc.orgId });
-        // Match the tab's load() handling: a 401 redirects, a non-OK response is
-        // surfaced as an error — never rendered as an (empty) "no contracts" list.
-        if (res.status === 401) return UNAUTHORIZED();
-        if (!res.ok) {
-          setLinkError(t('contracts.documentsTab.linkDialog.loadContractsError'));
-          return;
-        }
-        const body = (await res.json().catch(() => null)) as { data?: ContractSummary[] } | null;
-        setOrgContracts(body?.data ?? []);
-      } catch {
-        setLinkError(t('contracts.documentsTab.linkDialog.loadContractsError'));
-      } finally {
-        setContractsLoading(false);
-      }
-    })();
+  /** After recording: the new agreement is on the signed view, and the unlinked
+   *  filter would hide one that was filed against a contract. Without an answer
+   *  the same view says whether it was recorded. */
+  const showSigned = () => {
+    setRecordOpen(false);
+    show('signed', false, true);
   };
 
-  /** An MSP-recorded agreement is not the customer's own acceptance, so the row
-   *  must not read "Accepted with quote … by …". Method label reuses the
-   *  accept-on-behalf set (already translated); an unknown method is shown raw
-   *  rather than hidden. A PNG/JPEG upload is a photo or scan, not a PDF, so
-   *  say so. */
-  const onBehalfSubtitle = (doc: ContractDocument): string => {
-    const known = (QUOTE_ACCEPT_ON_BEHALF_METHODS as readonly string[]).includes(doc.acceptanceMethod ?? '');
-    const method = known
-      // i18n-dynamic: the key is built from the shared enum member.
-      ? t(/* i18n-dynamic */ `quotes.actions.acceptOnBehalf.method.${doc.acceptanceMethod}`)
-      : doc.acceptanceMethod ?? '—';
-    const parts = [t('agreements.signedPage.source.recorded', { method })];
-    if (doc.sourceKind === 'quote' && doc.quoteNumber) {
-      parts.push(t('agreements.signedPage.source.quote', { number: doc.quoteNumber }));
-    }
-    parts.push(doc.signerName ?? '—', doc.signedAt ? formatDate(doc.signedAt) : '—');
-    if (doc.mime?.startsWith('image/')) parts.push(t('agreements.signedPage.fileType.image'));
-    return parts.join(' · ');
-  };
-
-  const confirmLink = async () => {
-    if (!linkingDoc || !selectedContractId) {
-      setLinkError(t('contracts.documentsTab.linkDialog.selectContract'));
-      return;
-    }
-    setLinkError(undefined);
-    setLinking(true);
-    try {
-      await runAction({
-        request: () => linkContractDocument(linkingDoc.id, selectedContractId),
-        errorFallback: t('contracts.documentsTab.linkError'),
-        successMessage: t('contracts.documentsTab.linkSuccess'),
-        onUnauthorized: UNAUTHORIZED,
-      });
-      setLinkingDoc(null);
-      await load();
-    } catch (err) {
-      handleActionError(err, t('contracts.documentsTab.linkError'));
-    } finally {
-      setLinking(false);
-    }
-  };
+  const headerActions = (
+    <>
+      {canSendRequest && (
+        <button
+          type="button"
+          onClick={() => setSendOpen(true)}
+          data-testid="agreements-send-open"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          {t('agreements.signedPage.sendForSignature')}
+        </button>
+      )}
+      {canRecord && (
+        <button
+          type="button"
+          onClick={() => setRecordOpen(true)}
+          data-testid="agreements-record-open"
+          className={
+            canSendRequest
+              ? 'rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted'
+              : 'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90'
+          }
+        >
+          {t('agreements.signedPage.recordSigned')}
+        </button>
+      )}
+    </>
+  );
 
   return (
     <div className="space-y-4" data-testid="signed-agreements-tab">
@@ -263,43 +155,10 @@ export default function SignedAgreementsPage({
           org record's <summary>, the contract page's own heading), so the
           header row there holds only the record button. The button lives in
           this row on all three surfaces. */}
-      {(!locked || canRecord || canSendRequest) && (
-        <div className="flex items-start justify-between gap-3">
-          {!locked ? (
-            <div>
-              <h2 className="text-lg font-semibold">{t('agreements.signedPage.title')}</h2>
-              <p className="text-sm text-muted-foreground">{t('agreements.signedPage.description')}</p>
-            </div>
-          ) : (
-            <span />
-          )}
-          <div className="flex shrink-0 items-center gap-2">
-            {canSendRequest && (
-              <button
-                type="button"
-                onClick={() => setSendOpen(true)}
-                data-testid="agreements-send-open"
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                {t('agreements.signedPage.sendForSignature')}
-              </button>
-            )}
-            {canRecord && (
-              <button
-                type="button"
-                onClick={() => setRecordOpen(true)}
-                data-testid="agreements-record-open"
-                className={
-                  canSendRequest
-                    ? 'rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted'
-                    : 'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90'
-                }
-              >
-                {t('agreements.signedPage.recordSigned')}
-              </button>
-            )}
-          </div>
-        </div>
+      {!locked ? (
+        <PageHeader title={t('agreements.signedPage.title')} description={t('agreements.signedPage.description')} actions={headerActions} />
+      ) : (canRecord || canSendRequest) && (
+        <div className="flex items-center justify-end gap-2">{headerActions}</div>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -341,140 +200,16 @@ export default function SignedAgreementsPage({
           lockedOrgId={lockedOrgId}
           lockedContractId={lockedContractId}
           orgNames={orgNames}
-          reloadKey={requestsReload}
+          reloadKey={reloadKey}
         />
-      ) : loading ? (
-        <div className="flex items-center justify-center py-16" data-testid="contract-documents-loading">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-        </div>
-      ) : error ? (
-        <div
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive"
-          data-testid="contract-documents-error"
-        >
-          {error}
-        </div>
-      ) : documents.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-10 text-center" data-testid="contract-documents-empty">
-          <FileText className="mx-auto h-8 w-8 text-muted-foreground" />
-          {/* "No signed agreements yet" under an active filter is a lie. */}
-          <p className="mt-2 text-sm font-medium">
-            {unlinkedOnly
-              ? t('agreements.signedPage.emptyUnlinked.title')
-              : t('agreements.signedPage.empty.title')}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {unlinkedOnly
-              ? t('agreements.signedPage.emptyUnlinked.description')
-              : t('agreements.signedPage.empty.description')}
-          </p>
-        </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 font-medium">{t('contracts.documentsTab.columns.template')}</th>
-                {!lockedOrgId && (
-                  <th className="px-3 py-2 font-medium">{t('contracts.documentsTab.columns.organization')}</th>
-                )}
-                <th className="px-3 py-2 font-medium">{t('contracts.documentsTab.columns.signer')}</th>
-                <th className="px-3 py-2 font-medium">{t('contracts.documentsTab.columns.signedAt')}</th>
-                <th className="px-3 py-2 font-medium">{t('contracts.documentsTab.columns.quote')}</th>
-                {!lockedContractId && (
-                  <th className="px-3 py-2 font-medium">{t('agreements.signedPage.columns.contract')}</th>
-                )}
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {documents.map((doc) => (
-                <tr key={doc.id} data-testid="contract-document-row" className="border-t hover:bg-muted/20">
-                  <td className="px-3 py-2">
-                    {t('contracts.contractDetail.documents.templateVersion', {
-                      name: doc.templateName,
-                      number: doc.templateVersionNumber,
-                    })}
-                    {/* The no-quote variant exists because quoteId/quoteNumber are
-                        left-joined and genuinely null for a deleted quote. */}
-                    <div className="text-xs text-muted-foreground" data-testid="signed-agreement-subtitle">
-                      {doc.evidenceAvailable === false
-                        ? t('agreements.signedPage.evidenceUnavailable')
-                        : doc.acceptanceOrigin === 'on_behalf'
-                        ? onBehalfSubtitle(doc)
-                        : doc.quoteNumber
-                        ? t('agreements.signedPage.rowSubtitle', {
-                            quoteNumber: doc.quoteNumber,
-                            signer: doc.signerName ?? '—',
-                            date: doc.signedAt ? formatDate(doc.signedAt) : '—',
-                          })
-                        : t('agreements.signedPage.rowSubtitleNoQuote', {
-                            signer: doc.signerName ?? '—',
-                            date: doc.signedAt ? formatDate(doc.signedAt) : '—',
-                          })}
-                    </div>
-                  </td>
-                  {!lockedOrgId && (
-                    <td className="px-3 py-2 text-muted-foreground">{orgNames[doc.orgId] ?? '—'}</td>
-                  )}
-                  {/* Evidence snapshot (#8865 W1b): NULL only on a legacy quote row
-                      whose acceptance was deleted before the back-fill. */}
-                  <td className="px-3 py-2" data-testid="signed-agreement-signer">
-                    {doc.signerName ?? t('agreements.signedPage.evidenceUnavailable')}
-                  </td>
-                  <td className="px-3 py-2">{doc.signedAt ? formatDate(doc.signedAt) : '—'}</td>
-                  <td className="px-3 py-2">
-                    {doc.quoteId ? (
-                      <a
-                        href={`/billing/quotes/${doc.quoteId}`}
-                        data-testid={`contract-document-quote-link-${doc.id}`}
-                        className="text-primary hover:underline"
-                      >
-                        {doc.quoteNumber ?? t('contracts.documentsTab.viewQuote')}
-                      </a>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  {!lockedContractId && (
-                    <td className="px-3 py-2">
-                      {/* A generic label, not the contract's name: the list projection
-                          carries contractId but no name, and joining `contracts` into
-                          a list endpoint is not worth it for one cell. */}
-                      {doc.contractId ? (
-                        <a
-                          href={`/contracts/${doc.contractId}`}
-                          data-testid="signed-agreement-contract-link"
-                          className="text-primary hover:underline"
-                        >
-                          {t('agreements.signedPage.viewContract')}
-                        </a>
-                      ) : (
-                        <span className="text-muted-foreground">{t('agreements.signedPage.notLinked')}</span>
-                      )}
-                    </td>
-                  )}
-                  <td className="px-3 py-2 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <DocumentDownloadButton doc={doc} copy="certified" />
-                      <DocumentDownloadButton doc={doc} copy="original" />
-                      {!doc.contractId && !lockedContractId && (
-                        <button
-                          type="button"
-                          onClick={() => openLinkDialog(doc)}
-                          data-testid="contract-document-link-open"
-                          className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-                        >
-                          {t('contracts.documentsTab.linkAction')}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <SignedAgreementsList
+          unlinkedOnly={unlinkedOnly}
+          lockedOrgId={lockedOrgId}
+          lockedContractId={lockedContractId}
+          orgNames={orgNames}
+          reloadKey={reloadKey}
+        />
       )}
 
       {canRecord && (
@@ -483,10 +218,8 @@ export default function SignedAgreementsPage({
           onClose={() => setRecordOpen(false)}
           lockedOrgId={lockedOrgId}
           lockedContractId={lockedContractId}
-          onRecorded={() => {
-            setRecordOpen(false);
-            void load();
-          }}
+          onRecorded={showSigned}
+          onResultUnknown={showSigned}
         />
       )}
 
@@ -496,78 +229,11 @@ export default function SignedAgreementsPage({
           onClose={() => setSendOpen(false)}
           lockedOrgId={lockedOrgId}
           lockedContractId={lockedContractId}
-          onSent={() => {
+          onSent={(view = 'pending') => {
             setSendOpen(false);
-            selectStatus('pending');
-            setRequestsReload((n) => n + 1);
+            show(view, unlinkedOnly, true);
           }}
         />
-      )}
-
-      {linkingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-md space-y-4 rounded-lg border bg-background p-5 shadow-lg"
-            data-testid="contract-document-link-dialog"
-          >
-            <h3 className="text-base font-semibold">{t('contracts.documentsTab.linkDialog.title')}</h3>
-
-            <div className="space-y-1">
-              <label htmlFor="link-contract" className="text-sm font-medium">
-                {t('contracts.documentsTab.linkDialog.contractLabel')}
-              </label>
-              {contractsLoading ? (
-                <div className="flex items-center justify-center py-3">
-                  <div className="h-5 w-5 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-                </div>
-              ) : orgContracts.length === 0 ? (
-                // Suppress the "no contracts" copy when the fetch actually failed —
-                // the error is surfaced by the linkError block below instead.
-                linkError ? null : <p className="text-sm text-muted-foreground">{t('contracts.documentsTab.linkDialog.noContracts')}</p>
-              ) : (
-                <select
-                  id="link-contract"
-                  value={selectedContractId}
-                  onChange={(e) => setSelectedContractId(e.target.value)}
-                  data-testid="contract-document-link-select"
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="">{t('contracts.documentsTab.linkDialog.selectContract')}</option>
-                  {orgContracts.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {linkError && (
-              <p className="text-sm text-destructive" data-testid="contract-document-link-error">
-                {linkError}
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setLinkingDoc(null)}
-                className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
-              >
-                {t('contracts.documentsTab.linkDialog.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmLink()}
-                disabled={linking || orgContracts.length === 0}
-                data-testid="contract-document-link-confirm"
-                className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-              >
-                {linking ? t('contracts.documentsTab.linkDialog.linking') : t('contracts.documentsTab.linkDialog.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

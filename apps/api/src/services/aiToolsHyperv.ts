@@ -9,6 +9,7 @@
 import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import { backupJobs, devices, hypervVms } from '../db/schema';
+import { ON_DEMAND_BACKUP_TARGETS } from '../db/schema/backupConstants';
 import { eq, and, desc, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
@@ -26,6 +27,7 @@ import {
   resolveBackupDestinationError,
 } from './backupProviderConfig';
 import { backupReadCredentialPayload, backupWriteCredentialPayload } from './backupCommandCredentials';
+import { backupPublishLeaseExpiresAt } from './backupGcKnobs';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
 
@@ -359,10 +361,12 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
           status: 'pending',
           type: 'manual',
           backupType: 'application',
+          modeTargets: ON_DEMAND_BACKUP_TARGETS,
           // Stamped at creation, as the backup worker does at dispatch: the snapshot
           // persisted from this job copies it, and restores of that snapshot are
           // only served through a storage session when it is present.
           storageIdentity: normalizeStorageIdentity(destination.provider, destination.providerConfig),
+          publishLeaseExpiresAt: backupPublishLeaseExpiresAt(new Date()),
           createdAt: new Date(),
           updatedAt: new Date(),
         })

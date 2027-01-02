@@ -1,7 +1,7 @@
-// URL hash encoding/decoding for the v2 chip filter UI.
-// Spec section 3.3: `#filtersV2=<base64url(JSON.stringify(FilterConditionGroup))>`.
+// Reads and encodes the old `#filtersV2=<base64url(JSON.stringify(FilterConditionGroup))>`
+// hash key. The key is read for old links (list/legacyHash.ts adopts it into
+// `filters`); no page writes it any more (#13863).
 import type { FilterConditionGroup } from '@breeze/shared';
-import { replaceUrl } from '../../lib/replaceUrl';
 
 const HASH_KEY = 'filtersV2';
 
@@ -51,58 +51,4 @@ export function decodeFilterFromHash(hash: string): FilterConditionGroup | null 
     }
   }
   return null;
-}
-
-export function writeFilterToHash(group: FilterConditionGroup | null): void {
-  if (typeof window === 'undefined') return;
-  const encoded = encodeFilterToHash(group);
-  // Preserve any non-filtersV2 hash fragments untouched (e.g. #add-device).
-  const existing = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
-  const others = existing
-    .split('&')
-    .filter(p => p && !p.startsWith(`${HASH_KEY}=`));
-  const next = encoded ? [encoded, ...others].join('&') : others.join('&');
-  const newHash = next ? `#${next}` : '';
-  if (newHash !== window.location.hash) {
-    // Replace, don't push, so back-button doesn't fill with filter edits.
-    replaceUrl(`${window.location.pathname}${window.location.search}${newHash}`);
-  }
-}
-
-// Flag override lives in the hash (per CLAUDE.md: transient UI state uses
-// `window.location.hash`, never query params). A distinct key from the value's
-// `filtersV2=` so the two never collide; `writeFilterToHash` preserves it like
-// any other non-value fragment.
-const FLAG_HASH_KEY = 'filtersV2Flag';
-const FLAG_STORAGE_KEY = 'breeze.filtersV2';
-
-function readHashFlag(): string | null {
-  const raw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
-  for (const part of raw.split('&')) {
-    const [k, v] = part.split('=');
-    if (k === FLAG_HASH_KEY) return v ?? '';
-  }
-  return null;
-}
-
-/**
- * Whether the v2 chip filter UI is active. Default ON; opt OUT via
- * `#filtersV2Flag=off` (one-off) or `localStorage['breeze.filtersV2'] = 'off'`
- * (sticky). `#filtersV2Flag=on` forces it back on. This is the
- * one-release-window flag (#968): default-on, opt-out, removed once the
- * chip bar is proven, along with the legacy DeviceFilterBar.
- */
-export function isFiltersV2Enabled(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    const h = readHashFlag();
-    if (h === '0' || h === 'off' || h === 'false') return false;
-    if (h === '1' || h === 'on' || h === 'true') return true;
-    const stored = window.localStorage.getItem(FLAG_STORAGE_KEY);
-    if (stored === 'off' || stored === 'false') return false;
-    if (stored === 'on' || stored === 'true') return true;
-  } catch {
-    // SSR / Safari private mode — fall through to the default.
-  }
-  return true;
 }

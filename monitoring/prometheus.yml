@@ -35,6 +35,11 @@ scrape_configs:
   - job_name: 'breeze-api'
     static_configs:
       - targets: ['api:3001']
+    # The other API processes of an install that runs several. The file exists
+    # only with deploy/docker-compose.multi-api.monitoring.yml; without it this
+    # finds nothing.
+    file_sd_configs:
+      - files: ['/etc/prometheus/api-slots.yml']
     metrics_path: /metrics/scrape
     scheme: http
     authorization:
@@ -43,6 +48,14 @@ scrape_configs:
     scrape_interval: 10s
     scrape_timeout: 5s
     relabel_configs:
+      # The file lists bare slot names. Slot 1 is `api`, scraped above.
+      - source_labels: [__address__]
+        regex: 'api-1'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __address__
+        regex: '([^:]+)'
+        replacement: '${1}:3001'
       - source_labels: [__address__]
         target_label: instance
         regex: '([^:]+)(:\d+)?'

@@ -338,7 +338,7 @@ describe('POST /devices/query: natural name order', () => {
     const res = await caller.post({ query: listQuery(), columns: ['hostname'] }, '/query/export');
     expect(res.status).toBe(200);
     const [, ...lines] = (await res.text()).trim().split('\n');
-    expect(lines.map((line) => line.replace(/^"|"$/g, ''))).toEqual(['host-1', 'Host-9', 'host-10', 'HOST-100']);
+    expect(lines.map((line) => line.split(',')[0]!.replace(/^"|"$/g, ''))).toEqual(['host-1', 'Host-9', 'host-10', 'HOST-100']);
   });
 
   runDb('search on a name still matches case-insensitively (the collation is never applied to the search)', async () => {

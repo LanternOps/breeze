@@ -38,7 +38,7 @@ import { OPEN_REATTACH_INTENT_STATES } from '../deviceReattach/protocol';
 import { reattachTargetVersion } from '../deviceReattach/targetVersion';
 import { readTpmEvidence, type ReattachEvidenceLevel, type TpmEvidenceGap } from '../deviceReattach/evidence';
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
-import { isSelectedOrgTechnician, readHoldingAreaTechnicianAccess } from '../unassignedPool/holdingAreaAccess';
+import { isSelectedOrgTechnician, readHoldingAreaTechnicianAccess, readParkProvenance } from '../unassignedPool/holdingAreaAccess';
 import { rankReinstallCandidatesFor, readReinstallSource } from './index';
 import type { RankedCandidate } from './ranking';
 
@@ -113,6 +113,13 @@ export interface ReinstallCandidatesView {
     parked: boolean;
     /** The source agent speaks the rebind protocol; without it every request is refused (§8). */
     rebindSupported: boolean;
+    /**
+     * A deploy key parked the source, now or before it was assigned out of
+     * the holding area, by the rule the request applies (`readParkProvenance`).
+     * A hint-only reattach of such a source is held to full partner admins
+     * (§9.3), so the console shows that up front instead of assuming it.
+     */
+    keyParked: boolean;
   };
   candidates: ReattachCandidateView[];
   /** A possible reinstall exists that this viewer is not shown: it awaits partner review. */
@@ -282,6 +289,8 @@ export async function readReinstallCandidatesForViewer(input: {
     const rows = await readComparisonRows([source.id, ...visible.map((candidate) => candidate.target.id)]);
     const sourceRow = rows.get(source.id);
     if (!sourceRow) return null;
+    const parked = isUnassignedPoolOrgType(source.orgType);
+    const { keyParked } = await readParkProvenance(db, source.id, parked);
 
     const candidates: ReattachCandidateView[] = [];
     for (const candidate of visible) {
@@ -330,8 +339,9 @@ export async function readReinstallCandidatesForViewer(input: {
       source: {
         deviceId: source.id,
         ...comparisonFields(sourceRow),
-        parked: isUnassignedPoolOrgType(source.orgType),
+        parked,
         rebindSupported: (sourceRow.rebindProtocolVersion ?? 0) >= 1,
+        keyParked,
       },
       candidates,
       // Only candidates HIDDEN by visibility make a review pending; a row

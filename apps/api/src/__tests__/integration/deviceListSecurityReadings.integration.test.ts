@@ -113,8 +113,8 @@ describe('security readings a report can leave out (#14388)', () => {
     expect(res.status).toBe(200);
     // The test rows hold no comma, quote or newline, so a line split is exact.
     const [header, ...rows] = (await res.text()).split('\n').map((line) => line.split(',').map((cell) => cell.replace(/^"|"$/g, '')));
-    expect(header).toEqual(['Device', 'Firewall']);
-    expect(Object.fromEntries(rows.map(([host, firewall]) => [host, firewall]))).toEqual({
+    expect(header).toEqual(['Device', 'Hostname', 'Firewall']);
+    expect(Object.fromEntries(rows.map(([host, , firewall]) => [host, firewall]))).toEqual({
       'reading-firewall-on': 'Yes',
       'reading-firewall-off': 'No',
       'reading-no-readings': 'Unknown',

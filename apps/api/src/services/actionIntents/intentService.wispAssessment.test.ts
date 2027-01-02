@@ -291,7 +291,10 @@ vi.mock('drizzle-orm', () => ({
   eq: vi.fn((...args: unknown[]) => ({ op: 'eq', args })),
   and: vi.fn((...args: unknown[]) => ({ op: 'and', args })),
   inArray: vi.fn((...args: unknown[]) => ({ op: 'inArray', args })),
-  sql: vi.fn(() => ({ op: 'sql' })),
+  sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
+    op: 'sql',
+    text: String.raw({ raw: strings }, ...values.map((v) => (v as { name?: string } | null)?.name ?? '?')),
+  })),
 }));
 
 // ---------------------------------------------------------------------------
@@ -568,7 +571,7 @@ describe('createActionIntent — wispAssessment at ask', () => {
       source: 'ai_agent',
     });
     expect(namesOf(state.onConflictArgs[0]?.target)).toEqual(['org_id', 'requesting_agent_run_id', 'idempotency_key']);
-    expect(paramsOf(state.onConflictArgs[0]?.where)).toEqual(['wisp_assessment']);
+    expect(state.onConflictArgs[0]?.where).toEqual({ op: 'sql', text: "trigger_kind = 'wisp_assessment'" });
     expect(state.approvalInserts.length).toBeGreaterThan(0);
     expect(state.outboxInserts).toEqual([expect.objectContaining({ eventType: 'intent_created' })]);
     expect(mocks.createNotification).toHaveBeenCalled();
@@ -666,7 +669,7 @@ describe('createActionIntent — wispAssessment at ask', () => {
     queueAgentContext();
     await createActionIntent(agentAuth, { ...base, scope: { deviceId: DEV } });
     expect(namesOf(state.onConflictArgs[0]?.target)).toEqual(['org_id', 'idempotency_key']);
-    expect(paramsOf(state.onConflictArgs[0]?.where)).toEqual(['pending_approval', 'approved', 'executing']);
+    expect(state.onConflictArgs[0]?.where).toEqual({ op: 'sql', text: "status IN ('pending_approval', 'approved', 'executing')" });
     expect(state.insertedIntents[0]).toMatchObject({ assessmentAutonomy: null, assessmentAutonomyReason: null, triggerKind: null });
     expect(String(state.insertedIntents[0]?.idempotencyKey).startsWith('wisp-proposal:')).toBe(false);
   });

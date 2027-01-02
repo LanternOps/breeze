@@ -6,7 +6,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { IdentityCard } from './IdentityCard';
 import type { NetworkAssetExtras } from './types';
-import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '../../networkAssets/assetTypes';
+
+let mayRead = true;
+vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => mayRead && resource === 'devices' && action === 'read' }) }));
 
 const baseAsset: DiscoveredAsset = {
   id: 'a1',
@@ -123,7 +126,7 @@ describe('IdentityCard', () => {
     renderIdentity({}, { model: null });
     const model = screen.getByTestId('network-detail-model');
     expect(model.textContent).not.toContain('1.3.6.1');
-    expect(model.querySelector('[aria-label]')).toHaveAttribute('aria-label', 'Unknown');
+    expect(model.querySelector('dd')!.textContent).toBe('—Not reported');
   });
 
   it('keeps W04’s Edit in settings hand-off', async () => {
@@ -154,5 +157,58 @@ describe('IdentityCard — object os fingerprint (#9645)', () => {
     renderIdentity({ osFingerprint: { os: 'Windows' } as unknown as string });
 
     expect(screen.getByText('Windows')).toBeInTheDocument();
+  });
+
+  it('links the site of the asset', () => {
+    renderIdentity();
+    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/site-1');
+  });
+
+  it('links the discovery profile to its row, in the site of the asset (F7)', async () => {
+    renderIdentity({ profileId: 'profile-7' });
+    await userEvent.click(screen.getByTestId('network-detail-scan-details-toggle'));
+    expect(screen.getByRole('link', { name: 'HQ LAN' }))
+      .toHaveAttribute('href', '/discovery#profiles/site/site-1&profiles.profile=profile-7');
+  });
+
+  it('names the discovery profile without a link to a person who may not open it (F7)', async () => {
+    mayRead = false;
+    try {
+      renderIdentity({ profileId: 'profile-7' });
+      await userEvent.click(screen.getByTestId('network-detail-scan-details-toggle'));
+      expect(screen.getByTestId('network-detail-scan-details')).toHaveTextContent('HQ LAN');
+      expect(screen.queryByRole('link', { name: 'HQ LAN' })).toBeNull();
+    } finally {
+      mayRead = true;
+    }
+  });
+});
+
+describe('IdentityCard — a fact that is missing', () => {
+  const fact = (label: string) => screen.getByText(label).parentElement!.querySelector('dd')!.textContent;
+
+  it('says what the scan did not report', () => {
+    renderIdentity(
+      { label: '', hostname: '', ip: '—', mac: '—', manufacturer: '—', osFingerprint: '', snmpData: undefined },
+      { model: null, netbiosName: null, firstSeenAt: null },
+    );
+    for (const label of ['Display name', 'IP address', 'MAC address', 'Manufacturer', 'Model', 'Hostname', 'NetBIOS name', 'OS fingerprint', 'First seen', 'sysObjectID (raw)']) {
+      expect(fact(label), label).toBe('—Not reported');
+    }
+    expect(screen.queryByTestId('network-detail-copy-ip')).toBeNull();
+  });
+
+  it('does not claim that no method or no profile found the asset when the answer holds none', () => {
+    renderIdentity({ discoveryMethods: [], profileId: null, profileName: null }, { siteId: null, siteName: null });
+    expect(fact('Discovery methods')).toBe('—Not reported');
+    expect(fact('Discovery profile')).toBe('Unknown');
+    expect(fact('Site')).toBe('None');
+  });
+
+  it('says Unknown for a site or profile whose name did not come, and for a time it cannot read', () => {
+    renderIdentity({ profileId: 'p-1', profileName: null }, { siteId: 'site-1', siteName: null, firstSeenAt: 'not-a-date' });
+    expect(fact('Discovery profile')).toBe('Unknown');
+    expect(fact('Site')).toBe('Unknown');
+    expect(fact('First seen')).toBe('Unknown');
   });
 });

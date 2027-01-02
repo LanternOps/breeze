@@ -24,6 +24,8 @@ type Bucket struct {
 	Attempts429       uint64  `json:"attempts429"`
 	TransportErrors   uint64  `json:"transportErrors"`
 	MaxHeartbeatGapS  float64 `json:"maxHeartbeatGapS"`
+	ReconcileFrames   uint64  `json:"reconcileFrames"`
+	ResultReplays     uint64  `json:"resultReplays"`
 }
 
 // slowHeartbeat is the descriptive per-second "slow" cut (spec G3's 1 s
@@ -92,6 +94,10 @@ func (t *Timeline) WSConnectFailed(ts time.Time) {
 	t.update(ts, func(b *Bucket) { b.WSConnectFailures++ })
 }
 func (t *Timeline) WSDisconnect(ts time.Time) { t.update(ts, func(b *Bucket) { b.WSDisconnects++ }) }
+func (t *Timeline) ReconcileFrame(ts time.Time) {
+	t.update(ts, func(b *Bucket) { b.ReconcileFrames++ })
+}
+func (t *Timeline) ResultReplay(ts time.Time) { t.update(ts, func(b *Bucket) { b.ResultReplays++ }) }
 
 // SocketUp / SocketDown move the live gauge; SampleLive writes it into a bucket.
 func (t *Timeline) SocketUp()   { t.live.Add(1) }

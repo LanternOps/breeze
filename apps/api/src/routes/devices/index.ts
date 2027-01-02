@@ -7,6 +7,7 @@ import { processSamplesRoutes } from './processSamples';
 import { softwareRoutes } from './software';
 import { commandsRoutes } from './commands';
 import { networkIsolationRoutes } from './networkIsolation';
+import { cancelRestartRoutes } from './cancelRestart';
 import { forceRebootRoutes } from './forceReboot';
 import { reattachRoutes } from './reattach';
 import { tpmBaselineRoutes } from './tpmBaseline';
@@ -18,7 +19,9 @@ import { alertsRoutes } from './alerts';
 import { deviceMonitorsRoutes } from './monitors';
 import { anomaliesRoutes } from './anomalies';
 import { groupsRoutes } from './groups';
+import { deviceGroupStandingRoutes } from './deviceGroupStanding';
 import { patchesRoutes } from './patches';
+import { brokenInstallsRoutes } from './brokenInstalls';
 import { scriptsRoutes } from './scripts';
 import { deviceAiOriginRoutes } from './aiOrigin';
 import { eventsRoutes } from './events';
@@ -63,6 +66,7 @@ import { deviceQueryRoutes } from './query';
 import { deviceQueryTargetsRoutes } from './queryTargets';
 import { deviceQueryExportRoutes } from './queryExport';
 import { deviceQueryCountsRoutes } from './queryCounts';
+import { deviceQueryFieldsRoutes } from './queryFields';
 import { agentRollbackRoutes } from '../agentRollback';
 
 export const deviceRoutes = new Hono();
@@ -116,6 +120,7 @@ deviceRoutes.route('/', filesystemRoutes);
 deviceRoutes.route('/', moveOrgRoutes);
 // #8729: POST /:id/force-reboot, the only (step-up) way to force-reboot a device.
 deviceRoutes.route('/', forceRebootRoutes);
+deviceRoutes.route('/', cancelRestartRoutes);
 // #8318 wave 2-2: GET /:id/reinstall-candidates and POST /:id/reattach.
 deviceRoutes.route('/', reattachRoutes);
 // #8318 wave T2: GET /:id/tpm-baseline and POST /:id/tpm-baseline/mismatch.
@@ -175,6 +180,8 @@ deviceRoutes.route('/', deviceQueryTargetsRoutes);
 deviceRoutes.route('/', deviceQueryExportRoutes);
 // POST /devices/query/counts (#13852): counts over the list's matching set, for a page's tiles.
 deviceRoutes.route('/', deviceQueryCountsRoutes);
+// GET /devices/query/fields (#15690): the device facts the caller may use in lists and groups.
+deviceRoutes.route('/', deviceQueryFieldsRoutes);
 
 // Mount core routes (/, /:id, PATCH /:id, DELETE /:id)
 // Topology site location W3 (#7887): PUT/DELETE /:id/site-assignment-confirmation ("Keep at <site>").
@@ -197,11 +204,15 @@ deviceRoutes.route('/', hardwareRoutes);
 deviceRoutes.route('/', placementRoutes);
 // GET /:id/circuits — WAN circuits and interfaces of a device (read only), #8134.
 deviceRoutes.route('/', deviceCircuitsRoutes);
+// GET /:id/groups — the device's groups, whether their jobs run on it, and its admission state (read only), #14588.
+deviceRoutes.route('/', deviceGroupStandingRoutes);
 deviceRoutes.route('/', alertsRoutes);
 // #6371 W05c2: GET /:id/monitors — effective monitors for the device page.
 deviceRoutes.route('/', deviceMonitorsRoutes);
 deviceRoutes.route('/', anomaliesRoutes);
 deviceRoutes.route('/', patchesRoutes);
+// #14129: apps a winget update left missing (repair, re-check, dismiss).
+deviceRoutes.route('/', brokenInstallsRoutes);
 // #11065 W04: POST /:id/oem-updates/run (Run vendor updates), GET status and history.
 deviceRoutes.route('/', oemUpdatesRoutes);
 deviceRoutes.route('/', scriptsRoutes);

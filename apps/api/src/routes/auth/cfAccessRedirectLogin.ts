@@ -15,7 +15,6 @@ import {
   CfAccessJwksUnavailableError,
   verifyCfAccessJwt,
 } from '../../services/cfAccessJwt';
-import { authMiddleware } from '../../middleware/auth';
 import {
   AuthBindingRotationRequiredError,
   AuthBindingUnavailableError,
@@ -46,6 +45,8 @@ import {
   hasActiveTotpFactor,
 } from './helpers';
 import { installAuthBindingReplacement, requestAuthBinding } from './binding';
+import { auditSignOut, noteLateSignOut, readSignOutTrigger, signingOut, signOutAuthMiddleware } from './signOut';
+import { endSignedOutDesktops } from '../../services/deliberateSignOut';
 import {
   completeCfTerminalLogout,
   isCfTerminalLogoutPending,
@@ -396,7 +397,7 @@ function verifiedTicketInput(ticket: string | undefined) {
   };
 }
 
-cfAccessRedirectLoginRoutes.post('/cf-access-logout/prepare', authMiddleware, async (c) => {
+cfAccessRedirectLoginRoutes.post('/cf-access-logout/prepare', signOutAuthMiddleware, async (c) => {
   if (!authBrowserTerminalPreparationEnabled()) {
     return c.json({ error: 'Terminal logout preparation is disabled' }, 503);
   }
@@ -404,8 +405,7 @@ cfAccessRedirectLoginRoutes.post('/cf-access-logout/prepare', authMiddleware, as
   const csrfError = validateStrictCookieCsrfRequest(c);
   if (csrfError) return c.json({ error: csrfError }, 403);
 
-  const auth = c.get('auth');
-  const token = auth.token;
+  const { who, token } = signingOut(c);
   if (
     !token
     || typeof token.aep !== 'number'
@@ -415,17 +415,23 @@ cfAccessRedirectLoginRoutes.post('/cf-access-logout/prepare', authMiddleware, as
     return c.json({ error: 'Invalid or expired token' }, 401);
   }
 
+  const signOut = await readSignOutTrigger(c);
   try {
     const prepared = await prepareCfTerminalLogout({
       binding: requestAuthBinding(c),
       access: {
-        userId: auth.user.id,
+        userId: who.id,
         authEpoch: token.aep,
         mfaEpoch: token.mep,
         familyId: token.sid,
       },
       refreshToken: resolveRefreshToken(c),
+      deliberate: signOut === 'user_request',
     });
+    // The sign-in is over from here on, whether or not the browser goes on to
+    // Cloudflare.
+    if (signOut === 'user_request') endSignedOutDesktops(who.id);
+    auditSignOut(c, who, { result: 'success', details: { signOut, method: 'cf_access' } });
     const claims: TerminalLogoutTicketClaims = {
       version: 1,
       audience: 'terminal-logout-completion',
@@ -448,6 +454,7 @@ cfAccessRedirectLoginRoutes.post('/cf-access-logout/prepare', authMiddleware, as
       '[cf-access-logout] Durable terminal preparation failed',
       { name: 'TerminalLogoutError', reason: 'durable_preparation_failed' },
     );
+    if (signOut === 'user_request') await noteLateSignOut(c, who, token.aep);
     return c.json({ error: 'Terminal logout preparation unavailable' }, 503);
   }
 });

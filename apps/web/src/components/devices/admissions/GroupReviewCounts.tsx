@@ -41,7 +41,9 @@ export function GroupReviewCounts({ groupId, execution }: {
   );
   return (
     <>
-      {cell(`group-admitted-count-${groupId}`, t('deviceGroupsPage.review.admitted', { count: summary.admitted }), 'admitted')}
+      {/* The server's admitted figure counts every admitted row, including the ones
+          proposed for removal; the review bar and this link's set count them apart. */}
+      {cell(`group-admitted-count-${groupId}`, t('deviceGroupsPage.review.admitted', { count: Math.max(0, summary.admitted - summary.removalProposed) }), 'admitted')}
       {cell(`group-proposed-count-${groupId}`, t('deviceGroupsPage.review.proposed', { count: summary.proposed }), 'proposed')}
       {summary.toReview > 0 &&
         cell(

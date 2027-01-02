@@ -21,7 +21,7 @@ export function resolveInvoiceTermsDays(
   return orgTermsDays ?? partnerTermsDays ?? DEFAULT_INVOICE_TERMS_DAYS;
 }
 
-/** Issue date + terms, as the `YYYY-MM-DD` (UTC) the `due_date` column stores. */
-export function computeDueDate(issueDate: Date, termsDays: number): string {
-  return new Date(issueDate.getTime() + termsDays * 86_400_000).toISOString().slice(0, 10);
+/** Issue day (`YYYY-MM-DD`) + terms in calendar days, as the `due_date` column stores it. No time zone is involved. */
+export function computeDueDate(issueDay: string, termsDays: number): string {
+  return new Date(Date.parse(`${issueDay}T00:00:00Z`) + termsDays * 86_400_000).toISOString().slice(0, 10);
 }

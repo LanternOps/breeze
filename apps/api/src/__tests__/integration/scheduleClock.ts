@@ -8,17 +8,21 @@
  */
 import { vi } from 'vitest';
 
-export async function processAtScanTime<D extends { scanAt: string }, R>(
+export function processAtScanTime<D extends { scanAt: string }, R>(
   processor: (data: D) => Promise<R>,
   data: D,
 ): Promise<R> {
-  const at = new Date(data.scanAt);
+  return atSlotTime(new Date(data.scanAt), () => processor(data));
+}
+
+/** The same for what comes after the trigger: a run does not start long after its slot either. */
+export async function atSlotTime<R>(at: Date, work: () => Promise<R>): Promise<R> {
   const wasFake = vi.isFakeTimers();
   const previous = new Date();
   if (wasFake) vi.setSystemTime(at);
   else vi.useFakeTimers({ toFake: ['Date'], now: at });
   try {
-    return await processor(data);
+    return await work();
   } finally {
     if (wasFake) vi.setSystemTime(previous);
     else vi.useRealTimers();

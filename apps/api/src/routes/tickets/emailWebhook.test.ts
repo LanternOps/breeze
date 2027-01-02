@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
-const { verifyMock, parseMock, enqueueMock, rateLimiterMock, getRedisStub } = vi.hoisted(() => ({
+const { verifyMock, parseMock, acceptMock, rateLimiterMock, getRedisStub } = vi.hoisted(() => ({
   verifyMock: vi.fn(),
   parseMock: vi.fn(),
-  enqueueMock: vi.fn().mockResolvedValue(undefined),
+  acceptMock: vi.fn().mockResolvedValue(undefined),
   rateLimiterMock: vi.fn(),
   getRedisStub: vi.fn(() => ({}))
 }));
@@ -16,9 +16,11 @@ vi.mock('../../services/inboundEmail/mailgun', () => ({
     parse(...args: unknown[]) { return parseMock(...args); }
   }
 }));
-vi.mock('../../services/inboundEmailQueue', () => ({
-  enqueueInboundEmail: enqueueMock
+vi.mock('../../services/inboundEmail/intake', () => ({
+  acceptInboundEmail: acceptMock
 }));
+const { captureMock } = vi.hoisted(() => ({ captureMock: vi.fn() }));
+vi.mock('../../services/sentry', () => ({ captureException: captureMock }));
 vi.mock('../../services/rate-limit', () => ({
   rateLimiter: rateLimiterMock
 }));
@@ -73,8 +75,8 @@ describe('POST /webhooks/tickets/email-inbound', () => {
     verifyMock.mockResolvedValue(true);
     // Default: parse returns normalized email
     parseMock.mockResolvedValue(normalizedEmail);
-    // Default: enqueue succeeds
-    enqueueMock.mockResolvedValue(undefined);
+    // Default: the message is stored
+    acceptMock.mockResolvedValue(undefined);
   });
 
   it('returns 202 on a valid verified request', async () => {
@@ -83,7 +85,7 @@ describe('POST /webhooks/tickets/email-inbound', () => {
     expect(res.status).toBe(202);
     const body = await res.json();
     expect(body).toEqual({ accepted: true });
-    expect(enqueueMock).toHaveBeenCalledWith(normalizedEmail);
+    expect(acceptMock).toHaveBeenCalledWith(normalizedEmail);
   });
 
   it('returns 401 when HMAC verify fails', async () => {
@@ -91,7 +93,7 @@ describe('POST /webhooks/tickets/email-inbound', () => {
     const app = buildApp();
     const res = await post(app, { timestamp: 't', token: 'k', signature: 'bad' });
     expect(res.status).toBe(401);
-    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(acceptMock).not.toHaveBeenCalled();
   });
 
   it('returns 400 when parse throws', async () => {
@@ -101,14 +103,27 @@ describe('POST /webhooks/tickets/email-inbound', () => {
     expect(res.status).toBe(400);
     const body = await res.json() as { error: string; detail: string };
     expect(body.detail).toContain('malformed multipart');
-    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(acceptMock).not.toHaveBeenCalled();
   });
 
-  it('returns 503 when enqueue throws so the provider can retry', async () => {
-    enqueueMock.mockRejectedValue(new Error('Redis connection refused'));
+  it('returns 503 when the message cannot be stored, so the provider delivers it again', async () => {
+    acceptMock.mockRejectedValue(new Error('connect ECONNREFUSED'));
     const app = buildApp();
     const res = await post(app, { timestamp: 't', token: 'k', signature: 'sig' });
     expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'Service Unavailable' });
+    expect(captureMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not answer before the message is stored', async () => {
+    let stored = false;
+    acceptMock.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      stored = true;
+    });
+    const res = await post(buildApp(), { timestamp: 't', token: 'k', signature: 'sig' });
+    expect(res.status).toBe(202);
+    expect(stored).toBe(true);
   });
 
   it('returns 429 when rate limit is exceeded', async () => {
@@ -117,7 +132,7 @@ describe('POST /webhooks/tickets/email-inbound', () => {
     const res = await post(app);
     expect(res.status).toBe(429);
     expect(verifyMock).not.toHaveBeenCalled();
-    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(acceptMock).not.toHaveBeenCalled();
   });
 
   it('calls provider.verify before provider.parse', async () => {

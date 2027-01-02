@@ -129,7 +129,7 @@ const PARTNER_THREAD = '/wisp/thread';
 
 describe('AiChatSidebar tabs: a direct session or Wisp', () => {
   const enterWispMode = vi.fn(async () => true);
-  const selectPanelTab = vi.fn(async () => {});
+  const selectPanelTab = vi.fn(async (..._args: unknown[]) => {});
   const createSession = vi.fn(async () => {});
   const closeSession = vi.fn(async () => {});
 
@@ -256,9 +256,13 @@ describe('AiChatSidebar tabs: a direct session or Wisp', () => {
     await waitFor(() => expect(screen.getByTestId('ai-panel-tabs')).toBeInTheDocument());
     expect(tab('session')).toHaveAttribute('tabindex', '0');
     expect(tab('wisp')).toHaveAttribute('tabindex', '-1');
+    // As the store does once the grant was read: the panel is on Wisp.
+    selectPanelTab.mockImplementationOnce(async (...args: unknown[]) => { useAiStore.setState({ wisp: args[1], panelTab: 'wisp' } as never); });
+    tab('session').focus();
     fireEvent.keyDown(tab('session'), { key: 'ArrowRight' });
+    expect(tab('session')).toHaveFocus();
     await waitFor(() => expect(selectPanelTab).toHaveBeenCalledWith('wisp', expect.objectContaining({ grantId: 'grant-1' })));
-    expect(tab('wisp')).toHaveFocus();
+    await waitFor(() => expect(tab('wisp')).toHaveFocus());
   });
 
   it('New conversation on the direct session stays direct, even with an active grant', async () => {

@@ -56,7 +56,7 @@ describe('DeviceEdrGenericSection', () => {
     await waitFor(() => expect(fetchEdrDetections).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(container).toBeEmptyDOMElement();
-    expect(fetchEdrEndpoints).toHaveBeenCalledWith({ deviceId: 'dev-1', state: 'linked' });
+    expect(fetchEdrEndpoints).toHaveBeenCalledWith({ deviceId: 'dev-1', orgId: 'org-1', state: 'linked' });
     expect(fetchEdrDetections).toHaveBeenCalledWith({ deviceId: 'dev-1', orgId: 'org-1', status: 'open', limit: 50 });
   });
 

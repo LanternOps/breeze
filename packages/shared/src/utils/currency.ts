@@ -48,10 +48,12 @@ export function isKnownCurrency(code: string): boolean {
 // ISO 4217 agrees for every code Breeze supports. 3-decimal currencies
 // (BHD/KWD/OMR/JOD/TND) are deliberately NOT supported (spec §12) — the
 // exponent is therefore exactly 0 or 2.
-const ZERO_DECIMAL = new Set([
+/** For the SQL that must round exactly like `roundToCurrency`. */
+export const ZERO_DECIMAL_CURRENCY_CODES = [
   'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG',
   'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
-]);
+] as const;
+const ZERO_DECIMAL = new Set<string>(ZERO_DECIMAL_CURRENCY_CODES);
 
 export function isZeroDecimal(currency: string): boolean {
   return ZERO_DECIMAL.has(String(currency).trim().toUpperCase());

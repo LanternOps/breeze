@@ -59,6 +59,16 @@ export async function canListGroupMembers(
 }
 
 /**
+ * A partner group read outside a partner or system session (an organization
+ * session reading its own partner's group) is answered redacted: no rule,
+ * description, evaluation or execution. Shared by the group routes and the
+ * dashboard group read (`routes/userDashboardGroups.ts`).
+ */
+export function redactsPartnerGroup(group: { orgId: string | null }, auth: Pick<AuthContext, 'scope'>): boolean {
+  return group.orgId === null && auth.scope !== 'partner' && auth.scope !== 'system';
+}
+
+/**
  * The membership rows the caller may count: those of the organizations it can
  * access, narrowed to `requestedOrgId` when given (an organization outside its
  * access matches nothing).

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeploymentWizard from './DeploymentWizard';
 import { fetchWithAuth } from '../../stores/auth';
@@ -6,6 +6,10 @@ import { fetchWithAuth } from '../../stores/auth';
 // orgStore calls registerOrgIdProvider at module scope, and useOrgScope pulls
 // orgStore in, so the mock has to expose it or the whole suite fails to import.
 // Same shape as the sibling DeploymentWizard.preselect.test.tsx.
+// Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
+vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -256,6 +260,25 @@ describe('DeploymentWizard — package-manager deploys', () => {
     expect(callout.textContent).toMatch(/no install method/i);
     // Windows is covered by the winget method, so it must not be listed.
     expect(callout.textContent).not.toMatch(/Windows/);
+  });
+
+  it('says nothing about a device whose operating system is still being read', async () => {
+    mountWizard([WINGET_METHOD], [WIN_DEVICE, LINUX_DEVICE_A]);
+    const answer = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).startsWith('/devices/options?')) await held;
+      return answer(url, init);
+    });
+    cleanup();
+    render(<DeploymentWizard initialDeviceIds={[WIN_DEVICE, LINUX_DEVICE_A]} />);
+    await waitForLoad();
+    await screen.findByRole('radio', { name: /Latest \(recommended\)/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByTestId('manager-os-coverage')).toBeNull();
+    release();
+    expect(await screen.findByTestId('manager-os-coverage')).toHaveTextContent(/1 selected Linux device/);
   });
 
   it('shows no coverage callout when every selected device is covered', async () => {

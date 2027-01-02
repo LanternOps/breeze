@@ -4,6 +4,7 @@ import type { FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze
 import { useTranslation } from 'react-i18next';
 import { dateInputValue, dateTimeInputValue, heldDateTimeFromInput } from '../../lib/filterDateTime';
 import { filterValueLabel, titleCaseValue, yesNoValue } from './filterValueLabels';
+import { fieldBaseKey } from './fieldBaseKey';
 
 interface ValueInputProps {
   value: FilterValue;
@@ -31,7 +32,7 @@ export function ValueInput({
     );
   }
 
-  if (field?.key === 'software.version') {
+  if (field && fieldBaseKey(field) === 'software.version') {
     const software = value && typeof value === 'object' && 'name' in value && 'version' in value
       ? value
       : { name: '', version: '' };
@@ -64,10 +65,13 @@ export function ValueInput({
     );
   }
 
+  const name = t('filterBar.value', { field: field?.label ?? '' });
+
   // Duration input for withinLast/notWithinLast
   if (operator === 'withinLast' || operator === 'notWithinLast') {
     return (
       <DurationInput
+        name={name}
         value={value as { amount: number; unit: string }}
         onChange={onChange}
         className={className}
@@ -79,6 +83,7 @@ export function ValueInput({
   if (operator === 'between') {
     return (
       <DateRangeInput
+        name={name}
         value={value as { from: Date; to: Date }}
         onChange={onChange}
         className={className}
@@ -88,11 +93,16 @@ export function ValueInput({
 
   // Multi-select for in/notIn/hasAny/hasAll
   if (['in', 'notIn', 'hasAny', 'hasAll'].includes(operator)) {
-    const arrayValue = Array.isArray(value) ? value.map(v => String(v)) : [];
+    const items = Array.isArray(value) ? value.map(v => String(v)) : [];
+    // An edit leaves blank items out: they are no option, hold nothing alone, and add rows to "any of".
+    // Beside the other texts of an exclusion or of "all of" one narrows the match, so it stays.
+    const keepBlank = !field?.enumValues && ['notIn', 'hasAll'].includes(operator) && items.some((v) => v.trim() !== '');
+    const edit = (next: string[]) => onChange(keepBlank ? next : next.filter((v) => v.trim() !== ''));
     return (
       <MultiValueInput
-        value={arrayValue}
-        onChange={onChange}
+        name={name}
+        value={items}
+        onChange={edit}
         enumValues={field?.enumValues}
         labelOf={(v) => enumLabel(field, v, t)}
         className={className}
@@ -106,6 +116,7 @@ export function ValueInput({
     return (
       <select
         data-testid="value-enum-select"
+        aria-label={name}
         value={current}
         onChange={(e) => onChange(e.target.value)}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -135,6 +146,7 @@ export function ValueInput({
     return (
       <select
         data-testid="value-boolean-select"
+        aria-label={name}
         value={current}
         onChange={(e) => onChange(e.target.value === 'true')}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -142,8 +154,8 @@ export function ValueInput({
         {current === '' && (
           <option value="" disabled>{t('filters.value.selectValue')}</option>
         )}
-        <option value="true">{t('labels.yes')}</option>
-        <option value="false">{t('labels.no')}</option>
+        <option value="true">{filterValueLabel(field, true)}</option>
+        <option value="false">{filterValueLabel(field, false)}</option>
       </select>
     );
   }
@@ -154,8 +166,11 @@ export function ValueInput({
       <input
         type="number"
         data-testid="value-number-input"
-        value={typeof value === 'number' ? value : ''}
-        onChange={(e) => onChange(e.target.valueAsNumber || 0)}
+        aria-label={name}
+        data-single-value=""
+        value={numberInputValue(value)}
+        // Empty is no number, not 0: the condition waits.
+        onChange={(e) => onChange(Number.isNaN(e.target.valueAsNumber) ? '' : e.target.valueAsNumber)}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
         placeholder={t('filters.value.enterNumber')}
       />
@@ -170,6 +185,7 @@ export function ValueInput({
       <input
         type={isDate ? 'date' : 'datetime-local'}
         data-testid="value-date-input"
+        aria-label={name}
         value={isDate ? dateInputValue(value) : dateTimeInputValue(value)}
         onChange={(e) => onChange(isDate ? e.target.value : heldDateTimeFromInput(e.target.value))}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -182,6 +198,8 @@ export function ValueInput({
     <input
       type="text"
       data-testid="value-text-input"
+      aria-label={name}
+      data-single-value=""
       value={typeof value === 'string' ? value : ''}
       onChange={(e) => onChange(e.target.value)}
       className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -195,10 +213,12 @@ export function ValueInput({
 type DurationUnit = 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
 
 function DurationInput({
+  name,
   value,
   onChange,
   className
 }: {
+  name: string;
   value: { amount: number; unit: string };
   onChange: (value: FilterValue) => void;
   className?: string;
@@ -222,12 +242,14 @@ function DurationInput({
     <div className={`flex items-center gap-2 ${className}`}>
       <input
         type="number"
+        aria-label={name}
         value={safeValue.amount}
         onChange={(e) => handleAmountChange(e.target.valueAsNumber)}
         min={1}
         className="w-20 rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
       <select
+        aria-label={t('filterBar.valueUnit', { name })}
         value={safeValue.unit}
         onChange={(e) => handleUnitChange(e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -243,10 +265,12 @@ function DurationInput({
 }
 
 function DateRangeInput({
+  name,
   value,
   onChange,
   className
 }: {
+  name: string;
   value: { from: Date; to: Date };
   onChange: (value: FilterValue) => void;
   className?: string;
@@ -270,6 +294,7 @@ function DateRangeInput({
       <input
         type="date"
         data-testid="value-range-from"
+        aria-label={t('filterBar.valueFrom', { name })}
         value={dateStr(range?.from)}
         onChange={(e) => set('from', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -278,6 +303,7 @@ function DateRangeInput({
       <input
         type="date"
         data-testid="value-range-to"
+        aria-label={t('filterBar.valueTo', { name })}
         value={dateStr(range?.to)}
         onChange={(e) => set('to', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -287,14 +313,16 @@ function DateRangeInput({
 }
 
 function MultiValueInput({
+  name,
   value,
   onChange,
   enumValues,
   labelOf,
   className
 }: {
+  name: string;
   value: string[];
-  onChange: (value: FilterValue) => void;
+  onChange: (value: string[]) => void;
   enumValues?: string[];
   labelOf: (value: string) => string;
   className?: string;
@@ -368,6 +396,7 @@ function MultiValueInput({
             {label(v)}
             <button
               type="button"
+              aria-label={`${t('actions.remove')}: ${label(v)}`}
               onClick={() => removeValue(v)}
               className="rounded-full p-0.5 hover:bg-background"
             >
@@ -378,6 +407,7 @@ function MultiValueInput({
         {enumValues ? (
           <select
             data-testid="value-multi-add"
+            aria-label={name}
             value=""
             onChange={(e) => onChange([...value, e.target.value])}
             className="flex-1 min-w-[100px] h-7 bg-transparent px-2 text-sm outline-hidden"
@@ -390,6 +420,7 @@ function MultiValueInput({
         ) : (
         <input
           type="text"
+          aria-label={name}
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -405,6 +436,12 @@ function MultiValueInput({
 
 // Helpers
 
+// A number held as text ("14" in an old link) filters like the number, so it is shown too.
+function numberInputValue(value: FilterValue): number | string {
+  if (typeof value === 'number') return Number.isNaN(value) ? '' : value;
+  return typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)) ? value.trim() : '';
+}
+
 // Enum values whose Title-Cased raw value no longer matches the product's
 // preferred wording get an explicit locale-key override here instead of a
 // hard-coded English string — see filters.value.enumOverrides in common.json.
@@ -412,13 +449,18 @@ const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
   decommissioned: 'filters.value.enumOverrides.decommissioned'
 };
 
-// A value reads as its label (#14387): the field's own labels first. Only
-// Device Group carries them here, and an id without one is a group that is
-// not among the options (deleted, or of another organization) (#13448). Then
-// the labels the app uses for the catalog's fixed values ("Online", "macOS");
+// A value reads as its label (#14387): the field's own labels first. A
+// Device Group or Site id without one is a group or site that is not among the
+// options (deleted, or of another organization) (#13448); any other value
+// without one (an encryption method typed before it was a list) reads as it is,
+// as on the chip. Then the labels the app uses for the catalog's fixed values ("Online", "macOS");
 // a value none covers is Title-Cased.
 function enumLabel(field: FilterFieldDefinition | undefined, value: string, t: (key: string) => string): string {
-  if (field?.enumLabels) return Object.hasOwn(field.enumLabels, value) ? field.enumLabels[value] : t('filters.value.unknownGroup');
+  if (field?.enumLabels) {
+    if (Object.hasOwn(field.enumLabels, value)) return field.enumLabels[value];
+    if (fieldBaseKey(field) === 'siteId') return t('filters.value.unknownSite');
+    return fieldBaseKey(field) === 'groupId' ? t('filters.value.unknownGroup') : value;
+  }
   return filterValueLabel(field, value, 'none') ?? formatEnumValue(value, t);
 }
 
@@ -433,16 +475,17 @@ function getPlaceholder(field: FilterFieldDefinition | undefined, operator: Filt
   if (operator === 'matches') {
     return t('filters.value.regex');
   }
-  if (field?.key.includes('ip')) {
+  const key = field ? fieldBaseKey(field) : undefined;
+  if (key?.includes('ip')) {
     return t('filters.value.ipExample');
   }
-  if (field?.key.includes('mac')) {
+  if (key?.includes('mac')) {
     return t('filters.value.macExample');
   }
-  if (field?.key === 'hostname') {
+  if (key === 'hostname') {
     return t('filters.value.hostnameExample');
   }
-  if (field?.key === 'software.installed' || field?.key === 'software.notInstalled') {
+  if (key === 'software.installed' || key === 'software.notInstalled') {
     return t('filters.value.softwareExample');
   }
   return t('filters.value.enterValue');

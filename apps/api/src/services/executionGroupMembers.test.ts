@@ -395,10 +395,41 @@ describe('executionGroupsForDevices', () => {
 
     await executionGroupsForDevices([D(1), D(2)], { scope: 'device' });
 
-    expect(judgeMock.mock.calls.map((call) => call[1])).toEqual([
-      { members: { scope: 'device', deviceId: D(1) } },
-      { members: { scope: 'device', deviceId: D(2) } },
+    // Each device is asked about by itself; the groups' rows are read once for both.
+    const members = judgeMock.mock.calls.map((call) => (call[1] as { members: { batch: unknown } }).members);
+    expect(members).toEqual([
+      expect.objectContaining({ scope: 'device', deviceId: D(1) }),
+      expect.objectContaining({ scope: 'device', deviceId: D(2) }),
     ]);
+    expect(members[0]!.batch).toMatchObject({ deviceIds: [D(1), D(2)] });
+    expect(members[1]!.batch).toBe(members[0]!.batch);
+  });
+
+  it('by device, the groups of all the devices are read together, and each device is still judged by itself', async () => {
+    rows.readStoredDeviceGroupRows.mockResolvedValue([
+      { deviceId: D(1), groupId: G(1), revision: 3 },
+      { deviceId: D(2), groupId: G(3), revision: 1 },
+    ]);
+    // The first call's answer holds for no device: only what each device's own call says counts.
+    judgeMock.mockResolvedValueOnce(judgement({ allowedGroupIds: [G(1), G(3)], revisions: { [G(1)]: 3, [G(3)]: 1 } }));
+    judgeMock.mockResolvedValueOnce(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }));
+    judgeMock.mockResolvedValueOnce(judgement({ refusedGroups: [cycleRefusal(G(3))], revisions: { [G(3)]: 1 } }));
+
+    const result = await executionGroupsForDevices([D(1), D(2)], { scope: 'device' });
+
+    expect(judgeMock.mock.calls.map((call) => call[0])).toEqual([[G(1), G(3)], [G(1)], [G(3)]]);
+    const batches = judgeMock.mock.calls.map((call) => (call[1] as { members: { batch: unknown } }).members.batch);
+    expect(batches[0]).toBeDefined();
+    expect(new Set(batches).size).toBe(1);
+    expect(result.get(D(1))!.executionGroupIds).toEqual([G(1)]);
+    expect(result.get(D(2))).toMatchObject({ executionGroupIds: [], refusedGroups: [cycleRefusal(G(3))] });
+  });
+
+  it('one device reads its own rows, with no batch', async () => {
+    rows.readStoredDeviceGroupRows.mockResolvedValue([{ deviceId: D(1), groupId: G(1), revision: 3 }]);
+    judgeMock.mockResolvedValue(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }));
+    await executionGroupsForDevices([D(1)], { scope: 'device' });
+    expect(judgeMock.mock.calls.map((call) => call[1])).toEqual([{ members: { scope: 'device', deviceId: D(1) } }]);
   });
 });
 

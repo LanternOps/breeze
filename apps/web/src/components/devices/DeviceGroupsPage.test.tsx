@@ -285,6 +285,21 @@ describe('DeviceGroupsPage #create deep link (#9865)', () => {
     expect(window.location.pathname).toBe('/devices/groups');
   });
 
+  it('puts the open dialog in the address, beside the filters there, and opens it again on a reload', async () => {
+    window.history.replaceState(null, '', '/devices/groups#owner=organization');
+    const { unmount } = render(<DeviceGroupsPage />);
+    await screen.findByText('Servers');
+    fireEvent.click(screen.getByRole('button', { name: 'Create Group' }));
+    expect(window.location.hash).toBe('#create&owner=organization');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(window.location.hash).toBe('#owner=organization');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+    expect(window.location.hash).toMatch(/^#owner=organization&edit=/);
+    unmount();
+    render(<DeviceGroupsPage />);
+    expect(await screen.findByText('Edit Device Group')).toBeInTheDocument();
+  });
+
   it('does not open the dialog without the hash', async () => {
     window.history.replaceState(null, '', '/devices/groups');
     render(<DeviceGroupsPage />);

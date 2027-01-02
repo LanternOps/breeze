@@ -29,9 +29,14 @@ vi.mock('./sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() 
 // depending on a real BullMQ queue or Redis connection — matching the
 // './redis' + '../db' mocking pattern already used in this file.
 vi.mock('./eventDispatchQueue', () => ({
-  enqueueRouteEvent: vi.fn().mockResolvedValue(undefined),
+  enqueueRouteEvent: vi.fn().mockResolvedValue(true),
   recordShadowLocalInvocation: vi.fn().mockResolvedValue(undefined),
 }));
+
+const { recordFailedDeliveries, storeUnpublishedEvent, settleLateSuccess } = vi.hoisted(() => ({
+  recordFailedDeliveries: vi.fn(), storeUnpublishedEvent: vi.fn(), settleLateSuccess: vi.fn(async () => undefined),
+}));
+vi.mock('./eventOutbox', () => ({ recordFailedDeliveries, storeUnpublishedEvent, settleLateSuccess }));
 
 describe('eventBus service', () => {
   let mockRedis: Partial<Redis>;
@@ -41,11 +46,16 @@ describe('eventBus service', () => {
   let enqueueRouteEvent: (typeof import('./eventDispatchQueue'))['enqueueRouteEvent'];
   let recordShadowLocalInvocation: (typeof import('./eventDispatchQueue'))['recordShadowLocalInvocation'];
 
+  /** What was broadcast on an organization's live channel, in order. */
+  const liveEvents = () => vi.mocked(mockRedis.publish!).mock.calls
+    .filter(([channel]) => String(channel).startsWith('breeze:events:live:'))
+    .map(([, body]) => JSON.parse(body as string) as import('./eventBus').BreezeEvent);
+
   beforeEach(async () => {
     vi.resetModules();
     vi.unstubAllEnvs();
+    storeUnpublishedEvent.mockReset().mockResolvedValue(undefined);
     mockRedis = {
-      xadd: vi.fn().mockResolvedValue('0-0'),
       publish: vi.fn().mockResolvedValue(1),
       xack: vi.fn().mockResolvedValue(1),
       lpush: vi.fn().mockResolvedValue(1),
@@ -59,24 +69,23 @@ describe('eventBus service', () => {
     vi.mocked(getRedisConnection).mockReturnValue(mockRedis as Redis);
 
     ({ enqueueRouteEvent, recordShadowLocalInvocation } = await import('./eventDispatchQueue'));
-    vi.mocked(enqueueRouteEvent).mockClear().mockResolvedValue(undefined);
+    vi.mocked(enqueueRouteEvent).mockClear().mockResolvedValue(true);
     vi.mocked(recordShadowLocalInvocation).mockClear().mockResolvedValue(undefined);
 
     const { _resetEventSubscriberRegistryForTests } = await import('./eventSubscriberRegistry');
     _resetEventSubscriberRegistryForTests();
   });
 
-  it('streams and broadcasts every ordinary backup breach independently', async () => {
+  it('broadcasts every ordinary backup breach independently, and keeps no event log', async () => {
     const bus = eventBusModule.getEventBus();
     const payload = { deviceId: 'd1', eventType: 'rpo_breach' };
     for (let i = 0; i < 2; i++) {
       const id = await bus.publish('backup.sla_breach', 'org-1', payload, 'backup-sla-worker', { priority: 'high' });
-      const body = vi.mocked(mockRedis.xadd!).mock.calls[i]!.at(-1) as string;
+      const body = vi.mocked(mockRedis.publish!).mock.calls[2 * i]![1] as string;
       expect(JSON.parse(body)).toMatchObject({ id, type: 'backup.sla_breach', orgId: 'org-1', payload, priority: 'high' });
       expect(mockRedis.publish).toHaveBeenCalledWith('breeze:events:live:org-1', body);
       expect(mockRedis.publish).toHaveBeenCalledWith('breeze:events:global', body);
     }
-    expect(mockRedis.xadd).toHaveBeenCalledTimes(2);
     expect(mockRedis.publish).toHaveBeenCalledTimes(4);
   });
 
@@ -86,11 +95,11 @@ describe('eventBus service', () => {
     const options = { eventId, occurredAt };
     await eventBusModule.publishEvent('device.offline', 'org-1', { deviceId: 'd1' }, 'test', options);
     await eventBusModule.publishEvent('device.offline', 'org-1', { deviceId: 'd1' }, 'test', options);
-    const entries = vi.mocked(mockRedis.xadd!).mock.calls.map((args) => JSON.parse(args.at(-1) as string));
+    const entries = liveEvents();
     expect(entries).toHaveLength(2); // at-least-once attempts, one logical identity
-    expect(entries[0].id).toBe(eventId);
+    expect(entries[0]!.id).toBe(eventId);
     expect(entries[1]).toEqual(entries[0]);
-    expect(entries[0].metadata.timestamp).toBe(occurredAt);
+    expect(entries[0]!.metadata.timestamp).toBe(occurredAt);
   });
 
   it('future occurredAt is reported', async () => {
@@ -102,7 +111,7 @@ describe('eventBus service', () => {
     await eventBusModule.publishEvent('device.offline', 'org-1', { deviceId: 'd1' }, 'test', { occurredAt });
     expect(captureMessage).toHaveBeenCalledTimes(1);
     expect(vi.mocked(captureMessage).mock.calls[0]![1]).toMatchObject({ eventCode: 'event_occurred_at_future' });
-    const entry = JSON.parse(vi.mocked(mockRedis.xadd!).mock.calls.at(-1)!.at(-1) as string);
+    const entry = liveEvents().at(-1)!;
     expect(entry.metadata.timestamp).toBe(occurredAt);
 
     // Within the 60 s allowance (and the default "now") nothing is reported.
@@ -112,12 +121,11 @@ describe('eventBus service', () => {
   });
 
   describe('publishUserEvent — addressed to one user', () => {
-    it('writes ONLY the live channel: no stream, no global channel', async () => {
-      // This is the containment property. publish() also writes the org's Redis
-      // STREAM (persisted), the GLOBAL cross-org channel that webhook delivery
-      // subscribes to, and every local wildcard handler. A private
-      // notification taking that path would be persisted for anything reading
-      // the stream and could be forwarded to a customer's webhook endpoint.
+    it('writes ONLY the live channel, not the global one', async () => {
+      // This is the containment property. publish() also writes the GLOBAL
+      // cross-org channel and runs every local wildcard handler. A private
+      // notification taking that path could be forwarded to a customer's
+      // webhook endpoint.
       const { getEventBus } = eventBusModule;
 
       const eventId = await getEventBus().publishUserEvent(
@@ -127,8 +135,6 @@ describe('eventBus service', () => {
         { notificationId: 'n-1' },
         'unit-test',
       );
-
-      expect(mockRedis.xadd).not.toHaveBeenCalled();
 
       const publishMock = mockRedis.publish as ReturnType<typeof vi.fn>;
       expect(publishMock).toHaveBeenCalledTimes(1);
@@ -173,7 +179,7 @@ describe('eventBus service', () => {
     });
   });
 
-  it('should publish events to stream and pubsub channels', async () => {
+  it('should publish events to the pubsub channels', async () => {
     const { publishEvent, EVENT_TYPES } = eventBusModule;
 
     const eventId = await publishEvent(
@@ -183,10 +189,7 @@ describe('eventBus service', () => {
       'unit-test'
     );
 
-    expect(mockRedis.xadd).toHaveBeenCalledTimes(1);
-    const xaddMock = mockRedis.xadd as ReturnType<typeof vi.fn>;
-    const xaddArgs = xaddMock.mock.calls[0]!;
-    const eventJson = xaddArgs[xaddArgs.length - 1] as string;
+    const eventJson = vi.mocked(mockRedis.publish!).mock.calls[0]![1] as string;
     const event = JSON.parse(eventJson) as Record<string, unknown> & { metadata: Record<string, unknown> };
 
     expect(event.id).toBe(eventId);
@@ -235,27 +238,51 @@ describe('eventBus service', () => {
   // Regression coverage for PR #815 + #820.
   // ---------------------------------------------------------------------
 
-  it('publish() invokes runOutsideDbContext exactly once per publish (regression for #815)', async () => {
+  it('publish() leaves the DB context for the broadcast and for the handlers (regression for #815)', async () => {
     const { publishEvent, EVENT_TYPES } = eventBusModule;
     const { runOutsideDbContext } = await import('../db');
     vi.mocked(runOutsideDbContext).mockClear();
 
     await publishEvent(EVENT_TYPES.DEVICE_ENROLLED, 'org-1', { deviceId: 'dev-1' }, 'unit-test');
 
-    expect(runOutsideDbContext).toHaveBeenCalledTimes(1);
+    expect(runOutsideDbContext).toHaveBeenCalledTimes(2);
     // Redis ops must run INSIDE the wrapped block, not before / after.
     const callOrder = (runOutsideDbContext as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
-    const xaddOrder = (mockRedis.xadd as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
-    expect(xaddOrder).toBeGreaterThan(callOrder);
+    const redisOrder = (mockRedis.publish as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    expect(redisOrder).toBeGreaterThan(callOrder);
   });
 
-  it('publishEvent rejects when redis.xadd rejects (underpins caller-tx-rolls-back guarantee)', async () => {
-    const { publishEvent, EVENT_TYPES } = eventBusModule;
-    (mockRedis.xadd as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('redis down'));
+  describe('when the event cannot be broadcast', () => {
+    const publish = (options?: import('./eventBus').PublishOptions) =>
+      eventBusModule.publishEvent('device.enrolled', 'org-1', { deviceId: 'dev-1' }, 'unit-test', options);
 
-    await expect(
-      publishEvent(EVENT_TYPES.DEVICE_ENROLLED, 'org-1', { deviceId: 'dev-1' }, 'unit-test'),
-    ).rejects.toThrow(/redis down/);
+    it('stores it under its id, returns the id, and runs no handler', async () => {
+      const handler = vi.fn(async () => undefined);
+      eventBusModule.getEventBus().subscribe('*', handler);
+      vi.mocked(mockRedis.publish!).mockRejectedValue(new Error('redis down'));
+      const generated = await publish();
+      const eventId = '88888888-8888-4888-8888-888888888888';
+      expect(await publish({ eventId, siteId: 'site-1' })).toBe(eventId);
+      expect(storeUnpublishedEvent.mock.calls).toEqual([
+        [expect.objectContaining({ id: generated, type: 'device.enrolled', payload: { deviceId: 'dev-1' } }), { generatedId: true }, expect.any(Error)],
+        [expect.objectContaining({ id: eventId, siteId: 'site-1' }), { generatedId: false }, expect.any(Error)],
+      ]);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('rejects only when it cannot be stored either', async () => {
+      vi.mocked(mockRedis.publish!).mockRejectedValue(new Error('redis down'));
+      storeUnpublishedEvent.mockRejectedValue(new Error('no database'));
+      await expect(publish()).rejects.toMatchObject({ name: 'EventNotStoredError', cause: new Error('no database') });
+    });
+
+    it('does not store a stored event again: its publisher keeps the row', async () => {
+      vi.mocked(mockRedis.publish!).mockRejectedValue(new Error('redis down'));
+      await expect(eventBusModule.getEventBus().publishStored('device.enrolled', 'org-1', {}, 'unit-test', {
+        eventId: '88888888-8888-4888-8888-888888888888',
+      })).rejects.toThrow('redis down');
+      expect(storeUnpublishedEvent).not.toHaveBeenCalled();
+    });
   });
 
   it('local-handler failure emits structured log + does NOT stop subsequent handlers (issue #820)', async () => {
@@ -314,13 +341,10 @@ describe('eventBus service', () => {
     );
     expect(eventId).toEqual(expect.any(String));
 
-    const xaddMock = mockRedis.xadd as ReturnType<typeof vi.fn>;
-    const lastCall = xaddMock.mock.calls[xaddMock.mock.calls.length - 1]!;
-    const eventJson = lastCall[lastCall.length - 1] as string;
-    const event = JSON.parse(eventJson);
+    const event = liveEvents().at(-1)!;
     expect(event.type).toBe('dns.threat.blocked');
     expect(event.priority).toBe('high');
-    expect(event.payload.domain).toBe('malware.example.com');
+    expect(event.payload).toMatchObject({ domain: 'malware.example.com' });
   });
 
   // ---------------------------------------------------------------------
@@ -331,10 +355,7 @@ describe('eventBus service', () => {
   // ---------------------------------------------------------------------
 
   function lastPublishedEvent(): Record<string, unknown> {
-    const xaddMock = mockRedis.xadd as ReturnType<typeof vi.fn>;
-    const lastCall = xaddMock.mock.calls[xaddMock.mock.calls.length - 1]!;
-    const eventJson = lastCall[lastCall.length - 1] as string;
-    return JSON.parse(eventJson) as Record<string, unknown>;
+    return liveEvents().at(-1) as unknown as Record<string, unknown>;
   }
 
   it('puts options.siteId on the published event as a top-level field (#1280)', async () => {
@@ -628,6 +649,75 @@ describe('eventBus service', () => {
     });
   });
 
+  describe('a handler that failed is handed to the event outbox', () => {
+    const eventId = '88888888-8888-4888-8888-888888888888';
+    const failure = new Error('handler boom');
+
+    beforeEach(async () => {
+      recordFailedDeliveries.mockReset().mockResolvedValue(undefined);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { registerEventSubscriber } = await import('./eventSubscriberRegistry');
+      registerEventSubscriber({ id: 'automation-worker', eventTypes: '*', handler: vi.fn().mockRejectedValue(failure) });
+      registerEventSubscriber({ id: 'webhook-delivery', eventTypes: '*', handler: vi.fn().mockResolvedValue(undefined) });
+    });
+
+    it('for an event with a fixed id: only the failed subscriber, with the event', async () => {
+      await eventBusModule.publishEvent('device.offline', 'org-1', { deviceId: 'd1' }, 'test', { eventId });
+      expect(recordFailedDeliveries).toHaveBeenCalledTimes(1);
+      expect(recordFailedDeliveries).toHaveBeenCalledWith(
+        expect.objectContaining({ id: eventId, type: 'device.offline', payload: { deviceId: 'd1' } }),
+        [{ subscriberId: 'automation-worker', error: failure }],
+      );
+    });
+
+    it('and the publish fails when it cannot be stored', async () => {
+      recordFailedDeliveries.mockRejectedValue(new Error('no database'));
+      await expect(eventBusModule.publishEvent('device.offline', 'org-1', {}, 'test', { eventId })).rejects.toThrow('no database');
+    });
+
+    it('not for an event without one, unless it was Redis that was missing', async () => {
+      await eventBusModule.publishEvent('device.offline', 'org-1', {}, 'test');
+      expect(recordFailedDeliveries).not.toHaveBeenCalled();
+      const { registerEventSubscriber } = await import('./eventSubscriberRegistry');
+      const { RedisUnavailableError } = await import('./redisWait');
+      const missing = new RedisUnavailableError('queueing');
+      registerEventSubscriber({ id: 'fix-memory-attach', eventTypes: '*', handler: vi.fn().mockRejectedValue(missing) });
+      const id = await eventBusModule.publishEvent('device.offline', 'org-1', {}, 'test');
+      expect(recordFailedDeliveries).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id }), [{ subscriberId: 'fix-memory-attach', error: missing }],
+      );
+    });
+  });
+
+  it('enforce: an event that could not be queued for its subscribers is stored, before any handler runs', async () => {
+    vi.stubEnv('EVENT_DISPATCH_MODE', 'enforce');
+    vi.mocked(enqueueRouteEvent).mockResolvedValue(false);
+    const { registerEventSubscriber } = await import('./eventSubscriberRegistry');
+    const handler = vi.fn().mockResolvedValue(undefined);
+    registerEventSubscriber({ id: 'webhook-delivery', eventTypes: '*', handler });
+    const eventId = '88888888-8888-4888-8888-888888888888';
+    await eventBusModule.publishEvent('device.offline', 'org-1', {}, 'test', { eventId });
+    await eventBusModule.publishEvent('device.offline', 'org-1', {}, 'test');
+    expect(handler).not.toHaveBeenCalled();
+    expect(storeUnpublishedEvent.mock.calls.map(([, about]) => about)).toEqual([{ generatedId: false }, { generatedId: true }]);
+    expect(String(storeUnpublishedEvent.mock.calls[0]![2])).toMatch(/could not be queued/);
+    vi.unstubAllEnvs();
+  });
+
+  it('skips a subscriber whose age limit the event has passed, and no other', async () => {
+    const { registerEventSubscriber } = await import('./eventSubscriberRegistry');
+    const limited = vi.fn().mockResolvedValue(undefined);
+    const other = vi.fn().mockResolvedValue(undefined);
+    registerEventSubscriber({ id: 'automation-worker', eventTypes: '*', handler: limited, maxEventAgeMs: 3_600_000 });
+    registerEventSubscriber({ id: 'webhook-delivery', eventTypes: '*', handler: other });
+    const at = (minutes: number) => ({ occurredAt: new Date(Date.now() - minutes * 60_000).toISOString() });
+    await eventBusModule.publishEvent('device.offline', 'org-1', {}, 'test', at(61));
+    expect(limited).not.toHaveBeenCalled();
+    await eventBusModule.publishEvent('device.offline', 'org-1', {}, 'test', at(59));
+    expect(limited).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(2);
+  });
+
   // ---------------------------------------------------------------------
   // Carried fix from the Task 2 review (#4085): a throwing captureException
   // must not escape invokeLocalHandlers and reject publish().
@@ -691,16 +781,13 @@ describe('eventBus service', () => {
   describe('flow ancestry stamping (flowExecutionContext)', () => {
     const RUN_ID = '0b5b3f0e-6a55-4a59-9d8e-3c2b1a000001';
 
-    function lastXaddEvent(): { metadata: Record<string, unknown> } {
-      const calls = vi.mocked(mockRedis.xadd!).mock.calls;
-      return JSON.parse(calls.at(-1)!.at(-1) as string);
-    }
+    const lastLiveEvent = () => liveEvents().at(-1)!;
 
     it('an event published inside withFlowExecutionContext carries flowRunId and flowChainDepth', async () => {
       const { withFlowExecutionContext } = await import('./flows/flowExecutionContext');
       await withFlowExecutionContext({ runId: RUN_ID, chainDepth: 2 }, () =>
         eventBusModule.publishEvent('alert.resolved', 'org-1', { alertId: 'a1' }, 'test'));
-      const event = lastXaddEvent();
+      const event = lastLiveEvent();
       expect(event.metadata.flowRunId).toBe(RUN_ID);
       expect(event.metadata.flowChainDepth).toBe(2);
     });
@@ -712,20 +799,20 @@ describe('eventBus service', () => {
           flowChainDepth: 0,
           flowRunId: '0b5b3f0e-6a55-4a59-9d8e-3c2b1a0000ff',
         }));
-      const event = lastXaddEvent();
+      const event = lastLiveEvent();
       expect(event.metadata.flowChainDepth).toBe(2);
       expect(event.metadata.flowRunId).toBe(RUN_ID);
     });
 
     it('outside a frame nothing is added', async () => {
       await eventBusModule.publishEvent('alert.resolved', 'org-1', {}, 'test');
-      const event = lastXaddEvent();
+      const event = lastLiveEvent();
       expect(Object.keys(event.metadata).sort()).toEqual(['correlationId', 'timestamp']);
     });
 
     it('outside a frame an explicit ancestry option (the runner publishing flow.run.*) is carried', async () => {
       await eventBusModule.publishEvent('alert.resolved', 'org-1', {}, 'test', { flowRunId: RUN_ID, flowChainDepth: 1 });
-      const event = lastXaddEvent();
+      const event = lastLiveEvent();
       expect(event.metadata.flowRunId).toBe(RUN_ID);
       expect(event.metadata.flowChainDepth).toBe(1);
     });

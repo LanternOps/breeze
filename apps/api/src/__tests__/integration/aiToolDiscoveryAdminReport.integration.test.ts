@@ -1,6 +1,6 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
@@ -11,12 +11,12 @@ import { aiRoutes } from '../../routes/ai';
 import { TOOL_DISCOVERY_READ_TIMEOUT_MS } from '../../routes/aiToolDiscovery';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { getDbPoolMax } from '../../db/poolSize';
-import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents, organizationUsers } from '../../db/schema';
+import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents, organizationUsers, organizations } from '../../db/schema';
 import { discoveryReadTestSeam, readDiscoveryRows, type DiscoveryRows } from '../../services/aiToolDiscoveryInputs';
 import { loadDiscoveryInput } from '../../services/llm/__scripts__/discovery-report.loader';
 import { clearPermissionCache } from '../../services/permissions';
 import { createAccessToken } from '../../services/jwt';
-import { createOrganization, createPartner, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
+import { createOrganization, createPartner, createSite, createUser, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 /**
@@ -53,8 +53,11 @@ async function seedQuestion(orgId: string, opts: {
 }): Promise<Seeded> {
   const admin = getTestDb() as any;
   const at = opts.at ?? new Date(Date.now() - 60_000);
+  // A user of the organization: its administrators may read the words of this session.
+  const [org] = await admin.select({ partnerId: organizations.partnerId }).from(organizations).where(eq(organizations.id, orgId));
+  const asker = await createUser({ partnerId: org!.partnerId, orgId, email: `asker-${randomUUID()}@example.com` });
   const [session] = await admin.insert(aiSessions).values({
-    orgId, model: 'claude-test', sdkSessionId: `sdk-${randomUUID()}`,
+    orgId, userId: asker.id, model: 'claude-test', sdkSessionId: `sdk-${randomUUID()}`,
     type: opts.topologySiteId ? 'topology' : 'general', topologySiteId: opts.topologySiteId ?? null,
   }).returning({ id: aiSessions.id });
   const sessionId = session!.id as string;
@@ -254,6 +257,23 @@ describe('readDiscoveryRows runs under the caller context (real DB)', () => {
     const lifted = await withSystemDbAccessContext(() => readDiscoveryRows({ sessions: { orgId: orgB }, ...window() }));
     expect(sizes(lifted)).toEqual(ONE_QUESTION);
     expect(lifted.searchEvents.some((e) => e.query === 'bravo foreign')).toBe(true);
+  });
+
+  // #13042: as the caller, so row security applies: it lets a condition into the index only
+  // when its operator is leakproof. A timestamp compared with a timestamptz is not.
+  it('finds the messages of the window in the index, not by reading every message of the sessions', async () => {
+    const env = await setupTestEnvironment({ rolePermissions: PERMS });
+    const { since, until } = window();
+    const plan = JSON.stringify(await withDbAccessContext(orgContext(env.organization.id), async () => {
+      // The test tables are too small to prefer an index by themselves.
+      for (const off of ['enable_seqscan', 'enable_hashjoin', 'enable_mergejoin']) await db.execute(sql.raw(`SET LOCAL ${off} = off`));
+      return db.execute(sql`EXPLAIN ${db.select({ id: aiMessages.id }).from(aiMessages).where(and(
+        eq(aiMessages.role, 'user'), gte(aiMessages.createdAt, since), lte(aiMessages.createdAt, until),
+        inArray(aiMessages.sessionId, db.select({ id: aiSessions.id }).from(aiSessions).where(eq(aiSessions.orgId, env.organization.id))),
+      ))}`);
+    }));
+    expect(plan).toContain('ai_messages_session_created_idx');
+    expect(plan).toMatch(/Index Cond: \(\(session_id = [^"]*created_at >= [^"]*created_at <= /);
   });
 });
 

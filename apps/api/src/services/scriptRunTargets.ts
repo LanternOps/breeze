@@ -26,7 +26,8 @@
  *
  * Partner groups (#13193). A partner-owned group is refused (400
  * `PARTNER_GROUP_TARGET_UNSUPPORTED`) unless the caller passes
- * `partnerGroups`. Only `POST /scripts/:id/execute` passes it, built by
+ * `partnerGroups`. Only `POST /scripts/:id/execute` and its preview
+ * (`scriptRunGroupPreview.ts`) pass it, built by
  * `scriptRunPartnerGroupAccess`; the AI path never does.
  *  - `denied` (a partner user with selected organization access or a site
  *    list): a group of the caller's own partner is refused with 403 and the
@@ -59,7 +60,7 @@ import type { AuthContext } from '../middleware/auth';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
-import { warningsForRefusedExecutionGroups } from './executionTargetGating';
+import { warningsForRefusedExecutionGroups, type ExecutionTargetScan } from './executionTargetGating';
 import {
   judgePartnerGroupTargets,
   readOwnPartnerGroupIds,
@@ -130,6 +131,8 @@ export type ResolveScriptRunTargetsResult =
       resolvedGroups: ResolvedScriptRunGroup[];
       /** Each resolved device's organization, as the read that resolved it found it. */
       resolvedDeviceOrgIds: Record<string, string>;
+      /** Devices of the groups left out because they are at sites outside the caller's access. */
+      outsideSites: number;
       /** Only when a partner group is in the target: the run per organization, for its audit rows. */
       byOrg?: Record<string, ScriptRunOrgScope>;
     }
@@ -143,6 +146,8 @@ export type ResolveScriptRunTargetsResult =
       perGroupCounts?: { id: string; memberCount: number }[];
       warnings?: string[];
       resolvedGroups?: ResolvedScriptRunGroup[];
+      /** `NO_TARGETS` and `TOO_MANY_TARGETS` only: as on a resolved run. */
+      outsideSites?: number;
     };
 
 function groupSiteAllowed(siteId: string | null, permissions: UserPermissions | undefined): boolean {
@@ -187,10 +192,12 @@ export async function resolveScriptRunTargets(input: {
   auth: Pick<ScriptExecutionAuth, 'canAccessOrg'>;
   permissions: UserPermissions | undefined;
   target: ScriptRunGroupTarget;
-  /** Only `POST /scripts/:id/execute` passes this (`scriptRunPartnerGroupAccess`). */
+  /** Only `POST /scripts/:id/execute` and its preview pass this (`scriptRunPartnerGroupAccess`). */
   partnerGroups?: ScriptRunPartnerGroupAccess;
+  /** The judge's group reads, for a caller that also words the verdicts (`scriptRunGroupPreview.ts`). */
+  scan?: ExecutionTargetScan;
 }): Promise<ResolveScriptRunTargetsResult> {
-  const { auth, permissions } = input;
+  const { auth, permissions, scan } = input;
   const partner = input.partnerGroups?.kind === 'allowed' ? input.partnerGroups : undefined;
   // For the partner path, lowercase, as the database returns ids, so the owner
   // check and every comparison below match.
@@ -248,7 +255,7 @@ export async function resolveScriptRunTargets(input: {
   // member reader), kept to the partner's organizations the caller can access.
   const partnerGroupIds = groups.filter((group) => group.orgId === null).map((group) => group.id);
   if (partner && partnerGroupIds.length > 0) {
-    const judged = await judgePartnerGroupTargets(partner.partnerId, partnerGroupIds);
+    const judged = await judgePartnerGroupTargets(partner.partnerId, partnerGroupIds, ...(scan ? [{ scan }] : []));
     if (judged.missing.length > 0) return groupNotFound(judged.missing.map((group) => group.id));
     for (const group of judged.refused) refusedIds.add(group.id);
     warnings.push(...warningsForRefusedExecutionGroups(judged.refused));
@@ -280,6 +287,7 @@ export async function resolveScriptRunTargets(input: {
     const result = await resolveDeploymentTargetsWithWarnings({
       orgId,
       targetConfig: { type: 'groups', groupIds },
+      ...(scan ? { scan } : {}),
     });
     for (const deviceId of result.deviceIds) {
       resolved.add(deviceId);
@@ -323,10 +331,12 @@ export async function resolveScriptRunTargets(input: {
       count: 0,
       warnings,
       resolvedGroups: groupSummary(new Map()),
+      outsideSites: 0,
     };
   }
 
   let finalIds = [...resolved];
+  let outsideSites = 0;
   if (permissions?.allowedSiteIds) {
     const allowedSiteIds = permissions.allowedSiteIds;
     const inSite = allowedSiteIds.length > 0
@@ -336,10 +346,11 @@ export async function resolveScriptRunTargets(input: {
         .where(and(inArray(devices.id, finalIds), inArray(devices.siteId, allowedSiteIds)))
       : [];
     const inSiteIds = new Set(inSite.map((row) => row.id));
-    const dropped = finalIds.length - finalIds.filter((deviceId) => inSiteIds.has(deviceId)).length;
-    finalIds = finalIds.filter((deviceId) => inSiteIds.has(deviceId));
-    if (dropped > 0) {
-      warnings.push(`${dropped} device(s) in the selected group(s) are at sites outside your access and were excluded`);
+    const inSiteFinalIds = finalIds.filter((deviceId) => inSiteIds.has(deviceId));
+    outsideSites = finalIds.length - inSiteFinalIds.length;
+    finalIds = inSiteFinalIds;
+    if (outsideSites > 0) {
+      warnings.push(`${outsideSites} device(s) in the selected group(s) are at sites outside your access and were excluded`);
     }
   }
 
@@ -375,6 +386,7 @@ export async function resolveScriptRunTargets(input: {
       count: 0,
       warnings,
       resolvedGroups,
+      outsideSites,
     };
   }
 
@@ -388,11 +400,12 @@ export async function resolveScriptRunTargets(input: {
       perGroupCounts: resolvedGroups.map((group) => ({ id: group.id, memberCount: group.memberCount })),
       warnings,
       resolvedGroups,
+      outsideSites,
     };
   }
 
   const resolvedDeviceOrgIds = Object.fromEntries(finalIds.map((deviceId) => [deviceId, orgByDevice.get(deviceId)!]));
-  if (partnerGroupIds.length === 0) return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, resolvedDeviceOrgIds };
+  if (partnerGroupIds.length === 0) return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, resolvedDeviceOrgIds, outsideSites };
 
   // Each organization's record names only what that organization may see: its
   // own groups and the partner's groups, with members counted among its own
@@ -407,5 +420,5 @@ export async function resolveScriptRunTargets(input: {
     };
     byOrg[orgId].deviceIds.push(deviceId);
   }
-  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, resolvedDeviceOrgIds, byOrg };
+  return { ok: true, deviceIds: finalIds, warnings, resolvedGroups, resolvedDeviceOrgIds, outsideSites, byOrg };
 }

@@ -14,6 +14,7 @@ import type {
 import { formatRelativeTime } from '@/lib/utils';
 import { replaceUrl } from '@/lib/replaceUrl';
 import type { DeviceRow } from '../../lib/deviceList/types';
+import { MissingValue } from '../shared/states/MissingValue';
 import type { ListColumn } from '../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '../shared/list/useListHashState';
 
@@ -70,7 +71,27 @@ export function findingMembership(row: DeviceRow): DeviceListFleetFindingProject
   return (row.projections?.fleetFinding as DeviceListFleetFindingProjection | undefined) ?? null;
 }
 
-const DASH = '—';
+/** A device that is not in the finding has no source and no time in it. */
+const NOT_A_MEMBER = <MissingValue reason="notApplicable" />;
+
+/** The producers write three source codes; an unknown one is shown as it arrives. */
+function sourceKindLabel(t: T, code: string): string {
+  switch (code) {
+    case 'metric_anomaly_episode':
+      return t('common:longTail.fleet.FindingDrawer.sourceKinds.metric_anomaly_episode');
+    case 'log_correlation':
+      return t('common:longTail.fleet.FindingDrawer.sourceKinds.log_correlation');
+    case 'device_reliability':
+      return t('common:longTail.fleet.FindingDrawer.sourceKinds.device_reliability');
+    default:
+      return code;
+  }
+}
+
+function memberSourceLabel(t: T, row: DeviceRow): string | null {
+  const code = findingMembership(row)?.sourceKind;
+  return code ? sourceKindLabel(t, code) : null;
+}
 
 /** Source and last seen in the finding, sorted on the server by the projection's keys. */
 export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
@@ -82,10 +103,10 @@ export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
       card: 'subtitle',
       testId: 'device-col-findingSource',
       exportProjection: { projection: 'fleetFinding', field: 'sourceKind' },
-      exportValue: (row) => findingMembership(row)?.sourceKind ?? null,
+      exportValue: (row) => memberSourceLabel(t, row),
       cell: (row) => (
         <span className="text-muted-foreground" data-testid={`finding-member-${row.id}-source`}>
-          {findingMembership(row)?.sourceKind ?? DASH}
+          {memberSourceLabel(t, row) ?? NOT_A_MEMBER}
         </span>
       ),
     },
@@ -101,7 +122,11 @@ export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
         const at = findingMembership(row)?.lastSeenAt;
         return (
           <span className="whitespace-nowrap text-muted-foreground" data-testid={`finding-member-${row.id}-seen`}>
-            {at ? formatRelativeTime(new Date(at)) : DASH}
+            {!at
+              ? NOT_A_MEMBER
+              : Number.isNaN(Date.parse(at))
+                ? <MissingValue reason="unknown" />
+                : formatRelativeTime(new Date(at))}
           </span>
         );
       },

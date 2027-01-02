@@ -11,8 +11,8 @@ const services: WindowsService[] = [
   { name: 'Spooler', displayName: 'Print Spooler', status: 'Stopped', startupType: 'Manual', account: 'LocalSystem' },
 ];
 const processes: Process[] = [
-  { pid: 10, name: 'chrome.exe', user: 'u', cpuPercent: 1, memoryMb: 10, status: 'running', commandLine: 'c' },
-  { pid: 11, name: 'a b&c.exe', user: 'u', cpuPercent: 1, memoryMb: 10, status: 'running', commandLine: 'c' },
+  { pid: 10, name: 'chrome.exe', user: 'u', cpuPercent: 1, memoryMb: 10, commandLine: 'c' },
+  { pid: 11, name: 'a b&c.exe', user: 'u', cpuPercent: 1, memoryMb: 10, commandLine: 'c' },
 ];
 
 describe('Monitor this row action (#10927)', () => {

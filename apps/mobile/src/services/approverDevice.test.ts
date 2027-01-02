@@ -227,6 +227,7 @@ describe('ensureApproverDevice', () => {
     await expect(ensureApproverDevice(signer)).resolves.toEqual({
       status: 'already_registered',
       attested: false,
+      reason: 'attestation_unavailable',
     });
 
     expect(signer.createKeys).not.toHaveBeenCalled();
@@ -1167,5 +1168,260 @@ describe('approver record written by an older build (no owner)', () => {
     expect(signer.sign).not.toHaveBeenCalled();
     expect(secureStore.setItemAsync).not.toHaveBeenCalled();
     expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+});
+
+// A phone that registered before the app could attest holds a legacy RSA key.
+// Its record used to end every later attempt at `already_registered`, so the
+// banner's own remedy (update, then sign in again) could never work.
+describe('re-registering a phone that holds an unattested key', () => {
+  const REVOKE_PATH = '/api/v1/me/approver-devices/cred-old/revoke';
+
+  beforeEach(() => {
+    attesting.isAvailable.mockResolvedValue(true);
+    secureStore.getItemAsync.mockImplementation(async (k: string) => {
+      if (k === 'breeze_approver_credential_id') return 'cred-old';
+      if (k === 'breeze_approver_attested') return null;
+      return 'test-token';
+    });
+  });
+
+  const urls = () => fetchMock.mock.calls.map((c) => c[0]);
+  function expectRecordKept() {
+    expect(secureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(urls()).not.toContain(`https://api.test${REVOKE_PATH}`);
+  }
+
+  it('registers an attested key at the next sign-in, then revokes the old registration', async () => {
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'registered',
+      attested: true,
+    });
+    expect(urls()).toEqual([CHALLENGE_PATH, VERIFY_PATH, REVOKE_PATH].map((p) => `https://api.test${p}`));
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith('breeze_approver_credential_id', 'dev-att');
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith('breeze_approver_attested', '1');
+  });
+
+  it('stays registered when revoking the old registration fails', async () => {
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'registered',
+      attested: true,
+    });
+  });
+
+  it('without a grant, keeps the key and says a sign-in will finish the job', async () => {
+    await expect(ensureApproverDevice(fakeSigner())).resolves.toEqual({
+      status: 'already_registered',
+      attested: false,
+      reason: 'reattest_needs_sign_in',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expectRecordKept();
+  });
+
+  it('keeps the working key when the phone cannot attest', async () => {
+    attesting.isAvailable.mockResolvedValue(false);
+    const signer = fakeSigner();
+
+    await expect(ensureApproverDevice(signer, 'grant-1')).resolves.toEqual({
+      status: 'already_registered',
+      attested: false,
+      reason: 'attestation_unavailable',
+    });
+    expect(signer.createKeys).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expectRecordKept();
+  });
+
+  it.each([
+    ['the probe throws', () => attesting.isAvailable.mockRejectedValue(new Error('bridge')), 'reattest_probe_failed'],
+    ['key generation fails', () => { challengeIssued(); attesting.createAttestedKey.mockRejectedValue(new Error('se')); }, 'reattest_failed'],
+    ['Face ID is cancelled', () => { challengeIssued(); attesting.signPayload.mockRejectedValue(new Error('cancel')); }, 'reattest_failed'],
+    ['the server refuses the challenge', () => { fetchMock.mockResolvedValueOnce(json({}, 403)); }, 'http_403'],
+    ['the network drops', () => { fetchMock.mockRejectedValueOnce(new TypeError('offline')); }, 'exception:TypeError'],
+    ['the server refuses verification', () => { challengeIssued(); fetchMock.mockResolvedValueOnce(json({}, 403)); }, 'http_403'],
+  ])('keeps the working key when %s', async (_name, arrange, reason) => {
+    arrange();
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'already_registered',
+      attested: false,
+      reason,
+    });
+    expectRecordKept();
+  });
+
+  it('does not register a second legacy key on a server with no attestation protocol', async () => {
+    fetchMock.mockResolvedValueOnce(json({}, 404));
+    const signer = fakeSigner();
+
+    await expect(ensureApproverDevice(signer, 'grant-1')).resolves.toEqual({
+      status: 'already_registered',
+      attested: false,
+      reason: 'attestation_protocol_absent',
+    });
+    expect(signer.createKeys).not.toHaveBeenCalled();
+    expect(urls()).toEqual([`https://api.test${CHALLENGE_PATH}`]);
+    expectRecordKept();
+  });
+
+  it('keeps the old record, so the next sign-in retries, when the server rejects the attestation', async () => {
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json({ device: { id: 'dev-new', platformBoundBasis: 'unattested' } }, 201));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'already_registered',
+      attested: false,
+      reason: 'attestation_rejected_by_server',
+    });
+    // The rejected new row is dropped; the one this phone still signs for is not.
+    expect(urls()[2]).toBe('https://api.test/api/v1/me/approver-devices/dev-new/revoke');
+    expectRecordKept();
+  });
+
+  it('writes nothing and revokes nothing when the session ends before the server answers', async () => {
+    challengeIssued();
+    fetchMock.mockImplementationOnce(async () => {
+      advanceSessionGeneration();
+      return json(ATTESTED_DEVICE, 201);
+    });
+
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'already_registered',
+      attested: false,
+      reason: 'session_ended',
+    });
+    expectRecordKept();
+  });
+
+  // A keychain that holds what is written to it, for the cases where the
+  // sequence of writes is the point.
+  function liveKeychain() {
+    const store = new Map<string, string>([['breeze_approver_credential_id', 'cred-old']]);
+    secureStore.getItemAsync.mockImplementation(async (k: string) =>
+      k.startsWith('breeze_approver_') ? (store.get(k) ?? null) : 'test-token',
+    );
+    secureStore.setItemAsync.mockImplementation(async (k: string, v: string) => void store.set(k, v));
+    secureStore.deleteItemAsync.mockImplementation(async (k: string) => void store.delete(k));
+    return store;
+  }
+
+  it('restores the working record, and revokes the new row, when storing the new one fails', async () => {
+    const store = liveKeychain();
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    let failed = false;
+    secureStore.setItemAsync.mockImplementation(async (k: string, v: string) => {
+      if (v === 'dev-att' && !failed) {
+        failed = true;
+        throw new Error('keychain');
+      }
+      store.set(k, v);
+    });
+
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'already_registered',
+      attested: false,
+      reason: 'exception:Error',
+    });
+    expect(store.get('breeze_approver_credential_id')).toBe('cred-old');
+    expect(store.has('breeze_approver_attested')).toBe(false);
+    expect(urls()[2]).toBe('https://api.test/api/v1/me/approver-devices/dev-att/revoke');
+  });
+
+  it('reports a failure, not a kept registration, when the old record cannot be restored', async () => {
+    liveKeychain();
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    secureStore.setItemAsync.mockRejectedValue(new Error('keychain'));
+
+    await expect(ensureApproverDevice(fakeSigner(), 'grant-1')).resolves.toEqual({
+      status: 'failed',
+      reason: 'exception:Error',
+    });
+  });
+
+  it('an approval started during the replacement waits, then signs with the new key', async () => {
+    liveKeychain();
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    fetchMock.mockResolvedValueOnce(json({ mobileNonce: 'nonce-1' }));
+    const signer = fakeSigner();
+
+    const replacing = ensureApproverDevice(signer, 'grant-1');
+    const proof = gatherApprovalProof('approval-1', signer);
+
+    await expect(replacing).resolves.toEqual({ status: 'registered', attested: true });
+    await expect(proof).resolves.toMatchObject({ credentialId: 'dev-att', signature: 'POP-SIG' });
+    expect(signer.sign).not.toHaveBeenCalled();
+  });
+
+  it('does not replace the key while an approval is being signed with it', async () => {
+    liveKeychain();
+    let finishSigning!: (v: { signature: string }) => void;
+    const signer = fakeSigner({
+      sign: vi.fn(() => new Promise<{ signature: string }>((resolve) => { finishSigning = resolve; })),
+    });
+    fetchMock.mockResolvedValueOnce(json({ mobileNonce: 'nonce-1' }));
+    const proof = gatherApprovalProof('approval-1', signer);
+    await vi.waitFor(() => expect(signer.sign).toHaveBeenCalled());
+
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    const replacing = ensureApproverDevice(signer, 'grant-1');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(urls()).not.toContain(`https://api.test${CHALLENGE_PATH}`);
+
+    finishSigning({ signature: 'SIG-B64' });
+    await expect(proof).resolves.toMatchObject({ credentialId: 'cred-old', signature: 'SIG-B64' });
+    await expect(replacing).resolves.toEqual({ status: 'registered', attested: true });
+  });
+
+  it('a user who signs in during another user\'s attempt gets their own registration', async () => {
+    const store = liveKeychain();
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    let finishRevoke!: (v: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { finishRevoke = resolve; }));
+    const first = ensureApproverDevice(fakeSigner(), 'grant-1');
+    await vi.waitFor(() => expect(urls()).toContain(`https://api.test${REVOKE_PATH}`));
+
+    advanceSessionGeneration();
+    signIn('user-2', 'user-1');
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(
+      json({ device: { id: 'dev-user-2', platformBoundBasis: 'ios_se_p256_app_attest' } }, 201),
+    );
+    const second = ensureApproverDevice(fakeSigner(), 'grant-2');
+    finishRevoke(json({ success: true }));
+
+    await first;
+    await expect(second).resolves.toEqual({ status: 'registered', attested: true });
+    expect(store.get('breeze_approver_credential_id')).toBe('dev-user-2');
+  });
+
+  it('uses a grant that arrives while a grant-less attempt is still running', async () => {
+    challengeIssued();
+    fetchMock.mockResolvedValueOnce(json(ATTESTED_DEVICE, 201));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+
+    const first = ensureApproverDevice(fakeSigner());
+    const second = ensureApproverDevice(fakeSigner(), 'grant-1');
+
+    await expect(first).resolves.toMatchObject({ status: 'already_registered', attested: false });
+    await expect(second).resolves.toEqual({ status: 'registered', attested: true });
   });
 });

@@ -325,18 +325,11 @@ test.describe('quote + contract proposal lifecycle', () => {
     await contractsSearch.waitFor();
     await contractsSearch.fill(quoteTitle);
 
-    const contractLinks = page.locator('[data-testid^="contract-row-link-"]');
-    await expect(contractLinks.first()).toBeVisible({ timeout: 20_000 });
-    const linkCount = await contractLinks.count();
-    let contractHref: string | null = null;
-    for (let i = 0; i < linkCount; i++) {
-      const link = contractLinks.nth(i);
-      const text = (await link.textContent()) ?? '';
-      if (text.includes(quoteTitle)) {
-        contractHref = await link.getAttribute('href');
-        break;
-      }
-    }
+    // The list searches on the server after a pause in typing, so wait for the
+    // row itself and not for whatever the list showed before.
+    const contractLink = page.locator('[data-testid^="contract-row-link-"]:visible').filter({ hasText: quoteTitle }).first();
+    await expect(contractLink).toBeVisible({ timeout: 20_000 });
+    const contractHref = await contractLink.getAttribute('href');
     expect(contractHref).not.toBeNull();
     await page.goto(contractHref!);
 
@@ -356,15 +349,12 @@ test.describe('quote + contract proposal lifecycle', () => {
     await page.getByTestId('contract-detail').waitFor({ timeout: 15_000 });
     const docsSection = page.getByTestId('contract-documents-section');
     await docsSection.waitFor();
-    await expect(page.getByTestId('contract-document-row')).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.locator('tr[data-testid^="contract-documents-table-row-"]')).toHaveCount(1, { timeout: 20_000 });
     // The row names the template + pinned version (v1, the only published one).
     await expect(docsSection).toContainText(templateName);
 
-    // The certified-copy button (#9075 W2c) — not its "Original" sibling,
-    // whose testid shares the prefix.
-    const downloadBtn = page.locator(
-      '[data-testid^="contract-document-download-"]:not([data-testid^="contract-document-download-original-"])',
-    );
+    // The certified-copy button (#9075 W2c); the original is in the row's menu.
+    const downloadBtn = docsSection.locator('tr [data-testid^="contract-documents-inline-download-"]');
     await downloadBtn.waitFor();
     const [pdfResponse] = await Promise.all([
       page.waitForResponse(

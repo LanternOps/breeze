@@ -23,6 +23,7 @@
  */
 import type { BillingStatus } from '@breeze/shared';
 import { timeEntryToLineSpec } from './invoiceAssembly';
+import { computeLineTotal } from './invoiceMath';
 
 /** The invoice_lines columns a refresh reads. */
 export interface RefreshLine {
@@ -150,6 +151,42 @@ export function planTimeLineRefresh(
 
   if (changed.length === 0) return { outcome: { lineId: line.id, status: 'unchanged' } };
   return { outcome: { lineId: line.id, status: 'refreshed', changed }, set };
+}
+
+/** A customer-visible time line whose entry now bills other hours (#15335). */
+export interface InvoiceTimeChange {
+  lineId: string;
+  timeEntryId: string;
+  description: string | null;
+  workDate: string | null;
+  /** What the invoice bills today. */
+  lineQuantity: string;
+  lineTotal: string;
+  /** What the timesheet says, at the price of the line. */
+  entryQuantity: string;
+  entryTotal: string;
+}
+
+/**
+ * The lines to ask about before a draft is issued: the refresh's own
+ * `quantityDrifted` verdict. A line whose quantity was changed by hand is among
+ * them, because the invoice does not record who changed it.
+ */
+export function invoiceTimeChanges(
+  lines: ReadonlyArray<RefreshLine & { unitPrice: string; lineTotal: string; customerVisible: boolean }>,
+  entries: ReadonlyMap<string, RefreshEntry>, ctx: RefreshContext,
+): InvoiceTimeChange[] {
+  return lines.flatMap((line) => {
+    if (!line.customerVisible) return [];
+    const entry = line.sourceId ? entries.get(line.sourceId) : undefined;
+    const { outcome } = planTimeLineRefresh(line, entry, ctx);
+    if (outcome.status !== 'quantityDrifted') return [];
+    return [{
+      lineId: line.id, timeEntryId: entry!.id, description: line.description, workDate: line.workDate,
+      lineQuantity: outcome.lineQuantity, lineTotal: line.lineTotal,
+      entryQuantity: outcome.entryQuantity, entryTotal: computeLineTotal(outcome.entryQuantity, line.unitPrice, ctx.currencyCode),
+    }];
+  });
 }
 
 export interface TimeLineRefreshSummary { refreshed: number; unchanged: number; skipped: number; quantityDrifted: number }

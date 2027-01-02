@@ -69,6 +69,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   deliverBy: null,
   payload: null,
   bitlockerSuspend: false,
+  authorizationSubject: null,
   ...over,
 });
 

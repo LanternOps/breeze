@@ -13,6 +13,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 func (s *Session) startStreaming() {
@@ -24,7 +25,7 @@ func (s *Session) startStreaming() {
 			return
 		}
 
-		if err := GetWallpaperManager().Suppress(); err != nil {
+		if err := s.wallpaper.acquire(s.keepWallpaper, sessionWallpaperManager); err != nil {
 			slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
 		}
 
@@ -120,10 +121,10 @@ func (s *Session) startStreaming() {
 		// data channel may not be open yet at startStreaming time.
 		if !s.inputHandler.InputAvailable() {
 			s.wg.Add(1)
-			go func() {
+			go rtcguard.Func("input status notice", func() {
 				defer s.wg.Done()
 				s.sendInputStatus()
-			}()
+			})()
 		}
 	})
 }

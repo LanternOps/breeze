@@ -417,6 +417,14 @@ describe('cascadeDeleteOrg', () => {
     expect(mockState.executedSql.some(text => /^\s*delete/i.test(text))).toBe(true);
   });
 
+  it('refuses an order that deletes the backup settings before the snapshots, before deleting anything', async () => {
+    // The clear at that step removes the backup links the legal-hold re-check reads.
+    mockState.fkEdges = [{ child_table: 'config_policy_backup_settings', parent_table: 'backup_snapshots' }];
+    await expect(cascadeDeleteOrg('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'))
+      .rejects.toThrow('cascade order deletes config_policy_backup_settings before backup_snapshots');
+    expect(mockState.executedSql.some((text) => /^\s*delete/i.test(text))).toBe(false);
+  });
+
   it('refuses erasure while a backup snapshot is under legal hold, before deleting anything', async () => {
     mockState.legalHoldRows = [{ id: 'snap-1' }];
 
@@ -480,7 +488,7 @@ describe('cascadeDeleteOrg', () => {
       '00000000-0000-0000-0000-000000000002',
     );
 
-    expect(destroyOrgLiveSandboxesMock).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
+    expect(destroyOrgLiveSandboxesMock).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001', undefined);
     expect(deletesBeforeTeardown).toBe(0);
   });
 
@@ -617,13 +625,16 @@ describe('cascadeDeleteOrg', () => {
       // retained-count SELECT (the payment mappings that still owe QuickBooks a
       // delete), which consumes a queued response but is deliberately NOT summed
       // into totalRowsDeleted — it deletes nothing.
-      ...Array(cascadeOrder.length + 1).fill({ rowCount: 3 }),
+      // Three more: the step on tickets locks the tickets, the organization and
+      // the tickets again.
+      ...Array(cascadeOrder.length + 4).fill({ rowCount: 3 }),
     ];
     const stats = await cascadeDeleteOrg(
       '00000000-0000-0000-0000-000000000001',
       '00000000-0000-0000-0000-000000000002',
     );
-    // 5 from device_commands + 3 per cascade table.
+    // 5 from device_commands + 3 for each queued response that was a deletion
+    // (the ticket mail has several of its own, so the queue ends before the walk).
     expect(stats.totalRowsDeleted).toBe(5 + 3 * cascadeOrder.length);
     expect(stats.usersDetached).toBe(2);
     // Detached users go through the same session cutoff as a membership

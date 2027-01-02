@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { utf8MaxBytes } from '@breeze/shared';
+import { WINGET_PACKAGE_ID_RE } from './softwareInstallMethodSchemas';
 
 // Same name/version constraints as the agent's validateSoftwareName /
 // validateSoftwareVersion. Keeping these synchronized prevents a request
@@ -42,11 +43,12 @@ export const softwareActionPayloadSchema = z
     // Optional winget package identifier (e.g. "Mozilla.Firefox"). When the
     // Software tab has correlated the row to an available third-party update it
     // sends the winget Id so the agent can upgrade by `--id` (reliable) instead
-    // of guessing from the display name. Matches the agent's validWingetPkgID.
+    // of guessing from the display name. Matches the agent's validWingetPkgID
+    // ("+" is allowed, e.g. "Notepad++.Notepad++", #14566).
     packageId: z
       .string()
       .max(256, 'packageId exceeds 256 characters')
-      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, { message: 'packageId contains invalid characters' })
+      .regex(WINGET_PACKAGE_ID_RE, { message: 'packageId contains invalid characters' })
       .optional(),
   })
   .strict();

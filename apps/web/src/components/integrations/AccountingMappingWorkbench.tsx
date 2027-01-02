@@ -1,55 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePermissions } from "../../lib/permissions";
+import { useJwtClaims } from "../../lib/authScope";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
-import { useHashTab } from "@/lib/useHashState";
+import { useHashState } from "@/lib/useHashState";
+import { parseHashGrammar } from "@/lib/hashParams";
+import { OverflowTabs, overflowPanelId, overflowTabId } from "../shared/OverflowTabs";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from "../shared/ReadFailed";
+import { StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
+import { AccountingMappingList } from "./AccountingMappingList";
+import type { MappingConfidence, MappingEntityType, MappingLinkStatus, MappingProposal, MappingSyncStatus } from "./accountingMappingTypes";
+import { useRemoteCandidates } from "./useRemoteCandidates";
 import {
   ACCOUNTING_PROVIDER_NAMES,
   accountingPath,
   type AccountingProviderId,
 } from "../../lib/accountingProviders";
 
-type MappingEntityType = "org" | "catalog_item";
-type MappingConfidence =
-  | "existing_link"
-  | "exact_email"
-  | "exact_sku"
-  | "exact_name"
-  | "none"
-  | "ambiguous";
-type MappingLinkStatus = "suggested" | "confirmed" | "create_new" | "unlinked";
-/**
- * Mirrors `MappingSyncStatus` in
- * apps/api/src/services/accounting/accountingMappingService.ts.
- * `synced_with_tax_variance` is a Phase C invoice-push outcome that org/item
- * rows never produce themselves — but the API's union is one union, so a
- * missing arm here would have fallen through to the `pending` default and told
- * the operator a synced row was still waiting.
- */
-type MappingSyncStatus =
-  | "pending"
-  | "synced"
-  | "error"
-  | "synced_with_tax_variance";
 type MappingDecision = "confirmed" | "create_new" | "unlinked";
-
-interface MappingProposal {
-  breezeEntityType: MappingEntityType;
-  breezeEntityId: string;
-  breezeDisplayName: string;
-  remoteEntityType: "Customer" | "Item";
-  proposedRemoteId: string | null;
-  proposedRemoteName: string | null;
-  confidence: MappingConfidence;
-  linkStatus: MappingLinkStatus;
-  syncStatus: MappingSyncStatus;
-  lastError: string | null;
-}
 
 interface CuratedMapping {
   confidence: MappingConfidence;
@@ -73,22 +45,6 @@ interface RemoteIncomeAccount {
   accountSubType?: string;
 }
 
-/** A provider record returned by GET /accounting/:provider/remote-candidates. */
-interface RemoteCandidate {
-  id: string;
-  displayName: string;
-  email?: string | null;
-  sku?: string | null;
-  currencyCode?: string | null;
-  archived?: boolean;
-}
-
-/** The same normalisation the API's `normalizeMatchValue` applies (Xero W03):
- *  NFKC, trim, collapse internal whitespace runs, then lower-case with a fixed
- *  locale so the comparison never depends on the viewer's browser locale. */
-const normalizeName = (s: string) =>
-  s.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
-
 /**
  * Cleans a remote provider's record name into a search-box seed (Xero W03,
  * duplicate-name link flow). Strips angle brackets (Xero stores contact names
@@ -108,14 +64,9 @@ function seedSearchTerm(name: string): string {
   return cleaned.slice(0, end);
 }
 
-/** Long enough that per-keystroke typing doesn't hammer a real QuickBooks API
- *  (every candidate search is an outbound QBO call), short enough to feel live. */
-const SEARCH_DEBOUNCE_MS = 300;
 /** Settle poll after a decision lost the sync lock to the worker (#7386). */
 const SETTLE_POLL_INTERVAL_MS = 1000;
 const SETTLE_POLL_ATTEMPTS = 15;
-/** A one-character query matches most of a company file — not worth a round trip. */
-const MIN_SEARCH_LENGTH = 2;
 
 // This workbench is nested two levels down (Integrations → Accounting →
 // <provider>), and IntegrationsPage owns the single URL hash. Its tab ids are
@@ -125,6 +76,8 @@ const MIN_SEARCH_LENGTH = 2;
 // Renaming these away from the `<provider>-` prefix would send the page back to
 // its fallback tab on every tab click.
 type WorkbenchTab = `${AccountingProviderId}-customers` | `${AccountingProviderId}-items`;
+
+const NO_PROPOSALS: MappingProposal[] = [];
 
 interface Props {
   provider: AccountingProviderId;
@@ -162,13 +115,25 @@ export default function AccountingMappingWorkbench({
    * read-only caller sees an inert control instead of a 403. Loading proposals
    * and switching tabs are reads and stay operable. UX only — every route
    * re-checks server-side.
+   *
+   * A mapping write asks for the right to change the record it maps as well:
+   * organizations:write for a customer, catalog:write for an item
+   * (`requireMappingWrite` in routes/accounting/index.ts). System scope needs
+   * no role for any of them.
    */
-  const canManageAccounting = usePermissions().can("accounting", "manage");
-  const [tab, setTab] = useHashTab<WorkbenchTab>(tabs, customersTab);
+  const { can } = usePermissions();
+  const jwt = useJwtClaims();
+  const isSystem = jwt.status === "resolved" && jwt.claims.scope === "system";
+  const canManageAccounting = isSystem || can("accounting", "manage");
+  // The lists keep their search, filter, order and page behind the tab (`#xero-items&items.q=…`).
+  const [tab, setTab] = useHashState<WorkbenchTab>(customersTab, (hash) => (parseHashGrammar(hash, tabs).tab as WorkbenchTab | null) ?? undefined);
   const entityType: MappingEntityType = tab === itemsTab ? "catalog_item" : "org";
+  const canWriteMapping =
+    isSystem || (canManageAccounting && (entityType === "org" ? can("organizations", "write") : can("catalog", "write")));
 
   const [proposals, setProposals] = useState<MappingProposal[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   // Per-row settle-poll generation: a new action on the row (or leaving the
   // tab) bumps it, and any older poll for that row stops on its next tick.
   const settleEpochRef = useRef<Record<string, number>>({});
@@ -199,7 +164,7 @@ export default function AccountingMappingWorkbench({
   );
   const [savingIncomeAccount, setSavingIncomeAccount] = useState(false);
   /** Keyed by breezeEntityId: the remote name from a rejected duplicate_name
-   *  sync, seeded into that row's search box and cleared once the row moves. */
+   *  sync, put into that row's search box; the hint goes once the row moves. */
   const [searchSeed, setSearchSeed] = useState<Record<string, string>>({});
 
   // Keep the saved/pending income account in step with the prop (Xero W03):
@@ -211,25 +176,49 @@ export default function AccountingMappingWorkbench({
   }, [defaultIncomeAccountRef]);
 
   function switchTab(next: WorkbenchTab) {
-    window.location.hash = next;
+    // Home and End also land on the open tab: its loaded mappings stay.
+    if (next === tab) return;
+    // What stands behind the tab belongs to the lists of this page and stays.
+    window.location.hash = [next, ...window.location.hash.replace(/^#/, "").split("&").slice(1)].join("&");
     setTab(next);
+  }
+
+  // Back and Forward change the tab too: what was loaded belongs to the tab before.
+  const openTabRef = useRef(tab);
+  // Every change of tab and every load takes the next number. Only the load that
+  // still holds the newest one writes rows, speaks up or ends the loading mark.
+  const turnRef = useRef(0);
+  // The rows that got an answer of their own since the newest load started: what that load read may be older.
+  const answeredRef = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    if (openTabRef.current === tab) return;
+    openTabRef.current = tab;
+    turnRef.current += 1;
+    setLoading(false);
+    setLoadError(null);
     supersedeSettlePolls();
     setProposals(null);
     setRowError({});
-  }
+  }, [tab]);
 
   // Falls back to the proposal's own pre-filled suggested candidate the same
   // way the select's displayed value does (see `remoteValue` below) — a row
   // whose select is showing a suggested match without the operator touching
   // it must still be confirmable, not stuck disabled until they redundantly
   // re-pick the value already on screen.
-  function remoteIdFor(id: string, p: MappingProposal): string {
-    const selected = remoteSelection[id];
+  function remoteIdFor(p: MappingProposal): string {
+    const selected = remoteSelection[p.breezeEntityId];
     if (selected !== undefined) return selected;
     return p.proposedRemoteId ?? "";
   }
 
+  const selectRemote = (id: string, remoteId: string) => setRemoteSelection((prev) => ({ ...prev, [id]: remoteId }));
+  const remote = useRemoteCandidates({ provider, onExactMatch: selectRemote, onUnauthorized });
+
   async function load() {
+    const turn = ++turnRef.current;
+    const superseded = () => turnRef.current !== turn;
+    answeredRef.current = new Set();
     setLoading(true);
     try {
       // Isolated from the mapping load below on purpose. The income-account
@@ -245,31 +234,39 @@ export default function AccountingMappingWorkbench({
           const accountsRes = await runAction<{ data: RemoteIncomeAccount[] }>({
             request: () => fetchWithAuth(accountingPath(provider, "/income-accounts")),
             errorFallback: t("accountingMapping.failedToLoadIncomeAccounts", { provider: providerName }),
+            suppressErrorToast: superseded,
             onUnauthorized,
           });
           setIncomeAccounts(accountsRes.data);
         } catch (err) {
           if (err instanceof ActionError && err.status === 401) throw err;
-          if (!(err instanceof ActionError)) {
+          if (!(err instanceof ActionError) && !superseded()) {
             handleActionError(err, t("accountingMapping.failedToLoadIncomeAccounts", { provider: providerName }));
           }
         }
+        if (superseded()) return;
       }
       const mappingsRes = await runAction<{ data: MappingProposal[] }>({
         request: () => fetchWithAuth(accountingPath(provider, `/mappings?entityType=${entityType}`)),
         errorFallback: t("accountingMapping.failedToLoadMappings", { provider: providerName }),
+        // The list says it, with the way to read again.
+        suppressErrorToast: () => true,
         onUnauthorized,
       });
-      setProposals(mappingsRes.data);
+      if (superseded()) return;
+      setLoadError(null);
+      const answered = answeredRef.current;
+      setProposals((prev) => mappingsRes.data.map((p) =>
+        (answered.has(p.breezeEntityId) && prev?.find((row) => row.breezeEntityId === p.breezeEntityId)) || p));
       setRowError((prev) => {
         const next = { ...prev };
-        for (const p of mappingsRes.data) next[p.breezeEntityId] = p.lastError;
+        for (const p of mappingsRes.data) if (!answered.has(p.breezeEntityId)) next[p.breezeEntityId] = p.lastError;
         return next;
       });
     } catch (err) {
-      handleActionError(err, t("accountingMapping.failedToLoadMappings", { provider: providerName }));
+      if (!superseded()) setLoadError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (!superseded()) setLoading(false);
     }
   }
 
@@ -282,6 +279,7 @@ export default function AccountingMappingWorkbench({
    * until the whole list was reloaded (paper cut #2).
    */
   function applyMapping(mapping: CuratedMapping) {
+    answeredRef.current.add(mapping.breezeEntityId);
     setProposals((prev) =>
       prev
         ? prev.map((p) =>
@@ -362,7 +360,9 @@ export default function AccountingMappingWorkbench({
       // already tells the operator to rename), so there is nothing to seed.
       const remoteName = (err.body as { details?: { remoteName?: unknown } } | undefined)?.details?.remoteName;
       if (err.code === "duplicate_name" && typeof remoteName === "string" && remoteName) {
-        setSearchSeed((prev) => ({ ...prev, [id]: seedSearchTerm(remoteName) }));
+        const seed = seedSearchTerm(remoteName);
+        setSearchSeed((prev) => ({ ...prev, [id]: seed }));
+        remote.search(id, entityType, seed, true);
       }
     } else {
       handleActionError(err, t("accountingMapping.failedToSyncEntity", { provider: providerName }));
@@ -423,6 +423,7 @@ export default function AccountingMappingWorkbench({
       if (superseded()) return;
       const fresh =res.data.find((row) => row.breezeEntityId === p.breezeEntityId);
       if (!fresh || fresh.syncStatus === "pending") continue;
+      answeredRef.current.add(fresh.breezeEntityId);
       setProposals((prev) => prev?.map((row) => (row.breezeEntityId === fresh.breezeEntityId ? { ...row, ...fresh } : row)) ?? prev);
       setRowError((prev) => ({
         ...prev,
@@ -444,6 +445,7 @@ export default function AccountingMappingWorkbench({
   async function decide(p: MappingProposal, decision: MappingDecision, remoteEntityId?: string) {
     const id = p.breezeEntityId;
     supersedeSettlePolls(id);
+    remote.keepChoice(id);
     setRowBusy((prev) => ({ ...prev, [id]: true }));
     setRowError((prev) => ({ ...prev, [id]: null }));
     setSearchSeed((prev) => {
@@ -512,6 +514,7 @@ export default function AccountingMappingWorkbench({
   async function sync(p: MappingProposal) {
     const id = p.breezeEntityId;
     supersedeSettlePolls(id);
+    remote.keepChoice(id);
     setRowBusy((prev) => ({ ...prev, [id]: true }));
     setRowError((prev) => ({ ...prev, [id]: null }));
     setSearchSeed((prev) => {
@@ -561,17 +564,16 @@ export default function AccountingMappingWorkbench({
   // never touches the income account, so only a `create_new` row's sync
   // (which may still be an unpersisted create) is gated.
   const createGated = entityType === "catalog_item" && !savedIncomeAccountRef;
-  /** One gate, applied to whichever record carries the row's link status —
-   *  the loaded proposal for the button, the PUT response for the auto-sync. */
+  /** The gate of the auto-sync, read from the PUT response; the list applies the same one to "Sync now". */
   function syncGatedForLinkStatus(linkStatus: MappingLinkStatus): boolean {
     return entityType === "catalog_item" && linkStatus === "create_new" && !savedIncomeAccountRef;
-  }
-  function syncGatedFor(p: MappingProposal): boolean {
-    return syncGatedForLinkStatus(p.linkStatus);
   }
   function syncGatedForMapping(mapping: CuratedMapping): boolean {
     return syncGatedForLinkStatus(mapping.linkStatus);
   }
+
+  const tabTestId = `${provider}-mapping-tab-`;
+  const stripTab = tab === itemsTab ? "items" : "customers";
 
   return (
     <div data-testid={`${provider}-mapping-workbench`} className="space-y-4 rounded-lg border bg-card p-5">
@@ -589,27 +591,24 @@ export default function AccountingMappingWorkbench({
         </button>
       </div>
 
-      <div role="tablist" className="inline-flex overflow-hidden rounded-md border">
-        {tabs.map((id) => {
-          const active = tab === id;
-          const label = id === customersTab ? t("accountingMapping.customers", { provider: providerName }) : t("accountingMapping.items", { provider: providerName });
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              data-testid={`${provider}-mapping-tab-${id === customersTab ? "customers" : "items"}`}
-              onClick={() => switchTab(id)}
-              className={`px-3 py-1.5 text-sm transition ${
-                active ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <OverflowTabs
+        tabs={[
+          { id: "customers", label: t("accountingMapping.customers", { provider: providerName }), icon: null },
+          { id: "items", label: t("accountingMapping.items", { provider: providerName }), icon: null },
+        ]}
+        activeTab={stripTab}
+        onTabChange={(id) => switchTab(id === "items" ? itemsTab : customersTab)}
+        testIdPrefix={tabTestId}
+        mobileMode="scroll"
+        ariaLabel={t("accountingMapping.mappingTitle", { provider: providerName })}
+      />
+
+      <div
+        role="tabpanel"
+        id={overflowPanelId(stripTab, tabTestId)}
+        aria-labelledby={overflowTabId(stripTab, tabTestId)}
+        className="space-y-4"
+      >
 
       {entityType === "catalog_item" && incomeAccountHome === "workbench" && (
         <div className="rounded-md border bg-muted/30 p-3 text-sm">
@@ -670,349 +669,42 @@ export default function AccountingMappingWorkbench({
         </p>
       )}
 
-      {proposals && proposals.length === 0 && (
-        <p data-testid={`${provider}-mapping-empty`} className="text-sm text-muted-foreground">
-          {t("accountingMapping.noProposals", { provider: providerName })}
-        </p>
+      <StateRegion label={t("accountingMapping.mappingTitle")} className="space-y-4">
+      {loadError && proposals && (
+        <ReadFailed
+          variant="warning"
+          message={[t("common:stateParts.error.refreshFailed"), loadError.message].filter(Boolean).join(" ")}
+          retrying={loading}
+          onRetry={load}
+          testId={`${provider}-mapping-refresh-failed`}
+        />
       )}
-
-      {proposals && proposals.length > 0 && (
-        <table className="w-full text-sm" data-testid={`${provider}-mapping-table`}>
-          <thead>
-            <tr className="text-left text-muted-foreground">
-              <th>{t("common:labels.name")}</th>
-              <th>{t("accountingMapping.suggestedMatch", { provider: providerName })}</th>
-              <th />
-              <th>{t("accountingMapping.incomeAccount", { provider: providerName })}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {proposals.map((p) => {
-              const id = p.breezeEntityId;
-              const busy = !!rowBusy[id];
-              // `existing_link` is a recorded link, not a guess — labelling it
-              // "Suggested match" told the operator Breeze had proposed the
-              // mapping they themselves confirmed. The API only reports it for
-              // a persisted row that actually carries a remote id
-              // (confidenceForMapping, accountingMappingService.ts).
-              const confidenceLabel =
-                p.confidence === "ambiguous"
-                  ? t("accountingMapping.ambiguousMatch", { provider: providerName })
-                  : p.confidence === "none"
-                    ? t("accountingMapping.noMatch", { provider: providerName })
-                    : p.confidence === "existing_link"
-                      ? t("accountingMapping.linkedMatch", { provider: providerName })
-                      : t("accountingMapping.suggestedMatch", { provider: providerName });
-              // "Pending" read as "Breeze is working on it"; it actually means
-              // the decision never left Breeze. Name the three states after
-              // where the record IS, and explain the unsynced one in a tooltip.
-              const statusLabel =
-                p.syncStatus === "synced"
-                  ? t("accountingMapping.inProvider", { provider: providerName })
-                  : p.syncStatus === "synced_with_tax_variance"
-                    ? t("accountingMapping.syncedWithTaxVariance", { provider: providerName })
-                    : p.syncStatus === "error"
-                      ? t("accountingMapping.syncFailed", { provider: providerName })
-                      : t("accountingMapping.notSynced", { provider: providerName });
-              // The hint explains a decision the operator made; a row they
-              // never touched is unsynced simply because nothing was decided.
-              const statusTitle =
-                p.syncStatus === "pending" &&
-                (p.linkStatus === "confirmed" || p.linkStatus === "create_new")
-                  ? t("accountingMapping.notSyncedHint", { provider: providerName })
-                  : undefined;
-              const remoteValue = remoteSelection[id] ?? (p.proposedRemoteId ? p.proposedRemoteId : "");
-              const syncGated = syncGatedFor(p);
-              const error = rowError[id];
-
-              return (
-                <tr key={id} data-testid={`${provider}-mapping-row-${id}`} className="border-t align-top">
-                  <td className="py-2 pr-2">
-                    <div className="font-medium">{p.breezeDisplayName}</div>
-                    <div
-                      data-testid={`${provider}-mapping-status-${id}`}
-                      title={statusTitle}
-                      className={
-                        p.syncStatus === "error"
-                          ? "text-xs text-red-700"
-                          : p.syncStatus === "pending"
-                            ? "text-xs text-amber-700"
-                            : "text-xs text-muted-foreground"
-                      }
-                    >
-                      {statusLabel}
-                    </div>
-                    <div data-testid={`${provider}-mapping-linkstatus-${id}`} className="text-xs text-muted-foreground">
-                      {p.linkStatus === "confirmed"
-                        ? t("accountingMapping.confirmed", { provider: providerName })
-                        : p.linkStatus === "create_new"
-                          ? t("accountingMapping.createNew", { provider: providerName })
-                          : p.linkStatus === "unlinked"
-                            ? t("accountingMapping.unlink", { provider: providerName })
-                            : null}
-                    </div>
-                  </td>
-                  <td className="py-2 pr-2">
-                    <span data-testid={`${provider}-mapping-confidence-${id}`}>{confidenceLabel}</span>
-                  </td>
-                  <td className="py-2 pr-2">
-                    <RemoteCandidatePicker
-                      provider={provider}
-                      rowId={id}
-                      entityType={entityType}
-                      disabled={busy}
-                      value={remoteValue}
-                      proposed={
-                        p.proposedRemoteId
-                          ? { id: p.proposedRemoteId, displayName: p.proposedRemoteName ?? p.proposedRemoteId }
-                          : null
-                      }
-                      onSelect={(remoteId) =>
-                        setRemoteSelection((prev) => ({ ...prev, [id]: remoteId }))
-                      }
-                      onUnauthorized={onUnauthorized}
-                      seedTerm={searchSeed[id]}
-                    />
-                  </td>
-                  <td className="space-x-1 py-2">
-                    <button
-                      type="button"
-                      data-testid={`${provider}-mapping-confirm-${id}`}
-                      disabled={busy || !remoteIdFor(id, p) || !canManageAccounting}
-                      onClick={() => void decide(p, "confirmed", remoteIdFor(id, p))}
-                      className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                    >
-                      {t("accountingMapping.confirmMatch", { provider: providerName })}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`${provider}-mapping-create-${id}`}
-                      disabled={busy || createGated || !canManageAccounting}
-                      onClick={() => void decide(p, "create_new")}
-                      className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                    >
-                      {t("accountingMapping.createNew", { provider: providerName })}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`${provider}-mapping-unlink-${id}`}
-                      disabled={busy || p.linkStatus === "unlinked" || !canManageAccounting}
-                      onClick={() => void decide(p, "unlinked")}
-                      className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                    >
-                      {t("accountingMapping.unlink", { provider: providerName })}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`${provider}-mapping-sync-${id}`}
-                      disabled={busy || syncGated || !canManageAccounting}
-                      onClick={() => void sync(p)}
-                      className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                    >
-                      {t("accountingMapping.syncNow", { provider: providerName })}
-                    </button>
-                    {error && (
-                      <p
-                        data-testid={`${provider}-mapping-error-${id}`}
-                        className="mt-1 text-xs text-red-700"
-                      >
-                        {error}
-                      </p>
-                    )}
-                    {searchSeed[id] && (
-                      <p
-                        data-testid={`${provider}-mapping-duplicate-hint-${id}`}
-                        className="mt-1 text-xs text-muted-foreground"
-                      >
-                        {t("accountingMapping.duplicateNameHint", { provider: providerName })}
-                      </p>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {(proposals || loading || loadError) && (
+        <AccountingMappingList
+          key={tab}
+          provider={provider}
+          entityType={entityType}
+          proposals={proposals ?? NO_PROPOSALS}
+          loading={loading}
+          error={proposals ? null : loadError}
+          onRetry={() => void load()}
+          canWrite={canWriteMapping}
+          remoteIdFor={remoteIdFor}
+          onSelectRemote={(id, remoteId) => { remote.keepChoice(id); selectRemote(id, remoteId); }}
+          searchOf={remote.searchOf}
+          onSearchRemote={(id, term) => remote.search(id, entityType, term)}
+          busy={rowBusy}
+          errors={rowError}
+          duplicates={searchSeed}
+          createBlocked={createGated ? t("accountingMapping.incomeAccountRequired", { provider: providerName }) : null}
+          onConfirm={(p, remoteId) => decide(p, "confirmed", remoteId)}
+          onCreate={(p) => decide(p, "create_new")}
+          onUnlink={(p) => decide(p, "unlinked")}
+          onSync={sync}
+        />
       )}
-    </div>
-  );
-}
-
-interface PickerProps {
-  provider: AccountingProviderId;
-  rowId: string;
-  entityType: MappingEntityType;
-  disabled: boolean;
-  /** The remote id currently chosen for this row (may be the API's suggestion). */
-  value: string;
-  /** The API's own suggested match, kept selectable even before any search. */
-  proposed: { id: string; displayName: string } | null;
-  onSelect: (remoteId: string) => void;
-  onUnauthorized?: () => void;
-  /** A remote name to seed the search box with (Xero W03 duplicate-name link
-   *  flow) — normalised via `seedSearchTerm` by the caller. Runs the search
-   *  once and, on a single exact normalised-name match, preselects it. */
-  seedTerm?: string;
-}
-
-/**
- * Live QuickBooks lookup for one mapping row, replacing the old "enter the
- * remote ID by hand" escape hatch (Phase B follow-up #4). Own component so the
- * debounce timer and result list are per-row state rather than four parallel
- * `Record<string, …>` maps in the parent — and so an unmounted row's in-flight
- * search can't write back.
- */
-function RemoteCandidatePicker({
-  provider,
-  rowId,
-  entityType,
-  disabled,
-  value,
-  proposed,
-  onSelect,
-  onUnauthorized,
-  seedTerm,
-}: PickerProps) {
-  const { t } = useTranslation("integrations");
-  const providerName = ACCOUNTING_PROVIDER_NAMES[provider];
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [term, setTerm] = useState("");
-  const [candidates, setCandidates] = useState<RemoteCandidate[] | null>(null);
-  const [searching, setSearching] = useState(false);
-
-  // The parent passes a fresh `onSelect` arrow every render, and a preselect
-  // itself updates parent state — depending on either from the search effect
-  // would re-run the search on every re-render (a request loop for a seeded
-  // search, and a refetch on every ordinary pick for every provider). Read
-  // both through a ref instead; only `seedTerm` drives the effect.
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
-  const valueRef = useRef(value);
-  valueRef.current = value;
-  const appliedSeed = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (seedTerm) setTerm(seedTerm);
-  }, [seedTerm]);
-
-  useEffect(() => {
-    const q = term.trim();
-    if (q.length < MIN_SEARCH_LENGTH) {
-      setCandidates(null);
-      setSearching(false);
-      return;
-    }
-    let cancelled = false;
-    setSearching(true);
-    const handle = setTimeout(() => {
-      void (async () => {
-        try {
-          const res = await runAction<{ data: RemoteCandidate[] }>({
-            request: () =>
-              fetchWithAuth(
-                accountingPath(provider, `/remote-candidates?entityType=${entityType}&q=${encodeURIComponent(q)}`),
-              ),
-            errorFallback: stableT("accountingMapping.failedToSearchCandidates", { provider: providerName }),
-            onUnauthorized,
-          });
-          if (!cancelled) setCandidates(res.data);
-          // Seeded exact-match preselect (Xero W03 duplicate-name link flow):
-          // fires at most once per seed, only for the search that seed itself
-          // triggered (q === the seed we sent), and only when exactly one
-          // candidate's displayName normalises to the same value.
-          if (!cancelled && seedTerm && q === seedTerm.trim() && appliedSeed.current !== seedTerm) {
-            appliedSeed.current = seedTerm;
-            const wanted = normalizeName(seedTerm);
-            const exact = res.data.filter((c) => normalizeName(c.displayName) === wanted);
-            if (exact.length === 1 && exact[0]!.id !== valueRef.current) onSelectRef.current(exact[0]!.id);
-          }
-        } catch (err) {
-          // runAction has already toasted anything but a 401; keep the row
-          // usable (the suggested option is still selectable) instead of
-          // wedging it behind a permanent spinner.
-          if (!cancelled) setCandidates([]);
-          handleActionError(err, stableT("accountingMapping.failedToSearchCandidates", { provider: providerName }));
-        } finally {
-          if (!cancelled) setSearching(false);
-        }
-      })();
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(handle);
-    };
-    // `onSelect` and `value` are deliberately absent — read via ref above.
-  }, [term, entityType, onUnauthorized, stableT, provider, providerName, seedTerm]);
-
-  // Suggested match first, then search hits, de-duplicated by remote id. The
-  // currently selected id is always present as an option even when it is in
-  // neither list (a stale suggestion, or a search that has since been cleared),
-  // so the controlled <select> never points at an option that doesn't exist.
-  const options: { id: string; label: string; archived: boolean }[] = [];
-  const seen = new Set<string>();
-  // Live candidates before archived ones (Xero W03: archived remote records
-  // are still valid link targets, but shouldn't crowd out active matches).
-  const ordered = [...(candidates ?? [])].sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
-  for (const candidate of [
-    ...(proposed ? [{ id: proposed.id, displayName: proposed.displayName }] : []),
-    ...ordered,
-  ]) {
-    if (seen.has(candidate.id)) continue;
-    seen.add(candidate.id);
-    const suffix = "sku" in candidate && candidate.sku ? ` (${candidate.sku})`
-      : "email" in candidate && candidate.email ? ` (${candidate.email})` : "";
-    const isArchived = "archived" in candidate && !!candidate.archived;
-    const archivedSuffix = isArchived ? ` · ${t("accountingMapping.archived")}` : "";
-    options.push({ id: candidate.id, label: `${candidate.displayName}${suffix}${archivedSuffix}`, archived: isArchived });
-  }
-  if (value && !seen.has(value)) options.unshift({ id: value, label: value, archived: false });
-
-  return (
-    <div className="space-y-1">
-      <input
-        type="search"
-        data-testid={`${provider}-mapping-search-${rowId}`}
-        value={term}
-        disabled={disabled}
-        onChange={(e) => setTerm(e.target.value)}
-        placeholder={t("accountingMapping.searchPlaceholder", { provider: providerName })}
-        aria-label={t("accountingMapping.searchPlaceholder", { provider: providerName })}
-        className="w-48 rounded-md border px-2 py-1"
-      />
-      <select
-        data-testid={`${provider}-mapping-remote-${rowId}`}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onSelect(e.target.value)}
-        className="block w-48 rounded-md border px-2 py-1"
-      >
-        <option value="">—</option>
-        {options.map((option) => (
-          <option
-            key={option.id}
-            value={option.id}
-            data-testid={option.archived ? `${provider}-candidate-archived-${option.id}` : undefined}
-          >
-            {option.label}
-          </option>
-        ))}
-      </select>
-      {searching && (
-        <p
-          data-testid={`${provider}-mapping-searching-${rowId}`}
-          className="text-xs text-muted-foreground"
-        >
-          {t("accountingMapping.searching", { provider: providerName })}
-        </p>
-      )}
-      {!searching && candidates?.length === 0 && (
-        <p
-          data-testid={`${provider}-mapping-no-candidates-${rowId}`}
-          className="text-xs text-muted-foreground"
-        >
-          {t("accountingMapping.noCandidates", { provider: providerName })}
-        </p>
-      )}
+      </StateRegion>
+      </div>
     </div>
   );
 }

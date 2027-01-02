@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -34,6 +36,12 @@ vi.mock('bullmq', () => ({
     on = vi.fn();
   },
   Job: class {},
+}));
+
+// The age of a run is checked against Postgres (automationRunRecovery.integration.test.ts).
+vi.mock('./automationRunSweep', () => ({
+  closeAutomationRunComingTooLate: vi.fn(async () => false),
+  sweepUnfinishedAutomationRuns: vi.fn(async () => ({ requeued: 0, closed: 0 })),
 }));
 
 vi.mock('../db', () => ({
@@ -150,7 +158,7 @@ describe('managed automation event-target binding (#3824)', () => {
     vi.clearAllMocks();
     getJobMock.mockResolvedValue(null);
     addMock.mockResolvedValue({ id: 'queue-job-1' });
-    targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [], targetNotes: [] });
+    targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [] });
     createAutomationRunRecordMock.mockResolvedValue({
       run: { id: 'run-1' },
       targetDeviceIds: ['configured-device-1', 'configured-device-2'],

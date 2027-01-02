@@ -10,6 +10,7 @@ import {
   BACKUP_SNAPSHOT_ROOT_DIR,
   BACKUP_SNAPSHOT_MANIFEST_KEY,
 } from './backupSnapshotStorage';
+import { withoutDiscardNote } from './backupUnfinishedNotice';
 
 // This suite pins the Go(agent) <-> TS(API) contracts that today are held
 // together only by comments. This repo's history shows mechanical parity tests
@@ -163,8 +164,13 @@ describe('backup Go<->TS contract — VSS metadata (#3027)', () => {
       'unprotectedVolumes',
       'warnings',
       'durationMs',
+      'shadowStorage',
     ]) {
       expect(src).toMatch(new RegExp(`json:"${tag}(,omitempty)?"`));
+    }
+    const storage = readRepoFile('agent/internal/backup/vss/shadow_storage.go');
+    for (const tag of ['volume', 'storageVolume', 'limitBytes', 'usedBytes', 'highestUsedBytes']) {
+      expect(storage).toMatch(new RegExp(`json:"${tag}(,omitempty)?"`));
     }
   });
 
@@ -175,6 +181,15 @@ describe('backup Go<->TS contract — VSS metadata (#3027)', () => {
     // lists what succeeded, never what was requested.
     const src = readRepoFile('agent/internal/backup/backup.go');
     expect(src).toMatch(/UnprotectedVolumes:\s*session\.UnprotectedVolumes/);
+  });
+
+  it('backup.go still words the line about a discarded earlier run as withoutDiscardNote recognises it', () => {
+    const src = readRepoFile('agent/internal/backup/backup.go');
+    const [, before, after] = /warnJournalDiscardedOtherRun\+"([^"]*)"\+what\+"([^"]*)"/.exec(src) ?? [];
+    for (const what of ['job', 'snapshot']) {
+      const line = `journal_discarded_other_run${before}${what}${after}`;
+      expect(withoutDiscardNote({ startedOver: true, warning: `${line}; kept` }).warning).toBe('kept');
+    }
   });
 
   it('a Windows VSS result round-trips through the schema and the persistence sanitizer', () => {

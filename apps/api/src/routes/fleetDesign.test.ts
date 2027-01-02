@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { PERMISSIONS } from '../services/permissions';
 // Resolves through the vi.mock('../services/fleetDesign/preview', ...) factory
 // below, which spreads `...actual` — so this is the REAL class, same identity
@@ -149,11 +151,11 @@ const REPORT_RUN_ID = '77777777-7777-4777-8777-777777777777';
 const REPORT_ID = '88888888-8888-4888-8888-888888888888';
 
 /** Same minimal chainable `db.select(...)` stand-in as routes/aiAgents.test.ts. */
-function selectChain<T>(rows: T) {
+function selectChain<T>(rows: T, onWhere?: (predicate: unknown) => void) {
   const chain = {
     from: () => chain,
     innerJoin: () => chain,
-    where: () => chain,
+    where: (predicate: unknown) => { onWhere?.(predicate); return chain; },
     orderBy: () => chain,
     limit: () => chain,
     then: (resolve: (v: T) => unknown, reject?: (e: unknown) => unknown) =>
@@ -444,7 +446,7 @@ describe('GET /ai/fleet-design', () => {
     const rows = [
       { reportRunId: REPORT_RUN_ID, reportId: REPORT_ID, orgId: ORG_ID, summary: { summary: fleetDesignSummary() } },
     ];
-    selectMock.mockReturnValueOnce(selectChain(rows));
+    selectMock.mockReturnValueOnce(selectChain(rows.map((r) => ({ ...r, appliedCount: 2 }))));
     const app = buildApp();
 
     const res = await app.request(`/ai/fleet-design?orgId=${ORG_ID}`);
@@ -460,7 +462,18 @@ describe('GET /ai/fleet-design', () => {
       watchCount: 1,
       ruleCount: 0,
       evidenceTruncated: false,
+      appliedCount: 2,
     }]);
+    expect(body.truncated).toBe(false);
+  });
+
+  it('says when there are more designs than the list holds', async () => {
+    selectMock.mockReturnValueOnce(selectChain(Array.from({ length: 101 }, () => (
+      { reportRunId: REPORT_RUN_ID, reportId: REPORT_ID, orgId: ORG_ID, summary: null, appliedCount: 0 }
+    ))));
+    const body = await (await buildApp().request(`/ai/fleet-design?orgId=${ORG_ID}`)).json();
+    expect(body.items).toHaveLength(100);
+    expect(body.truncated).toBe(true);
   });
 
   it('returns an empty list for ?orgId= outside the caller\'s access', async () => {
@@ -468,7 +481,7 @@ describe('GET /ai/fleet-design', () => {
     const res = await app.request(`/ai/fleet-design?orgId=${OTHER_ORG_ID}`);
 
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ items: [] });
+    await expect(res.json()).resolves.toEqual({ items: [], truncated: false });
     expect(selectMock).not.toHaveBeenCalled();
   });
 });
@@ -499,6 +512,47 @@ describe('GET /ai/fleet-design/:reportRunId', () => {
     expect(body.reportRunId).toBe(REPORT_RUN_ID);
     expect(body.markdown).toBe('## What was found\n');
     expect(body.downloadPath).toBe(`/api/reports/runs/${REPORT_RUN_ID}/download`);
+  });
+
+  describe('deviceNames', () => {
+    let devicesWhere: unknown;
+    const withDevices = () => {
+      const summary = fleetDesignSummary() as { fleetDesign: { outcome: { sections: Record<string, unknown> } } };
+      summary.fleetDesign.outcome.sections.unsure = { roleCorrections: [{ deviceId: 'd3' }], unreachableDevices: ['d4', 'd5'] };
+      loadFleetDesignReportMock.mockResolvedValue({ reportRunId: REPORT_RUN_ID, reportId: REPORT_ID, orgId: ORG_ID, summary, generatedAt: null });
+      selectMock.mockReturnValueOnce(selectChain([
+        { id: 'd3', hostname: 'FILE-01', displayName: 'File server', siteId: SITE_ID },
+        { id: 'd4', hostname: 'KIOSK-02', displayName: null, siteId: 'another-site' },
+      ], (predicate) => { devicesWhere = predicate; }));
+    };
+    const read = async (permissions: Array<{ resource: string; action: string }>, authOverrides = {}) => {
+      const app = new Hono();
+      app.use('*', async (c, next) => { c.set('permissions', { permissions } as never); await next(); });
+      app.route('/', buildApp(authOverrides));
+      return (await (await app.request(`/ai/fleet-design/${REPORT_RUN_ID}`)).json()).deviceNames;
+    };
+    const DEVICES_READ = [{ resource: 'devices', action: 'read' }];
+
+    it('names the devices of the design for a reader of devices', async () => {
+      withDevices();
+      expect(await read(DEVICES_READ)).toEqual({ d3: 'File server', d4: 'KIOSK-02' });
+      // The ids come from the design: only devices of its own organization are read.
+      const query = new PgDialect().sqlToQuery(devicesWhere as SQL);
+      expect(query.sql).toContain('"org_id" = ');
+      expect(query.params).toEqual(expect.arrayContaining([ORG_ID, 'd3', 'd4', 'd5']));
+    });
+
+    it('sends none without devices:read, and does not look them up', async () => {
+      withDevices();
+      expect(await read([])).toEqual({});
+      expect(selectMock).not.toHaveBeenCalled();
+      selectMock.mockReset();
+    });
+
+    it('leaves out a device of a site the reader may not see', async () => {
+      withDevices();
+      expect(await read(DEVICES_READ, { canAccessSite: (id: string) => id === SITE_ID })).toEqual({ d3: 'File server' });
+    });
   });
 });
 

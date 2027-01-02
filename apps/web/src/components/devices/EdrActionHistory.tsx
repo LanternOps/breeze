@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatRelativeTime } from "@/lib/dateTimeFormat";
 import { fetchEdrActions, type EdrActionDto } from "@/lib/edrProviders";
+import { useRecordOrgId } from "@/hooks/useRecordOrg";
 import "@/lib/i18n";
 
 const POLL_MS = 15_000;
@@ -29,13 +30,14 @@ type Props = { deviceId: string; /** Bump to refetch (e.g. after an action was r
 
 export default function EdrActionHistory({ deviceId, refreshKey = 0 }: Props) {
   const { t } = useTranslation("devices");
+  const orgId = useRecordOrgId();
   const [rows, setRows] = useState<EdrActionDto[]>([]);
   const anyOpen = rows.some(isOpen);
   const cancelled = useRef(false);
 
   const load = async () => {
     try {
-      const next = await fetchEdrActions({ deviceId, limit: LIMIT });
+      const next = await fetchEdrActions({ deviceId, orgId, limit: LIMIT });
       if (!cancelled.current) setRows(next.slice(0, LIMIT));
     } catch (err) {
       // Keep whatever we had: a transient failure must not blank the ledger

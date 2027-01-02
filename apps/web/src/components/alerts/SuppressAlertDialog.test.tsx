@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { i18n } from '@/lib/i18n';
+import germanAlerts from '@/locales/de-DE/alerts.json';
 import SuppressAlertDialog from './SuppressAlertDialog';
 
 const onConfirm = vi.fn();
@@ -84,5 +86,19 @@ describe('SuppressAlertDialog', () => {
   it('labels the duration fieldset with a legend', () => {
     renderDialog();
     expect(screen.getByRole('group', { name: /Suppression duration/i })).toBeInTheDocument();
+  });
+
+  it('is translated: the durations and the question for several alerts', async () => {
+    i18n.addResourceBundle('de-DE', 'alerts', germanAlerts, true, true);
+    await i18n.changeLanguage('de-DE');
+    try {
+      const { container } = render(<SuppressAlertDialog count={5} onConfirm={onConfirm} onCancel={onCancel} />);
+      expect(container.ownerDocument.body).toHaveTextContent('Wie lange sollen diese 5 Alarme unterdrückt bleiben?');
+      expect(screen.getByRole('radio', { name: '1 Stunde' })).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: '7 Tage' })).toBeInTheDocument();
+      expect(container.ownerDocument.body).not.toHaveTextContent(/hours|How long/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

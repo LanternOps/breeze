@@ -39,6 +39,13 @@ export const executeScriptSchema = z
     // #8598 — one or more saved device groups, resolved at execution time from
     // materialized membership. Request-shaped only: nothing stores the group id.
     target: scriptRunGroupTargetSchema.optional(),
+    // What the person confirmed for a group target, as
+    // `POST /scripts/group-target/preview` answered it: the number of devices
+    // and the digest of the preview. When either differs from what the groups
+    // resolve to now, the run is refused with 409 GROUP_TARGET_CHANGED and the
+    // present preview. A caller that shows no number leaves both out.
+    confirmedCount: z.number().int().min(0).optional(),
+    previewDigest: z.string().regex(/^[0-9a-f]{64}$/, 'previewDigest must be a sha256 hex digest').optional(),
     // #3409 PR2 Task 7: the ONE script-parameter schema (@breeze/shared) —
     // accepts string/number/boolean values, canonicalized to strings once at
     // dispatch (scriptDispatch.ts). The 64KB cap is kept ON TOP of the
@@ -80,6 +87,10 @@ export const executeScriptSchema = z
   .refine((d) => (d.deviceIds != null) !== (d.target != null), {
     message: 'Provide exactly one of deviceIds or target',
     path: ['target'],
+  })
+  .refine((d) => d.target != null || (d.confirmedCount == null && d.previewDigest == null), {
+    message: 'confirmedCount and previewDigest require target',
+    path: ['confirmedCount'],
   })
   .refine((d) => d.targetSessionId == null || d.runAs === 'user', {
     message: 'targetSessionId requires runAs=user',

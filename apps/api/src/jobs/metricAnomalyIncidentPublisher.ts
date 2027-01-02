@@ -5,6 +5,7 @@ import { db } from '../db';
 import { metricAnomalyIncidents } from '../db/schema/metricAnomalyIncidents';
 import { getBullMQConnection } from '../services/redis';
 import { publishEvent } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -209,6 +210,8 @@ async function publishClaimedRows(rows: ClaimedIncidentRow[]): Promise<string[]>
         row.org_id,
         { incidentId: row.id, deviceId: row.device_id },
         'metric-anomaly-incident-publisher',
+        // An incident opens once, so the row is the event.
+        { eventId: stableEventId('anomaly.incident_opened', row.id) },
       );
       publishedIds.push(row.id);
     } catch (err) {

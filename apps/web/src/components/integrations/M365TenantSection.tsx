@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Building2, Check, ChevronRight, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useOrgStore } from "../../stores/orgStore";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import M365Integration from "./M365Integration";
 import M365CustomerGraphReadCard, {
@@ -17,6 +17,7 @@ import {
   type M365LegacyStatus,
 } from "./m365ConsentSummary";
 import "@/lib/i18n";
+import { OrgInText } from "../settings/OrgName";
 
 interface M365TenantSectionProps {
   readCallbackResult?: M365CustomerGraphReadCallbackResult | null;
@@ -92,8 +93,8 @@ export default function M365TenantSection({
 }: M365TenantSectionProps) {
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
-  const claims = getJwtClaims();
-  const orgId = currentOrgId || (claims.scope === "organization" ? claims.orgId : null);
+  const jwt = useJwtClaims();
+  const orgId = currentOrgId || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   const orgName = useOrgStore((value) => {
     const organizations = (value as OrgNameSource).organizations;
     return orgId && Array.isArray(organizations)
@@ -200,13 +201,14 @@ export default function M365TenantSection({
   // #9318: the heading names the organization in every state, so a technician
   // can see which customer the connection is written to. orgName comes from the
   // same store selection (orgId) the read/actions calls use.
-  const panelHeading = tenantName
-    ? (orgName
-      ? t("m365TenantPanel.tenantConnectedToOrg", { tenantName, orgName })
+  const headingFor = (org: string | null) => (tenantName
+    ? (org
+      ? t("m365TenantPanel.tenantConnectedToOrg", { tenantName, orgName: org })
       : tenantName)
-    : (orgName
-      ? t("m365TenantPanel.noTenantForOrg", { orgName })
-      : t("m365TenantPanel.noTenant"));
+    : (org
+      ? t("m365TenantPanel.noTenantForOrg", { orgName: org })
+      : t("m365TenantPanel.noTenant")));
+  const panelHeading = headingFor(orgName);
 
   const legacyBlock = (
     <section key="legacy" data-testid="m365-legacy">
@@ -283,7 +285,7 @@ export default function M365TenantSection({
               title={tenantName ? panelHeading : undefined}
               className="truncate text-lg font-semibold text-foreground"
             >
-              {panelHeading}
+              {orgName ? <OrgInText id={orgId} name={orgName}>{headingFor}</OrgInText> : panelHeading}
             </h2>
             {identity?.tenantId && (
               <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">

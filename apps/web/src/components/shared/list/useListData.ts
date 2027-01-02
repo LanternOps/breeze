@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { LIST_PAGE_SIZES } from '@breeze/shared';
+import { loadErrorFromThrown } from '../states/loadError';
 import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './types';
 
 /** Filter and search wait this long after the last change before they reach the server. */
@@ -18,14 +20,27 @@ export interface ListData<Row, Q> {
   query: Q | null;
   /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
   shownState: ListQueryState | null;
+  /**
+   * The rows shown are of the filter, search, class, groups and scope asked for
+   * now. False while an earlier set is still on screen: nothing may act on
+   * those rows, or on the query they were read with, as the current list.
+   */
+  current: boolean;
+  /** Every row a static source has for this state, over all pages; null for a server source. */
+  matching: Row[] | null;
+  /** `matching` in the order shown; null for a server source. */
+  sorted: Row[] | null;
   /** The list state of the request `error` answers; null without an error. */
   errorState: ListQueryState | null;
+  /** The last re-read failed, so the rows shown may be old. Null when they are not. */
+  stale: { retry(): unknown; retrying: boolean } | null;
   retry(): void;
 }
 
 const LOAD_ERROR_KINDS = new Set<ListLoadError['kind']>(['forbidden', 'timeout', 'invalid', 'network']);
 
-function toLoadError(err: unknown): ListLoadError {
+/** The list's error for what its source gave; null when there is nothing to show (`loadErrorFromThrown`). */
+function toLoadError(err: unknown): ListLoadError | null {
   if (typeof err === 'object' && err !== null) {
     const { kind, message, refused } = err as { kind?: unknown; message?: unknown; refused?: unknown };
     if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
@@ -36,10 +51,16 @@ function toLoadError(err: unknown): ListLoadError {
       };
     }
   }
-  // Not a typed load error: a fault in the source itself, so keep a trace of it.
-  console.error('[list] the list source rejected with an unexpected error', err);
-  return { kind: 'network', message: err instanceof Error ? err.message : '' };
+  const shared = loadErrorFromThrown(err);
+  if (shared === null) return null;
+  const { kind, retryable, message } = shared;
+  if (kind === 'forbidden' || kind === 'timeout') return { kind, message: message ?? '' };
+  if (!retryable) return { kind: 'invalid', message: message ?? '' };
+  return { kind: 'network', message: message ?? (err instanceof Error ? err.message : '') };
 }
+
+/** The server said no, and a second try of the same read gets the same answer: no access, or what was asked about is gone. */
+const isRefusal = (error: ListLoadError | null): boolean => error?.kind === 'forbidden' || error?.kind === 'invalid';
 
 function isAbort(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError';
@@ -100,6 +121,7 @@ export function useListData<Row, Q>({
   columns,
   dataKey,
   enabled,
+  refreshToken = 0,
 }: {
   source: ListSource<Row, Q>;
   state: ListQueryState;
@@ -111,6 +133,8 @@ export function useListData<Row, Q>({
    */
   dataKey: string;
   enabled: boolean;
+  /** A change reads the page shown again without a loading state (server sources only). */
+  refreshToken?: number;
 }): ListData<Row, Q> {
   const settled = useSettledState(state, enabled);
   const [reloadToken, setReloadToken] = useState(0);
@@ -120,15 +144,35 @@ export function useListData<Row, Q>({
     query: Q | null;
     state: ListQueryState;
     dataKey: string;
+    setKey: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
   const error = failure?.error ?? null;
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  // Presses of the Retry above old rows: each is one more quiet re-read.
+  const [rereads, setRereads] = useState(0);
+  // The change (`refreshToken`) that the newest read was started with or after. One that
+  // comes while a page is on its way is owed a read, which follows once that page is there.
+  const readChange = useRef(refreshToken);
+  const [pagesRead, setPagesRead] = useState(0);
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
   const server = source.kind === 'server' ? source : null;
+  // Which set of rows a state asks for: its query without order, place and
+  // columns. The query rather than the state itself, so a change the server
+  // never sees (a space typed after the search) does not count as another set,
+  // and one it sees through the source (a review state) does. Asked before the
+  // queries below: a source may note the columns it was last asked for.
+  const setKeyOf = (s: ListQueryState) =>
+    server
+      ? JSON.stringify(server.toServerQuery({ ...s, page: 1, pageSize: LIST_PAGE_SIZES[0], sort: null, columns: undefined, includeTotal: true }))
+      : '';
+  const askedKey = setKeyOf(state);
+  const settledKey = settled === state ? askedKey : setKeyOf(settled);
   // Keyed on the query the source builds, so a preset change reloads too.
   const queryKey = server ? JSON.stringify(server.toServerQuery({ ...settled, includeTotal: true })) : '';
   const totalKey = server
@@ -142,6 +186,7 @@ export function useListData<Row, Q>({
     const reuse = cached !== null && cached.key === totalKey && Date.now() - cached.at < TOTAL_REUSE_MS;
     const query = current.toServerQuery({ ...settled, includeTotal: !reuse });
     const controller = new AbortController();
+    readChange.current = refreshToken;
     setLoading(true);
     setFailure(null);
     current.load(query, controller.signal).then(
@@ -150,41 +195,105 @@ export function useListData<Row, Q>({
         let total = page.total;
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
-        setResult({ rows: page.rows, total, query, state: settled, dataKey });
+        setResult({ rows: page.rows, total, query, state: settled, dataKey, setKey: settledKey });
         setFailure(null);
+        setRefreshFailed(false);
         setLoading(false);
+        setPagesRead((n) => n + 1);
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
-        setFailure({ error: toLoadError(err), state: settled });
+        const failed = toLoadError(err);
+        setFailure(failed && { error: failed, state: settled });
         setLoading(false);
       },
     );
     return () => controller.abort();
     // `settled` and `source` are left out on purpose: `queryKey` covers the part of
     // `settled` the server sees, and the source object may be rebuilt every render.
+    // `refreshToken` is only noted here; a change of it is the quiet re-read's.
   }, [enabled, queryKey, totalKey, dataKey, reloadToken]);
 
-  const staticRows = source.kind === 'static' ? source.rows : null;
+  // The quiet re-read. Its request ends when the query changes: that load wins. It runs after
+  // the effect above, so a load that starts in the same commit has the change already.
+  const readPress = useRef(rereads);
+  // After a refusal it reads too: there is no Retry, so a change is the only way back to the rows.
+  const quietReady = !loading && (isRefusal(error) || (result !== null && result.dataKey === dataKey && error === null));
+  useEffect(() => {
+    // A press during a load is answered by that load; a change is not, so it stays owed.
+    const pressed = readPress.current !== rereads;
+    readPress.current = rereads;
+    if (!pressed && readChange.current === refreshToken) return undefined;
+    const current = sourceRef.current;
+    if (!enabled || !quietReady || current.kind !== 'server') return undefined;
+    readChange.current = refreshToken;
+    const query = current.toServerQuery({ ...settled, includeTotal: true });
+    const controller = new AbortController();
+    setRefreshing(true);
+    current.load(query, controller.signal).then(
+      (page) => {
+        if (controller.signal.aborted) return;
+        setRefreshing(false);
+        setRefreshFailed(false);
+        setFailure(null);
+        if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
+        setResult((shown) => ({
+          rows: page.rows, total: page.total ?? (shown?.dataKey === dataKey && shown.setKey === settledKey ? shown.total : null), query, state: settled, dataKey, setKey: settledKey,
+        }));
+      },
+      (err: unknown) => {
+        if (controller.signal.aborted) return;
+        setRefreshing(false);
+        if (isAbort(err)) return;
+        const failed = toLoadError(err);
+        if (failed && isRefusal(failed)) {
+          // Nothing that was read before may stay: the list ends as after a first load that is refused.
+          totalCache.current = null;
+          setResult(null);
+          setRefreshFailed(false);
+          setFailure({ error: failed, state: settled });
+          return;
+        }
+        console.warn('[list] re-reading the rows failed; the ones shown stay', err);
+        // An ended session has nothing to say here: the login page is on its way.
+        if (failed) setRefreshFailed(true);
+      },
+    );
+    return () => {
+      controller.abort();
+      setRefreshing(false);
+    };
+    // `quietReady` and `settled` are read at the time of the change only.
+    // `pagesRead` counts the loads that ended well: after an error the change waits for Retry, or for the next one.
+  }, [refreshToken, rereads, pagesRead, enabled, queryKey, totalKey, dataKey, reloadToken]);
+
+  const matches = source.kind === 'static' ? source.matches : undefined;
+  const allRows = source.kind === 'static' ? source.rows : null;
+  const staticKey = matches ? JSON.stringify([state.filter, state.search, state.cls, state.groupIds]) : '';
+  const staticRows = useMemo(
+    () => (allRows && matches ? allRows.filter((row) => matches(row, state)) : allRows),
+    // `staticKey` is the part of `state` a row is matched on.
+    [allRows, matches, staticKey],
+  );
+  const whole = source.kind === 'static' && source.whole === true;
   const warned = useRef(false);
   useEffect(() => {
-    if (!staticRows || warned.current || staticRows.length <= state.pageSize) return;
+    if (!staticRows || whole || warned.current || staticRows.length <= state.pageSize) return;
     warned.current = true;
     if (import.meta.env.DEV) {
       console.warn(
         `[list] a static source holds ${staticRows.length} rows, more than one page (${state.pageSize}); give the list a server source so it sorts and pages on the server.`,
       );
     }
-  }, [staticRows, state.pageSize]);
+  }, [staticRows, whole, state.pageSize]);
 
-  const staticPage = useMemo(() => {
+  const sortedRows = useMemo(() => {
     if (!staticRows) return null;
-    let rows = staticRows;
     const sortColumn = state.sort ? columns.find((c) => c.sortKey === state.sort?.key && c.exportValue) : undefined;
     if (state.sort && sortColumn?.exportValue) {
       const value = sortColumn.exportValue;
       const sign = state.sort.dir === 'asc' ? 1 : -1;
-      rows = [...rows].sort((a, b) => {
+      return [...staticRows].sort((a, b) => {
         const va = value(a);
         const vb = value(b);
         // Blanks stay last in both directions.
@@ -192,9 +301,13 @@ export function useListData<Row, Q>({
         return sign * compareValues(va, vb);
       });
     }
+    return staticRows;
+  }, [columns, staticRows, state.sort?.key, state.sort?.dir]);
+  const staticPage = useMemo(() => {
+    if (!sortedRows) return null;
     const start = (state.page - 1) * state.pageSize;
-    return { rows: rows.slice(start, start + state.pageSize), total: staticRows.length };
-  }, [columns, staticRows, state.page, state.pageSize, state.sort]);
+    return { rows: sortedRows.slice(start, start + state.pageSize), total: sortedRows.length };
+  }, [sortedRows, state.page, state.pageSize]);
 
   const retry = () => {
     // A static source is loaded by its page, so the page retries.
@@ -209,17 +322,24 @@ export function useListData<Row, Q>({
 
   if (staticPage && source.kind === 'static') {
     const staticLoading = source.loading === true;
-    const staticError = source.error ?? null;
+    const staleError = source.staleError ? toLoadError(source.staleError) : null;
+    // As from a server source: nothing that was read before stays after a refusal.
+    const refused = isRefusal(staleError);
+    const staticError = source.error ? toLoadError(source.error) : refused ? staleError : null;
     return {
-      rows: staticPage.rows,
-      total: staticPage.total,
+      rows: refused ? [] : staticPage.rows,
+      total: refused ? null : staticPage.total,
       // The first fetch has not answered yet: the loading state, not "empty".
-      loaded: !(staticLoading && source.rows.length === 0),
+      loaded: !refused && !(staticLoading && source.rows.length === 0),
       loading: staticLoading,
       error: staticError,
       query: null,
       shownState: state,
+      current: true,
+      matching: staticRows,
+      sorted: sortedRows,
       errorState: staticError ? state : null,
+      stale: staleError && !refused ? { retry: () => source.onRetry?.(), retrying: staticLoading } : null,
       retry,
     };
   }
@@ -233,7 +353,11 @@ export function useListData<Row, Q>({
     error,
     query: current?.query ?? null,
     shownState: current?.state ?? null,
+    current: current !== null && current.setKey === askedKey,
+    matching: null,
+    sorted: null,
     errorState: failure?.state ?? null,
+    stale: refreshFailed && current ? { retry: () => setRereads((n) => n + 1), retrying: refreshing } : null,
     retry,
   };
 }

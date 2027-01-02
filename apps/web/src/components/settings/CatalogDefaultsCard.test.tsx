@@ -6,7 +6,7 @@ import { i18n } from '../../lib/i18n';
 import CatalogDefaultsCard from './CatalogDefaultsCard';
 
 const fetchMock = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -49,4 +49,18 @@ it('PATCHes the three required base fields alongside the three catalog fields', 
     currencyCode: 'USD', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30,
     defaultMarkupPercent: 12.5, autoTaxHardware: true, catalogAiStyle: 'Concise',
   });
+});
+
+it('is not shown to a person who may not read the defaults', async () => {
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
+  const { container } = renderCard();
+  await waitFor(() => expect(container).toBeEmptyDOMElement());
+});
+
+it('a read that failed for another reason still says so and offers Retry', async () => {
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+  renderCard();
+  expect(await screen.findByTestId('catalog-defaults-load-error')).toHaveTextContent('Retry');
 });

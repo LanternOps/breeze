@@ -225,6 +225,12 @@ describe('GET /partners/me/settings-inheritance/orgs', () => {
     expect((await get(FULL, path('field=security.requireMfa&limit=0'))).status).toBe(400);
   });
 
+  it('a search that no name can hold → 400', async () => {
+    expect((await get(FULL, path(`field=security.requireMfa&search=${'a'.repeat(201)}`))).status).toBe(400);
+    expect((await get(FULL, path('field=security.requireMfa&search=%00'))).status).toBe(400);
+    expect((await get(FULL, path('field=security.requireMfa&search=alpha'))).status).toBe(200);
+  });
+
   it('malformed cursor → 400', async () => {
     expect((await get(FULL, path('field=security.requireMfa&cursor=not!base64'))).status).toBe(400);
     const notATuple = Buffer.from('{"a":1}').toString('base64url');

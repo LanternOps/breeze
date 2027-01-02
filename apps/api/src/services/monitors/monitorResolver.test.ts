@@ -8,6 +8,7 @@ vi.mock('../executionGatedAssignments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../executionGatedAssignments')>()),
   candidateGroupIdsForDevice: vi.fn(async () => [] as string[]),
 }));
+import { DevicePolicySetFeatureNotReadError } from '../devicePolicySet';
 import { candidateGroupIdsForDevice } from '../executionGatedAssignments';
 import { pickWinner, resolveMonitorsForDevice, selectContributingAttachments, MONITOR_RESOLVER_CAPABILITIES, type MonitorCandidate } from './monitorResolver';
 
@@ -80,6 +81,15 @@ describe('monitor attachment ranking (#5289)', () => {
   });
 });
 
+
+it('refuses a policy set that was not read for monitors, instead of resolving to none (#14571)', async () => {
+  const hierarchy = {
+    deviceId: 'device', orgId: 'org', siteId: 'site', deviceRole: 'server', osType: 'linux',
+    org: { partnerId: 'partner', type: 'customer' }, site: null, groupIds: [],
+  };
+  const policySet = { deviceId: 'device', hierarchy, candidates: [], featureTypes: ['maintenance'] as const };
+  await expect(resolveMonitorsForDevice('device', undefined, { hierarchy, policySet })).rejects.toThrow(DevicePolicySetFeatureNotReadError);
+});
 
 describe('monitor assignment device filters (#6344)', () => {
   it.each([

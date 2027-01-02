@@ -10,7 +10,11 @@
     "nextDue": "Próximo vencimiento",
     "lastDelivered": "Última entrega",
     "status": "Estado",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "entregables del servicio",
+    "search": "Buscar por nombre o descripción",
+    "searchWithContract": "Buscar por nombre, descripción o contrato",
+    "oneStatus": "Esta lista admite un solo estado a la vez."
   },
   "cadence": {
     "monthly": "Mensual",
@@ -56,6 +60,7 @@
     "contract": "Contrato",
     "noContract": "Sin vínculo a un contrato",
     "contractsUnavailable": "No se pudieron cargar los contratos de esta organización. Recarga la página antes de guardar.",
+    "contractsCut": "Se muestran {{shown}} de {{total}} contratos. Para otro, agrega el entregable en la página de ese contrato.",
     "cadence": "Frecuencia",
     "anchorDueDate": "Primera fecha de vencimiento",
     "effectiveFrom": "Vigente desde",
@@ -72,6 +77,11 @@
     "autoEvidenceNone": "Ninguno",
     "autoEvidenceHelp": "La evidencia se genera el día de vencimiento y se vuelve visible para el cliente cuando se entrega la ocurrencia.",
     "autoEvidenceEmpty": "Todavía no hay tipos de informes de evidencia gestionados disponibles.",
+    "autoEvidenceTypes": "Tipos de informe",
+    "autoEvidenceOwnReports": "Informes de esta organización",
+    "autoEvidenceTarget": "Ejecuta “{{name}}”, que esta organización ya tiene.",
+    "autoEvidenceTargetNew": "Esta organización todavía no tiene un informe de este tipo. Se crea al guardar.",
+    "autoEvidenceLoadFailed": "No se pudieron cargar los informes de esta organización. Aun así puedes elegir un tipo de informe.",
     "owner": "Responsable",
     "ticketCategory": "Categoría del ticket",
     "portalVisible": "Mostrar en el portal del cliente",
@@ -201,9 +211,20 @@
       "addItem": "Agregar entregable",
       "apply": "Aplicar conjunto de plantillas",
       "edit": "Editar",
+      "editSet": "Editar conjunto de plantillas",
       "delete": "Eliminar",
       "save": "Guardar",
       "cancel": "Cancelar"
+    },
+    "deleteSet": {
+      "title": "¿Eliminar «{{name}}»?",
+      "message_one": "Se eliminan el conjunto de plantillas y su {{count}} entregable. Los entregables que las organizaciones ya tienen no cambian.",
+      "message_other": "Se eliminan el conjunto de plantillas y sus {{count}} entregables. Los entregables que las organizaciones ya tienen no cambian."
+    },
+    "removeItem": {
+      "title": "¿Quitar «{{name}}»?",
+      "message": "Se quita del conjunto de plantillas «{{set}}» con su configuración e instrucciones. Los entregables que las organizaciones ya tienen no cambian.",
+      "confirm": "Quitar entregable"
     },
     "form": {
       "name": "Nombre del conjunto",
@@ -212,7 +233,6 @@
       "cadence": "Frecuencia",
       "leadDays": "Abrir este número de días antes del vencimiento",
       "graceDays": "Marcar como incumplido este número de días después del vencimiento",
-      "artifactRequired": "Evidencia requerida",
       "completionMode": "Finalización",
       "autoEvidenceReportType": "Tipo de informe de evidencia"
     },
@@ -243,6 +263,7 @@
       "collision": "Estos entregables ya existen en el destino: {{names}}",
       "duplicateSetName": "Ya existe un conjunto de plantillas con este nombre.",
       "duplicateItemName": "Ya existe un elemento con este nombre en el conjunto.",
+      "daysRange": "Ingresa un número entero de días de 0 a 365.",
       "partnerWideDenied": "Administrar plantillas de todo el partner requiere acceso completo a la organización del partner.",
       "loadFailed": "No se pudieron cargar los conjuntos de plantillas.",
       "saveFailed": "No se pudo guardar el conjunto de plantillas.",
@@ -274,12 +295,10 @@
     "collision": "No se movió nada. Estos nombres ya existen en el contrato de destino: {{names}}"
   },
   "bulk": {
-    "select": "Seleccionar {{name}}",
-    "selectAll": "Seleccionar todos los entregables",
-    "count_one": "{{count}} seleccionado",
-    "count_other": "{{count}} seleccionados",
     "reschedule": "Reprogramar selección",
-    "clear": "Borrar",
+    "dialogTitle": "Reprogramar entregables",
+    "explain_one": "La ocurrencia abierta más antigua de este entregable recibe la nueva fecha de vencimiento:",
+    "explain_other": "La ocurrencia abierta más antigua de cada uno de estos {{count}} entregables recibe la nueva fecha de vencimiento:",
     "newDate": "Nueva fecha de vencimiento",
     "done_one": "{{count}} ocurrencia reprogramada",
     "done_other": "{{count}} ocurrencias reprogramadas",

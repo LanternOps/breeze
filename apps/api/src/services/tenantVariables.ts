@@ -8,8 +8,8 @@ import {
   type TenantVariableOwnerScope,
   type UpdateTenantVariableInput
 } from '@breeze/shared';
-import { db } from '../db';
-import { organizations, tenantVariables, type TenantVariableRow } from '../db/schema';
+import { db, withDbTransactionIfHeld } from '../db';
+import { organizations, scripts, tenantVariables, type TenantVariableRow } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import { columnAad, encryptedColumnRegistry, type EncryptedColumnSpec } from './encryptedColumnRegistry';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
@@ -287,7 +287,7 @@ export async function createTenantVariable(
   const id = randomUUID();
 
   try {
-    const [row] = await db
+    const [row] = await withDbTransactionIfHeld(() => db
       .insert(tenantVariables)
       .values({
         id,
@@ -301,7 +301,7 @@ export async function createTenantVariable(
         createdBy: auth.user.id,
         updatedBy: auth.user.id
       })
-      .returning();
+      .returning());
     if (!row) throw new TenantVariableError('Failed to create variable', 500);
     return row;
   } catch (err) {
@@ -418,6 +418,52 @@ function valueChanged(row: TenantVariableRow, nextPlaintext: string): boolean {
   } catch {
     return true;
   }
+}
+
+export interface TenantVariableUsage {
+  scripts: { id: string; name: string }[];
+  /** All matching scripts, also those beyond the names above. */
+  totalScripts: number;
+}
+
+const MAX_USAGE_NAMES = 20;
+
+/**
+ * The scripts that reference a variable, for the question before a delete: by
+ * token in the content (`{{var.key}}`, the shared VARIABLE_TOKEN_PATTERN) or by
+ * a parameter bound to it, which is the only way to use a secret one
+ * (`tenantVariable` or `tenantSecret`: both name it in `variableKey`). Limited to scripts the
+ * caller can list and to the organizations the variable applies to.
+ */
+export async function listTenantVariableUsage(auth: AuthContext, id: string): Promise<TenantVariableUsage> {
+  const row = await getVariableForWrite(id, auth);
+  if (!row) throw new TenantVariableError('Variable not found', 404);
+
+  // The key is [a-z0-9_] only, so it needs no escaping in the pattern.
+  const token = `(^|[^$])\\{\\{var\\.${row.key}\\}\\}`;
+  const parameter = JSON.stringify([{ variableKey: row.key }]);
+  const partnerId = row.partnerId
+    ? sql`${row.partnerId}::uuid`
+    : sql`(SELECT o.partner_id FROM organizations o WHERE o.id = ${row.orgId}::uuid)`;
+  const orgOwned = row.orgId
+    ? eq(scripts.orgId, row.orgId)
+    : auth.orgCondition(scripts.orgId) ?? sql`${scripts.orgId} IN (SELECT o.id FROM organizations o WHERE o.partner_id = ${partnerId})`;
+
+  const rows = await db
+    .select({ id: scripts.id, name: scripts.name, total: sql<number>`count(*) OVER ()::int` })
+    .from(scripts)
+    .where(and(
+      isNull(scripts.deletedAt),
+      sql`(${orgOwned} OR (${scripts.orgId} IS NULL AND ${scripts.partnerId} = ${partnerId}))`,
+      sql`(${scripts.content} ~ ${token} OR ${scripts.parameters} @> ${parameter}::jsonb)`
+    ))
+    .orderBy(asc(scripts.name), asc(scripts.id))
+    .limit(MAX_USAGE_NAMES);
+
+  return {
+    scripts: rows.map(({ id: scriptId, name }) => ({ id: scriptId, name })),
+    totalScripts: rows[0]?.total ?? 0
+  };
 }
 
 export async function deleteTenantVariable(auth: AuthContext, id: string): Promise<TenantVariableRow> {

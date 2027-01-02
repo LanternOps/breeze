@@ -116,6 +116,7 @@ function projectVerification(row: BackupVerification & { deviceName?: string | n
     completedAt: row.completedAt ?? null,
     restoreTimeSeconds: row.restoreTimeSeconds ?? null,
     filesVerified: row.filesVerified,
+    ...(row.filesChecked !== undefined ? { filesChecked: row.filesChecked } : {}),
     filesFailed: row.filesFailed,
     sizeBytes: row.sizeBytes ?? null,
     ...(row.details?.coverageKind === 'seed_checkpoint' && row.details.scope === 'listed files only'
@@ -151,6 +152,9 @@ async function readHealth(auth: AuthContext, input: Record<string, unknown>): Pr
   return bounded({ status: verificationHealthStatus(summary), ...summary });
 }
 
+const HISTORY_READ_FAILED_NOTE = 'The verification history could not be read. These rows may be incomplete; do not say that a backup was never verified or that every check passed.';
+const READINESS_READ_FAILED_NOTE = 'The recovery readiness could not be read. These rows may be incomplete; do not say that no device has a score.';
+
 async function listVerifications(auth: AuthContext, input: Record<string, unknown>): Promise<string> {
   const deviceId = str(input.deviceId);
   const denied = foreignOrgDenied(auth, str(input.orgId));
@@ -170,7 +174,9 @@ async function listVerifications(auth: AuthContext, input: Record<string, unknow
   const siteIds = siteAllowlistOf(auth);
   if (siteIds?.length === 0) return bounded({ count: 0, verifications: [], note: SITE_SCOPE_EMPTY_NOTE });
 
+  let readFailed = false;
   const rows = await listBackupVerifications(org.orgId, {
+    onDbReadFailure: () => { readFailed = true; },
     deviceId,
     backupJobId: str(input.backupJobId),
     verificationType: str(input.verificationType) as BackupVerification['verificationType'] | undefined,
@@ -181,7 +187,11 @@ async function listVerifications(auth: AuthContext, input: Record<string, unknow
     allowedSiteIds: siteIds,
   });
   const verifications = (await attachDeviceNames(org.orgId, rows)).map(projectVerification);
-  return bounded({ count: verifications.length, verifications });
+  return bounded({
+    count: verifications.length,
+    verifications,
+    ...(readFailed ? { readFailed, note: HISTORY_READ_FAILED_NOTE } : {}),
+  });
 }
 
 async function readReadiness(auth: AuthContext, input: Record<string, unknown>): Promise<string> {
@@ -195,7 +205,8 @@ async function readReadiness(auth: AuthContext, input: Record<string, unknown>):
   const siteIds = siteAllowlistOf(auth);
   if (siteIds?.length === 0) return bounded({ summary: summarizeRecoveryReadiness([]), devices: [], note: SITE_SCOPE_EMPTY_NOTE });
 
-  const all = await listRecoveryReadiness(org.orgId, siteIds);
+  let readFailed = false;
+  const all = await listRecoveryReadiness(org.orgId, siteIds, () => { readFailed = true; });
   const rows = deviceId ? all.filter((row) => row.deviceId === deviceId) : all;
   // Lowest first: the question this answers is "which could we least recover".
   const limit = clampLimit(input.limit, 25, 100);
@@ -205,6 +216,7 @@ async function readReadiness(auth: AuthContext, input: Record<string, unknown>):
     summary: summarizeRecoveryReadiness(rows),
     devices,
     ...(shown.length < rows.length ? { truncated: true } : {}),
+    ...(readFailed ? { readFailed, note: READINESS_READ_FAILED_NOTE } : {}),
   });
 }
 

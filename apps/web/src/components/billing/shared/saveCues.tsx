@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
+import { UnsavedBadge } from '../billingUi';
 
 // A transient "Saved" cue for blur-to-save fields. Returns the on-flag (drives
 // the SR live region + green border pulse) and a trigger; clears its timer on
@@ -101,4 +102,17 @@ export function UnsavedFieldHint({ id, show }: { id: string; show: boolean }) {
   const { t } = useTranslation('billing');
   if (!show) return null;
   return <span id={id} className="sr-only">{t('billingUi.unsaved')}</span>;
+}
+
+// The "Unsaved" badge for a field that reads as text of the document and has no label
+// line to hold it: on the field's own border, so that it appears without moving anything.
+// The element around the field is `relative`. `id` is for the field's `aria-describedby`,
+// so that the person who comes back to the field hears it again.
+export function UnsavedOnBorder({ id, show }: { id: string; show: boolean }) {
+  if (!show) return null;
+  return (
+    <span id={id} className="pointer-events-none absolute -top-2 right-2 z-10 inline-flex rounded-sm bg-background px-1 leading-none">
+      <UnsavedBadge show testId={id} />
+    </span>
+  );
 }

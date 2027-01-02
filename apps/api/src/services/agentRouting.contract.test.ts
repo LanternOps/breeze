@@ -57,9 +57,9 @@ const ROUTING = 'routing implementation (permanent)';
 const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['jobs/agentCommandRelayWorker.ts', { names: new Set(['isAgentConnected', 'writeCommandToLocalSocket', 'sendCommandToAgentOnce', 'disconnectAgentConnection']), why: ROUTING }],
   ['services/agentCommandRelay.ts', { names: new Set(['isAgentConnected', 'writeCommandToLocalSocket', 'sendCommandToAgentOnce', 'disconnectAgent']), why: ROUTING }],
-  ['services/agentRouting.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'disconnectAgent', 'disconnectAgentCredentialGeneration', 'publishAgentCredentialRevocation']), why: ROUTING }],
+  ['services/agentRouting.ts', { names: new Set(['isAgentConnected', 'writeCommandToLocalSocket', 'disconnectAgent', 'disconnectAgentCredentialGeneration', 'publishAgentCredentialRevocation']), why: ROUTING }],
   ['services/agentCommandRelayEvict.ts', { names: new Set(['disconnectAgent']), why: ROUTING }],
-  ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
+  ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'writeCommandToLocalSocket', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
   // Asks whether this process may answer, never whether the agent is online.
   ['routes/liveAgentSocket.ts', { names: new Set(['isAgentConnected']), why: ROUTING }],
   // Writes a session's stop here first, then relays it when the agent has moved.

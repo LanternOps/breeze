@@ -1,4 +1,4 @@
-import { orgAutopayEnrollments, stripeConnectAccounts, invoiceAutopaySchedules } from '../../db/schema';
+import { accountingConnections, accountingEntityMappings, orgAutopayEnrollments, stripeConnectAccounts, invoiceAutopaySchedules } from '../../db/schema';
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
@@ -338,5 +338,21 @@ describe('quote accept → convert', () => {
     expect(annualLine.description).toBe('Annual license');
     expect(annualLine.unitPrice).toBe('1200.00');
     expect(annualLine.manualQuantity).toBe('2.00');
+  });
+
+  // #15344: the accept issues the invoice itself, so it also owes the accounting
+  // push, in the same transaction. The push is covered in accountingInvoiceOutbox.
+  runDb.each([['auto', true], ['manual', false]] as const)('owes the accounting push of the issued invoice (%s push mode: %s)', async (pushMode, owes) => {
+    const { partner, org } = await seed();
+    const ctx = ctxFor(org.id, partner.id); const actor = actorFor(org.id, partner.id);
+    await withSystemDbAccessContext(() => db.insert(accountingConnections).values({ partnerId: partner.id, provider: 'quickbooks', status: 'connected', pushMode }));
+    const created = await withDbAccessContext(ctx, () => createQuote({ orgId: org.id, currencyCode: 'USD' }, actor));
+    await withDbAccessContext(ctx, () => addManualLine(created.id, { sourceType: 'manual', description: 'Onboarding', quantity: 1, unitPrice: 250, taxable: false, customerVisible: true, recurrence: 'one_time' } as any, actor));
+    await withDbAccessContext(ctx, () => sendQuote(created.id, actor));
+    // System scope, as every accept route has it: the accounting tables are partner-axis.
+    const res = await withSystemDbAccessContext(() => acceptQuote({ quoteId: created.id, signerName: 'Jane Buyer' }));
+    const rows = await withSystemDbAccessContext(() => db.select().from(accountingEntityMappings).where(eq(accountingEntityMappings.breezeEntityId, res.invoiceId)));
+    expect(rows).toHaveLength(owes ? 1 : 0);
+    if (owes) expect(rows[0]).toMatchObject({ breezeEntityType: 'invoice', pendingOp: 'push', syncStatus: 'pending', syncAttempts: 0, remoteEntityId: null });
   });
 });

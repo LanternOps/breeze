@@ -16,8 +16,14 @@
  * `approved` and `awaitingApproval`; `critical` and `important` by effective
  * severity (`effectivePatchSeverityFor`); `os` and `thirdParty` by source;
  * `staleImages` (distinct container `(repository, tag)` with a replica behind);
- * `compliant` (nothing outstanding, no stale image); `lastInstalledAt`,
- * `lastScannedAt` and the later of the two, `lastActivity`.
+ * `compliant` (false for an outstanding patch or a stale image, true for a
+ * scanned device with neither, null when the device never sent a patch scan, in
+ * the ring or not: `patchScanEvidenceSql`); `installable` (a patch
+ * install would take the device: `bulkInstallableDeviceSql`, the rule of
+ * `POST /patches/install`, which ignores the ring); `lastInstalledAt`,
+ * `lastScannedAt` (the last check of a row, or the device's last full scan,
+ * which may have left no row; a ring does not narrow the latter) and the later
+ * of the two, `lastActivity`.
  *
  * Every value comes from rows correlated to the listed device: its
  * `device_patches` and `device_workloads` rows, pinned to the device and to its
@@ -39,19 +45,24 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeviceListPatchProjection, DeviceListPatchProjectionArgs } from '@breeze/shared';
-import { patchPolicies } from '../../../db/schema';
+import { devicePatches, devices, patches, patchPolicies } from '../../../db/schema';
 import { FilterValueError } from '../../filterEngine';
+import { bulkInstallableDeviceSql } from '../../patchBulkInstall';
+import { failedInstallAttemptPatchesSql } from '../../patchInstallAttemptSql';
+import { patchScanEvidenceSql } from '../../patchScanEvidence';
 import { patchRingNotFound } from '../errors';
 import type { DeviceListArgsCheck, DeviceListProjection, DeviceListProjectionFilterField } from './index';
 import {
   approved,
   attemptFailed,
   failedPatches,
+  fullScanAt,
   listedDevice,
   osSource,
   outstanding,
   patchRows,
   rowBucket,
+  rowScope,
   severity,
   staleImageRows,
   thirdPartySource,
@@ -78,22 +89,42 @@ const staleImageCount = (): SQL =>
 function lateral(args: DeviceListPatchProjectionArgs): SQL {
   const device = listedDevice();
   const count = (predicate: SQL) => sql`count(*) FILTER (WHERE ${predicate})::int`;
-  // Per row, each flag once: the attempt is read for outstanding rows only,
-  // and the approval only for outstanding rows whose attempt did not fail.
-  const flagged = sql`SELECT dp.patch_id, dp.status, dp.installed_at, dp.last_checked_at,
+  // Only a patch still outstanding on the device can count as failed, so only
+  // attempts at those are read. An array, so built once for each of the two
+  // attempt sources and not once per attempt: `failedInstallAttemptPatchesSql`
+  // needs a test on the attempt, not a side to join from.
+  const isOutstandingPatch = (patchId: SQL): SQL =>
+    sql`${patchId} = ANY (ARRAY(SELECT dp.patch_id ${patchRows({}, device, false)} AND ${outstanding()}))`;
+  // The patches whose latest install attempt on this device failed, in one
+  // pass over the device's attempts (the rule the `failed` filter uses,
+  // `failedInstallAttemptPatchesSql`), joined to its rows: not one attempt
+  // lookup per outstanding row (#14489). MATERIALIZED, so that the pass runs
+  // once per device whatever join the planner picks: as a plain join side it
+  // was run again for every patch row under a nested loop, which the planner
+  // picks when it expects one patch row per device (#15466). The approval is
+  // read only for outstanding rows whose attempt did not fail. OFFSET 0 keeps
+  // the planner from copying each flag into every expression that reads it.
+  const flagged = sql`WITH failed_attempts AS MATERIALIZED ${failedInstallAttemptPatchesSql(device.id, device.orgId, isOutstandingPatch)}
+  SELECT dp.patch_id, dp.status, dp.installed_at, dp.last_checked_at,
          ${outstanding()} AS outstanding,
          (CASE WHEN ${outstanding()} THEN ${severity()}::text END) AS severity,
          (CASE WHEN ${outstanding()} THEN ${osSource()} ELSE false END) AS os,
          (CASE WHEN ${outstanding()} THEN ${thirdPartySource()} ELSE false END) AS third_party,
-         (CASE WHEN ${outstanding()} THEN ${attemptFailed(device)} ELSE false END) AS failed
-    ${patchRows(args, device, true)}`;
+         (${outstanding()} AND failed_attempt.patch_id IS NOT NULL) AS failed
+    FROM ${devicePatches} dp
+    JOIN ${patches} p ON p.id = dp.patch_id
+    LEFT JOIN failed_attempts failed_attempt ON failed_attempt.patch_id = dp.patch_id
+   WHERE ${rowScope(args, device)}
+  OFFSET 0`;
   const rows = sql`SELECT f.*,
          (CASE WHEN f.outstanding AND NOT f.failed THEN ${approved(args, device, sql`f.patch_id`)} ELSE false END) AS approved
-    FROM (${flagged}) f`;
+    FROM (${flagged}) f
+  OFFSET 0`;
   const staleImages = args.ringId ? sql`0` : staleImageCount();
   return sql`LEFT JOIN LATERAL (
     SELECT c.*,
-           (c.pending = 0 AND c.stale_images = 0) AS compliant,
+           (CASE WHEN c.pending > 0 OR c.stale_images > 0 THEN false WHEN c.scanned THEN true END) AS compliant,
+           ${bulkInstallableDeviceSql({ ...device, status: sql`${devices.status}::text` })} AS installable,
            greatest(c.last_installed_at, c.last_scanned_at) AS last_activity
       FROM (
         SELECT ${count(sql`r.outstanding`)} AS pending,
@@ -105,8 +136,9 @@ function lateral(args: DeviceListPatchProjectionArgs): SQL {
                ${count(sql`r.os`)} AS os,
                ${count(sql`r.third_party`)} AS third_party,
                max(r.installed_at) FILTER (WHERE r.status = 'installed') AS last_installed_at,
-               max(r.last_checked_at) AS last_scanned_at,
-               ${staleImages} AS stale_images
+               greatest(max(r.last_checked_at), ${fullScanAt()}) AS last_scanned_at,
+               ${staleImages} AS stale_images,
+               ${patchScanEvidenceSql()} AS scanned
           FROM (${rows}) r
       ) c
   ) ${alias} ON true`;
@@ -218,21 +250,46 @@ const staleImagesField: DeviceListProjectionFilterField = {
   },
 };
 
-function compliantSql(args: DeviceListPatchProjectionArgs): SQL {
+/** An outstanding patch or a stale image: the device needs an update, scanned or not. */
+function needsUpdateSql(args: DeviceListPatchProjectionArgs): SQL {
   const device = listedDevice();
-  const noOutstanding = sql`NOT EXISTS (SELECT 1 ${patchRows(args, device, false)} AND ${outstanding()})`;
-  return args.ringId ? noOutstanding : sql`(${noOutstanding} AND NOT EXISTS (SELECT 1 ${staleImageRows(device)}))`;
+  const outstandingRow = sql`EXISTS (SELECT 1 ${patchRows(args, device, false)} AND ${outstanding()})`;
+  return args.ringId ? outstandingRow : sql`(${outstandingRow} OR EXISTS (SELECT 1 ${staleImageRows(device)}))`;
 }
 
 const compliantField: DeviceListProjectionFilterField = {
   deviceReported: true,
   compile: (operator, value, args) => {
-    if (operator !== 'equals' && operator !== 'notEquals') {
-      throw new FilterValueError(`patch.compliant does not take the ${operator} operator`);
+    const needsUpdate = needsUpdateSql(parsed(args));
+    switch (operator) {
+      // Not measured, as null in the column.
+      case 'isNull': return sql`NOT (${patchScanEvidenceSql()} OR ${needsUpdate})`;
+      case 'isNotNull': return sql`(${patchScanEvidenceSql()} OR ${needsUpdate})`;
+      case 'equals':
+      case 'notEquals':
+        if (typeof value !== 'boolean') throw new FilterValueError('patch.compliant takes true or false');
+        // A device that was not measured is on neither side.
+        return (operator === 'equals') === value ? sql`(${patchScanEvidenceSql()} AND NOT ${needsUpdate})` : needsUpdate;
+      default: throw new FilterValueError(`patch.compliant does not take the ${operator} operator`);
     }
-    if (typeof value !== 'boolean') throw new FilterValueError('patch.compliant takes true or false');
-    const compliant = compliantSql(parsed(args));
-    return (operator === 'equals') === value ? compliant : sql`NOT ${compliant}`;
+  },
+};
+
+const PATCH_ID = z.string().uuid();
+
+/**
+ * The device still needs one patch: `equals` its id. The rule is that of the
+ * number of devices the patch list shows (`loadOutstandingDeviceCounts`): an
+ * outstanding row. That number does not depend on the update ring, so neither
+ * does this field, unlike the counts above.
+ */
+const missingField: DeviceListProjectionFilterField = {
+  deviceReported: true,
+  compile: (operator, value) => {
+    if (operator !== 'equals') throw new FilterValueError(`patch.missing does not take the ${operator} operator`);
+    const patchId = PATCH_ID.safeParse(value);
+    if (!patchId.success) throw new FilterValueError('patch.missing takes the id of one patch');
+    return sql`EXISTS (SELECT 1 ${patchRows({}, listedDevice(), false)} AND ${outstanding()} AND dp.patch_id = ${patchId.data}::uuid)`;
   },
 };
 
@@ -280,15 +337,19 @@ function instantTest(name: TimeFieldName, test: (column: SQL) => SQL): SQL {
  * A condition on the latest of the device's instants, as a test that stops at
  * the first row that decides it: the latest is at or after a bound when any
  * instant is, and before it when there is an instant and none is at or after.
- * A device with no instant matches only `isNull`.
+ * A device with no instant matches only `isNull`. The device's own full scan
+ * time is one more instant of the two scan fields, tested before its rows.
  */
 function timeField(name: TimeFieldName, deviceReported: boolean): DeviceListProjectionFilterField {
   const field = `patch.${name}`;
   return {
     deviceReported,
     compile: (operator, value, args) => {
-      const any = (test: (column: SQL) => SQL): SQL =>
-        sql`EXISTS (SELECT 1 ${patchRows(parsed(args), listedDevice(), false)} AND ${instantTest(name, test)})`;
+      const any = (test: (column: SQL) => SQL): SQL => {
+        const row = sql`EXISTS (SELECT 1 ${patchRows(parsed(args), listedDevice(), false)} AND ${instantTest(name, test)})`;
+        // Never NULL: a caller negates it.
+        return name === 'lastInstalledAt' ? row : sql`(coalesce(${test(fullScanAt())}, false) OR ${row})`;
+      };
       const present = (): SQL => any((column) => sql`${column} IS NOT NULL`);
       const atOrAfter = (bound: SQL): SQL => any((column) => sql`${column} >= ${bound}`);
       switch (operator) {
@@ -343,7 +404,8 @@ export const PATCH_PROJECTION_EMPTY: Readonly<DeviceListPatchProjection> = Objec
   os: 0,
   thirdParty: 0,
   staleImages: 0,
-  compliant: true,
+  compliant: null,
+  installable: false,
   lastInstalledAt: null,
   lastScannedAt: null,
   lastActivity: null,
@@ -381,6 +443,7 @@ export const patchProjection: DeviceListProjection & {
     thirdParty: column('third_party'),
     staleImages: column('stale_images'),
     compliant: column('compliant'),
+    installable: column('installable'),
     lastInstalledAt: isoText('last_installed_at'),
     lastScannedAt: isoText('last_scanned_at'),
     lastActivity: isoText('last_activity'),
@@ -401,6 +464,7 @@ export const patchProjection: DeviceListProjection & {
     'patch.thirdParty': bucketField('thirdParty'),
     'patch.staleImages': staleImagesField,
     'patch.compliant': compliantField,
+    'patch.missing': missingField,
     'patch.lastInstalledAt': timeField('lastInstalledAt', true),
     'patch.lastActivity': timeField('lastActivity', true),
     // `last_checked_at` is stamped by the server when a scan arrives.

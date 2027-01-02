@@ -2,9 +2,12 @@
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import SecurityScansPage from '../../components/security/SecurityScansPage';
 import Breadcrumbs from '../../components/layout/Breadcrumbs';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
 ---
 
 <DashboardLayout titleKey="titles.securityScans">
-  <Breadcrumbs client:load items={[{ label: 'Security', href: '/security' }, { label: 'IOC Scans' }]} />
+  <Breadcrumbs client:load items={[{ label: tServer(locale, 'titles.security'), href: '/security' }, { label: tServer(locale, 'titles.securityScans') }]} />
   <SecurityScansPage client:load />
 </DashboardLayout>

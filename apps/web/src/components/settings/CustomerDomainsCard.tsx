@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authNext';
 import { stateBadgeClass, stateLabel } from './orgDomains/labels';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { EntityLink } from '../shared/EntityLink';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { CardActions, CardField, DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
+import { SortableTh } from '../shared/SortableTh';
+import { ReadRegion, readBody, useRead } from '../shared/states';
+import { useSortedPages } from './useSortedPages';
 import { DOMAIN_VERIFICATION_METHODS, orgDomainsHref, type CustomerDomainView, type DomainVerificationMethod } from './orgDomains/types';
 
 /**
@@ -16,10 +23,14 @@ interface DomainRow {
   id: string;
   domain: string;
   orgId: string;
-  orgName: string;
+  /** Null for an organization whose name the read did not find. */
+  orgName: string | null;
   state?: CustomerDomainView['state'];
   method?: DomainVerificationMethod | null;
 }
+
+const NONE: DomainRow[] = [];
+const COLUMNS = ['domain', 'org', 'status'] as const;
 
 function rowState(row: DomainRow): Pick<CustomerDomainView, 'state' | 'method'> {
   const method = row.method && (DOMAIN_VERIFICATION_METHODS as readonly string[]).includes(row.method) ? row.method : null;
@@ -35,34 +46,51 @@ function rowState(row: DomainRow): Pick<CustomerDomainView, 'state' | 'method'> 
  */
 export function CustomerDomainsCard() {
   const { t } = useTranslation('settings');
-  const [rows, setRows] = useState<DomainRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const read = useRead<DomainRow[]>('/ticket-config/inbound-domains', async (url, signal) => {
+    const res = await fetchWithAuth(url);
+    if (res.status === 401 && !signal.aborted) void navigateTo(loginPathWithNext(), { replace: true });
+    const body = await readBody<{ data?: DomainRow[] }>(res);
+    if (!Array.isArray(body.data)) throw new Error('inbound domains load returned an unexpected body');
+    return body.data;
+  });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
-      const res = await fetchWithAuth('/ticket-config/inbound-domains');
-      if (res.status === 401) {
-        void navigateTo(loginPathWithNext(), { replace: true });
-        return;
-      }
-      if (!res.ok) throw new Error(`inbound domains load failed: ${res.status}`);
-      const body = (await res.json()) as { data?: DomainRow[] };
-      if (!Array.isArray(body.data)) throw new Error('inbound domains load returned an unexpected body');
-      setRows(body.data);
-    } catch (err) {
-      console.error('[CustomerDomainsCard] load failed', err);
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const opens = useOpensRecords();
+  const list = useSortedPages({
+    rows: read.data ?? NONE,
+    testId: 'customer-domains',
+    // The address of Ticketing settings names the open tab and nothing else.
+    inAddress: false,
+    valueOf: {
+      domain: (row) => row.domain,
+      org: (row) => row.orgName,
+      status: (row) => stateLabel(t, rowState(row)),
+    },
+  });
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const label: Record<(typeof COLUMNS)[number], string> = {
+    domain: t('customerDomainsCard.columns.domain'),
+    org: t('common:labels.organization'),
+    status: t('customerDomainsCard.columns.status'),
+  };
+  const organization = (row: DomainRow) => (
+    <EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName ?? t('common:states.unknown')} tone="muted" />
+  );
+  const status = (row: DomainRow, testId?: string) => {
+    const state = rowState(row);
+    return (
+      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${stateBadgeClass(state.state)}`} data-testid={testId}>
+        {stateLabel(t, state)}
+      </span>
+    );
+  };
+  const manage = (row: DomainRow, testId: string, className = '') => (
+    <a href={orgDomainsHref(row.orgId)} className={`text-primary hover:underline ${className}`} data-testid={testId}>
+      {t('customerDomainsCard.actions.manage')}
+    </a>
+  );
+
+  // Only an administrator reads this list: for anybody else there is nothing to show.
+  if (read.error?.kind === 'forbidden') return null;
 
   return (
     <section className="rounded-lg border p-4" data-testid="customer-domains-card">
@@ -71,73 +99,68 @@ export function CustomerDomainsCard() {
         {t('customerDomainsCard.managedPerOrg')}
       </p>
 
-      {loading ? (
-        <p className="text-sm text-muted-foreground" data-testid="customer-domains-loading">
-          {t('common:states.loading')}
-        </p>
-      ) : error ? (
-        <p className="text-sm text-muted-foreground" data-testid="customer-domains-error">
-          {t('customerDomainsCard.errors.load')}{' '}
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="underline hover:text-foreground"
-            data-testid="customer-domains-retry"
-          >
-            {t('common:actions.retry')}
-          </button>
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y text-sm">
-            <thead className="text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-2 py-2 font-medium">{t('customerDomainsCard.columns.domain')}</th>
-                <th className="px-2 py-2 font-medium">{t('common:labels.organization')}</th>
-                <th className="px-2 py-2 font-medium">{t('customerDomainsCard.columns.status')}</th>
-                <th className="px-2 py-2 font-medium">
-                  <span className="sr-only">{t('common:labels.actions')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.map((row) => {
-                const state = rowState(row);
-                return (
-                  <tr key={row.id} data-testid={`customer-domain-row-${row.id}`}>
-                    <td className="px-2 py-2 font-medium">{row.domain}</td>
-                    <td className="px-2 py-2">{row.orgName}</td>
-                    <td className="px-2 py-2">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${stateBadgeClass(state.state)}`}
-                        data-testid={`customer-domain-state-${row.id}`}
-                      >
-                        {stateLabel(t, state)}
-                      </span>
-                    </td>
-                    <td className="px-2 py-2 text-right">
-                      <a
-                        href={orgDomainsHref(row.orgId)}
-                        className="text-primary hover:underline"
-                        data-testid={`customer-domain-manage-${row.id}`}
-                      >
-                        {t('customerDomainsCard.actions.manage')}
-                      </a>
-                    </td>
-                  </tr>
-                );
-              })}
-              {rows.length === 0 && (
-                <tr>
-                  <td className="px-2 py-3 text-muted-foreground" colSpan={4}>
-                    {t('customerDomainsCard.emptySummary')}
-                  </td>
-                </tr>
+      <ReadRegion
+        read={read}
+        label={t('customerDomainsCard.title')}
+        errorTitle={t('customerDomainsCard.errors.load')}
+        layout="rows"
+        size="sm"
+        testId="customer-domains"
+      >
+        {(rows) => (rows.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground" data-testid="customer-domains-empty">{t('customerDomainsCard.emptySummary')}</p>
+        ) : (
+          <>
+            <ResponsiveTable
+              variant="flat"
+              table={(
+                <table className="min-w-full divide-y text-sm">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr>
+                      {COLUMNS.map((key) => <SortableTh key={key} {...list.column(key, label[key])} className="px-2 py-2" />)}
+                      <th className="sticky right-0 bg-background px-2 py-2 font-medium">
+                        <span className="sr-only">{t('common:labels.actions')}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {list.pageRows.map((row) => (
+                      <tr key={row.id} data-testid={`customer-domain-row-${row.id}`}>
+                        <td className="px-2 py-2 font-medium">{row.domain}</td>
+                        <td className="px-2 py-2">{organization(row)}</td>
+                        <td className="px-2 py-2">{status(row, `customer-domain-state-${row.id}`)}</td>
+                        <td className="sticky right-0 bg-background px-2 py-2 text-right">{manage(row, `customer-domain-manage-${row.id}`)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
-            </tbody>
-          </table>
-        </div>
-      )}
+              cards={(
+                <>
+                  {rows.length > 1 && (
+                    <ListSortSelect {...list.sortSelect} options={COLUMNS.map((key) => ({ key, label: label[key] }))} />
+                  )}
+                  {list.pageRows.map((row) => (
+                    <div key={row.id} data-testid={`customer-domain-card-${row.id}`}>
+                      <DataCard>
+                        <p className="break-all font-medium">{row.domain}</p>
+                        <div className="mt-2 space-y-1">
+                          <CardField label={label.org}>{organization(row)}</CardField>
+                          <CardField label={label.status}>{status(row)}</CardField>
+                        </div>
+                        <CardActions className="flex justify-end">
+                          {manage(row, `customer-domain-card-manage-${row.id}`, 'inline-flex items-center justify-center')}
+                        </CardActions>
+                      </DataCard>
+                    </div>
+                  ))}
+                </>
+              )}
+            />
+            {list.pager && <ListPager {...list.pager} />}
+          </>
+        ))}
+      </ReadRegion>
     </section>
   );
 }

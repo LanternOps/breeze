@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import DeviceDetails, { METRIC_SAMPLE_FRESH_MS, metricsAreCurrent } from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
@@ -111,6 +111,17 @@ describe('DeviceDetails header state (#9026)', () => {
   it('reads "Offline · last seen <relative time>" in the status pill', () => {
     render(<DeviceDetails device={{ ...base, status: 'offline', lastSeen: minutesAgo(25) }} />);
     expect(screen.getByTestId('device-status-pill')).toHaveTextContent('Offline · last seen 25 minutes ago');
+  });
+
+  it.each([[25, '25 minutes ago'], [60 * 24 * 12, '12 days ago']])('writes the last contact of %i minutes ago in the figures as the status pill does', (minutes, text) => {
+    render(<DeviceDetails device={{ ...base, status: 'offline', lastSeen: minutesAgo(minutes) }} />);
+    expect(screen.getByTestId('device-status-pill')).toHaveTextContent(text);
+    expect(screen.getByTestId('device-stat-last-seen')).toHaveTextContent(text);
+  });
+
+  it('shows "—" in the figures for a device that never reported', () => {
+    render(<DeviceDetails device={{ ...base, status: 'offline', lastSeen: '' }} />);
+    expect(screen.getByTestId('device-stat-last-seen')).toHaveTextContent('—');
   });
 
   it('mounts the Talk-to-Wisp button in the header with the device and its org (W08 Task 10)', () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListQuery, DeviceSummary, FilterConditionGroup } from '@breeze/shared';
 
@@ -9,7 +9,7 @@ import { encodeListFilter } from '../../shared/list/useListHashState';
 import { showToast } from '../../shared/Toast';
 import type { ObjectAction } from '../../shared/list/types';
 import type { DeviceRow } from '../../../lib/deviceList/types';
-import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
+import { DeviceListView, openInDevicesHref, type DeviceListViewProps } from './DeviceListView';
 import { encodeFilterToHash } from '../filterUrl';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
@@ -38,19 +38,25 @@ vi.mock('../DeviceFilterToolbar', () => ({
     listFilters,
     onListFiltersChange,
     hiddenFields,
+    unreadable,
+    presetChip,
   }: {
     value: FilterConditionGroup | null;
     onChange: (next: FilterConditionGroup | null) => void;
     listFilters: { search: string };
     onListFiltersChange: (next: { search: string }) => void;
     hiddenFields?: readonly string[];
+    unreadable?: boolean;
+    presetChip?: { label: string; testId?: string };
   }) => (
     <div
       data-testid="toolbar-stub"
       data-filter={JSON.stringify(value)}
       data-search={listFilters.search}
+      data-unreadable={String(unreadable === true)}
       data-hidden-fields={(hiddenFields ?? []).join(',')}
     >
+      {presetChip && <span data-testid={presetChip.testId}>{presetChip.label}</span>}
       <button type="button" data-testid="toolbar-online" onClick={() => onChange(ONLINE)}>
         online
       </button>
@@ -198,6 +204,27 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
   });
 
+  it.each([
+    ['none saved', { lists: {} }, 25],
+    ['newer ones', { lists: { devices: { v: 1, columns: [], pageSize: 100 } } }, 100],
+  ])('settings of the old list wait until the account was read: %s', async (_name, preferences, pageSize) => {
+    window.localStorage.setItem('breeze.devices.pageSize', '25');
+    useAuthStore.setState({ preferencesUnread: true });
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))); // the account does not answer yet
+    renderView({ context: { scope: 'all' } });
+    await act(async () => {});
+    expect(queries).toHaveLength(0);
+    expect(window.localStorage.getItem('breeze.list.u1.devices')).toBeNull();
+    await act(async () => {
+      useAuthStore.getState().updateUser({ preferences } as never);
+      useAuthStore.setState({ preferencesUnread: false });
+    });
+    vi.unstubAllGlobals();
+    expect(await findRow('host-1')).toBeInTheDocument();
+    expect(queries.map((q) => q.pageSize ?? (q as { limit?: number }).limit)).toEqual([pageSize]);
+  });
+
   it('tells the page when the list is a permission denial (#14049)', async () => {
     serve(() => ({ rows: [], total: 0 }));
     fetchMock.mockImplementation(async (url: string) =>
@@ -219,6 +246,37 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'orgId');
     unmount();
     renderView({ context: { scope: 'all' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
+  });
+
+  it('a field the preset pins with equals is not offered as a filter on that list (#14316)', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { unmount } = renderView({ context: { scope: 'org', orgId: 'org-1' }, preset: { filter: ONLINE, label: 'Online' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'orgId,status');
+    unmount();
+    renderView({ context: { scope: 'all' }, preset: { filter: WINDOWS, label: 'Windows devices' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'osType');
+  });
+
+  it('a preset that narrows a field without pinning it leaves the field offered', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { unmount } = renderView({
+      context: { scope: 'all' },
+      preset: { filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'srv' }] }, label: 'Servers' },
+    });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
+    unmount();
+    renderView({
+      context: { scope: 'all' },
+      preset: {
+        filter: { operator: 'OR', conditions: [ONLINE.conditions[0]!, WINDOWS.conditions[0]!] },
+        label: 'Online or Windows',
+      },
+    });
     await findRow('host-1');
     expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
   });
@@ -248,8 +306,26 @@ describe('DeviceListView: the shared list with the device preset', () => {
     const href = link.getAttribute('href') ?? '';
     expect(href.startsWith('/devices#')).toBe(true);
     expect(href).toContain(`filters=${encodeListFilter(combined)}`);
-    // The old list reads `filtersV2`; the link carries both.
-    expect(href).toContain(encodeFilterToHash(combined));
+    // The old list is gone: the link carries the new key only.
+    expect(href).not.toContain('filtersV2');
+  });
+
+  it('"Open in Devices" leaves out the row the user is still building, as the list does', () => {
+    const building = { ...ONLINE, conditions: [...ONLINE.conditions, { field: 'hostname', operator: 'contains', value: '' }] } as FilterConditionGroup;
+    expect(openInDevicesHref(WINDOWS, building, '')).toBe(openInDevicesHref(WINDOWS, ONLINE, ''));
+  });
+
+  it('"Open in Devices" keeps removed devices shown when the list shows them', () => {
+    expect(openInDevicesHref(WINDOWS, null, '')).not.toContain('removed');
+    expect(openInDevicesHref(WINDOWS, null, '', true)).toMatch(/[#&]removed=1(&|$)/);
+  });
+
+  it.each([true, false])('the "Open in Devices" link says whether this list shows removed devices (%s)', async (includeDecommissioned) => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices' }, includeDecommissioned });
+    await findRow('host-1');
+    const href = screen.getByTestId(`${LIST}-open-in-devices`).getAttribute('href') ?? '';
+    expect(/[#&]removed=1(&|$)/.test(href)).toBe(includeDecommissioned);
   });
 
   it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
@@ -259,6 +335,37 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Windows devices');
     expect(queries[0]!.filter).toEqual(WINDOWS);
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+  });
+
+  it('a filter in the link that cannot be read holds the list: no request, no export, no "Open in Devices", no class counts', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const res = await answer(url, init);
+      return url === '/devices/query' ? json({ ...((await res.json()) as object), classCounts: { agent: 1, network: 0, manual: 2 } }) : res;
+    });
+    window.history.replaceState(null, '', '/elsewhere');
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-export`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-open-in-devices`)).toBeInTheDocument();
+    expect(screen.getByTestId('device-class-segment')).toBeInTheDocument();
+
+    const asked = queries.length;
+    act(() => {
+      window.history.replaceState(null, '', '/elsewhere#filters=broken');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+    expect(screen.queryByTestId('device-class-segment')).toBeNull();
+    // The toolbar stays, so the filter can be replaced; it is told, so no default group replaces it unasked.
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-unreadable', 'true');
+    fireEvent.click(screen.getByTestId('toolbar-online'));
+    await waitFor(() => expect(queries.length).toBe(asked + 1));
+    expect(queries[asked]!.filter).toEqual({ operator: 'AND', conditions: [...WINDOWS.conditions, ...ONLINE.conditions] });
   });
 
   it('without a preset there is no "Open in Devices" link', async () => {
@@ -351,7 +458,7 @@ describe('DeviceListView: actions', () => {
     expect(reboot.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(3)]);
   });
 
-  it('Wake and Disable maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
+  it('Wake and End maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
     serve(() => ({
       rows: [summary(1, { status: 'online' }), summary(2, { status: 'offline' }), summary(3, { status: 'maintenance' })],
       total: 3,
@@ -421,24 +528,43 @@ describe('DeviceListView: actions', () => {
 });
 
 describe('DeviceListView: links and settings from the current Devices page', () => {
-  it('adopts the old #filtersV2 key before the first request, then writes both the new and the old key', async () => {
+  it('adopts the old #filtersV2 key before the first request, then keeps only the new key', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
     window.history.replaceState(null, '', `/devices#${encodeFilterToHash(ONLINE)}`);
     renderView();
     await findRow('host-1');
     expect(queries[0]!.filter).toEqual(ONLINE);
     expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
-    expect(window.location.hash).toContain(encodeFilterToHash(ONLINE));
-
+    expect(window.location.hash).not.toContain('filtersV2');
   });
 
-  it('a filter set in the new list is mirrored into #filtersV2 for the old list', async () => {
+  it('adopts an old link followed while the list is open, and holds on one that cannot be read', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView();
+    await findRow('host-1');
+    const follow = (hash: string) =>
+      act(() => {
+        window.history.replaceState(null, '', `/devices${hash}`);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+    follow(`#${encodeFilterToHash(ONLINE)}`);
+    await waitFor(() => expect(queries).toHaveLength(2));
+    expect(queries[1]!.filter).toEqual(ONLINE);
+    expect(window.location.hash).not.toContain('filtersV2');
+    follow('#filtersV2=broken');
+    expect(screen.getByTestId('devices-list-v2-state-unreadable')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(queries).toHaveLength(2);
+  });
+
+  it('a filter set in the list is written to the new key only', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView();
     await findRow('host-1');
     fireEvent.click(screen.getByTestId('toolbar-online'));
-    await waitFor(() => expect(window.location.hash).toContain(encodeFilterToHash(ONLINE)));
-    expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
+    await waitFor(() => expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`));
+    expect(window.location.hash).not.toContain('filtersV2');
+    expect(window.location.hash).not.toContain('deviceClass');
   });
 
   it('a list other than the two Devices lists neither adopts nor writes the old keys', async () => {
@@ -516,5 +642,38 @@ describe('DeviceListView: defaultColumns', () => {
     await findRow('host-1');
     expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
     expect(screen.getByTestId(`${LIST}-table-sort-status`)).toBeInTheDocument();
+  });
+});
+
+describe('DeviceListView: ticks that come back (#15675)', () => {
+  const store = (value: unknown) => ({ read: vi.fn(() => value), ref: { current: null as (() => unknown) | null }, onRestored: vi.fn(), onChanged: vi.fn() });
+  const pageOf = (q: DeviceListQuery) => ({ rows: q.page === 1 ? [summary(1), summary(2)] : [summary(3)], total: 3 });
+  const tick = (n: number) => fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(n)}`));
+
+  it('an action takes restored rows that no page showed, and the page is told of them first', async () => {
+    window.history.replaceState(null, '', '/devices#size=10');
+    serve(pageOf);
+    const first = store(null);
+    const view = renderView({ handlers: { 'run-script': vi.fn() }, selectionStore: first });
+    await findRow('host-1');
+    tick(2);
+    const kept = JSON.parse(JSON.stringify(first.ref.current!())) as { rows: Array<{ row: DeviceSummary }> };
+    // As a tick on another page is kept.
+    kept.rows.push({ ...kept.rows[0]!, row: summary(3) });
+    view.unmount();
+
+    const runScript = vi.fn();
+    const onRowsLoaded = vi.fn();
+    const again = store(kept);
+    // Device 2 has another name by now: the row of the server wins.
+    serve(() => ({ rows: [summary(1), summary(2, { hostname: 'renamed-2' })], total: 3 }));
+    renderView({ handlers: { 'run-script': runScript }, selectionStore: again, onRowsLoaded });
+    await findRow('renamed-2');
+    await waitFor(() => expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected'));
+    expect(onRowsLoaded.mock.calls.map(([rows]) => rows.map((r: DeviceRow) => r.hostname))).toEqual([['host-1', 'renamed-2'], ['host-3']]);
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-run-script`));
+    await waitFor(() => expect(runScript).toHaveBeenCalledTimes(1));
+    expect(runScript.mock.calls[0]![0].map((r: DeviceRow) => r.hostname)).toEqual(['renamed-2', 'host-3']);
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

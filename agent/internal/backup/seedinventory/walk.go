@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 )
 
 const maxDirectoryDepth = 256
@@ -40,28 +43,16 @@ func (s *store) skipEntry(root int, rel, op string, err error) error {
 	return e
 }
 
-// File roots have no directory ID. Reserve its first byte for the
-// Lstat kind. Older queues leave it zero (kind unknown).
-const (
-	rootFile byte = 1
-	rootLink byte = 2
-)
-
 func (s *store) enqueueRoot(root int, path string) error {
 	if s.excluded(path) {
 		return nil
 	}
-	fi, err := os.Lstat(path)
+	fi, err := literalpath.Lstat(path)
 	if err != nil {
 		return s.skipEntry(root, "", "stat", err)
 	}
 	if !fi.IsDir() {
-		q := queuedDirectory{root: root, fileRoot: true}
-		q.id.file[0] = rootFile
-		if fi.Mode()&os.ModeSymlink != 0 {
-			q.id.file[0] = rootLink
-		}
-		return s.enqueue(q)
+		return s.enqueue(queuedDirectory{root: root, fileRoot: true})
 	}
 	return s.queueDir(root, "", path, fi, nil)
 }
@@ -79,7 +70,7 @@ func (s *store) queueDir(root int, rel, path string, fi os.FileInfo, parent *os.
 
 // Relative names resolve against the current shadow copy. The identity
 // guards the gap between enqueue and listing within this walk.
-func (s *store) enqueue(q queuedDirectory) error {
+func encodeDirectory(q queuedDirectory) []byte {
 	b := make([]byte, queueHeader+len(q.rel))
 	order.PutUint32(b, uint32(q.root))
 	order.PutUint32(b[4:], uint32(len(q.rel)))
@@ -89,7 +80,11 @@ func (s *store) enqueue(q queuedDirectory) error {
 		b[32] = 1
 	}
 	copy(b[queueHeader:], q.rel)
-	n, err := s.queue.Write(b)
+	return b
+}
+
+func (s *store) enqueue(q queuedDirectory) error {
+	n, err := s.queue.Write(encodeDirectory(q))
 	s.QueueEnd += int64(n)
 	return err
 }
@@ -222,16 +217,48 @@ func (s *store) excluded(path string) bool {
 			continue
 		}
 		rel, err := filepath.Rel(dir, path)
-		if err == nil && filepath.IsLocal(rel) {
+		if err == nil && LocalPath(rel) {
 			return true
 		}
 	}
 	return false
 }
 
+// never decides by the live path. Roots can lie in a shadow copy.
+func (s *store) never(root int, rel string) bool {
+	return s.Never != nil && s.Never(filepath.Join(s.LiveRoots[root], filepath.FromSlash(rel)))
+}
+
+// The record of a selected file repeats its name below its root.
+func (s *store) neverRecord(r Record) bool {
+	root, rel, err := s.splitPath(r)
+	return err == nil && (s.never(root, rel) || rel == filepath.Base(s.LiveRoots[root]) && s.never(root, ""))
+}
+
+// LocalPath is filepath.IsLocal for the names of real files. Windows reserves
+// names such as nul or com1, and drops a dot or space at the end, only in
+// ordinary paths. A folder can hold them all, and a shadow copy or a folder
+// handle opens them by their literal names. Paths that lead out of the folder
+// stay refused, and so do drives and streams.
+func LocalPath(rel string) bool { return localPath(rel, runtime.GOOS == "windows") }
+
+func localPath(rel string, windows bool) bool {
+	if windows {
+		if strings.Contains(rel, ":") {
+			return false
+		}
+		rel = strings.ReplaceAll(rel, `\`, "/")
+	}
+	if rel == "" || rel[0] == '/' {
+		return false
+	}
+	rel = path.Clean(rel)
+	return rel != ".." && !strings.HasPrefix(rel, "../")
+}
+
 func directChild(parent, child, name string) bool {
 	parent = filepath.Clean(parent)
-	return filepath.IsLocal(name) && (runtime.GOOS != "windows" || name == strings.TrimRight(name, ". ")) &&
+	return LocalPath(name) &&
 		child != parent && filepath.Dir(child) == parent && filepath.Base(child) == name
 }
 
@@ -245,7 +272,10 @@ func (s *store) list(q queuedDirectory, checkID bool) error {
 		return nil
 	}
 	if q.fileRoot {
-		fi, err := os.Lstat(path)
+		if s.never(root, "") {
+			return nil
+		}
+		fi, err := literalpath.Lstat(path)
 		if err != nil {
 			return s.skipEntry(root, rel, "stat", err)
 		}
@@ -284,7 +314,6 @@ func (s *store) list(q queuedDirectory, checkID bool) error {
 			}
 			name := d.Name()
 			child := filepath.Join(path, name)
-			// Win32 drops trailing dots and spaces even when Clean preserves them.
 			if !directChild(path, child, name) {
 				label := name
 				if rel != "" {
@@ -295,7 +324,7 @@ func (s *store) list(q queuedDirectory, checkID bool) error {
 				}
 				continue
 			}
-			if s.excluded(child) {
+			if s.excluded(child) || !d.IsDir() && s.never(root, filepath.Join(rel, name)) {
 				continue
 			}
 			info, err := s.info(d)

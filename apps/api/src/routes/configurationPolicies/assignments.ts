@@ -9,12 +9,9 @@ import {
   assignPolicy,
   unassignPolicy,
   listAssignments,
-  listAssignmentsForTarget,
   validateAssignmentTarget,
   authorizeAssignmentTarget,
   getAssignment,
-  canManagePartnerWidePolicies,
-  readablePolicyIds,
 } from '../../services/configurationPolicy';
 import type { ConfigAssignmentLevel } from '../../services/configurationPolicy';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
@@ -32,7 +29,7 @@ import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services
 import { PamLinkWriteError } from '../../services/configPolicyPamLink';
 import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
 import { assignmentApplyRoutes } from './assignmentsApply';
-import { resolveAssignmentTargetOwner } from './assignmentTargetOwner';
+import { listVisibleAssignmentsForTarget } from '../../services/configPolicyTargetAssignments';
 import { filterLegibleAssignments } from '../../services/configPolicyLegibleAssignments';
 
 export const assignmentRoutes = new Hono();
@@ -270,46 +267,13 @@ assignmentRoutes.get(
   async (c) => {
     const auth = c.get('auth') as AuthContext;
     const query = c.req.valid('query');
-    const siteAuth = await authorizeAssignmentTarget(auth, query.level, query.targetId);
-    if (!siteAuth.valid) {
-      return c.json({ error: siteAuth.error }, 403);
+    // The visibility rules (site authority, MSP-managed policies, organization
+    // access) live in one helper the site summary's policy count also uses.
+    const visible = await listVisibleAssignmentsForTarget(auth, query.level, query.targetId);
+    if (!visible.ok) {
+      return c.json({ error: visible.error }, 403);
     }
-    const result = await listAssignmentsForTarget(query.level, query.targetId);
 
-    // MSP-managed (partner-owned, org_id NULL) policies are listed to a caller
-    // of their own partner when the caller may act on the target (#12466) AND
-    // may read the policy (W03a). The target's organization must be one the
-    // caller can access, and a partner-owned group or the partner target
-    // itself needs full partner access. An org-scope caller of the partner now
-    // sees the MSP-managed policies on its own targets: such a policy applies
-    // to its organization, so the read rule admits it. Every row shares the
-    // target, so its owner is read once, and only when a partner-owned row of
-    // the caller's partner is present.
-    const partnerOwnedIds = auth.scope !== 'system' && auth.partnerId
-      ? result.filter((r) => r.policyOrgId === null && r.policyPartnerId === auth.partnerId).map((r) => r.assignment.configPolicyId)
-      : [];
-    const targetOwner = partnerOwnedIds.length > 0
-      ? await resolveAssignmentTargetOwner(query.level, query.targetId)
-      : null;
-    const readablePartnerOwned = new Set(
-      partnerOwnedIds.length > 0 ? await readablePolicyIds(auth, partnerOwnedIds) : [],
-    );
-    const callerMaySeePartnerOwned = (policyId: string, policyPartnerId: string | null): boolean => {
-      if (!auth.partnerId || policyPartnerId !== auth.partnerId) return false;
-      if (!readablePartnerOwned.has(policyId)) return false;
-      if (!targetOwner) return false;
-      if (targetOwner.kind === 'organization') return auth.canAccessOrg(targetOwner.orgId);
-      return targetOwner.partnerId === auth.partnerId && canManagePartnerWidePolicies(auth);
-    };
-
-    // Filter results to only include policies the caller can access
-    const filtered = result.filter((r) => {
-      if (auth.scope === 'system') return true;
-      if (r.policyOrgId === null) return callerMaySeePartnerOwned(r.assignment.configPolicyId, r.policyPartnerId);
-      if (auth.scope === 'organization') return auth.orgId === r.policyOrgId;
-      return auth.canAccessOrg(r.policyOrgId);
-    });
-
-    return c.json({ data: filtered });
+    return c.json({ data: visible.rows });
   }
 );

@@ -6,6 +6,8 @@
  * Each tool wraps existing DB schema and service logic with org-scoped isolation.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+import { describeFirstZodIssue } from '../lib/zodIssues';
 import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
 import { summarizeGroupExecution, UNAVAILABLE_EXECUTION } from './groupExecutionSummary';
 import type { GroupAdmissionState } from '@breeze/shared';
@@ -33,6 +35,7 @@ import {
   patchApprovals,
   patchPolicies,
   devicePatches,
+  OUTSTANDING_DEVICE_PATCH_STATUSES,
   patchJobs,
   patchJobResults,
 } from '../db/schema/patches';
@@ -78,6 +81,8 @@ import { alertSiteScopeByDeviceIds, alertSiteScopeCondition } from '../routes/al
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { mfaGatedToolError } from './aiToolMfaGate';
+import { inToolDbPhase } from './aiToolDbContext';
+import { DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY } from './deploymentSending';
 
 async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly string[]): Promise<void> {
   await Promise.all([...new Set(deviceIds)].map((deviceId) =>
@@ -86,7 +91,7 @@ async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly strin
     })
   ));
 }
-import type { AiTool } from './aiTools';
+import type { AiTool, PreFilingVerdict } from './aiTools';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import {
@@ -117,8 +122,13 @@ import {
   reportTypeRequiresPermissions,
 } from './reportTypePermissions';
 import { reportTypeDef } from './reportRegistry';
+import { reportScheduleDetailSchema } from './reportConfigSchemas';
+import { ScheduleTimeZoneError, triggerTimeZoneIsUnknown } from './scheduleTimeZone';
 import { GENERATE_REPORT_TYPES, isBusinessReportType, type GenerateReportType } from './aiReportTypes';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
+import { deleteAutomation, JOB_FLOW_STILL_ON_MESSAGE } from './automationDelete';
+import { refusedToolAction } from './aiToolRefusedActions';
+import { checkJobTargetFilter } from './targetFilterRefusal';
 import { filterWindowsToSiteScope, scopeWindowForRead } from './maintenanceSiteScope';
 import { listPolicyMaintenanceWindows } from './policyMaintenanceWindows';
 import {
@@ -135,13 +145,8 @@ import {
   resolveAutomationTargetDeviceIds,
 } from './automationRuntime';
 import { scanProjectedAutomationRuns } from './automationReadProjection';
-import {
-  AutomationTenantInactiveError,
-  assertAutomationOwnerAcceptsWork,
-  automationTargetsOfActiveTenants,
-} from './tenantWorkEligibility';
 import { assertReportExecutionPreflight } from './reportGenerationService';
-import { deleteDeviceGroup, DeviceGroupDeleteError } from './deviceGroupDelete';
+import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from './deviceGroupDelete';
 import { validateManualMembershipDevices } from './groupMembership';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { queuePatchRollbacks } from './patchRollback';
@@ -173,6 +178,9 @@ import { sanitizeThrownToolError } from './aiToolErrors';
 import { resolveReadableToolOrgScope, resolveWritableToolOrgId, type ToolReadOrgScope } from './aiToolWriteOrg';
 import { listFleetFindings } from './fleetFindings/query';
 import { techFacingDeviceConditions } from './deviceStats';
+import { countPatchScannedDevices } from './patchScanEvidence';
+import { summarizeRingCompliance } from './patchCompliance/ringCompliance';
+import { loadDeviceRingFacts } from './patchCompliance/standings';
 import {
   AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE,
   MANAGED_AUTOMATION_ERROR_CODE,
@@ -180,6 +188,7 @@ import {
   isManagedAutomation,
   managedAutomationOwnerIsLive,
 } from './aiAgents/managedAutomation';
+import { withoutWebhookDelivery } from './automationRunResponse';
 import { MANAGED_BY_MONITOR_ERROR } from './monitors/managedRowGuard';
 import { conversionSummariesFor } from './flows/conversion/ledger';
 import type {
@@ -190,6 +199,9 @@ import type {
 
 /** `manage_deployments` actions that create or drive a deployment. */
 const DEPLOYMENT_CHANGE_ACTIONS = new Set(['create', 'start', 'pause', 'resume', 'cancel']);
+
+/** The ones that would send work to devices, which nothing does yet. */
+const DEPLOYMENT_SENDING_ACTIONS = new Set(['start', 'resume']);
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -322,6 +334,23 @@ function configKeepingStoredRecipients(config: Record<string, unknown>): SQL {
 }
 
 /**
+ * A config with its `schedule` checked by the report routes' schema and in the
+ * form they save (a numeric day of month as text), or the refusal, which names
+ * the field. A schedule sent back as the report has it (`stored`) is kept as is.
+ */
+function withCheckedReportSchedule(
+  config: Record<string, unknown>,
+  stored?: unknown,
+): { config: Record<string, unknown> } | { error: string } {
+  const { schedule } = config;
+  if (schedule === undefined || isDeepStrictEqual(schedule, (stored as Record<string, unknown> | null | undefined)?.schedule)) return { config };
+  const parsed = reportScheduleDetailSchema.safeParse(schedule);
+  if (parsed.success) return { config: { ...config, schedule: parsed.data } };
+  const issues = parsed.error.issues.map((issue) => ({ ...issue, path: ['config', 'schedule', ...issue.path] }));
+  return { error: `Invalid report schedule — ${describeFirstZodIssue({ issues }) ?? 'config.schedule'}` };
+}
+
+/**
  * #9222. The HTTP routes' type gates for the business report types, for the AI
  * tool: msp_staff audience (ruling F1: an org-scope caller never runs one) and
  * the per-type read permissions (ruling P8), from the caller's LIVE permission
@@ -365,6 +394,95 @@ async function resolveDeviceOrg(
 
 function orgWhere(auth: AuthContext, orgIdCol: ReturnType<typeof sql.raw> | any): SQL | undefined {
   return auth.orgCondition(orgIdCol) ?? undefined;
+}
+
+// Deployments have no siteId column — gate site-restricted callers via
+// their member devices (mirrors deniedDeploymentIdsForSiteScope in
+// routes/deployments.ts). Control
+// actions affect ALL member devices, so deny if the deployment includes
+// ANY out-of-site device (fail closed). Unrestricted callers: always false.
+// Batched form: ONE membership query for any number of deployments, so
+// `list` never degenerates into an N+1 for a restricted caller. Returns
+// the subset of `deploymentIds` the caller must not reach; an empty set
+// (and zero queries) for an unrestricted caller.
+async function deniedDeploymentIds(auth: AuthContext, deploymentIds: string[]): Promise<Set<string>> {
+  if (!auth.allowedSiteIds && !auth.allowedDeviceIds) return new Set();
+  if (deploymentIds.length === 0) return new Set();
+  const members = await db.select({
+    deploymentId: deploymentDevices.deploymentId,
+    deviceId: deploymentDevices.deviceId,
+    siteId: devices.siteId,
+  })
+    .from(deploymentDevices)
+    .leftJoin(devices, eq(deploymentDevices.deviceId, devices.id))
+    .where(inArray(deploymentDevices.deploymentId, deploymentIds));
+  const denied = new Set<string>();
+  const seen = new Set<string>();
+  // Three arguments, not two (#6096): the member IS a device, so the
+  // exact-device axis applies — a device-bound run shares its site with
+  // every sibling, and site alone would wave them through. `?? null`
+  // keeps an unresolvable member failing closed for such a run.
+  for (const m of members) {
+    seen.add(m.deploymentId);
+    if (deviceSiteDenied(auth, m.siteId, m.deviceId ?? null)) denied.add(m.deploymentId);
+  }
+  // A deployment with NO member rows produced no evidence either way, so
+  // the denied set stayed empty and it was visible and CONTROLLABLE by a
+  // restricted caller (fail-OPEN). An unattributable resource is denied
+  // to a restricted caller — the same rule the SLA and browser-policy
+  // gates apply to an empty target list.
+  for (const id of deploymentIds) {
+    if (!seen.has(id)) denied.add(id);
+  }
+  return denied;
+}
+
+async function deploymentSiteDenied(auth: AuthContext, deploymentId: string): Promise<boolean> {
+  return (await deniedDeploymentIds(auth, [deploymentId])).has(deploymentId);
+}
+
+/** The refusal (JSON) of an action the caller may not take on any deployment, or null. No read. */
+function deploymentCallerRefusal(action: string, auth: AuthContext): string | null {
+  const mfaError = mfaGatedToolError('manage_deployments', action, auth);
+  if (mfaError) return mfaError;
+
+  // Creating or driving a deployment is an organization-wide change (the
+  // target resolves against the whole org), matching routes/deployments.ts.
+  // Refused for a site- or device-restricted caller before any read.
+  if (DEPLOYMENT_CHANGE_ACTIONS.has(action) && !canMutateOrgWideGovernance(auth)) {
+    return JSON.stringify({ error: SITE_CEILING_WRITE_DENIED_MESSAGE, action });
+  }
+  return null;
+}
+
+/**
+ * `start` and `resume`: whether the caller may reach the deployment, then the
+ * refusal both always give (services/deploymentSending.ts). Writes nothing.
+ */
+async function deploymentSendingRefusal(input: Record<string, unknown>, auth: AuthContext): Promise<string> {
+  if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
+  const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
+  const oc = orgWhere(auth, deployments.orgId);
+  if (oc) conditions.push(oc);
+
+  const [dep] = await db.select({ id: deployments.id }).from(deployments).where(and(...conditions)).limit(1);
+  if (!dep || (await deniedDeploymentIds(auth, [dep.id])).has(dep.id)) {
+    return JSON.stringify({ error: 'Deployment not found or access denied' });
+  }
+  return JSON.stringify(DEPLOYMENT_SENDING_NOT_AVAILABLE_BODY);
+}
+
+/**
+ * `precheckBeforeFiling`: the same answer before a person is asked to approve
+ * a start or resume. The gate passes on only a string, so the code leads it.
+ */
+async function precheckDeploymentSending(input: Record<string, unknown>, auth: AuthContext): Promise<PreFilingVerdict> {
+  const action = input.action as string;
+  if (!DEPLOYMENT_SENDING_ACTIONS.has(action)) return { ok: true };
+  const refusal = JSON.parse(
+    deploymentCallerRefusal(action, auth) ?? await inToolDbPhase(auth, () => deploymentSendingRefusal(input, auth)),
+  ) as { error: string; code?: string };
+  return { ok: false, error: refusal.code ? `${refusal.code}: ${refusal.error}` : refusal.error };
 }
 
 /**
@@ -648,11 +766,16 @@ function notificationChannelWhere(auth: AuthContext): SQL | undefined {
   return oc;
 }
 
+// #15483 — the reads return the stored suppress fields; this says what they do.
+const STANDALONE_WINDOW_NOTE =
+  'Legacy standalone windows suppress nothing, whatever their suppress fields say: they are schedules for software '
+  + 'deployments, AI agents that respect maintenance windows start no run in one, and the patch agent can plan a reboot in one.';
 // #10409 — returned with every manage_maintenance_windows list/active_now so
 // the model reads a policy window as a definition, not a per-device verdict.
 const MAINTENANCE_WINDOWS_NOTE =
   'policyWindows/activePolicyWindows come from configuration policies (where windows are configured); '
-  + 'windows/activeWindows are legacy standalone windows. Per device the closest policy assignment wins '
+  + `windows/activeWindows are legacy. ${STANDALONE_WINDOW_NOTE} `
+  + 'Per device the closest policy assignment wins '
   + '(device > group > site > organization > partner), so use get_effective_configuration to see which window governs a device.';
 
 // Dual-axis access for maintenance_windows (#2131): same shape as
@@ -887,16 +1010,16 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   }
 
   // ============================================
-  // 1. manage_deployments — Staged rollout control
+  // 1. manage_deployments — Generic deployment records
   // ============================================
 
   registerTool({
     tier: 1,
     domain: 'patching',
-    searchHint: 'software deployments: list, get, device status, create, start, pause, resume, cancel',
+    searchHint: 'generic deployment records: list, get, device status, create draft, pause, cancel',
     definition: {
       name: 'manage_deployments',
-      description: 'Manage staged software deployments: list, get details, view per-device status, create, start, pause, resume, or cancel deployments. Actions: list, get, device_status, create, start, pause, resume, cancel.',
+      description: 'Generic deployment records: list, get, device_status, create (draft), pause, cancel. start and resume are not available: nothing is sent to devices. To deploy software use manage_software_deployments.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -919,60 +1042,12 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         required: ['action'],
       },
     },
+    precheckBeforeFiling: precheckDeploymentSending,
     handler: safeHandler('manage_deployments', async (input, auth, context) => {
       const action = input.action as string;
-      const mfaError = mfaGatedToolError('manage_deployments', action, auth);
-      if (mfaError) return mfaError;
-
-      // Creating or driving a deployment is an organization-wide change (the
-      // target resolves against the whole org), matching routes/deployments.ts.
-      // Refused for a site- or device-restricted caller before any read.
-      if (DEPLOYMENT_CHANGE_ACTIONS.has(action) && !canMutateOrgWideGovernance(auth)) {
-        return JSON.stringify({ error: SITE_CEILING_WRITE_DENIED_MESSAGE, action });
-      }
-
-      // Deployments have no siteId column — gate site-restricted callers via
-      // their member devices (mirrors routes/deployments.ts:760-766). Control
-      // actions affect ALL member devices, so deny if the deployment includes
-      // ANY out-of-site device (fail closed). Unrestricted callers: always false.
-      // Batched form: ONE membership query for any number of deployments, so
-      // `list` never degenerates into an N+1 for a restricted caller. Returns
-      // the subset of `deploymentIds` the caller must not reach; an empty set
-      // (and zero queries) for an unrestricted caller.
-      const deniedDeploymentIds = async (deploymentIds: string[]): Promise<Set<string>> => {
-        if (!auth.allowedSiteIds && !auth.allowedDeviceIds) return new Set();
-        if (deploymentIds.length === 0) return new Set();
-        const members = await db.select({
-          deploymentId: deploymentDevices.deploymentId,
-          deviceId: deploymentDevices.deviceId,
-          siteId: devices.siteId,
-        })
-          .from(deploymentDevices)
-          .leftJoin(devices, eq(deploymentDevices.deviceId, devices.id))
-          .where(inArray(deploymentDevices.deploymentId, deploymentIds));
-        const denied = new Set<string>();
-        const seen = new Set<string>();
-        // Three arguments, not two (#6096): the member IS a device, so the
-        // exact-device axis applies — a device-bound run shares its site with
-        // every sibling, and site alone would wave them through. `?? null`
-        // keeps an unresolvable member failing closed for such a run.
-        for (const m of members) {
-          seen.add(m.deploymentId);
-          if (deviceSiteDenied(auth, m.siteId, m.deviceId ?? null)) denied.add(m.deploymentId);
-        }
-        // A deployment with NO member rows produced no evidence either way, so
-        // the denied set stayed empty and it was visible and CONTROLLABLE by a
-        // restricted caller (fail-OPEN). An unattributable resource is denied
-        // to a restricted caller — the same rule the SLA and browser-policy
-        // gates apply to an empty target list.
-        for (const id of deploymentIds) {
-          if (!seen.has(id)) denied.add(id);
-        }
-        return denied;
-      };
-
-      const deploymentSiteDenied = async (deploymentId: string): Promise<boolean> =>
-        (await deniedDeploymentIds([deploymentId])).has(deploymentId);
+      const callerRefusal = deploymentCallerRefusal(action, auth);
+      if (callerRefusal) return callerRefusal;
+      if (DEPLOYMENT_SENDING_ACTIONS.has(action)) return deploymentSendingRefusal(input, auth);
 
       if (action === 'list') {
         const conditions: SQL[] = [];
@@ -1007,7 +1082,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // site-restricted caller must not even see the metadata of a deployment
         // that reaches a device outside their sites (audit §1.1). Batched: one
         // extra query for a restricted caller, zero for an unrestricted one.
-        const denied = await deniedDeploymentIds(rows.map((r) => r.id));
+        const denied = await deniedDeploymentIds(auth, rows.map((r) => r.id));
         const filtered = denied.size > 0 ? rows.filter((r) => !denied.has(r.id)) : rows;
         const visible = filtered.slice(0, limit);
         // Tell the model the page was narrowed, so a short/empty result is not
@@ -1034,7 +1109,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // Same gate the control actions carry: the progress counts below
         // aggregate over EVERY member device, so they are unattributable for a
         // caller who cannot reach all of them (audit §1.1).
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
+        if (await deploymentSiteDenied(auth, dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
 
         // Get progress stats
         const stats = await db.select({
@@ -1148,24 +1223,6 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
-      if (action === 'start') {
-        if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
-        const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
-        const oc = orgWhere(auth, deployments.orgId);
-        if (oc) conditions.push(oc);
-
-        const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
-        if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (!['draft', 'pending'].includes(dep.status)) return JSON.stringify({ error: `Cannot start deployment in ${dep.status} status` });
-
-        await db.update(deployments)
-          .set({ status: 'running', startedAt: new Date() })
-          .where(eq(deployments.id, dep.id));
-
-        return JSON.stringify({ success: true, message: `Deployment "${dep.name}" started` });
-      }
-
       if (action === 'pause') {
         if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
         const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
@@ -1174,26 +1231,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
         if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
+        if (await deploymentSiteDenied(auth, dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
         if (dep.status !== 'running') return JSON.stringify({ error: `Cannot pause deployment in ${dep.status} status` });
 
         await db.update(deployments).set({ status: 'paused' }).where(eq(deployments.id, dep.id));
         return JSON.stringify({ success: true, message: `Deployment "${dep.name}" paused` });
-      }
-
-      if (action === 'resume') {
-        if (!input.deploymentId) return JSON.stringify({ error: 'deploymentId is required' });
-        const conditions: SQL[] = [eq(deployments.id, input.deploymentId as string)];
-        const oc = orgWhere(auth, deployments.orgId);
-        if (oc) conditions.push(oc);
-
-        const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
-        if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (dep.status !== 'paused') return JSON.stringify({ error: `Cannot resume deployment in ${dep.status} status` });
-
-        await db.update(deployments).set({ status: 'running' }).where(eq(deployments.id, dep.id));
-        return JSON.stringify({ success: true, message: `Deployment "${dep.name}" resumed` });
       }
 
       if (action === 'cancel') {
@@ -1204,7 +1246,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         const [dep] = await db.select().from(deployments).where(and(...conditions)).limit(1);
         if (!dep) return JSON.stringify({ error: 'Deployment not found or access denied' });
-        if (await deploymentSiteDenied(dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
+        if (await deploymentSiteDenied(auth, dep.id)) return JSON.stringify({ error: 'Deployment not found or access denied' });
         if (['completed', 'cancelled'].includes(dep.status)) return JSON.stringify({ error: `Cannot cancel deployment in ${dep.status} status` });
 
         await db.update(deployments).set({ status: 'cancelled', completedAt: new Date() }).where(eq(deployments.id, dep.id));
@@ -1319,7 +1361,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           resultStatus: { type: 'string', enum: ['pending', 'running', 'queued', 'completed', 'failed', 'skipped'], description: 'device_history only: filter by patch job result status.' },
           since: { type: 'string', description: 'device_history only: ISO timestamp, start of the window. Default: 14 days ago.' },
           until: { type: 'string', description: 'device_history only: ISO timestamp, end of the window. Default: now.' },
-          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer)' },
+          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer). Scheduled runs skip the patch until then; the ring rules apply after it. No date: waits until somebody decides.' },
           notes: { type: 'string', description: 'Approval/decline notes' },
           configPolicyId: { type: 'string', description: 'Configuration policy UUID to attach patch settings to (for setup_auto_approval). If omitted, creates a new policy.' },
           scheduleFrequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Patch scan frequency (for setup_auto_approval, default: weekly)' },
@@ -1505,12 +1547,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // under the partner. Narrow to patches actually present on the in-scope
         // orgs' fleets (an EXISTS over device_patches, so the count stays one
         // query and the site/device narrowing below keeps its own call order).
+        // A deferral whose date has come no longer decides anything: it counts as pending.
         const approvalStats = await db.select({
           total: sql<number>`count(*)`,
-          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending')`,
+          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending' or (${patchApprovals.status} = 'deferred' and not (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC'))))`,
           approved: sql<number>`count(*) filter (where ${patchApprovals.status} = 'approved')`,
           rejected: sql<number>`count(*) filter (where ${patchApprovals.status} = 'rejected')`,
-          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred')`,
+          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred' and (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC')))`,
         }).from(patchApprovals)
           .where(and(
             eq(patchApprovals.partnerId, compliancePartnerId),
@@ -1532,7 +1575,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const siteScoped = allowed !== null;
         if (allowed && allowed.length === 0) {
           return JSON.stringify({
-            snapshot: { totalDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
+            snapshot: { totalDevices: 0, scannedDevices: 0, notScannedDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
+            ringCompliance: summarizeRingCompliance([]),
             approvals: approvalStats[0],
             scope: complianceScope,
           });
@@ -1551,20 +1595,21 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           installed: sql<number>`count(*) filter (where ${devicePatches.status} = 'installed')`,
           failed: sql<number>`count(*) filter (where ${devicePatches.status} = 'failed')`,
           missing: sql<number>`count(*) filter (where ${devicePatches.status} = 'missing')`,
-          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${devicePatches.status} in ('pending','missing','failed'))`,
+          // As on the Patches page: 'missing' is a tombstone, not an outstanding patch.
+          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES])})`,
         }).from(devicePatches)
           .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
           .where(and(orgIdIn(devicePatches.orgId, complianceOrgIds), ...populationConds));
 
-        const [deviceTotals] = await db.select({ deviceCount: sql<number>`count(*)` })
-          .from(devices)
-          .where(and(...populationConds));
-        const totalDevices = Number(deviceTotals?.deviceCount ?? 0);
+        // A device that was never scanned is neither compliant nor not.
+        const { scanned: scannedDevices, notScanned } = await countPatchScannedDevices(populationConds);
         const nonCompliant = Number(patchStats?.devicesNeedingPatches ?? 0);
         return JSON.stringify({
           snapshot: {
-            totalDevices,
-            compliantDevices: Math.max(0, totalDevices - nonCompliant),
+            totalDevices: scannedDevices + notScanned,
+            scannedDevices,
+            notScannedDevices: notScanned,
+            compliantDevices: Math.max(0, scannedDevices - nonCompliant),
             nonCompliantDevices: nonCompliant,
             pendingPatches: Number(patchStats?.pending ?? 0),
             installedPatches: Number(patchStats?.installed ?? 0),
@@ -1572,6 +1617,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
             missingPatches: Number(patchStats?.missing ?? 0),
             ...(siteScoped ? { siteScoped: true } : {}),
           },
+          // The same devices against their update rings' deadlines.
+          ringCompliance: summarizeRingCompliance(await loadDeviceRingFacts(populationConds)),
           approvals: approvalStats[0],
           scope: complianceScope,
         });
@@ -1725,7 +1772,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           notes: (input.notes as string) ?? null,
         }, auth);
 
-        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ''}`, patchId });
+        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ' until somebody decides'}`, patchId });
       }
 
       if (action === 'bulk_approve') {
@@ -2342,8 +2389,10 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
         try {
-          result = await deleteDeviceGroup(existing.id, { orgId: existing.orgId });
+          result = await deleteDeviceGroup(existing.id, { orgId: existing.orgId }, { codeAuthority: await codeAuthorityForToolCaller(auth) });
         } catch (err) {
+          const refusal = groupDeleteAuthorityRefusal(err);
+          if (refusal) return JSON.stringify(refusal.body);
           if (err instanceof DeviceGroupDeleteError) return JSON.stringify({ error: err.message, code: err.code });
           throw err;
         }
@@ -2439,7 +2488,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   });
 
   // ============================================
-  // 5. manage_maintenance_windows — Scheduled suppression
+  // 5. manage_maintenance_windows — Policy windows and legacy standalone ones
   // ============================================
 
   registerTool({
@@ -2452,7 +2501,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceIds'],
     definition: {
       name: 'manage_maintenance_windows',
-      description: 'Read maintenance windows. list/active_now: configuration-policy windows (schedule, next occurrence, assignment levels) + legacy standalone ones; get: one legacy window. create/update/delete disabled: use manage_policy_feature_link featureType "maintenance". Per device: get_effective_configuration.',
+      description: 'Read maintenance windows. list/active_now: configuration-policy windows (schedule, levels) + legacy standalone ones, which suppress nothing; get: one legacy window. create/update/delete disabled: use manage_policy_feature_link featureType "maintenance". Per device: get_effective_configuration.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -2469,9 +2518,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           siteIds: { type: 'array', items: { type: 'string' }, description: 'Target site UUIDs' },
           groupIds: { type: 'array', items: { type: 'string' }, description: 'Target group UUIDs' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'Target device UUIDs' },
-          suppressAlerts: { type: 'boolean', description: 'Suppress alerts during window' },
-          suppressPatching: { type: 'boolean', description: 'Suppress patching during window' },
-          suppressAutomations: { type: 'boolean', description: 'Suppress automations during window' },
+          suppressAlerts: { type: 'boolean', description: 'Unused: writes are disabled' },
+          suppressPatching: { type: 'boolean', description: 'Unused: writes are disabled' },
+          suppressAutomations: { type: 'boolean', description: 'Unused: writes are disabled' },
           limit: { type: 'number', description: 'Max results (default 25, max 100)' },
         },
         required: ['action'],
@@ -2507,7 +2556,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // The SQL limit lands before the site filter, so a site-restricted
         // caller scans a wider (still bounded) page and the result is sliced to
         // `limit` after filtering — otherwise other sites' windows crowd out the
-        // ones actually suppressing this caller's own fleet (#3654).
+        // ones that cover this caller's own fleet (#3654).
         const scanLimit = auth.allowedSiteIds ? Math.min(Math.max(limit * 5, 100), 500) : limit;
         const rows = await db.select({
           id: maintenanceWindows.id,
@@ -2578,7 +2627,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           .orderBy(desc(maintenanceOccurrences.startTime))
           .limit(10);
 
-        return JSON.stringify({ window: visibleWin, occurrences });
+        return JSON.stringify({ window: visibleWin, occurrences, note: STANDALONE_WINDOW_NOTE });
       }
 
       if (action === 'active_now') {
@@ -2633,7 +2682,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           .where(and(...scheduledConditions));
 
         // `maintenanceWindowWhere` is org/partner only; narrow to the caller's
-        // sites (#3654) before reporting what is suppressing their fleet.
+        // sites (#3654) before reporting what covers their fleet.
         const visibleActive = await filterWindowsToSiteScope(
           [...active, ...scheduled],
           { allowedSiteIds: auth.allowedSiteIds },
@@ -2744,15 +2793,15 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   registerTool({
     tier: 1,
     domain: 'scripts',
-    searchHint: 'automations: list, get, history, enable, disable, run',
+    searchHint: 'automations: list, get, history, enable, disable',
     definition: {
       name: 'manage_automations',
-      description: 'Query and operate on automations: list, get details, view run history, enable/disable, or manually trigger a run. To create, update, or delete automations, use manage_policy_feature_link with featureType "automation".',
+      description: 'Query and operate on automations: list, get details, view run history, enable/disable. This tool cannot start a run: a person does that with Run now on the Jobs page. To create, update, or delete automations, use manage_policy_feature_link with featureType "automation".',
       input_schema: {
         type: 'object' as const,
         properties: {
-          action: { type: 'string', enum: ['list', 'get', 'history', 'enable', 'disable', 'run'], description: 'The action to perform. To create/update/delete automations, use manage_policy_feature_link with featureType "automation".' },
-          automationId: { type: 'string', description: 'Automation UUID (required for get/history/update/delete/enable/disable/run)' },
+          action: { type: 'string', enum: ['list', 'get', 'history', 'enable', 'disable'], description: 'The action to perform. To create/update/delete automations, use manage_policy_feature_link with featureType "automation".' },
+          automationId: { type: 'string', description: 'Automation UUID (required for get/history/update/delete/enable/disable)' },
           name: { type: 'string', description: 'Automation name (for create/update)' },
           description: { type: 'string', description: 'Automation description' },
           trigger: { type: 'object', description: 'Trigger config (for create/update)' },
@@ -2799,6 +2848,10 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           ? 'Site-restricted users cannot operate on automations that target all devices in the organization'
           : 'Access to one or more target sites denied';
       };
+
+      // The same rule as in checkGuardrails.
+      const refused = refusedToolAction('manage_automations', action);
+      if (refused) return JSON.stringify({ error: refused });
 
       if (action === 'create' || action === 'update' || action === 'delete') {
         return JSON.stringify({
@@ -2907,15 +2960,16 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (historyDenied) return JSON.stringify({ error: historyDenied });
 
         const limit = Math.min(Math.max(1, Number(input.limit) || 25), 100);
-        const page = auth.allowedSiteIds === undefined
-          ? await db.select()
+        const page = !isScopeNarrowedCaller(auth)
+          ? (await db.select()
             .from(automationRuns)
             .where(eq(automationRuns.automationId, auto.id))
             .orderBy(desc(automationRuns.startedAt))
-            .limit(limit)
+            .limit(limit)).map(withoutWebhookDelivery)
           : (await scanProjectedAutomationRuns({
             automationId: auto.id,
             allowedSiteIds: auth.allowedSiteIds,
+            allowedDeviceIds: auth.allowedDeviceIds,
             limit,
           })).rows;
 
@@ -3001,11 +3055,19 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ error: 'Deleting a partner-wide automation requires full partner org access' });
         }
 
-        await db.transaction(async (tx) => {
-          await tx.delete(automationRuns).where(eq(automationRuns.automationId, existing.id));
-          await tx.delete(automations).where(eq(automations.id, existing.id));
+        // The REST delete route's transaction. A Job that still runs as a flow is frozen here too.
+        const deletion = await deleteAutomation(auth, existing.id);
+        if (!deletion.deleted) {
+          if (deletion.refused) return JSON.stringify({ error: JOB_FLOW_STILL_ON_MESSAGE });
+          const [now] = await db.select({ flowId: automations.convertedToFlowId }).from(automations).where(eq(automations.id, existing.id)).limit(1);
+          return JSON.stringify(now?.flowId ? { error: 'automation_converted', flowId: now.flowId } : { error: 'Automation not found or access denied' });
+        }
+        const flowsOff = deletion.disabledFlows.map((flow) => `"${flow.name}"`).join(', ');
+        return JSON.stringify({
+          success: true,
+          message: `Automation "${existing.name}" deleted${flowsOff ? `. The flow it was moved back from is disabled too: ${flowsOff}` : ''}`,
+          disabledFlows: deletion.disabledFlows,
         });
-        return JSON.stringify({ success: true, message: `Automation "${existing.name}" deleted` });
       }
 
       if (action === 'enable' || action === 'disable') {
@@ -3050,7 +3112,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // needs nothing more.
         let callerAuthority: ReturnType<typeof codeAuthorityForToolCaller> | undefined;
         const resolveAuthority = () => (callerAuthority ??= codeAuthorityForToolCaller(auth));
-        const change = { actions: existing.actions, turnsOffOnly: !enabled };
+        const change = { actions: existing.actions, turnsOffOnly: !enabled, storedActions: existing.actions };
         try {
           await assertAutomationSoftwareDeployAuthority(resolveAuthority, change);
           await assertAutomationScriptAuthority(db, resolveAuthority, change);
@@ -3058,6 +3120,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           if (error instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(error.body);
           throw error;
         }
+        // The REST routes' other rules for turning one on.
+        const turnsOn = enabled && !existing.enabled;
+        if (turnsOn && triggerTimeZoneIsUnknown(existing.trigger)) {
+          return JSON.stringify({ error: new ScheduleTimeZoneError(['trigger', 'timezone']).message });
+        }
+        const filterCheck = checkJobTargetFilter({ sent: undefined, stored: existing.conditions, turnsOn });
+        if (!filterCheck.ok) return JSON.stringify({ error: filterCheck.error, code: filterCheck.code, fields: filterCheck.fields });
         // Re-checked after any lock wait: a switch that committed since the read above wins (#10685).
         const toggled = await db.update(automations)
           .set({ enabled, updatedAt: new Date() })
@@ -3069,64 +3138,6 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         }
 
         return JSON.stringify({ success: true, message: `Automation "${existing.name}" ${enabled ? 'enabled' : 'disabled'}` });
-      }
-
-      if (action === 'run') {
-        if (!input.automationId) return JSON.stringify({ error: 'automationId is required' });
-        const conditions: SQL[] = [eq(automations.id, input.automationId as string)];
-        const oc = automationWhere(auth);
-        if (oc) conditions.push(oc);
-
-        const [auto] = await db.select().from(automations).where(and(...conditions)).limit(1);
-        if (!auto) return JSON.stringify({ error: 'Automation not found or access denied' });
-        // W06 (#5221, Decision 9): see the enable/disable branch above.
-        if (auto.convertedToFlowId) {
-          return JSON.stringify({ error: 'automation_converted', flowId: auto.convertedToFlowId });
-        }
-        if (isManagedAutomation(auto)) {
-          return JSON.stringify({ error: MANAGED_AUTOMATION_ERROR_CODE, agentId: auto.managedByAgentId });
-        }
-        // #5289 — see the guard in the enable/disable branch above.
-        if (auto.managedByMonitorId) {
-          return JSON.stringify({ error: MANAGED_BY_MONITOR_ERROR.automations, monitorId: auto.managedByMonitorId });
-        }
-
-        // Running a partner-wide automation fans actions out across every org
-        // under the partner (#2133) — requires the partner-wide capability.
-        if (auto.orgId === null && !canManagePartnerWidePolicies(auth)) {
-          return JSON.stringify({ error: 'Running a partner-wide automation requires full partner org access' });
-        }
-
-        // Re-validate against the CURRENT resolved target set (mirrors the REST
-        // run path, routes/automations.ts:815) in case devices/sites drifted.
-        const runDenied = await automationSiteDenied(auto);
-        if (runDenied) return JSON.stringify({ error: runDenied });
-
-        // An automation runs only for a tenant that is active: no run record
-        // for an organization or partner that is not, nor for a partner-wide
-        // automation none of whose target organizations is.
-        try {
-          const owner = { orgId: auto.orgId, partnerId: auto.partnerId };
-          await assertAutomationOwnerAcceptsWork(owner);
-          if (!auto.orgId) {
-            await automationTargetsOfActiveTenants(owner, await resolveAutomationTargetDeviceIds(auto));
-          }
-        } catch (err) {
-          if (!(err instanceof AutomationTenantInactiveError)) throw err;
-          return JSON.stringify({ error: err.message, code: err.code });
-        }
-
-        const [run] = await db.insert(automationRuns).values({
-          automationId: auto.id,
-          triggeredBy: `ai-user:${auth.user.id}`,
-          status: 'running',
-        }).returning();
-
-        await db.update(automations)
-          .set({ lastRunAt: new Date(), runCount: sql`${automations.runCount} + 1` })
-          .where(eq(automations.id, auto.id));
-
-        return JSON.stringify({ success: true, runId: run?.id, message: `Automation "${auto.name}" triggered` });
       }
 
       return JSON.stringify({ error: `Unknown action: ${action}` });
@@ -3708,11 +3719,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (isBusinessReportType(input.reportType) && authority.scope.kind === 'restricted') {
           return JSON.stringify({ error: BUSINESS_REPORT_SITE_RESTRICTED_MESSAGE });
         }
+        const checked = withCheckedReportSchedule((input.config as Record<string, unknown>) ?? {});
+        if ('error' in checked) return JSON.stringify(checked);
         const [report] = await db.insert(reports).values({
           orgId: reportOrgId,
           name: input.name as string,
           type: input.reportType as GenerateReportType,
-          config: (input.config as Record<string, unknown>) ?? {},
+          config: checked.config,
           schedule: (input.schedule as 'one_time' | 'daily' | 'weekly' | 'monthly') ?? 'one_time',
           format: (input.format as 'csv' | 'pdf' | 'excel') ?? 'csv',
           createdBy: auth.user.id,
@@ -3750,7 +3763,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         const updates: Record<string, unknown> = { updatedAt: new Date() };
         if (typeof input.name === 'string') updates.name = input.name;
-        if (nextConfig) updates.config = configKeepingStoredRecipients(nextConfig);
+        if (nextConfig) {
+          const checked = withCheckedReportSchedule(nextConfig, existing.config);
+          if ('error' in checked) return JSON.stringify(checked);
+          updates.config = configKeepingStoredRecipients(checked.config);
+        }
         if (typeof input.schedule === 'string') updates.schedule = input.schedule;
         if (typeof input.format === 'string') updates.format = input.format;
 

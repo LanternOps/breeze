@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 /**
  * What a person may be told about a snapshot's file index, and whether reading
  * it should ask for one (#11026). The rule lives in one pure function so the
@@ -173,12 +174,13 @@ export function snapshotIndexView(input: SnapshotIndexViewInput): SnapshotIndexV
 export async function readSnapshotIndexView(
   snapshotDbId: string,
   orgId: string,
-): Promise<(SnapshotIndexViewOutcome & { id: string; fileCount: number | null }) | null> {
+): Promise<(SnapshotIndexViewOutcome & { id: string; fileCount: number | null; privateCheckpoint: boolean }) | null> {
   await disableJitForIndexReads(db);
   const [row] = await db
     .select({
       id: backupSnapshots.id,
       fileCount: backupSnapshots.fileCount,
+      coverageKind: backupSnapshots.coverageKind, metadata: backupSnapshots.metadata,
       fileIndexStatus: backupSnapshots.fileIndexStatus,
       fileIndexManifestSha256: backupSnapshots.fileIndexManifestSha256,
       fileIndexError: backupSnapshots.fileIndexError,
@@ -210,5 +212,5 @@ export async function readSnapshotIndexView(
     hydratedAt: row.fileIndexHydratedAt ?? null,
     storageIdentity: row.storageIdentity ?? null,
   });
-  return { ...outcome, id: row.id, fileCount: row.fileCount ?? null };
+  return { ...outcome, privateCheckpoint: isPrivateCheckpoint(row), id: row.id, fileCount: row.fileCount ?? null };
 }

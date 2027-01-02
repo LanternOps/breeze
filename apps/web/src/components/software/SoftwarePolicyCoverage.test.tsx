@@ -4,17 +4,21 @@
  * Approve / Deny surface the API's SOFTWARE_POLICY_WOULD_NOT_APPLY refusal
  * (naming the winning policy) instead of a generic failure.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../stores/auth")>()),
+  fetchWithAuth: vi.fn(),
+}));
 const showToast = vi.fn();
 vi.mock("../shared/Toast", () => ({ showToast: (a: unknown) => showToast(a) }));
 vi.mock("./DeviceDrawer", () => ({ default: () => null }));
 
 import SoftwarePolicyCoverageBadge from "./SoftwarePolicyCoverageBadge";
 import SoftwareInventory from "./SoftwareInventory";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../stores/auth";
+import { useOrgStore } from "../../stores/orgStore";
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -38,7 +42,23 @@ const WINNER = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
+  useAuthStore.setState({ user: { permissions: [{ resource: "devices", action: "write" }] } as never });
+  // The default lists belong to one organization: the row writes need one chosen.
+  useOrgStore.setState({
+    currentOrgId: "11111111-2222-4333-8444-555566667777",
+    allOrgs: false,
+    organizations: [{ id: "11111111-2222-4333-8444-555566667777", name: "Org One" }] as never,
+    organizationsLoaded: true,
+    error: null,
+  });
 });
+
+/** Opens the row menu of a title in the list's table (the phone cards draw a second one). */
+async function openRowMenu(name: string) {
+  const table = await screen.findByTestId("software-titles-table");
+  fireEvent.click(await within(table).findByRole("button", { name: `Actions for ${name}` }));
+}
 
 describe("SoftwarePolicyCoverageBadge", () => {
   it("shows 'Applies to 0 devices' and the winning policy when every assigned device is overridden", async () => {
@@ -78,6 +98,26 @@ describe("SoftwarePolicyCoverageBadge", () => {
     expect(badge.getAttribute("data-state")).toBe("unavailable");
     expect(badge.textContent).toContain("Coverage unavailable");
     warn.mockRestore();
+  });
+
+  it("leads to the configuration policy of each policy that wins, and gives one without a name as text", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ data: { assignedDeviceCount: 5, appliesToDeviceCount: 0, overriddenBy: [WINNER, { ...WINNER, policyId: null, name: null, configPolicyId: "c-hidden", configPolicyName: null }] } }),
+    );
+    render(<SoftwarePolicyCoverageBadge policyId="p-links" />);
+    const by = await screen.findByTestId("software-policy-overridden-by");
+    expect(within(by).getByRole("link", { name: "Default Allowlist Config" })).toHaveAttribute("href", "/configuration-policies/c-allow");
+    expect(within(by).getAllByRole("link")).toHaveLength(1);
+    expect(by).toHaveTextContent('Overridden by "Default Allowlist" (Default Allowlist Config), another software policy');
+  });
+
+  it("asks once for a policy that is drawn as a row and as a card", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ data: { assignedDeviceCount: 5, appliesToDeviceCount: 3, overriddenBy: [] } }),
+    );
+    render(<><SoftwarePolicyCoverageBadge policyId="p-two" /><SoftwarePolicyCoverageBadge policyId="p-two" /></>);
+    expect(await screen.findAllByText("Applies to 3 devices")).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("labels a partner-wide winner and an unreadable winner", async () => {
@@ -150,8 +190,8 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-TeamViewer"));
-    fireEvent.click(screen.getByTestId("software-inventory-deny"));
+    await openRowMenu("TeamViewer");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Deny/ }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const toast = showToast.mock.calls.at(-1)![0] as { type: string; message: string };
@@ -183,14 +223,17 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
-    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+    await openRowMenu("Zoom");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "warning", message: expect.stringContaining('"MSP Blocklist"') }),
+        expect.objectContaining({ type: "success", detail: expect.stringContaining('"MSP Blocklist"') }),
       ),
     );
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -208,24 +251,25 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
     });
   };
 
-  it("shows the saved entry and one warning that the default list was not linked, with the API's reason", async () => {
+  it("says in one warning that the entry was saved and that the default list was not linked, with the API's reason", async () => {
     fetchMock.mockImplementation(answerWith({ linked: false, error: REASON, code: "PAM_MANAGE_POLICY_REQUIRED" }));
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
-    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+    await openRowMenu("Zoom");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
     );
     const toasts = showToast.mock.calls.map((c) => c[0] as { type: string; message: string });
-    expect(toasts).toContainEqual(expect.objectContaining({ type: "success", message: expect.stringContaining('"Zoom" added to allowlist') }));
-    const warnings = toasts.filter((t) => t.type === "warning");
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]!.message).toContain('"Default Allowlist"');
-    expect(warnings[0]!.message).toContain("not linked");
-    expect(warnings[0]!.message).toContain(REASON);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]!.message).toContain('"Zoom" approved and allowed');
+    expect(toasts[0]!.message).toContain('"Default Allowlist"');
+    expect(toasts[0]!.message).toContain("not linked");
+    expect(toasts[0]!.message).toContain(REASON);
   });
 
   it("shows plain success when the default list was linked", async () => {
@@ -233,8 +277,10 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
-    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+    await openRowMenu("Zoom");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),

@@ -21,6 +21,7 @@ const { authState, gates, dbState, ctxState, remapState } = vi.hoisted(() => ({
   ctxState: { deferred: [] as Array<() => unknown>, deferredInTx: [] as boolean[], inTx: false, remapInTx: null as boolean | null },
   remapState: {
     error: null as null | { code: string; message: string },
+    claimedBy: null as null | { tenantId: string; connectionId: string; connectionName: string },
     result: {
       tenantId: 'x', previousOrgId: null as string | null, orgId: null as string | null,
       endpointsDeleted: 0, detectionsDetached: 0, actionsDetached: 0,
@@ -103,6 +104,7 @@ vi.mock('../../services/edrProviders/mapping', () => {
     listNameSuggestions: vi.fn(async () => [{ tenantId: TENANT_ID, orgId: ORG_B, orgName: 'Acme' }]),
     remapEdrTenant: vi.fn(async () => {
       ctxState.remapInTx = ctxState.inTx;
+      if (remapState.claimedBy) throw new EdrTenantClaimedError(remapState.claimedBy);
       if (remapState.error) throw new RemapEdrTenantError(remapState.error.code, remapState.error.message);
       return remapState.result;
     }),
@@ -120,6 +122,7 @@ vi.mock('../../jobs/edrProviderSync', () => ({
 import { writeRouteAudit } from '../../services/auditEvents';
 import { captureException } from '../../services/sentry';
 import { remapEdrTenant } from '../../services/edrProviders/mapping';
+import { EdrTenantClaimedError } from '../../services/edrProviders/mappingGuard';
 import { edrTenantRoutes } from './tenants';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
@@ -155,6 +158,7 @@ describe('EDR tenant routes', () => {
     ctxState.inTx = false;
     ctxState.remapInTx = null;
     remapState.error = null;
+    remapState.claimedBy = null;
     remapState.result = {
       tenantId: TENANT_ID, previousOrgId: ORG_A, orgId: ORG_B,
       endpointsDeleted: 5, detectionsDetached: 2, actionsDetached: 0,
@@ -314,6 +318,21 @@ describe('EDR tenant routes', () => {
       expect(res.status).toBe(422);
       expect((await res.json()).code).toBe('HOLDING_ORG');
       expect(writeRouteAudit).not.toHaveBeenCalled();
+      expect(enqueueMock).not.toHaveBeenCalled();
+    });
+
+    it('a vendor tenant mapped through another connection -> 409 naming it; no audit row, no material change, no sync (#8169)', async () => {
+      remapState.claimedBy = { tenantId: 'other-tenant', connectionId: 'other-conn', connectionName: 'Partner key' };
+      const res = await put(app, { orgId: ORG_B });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'This vendor tenant is already mapped through the connection "Partner key". Unmap it there first.',
+        code: 'tenant_mapped_elsewhere',
+        connectionName: 'Partner key',
+      });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+      expect(clearMaterial).not.toHaveBeenCalled();
+      expect(ctxState.deferred).toHaveLength(0);
       expect(enqueueMock).not.toHaveBeenCalled();
     });
 

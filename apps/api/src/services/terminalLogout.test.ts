@@ -34,6 +34,7 @@ function harness(options: {
   let transitionState = options.transitionState ?? 'active';
   const globallyRevoked: string[] = [];
   const exactlyRevoked: string[] = [];
+  const phoneRevoked: string[] = [];
   const users = new Map<string, TerminalLogoutUser>([
     [A, { id: A, status: 'active' as const, authEpoch: 4, mfaEpoch: 9 }],
     [B, { id: B, status: 'active' as const, authEpoch: 6, mfaEpoch: 2 }],
@@ -82,6 +83,12 @@ function harness(options: {
       const family = families.get(id)!;
       families.set(id, { ...family, revokedAt: family.revokedAt ?? new Date(1_850_000_000 * 1000) });
     }),
+    recordDeliberateSignOut: vi.fn(async (id, authEpoch) => {
+      events.push(`deliberate:${id}:${authEpoch}:live=${users.get(id)!.authEpoch}`);
+    }),
+    endPhoneSessions: vi.fn(async (userId, familyId) => {
+      phoneRevoked.push(`${userId}/${familyId}`);
+    }),
     retireWithSuccessor: vi.fn(async () => {
       events.push('retire');
       transitionState = 'retired';
@@ -109,7 +116,7 @@ function harness(options: {
     randomUuid: vi.fn(() => '55555555-5555-4555-8555-555555555555'),
     randomNonce: vi.fn(() => 'ab'.repeat(32)),
   };
-  return { service: createTerminalLogoutService(deps), events, globallyRevoked, exactlyRevoked, cleanup, tx };
+  return { service: createTerminalLogoutService(deps), events, globallyRevoked, exactlyRevoked, phoneRevoked, cleanup, tx };
 }
 
 const access = { userId: A, authEpoch: 4, mfaEpoch: 9, familyId: FA };
@@ -171,6 +178,45 @@ describe('terminal logout subject classification', () => {
     });
     expect(h.globallyRevoked).toEqual([]);
     expect(h.exactlyRevoked).toEqual([FC]);
+  });
+});
+
+describe('a sign-out the person asked for', () => {
+  const recorded = (h: ReturnType<typeof harness>) => h.events.filter((event) => event.startsWith('deliberate:'));
+
+  it.each(['performOrdinaryTerminalLogout', 'prepareCfTerminalLogout'] as const)(
+    '%s records it for them alone, after their epoch advanced and before the binding is given up',
+    async (method) => {
+      const h = harness({ refresh: { type: 'refresh', sub: B, fam: FB, jti: 'refresh-jti', aep: 6, mep: 2 } });
+      await h.service[method]({ binding, access, refreshToken: 'refresh', deliberate: true });
+
+      expect(h.globallyRevoked).toEqual([A, B]);
+      expect(recorded(h)).toEqual([`deliberate:${A}:4:live=5`]);
+      const givenUp = h.events.findIndex((event) => event === 'retire' || event === 'pending');
+      expect(h.events.findIndex((event) => event.startsWith('deliberate:'))).toBeLessThan(givenUp);
+    },
+  );
+
+  it.each([undefined, false])('records nothing when the request says %s', async (deliberate) => {
+    const h = harness();
+    await h.service.performOrdinaryTerminalLogout({ binding, access, refreshToken: null, deliberate });
+    expect(recorded(h)).toEqual([]);
+  });
+
+  it('is recorded also when a sign-out nobody asked for won the race', async () => {
+    const h = harness();
+    await h.service.performOrdinaryTerminalLogout({ binding, access, refreshToken: null });
+    await h.service.performOrdinaryTerminalLogout({ binding, access, refreshToken: null, deliberate: true });
+    expect(h.globallyRevoked).toEqual([A]);
+    expect(recorded(h)).toEqual([`deliberate:${A}:4:live=5`]);
+  });
+
+  it('fails the sign-out when it cannot be recorded, so that nothing is half done', async () => {
+    const h = harness();
+    vi.mocked(h.tx.recordDeliberateSignOut).mockRejectedValueOnce(new Error('postgres write failed'));
+    await expect(h.service.performOrdinaryTerminalLogout({ binding, access, refreshToken: null, deliberate: true }))
+      .rejects.toThrow('postgres write failed');
+    expect(h.tx.retireWithSuccessor).not.toHaveBeenCalled();
   });
 });
 
@@ -285,5 +331,23 @@ describe('revokeAllSessionsForTerminalLogout', () => {
     expect(writes.some((values) => 'authEpoch' in values)).toBe(true);
     expect(writes.some((values) => 'revokedReason' in values)).toBe(true);
     expect(writes).toContainEqual(expect.objectContaining({ pendingEmail: null, pendingEmailRequestedAt: null }));
+  });
+});
+
+describe('native terminal logout', () => {
+  it('revokes the session its binding owns, and older ones of that phone, and retires the binding', async () => {
+    const h = harness();
+    const result = await h.service.performNativeTerminalLogout({ kind: 'native', value: 'c1' });
+    expect(result).toEqual({ userId: C, alreadyEnded: false });
+    expect(h.exactlyRevoked).toEqual([FC]);
+    expect(h.phoneRevoked).toEqual([`${C}/${FC}`]);
+    expect(h.globallyRevoked).toEqual([]);
+    expect(h.events).toEqual(['transition', `users:${C}`, `families:${C}|${FC}`, 'retire']);
+  });
+
+  it('reports a repeat on a retired binding as already ended', async () => {
+    const h = harness({ transitionState: 'retired' });
+    await expect(h.service.performNativeTerminalLogout({ kind: 'native', value: 'c1' }))
+      .resolves.toEqual({ userId: C, alreadyEnded: true });
   });
 });

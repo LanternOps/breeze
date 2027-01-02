@@ -1,759 +1,321 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
-import { DeviceCell } from '../shared/list';
-import NetworkChangeDetailModal from './NetworkChangeDetailModal';
-import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
-import {
-  eventTypeConfig,
-  formatDateTime,
-  mapNetworkChangeEvent,
-  type NetworkChangeEvent,
-  type NetworkEventType
-} from './networkTypes';
+import { formatNumber } from '@/lib/i18n/format';
+import { usePermissions } from '@/lib/permissions';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { useAskedRows } from '../billing/shared/useAskedRows';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import { showToast } from '../shared/Toast';
+import { LoadErrorState, StateRegion } from '../shared/states';
+import AcknowledgeChangesDialog from './AcknowledgeChangesDialog';
+import { flatFilterSupports } from './discoveryListFilter';
+import LoadMoreRows from './LoadMoreRows';
+import NetworkChangeDetailModal from './NetworkChangeDetailModal';
+import { CHANGES_PREFIX, CHANGE_LEGACY_KEYS, CHANGE_RULES, askedChanges, changesQuery, withAnyState } from './networkChangeFilter';
+import NetworkChangeList from './NetworkChangeList';
+import { CHANGES_PAGE_SIZE } from './networkChangePages';
+import NetworkChangesEmpty from './NetworkChangesEmpty';
+import type { NetworkChangeEvent } from './networkTypes';
+import { useChangeProfiles, useNetworkChanges } from './useNetworkChanges';
 
-type SiteOption = {
-  id: string;
-  name: string;
-};
-
-type ProfileOption = {
-  id: string;
-  name: string;
-  siteId: string | null;
-  recordsChanges: boolean;
-};
+const NO_CHANGES: NetworkChangeEvent[] = [];
 
 type NetworkChangesPanelProps = {
   currentOrgId: string | null;
-  siteOptions: SiteOption[];
+  siteOptions: Array<{ id: string; name: string }>;
   timezone?: string;
+  /**
+   * The site the page's hash names (`#changes/site/<id>`). With `onSiteChange`
+   * the hash owns the site filter: the dropdown shows it and writes it back.
+   */
+  siteId?: string;
+  onSiteChange?: (siteId: string | null, resetFilters?: boolean) => void;
+  /** The page has not cleared reads yet (its site is still resolving): fetch nothing. */
+  readsHeld?: boolean;
 };
-
-type FilterState = {
-  siteId: string;
-  profileId: string;
-  eventType: 'all' | NetworkEventType;
-  acknowledged: 'all' | 'true' | 'false';
-  since: string;
-};
-
-// Site filtering is owned by this panel's own filter select (the global
-// switcher no longer carries a site dimension).
-function createDefaultFilters(): FilterState {
-  return {
-    siteId: 'all',
-    profileId: 'all',
-    eventType: 'all',
-    acknowledged: 'false',
-    since: ''
-  };
-}
-
-async function extractError(response: Response, fallback: string): Promise<string> {
-  const data = await response.json().catch(() => null);
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>;
-    if (typeof record.error === 'string' && record.error.trim().length > 0) {
-      return record.error;
-    }
-    if (typeof record.message === 'string' && record.message.trim().length > 0) {
-      return record.message;
-    }
-  }
-  return `${fallback} (HTTP ${response.status})`;
-}
 
 export default function NetworkChangesPanel({
-  currentOrgId,
-  siteOptions,
-  timezone
+  currentOrgId, siteOptions, timezone, siteId, onSiteChange, readsHeld = false,
 }: NetworkChangesPanelProps) {
   const { t } = useTranslation('discovery');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [changes, setChanges] = useState<NetworkChangeEvent[]>([]);
-  const [profiles, setProfiles] = useState<ProfileOption[]>([]);
-  const [profilesLoaded, setProfilesLoaded] = useState(false);
-  const [profilesError, setProfilesError] = useState(false);
-  const [filters, setFilters] = useState<FilterState>(() => createDefaultFilters());
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
-  const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
-  const [bulkNotes, setBulkNotes] = useState('');
-  const [bulkWorking, setBulkWorking] = useState(false);
-  const [canAcknowledge, setCanAcknowledge] = useState(true);
-  const [canLinkDevice, setCanLinkDevice] = useState(true);
-  const [detailEventId, setDetailEventId] = useState<string | null>(null);
+  const supports = useMemo(() => flatFilterSupports(CHANGE_RULES, t('networkChangesPanel.filterNotHere')), [t]);
+  const filterState = useListFilterHash({ hashPrefix: CHANGES_PREFIX, legacyKeys: CHANGE_LEGACY_KEYS, supports });
+  const { filter, held, ready } = filterState;
+  const asked = useMemo(() => askedChanges(held ? null : filter), [filter, held]);
+
+  // The hash owns the site when the page hands it over; otherwise the dropdown's own state does.
+  const [ownSite, setOwnSite] = useState<string | null>(null);
+  const site = onSiteChange ? (siteId ?? null) : ownSite;
+  const chooseSite = (next: string | null) => {
+    // A baseline is one site's. The page takes it off with the site, in one step: Back brings both back.
+    if (onSiteChange) onSiteChange(next);
+    else setOwnSite(next);
+  };
+  const clearFilters = () => {
+    if (onSiteChange && site !== null) {
+      onSiteChange(null, true);
+      return;
+    }
+    setOwnSite(null);
+    filterState.clearFilters();
+  };
+
+  const scope = `${currentOrgId}|${site}`;
+  const query = ready && !held && !readsHeld ? changesQuery(currentOrgId, site, asked) : null;
+  const { loaded, loading, error: loadError, loadingMore, moreError, readAgain, readMore, markAcknowledged } = useNetworkChanges({ query, scope });
+  const changes = loaded?.rows ?? NO_CHANGES;
+  const { profiles, state: profilesState, error: profilesError, read: readProfiles } = useChangeProfiles(currentOrgId, readsHeld);
+
+  const { can } = usePermissions();
+  // Without the permission nothing is offered. Refused all the same: the panel says so.
+  const mayAcknowledge = can('alerts', 'acknowledge');
+  const mayLink = can('devices', 'write');
+  const [ackRefused, setAckRefused] = useState(false);
+  const [linkRefused, setLinkRefused] = useState(false);
+
   const linkedDeviceIds = useMemo(
-    () => [...new Set(changes.map((change) => change.linkedDeviceId).filter((id): id is string => !!id))],
-    [changes]
+    () => [...new Set(changes.flatMap(({ linkedDeviceId }) => (linkedDeviceId ? [linkedDeviceId] : [])))],
+    [changes],
   );
-  const linkedDeviceOptions = useDeviceOptions({
+  const { options: deviceOptions } = useDeviceOptions({
     orgId: currentOrgId ?? undefined,
     includeIds: linkedDeviceIds,
     enabled: linkedDeviceIds.length > 0,
   });
+  const devices = useMemo(() => new Map(deviceOptions.map(({ id, displayName, hostname }) => [
+    id, { name: deviceDisplayLabel(displayName, hostname, id), hostname },
+  ])), [deviceOptions]);
 
-  const fetchProfiles = useCallback(async () => {
-    setProfilesLoaded(false);
-    setProfilesError(false);
-    const params = new URLSearchParams();
-    if (currentOrgId) params.set('orgId', currentOrgId);
-    const query = params.toString();
+  // As it was opened, for when a read no longer holds it: the note typed in its dialog is still being written.
+  const [opened, setOpened] = useState<{ change: NetworkChangeEvent; atLink: boolean; scope: string } | null>(null);
+  const openedChange = opened?.scope === scope ? changes.find(({ id }) => id === opened.change.id) ?? opened.change : null;
 
+  /** `inDialog`: the dialog shows the failure itself, so no toast says it too. */
+  const acknowledge = async (id: string, notes?: string, inDialog = false) => {
     try {
-      const response = await fetchWithAuth(`/discovery/profiles${query ? `?${query}` : ''}`);
-      if (!response.ok) {
-        throw new Error(await extractError(response, stableT('networkChangesPanel.errors.loadProfileFilters')));
-      }
-
-      const payload = await response.json();
-      const items = Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload)
-          ? payload
-          : [];
-
-      const mapped: ProfileOption[] = items
-        .map((row: Record<string, unknown>) => {
-          const id = typeof row.id === 'string' ? row.id : null;
-          const name = typeof row.name === 'string' ? row.name : null;
-          if (!id || !name) return null;
-          // A profile records discovery-scan change events only when the master
-          // Alerting switch is on AND at least one recording sub-toggle is set —
-          // the worker gates each insert on `enabled && alertOn{New,Changed,...}`
-          // (assetApproval.ts), so `enabled: true` with every sub-toggle off
-          // still records nothing. Mirror that here so the hint stays accurate.
-          const alert = (row.alertSettings && typeof row.alertSettings === 'object')
-            ? row.alertSettings as Record<string, unknown>
-            : null;
-          const recordsChanges = !!(alert
-            && alert.enabled === true
-            && [alert.alertOnNew, alert.alertOnChanged, alert.alertOnDisappeared]
-              .some((flag) => flag === true));
-          const siteId = typeof row.siteId === 'string' ? row.siteId : null;
-          return { id, name, siteId, recordsChanges };
-        })
-        .filter((row: ProfileOption | null): row is ProfileOption => row !== null);
-
-      setProfiles(mapped);
-      setProfilesLoaded(true);
-    } catch (profilesFetchError) {
-      // Mark the profiles fetch as settled-with-error so the empty state
-      // resolves to the generic message (not a perpetual spinner, not the
-      // setup CTA). Re-throw so the Promise.all catch still surfaces the banner.
-      setProfilesError(true);
-      throw profilesFetchError;
-    }
-  }, [currentOrgId, stableT]);
-
-  const fetchChanges = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      const params = new URLSearchParams();
-      if (currentOrgId) params.set('orgId', currentOrgId);
-      if (filters.siteId !== 'all') params.set('siteId', filters.siteId);
-      if (filters.profileId !== 'all') params.set('profileId', filters.profileId);
-      if (filters.eventType !== 'all') params.set('eventType', filters.eventType);
-      if (filters.acknowledged !== 'all') params.set('acknowledged', filters.acknowledged);
-      if (filters.since.trim()) {
-        const parsed = new Date(filters.since);
-        if (!Number.isNaN(parsed.getTime())) {
-          params.set('since', parsed.toISOString());
-        }
-      }
-      params.set('limit', '200');
-
-      const response = await fetchWithAuth(`/network/changes?${params.toString()}`);
-      if (!response.ok) {
-        throw new Error(await extractError(response, stableT('networkChangesPanel.errors.loadChanges')));
-      }
-
-      const payload = await response.json();
-      const rows = Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload)
-          ? payload
-          : [];
-
-      const mapped: NetworkChangeEvent[] = rows
-        .map((row: unknown) => mapNetworkChangeEvent(row))
-        .filter((row: NetworkChangeEvent | null): row is NetworkChangeEvent => row !== null);
-
-      setChanges(mapped);
-      setSelectedEventIds((previous) => {
-        const valid = new Set(mapped.map((row) => row.id));
-        return new Set([...previous].filter((id) => valid.has(id)));
+      await runAction({
+        request: () => fetchWithAuth(`/network/changes/${id}/acknowledge`, { method: 'POST', body: JSON.stringify(notes ? { notes } : {}) }),
+        errorFallback: t('networkChangesPanel.errors.acknowledgeEvent'),
+        successMessage: t('networkChangesPanel.messages.eventAcknowledged'),
+        suppressErrorToast: () => inDialog,
+        onUnauthorized: handleSessionExpired,
       });
-    } catch (fetchError) {
-      setError(fetchError instanceof Error ? fetchError.message : stableT('networkChangesPanel.errors.loadChanges'));
-    } finally {
-      setLoading(false);
+    } catch (failure) {
+      if (failure instanceof ActionError && failure.status === 403) setAckRefused(true);
+      throw failure;
     }
-  }, [currentOrgId, filters, stableT]);
-
-  useEffect(() => {
-    fetchProfiles().catch((fetchError) => {
-      setError(fetchError instanceof Error ? fetchError.message : t('networkChangesPanel.errors.loadMetadata'));
-    });
-  }, [fetchProfiles]);
-
-  useEffect(() => {
-    fetchChanges();
-  }, [fetchChanges]);
-
-  const profileById = useMemo(
-    () => new Map(profiles.map((profile) => [profile.id, profile])),
-    [profiles]
-  );
-
-  // Discovery-scan change events are only recorded for profiles that have
-  // Alerting enabled with a recording sub-toggle on (assetApproval.ts gates
-  // `shouldAlert` on `alertSettings.enabled && alertOn*`, and discoveryWorker.ts
-  // only inserts a network_change_event when `shouldAlert` is true). Surface
-  // that prerequisite in the empty state so an empty Changes tab isn't misread
-  // as a bug. Assumes the profile list from /discovery/profiles is complete
-  // (it is currently unpaginated).
-  const alertingPrerequisite = useMemo<
-    { state: 'profile-disabled' | 'all-disabled'; profileName?: string } | null
-  >(() => {
-    if (profiles.length === 0) return null;
-
-    if (filters.profileId !== 'all') {
-      const selected = profileById.get(filters.profileId);
-      if (selected && !selected.recordsChanges) {
-        return { state: 'profile-disabled', profileName: selected.name };
-      }
-      return null;
-    }
-
-    // No specific profile selected: scope the check to the active site filter so
-    // a disabled site isn't masked by an enabled profile elsewhere in the org.
-    const inScope = filters.siteId === 'all'
-      ? profiles
-      : profiles.filter((profile) => profile.siteId === filters.siteId);
-    if (inScope.length > 0 && inScope.every((profile) => !profile.recordsChanges)) {
-      return { state: 'all-disabled' };
-    }
-    return null;
-  }, [profiles, profileById, filters.profileId, filters.siteId]);
-
-  const deviceById = useMemo(
-    () => new Map(linkedDeviceOptions.options.map((device) => [device.id, {
-      id: device.id,
-      label: device.displayName ?? device.hostname,
-    }])),
-    [linkedDeviceOptions.options]
-  );
-
-  const detailEvent = useMemo(
-    () => changes.find((change) => change.id === detailEventId) ?? null,
-    [changes, detailEventId]
-  );
-
-  const selectableEventIds = useMemo(
-    () => changes.filter((change) => !change.acknowledged).map((change) => change.id),
-    [changes]
-  );
-
-  const selectedUnacknowledgedIds = useMemo(
-    () => selectableEventIds.filter((id) => selectedEventIds.has(id)),
-    [selectableEventIds, selectedEventIds]
-  );
-
-  const allSelectableSelected = selectableEventIds.length > 0
-    && selectableEventIds.every((id) => selectedEventIds.has(id));
-
-  const toggleSelectAll = () => {
-    setSelectedEventIds((previous) => {
-      const next = new Set(previous);
-      if (allSelectableSelected) {
-        for (const id of selectableEventIds) next.delete(id);
-      } else {
-        for (const id of selectableEventIds) next.add(id);
-      }
-      return next;
-    });
+    settled.current.add(id);
+    markAcknowledged([id]);
+    // It leaves the list of the unacknowledged ones, and its dialog goes with it.
+    if (inDialog && asked.state === 'unacknowledged') setOpened(null);
+    await readAgain();
   };
 
-  const toggleRowSelection = (eventId: string) => {
-    setSelectedEventIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(eventId)) {
-        next.delete(eventId);
-      } else {
-        next.add(eventId);
-      }
-      return next;
-    });
-  };
-
-  const acknowledgeEvent = useCallback(async (eventId: string, notes?: string) => {
-    setError(null);
-    setInfo(null);
-
-    const response = await fetchWithAuth(`/network/changes/${eventId}/acknowledge`, {
-      method: 'POST',
-      body: JSON.stringify(notes ? { notes } : {})
-    });
-
-    if (!response.ok) {
-      if (response.status === 403) {
-        setCanAcknowledge(false);
-      }
-      throw new Error(await extractError(response, t('networkChangesPanel.errors.acknowledgeEvent')));
-    }
-
-    setInfo(t('networkChangesPanel.messages.eventAcknowledged'));
-    await fetchChanges();
-  }, [fetchChanges, t]);
-
-  const linkDevice = useCallback(async (eventId: string, deviceId: string) => {
-    setError(null);
-    setInfo(null);
-
-    const response = await fetchWithAuth(`/network/changes/${eventId}/link-device`, {
-      method: 'POST',
-      body: JSON.stringify({ deviceId })
-    });
-
-    if (!response.ok) {
-      if (response.status === 403) {
-        setCanLinkDevice(false);
-      }
-      throw new Error(await extractError(response, t('networkChangesPanel.errors.linkDevice')));
-    }
-
-    setInfo(t('networkChangesPanel.messages.deviceLinked'));
-    await fetchChanges();
-  }, [fetchChanges, t]);
-
-  const handleBulkAcknowledge = async () => {
-    if (selectedUnacknowledgedIds.length === 0) return;
-
-    setBulkWorking(true);
-    setError(null);
-    setInfo(null);
-
+  const linkDevice = async (id: string, deviceId: string) => {
     try {
-      const trimmedNotes = bulkNotes.trim();
-      const response = await fetchWithAuth('/network/changes/bulk-acknowledge', {
-        method: 'POST',
-        body: JSON.stringify({
-          eventIds: selectedUnacknowledgedIds,
-          ...(trimmedNotes ? { notes: trimmedNotes } : {})
-        })
+      await runAction({
+        request: () => fetchWithAuth(`/network/changes/${id}/link-device`, { method: 'POST', body: JSON.stringify({ deviceId }) }),
+        errorFallback: t('networkChangesPanel.errors.linkDevice'),
+        successMessage: t('networkChangesPanel.messages.deviceLinked'),
+        suppressErrorToast: () => true,
+        onUnauthorized: handleSessionExpired,
       });
-
-      if (!response.ok) {
-        if (response.status === 403) {
-          setCanAcknowledge(false);
-        }
-        throw new Error(await extractError(response, t('networkChangesPanel.errors.acknowledgeSelected')));
-      }
-
-      const payload = await response.json().catch(() => null);
-      const acknowledgedCount = payload && typeof payload === 'object' && typeof (payload as { acknowledgedCount?: unknown }).acknowledgedCount === 'number'
-        ? (payload as { acknowledgedCount: number }).acknowledgedCount
-        : selectedUnacknowledgedIds.length;
-
-      setInfo(t('networkChangesPanel.messages.acknowledgedCount', { count: acknowledgedCount }));
-      setSelectedEventIds(new Set());
-      setBulkNotes('');
-      await fetchChanges();
-    } catch (bulkError) {
-      setError(bulkError instanceof Error ? bulkError.message : t('networkChangesPanel.errors.acknowledgeSelected'));
-    } finally {
-      setBulkWorking(false);
+    } catch (failure) {
+      if (failure instanceof ActionError && failure.status === 403) setLinkRefused(true);
+      throw failure;
     }
+    setOpened((now) => (now?.change.id === id ? { ...now, change: { ...now.change, linkedDeviceId: deviceId } } : now));
+    await readAgain();
   };
 
-  // Row pieces shared by the desktop table and the mobile cards.
-  const renderSelectCheckbox = (change: NetworkChangeEvent) => (
-    <input
-      type="checkbox"
-      checked={selectedEventIds.has(change.id)}
-      onChange={() => toggleRowSelection(change.id)}
-      disabled={change.acknowledged}
-      className="h-4 w-4 rounded border disabled:opacity-40"
-    />
+  const rowsOf = useCallback(
+    (ids: readonly string[]) => changes.filter((change) => !change.acknowledged && ids.includes(change.id)),
+    [changes],
   );
+  // A question is about the list it was asked in: another filter, site or organization closes it.
+  const questionScope = `${scope}|${query}`;
+  const currentScope = useRef(questionScope);
+  currentScope.current = questionScope;
+  const { asked: question, ask, close } = useAskedRows<'acknowledge', NetworkChangeEvent>(questionScope, rowsOf);
+  // One that was acknowledged by itself meanwhile is neither named nor sent, also when it has left the list.
+  const settled = useRef(new Set<string>());
+  const toAcknowledge = question
+    ? question.rows.filter(({ id }) => !settled.current.has(id) && !changes.some((change) => change.id === id && change.acknowledged))
+    : [];
+  // Kept when the question is closed without an answer, as the text in it is the person's.
+  const [note, setNote] = useState('');
+  const [acknowledging, setAcknowledging] = useState(false);
 
-  const renderEventInfo = (change: NetworkChangeEvent) => {
-    const type = eventTypeConfig[change.eventType];
-    return (
-      <>
-        <div className="flex items-center gap-2">
-          <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${type.color}`}>
-            {t(/* i18n-dynamic */ `networkEvents.type.${change.eventType}`)}
-          </span>
-          <span className="font-mono text-sm">{change.ipAddress}</span>
-        </div>
-        <div className="mt-1 text-xs text-muted-foreground">
-          {change.hostname ?? t('networkChangesPanel.unknownHost')} • {change.macAddress ?? t('networkChangesPanel.noMac')}
-        </div>
-      </>
-    );
+  const acknowledgeTicked = async () => {
+    if (!question || acknowledging) return;
+    const ids = toAcknowledge.map(({ id }) => id);
+    const notes = note.trim();
+    const errorFallback = t('networkChangesPanel.errors.acknowledgeSelected');
+    setAcknowledging(true);
+    let sent = 0;
+    let count = 0;
+    try {
+      // The route takes one page of events at a time.
+      while (sent < ids.length) {
+        const eventIds = ids.slice(sent, sent + CHANGES_PAGE_SIZE);
+        count += await runAction<number>({
+          request: () => fetchWithAuth('/network/changes/bulk-acknowledge', {
+            method: 'POST',
+            body: JSON.stringify({ eventIds, ...(notes ? { notes } : {}) }),
+          }),
+          errorFallback,
+          parseSuccess: (data) => {
+            const acknowledged = (data as { acknowledgedCount?: unknown } | null)?.acknowledgedCount;
+            return typeof acknowledged === 'number' ? acknowledged : eventIds.length;
+          },
+          onUnauthorized: handleSessionExpired,
+        });
+        sent += eventIds.length;
+        markAcknowledged(eventIds);
+      }
+      setNote('');
+      close();
+    } catch (failure) {
+      if (failure instanceof ActionError && failure.status === 403) {
+        setAckRefused(true);
+        close();
+      } else if (currentScope.current === questionScope) {
+        // The question stays, about those that are left.
+        ask('acknowledge', ids.slice(sent));
+      }
+      handleActionError(failure, errorFallback);
+    } finally {
+      setAcknowledging(false);
+    }
+    if (sent === 0) return;
+    showToast({ type: 'success', message: t('networkChangesPanel.messages.acknowledgedCount', { count }) });
+    await readAgain();
   };
 
-  const renderStatusBadge = (change: NetworkChangeEvent) => (
-    <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
-        change.acknowledged
-          ? 'bg-success/15 text-success border-success/30'
-          : 'bg-warning/15 text-warning border-warning/30'
-      }`}
-    >
-      {change.acknowledged ? t('networkChangesPanel.status.acknowledged') : t('networkChangesPanel.status.unacknowledged')}
-    </span>
+  const countText = !loaded
+    ? null
+    : !loaded.more
+      ? t('networkChangesPanel.eventsLoaded', { count: changes.length })
+      : loaded.total === null
+        ? t('networkChangesPanel.eventsLoadedMore', { shown: formatNumber(changes.length) })
+        : t('networkChangesPanel.eventsLoadedOf', { shown: formatNumber(changes.length), total: formatNumber(loaded.total) });
+  const errorState = loadError && (
+    <LoadErrorState error={loadError} onRetry={() => void readAgain()} title={t('networkChangesPanel.errors.loadChanges')} testId="changes-load-error" />
   );
-
-  const renderActions = (change: NetworkChangeEvent) => (
-    <div className="flex items-center justify-end gap-2">
-      <button
-        type="button"
-        onClick={() => setDetailEventId(change.id)}
-        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
-      >
-        <Info className="h-3.5 w-3.5" />
-        {t('networkChangesPanel.actions.details')}
-      </button>
-      {!change.acknowledged && canAcknowledge && (
-        <button
-          type="button"
-          onClick={() => {
-            acknowledgeEvent(change.id).catch((ackError) => {
-                setError(ackError instanceof Error ? ackError.message : t('networkChangesPanel.errors.acknowledgeEvent'));
-            });
-          }}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          {t('networkChangesPanel.actions.ack')}
-        </button>
-      )}
-      {canLinkDevice && (
-        <button
-          type="button"
-          onClick={() => setDetailEventId(change.id)}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
-        >
-          <Link2 className="h-3.5 w-3.5" />
-          {t('networkChangesPanel.actions.link')}
-        </button>
-      )}
-    </div>
-  );
-
-  const renderLinkedDevice = (change: NetworkChangeEvent) => {
-    const id = change.linkedDeviceId;
-    if (!id) return t('networkChangesPanel.notLinked');
-    return <DeviceCell device={{ id, name: deviceById.get(id)?.label ?? id }} showOrg={false} />;
-  };
-
-  const genericEmptyState = (
-    <span className="text-sm text-muted-foreground">{t('networkChangesPanel.empty.filtered')}</span>
-  );
-
-  // Don't render the *terminal* empty state until BOTH fetches have settled.
-  // The changes fetch (`loading`) and the profiles fetch (`profilesLoaded` /
-  // `profilesError`) run as independent effects; without this gate a genuine
-  // no-profiles org briefly flashes the generic "no events" copy before the
-  // setup CTA appears once profiles resolve. While profiles are still in
-  // flight (neither loaded nor errored) we keep showing the loading row.
-  const profilesSettled = profilesLoaded || profilesError;
-  const emptyStateResolving = changes.length === 0 && (loading || !profilesSettled);
-
-  // Reached only once profiles have settled (the gate above intercepts the
-  // still-loading case). When `profilesLoaded` is false here, it means the
-  // profiles fetch errored — fall through to the generic message rather than
-  // the setup CTA.
-  const renderEmptyState = () =>
-    !profilesLoaded ? genericEmptyState : profiles.length === 0 ? (
-      <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-no-profiles-hint">
-        <div className="space-y-1">
-          <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noProfilesTitle')}</p>
-          <p>
-            {t('networkChangesPanel.empty.noProfilesDescription')}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            if (typeof window !== 'undefined') window.location.hash = 'profiles';
-          }}
-          className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-          data-testid="changes-create-profile"
-        >
-          {t('networkChangesPanel.actions.goToProfiles')}
-        </button>
-      </div>
-    ) : alertingPrerequisite ? (
-      <div className="mx-auto max-w-xl space-y-1 text-sm text-muted-foreground" data-testid="changes-alerting-hint">
-        <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
-        <p>
-          {alertingPrerequisite.state === 'profile-disabled'
-            ? t('networkChangesPanel.empty.profileAlertingDisabled', { profile: alertingPrerequisite.profileName })
-            : t('networkChangesPanel.empty.alertingDisabled')}
-          {' '}<span className="font-medium text-foreground">{t('networkChangesPanel.empty.enableAlerting')}</span>{' '}
-          {t('networkChangesPanel.empty.enableAlertingSuffix')}
-        </p>
-      </div>
-    ) : genericEmptyState;
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">{t('networkChangesPanel.title')}</h2>
-            <p className="text-sm text-muted-foreground">
-              {t('networkChangesPanel.description')}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => fetchChanges()}
-            className="ml-auto inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-          >
-            <RefreshCw className="h-4 w-4" />
-            {t('common:actions.refresh')}
-          </button>
+    <div className="rounded-lg border bg-card p-6 shadow-xs">
+      <div className="flex flex-wrap items-center gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{t('networkChangesPanel.title')}</h2>
+          <p className="text-sm text-muted-foreground">{t('networkChangesPanel.description')}</p>
         </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('common:labels.site')}</label>
-            <select
-              aria-label={t('common:labels.site')}
-              value={filters.siteId}
-              onChange={(event) => setFilters((previous) => ({ ...previous, siteId: event.target.value }))}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">{t('networkChangesPanel.options.allSites')}</option>
-              {siteOptions.map((site) => (
-                <option key={site.id} value={site.id}>
-                  {site.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.profile')}</label>
-            <select
-              aria-label={t('networkChangesPanel.fields.profile')}
-              value={filters.profileId}
-              onChange={(event) => setFilters((previous) => ({ ...previous, profileId: event.target.value }))}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">{t('networkChangesPanel.options.allProfiles')}</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.eventType')}</label>
-            <select
-              value={filters.eventType}
-              onChange={(event) => setFilters((previous) => ({ ...previous, eventType: event.target.value as FilterState['eventType'] }))}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">{t('networkChangesPanel.options.allTypes')}</option>
-              <option value="new_device">{t('networkEvents.type.new_device')}</option>
-              <option value="device_disappeared">{t('networkEvents.type.device_disappeared')}</option>
-              <option value="device_changed">{t('networkEvents.type.device_changed')}</option>
-              <option value="rogue_device">{t('networkEvents.type.rogue_device')}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.acknowledged')}</label>
-            <select
-              value={filters.acknowledged}
-              onChange={(event) => setFilters((previous) => ({ ...previous, acknowledged: event.target.value as FilterState['acknowledged'] }))}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">{t('common:labels.all')}</option>
-              <option value="false">{t('networkChangesPanel.status.unacknowledged')}</option>
-              <option value="true">{t('networkChangesPanel.status.acknowledged')}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.since')}</label>
-            <input
-              type="datetime-local"
-              value={filters.since}
-              onChange={(event) => setFilters((previous) => ({ ...previous, since: event.target.value }))}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            />
-          </div>
-        </div>
-
-        <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-          <button
-            type="button"
-            onClick={() => setFilters(createDefaultFilters())}
-            className="rounded-md border px-2 py-1 hover:bg-muted"
-          >
-            {t('networkChangesPanel.actions.resetFilters')}
-          </button>
-          <span>{t('networkChangesPanel.eventsLoaded', { count: changes.length })}</span>
-        </div>
-
-        {!canAcknowledge && (
-          <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
-            {t('networkChangesPanel.permissionAcknowledge')}
-          </div>
-        )}
-        {!canLinkDevice && (
-          <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
-            {t('networkChangesPanel.permissionLink')}
-          </div>
-        )}
-
-        {error && (
-          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-        {info && (
-          <div className="mt-4 rounded-md border border-green-500/40 bg-green-500/10 px-3 py-2 text-sm text-green-700">
-            {info}
-          </div>
-        )}
-
-        <div className="mt-4 flex flex-col gap-2 rounded-md border bg-muted/20 p-3 lg:flex-row lg:items-center">
-          <div className="text-sm">
-            {t('networkChangesPanel.selectedUnacknowledged', { count: selectedUnacknowledgedIds.length })}
-          </div>
-          <input
-            type="text"
-            value={bulkNotes}
-            onChange={(event) => setBulkNotes(event.target.value)}
-            placeholder={t('networkChangesPanel.placeholders.bulkNotes')}
-            className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-          <button
-            type="button"
-            onClick={handleBulkAcknowledge}
-            disabled={!canAcknowledge || bulkWorking || selectedUnacknowledgedIds.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            {bulkWorking ? t('networkChangesPanel.actions.acknowledging') : t('networkChangesPanel.actions.acknowledgeSelected')}
-          </button>
-        </div>
-
-        <ResponsiveTable
-          className="mt-6"
-          table={
-            <table className="min-w-full divide-y">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={allSelectableSelected}
-                      onChange={toggleSelectAll}
-                      className="h-4 w-4 rounded border"
-                    />
-                  </th>
-                  <th className="px-4 py-3">{t('networkChangesPanel.columns.event')}</th>
-                  <th className="px-4 py-3">{t('networkChangesPanel.fields.profile')}</th>
-                  <th className="px-4 py-3">{t('networkChangesPanel.columns.detected')}</th>
-                  <th className="px-4 py-3">{t('common:labels.status')}</th>
-                  <th className="px-4 py-3">{t('networkChangesPanel.columns.linkedDevice')}</th>
-                  <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {emptyStateResolving ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                      {t('networkChangesPanel.loading')}
-                    </td>
-                  </tr>
-                ) : changes.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-6 text-center">
-                      {renderEmptyState()}
-                    </td>
-                  </tr>
-                ) : (
-                  changes.map((change) => {
-                    const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
-
-                    return (
-                      <tr key={change.id} className="transition hover:bg-muted/40">
-                        <td className="px-4 py-3">{renderSelectCheckbox(change)}</td>
-                        <td className="px-4 py-3">{renderEventInfo(change)}</td>
-                        <td className="px-4 py-3 text-sm">{profileName}</td>
-                        <td className="px-4 py-3 text-sm">{formatDateTime(change.detectedAt, timezone)}</td>
-                        <td className="px-4 py-3">{renderStatusBadge(change)}</td>
-                        <td className="px-4 py-3 text-sm">{renderLinkedDevice(change)}</td>
-                        <td className="px-4 py-3">{renderActions(change)}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          }
-          cards={
-            emptyStateResolving ? (
-              <DataCard>
-                <p className="py-2 text-center text-sm text-muted-foreground">{t('networkChangesPanel.loading')}</p>
-              </DataCard>
-            ) : changes.length === 0 ? (
-              <DataCard>
-                <div className="py-2 text-center">{renderEmptyState()}</div>
-              </DataCard>
-            ) : (
-              changes.map((change) => {
-                const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
-
-                return (
-                  <DataCard key={change.id}>
-                    <div className="flex items-start gap-3">
-                      <div className="mt-0.5 shrink-0">{renderSelectCheckbox(change)}</div>
-                      <div className="min-w-0 flex-1">{renderEventInfo(change)}</div>
-                    </div>
-                    <div className="mt-3 space-y-2 border-t pt-3">
-                      <CardField label={t('networkChangesPanel.fields.profile')}>{profileName}</CardField>
-                      <CardField label={t('networkChangesPanel.columns.detected')}>{formatDateTime(change.detectedAt, timezone)}</CardField>
-                      <CardField label={t('common:labels.status')}>{renderStatusBadge(change)}</CardField>
-                      <CardField label={t('networkChangesPanel.columns.linkedDevice')}>{renderLinkedDevice(change)}</CardField>
-                    </div>
-                    <CardActions>{renderActions(change)}</CardActions>
-                  </DataCard>
-                );
-              })
-            )
-          }
-        />
+        <button
+          type="button"
+          onClick={() => void readAgain()}
+          className="ml-auto inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {t('common:actions.refresh')}
+        </button>
       </div>
 
+      {[ackRefused && t('networkChangesPanel.permissionAcknowledge'), linkRefused && t('networkChangesPanel.permissionLink')].map((text) => text && (
+        <div key={text} role="alert" className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">{text}</div>
+      ))}
+      <StateRegion label={t('networkChangesPanel.title')}>
+        {profilesError && (
+          <div className="mt-4">
+            <LoadErrorState
+              error={profilesError}
+              onRetry={() => void readProfiles()}
+              title={t('networkChangesPanel.errors.loadProfileFilters')}
+              size="sm"
+              testId="changes-profiles-error"
+            />
+          </div>
+        )}
+      </StateRegion>
+
+      <div className="mt-4">
+        <NetworkChangeList
+          changes={changes}
+          more={loaded?.more ?? false}
+          countText={countText}
+          // An organization without profiles is told how to start, so "no events" waits for both answers.
+          // Neither rows nor a failure to tell of: the session has ended, and the sign-in is on its way.
+          loading={loading || (!loaded && !loadError) || (changes.length === 0 && profilesState === 'loading')}
+          error={loaded || loading ? null : loadError}
+          staleError={loaded ? loadError : null}
+          errorState={errorState}
+          onRetry={readAgain}
+          outdated={loaded !== null && loaded.key !== query}
+          listKey={scope}
+          filterState={filterState}
+          supports={supports}
+          asked={asked}
+          onClearFilters={clearFilters}
+          siteId={site}
+          siteOptions={siteOptions}
+          onSite={chooseSite}
+          profiles={profiles}
+          profileNamesState={profilesState}
+          devices={devices}
+          timezone={timezone}
+          mayAcknowledge={mayAcknowledge}
+          mayLink={mayLink}
+          acknowledgeOff={ackRefused ? t('networkChangesPanel.permissionAcknowledge') : undefined}
+          linkOff={linkRefused ? t('networkChangesPanel.permissionLink') : undefined}
+          onDetails={(change) => setOpened({ change, atLink: false, scope })}
+          onLink={(change) => setOpened({ change, atLink: true, scope })}
+          onAcknowledge={({ id }) => acknowledge(id).catch((failure) => handleActionError(failure, t('networkChangesPanel.errors.acknowledgeEvent')))}
+          onAcknowledgeTicked={(ids) => ask('acknowledge', ids)}
+          empty={(
+            <NetworkChangesEmpty
+              asked={asked}
+              siteId={site}
+              profiles={profiles}
+              profilesKnown={profilesState === 'known'}
+              onShowAcknowledged={() => filterState.setFilter(withAnyState(filter))}
+              onClearFilters={clearFilters}
+            />
+          )}
+        />
+        {loaded?.more && (
+          <LoadMoreRows
+            onLoadMore={() => void readMore()}
+            busy={loadingMore}
+            waiting={loading}
+            error={moreError}
+            errorTitle={t('networkChangesPanel.errors.loadMore')}
+            note={t('networkChangesPanel.pagerCountsLoaded')}
+            testId="changes-load-more"
+          />
+        )}
+      </div>
+
+      <AcknowledgeChangesDialog
+        changes={toAcknowledge.length > 0 ? toAcknowledge : null}
+        note={note}
+        onNote={setNote}
+        busy={acknowledging}
+        onClose={close}
+        onConfirm={() => void acknowledgeTicked()}
+      />
       <NetworkChangeDetailModal
-        open={detailEvent !== null}
-        event={detailEvent}
+        open={openedChange !== null}
+        event={openedChange}
+        startAtLink={opened?.atLink}
         timezone={timezone}
         currentOrgId={currentOrgId}
-        canAcknowledge={canAcknowledge}
-        canLinkDevice={canLinkDevice}
-        onClose={() => setDetailEventId(null)}
-        onAcknowledge={acknowledgeEvent}
+        canAcknowledge={mayAcknowledge && !ackRefused}
+        canLinkDevice={mayLink && !linkRefused}
+        onClose={() => setOpened(null)}
+        onAcknowledge={(id, notes) => acknowledge(id, notes, true)}
         onLinkDevice={linkDevice}
       />
     </div>

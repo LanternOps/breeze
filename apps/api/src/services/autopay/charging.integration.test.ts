@@ -2,7 +2,7 @@ import '../../__tests__/integration/setup';
 import { toMinorUnits } from '../stripeMoney';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withDbAccessContext, hasDbAccessContext } from '../../db';
 import { createPartner, createOrganization, createUser } from '../../__tests__/integration/db-utils';
 import { partners, invoices, orgAutopayEnrollments, orgPaymentMethods, invoiceAutopaySchedules,
@@ -1303,6 +1303,134 @@ it('orphan notice sweep retries missing contacts and canceled notices', async ()
   const [notice]=await withSystemDbAccessContext(()=>db.select().from(billingNoticeOutbox).where(eq(billingNoticeOutbox.id,saved.noticeOutboxId!)));
   expect(notice?.status).toBe('pending');
 });
+/** The notice was handed to the mail provider (or not: nobody knows) and the worker stopped before it recorded that. */
+async function stoppedNotice(leaseEnded: Date) {
+  const f=await fixture();
+  await withSystemDbAccessContext(async()=>{
+    await db.update(invoiceAutopaySchedules).set({state:'awaiting_notice',noticeSentAt:null}).where(eq(invoiceAutopaySchedules.id,f.schedule.id));
+    await db.update(billingNoticeOutbox).set({status:'sending',sentAt:null,attempts:1,lastError:'Delivery acknowledgement pending',nextAttemptAt:leaseEnded})
+      .where(eq(billingNoticeOutbox.id,f.notice.id));
+  });
+  return f;
+}
+it('a payment whose notice worker stopped goes on after the lease, and is charged once', async () => {
+  const f=await stoppedNotice(new Date(Date.now()-60_000));
+  await deliverPendingFeeNotice(); // one (possibly second) notice mail
+  const noticed=await scheduleFor(f);
+  expect(noticed).toMatchObject({state:'scheduled',noticeOutboxId:f.notice.id});
+  expect(noticed.noticeSentAt).toBeInstanceOf(Date);
+  // The lead time runs from this mail, not from the one nobody could confirm.
+  expect(await attemptCollection(inputFor(f))).toMatchObject({outcome:'deferred',reason:'notice_lead'});
+  expect(provider.create).not.toHaveBeenCalled();
+  const aged=new Date(Date.now()-2*86_400_000);
+  await withSystemDbAccessContext(async()=>{
+    await db.update(billingNoticeOutbox).set({sentAt:aged}).where(eq(billingNoticeOutbox.id,f.notice.id));
+    await db.update(invoiceAutopaySchedules).set({noticeSentAt:aged,collectOn:new Date().toISOString().slice(0,10)}).where(eq(invoiceAutopaySchedules.id,f.schedule.id));
+  });
+  // Two runs at once, a later tick of both jobs, then one more run: one attempt, one provider charge.
+  const runs=await Promise.all([attemptCollection(inputFor(f)),attemptCollection(inputFor(f))]);
+  expect(runs.filter(r=>r.outcome==='created')).toHaveLength(1);
+  registerAutopayNoticeHandlers();
+  expect(await dispatchPendingBillingNotices(new Date(Date.now()+3_600_000))).toEqual({sent:0,failed:0});
+  await attemptCollection(inputFor(f));
+  expect(await attempts(f.invoice.id)).toHaveLength(1);
+  expect(provider.create).toHaveBeenCalledTimes(1);
+  expect(provider.confirm).toHaveBeenCalledTimes(1);
+});
+it('a late first worker cannot schedule or charge again after another one took the notice over', async () => {
+  const f=await stoppedNotice(new Date(Date.now()-60_000));
+  registerAutopayNoticeHandlers();
+  let release!:()=>void; const held=new Promise<void>(resolve=>{release=resolve;});
+  let started!:()=>void; const running=new Promise<void>(resolve=>{started=resolve;});
+  const sendEmail=vi.fn(async()=>{ if(sendEmail.mock.calls.length===1){started();await held;} });
+  const mail=vi.spyOn(emailModule,'getEmailService').mockReturnValue({sendEmail} as unknown as NonNullable<ReturnType<typeof emailModule.getEmailService>>);
+  try {
+    const slow=dispatchPendingBillingNotices();
+    await running;
+    await withSystemDbAccessContext(()=>db.update(billingNoticeOutbox).set({nextAttemptAt:new Date(Date.now()-1000)}).where(eq(billingNoticeOutbox.id,f.notice.id)));
+    expect(await dispatchPendingBillingNotices()).toEqual({sent:1,failed:0});
+    const taken=await scheduleFor(f);
+    release();
+    expect(await slow).toEqual({sent:0,failed:0});
+    expect(await scheduleFor(f)).toEqual(taken);
+  } finally { mail.mockRestore(); }
+});
+/** What API v0.134.0 and older select, copied: such a version can run beside this one, or again after a rollback. */
+const previousVersion={
+  sweepOrphanAutopayNotices:()=>withSystemDbAccessContext(()=>db.select({id:invoiceAutopaySchedules.id}).from(invoiceAutopaySchedules)
+    .where(and(eq(invoiceAutopaySchedules.state,'awaiting_notice'),
+      sql`NOT EXISTS (SELECT 1 FROM billing_notice_outbox n WHERE n.id=${invoiceAutopaySchedules.noticeOutboxId}
+          AND n.status IN ('pending','sending'))`))),
+  dispatchPendingBillingNotices:(now:Date)=>withSystemDbAccessContext(()=>db.select({id:billingNoticeOutbox.id}).from(billingNoticeOutbox).where(and(
+    inArray(billingNoticeOutbox.status,['pending','sending']),
+    sql`NOT (${billingNoticeOutbox.status} = 'sending' AND ${billingNoticeOutbox.sentAt} IS NULL AND ${billingNoticeOutbox.lastError} IS NOT DISTINCT FROM ${'Delivery acknowledgement pending'})`,
+    or(isNull(billingNoticeOutbox.nextAttemptAt),lte(billingNoticeOutbox.nextAttemptAt,now)))))
+};
+const noticeFor=(id:string)=>withSystemDbAccessContext(async()=>(await db.select().from(billingNoticeOutbox).where(eq(billingNoticeOutbox.id,id)))[0]!);
+/** A stopped notice older than the takeover limit, after the pass that puts its payment on hold. */
+async function heldPayment() {
+  const f=await stoppedNotice(new Date(Date.now()-25*3_600_000));
+  const staff=await createUser({partnerId:f.partner.id,withMembership:true});
+  registerAutopayNoticeHandlers();
+  const sendEmail=vi.fn();
+  const mail=vi.spyOn(emailModule,'getEmailService').mockReturnValue({sendEmail} as unknown as NonNullable<ReturnType<typeof emailModule.getEmailService>>);
+  const {sweepOrphanAutopayNotices}=await import('./scheduler');
+  try {
+    expect(await dispatchPendingBillingNotices()).toEqual({sent:0,failed:1});
+    // The orphan pass re-plans a payment whose notice is gone. It must leave this one to a person.
+    await sweepOrphanAutopayNotices();
+    // Held once: a later pass has nothing to do and nothing to report.
+    expect(await dispatchPendingBillingNotices(new Date(Date.now()+48*3_600_000))).toEqual({sent:0,failed:0});
+    expect(sendEmail).not.toHaveBeenCalled();
+  } finally { mail.mockRestore(); }
+  return {...f,staff};
+}
+it('a payment whose notice was stopped for more than 24 hours is held for staff: no mail, no new notice, no charge', async () => {
+  const f=await heldPayment();
+  expect(await scheduleFor(f)).toMatchObject({state:'awaiting_notice',stateReason:'delivery_failed',noticeOutboxId:f.notice.id,noticeSentAt:null});
+  await runAutopayCollection();
+  expect(provider.create).not.toHaveBeenCalled();
+  const told=await withSystemDbAccessContext(()=>db.select().from(userNotifications).where(eq(userNotifications.userId,f.staff.id)));
+  expect(told).toHaveLength(1);
+  expect(told[0]).toMatchObject({link:`/billing/invoices/${f.invoice.id}`,priority:'high'});
+  // Exclude, then include: the way for staff to start it again with a fresh notice.
+  const {setInvoiceAutopayExcluded}=await import('./invoiceControls');
+  await withSystemDbAccessContext(()=>setInvoiceAutopayExcluded(db,f.invoice.id,true,f.actor));
+  await withSystemDbAccessContext(()=>setInvoiceAutopayExcluded(db,f.invoice.id,false,f.actor));
+  const again=await scheduleFor(f);
+  expect(again).toMatchObject({state:'awaiting_notice',stateReason:null});
+  expect(again.noticeOutboxId).not.toBe(f.notice.id);
+  // Nothing waits for the old notice any more, so the next pass closes it. The new one goes out once.
+  await deliverPendingFeeNotice();
+  expect(await noticeFor(f.notice.id)).toMatchObject({status:'cancelled',sentAt:null});
+  expect(await scheduleFor(f)).toMatchObject({state:'scheduled',noticeOutboxId:again.noticeOutboxId});
+});
+it('the previous version leaves a held payment alone as well', async () => {
+  const f=await heldPayment();
+  expect((await previousVersion.sweepOrphanAutopayNotices()).map(r=>r.id)).not.toContain(f.schedule.id);
+  expect((await previousVersion.dispatchPendingBillingNotices(new Date(Date.now()+48*3_600_000))).map(r=>r.id)).not.toContain(f.notice.id);
+  expect(await noticeFor(f.notice.id)).toMatchObject({status:'sending',lastError:'Delivery acknowledgement pending'});
+});
+it('staff can still email the invoice of a held payment, and see that it needs attention', async () => {
+  const f=await heldPayment();
+  const {listAutopayEnrollments}=await import('./enrollmentViews');
+  const {getCustomerInvoiceAutopay}=await import('./customerInvoiceStatus');
+  const {sendInvoiceEmail}=await import('../invoicePdf');
+  await withSystemDbAccessContext(()=>db.update(billingNoticeOutbox).set({rendered:{...f.notice.rendered as object,
+    frozen:{enqueuedAt:new Date(Date.now()-26*3_600_000).toISOString()}}}).where(eq(billingNoticeOutbox.id,f.notice.id)));
+  const [listed]=await listAutopayEnrollments(f.actor,f.org.id);
+  expect(listed!.awaitingNotice).toMatchObject({count:1,reason:'delivery_failed',invoiceId:f.invoice.id});
+  // The client is not promised an automatic payment that waits for staff.
+  const client=await withSystemDbAccessContext(()=>getCustomerInvoiceAutopay(db,{invoiceId:f.invoice.id,orgId:f.org.id}));
+  expect(client.status).toMatchObject({state:'delayed',reason:'on_hold',canPayNow:true});
+  const sendEmail=vi.fn();
+  const mail=vi.spyOn(emailModule,'getEmailService').mockReturnValue({sendEmail} as unknown as NonNullable<ReturnType<typeof emailModule.getEmailService>>);
+  try {
+    const sent=await withSystemDbAccessContext(()=>sendInvoiceEmail(f.invoice.id,f.actor,{includePdf:false}));
+    expect(sent).toMatchObject({emailed:true,recipients:['billing@example.test']});
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  } finally { mail.mockRestore(); }
+});
 it.each(['paid','void'] as const)('closes a live schedule for an externally %s invoice', async status=>{
   const f=await fixture();
   await withSystemDbAccessContext(()=>db.update(invoices).set({status}).where(eq(invoices.id,f.invoice.id)));
@@ -1430,6 +1558,59 @@ it.each(['charging_disabled','stripe_unavailable'] as const)('resumes a real due
  });
  await runAutopayCollection(new Date(now.getTime()+86_400_000));
  expect((await attempts(f.invoice.id))[0]?.state).toBe('processing');expect(provider.create).toHaveBeenCalledOnce();
+});
+it.each([
+ ['America/Los_Angeles',0],['UTC',1],['Pacific/Auckland',1],['Mars/Olympus',1],
+] as const)('charges on the announced day of the partner, never the evening before: %s',async(timezone,early)=>{
+ const f=await fixture();const day=f.schedule.collectOn!;
+ await withSystemDbAccessContext(()=>db.update(partners).set({timezone}).where(eq(partners.id,f.partner.id)));
+ // 01:26 UTC is still the evening before in Los Angeles; 08:26 UTC is that day there too.
+ expect(await runAutopayCollection(new Date(`${day}T01:26:00Z`))).toMatchObject({attempted:early});
+ expect(await attempts(f.invoice.id)).toHaveLength(early);
+ await runAutopayCollection(new Date(`${day}T08:26:00Z`));
+ expect(await attempts(f.invoice.id)).toHaveLength(1);
+ expect(provider.create).toHaveBeenCalledOnce();
+});
+const moveZone=(f:Awaited<ReturnType<typeof fixture>>,timezone:string)=>withSystemDbAccessContext(()=>
+ db.update(partners).set({timezone}).where(eq(partners.id,f.partner.id)));
+const dayAfter=(day:string,days:number)=>new Date(Date.parse(`${day}T00:00:00Z`)+days*86_400_000).toISOString().slice(0,10);
+it('a late charge is not held back by the evening rule',async()=>{
+ const f=await fixture();await moveZone(f,'America/Los_Angeles');
+ // The runs of the announced day were missed: it is 17:26 or 18:26 on that day there, and already the next day in UTC.
+ expect(await runAutopayCollection(new Date(`${dayAfter(f.schedule.collectOn!,1)}T01:26:00Z`))).toMatchObject({attempted:1});
+ expect(provider.create).toHaveBeenCalledOnce();
+});
+it('a due retry is not held back by the evening rule',async()=>{
+ const f=await fixture();await moveZone(f,'America/Los_Angeles');
+ const today=f.schedule.collectOn!;const firstAt=new Date(`${dayAfter(today,-3)}T00:00:00Z`);
+ await withSystemDbAccessContext(async()=>{
+  await db.insert(invoiceCollectionAttempts).values({orgId:f.org.id,invoiceId:f.invoice.id,scheduleId:f.schedule.id,paymentMethodId:f.method.id,
+   attemptNo:1,principalAmount:'100.00',feeAmount:'0.00',currency:'USD',idempotencyKey:`retry-${randomUUID()}`,state:'failed',
+   failureClass:'soft',failureCode:'card_declined',initiatedBy:'scheduler',createdAt:firstAt,updatedAt:firstAt});
+  await db.update(invoiceAutopaySchedules).set({state:'retry_scheduled',stateReason:'soft',attemptCount:1,
+   collectOn:dayAfter(today,-3),nextAttemptAt:new Date(`${today}T00:00:00Z`)}).where(eq(invoiceAutopaySchedules.id,f.schedule.id));
+ });
+ expect(await runAutopayCollection(new Date(`${today}T01:26:00Z`))).toMatchObject({attempted:1});
+ expect(await attempts(f.invoice.id)).toHaveLength(2);
+ expect(provider.create).toHaveBeenCalledOnce();
+});
+it('a time zone changed between the notice and the charge: charged once, not early',async()=>{
+ const west=await fixture();const day=west.schedule.collectOn!;
+ await moveZone(west,'America/Los_Angeles'); // was UTC when the notice went out
+ expect(await runAutopayCollection(new Date(`${day}T01:26:00Z`))).toMatchObject({attempted:0});
+ expect(await runAutopayCollection(new Date(`${day}T08:26:00Z`))).toMatchObject({attempted:1});
+ await moveZone(west,'Pacific/Auckland');
+ await runAutopayCollection(new Date(`${dayAfter(day,1)}T01:26:00Z`));
+ expect(await attempts(west.invoice.id)).toHaveLength(1);
+ expect(provider.create).toHaveBeenCalledOnce();
+});
+it('a time zone moved ahead of UTC after the notice does not bring the charge forward',async()=>{
+ const east=await fixture();const day=east.schedule.collectOn!;
+ await moveZone(east,'Pacific/Auckland');
+ expect(await runAutopayCollection(new Date(`${dayAfter(day,-1)}T20:26:00Z`))).toMatchObject({attempted:0}); // already the day there
+ expect(await runAutopayCollection(new Date(`${day}T00:26:00Z`))).toMatchObject({attempted:1});
+ await runAutopayCollection(new Date(`${day}T08:26:00Z`));
+ expect(await attempts(east.invoice.id)).toHaveLength(1);
 });
 it('requires a fresh notice when terms changed during a charging deferral',async()=>{
  const f=await fixture();const now=new Date();

@@ -1,0 +1,7 @@
+{
+  "identifier": "linux-fullscreen",
+  "description": "The Linux viewer makes its session window full screen, not the page",
+  "platforms": ["linux"],
+  "windows": ["session-*"],
+  "permissions": ["core:window:allow-set-fullscreen"]
+}

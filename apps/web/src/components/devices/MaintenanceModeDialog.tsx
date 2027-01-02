@@ -4,7 +4,9 @@ import { AlertTriangle, Wrench } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import {
   canonicalMaintenanceResource,
   MAINTENANCE_DURATION_OPTIONS,
@@ -132,9 +134,7 @@ export default function MaintenanceModeDialog({
         });
       } catch (err) {
         setError(
-          err instanceof StepUpMintError || err instanceof Error
-            ? err.message
-            : t('maintenanceModeDialog.genericError'),
+          stepUpErrorMessage(t, err, tier !== 'passkey', t('maintenanceModeDialog.genericError')),
         );
         return;
       }
@@ -202,7 +202,7 @@ export default function MaintenanceModeDialog({
     reasonValid && !submitting && (phase === 'form' || tier === 'passkey' || code.length === 6);
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} maxWidth="lg" className="p-6">
+    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={title} maxWidth="lg" className="p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning/10">
           <Wrench className="h-5 w-5 text-warning" aria-hidden="true" />
@@ -303,6 +303,7 @@ export default function MaintenanceModeDialog({
                     maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={submitOnEnter(canSubmit, handleSubmit)}
                     disabled={submitting}
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import '@/lib/i18n';
-import { ArrowLeft, Bot, Clock, Download, ExternalLink, Loader2 } from 'lucide-react';
+import { Clock, Download, ExternalLink, Loader2 } from 'lucide-react';
 import RunSummaryMarkdown from './RunSummaryMarkdown';
 import { fetchWithAuth } from '../../stores/auth';
 import { exportReport, getBrowserTimezone } from '../reports/reportExport';
@@ -13,8 +14,15 @@ import RunArtifactsSection from './RunArtifactsSection';
 import RunWorkspaceSection from './RunWorkspaceSection';
 import RunChainSection, { analysisScopeLabel } from './RunChainSection';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
-import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
+import type { StatusPillRole } from '../billing/shared/statusPillRoles';
+import ReadFailed from '../shared/ReadFailed';
+import { RecordFacts, RecordPage, type RecordFact, type RecordHeaderSpec, type RecordStatus } from '../shared/record';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { DeviceCell } from '../shared/list';
+import { reportRunHref } from '../reports/series/listModel';
+import { RunTrigger } from './RunTrigger';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import {
   AI_SWEEP_KINDS,
   AI_SWEEP_SEVERITIES,
@@ -41,9 +49,10 @@ import type {
   SweepProposalReason,
 } from '@breeze/shared';
 import { TicketProposalCard } from './TicketProposalCard';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
 import { isStoppableRunStatus, stopReasonLabel, useStopRun } from './StopRunControl';
+import { RunAgainButton, useCanRunAgain } from './RunAgainControl';
+import { runFailureReason } from './runFailureReason';
 
 interface RunDetailPageProps {
   runId: string;
@@ -56,6 +65,12 @@ const TERMINAL_RUN_STATUSES = new Set<AiAgentRunStatus>([
 ]);
 function isLiveRunStatus(status: AiAgentRunStatus): boolean {
   return !TERMINAL_RUN_STATUSES.has(status);
+}
+
+/** The colour of the runs list, in the five roles of a record's status. */
+function statusRole(status: AiAgentRunStatus): StatusPillRole {
+  const tone = runStatusTone(status);
+  return tone === 'muted' || tone === 'accent' ? 'neutral' : tone;
 }
 
 const DETAIL_POLL_INTERVAL_MS = 5_000;
@@ -301,7 +316,7 @@ function RunProgressList({
             data-testid={`run-detail-progress-${entry.ordinal}`}
           >
             <span className="text-xs tabular-nums text-muted-foreground">
-              {new Date(entry.at).toLocaleTimeString()}
+              {formatTime(entry.at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </span>
             <span>{entry.label}</span>
           </li>
@@ -657,7 +672,7 @@ function PatchPlanItem({
         <span className="text-xs text-muted-foreground">{patchItemClassLabel(t, item.class)}</span>
         {item.deviceHostname && (
           <span className="text-xs font-medium" data-testid={`ai-agent-run-patch-item-${item.index}-device`}>
-            {item.deviceHostname}
+            <EntityLink kind="device" id={item.deviceId ?? ''} name={item.deviceHostname} tone="primary" />
           </span>
         )}
         {item.patchCount > 0 && (
@@ -990,10 +1005,13 @@ function evidenceHostnameFallback(evidence: AiAgentRunSweepFindingDto['evidence'
 /** A finding's device, as a link to the device itself when the sweep resolved
  *  one — the id is otherwise a dead end (UI critique finding #2). */
 function SweepFindingDevice({ finding, className }: { finding: AiAgentRunSweepFindingDto; className?: string }) {
-  const hostname = finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence);
-  if (!hostname) return <>—</>;
-  if (!finding.deviceId) return <>{hostname}</>;
-  return <DeviceCell device={{ id: finding.deviceId, name: hostname }} showOrg={false} className={className} />;
+  const name = deviceDisplayLabel(
+    finding.deviceDisplayName,
+    finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence),
+  );
+  if (!name) return <>—</>;
+  if (!finding.deviceId) return <>{name}</>;
+  return <DeviceCell device={{ id: finding.deviceId, name, hostname: finding.deviceHostname }} showOrg={false} className={className} />;
 }
 
 /**
@@ -1384,6 +1402,9 @@ function ExposureBudgetCard({ orgId, kind, t }: { orgId: string; kind: string; t
   );
 }
 
+/** With its gaps, so that a banner is not drawn anew when one above it goes away; none at all when all are gaps. */
+const withBanners = (banners: ReactNode[]): ReactNode[] => (banners.some(Boolean) ? banners : []);
+
 /**
  * Wave 6 PR 1 (#3828) — the execution-trace run detail: `GET
  * /ai/agents/runs/:runId`. Renders the stitched `AiAgentRunDetailDto` — the
@@ -1395,31 +1416,36 @@ function ExposureBudgetCard({ orgId, kind, t }: { orgId: string; kind: string; t
  *
  * UI critique fix: while `run.status` is still live (queued/running/
  * awaiting_approval), the page silently re-fetches every
- * `DETAIL_POLL_INTERVAL_MS` — without flipping the full-page `loading` state,
- * which would otherwise blank the whole page every 5 seconds — so an
- * in-flight run's trace/ledger/status update without a manual reload.
- * Polling stops once the run reaches a terminal status and pauses while the
- * tab is hidden.
+ * `DETAIL_POLL_INTERVAL_MS` — without flipping the page to its loading state,
+ * which would otherwise blank it every 5 seconds — so an in-flight run's
+ * trace/ledger/status update without a manual reload. Polling stops once the
+ * run reaches a terminal status and pauses while the tab is hidden.
  */
 export default function RunDetailPage({ runId }: RunDetailPageProps) {
+  // Keyed: nothing of one run passes to the next.
+  return <RunRecord key={runId} runId={runId} />;
+}
+
+const RUNS_HREF = '/ai-agents/runs';
+
+function RunRecord({ runId }: RunDetailPageProps) {
   const { t } = useTranslation('settings');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [run, setRun] = useState<AiAgentRunDetailDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [notFound, setNotFound] = useState(false);
+  const [status, setStatus] = useState<RecordStatus>('loading');
+  // When the shown run was read, and whether an update failed since.
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [downloadingNarrative, setDownloadingNarrative] = useState(false);
   const [narrativeDownloadError, setNarrativeDownloadError] = useState<string>();
   const [downloadingFleetDesign, setDownloadingFleetDesign] = useState(false);
   const [fleetDesignDownloadError, setFleetDesignDownloadError] = useState<string>();
 
-  // Monotonic request id shared by `load` and `refreshSilently` (review
-  // finding P2-2, #4187 critique — same pattern as RunsListPage's
-  // `fetchPage`/`pollListSilently`): whichever of the two started most
-  // recently wins, so a poll response that resolves after a newer `load()`
-  // (e.g. the user hit Retry, or the runId changed) can't regress the page,
-  // and out-of-order poll responses can't either.
+  // Monotonic request id (review finding P2-2, #4187 critique): whichever read
+  // started most recently wins, so a poll response that resolves after a newer
+  // read can't regress the page, and out-of-order poll responses can't either.
   const requestIdRef = useRef(0);
+  // The newest read has no answer yet.
+  const readingRef = useRef(false);
   // Guards every setState here against firing after unmount.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -1429,96 +1455,75 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     };
   }, []);
 
-  const load = useCallback(async () => {
+  /**
+   * `silent`: the background poll, and the re-read after a Stop. It never goes
+   * through the loading state (that would blank the page on every tick), and
+   * when it gets no answer the run stays on screen, the page says how old it
+   * is, and the next tick tries again.
+   */
+  const load = useCallback(async (silent = false) => {
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
-    setLoading(true);
-    setError(undefined);
-    setNotFound(false);
-    try {
-      const response = await fetchWithAuth(`/ai/agents/runs/${runId}`);
-      if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (response.status === 404) {
-        setNotFound(true);
+    readingRef.current = true;
+    const isCurrent = () => mountedRef.current && requestId === requestIdRef.current;
+    const fail = (failure: LoadError | null) => {
+      if (!failure) return; // an ended session: the auth redirect is on its way
+      // 403 and 404 are the server's answer about this run, so it goes from the screen.
+      const refused = failure.kind === 'notFound' || failure.kind === 'forbidden';
+      if (silent && !refused) {
+        setRefreshFailed(true);
         return;
       }
+      setRun(null);
+      setStatus(failure);
+    };
+    if (!silent) setStatus('loading');
+    try {
+      const response = await fetchWithAuth(`/ai/agents/runs/${runId}`);
+      if (!isCurrent()) return;
       if (!response.ok) {
-        setError(stableT('aiAgentsPage.runs.detail.errors.load'));
+        fail(loadErrorFromStatus(response.status));
         return;
       }
       const body = (await response.json()) as { data?: AiAgentRunDetailDto };
-      if (!mountedRef.current || requestId !== requestIdRef.current) return;
+      if (!isCurrent()) return;
       if (!body.data) {
-        setError(stableT('aiAgentsPage.runs.detail.errors.load'));
+        fail({ kind: 'error', retryable: true });
         return;
       }
       setRun(body.data);
-    } catch {
-      if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      setError(stableT('aiAgentsPage.runs.detail.errors.load'));
+      setStatus('ready');
+      setReadAt(new Date().toISOString());
+      setRefreshFailed(false);
+    } catch (err) {
+      if (!isCurrent()) return;
+      console.error('[run-detail] load failed', runId, err);
+      fail(loadErrorFromThrown(err));
     } finally {
-      if (mountedRef.current && requestId === requestIdRef.current) setLoading(false);
+      if (requestId === requestIdRef.current) readingRef.current = false;
     }
-  }, [runId, stableT]);
+  }, [runId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  /**
-   * Background poll: refetches the run detail without touching `loading` (a
-   * silent refresh — flipping `loading` here would blank the whole page on
-   * every tick). Best-effort: a failed poll just tries again next tick,
-   * leaving whatever is currently on screen alone. Shares `requestIdRef`
-   * with `load` (review finding P2-2) so an older response landing after a
-   * newer one — from either function — is discarded instead of overwriting
-   * fresher data; `mountedRef` guards against setting state after unmount.
-   */
-  const refreshSilently = useCallback(async () => {
-    requestIdRef.current += 1;
-    const requestId = requestIdRef.current;
-    try {
-      const response = await fetchWithAuth(`/ai/agents/runs/${runId}`);
-      if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (!response.ok) return;
-      const body = (await response.json()) as { data?: AiAgentRunDetailDto };
-      if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (body.data) setRun(body.data);
-    } catch {
-      // Best-effort background refresh; keep showing the last good data.
-    }
-  }, [runId]);
-
   useEffect(() => {
     if (!run || !isLiveRunStatus(run.status)) return undefined;
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') void refreshSilently();
+      // One at a time: a tick would make a read that takes longer than the interval obsolete, and so each after it.
+      if (document.visibilityState === 'visible' && !readingRef.current) void load(true);
     }, DETAIL_POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [run?.status, refreshSilently]);
+  }, [run?.status, load]);
 
   // #12951 — Stop. Whatever the server answered (stopped, or already no
   // longer live), re-read the run and show what it now says.
   const handleStopSettled = useCallback(() => {
-    void refreshSilently();
-  }, [refreshSilently]);
-  const stopRun = useStopRun({ onSettled: handleStopSettled });
-
-  /**
-   * UI critique finding #7 — the browser tab title was a static "Run Detail"
-   * (set in the Astro page shell) no matter which run was open, so a user
-   * with several run tabs open couldn't tell them apart. Set once the run
-   * has loaded; no [id].astro-level i18n precedent exists for this title to
-   * follow (checked: every AI Agents page passes a hardcoded English
-   * `DashboardLayout title`), so the static shell title is left alone and
-   * this effect overwrites it as soon as data is available.
-   */
-  useEffect(() => {
-    if (!run) return;
-    const agent = run.agentName ?? t('aiAgentsPage.runs.noAgent');
-    const started = run.startedAt ? formatDate(run.startedAt) : '—';
-    document.title = t('aiAgentsRuns.detail.pageTitle', { agent, started });
-  }, [run, t]);
+    void load(true);
+  }, [load]);
+  const stopRun = useStopRun({ onSettled: handleStopSettled, current: run });
+  const mayRunAgain = useCanRunAgain();
 
   /**
    * Phase 2 wave P2-3 (#4190) — "Download PDF" on the narrative section.
@@ -1595,71 +1600,555 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     }
   }, [run, t]);
 
-  if (loading) {
-    return (
-      <p className="text-sm text-muted-foreground" data-testid="run-detail-loading">
-        {t('aiAgentsPage.runs.detail.loading')}
-      </p>
-    );
-  }
+  const noAgent = t('aiAgentsPage.runs.noAgent');
+  // The title says it is a run and whose, so it is not mistaken for a device or organization page.
+  const titleOf = (shown: AiAgentRunDetailDto) => t('aiAgentsRuns.detail.header.title', { agent: shown.agentName ?? noAgent });
 
-  if (notFound) {
-    return (
-      <EmptyState
-        testId="run-detail-not-found"
-        title={t('aiAgentsPage.runs.detail.notFound')}
-        description={t('aiAgentsRuns.detail.notFoundDescription')}
-        secondary={
-          <a href="/ai-agents/runs" className="text-primary hover:underline">
-            {t('aiAgentsPage.runs.detail.back')}
-          </a>
-        }
-      />
-    );
-  }
-
-  if (error || !run) {
-    return (
-      <div data-testid="run-detail-error" className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error ?? t('aiAgentsPage.runs.detail.errors.load')}</p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+  const header = (shown: AiAgentRunDetailDto): RecordHeaderSpec<AiAgentRunDetailDto> => ({
+    title: titleOf(shown),
+    // `run-detail-scope` is the scope of the analysis, in the facts below.
+    testIds: { scope: 'run-detail-org' },
+    status: { label: statusLabel(t, shown.status), role: statusRole(shown.status) },
+    scope: { orgId: shown.orgId },
+    facts: runHeaderFacts(t, shown),
+    banners: withBanners([
+      // Not the layout's own notice: this one says how old the run on screen is.
+      refreshFailed && readAt && (
+        <ReadFailed
+          variant="warning"
+          message={t('aiAgentsRuns.detail.refreshFailed', { time: formatDateTime(readAt) })}
+          onRetry={() => load(true)}
+          testId="run-detail-refresh-failed"
+          retryTestId="run-detail-refresh-retry"
+        />
+      ),
+      (shown.status === 'failed' || shown.status === 'blocked') && (
+        <div
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          data-testid="run-detail-failure-reason"
         >
-          {t('aiAgentsPage.runs.retry')}
-        </button>
-      </div>
-    );
-  }
+          <p className="font-medium">
+            {shown.status === 'failed'
+              ? t('aiAgentsRuns.detail.failure.failedTitle')
+              : t('aiAgentsRuns.detail.failure.blockedTitle')}
+          </p>
+          <p>{runFailureReason(t, shown.errorCode)}</p>
+        </div>
+      ),
+    ]),
+    actions: [
+      {
+        id: 'stop',
+        label: t('aiAgentsRuns.stop.action'),
+        testId: 'run-stop-button',
+        permission: 'ai_agents:write',
+        surfaces: ['record'],
+        appliesTo: () => true,
+        visibleFor: (x) => isStoppableRunStatus(x.status),
+        confirm: 'destructive',
+        confirmation: 'own',
+        busy: stopRun.stoppingId !== null,
+        run: async () => stopRun.requestStop(shown),
+      },
+    ],
+    aside: mayRunAgain(shown) ? <RunAgainButton run={shown} /> : null,
+  });
 
+  const sections = (run: AiAgentRunDetailDto) => {
+    /**
+     * UI critique finding #2 — "Execution trace" and "Tool executions" can
+     * render the exact same single row under two different status
+     * vocabularies (an `executed` trace kind vs. an `AiToolStatus`). When
+     * every ledger row lines up 1:1, in order, with an `executed` trace entry
+     * for the same tool, the ledger collapses under the trace instead of
+     * repeating it. Any mismatch (a ledger row the trace lost, reordering, a
+     * different tool) falls back to rendering both in full — this is a
+     * display-only convenience, never a claim that the two are semantically
+     * identical.
+     */
+    const executedTraceTools = run.trace
+      .filter((entry): entry is Extract<AiAgentRunTraceEntryDto, { kind: 'executed' }> => entry.kind === 'executed')
+      .map((entry) => entry.tool);
+    const ledgerMatchesTrace =
+      run.ledger.length > 0
+      && executedTraceTools.length === run.ledger.length
+      && executedTraceTools.every((tool, index) => tool === run.ledger[index].toolName);
+
+    /**
+     * UI critique finding #5 — the exposure budget is a per-device allowance.
+     * A run that never touched a device (a ticket-triage or narrative run) has
+     * no exposure to report, and the card rendered "0 of 0 devices".
+     */
+    const runTouchedDevices = run.deviceId !== null
+      || (run.sweep?.findings.some((finding) => finding.deviceId !== null) ?? false);
+
+    return (
+      <>
+        <RunSummaryCard run={run} t={t} />
+
+        {run.orgId && run.agentKind && runTouchedDevices && (
+          <ExposureBudgetCard orgId={run.orgId} kind={run.agentKind} t={t} />
+        )}
+
+        {/* Phase 2 wave P2-4 (#4191, Task 12) — a `triage`-profile run's
+            ticket proposal. Null for every other profile, so the whole
+            section is absent rather than empty for them (same contract as
+            the sweep/narrative sections below). */}
+        {run.ticketProposal && (
+          <TicketProposalCard proposal={run.ticketProposal} intents={run.intents} t={t} />
+        )}
+
+        {/* Phase 2 wave P2-2 (#4189) — a `sweep`-profile run's findings. Null
+            for every `full`/`verdict`-profile run, so the whole section is
+            absent rather than empty for them. */}
+        {run.sweep && (
+          <section data-testid="ai-agent-run-sweep" className="rounded-lg border bg-card p-4">
+            <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.sweep.title')}</h2>
+
+            {/* UI critique finding #1 — this used to be a single comma-joined
+                sentence ("Checks: a, b, c, …") that ran to ~220ch for a
+                six-check sweep. A wrapped chip row reads at a glance and never
+                needs a measure cap. */}
+            {run.sweep.kinds.length > 0 && (
+              <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="ai-agent-run-sweep-kinds">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t('aiAgentsRuns.detail.sweep.checksLabel')}
+                </span>
+                {run.sweep.kinds.map((kind) => (
+                  <span key={kind} className={badgeClass('neutral', { size: 'sm' })}>
+                    {sweepKindLabel(t, kind)}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* UI critique finding #1 — the summary had no measure cap and ran
+                to ~188ch lines at the header card's full width. */}
+            <p className="mt-2 max-w-prose text-sm" data-testid="ai-agent-run-sweep-summary">
+              {run.sweep.summary}
+            </p>
+
+            {run.sweep.evidenceTruncated && (
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-sweep-truncated">
+                {t('aiAgentsPage.runs.sweep.evidenceTruncated')}
+              </p>
+            )}
+
+            {/* #4442 W05 — the per-DEVICE act roll-up. Absent for a disarmed
+                occurrence and for every pre-act-mode run, where no cohort was
+                computed and there is nothing truthful to say. The copy never
+                implies the cohort executes atomically: a member can still
+                degrade to a human approval on its own. */}
+            {run.sweep.actSummary && (
+              <p className="mt-2 text-sm text-muted-foreground" data-testid="ai-agent-run-sweep-act-summary">
+                {t('aiAgentsPage.runs.sweep.actSummary', {
+                  acted: run.sweep.actSummary.devicesActed,
+                  proposed: run.sweep.actSummary.devicesProposed,
+                })}
+              </p>
+            )}
+
+            {run.sweep.findings.length === 0 ? (
+              <p className="mt-2 text-sm text-muted-foreground">{t('aiAgentsPage.runs.sweep.empty')}</p>
+            ) : (
+              <>
+                {/* Below `md` the six-column table degraded into two visible
+                    columns behind a horizontal scrollbar (UI critique finding
+                    #7); the stacked list carries the same finding in reading
+                    order instead. Exactly one of the two is displayed — and
+                    therefore exposed to assistive tech — at any viewport. */}
+                <ul className="mt-3 divide-y md:hidden" data-testid="ai-agent-run-sweep-finding-cards">
+                  {run.sweep.findings.map((finding, index) => (
+                    <SweepFindingCard key={index} finding={finding} index={index} agentId={run.agentId} t={t} />
+                  ))}
+                </ul>
+                <div
+                  className="mt-3 hidden overflow-x-auto md:block"
+                  data-testid="ai-agent-run-sweep-findings-table-wrapper"
+                >
+                  <table className="min-w-full divide-y text-sm" data-testid="ai-agent-run-sweep-findings">
+                    <caption className="sr-only">{t('aiAgentsRuns.detail.sweep.caption')}</caption>
+                    <thead>
+                      <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.kind')}</th>
+                        <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.severity')}</th>
+                        <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.device')}</th>
+                        <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.title')}</th>
+                        <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.detail')}</th>
+                        <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.proposal')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {run.sweep.findings.map((finding, index) => (
+                        <SweepFindingRow key={index} finding={finding} index={index} agentId={run.agentId} t={t} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* AI patch agent W01 (#5747) — a `patch`-profile run's plan. Null for
+            every other profile and for a patch run that produced none, so the
+            whole section is absent rather than empty for them. */}
+        {run.patch && (
+          <section data-testid="ai-agent-run-patch" className="rounded-lg border bg-card p-4">
+            <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.patch.title')}</h2>
+
+            <p className="mt-2 max-w-prose text-sm" data-testid="ai-agent-run-patch-summary">
+              {run.patch.summary}
+            </p>
+
+            {run.patch.posture && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-patch-posture">
+                {t('aiAgentsPage.runs.patch.posture', {
+                  compliance: formatNumber(run.patch.posture.compliancePct),
+                  count: run.patch.posture.devicesAtRisk,
+                })}
+              </p>
+            )}
+
+            {/* W02 (#5748) — a one-line rollup so an operator doesn't have to
+                count dispositions in the item list below to know how many
+                install proposals turned into a real approval card. */}
+            {(run.patch.intentCreatedCount > 0 || run.patch.suppressedCount > 0 || run.patch.escalationCount > 0) && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-patch-counts">
+                {t('aiAgentsPage.runs.patch.counts', {
+                  created: run.patch.intentCreatedCount,
+                  suppressed: run.patch.suppressedCount,
+                })}
+                {/* W03 (#5749) — escalations are recorded, never minted, so they
+                    are counted separately from the approval-card rollup. */}
+                {run.patch.escalationCount > 0 && (
+                  <> · {t('aiAgentsPage.runs.patch.escalations', { count: run.patch.escalationCount })}</>
+                )}
+              </p>
+            )}
+
+            {run.patch.evidenceTruncated && (
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-patch-truncated">
+                {t('aiAgentsPage.runs.patch.evidenceTruncated')}
+              </p>
+            )}
+
+            {/* The finalizer's re-validation never completed, so NOTHING below
+                has been checked against the evidence or the devices' current
+                orgs. Driven off the items themselves rather than off
+                `errorCode`, so a plan that is unconfirmed for any future reason
+                still says so. Review finding on PR #5792: without this, a
+                failed persist rendered as a fully recorded plan. */}
+            {run.patch.items.length > 0 && run.patch.items.every((item) => item.disposition === null) && (
+              <p
+                className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-400"
+                data-testid="ai-agent-run-patch-unconfirmed"
+              >
+                {t('aiAgentsPage.runs.patch.unconfirmed')}
+              </p>
+            )}
+
+            {run.patch.items.length === 0 ? (
+              <p className="mt-2 text-sm text-muted-foreground" data-testid="ai-agent-run-patch-empty">
+                {t('aiAgentsPage.runs.patch.empty')}
+              </p>
+            ) : (
+              <ul className="mt-2 divide-y" data-testid="ai-agent-run-patch-items">
+                {run.patch.items.map((item) => (
+                  <PatchPlanItem
+                    key={item.index}
+                    item={item}
+                    intentStatus={run.intents.find((intent) => intent.id === item.intentId)?.status}
+                    t={t}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {/* Phase 2 wave P2-3 (#4190) — a `narrative`-profile run's weekly org
+            narrative. Null for every full/verdict/sweep run, so the whole
+            section is absent rather than empty for them. */}
+        {run.narrative && (
+          <section data-testid="ai-agent-run-narrative" className="rounded-lg border bg-card p-4">
+            <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.narrative.title')}</h2>
+
+            <p className="mt-2 text-sm font-medium" data-testid="ai-agent-run-narrative-headline">
+              {run.narrative.headline}
+            </p>
+
+            {run.narrative.periodStart && run.narrative.periodEnd && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-narrative-period">
+                {t('aiAgentsPage.runs.narrative.period', {
+                  // Date-only: the window is a calendar week, so a wall-clock
+                  // time on either end is noise the reader has to skip past.
+                  start: formatDate(run.narrative.periodStart),
+                  end: formatDate(run.narrative.periodEnd),
+                })}
+              </p>
+            )}
+
+            {run.narrative.contextTruncated && (
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-narrative-truncated">
+                {t('aiAgentsPage.runs.narrative.truncatedNote')}
+              </p>
+            )}
+
+            <div className="mt-3 space-y-3" data-testid="ai-agent-run-narrative-sections">
+              {run.narrative.sections.map((section, index) => (
+                <NarrativeSectionBlock key={section.key} section={section} index={index} />
+              ))}
+            </div>
+
+            {run.narrative.reportRunId && (
+              <div className="mt-3 flex flex-wrap items-center gap-4">
+                <a
+                  href={run.narrative.reportId
+                    ? reportRunHref(run.narrative.reportId, run.narrative.reportRunId)
+                    : '/reports'}
+                  data-testid="ai-agent-run-narrative-report-link"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                >
+                  {t('aiAgentsPage.runs.narrative.openReport')}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadNarrative()}
+                  disabled={downloadingNarrative}
+                  data-testid="ai-agent-run-narrative-download"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline disabled:opacity-50"
+                >
+                  {downloadingNarrative ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Download className="h-3 w-3" />
+                  )}
+                  {t('aiAgentsPage.runs.narrative.download')}
+                </button>
+              </div>
+            )}
+
+            {narrativeDownloadError && (
+              <p className="mt-2 text-xs text-destructive" data-testid="ai-agent-run-narrative-download-error">
+                {narrativeDownloadError}
+              </p>
+            )}
+
+            {run.narrativeDelivery && <NarrativeDeliverySummary delivery={run.narrativeDelivery} t={t} />}
+          </section>
+        )}
+
+        {/* #5806 — the delivery summary must render even when `run.narrative`
+            itself is null (e.g. the outcome payload was lost or `{}`) as long
+            as there is delivery evidence to show. When a narrative section
+            exists it already renders the summary above; this is the fallback
+            standalone section for the narrative-less case. */}
+        {!run.narrative
+          && run.narrativeDelivery
+          && (run.narrativeDelivery.total > 0 || run.narrativeDelivery.recipientsUnresolved) && (
+          <section className="rounded-lg border bg-card p-4">
+            <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.narrative.title')}</h2>
+            <NarrativeDeliverySummary delivery={run.narrativeDelivery} t={t} />
+          </section>
+        )}
+
+        {/* Fleet Designer (W01) — a `design`-profile run's report projection.
+            Null for every other profile, so the whole section is absent
+            rather than empty for them. */}
+        {run.fleetDesign && (
+          <section data-testid="ai-agent-run-fleet-design" className="rounded-lg border bg-card p-4">
+            <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.fleetDesign.title')}</h2>
+
+            <p className="mt-2 text-sm text-muted-foreground" data-testid="ai-agent-run-fleet-design-counts">
+              {t('aiAgentsPage.runs.fleetDesign.counts', {
+                functions: run.fleetDesign.functionCount,
+                watches: run.fleetDesign.watchCount,
+                rules: run.fleetDesign.ruleCount,
+              })}
+            </p>
+
+            {run.fleetDesign.generatedAt && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-fleet-design-generated-at">
+                {formatDate(run.fleetDesign.generatedAt)}
+              </p>
+            )}
+
+            {run.fleetDesign.evidenceTruncated && (
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-fleet-design-truncated">
+                {t('aiAgentsPage.runs.fleetDesign.truncatedNote')}
+              </p>
+            )}
+
+            {run.fleetDesign.reportRunId && (
+              <div className="mt-3 flex flex-wrap items-center gap-4">
+                <a
+                  href={`/ai-agents/fleet-design#${run.fleetDesign.reportRunId}`}
+                  data-testid="ai-agent-run-fleet-design-report-link"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                >
+                  {t('aiAgentsPage.runs.fleetDesign.openReport')}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadFleetDesign()}
+                  disabled={downloadingFleetDesign}
+                  data-testid="ai-agent-run-fleet-design-download"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline disabled:opacity-50"
+                >
+                  {downloadingFleetDesign ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Download className="h-3 w-3" />
+                  )}
+                  {t('aiAgentsPage.runs.fleetDesign.download')}
+                </button>
+              </div>
+            )}
+
+            {fleetDesignDownloadError && (
+              <p className="mt-2 text-xs text-destructive" data-testid="ai-agent-run-fleet-design-download-error">
+                {fleetDesignDownloadError}
+              </p>
+            )}
+          </section>
+        )}
+
+        <RunChainSection steps={run.chain} currentRunId={run.id} />
+        <RunWorkspaceSection workspace={run.workspace} />
+        <RunArtifactsSection artifacts={run.artifacts} orgId={run.orgId ?? null} />
+
+        <div className="rounded-lg border bg-card p-4">
+          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.trace.title')}</h2>
+          {/* UI critique finding #6: "Execution trace" and "Tool executions" can
+              render the same single row, so each says what it is FOR. Only when
+              populated — the empty state already explains the absence, and
+              saying both would double-mark it. */}
+          {run.trace.length > 0 && (
+            <p className="mt-1 text-xs text-muted-foreground" data-testid="run-detail-trace-description">
+              {t('aiAgentsRuns.detail.trace.description')}
+            </p>
+          )}
+          {run.trace.length === 0 ? (
+            <InCardEmpty
+              testId="run-detail-trace-empty"
+              title={t('aiAgentsPage.runs.detail.trace.empty')}
+              description={t('aiAgentsRuns.detail.trace.emptyDescription')}
+            />
+          ) : (
+            <ul data-testid="run-detail-trace" className="mt-2">
+              {run.trace.map((entry, index) => (
+                <TraceEntryRow key={`${entry.kind}-${index}`} entry={entry} index={index} t={t} />
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Fed by the SAME 5s poll as everything else on this page
+            (DETAIL_POLL_INTERVAL_MS) — `progress` rides on the run detail DTO.
+            Deliberately not an SSE subscription: the page has no stream, and
+            adding one for telemetry would be a second liveness mechanism to keep
+            in sync with the first. */}
+        <RunProgressList progress={run.progress} t={t} />
+
+        <div className="rounded-lg border bg-card p-4">
+          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.ledger.title')}</h2>
+          {run.ledger.length === 0 ? (
+            <InCardEmpty
+              testId="run-detail-ledger-empty"
+              title={t('aiAgentsPage.runs.detail.ledger.empty')}
+              description={t('aiAgentsRuns.detail.ledger.emptyDescription')}
+            />
+          ) : ledgerMatchesTrace ? (
+            // Finding #2 — every row here already appeared, in the same
+            // order, as an `executed` trace entry above. Collapsed rather
+            // than duplicated; still fully present for anyone who opens it.
+            <details className="mt-2" data-testid="run-detail-ledger-details">
+              <summary className="cursor-pointer text-sm text-muted-foreground">
+                {t('aiAgentsRuns.detail.ledger.collapsedSummary', { count: run.ledger.length })}
+              </summary>
+              <LedgerTable ledger={run.ledger} t={t} />
+            </details>
+          ) : (
+            <>
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="run-detail-ledger-description">
+                {t('aiAgentsRuns.detail.ledger.description')}
+              </p>
+              <LedgerTable ledger={run.ledger} t={t} />
+            </>
+          )}
+        </div>
+
+        <div className="rounded-lg border bg-card p-4">
+          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.intents.title')}</h2>
+          {run.intents.length === 0 ? (
+            <InCardEmpty
+              testId="run-detail-intents-empty"
+              title={t('aiAgentsPage.runs.detail.intents.empty')}
+              description={t('aiAgentsRuns.detail.intents.emptyDescription')}
+            />
+          ) : (
+            <ul data-testid="run-detail-intents" className="mt-2 space-y-1 text-sm">
+              {run.intents.map((intent) => (
+                <li key={intent.id} className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{intent.actionName}</span>
+                  <span className="text-xs text-muted-foreground">{intentStatusLabel(t, intent.status)}</span>
+                  {/* bare-hash-anchor-exempt: run detail is its own page, a real cross-page link */}
+                  <a href={`/approvals#intent-${intent.id}`} className="text-primary hover:underline">
+                    {t('aiAgentsPage.runs.detail.intents.viewAll')}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <div data-testid={run ? 'run-detail-page' : undefined}>
+      <RecordPage<AiAgentRunDetailDto>
+        // There is no link kind for a run; the header reads the kind only for an organization's own record.
+        kind="policy"
+        id={runId}
+        object={t('aiAgentsRuns.detail.object')}
+        home={{ href: RUNS_HREF, label: t('aiAgentsPage.runs.detail.back') }}
+        copy={{ errorTitle: t('aiAgentsPage.runs.detail.errors.load') }}
+        testId="run-detail"
+        record={run}
+        status={status}
+        reload={(opts) => load(opts?.silent)}
+        // The day is in the name of the browser tab: two runs of one agent are told apart.
+        context={(shown) => ({
+          orgId: shown.orgId,
+          label: [titleOf(shown), shown.startedAt && formatDate(shown.startedAt)].filter(Boolean).join(' · '),
+        })}
+        breadcrumbs={(shown) => [{ label: t('aiAgentsPage.runs.title'), href: RUNS_HREF }, { label: titleOf(shown) }]}
+        header={header}
+        body={sections}
+      />
+      {stopRun.dialog}
+    </div>
+  );
+}
+
+/**
+ * The line under the title: when the run started, how long it took, and what it
+ * left for a person to look at.
+ */
+function runHeaderFacts(t: TFunction<'settings'>, run: AiAgentRunDetailDto): ReactNode[] {
+  const muted = 'text-xs text-muted-foreground';
   const durationMs = run.startedAt && run.finishedAt
     ? new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()
     : null;
   const runIsLive = isLiveRunStatus(run.status);
-  const showStop = stopRun.canStop && isStoppableRunStatus(run.status);
   const stopReason = run.status === 'cancelled' ? stopReasonLabel(t, run.errorCode) : null;
-
-  /**
-   * UI critique finding #1c — everything this run left for a human to look
-   * at: sweep findings and tool calls it proposed but could not run.
-   * `no_action` is computed from the run's own remediation outcome, so a
-   * sweep that found six problems and proposed nothing it was allowed to
-   * execute still rolls up as "no action" — which the header must not
-   * present as "nothing to see here".
-   *
-   * Review finding #6: a `denied` trace entry is NOT a finding — for a
-   * read-only profile (verdict/sweep/narrative/triage) it's the guardrail
-   * working as intended, logged for every mutating tool the model even
-   * attempted (`runLoop.ts`'s `enforceReadOnlyProfile`). Counting it here
-   * inflated "N findings to review" with denials the operator never needs to
-   * act on; a `proposed` entry (one the run WOULD have executed if it had
-   * permission/budget) is the only trace kind that belongs alongside sweep
-   * findings.
-   */
-  // Server-computed by the same helper the runs list uses
-  // (`services/aiAgents/runFindings.ts`), so the two surfaces cannot badge
-  // one run with different numbers.
+  // UI critique finding #1c — computed by the server with the helper the runs
+  // list uses (`services/aiAgents/runFindings.ts`), so the two surfaces cannot
+  // badge one run with different numbers.
   const findingsToReview = run.findingsToReview;
   // Same rule as the runs list's `findingsOverrideActive`: any verdict that
   // is not already an attention-tone one understates a run that left
@@ -1667,681 +2156,157 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
   // becomes secondary text.
   const verdictUnderstatesFindings =
     findingsToReview > 0 && verdictTone(run.runVerdict ?? '') !== 'danger';
+  const exceeded = [
+    run.budgetExceeded && t('aiAgentsPage.runs.detail.flags.budgetExceeded'),
+    run.wallClockExceeded && t('aiAgentsPage.runs.detail.flags.wallClockExceeded'),
+    run.maxTurnsExceeded && t('aiAgentsPage.runs.detail.flags.maxTurnsExceeded'),
+  ].filter((flag): flag is string => Boolean(flag));
 
-  /**
-   * UI critique finding #2 — "Execution trace" and "Tool executions" can
-   * render the exact same single row under two different status
-   * vocabularies (an `executed` trace kind vs. an `AiToolStatus`). When
-   * every ledger row lines up 1:1, in order, with an `executed` trace entry
-   * for the same tool, the ledger collapses under the trace instead of
-   * repeating it. Any mismatch (a ledger row the trace lost, reordering, a
-   * different tool) falls back to rendering both in full — this is a
-   * display-only convenience, never a claim that the two are semantically
-   * identical.
-   */
-  const executedTraceTools = run.trace
-    .filter((entry): entry is Extract<AiAgentRunTraceEntryDto, { kind: 'executed' }> => entry.kind === 'executed')
-    .map((entry) => entry.tool);
-  const ledgerMatchesTrace =
-    run.ledger.length > 0
-    && executedTraceTools.length === run.ledger.length
-    && executedTraceTools.every((tool, index) => tool === run.ledger[index].toolName);
+  const facts: ReactNode[] = [
+    <span className="text-sm text-muted-foreground" data-testid="run-detail-header-started">
+      <span className="sr-only">{t('aiAgentsRuns.detail.header.startedLabel')}</span>
+      {run.startedAt ? formatTime(run.startedAt) : '—'}
+    </span>,
+    runIsLive && <LiveIndicator label={t('aiAgentsRuns.live.label')} />,
+    // Review finding #7: `run-detail-verdict-badge` is a stable wrapper present
+    // in BOTH branches, so "the verdict badge" never vanishes because the
+    // findings override fired; the findings badge has its own nested testid.
+    <span data-testid="run-detail-verdict-badge">
+      {verdictUnderstatesFindings ? (
+        <span data-testid="run-detail-findings-badge" className={badgeClass('warning', { size: 'sm' })}>
+          {t('aiAgentsRuns.detail.findings.badge', { count: findingsToReview })}
+        </span>
+      ) : (
+        <span className={badgeClass(verdictTone(run.runVerdict ?? ''), { size: 'sm' })}>
+          {verdictLabel(t, run.runVerdict, run.status)}
+        </span>
+      )}
+    </span>,
+    // P2-4 (#4191, Task 12) — the detail DTO carries no `profile` the page can
+    // badge, so `ticketProposal !== null` is the discriminator.
+    run.ticketProposal && (
+      <span data-testid="run-detail-profile-triage" className={badgeClass('muted', { size: 'sm' })}>
+        {t('aiAgentsPage.runs.profile.triage')}
+      </span>
+    ),
+    <span className={`inline-flex items-center gap-1 ${muted}`} data-testid="run-detail-header-duration">
+      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+      <span className="sr-only">{t('aiAgentsPage.runs.detail.labels.duration')}</span>
+      {formatDuration(durationMs)}
+    </span>,
+    // UI critique finding #8 — the machine's own call, which the findings badge overrides.
+    verdictUnderstatesFindings && (
+      <span className={muted} data-testid="run-detail-verdict-secondary">
+        {t('aiAgentsRuns.detail.header.machineVerdict', { verdict: verdictLabel(t, run.runVerdict, run.status) })}
+      </span>
+    ),
+    // #12951 — why a stopped run stopped: a person, or its agent being
+    // switched off. Any other cancellation reads as the badge alone.
+    stopReason && <span className={muted} data-testid="run-detail-stop-reason">{stopReason}</span>,
+    exceeded.length > 0 && (
+      <span className="flex flex-wrap gap-2" data-testid="run-detail-flags">
+        {exceeded.map((flag) => <span key={flag} className={badgeClass('warning', { size: 'sm' })}>{flag}</span>)}
+      </span>
+    ),
+  ];
+  return facts.filter(Boolean);
+}
 
-  /**
-   * UI critique finding #5 — the exposure budget is a per-device allowance.
-   * A run that never touched a device (a ticket-triage or narrative run) has
-   * no exposure to report, and the card rendered "0 of 0 devices".
-   */
-  const runTouchedDevices = run.deviceId !== null
-    || (run.sweep?.findings.some((finding) => finding.deviceId !== null) ?? false);
+/** What the agent found, in its own words, beside the facts of the run. */
+function RunSummaryCard({ run, t }: { run: AiAgentRunDetailDto; t: TFunction<'settings'> }) {
+  return (
+    <div className="rounded-lg border bg-card p-4">
+      {/* Two columns from `lg` only when there IS a summary for the facts to sit beside. */}
+      <div data-testid="run-detail-header-body" className={run.summary ? 'lg:flex lg:items-start lg:gap-8' : ''}>
+        {run.summary && (
+          <section className="min-w-0 max-w-prose max-lg:mb-4 lg:flex-1" aria-labelledby="run-detail-summary-heading">
+            <h2 id="run-detail-summary-heading" className="text-sm font-semibold">
+              {t('aiAgentsRuns.detail.summary.title')}
+            </h2>
+            <div className="mt-1.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]" data-testid="run-detail-summary">
+              <RunSummaryMarkdown markdown={run.summary} />
+            </div>
+          </section>
+        )}
+        <div className={run.summary ? 'lg:w-72 lg:flex-none' : undefined}>
+          <RecordFacts facts={runFacts(t, run)} layout={run.summary ? 'side' : 'grid'} testId="run-detail-meta" />
+        </div>
+      </div>
 
+      {/* Wave 6 PR 4 (#3828, Task 4) — anomaly-triggered runs are
+          device-bound (unlike ticket runs), so `deviceId` is always set
+          alongside `anomalyIncidentId` in practice; the guard covers the
+          same "moved/deleted reads as absent" edge case the API applies. */}
+      {run.anomalyIncidentId && run.deviceId && (
+        <a
+          href={`/devices/${run.deviceId}#anomalies`}
+          data-testid="run-detail-anomaly-link"
+          className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-sky-700 hover:underline dark:text-sky-400"
+        >
+          {t('aiAgentsPage.runs.detail.anomalyLink')}
+          <ExternalLink className="h-3 w-3" />
+        </a>
+      )}
+    </div>
+  );
+}
+
+function runFacts(t: TFunction<'settings'>, run: AiAgentRunDetailDto): RecordFact[] {
   // Wisp W07 (#9920, spec §13) — a run admitted under a Wisp grant names the
   // person whose authority it ran under. Null for every other run.
   const wispProvenance = readWispProvenance(run);
-
-  return (
-    <div className="space-y-6" data-testid="run-detail-page">
-      {stopRun.dialog}
-      <a href="/ai-agents/runs" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" />
-        {t('aiAgentsPage.runs.detail.back')}
-      </a>
-
-      <div data-testid="run-detail-header" className="rounded-lg border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Bot className="h-5 w-5 text-muted-foreground" />
-          {/* UI critique finding #7 — the h1 used to be the bare agent name
-              (indistinguishable from a device/org page's own h1), with no
-              visible sense of WHICH run this is beyond the URL. */}
-          <h1 className="text-xl font-semibold tracking-tight">
-            {t('aiAgentsRuns.detail.header.title', { agent: run.agentName ?? t('aiAgentsPage.runs.noAgent') })}
-          </h1>
-          <span className="text-sm font-normal text-muted-foreground" data-testid="run-detail-header-started">
-            <span className="sr-only">{t('aiAgentsRuns.detail.header.startedLabel')}</span>
-            {run.startedAt ? formatTime(run.startedAt) : '—'}
-          </span>
-          <span
-            className={badgeClass(runStatusTone(run.status), { size: 'sm' })}
-            aria-live={runIsLive ? 'polite' : undefined}
-          >
-            {statusLabel(t, run.status)}
-          </span>
-          {runIsLive && <LiveIndicator label={t('aiAgentsRuns.live.label')} />}
-          {/* Review finding #7: `run-detail-verdict-badge` is a stable
-              wrapper present in BOTH branches, not just the plain-verdict
-              one — a consumer that always looks for "the verdict badge" must
-              never see it vanish just because the findings override fired.
-              The findings badge keeps its own nested testid for callers that
-              specifically want to assert the override is showing. */}
-          <span data-testid="run-detail-verdict-badge">
-            {verdictUnderstatesFindings ? (
-              <span data-testid="run-detail-findings-badge" className={badgeClass('warning', { size: 'sm' })}>
-                {t('aiAgentsRuns.detail.findings.badge', { count: findingsToReview })}
-              </span>
-            ) : (
-              <span className={badgeClass(verdictTone(run.runVerdict ?? ''), { size: 'sm' })}>
-                {verdictLabel(t, run.runVerdict, run.status)}
-              </span>
-            )}
-          </span>
-          {/* P2-4 (#4191, Task 12) — the detail DTO carries no `profile`
-              field (unlike the list item), so `ticketProposal !== null` is
-              the discriminator, same as the sweep/narrative sections below
-              gating on their own null-checked field. */}
-          {run.ticketProposal && (
-            <span data-testid="run-detail-profile-triage" className={badgeClass('muted', { size: 'sm' })}>
-              {t('aiAgentsPage.runs.profile.triage')}
+  const facts: Array<RecordFact | false | null> = [
+    {
+      id: 'device',
+      label: t('aiAgentsPage.runs.detail.labels.device'),
+      value: run.deviceHostname
+        ? <EntityLink kind="device" id={run.deviceId ?? ''} name={run.deviceHostname} />
+        : t('aiAgentsPage.runs.detail.labels.noDevice'),
+    },
+    {
+      id: 'trigger',
+      label: t('aiAgentsPage.runs.detail.labels.trigger'),
+      value: <RunTrigger label={triggerLabel(t, run.triggerKind)} record={run.triggerRecord} />,
+    },
+    wispProvenance && {
+      id: 'wisp',
+      label: t('aiAgentsPage.runs.detail.labels.requestedBy'),
+      value: t('aiAgentsPage.runs.detail.labels.wispFor', { name: wispGrantorLabel(wispProvenance) }),
+      testId: 'run-detail-wisp',
+    },
+    { id: 'cost', label: t('aiAgentsPage.runs.detail.labels.cost'), value: formatCurrency(run.costCents / 100) },
+    // Execution plane W05 (spec §5.6, §10) — sandbox compute, shown BESIDE the
+    // token cost rather than folded into it: they are different bills with
+    // different levers. Hidden at 0, which is every run that never built a
+    // sandbox. `computeUsageEstimated` says the provider could not report usage
+    // and the run settled at its reservation — a worst-case number must not be
+    // presented as a measurement.
+    run.computeCents > 0 && {
+      id: 'compute',
+      label: t('aiAgentsPage.runs.detail.labels.computeCost'),
+      value: (
+        <>
+          {formatCurrency(run.computeCents / 100)}
+          {run.computeUsageEstimated && (
+            <span className="ml-1 text-xs text-muted-foreground">
+              {t('aiAgentsPage.runs.detail.labels.computeEstimated')}
             </span>
           )}
-          {showStop && (
-            <button
-              type="button"
-              data-testid="run-stop-button"
-              onClick={() => stopRun.requestStop(run)}
-              disabled={stopRun.stoppingId !== null}
-              className="ml-auto rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t('aiAgentsRuns.stop.action')}
-            </button>
-          )}
-        </div>
-
-        {/* The status row's supporting line: how long the run took, plus the
-            machine verdict when the badge above had to override it (UI
-            critique findings #1c and #4). */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1" data-testid="run-detail-header-duration">
-            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="sr-only">{t('aiAgentsPage.runs.detail.labels.duration')}</span>
-            {formatDuration(durationMs)}
-          </span>
-          {/* UI critique finding #8 — the verdict badge above and this
-              demoted-verdict line sat with no connective, reading as two
-              unrelated facts rather than "the machine's own call, which the
-              findings above override". */}
-          {verdictUnderstatesFindings && (
-            <span data-testid="run-detail-verdict-secondary">
-              {t('aiAgentsRuns.detail.header.machineVerdict', { verdict: verdictLabel(t, run.runVerdict, run.status) })}
-            </span>
-          )}
-          {/* #12951 — why a stopped run stopped: a person, or its agent being
-              switched off. Any other cancellation reads as the badge alone. */}
-          {stopReason && <span data-testid="run-detail-stop-reason">{stopReason}</span>}
-        </div>
-
-        {/* UI critique finding #1 — the summary at `max-w-prose` inside the
-            full-width header card left ~660px of dead space beside it at
-            `lg`. Two-column the body there: summary left, metadata dl
-            right — only when there IS a summary to sit beside; a
-            summary-less run keeps the dl at full width. */}
-        <div
-          data-testid="run-detail-header-body"
-          className={run.summary ? 'mt-4 lg:flex lg:items-start lg:gap-8' : ''}
-        >
-          {run.summary && (
-            <section className="lg:max-w-prose lg:flex-1" aria-labelledby="run-detail-summary-heading">
-              <h2
-                id="run-detail-summary-heading"
-                className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-              >
-                {t('aiAgentsRuns.detail.summary.title')}
-              </h2>
-              <div
-                className="mt-1.5 max-w-prose text-sm leading-relaxed text-foreground"
-                data-testid="run-detail-summary"
-              >
-                <RunSummaryMarkdown markdown={run.summary} />
-              </div>
-            </section>
-          )}
-
-          <dl
-            data-testid="run-detail-meta"
-            className={`grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4 ${
-              run.summary ? 'mt-4 lg:mt-0 lg:w-72 lg:flex-none lg:grid-cols-2' : 'mt-4'
-            }`}
-          >
-            <div>
-              <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.device')}</dt>
-              <dd>{run.deviceHostname ?? t('aiAgentsPage.runs.detail.labels.noDevice')}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.trigger')}</dt>
-              <dd>{triggerLabel(t, run.triggerKind)}</dd>
-            </div>
-            {wispProvenance && (
-              <div>
-                <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.requestedBy')}</dt>
-                <dd data-testid="run-detail-wisp">
-                  {t('aiAgentsPage.runs.detail.labels.wispFor', { name: wispGrantorLabel(wispProvenance) })}
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.cost')}</dt>
-              <dd>{formatCurrency(run.costCents / 100)}</dd>
-            </div>
-            {/* Execution plane W05 (spec §5.6, §10) — sandbox compute, shown
-                BESIDE the token cost rather than folded into it: they are
-                different bills with different levers. Hidden at 0, which is
-                every run that never built a sandbox. `computeUsageEstimated`
-                says the provider could not report usage and the run settled at
-                its reservation — a worst-case number must not be presented as
-                a measurement. */}
-            {run.computeCents > 0 && (
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  {t('aiAgentsPage.runs.detail.labels.computeCost')}
-                </dt>
-                <dd data-testid="run-detail-compute-cost">
-                  {formatCurrency(run.computeCents / 100)}
-                  {run.computeUsageEstimated && (
-                    <span className="ml-1 text-xs text-muted-foreground">
-                      {t('aiAgentsPage.runs.detail.labels.computeEstimated')}
-                    </span>
-                  )}
-                </dd>
-              </div>
-            )}
-            {run.analysisScope && (
-              <div>
-                <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.scope')}</dt>
-                <dd data-testid="run-detail-scope">{analysisScopeLabel(t, run.analysisScope)}</dd>
-              </div>
-            )}
-            {/* Duration lives in the status row above (UI critique finding
-                #4) — repeating it here would double-mark the same fact. */}
-            <div>
-              <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.queuedAt')}</dt>
-              <dd>{formatDateTime(run.queuedAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.startedAt')}</dt>
-              <dd>{run.startedAt ? formatDateTime(run.startedAt) : '—'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.finishedAt')}</dt>
-              <dd>{run.finishedAt ? formatDateTime(run.finishedAt) : '—'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.turnCount')}</dt>
-              <dd>{formatNumber(run.turnCount)}</dd>
-            </div>
-          </dl>
-        </div>
-
-        {/* Wave 6 PR 4 (#3828, Task 4) — anomaly-triggered runs are
-            device-bound (unlike ticket runs), so `deviceId` is always set
-            alongside `anomalyIncidentId` in practice; the guard covers the
-            same "moved/deleted reads as absent" edge case the API applies. */}
-        {run.anomalyIncidentId && run.deviceId && (
-          <a
-            href={`/devices/${run.deviceId}#anomalies`}
-            data-testid="run-detail-anomaly-link"
-            className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-sky-700 hover:underline dark:text-sky-400"
-          >
-            {t('aiAgentsPage.runs.detail.anomalyLink')}
-            <ExternalLink className="h-3 w-3" />
-          </a>
-        )}
-
-        {(run.budgetExceeded || run.wallClockExceeded || run.maxTurnsExceeded) && (
-          <div className="mt-3 flex flex-wrap gap-2" data-testid="run-detail-flags">
-            {run.budgetExceeded && (
-              <span className={badgeClass('warning', { size: 'sm' })}>
-                {t('aiAgentsPage.runs.detail.flags.budgetExceeded')}
-              </span>
-            )}
-            {run.wallClockExceeded && (
-              <span className={badgeClass('warning', { size: 'sm' })}>
-                {t('aiAgentsPage.runs.detail.flags.wallClockExceeded')}
-              </span>
-            )}
-            {run.maxTurnsExceeded && (
-              <span className={badgeClass('warning', { size: 'sm' })}>
-                {t('aiAgentsPage.runs.detail.flags.maxTurnsExceeded')}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      {run.orgId && run.agentKind && runTouchedDevices && (
-        <ExposureBudgetCard orgId={run.orgId} kind={run.agentKind} t={t} />
-      )}
-
-      {/* Phase 2 wave P2-4 (#4191, Task 12) — a `triage`-profile run's
-          ticket proposal. Null for every other profile, so the whole
-          section is absent rather than empty for them (same contract as
-          the sweep/narrative sections below). */}
-      {run.ticketProposal && (
-        <TicketProposalCard proposal={run.ticketProposal} intents={run.intents} t={t} />
-      )}
-
-      {/* Phase 2 wave P2-2 (#4189) — a `sweep`-profile run's findings. Null
-          for every `full`/`verdict`-profile run, so the whole section is
-          absent rather than empty for them. */}
-      {run.sweep && (
-        <section data-testid="ai-agent-run-sweep" className="rounded-lg border bg-card p-4">
-          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.sweep.title')}</h2>
-
-          {/* UI critique finding #1 — this used to be a single comma-joined
-              sentence ("Checks: a, b, c, …") that ran to ~220ch for a
-              six-check sweep. A wrapped chip row reads at a glance and never
-              needs a measure cap. */}
-          {run.sweep.kinds.length > 0 && (
-            <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="ai-agent-run-sweep-kinds">
-              <span className="text-xs font-medium text-muted-foreground">
-                {t('aiAgentsRuns.detail.sweep.checksLabel')}
-              </span>
-              {run.sweep.kinds.map((kind) => (
-                <span key={kind} className={badgeClass('neutral', { size: 'sm' })}>
-                  {sweepKindLabel(t, kind)}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* UI critique finding #1 — the summary had no measure cap and ran
-              to ~188ch lines at the header card's full width. */}
-          <p className="mt-2 max-w-prose text-sm" data-testid="ai-agent-run-sweep-summary">
-            {run.sweep.summary}
-          </p>
-
-          {run.sweep.evidenceTruncated && (
-            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-sweep-truncated">
-              {t('aiAgentsPage.runs.sweep.evidenceTruncated')}
-            </p>
-          )}
-
-          {/* #4442 W05 — the per-DEVICE act roll-up. Absent for a disarmed
-              occurrence and for every pre-act-mode run, where no cohort was
-              computed and there is nothing truthful to say. The copy never
-              implies the cohort executes atomically: a member can still
-              degrade to a human approval on its own. */}
-          {run.sweep.actSummary && (
-            <p className="mt-2 text-sm text-muted-foreground" data-testid="ai-agent-run-sweep-act-summary">
-              {t('aiAgentsPage.runs.sweep.actSummary', {
-                acted: run.sweep.actSummary.devicesActed,
-                proposed: run.sweep.actSummary.devicesProposed,
-              })}
-            </p>
-          )}
-
-          {run.sweep.findings.length === 0 ? (
-            <p className="mt-2 text-sm text-muted-foreground">{t('aiAgentsPage.runs.sweep.empty')}</p>
-          ) : (
-            <>
-              {/* Below `md` the six-column table degraded into two visible
-                  columns behind a horizontal scrollbar (UI critique finding
-                  #7); the stacked list carries the same finding in reading
-                  order instead. Exactly one of the two is displayed — and
-                  therefore exposed to assistive tech — at any viewport. */}
-              <ul className="mt-3 divide-y md:hidden" data-testid="ai-agent-run-sweep-finding-cards">
-                {run.sweep.findings.map((finding, index) => (
-                  <SweepFindingCard key={index} finding={finding} index={index} agentId={run.agentId} t={t} />
-                ))}
-              </ul>
-              <div
-                className="mt-3 hidden overflow-x-auto md:block"
-                data-testid="ai-agent-run-sweep-findings-table-wrapper"
-              >
-                <table className="min-w-full divide-y text-sm" data-testid="ai-agent-run-sweep-findings">
-                  <caption className="sr-only">{t('aiAgentsRuns.detail.sweep.caption')}</caption>
-                  <thead>
-                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.kind')}</th>
-                      <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.severity')}</th>
-                      <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.device')}</th>
-                      <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.title')}</th>
-                      <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.detail')}</th>
-                      <th className="px-2 py-2">{t('aiAgentsPage.runs.sweep.columns.proposal')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {run.sweep.findings.map((finding, index) => (
-                      <SweepFindingRow key={index} finding={finding} index={index} agentId={run.agentId} t={t} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      {/* AI patch agent W01 (#5747) — a `patch`-profile run's plan. Null for
-          every other profile and for a patch run that produced none, so the
-          whole section is absent rather than empty for them. */}
-      {run.patch && (
-        <section data-testid="ai-agent-run-patch" className="rounded-lg border bg-card p-4">
-          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.patch.title')}</h2>
-
-          <p className="mt-2 max-w-prose text-sm" data-testid="ai-agent-run-patch-summary">
-            {run.patch.summary}
-          </p>
-
-          {run.patch.posture && (
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-patch-posture">
-              {t('aiAgentsPage.runs.patch.posture', {
-                compliance: formatNumber(run.patch.posture.compliancePct),
-                count: run.patch.posture.devicesAtRisk,
-              })}
-            </p>
-          )}
-
-          {/* W02 (#5748) — a one-line rollup so an operator doesn't have to
-              count dispositions in the item list below to know how many
-              install proposals turned into a real approval card. */}
-          {(run.patch.intentCreatedCount > 0 || run.patch.suppressedCount > 0 || run.patch.escalationCount > 0) && (
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-patch-counts">
-              {t('aiAgentsPage.runs.patch.counts', {
-                created: run.patch.intentCreatedCount,
-                suppressed: run.patch.suppressedCount,
-              })}
-              {/* W03 (#5749) — escalations are recorded, never minted, so they
-                  are counted separately from the approval-card rollup. */}
-              {run.patch.escalationCount > 0 && (
-                <> · {t('aiAgentsPage.runs.patch.escalations', { count: run.patch.escalationCount })}</>
-              )}
-            </p>
-          )}
-
-          {run.patch.evidenceTruncated && (
-            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-patch-truncated">
-              {t('aiAgentsPage.runs.patch.evidenceTruncated')}
-            </p>
-          )}
-
-          {/* The finalizer's re-validation never completed, so NOTHING below
-              has been checked against the evidence or the devices' current
-              orgs. Driven off the items themselves rather than off
-              `errorCode`, so a plan that is unconfirmed for any future reason
-              still says so. Review finding on PR #5792: without this, a
-              failed persist rendered as a fully recorded plan. */}
-          {run.patch.items.length > 0 && run.patch.items.every((item) => item.disposition === null) && (
-            <p
-              className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-400"
-              data-testid="ai-agent-run-patch-unconfirmed"
-            >
-              {t('aiAgentsPage.runs.patch.unconfirmed')}
-            </p>
-          )}
-
-          {run.patch.items.length === 0 ? (
-            <p className="mt-2 text-sm text-muted-foreground" data-testid="ai-agent-run-patch-empty">
-              {t('aiAgentsPage.runs.patch.empty')}
-            </p>
-          ) : (
-            <ul className="mt-2 divide-y" data-testid="ai-agent-run-patch-items">
-              {run.patch.items.map((item) => (
-                <PatchPlanItem
-                  key={item.index}
-                  item={item}
-                  intentStatus={run.intents.find((intent) => intent.id === item.intentId)?.status}
-                  t={t}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {/* Phase 2 wave P2-3 (#4190) — a `narrative`-profile run's weekly org
-          narrative. Null for every full/verdict/sweep run, so the whole
-          section is absent rather than empty for them. */}
-      {run.narrative && (
-        <section data-testid="ai-agent-run-narrative" className="rounded-lg border bg-card p-4">
-          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.narrative.title')}</h2>
-
-          <p className="mt-2 text-sm font-medium" data-testid="ai-agent-run-narrative-headline">
-            {run.narrative.headline}
-          </p>
-
-          {run.narrative.periodStart && run.narrative.periodEnd && (
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-narrative-period">
-              {t('aiAgentsPage.runs.narrative.period', {
-                // Date-only: the window is a calendar week, so a wall-clock
-                // time on either end is noise the reader has to skip past.
-                start: formatDate(run.narrative.periodStart),
-                end: formatDate(run.narrative.periodEnd),
-              })}
-            </p>
-          )}
-
-          {run.narrative.contextTruncated && (
-            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-narrative-truncated">
-              {t('aiAgentsPage.runs.narrative.truncatedNote')}
-            </p>
-          )}
-
-          <div className="mt-3 space-y-3" data-testid="ai-agent-run-narrative-sections">
-            {run.narrative.sections.map((section, index) => (
-              <NarrativeSectionBlock key={section.key} section={section} index={index} />
-            ))}
-          </div>
-
-          {run.narrative.reportRunId && (
-            <div className="mt-3 flex flex-wrap items-center gap-4">
-              <a
-                href="/reports"
-                data-testid="ai-agent-run-narrative-report-link"
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-              >
-                {t('aiAgentsPage.runs.narrative.openReport')}
-                <ExternalLink className="h-3 w-3" />
-              </a>
-              <button
-                type="button"
-                onClick={() => void handleDownloadNarrative()}
-                disabled={downloadingNarrative}
-                data-testid="ai-agent-run-narrative-download"
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline disabled:opacity-50"
-              >
-                {downloadingNarrative ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Download className="h-3 w-3" />
-                )}
-                {t('aiAgentsPage.runs.narrative.download')}
-              </button>
-            </div>
-          )}
-
-          {narrativeDownloadError && (
-            <p className="mt-2 text-xs text-destructive" data-testid="ai-agent-run-narrative-download-error">
-              {narrativeDownloadError}
-            </p>
-          )}
-
-          {run.narrativeDelivery && <NarrativeDeliverySummary delivery={run.narrativeDelivery} t={t} />}
-        </section>
-      )}
-
-      {/* #5806 — the delivery summary must render even when `run.narrative`
-          itself is null (e.g. the outcome payload was lost or `{}`) as long
-          as there is delivery evidence to show. When a narrative section
-          exists it already renders the summary above; this is the fallback
-          standalone section for the narrative-less case. */}
-      {!run.narrative
-        && run.narrativeDelivery
-        && (run.narrativeDelivery.total > 0 || run.narrativeDelivery.recipientsUnresolved) && (
-        <section className="rounded-lg border bg-card p-4">
-          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.narrative.title')}</h2>
-          <NarrativeDeliverySummary delivery={run.narrativeDelivery} t={t} />
-        </section>
-      )}
-
-      {/* Fleet Designer (W01) — a `design`-profile run's report projection.
-          Null for every other profile, so the whole section is absent
-          rather than empty for them. */}
-      {run.fleetDesign && (
-        <section data-testid="ai-agent-run-fleet-design" className="rounded-lg border bg-card p-4">
-          <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.fleetDesign.title')}</h2>
-
-          <p className="mt-2 text-sm text-muted-foreground" data-testid="ai-agent-run-fleet-design-counts">
-            {t('aiAgentsPage.runs.fleetDesign.counts', {
-              functions: run.fleetDesign.functionCount,
-              watches: run.fleetDesign.watchCount,
-              rules: run.fleetDesign.ruleCount,
-            })}
-          </p>
-
-          {run.fleetDesign.generatedAt && (
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="ai-agent-run-fleet-design-generated-at">
-              {formatDate(run.fleetDesign.generatedAt)}
-            </p>
-          )}
-
-          {run.fleetDesign.evidenceTruncated && (
-            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400" data-testid="ai-agent-run-fleet-design-truncated">
-              {t('aiAgentsPage.runs.fleetDesign.truncatedNote')}
-            </p>
-          )}
-
-          {run.fleetDesign.reportRunId && (
-            <div className="mt-3 flex flex-wrap items-center gap-4">
-              <a
-                href={`/ai-agents/fleet-design#${run.fleetDesign.reportRunId}`}
-                data-testid="ai-agent-run-fleet-design-report-link"
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-              >
-                {t('aiAgentsPage.runs.fleetDesign.openReport')}
-                <ExternalLink className="h-3 w-3" />
-              </a>
-              <button
-                type="button"
-                onClick={() => void handleDownloadFleetDesign()}
-                disabled={downloadingFleetDesign}
-                data-testid="ai-agent-run-fleet-design-download"
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline disabled:opacity-50"
-              >
-                {downloadingFleetDesign ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Download className="h-3 w-3" />
-                )}
-                {t('aiAgentsPage.runs.fleetDesign.download')}
-              </button>
-            </div>
-          )}
-
-          {fleetDesignDownloadError && (
-            <p className="mt-2 text-xs text-destructive" data-testid="ai-agent-run-fleet-design-download-error">
-              {fleetDesignDownloadError}
-            </p>
-          )}
-        </section>
-      )}
-
-      <RunChainSection steps={run.chain} currentRunId={run.id} />
-      <RunWorkspaceSection workspace={run.workspace} />
-      <RunArtifactsSection artifacts={run.artifacts} />
-
-      <div className="rounded-lg border bg-card p-4">
-        <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.trace.title')}</h2>
-        {/* UI critique finding #6: "Execution trace" and "Tool executions" can
-            render the same single row, so each says what it is FOR. Only when
-            populated — the empty state already explains the absence, and
-            saying both would double-mark it. */}
-        {run.trace.length > 0 && (
-          <p className="mt-1 text-xs text-muted-foreground" data-testid="run-detail-trace-description">
-            {t('aiAgentsRuns.detail.trace.description')}
-          </p>
-        )}
-        {run.trace.length === 0 ? (
-          <InCardEmpty
-            testId="run-detail-trace-empty"
-            title={t('aiAgentsPage.runs.detail.trace.empty')}
-            description={t('aiAgentsRuns.detail.trace.emptyDescription')}
-          />
-        ) : (
-          <ul data-testid="run-detail-trace" className="mt-2">
-            {run.trace.map((entry, index) => (
-              <TraceEntryRow key={`${entry.kind}-${index}`} entry={entry} index={index} t={t} />
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {/* Fed by the SAME 5s poll as everything else on this page
-          (DETAIL_POLL_INTERVAL_MS) — `progress` rides on the run detail DTO.
-          Deliberately not an SSE subscription: the page has no stream, and
-          adding one for telemetry would be a second liveness mechanism to keep
-          in sync with the first. */}
-      <RunProgressList progress={run.progress} t={t} />
-
-      <div className="rounded-lg border bg-card p-4">
-        <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.ledger.title')}</h2>
-        {run.ledger.length === 0 ? (
-          <InCardEmpty
-            testId="run-detail-ledger-empty"
-            title={t('aiAgentsPage.runs.detail.ledger.empty')}
-            description={t('aiAgentsRuns.detail.ledger.emptyDescription')}
-          />
-        ) : ledgerMatchesTrace ? (
-          // Finding #2 — every row here already appeared, in the same
-          // order, as an `executed` trace entry above. Collapsed rather
-          // than duplicated; still fully present for anyone who opens it.
-          <details className="mt-2" data-testid="run-detail-ledger-details">
-            <summary className="cursor-pointer text-sm text-muted-foreground">
-              {t('aiAgentsRuns.detail.ledger.collapsedSummary', { count: run.ledger.length })}
-            </summary>
-            <LedgerTable ledger={run.ledger} t={t} />
-          </details>
-        ) : (
-          <>
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="run-detail-ledger-description">
-              {t('aiAgentsRuns.detail.ledger.description')}
-            </p>
-            <LedgerTable ledger={run.ledger} t={t} />
-          </>
-        )}
-      </div>
-
-      <div className="rounded-lg border bg-card p-4">
-        <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.intents.title')}</h2>
-        {run.intents.length === 0 ? (
-          <InCardEmpty
-            testId="run-detail-intents-empty"
-            title={t('aiAgentsPage.runs.detail.intents.empty')}
-            description={t('aiAgentsRuns.detail.intents.emptyDescription')}
-          />
-        ) : (
-          <ul data-testid="run-detail-intents" className="mt-2 space-y-1 text-sm">
-            {run.intents.map((intent) => (
-              <li key={intent.id} className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{intent.actionName}</span>
-                <span className="text-xs text-muted-foreground">{intentStatusLabel(t, intent.status)}</span>
-                {/* bare-hash-anchor-exempt: run detail is its own page, a real cross-page link */}
-                <a href={`/approvals#intent-${intent.id}`} className="text-primary hover:underline">
-                  {t('aiAgentsPage.runs.detail.intents.viewAll')}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
+        </>
+      ),
+      testId: 'run-detail-compute-cost',
+    },
+    run.analysisScope && {
+      id: 'scope',
+      label: t('aiAgentsPage.runs.detail.labels.scope'),
+      value: analysisScopeLabel(t, run.analysisScope),
+      testId: 'run-detail-scope',
+    },
+    // The duration stands in the header (UI critique finding #4).
+    { id: 'queued', label: t('aiAgentsPage.runs.detail.labels.queuedAt'), value: formatDateTime(run.queuedAt) },
+    { id: 'started', label: t('aiAgentsPage.runs.detail.labels.startedAt'), value: run.startedAt ? formatDateTime(run.startedAt) : '—' },
+    { id: 'finished', label: t('aiAgentsPage.runs.detail.labels.finishedAt'), value: run.finishedAt ? formatDateTime(run.finishedAt) : '—' },
+    { id: 'turns', label: t('aiAgentsPage.runs.detail.labels.turnCount'), value: formatNumber(run.turnCount) },
+  ];
+  return facts.filter((fact): fact is RecordFact => Boolean(fact));
 }

@@ -8,11 +8,6 @@ import { encodeListFilter } from '@/components/shared/list/useListHashState';
 import { json, serveDeviceList, summary, uuid } from './list/deviceListTestKit';
 import { PartnerGroupMembers, PARTNER_GROUP_MEMBERS_LIST_ID, partnerGroupMembersHashPrefix } from './PartnerGroupDetails';
 
-const previewState = vi.hoisted(() => ({ available: true, settled: true }));
-vi.mock('@/components/devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: previewState.available, settled: previewState.settled }),
-}));
-
 const listFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -31,8 +26,6 @@ const memberQueries = (queries: DeviceListQuery[]) => queries.filter((q) => q.sc
 beforeEach(() => {
   window.localStorage.clear();
   listFetch.mockReset();
-  previewState.available = true;
-  previewState.settled = true;
   window.history.replaceState(null, '', '/devices/groups');
   useAuthStore.setState({
     user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
@@ -61,17 +54,20 @@ describe('partner group members on the shared device list', () => {
     expect(server.calls.map((c) => c.url).filter((u) => u.includes('/device-groups/'))).toEqual([]);
   });
 
-  it('offers no row selection, so ticking can never open an empty bulk bar (#13852)', async () => {
+  it('offers the row and bulk actions of the Devices page (#14905)', async () => {
     serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
     render(<PartnerGroupMembers groupId={GROUP} />);
     await expand();
-    const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
+    const testId = `partner-group-members-${GROUP}`;
+    const list = await screen.findByTestId(testId);
     await within(list).findAllByText('branch-pc');
-    expect(screen.queryByTestId(`partner-group-members-${GROUP}-table-select-page`)).toBeNull();
-    expect(screen.queryByTestId(`partner-group-members-${GROUP}-bulk`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`${testId}-table-select-page`));
+    expect(await screen.findByTestId(`${testId}-bulk`)).toBeInTheDocument();
+    fireEvent.click(within(list).getAllByRole('button', { name: /Actions for branch-pc/ })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'Reboot' })).toBeInTheDocument();
   });
 
-  it('draws the old columns by default: device, organization and status', async () => {
+  it('draws three columns by default: device, organization and status', async () => {
     serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
     render(<PartnerGroupMembers groupId={GROUP} />);
     await expand();
@@ -119,6 +115,23 @@ describe('partner group members on the shared device list', () => {
     const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
     expect((await within(list).findAllByText('Front Desk')).length).toBeGreaterThan(0);
     for (const query of server.queries) expect(query.scope).toEqual({ groupIds: [GROUP] });
+  });
+
+  it('keeps the Organization column while the switcher names one organization: the members span organizations (#14316)', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never);
+    serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
+    await within(list).findAllByText('branch-pc');
+    const testId = `partner-group-members-${GROUP}`;
+    expect(screen.getByTestId(`${testId}-table-sort-organization`)).toBeInTheDocument();
+    expect(within(list).getAllByText('Northwind').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId(`${testId}-columns-trigger`));
+    const option = screen.getByTestId(`${testId}-columns-option-organization`);
+    expect(within(option).getByRole('checkbox')).toBeEnabled();
+    expect(within(option).getByRole('checkbox')).toBeChecked();
+    expect(option.textContent).not.toContain('Hidden because one organization is selected');
   });
 
   it('applies the filter in its own hash keys and writes no Devices page keys', async () => {
@@ -171,6 +184,20 @@ describe('partner group members on the shared device list', () => {
     );
   });
 
+  it.each([
+    ['one customer', { currentOrgId: 'org-1', allOrgs: false }, false],
+    ['all customers', { currentOrgId: null, allOrgs: true }, true],
+  ])('with %s in the switcher, Deploy software is offered: %s', async (_name, scope, offered) => {
+    useOrgStore.setState(scope as never);
+    serveDeviceList(listFetch, () => ({ rows: [summary(1)], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    await screen.findAllByText('host-1');
+    fireEvent.click(screen.getAllByRole('button', { name: /Actions for host-1/ })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'Reboot' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Deploy software/ }) !== null).toBe(offered);
+  });
+
   it('says the group has no devices when it has none', async () => {
     serveDeviceList(listFetch, () => ({ rows: [], total: 0 }));
     render(<PartnerGroupMembers groupId={GROUP} />);
@@ -186,10 +213,21 @@ describe('partner group members on the shared device list', () => {
     render(<PartnerGroupMembers groupId={GROUP} />);
     await expand();
     const retry = await screen.findByTestId(`partner-group-members-${GROUP}-state-retry`);
+    expect(screen.getByTestId(`partner-group-members-${GROUP}`)).toHaveTextContent('Temporarily unavailable');
     failing = false;
     fireEvent.click(retry);
     await screen.findAllByText('host-1');
     expect(server.queries.length).toBeGreaterThan(1);
+  });
+
+  it('a gateway error without a readable answer says that the members did not load, not that there are none', async () => {
+    serveDeviceList(listFetch, () => new Response('Bad Gateway', { status: 502 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const error = await screen.findByTestId(`partner-group-members-${GROUP}-state-error`);
+    expect(within(error).getByRole('button')).toBeInTheDocument();
+    expect(error).not.toHaveTextContent('Bad Gateway');
+    expect(screen.queryByText('No devices in this group.')).toBeNull();
   });
 
   it('shows the permission state for a 403', async () => {
@@ -206,27 +244,5 @@ describe('partner group members on the shared device list', () => {
     await screen.findAllByText('host-1');
     await expand();
     await waitFor(() => expect(screen.queryByTestId(`partner-group-members-${GROUP}`)).toBeNull());
-  });
-
-  it('reads nothing while the preview answer is unknown', async () => {
-    previewState.settled = false;
-    previewState.available = false;
-    render(<PartnerGroupMembers groupId={GROUP} />);
-    await expand();
-    expect(screen.getByRole('status')).toHaveTextContent('Loading members…');
-    await new Promise((r) => setTimeout(r, 20));
-    expect(listFetch).not.toHaveBeenCalled();
-  });
-
-  it('keeps the old members table while the preview is off', async () => {
-    previewState.available = false;
-    listFetch.mockResolvedValue(
-      json({ data: [{ deviceId: 'd1', orgId: 'o1', hostname: 'old-pc', displayName: null, status: 'online' }] }),
-    );
-    render(<PartnerGroupMembers groupId={GROUP} />);
-    await expand();
-    expect(await screen.findByText('old-pc')).toBeInTheDocument();
-    expect(listFetch).toHaveBeenCalledWith(`/device-groups/${GROUP}/devices`);
-    expect(listFetch.mock.calls.filter(([u]) => u === '/devices/query')).toEqual([]);
   });
 });

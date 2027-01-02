@@ -36,10 +36,6 @@ export async function runTopologyRepairTick(): Promise<void> {
   for (const row of sites) {
     if (!backoff.ready(row)) continue;
     const scope = { orgId: row.org_id, siteId: row.site_id };
-    if (row.oldest && new Date(row.oldest).getTime() < Date.now() - 15 * 60_000 && Date.now() - lastAlertAt > 5 * 60_000) {
-      lastAlertAt = Date.now();
-      captureException(new Error('Topology outbox backlog is older than 15 minutes'), undefined, { siteId: row.site_id });
-    }
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
@@ -47,7 +43,14 @@ export async function runTopologyRepairTick(): Promise<void> {
           // off; an older disabled site must not starve an enabled site's work.
           await db.execute(sql`UPDATE topology_site_state SET updated_at=now() WHERE org_id=${scope.orgId}::uuid AND site_id=${scope.siteId}::uuid`);
           const flags = await loadTopologyFlags({ scope });
+          // A site with materialization off accepts events and never drains
+          // them, so its old backlog is expected and not worth an alert.
           if (!flags.materialization) return;
+          if (row.oldest && new Date(row.oldest).getTime() < Date.now() - 15 * 60_000 && Date.now() - lastAlertAt > 5 * 60_000) {
+            lastAlertAt = Date.now();
+            console.warn('[topologyOutbox] backlog is older than 15 minutes', { siteId: row.site_id, oldest: row.oldest });
+            captureException(new Error('Topology outbox backlog is older than 15 minutes'), undefined, { siteId: row.site_id });
+          }
           await drainTopologyOutbox(scope, { batchSize: EVENT_BATCH });
           await pruneDeliveredTopologyOutbox(scope);
         }, 'topology outbox replay'));

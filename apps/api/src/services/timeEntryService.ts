@@ -15,7 +15,8 @@ import { readOrgStampingDefaults } from './orgCurrencyCore';
 import { laborAmountSql, minorUnitScaleSql } from './currencySql';
 import { isMissingRateGap } from './invoiceAssembly';
 import { isRepresentableInCurrency, minorUnitExponent, roundToCurrency, multiplyToCurrency, toMinorUnits, fromMinorUnits, laborAmount, laborHours, billedLaborMinutes } from '@breeze/shared';
-import type { CreateTimeEntryInput, UpdateTimeEntryInput, TicketPartInput, BillingStatus, TimeEntrySource } from '@breeze/shared';
+import { timeEntryChangeProblem, timeEntryLengthProblem, timeEntryStartProblem } from '@breeze/shared';
+import type { CreateTimeEntryInput, UpdateTimeEntryInput, TicketPartInput, BillingStatus, TimeEntrySource, TimeEntryLimitCode, TimeEntryLimitProblem } from '@breeze/shared';
 import { emitTicketEvent } from './ticketEvents';
 import { lockTicketForWrite, lockTicketsForWrite } from './ticketRowLock';
 import { assertTicketNotMerged, assertTicketsNotMerged } from './ticketMerge/errors';
@@ -40,6 +41,8 @@ export type TimeEntryServiceErrorCode =
   | 'ENTRY_RUNNING'
   | 'PARTNER_UNRESOLVABLE'
   | 'INVALID_RANGE'
+  /** 400 — the limits on start, end and length (`TIME_ENTRY_*`, @breeze/shared timeEntryLimits). */
+  | TimeEntryLimitCode
   | 'CURRENCY_MISMATCH'
   /** 409 — `billed` is written only by the locked invoice-issue transition. */
   | 'BILLING_STATUS_RESERVED'
@@ -841,12 +844,33 @@ function gateMinutes(durationMinutes: number | null, billableMinutes: number | n
 const heldSuffix = (row: { billingStatus: string }) =>
   row.billingStatus === 'awaiting_approval' ? ' — held for customer approval' : '';
 
+function assertRealDates(times: { startedAt?: Date | null; endedAt?: Date | null }): void {
+  for (const field of ['startedAt', 'endedAt'] as const) {
+    const value = times[field];
+    if (value && Number.isNaN(value.getTime())) {
+      throw new TimeEntryServiceError(`${field} must be a valid date`, 400, 'INVALID_RANGE');
+    }
+  }
+}
+
+/** The limits live here because every way of writing an entry passes here: web,
+ *  phone, Office add-in, assistant and suggestions. Stopping a timer has none:
+ *  it records what the clock says. */
+function assertWithinLimits(problem: TimeEntryLimitProblem | null): void {
+  if (problem) throw new TimeEntryServiceError(problem.message, 400, problem.code);
+}
+
 export async function createTimeEntry(
   input: CreateTimeEntryInput,
   actor: TimeEntryActor,
   provenance: TimeEntryProvenance = { source: 'manual' },
 ) {
   assertRoutineBillingStatus(input.billingStatus);
+  assertRealDates(input);
+  if (input.endedAt.getTime() <= input.startedAt.getTime()) {
+    throw new TimeEntryServiceError('endedAt must be after startedAt', 400, 'INVALID_RANGE');
+  }
+  assertWithinLimits(timeEntryStartProblem(input.startedAt) ?? timeEntryLengthProblem(input.startedAt, input.endedAt));
   let partnerId = actor.partnerId;
   let orgId: string | null = null;
   let billing: BillingStamp | null = null;
@@ -888,9 +912,6 @@ export async function createTimeEntry(
     throw new TimeEntryServiceError('Partner is unresolvable for this entry', 400, 'PARTNER_UNRESOLVABLE');
   }
 
-  if (input.endedAt.getTime() <= input.startedAt.getTime()) {
-    throw new TimeEntryServiceError('endedAt must be after startedAt', 400, 'INVALID_RANGE');
-  }
   if (!input.ticketId && currencyCode == null && input.hourlyRate != null) {
     // Standalone money is entered in the technician's partner currency. An
     // org-linked suggestion (W06) already carries the ORG's locked currency —
@@ -1433,6 +1454,8 @@ async function lockEntryForWrite(id: string, actor: TimeEntryActor, input: { tic
   return { entry, link };
 }
 
+const sameMinute = (a: Date, b: Date): boolean => Math.floor(a.getTime() / 60_000) === Math.floor(b.getTime() / 60_000);
+
 export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, actor: TimeEntryActor) {
   assertRoutineBillingStatus(input.billingStatus);
   // Global lock order: org SHARE -> tickets (current + relink target, ascending) -> the entry row.
@@ -1450,9 +1473,11 @@ export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, a
 
   const startedAt = input.startedAt ?? entry.startedAt;
   const endedAt = input.endedAt !== undefined ? input.endedAt : entry.endedAt;
+  assertRealDates({ startedAt, endedAt });
   if (endedAt && endedAt.getTime() <= startedAt.getTime()) {
     throw new TimeEntryServiceError('endedAt must be after startedAt', 400, 'INVALID_RANGE');
   }
+  assertWithinLimits(timeEntryChangeProblem(entry, { startedAt, endedAt }));
 
   const set: Record<string, unknown> = {};
   const changed: string[] = [];
@@ -1591,7 +1616,9 @@ export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, a
         hourlyRate: pick('hourlyRate'), currencyCode: pick('currencyCode'), billingStatus: pick('billingStatus'),
         minutes: endedAt ? gateMinutes(nextDurationMinutes, pick('billableMinutes')) : null,
       },
-      afterHoursFactsUnchanged: pick('workTypeId') === entry.workTypeId && startedAt.getTime() === entry.startedAt.getTime(),
+      // By the minute: the web form edits minutes, so a corrected end sends the
+      // stored start along without its seconds (#15546).
+      afterHoursFactsUnchanged: pick('workTypeId') === entry.workTypeId && sameMinute(startedAt, entry.startedAt),
     }));
     Object.assign(set, planColumns(plan));
     if (plan.billingStatus !== entry.billingStatus && !changed.includes('billingStatus')) changed.push('billingStatus');
@@ -1637,7 +1664,12 @@ export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, a
     actorUserId: actor.userId,
     payload: { changed }
   });
-  return { ...mutated, approvalHold: holdOf(plan) };
+  return {
+    ...mutated,
+    approvalHold: holdOf(plan),
+    // Only when there was an approval to clear, so that a client can say so.
+    ...(entry.isApproved ? { approvalReset: true as const } : {}),
+  };
 }
 
 export async function deleteTimeEntry(id: string, actor: TimeEntryActor) {
@@ -2013,7 +2045,12 @@ function entrySelection() {
     // decorations (additive, Phase 1b pattern)
     ticketNumber: tickets.internalNumber,
     ticketSubject: tickets.subject,
-    userName: users.name
+    userName: users.name,
+    // The entry's organization by name. Correlated like workType, so it keeps
+    // the row count and is read in the caller's own RLS context.
+    orgName: sql<string | null>`(
+      SELECT ${organizations.name} FROM ${organizations} WHERE ${organizations.id} = ${timeEntries.orgId}
+    )`
   };
 }
 

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, inArray, isNull, ne, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import {
@@ -13,7 +13,17 @@ import { authMiddleware, hasSatisfiedMfa, requirePermission, requireScope, type 
 import { writeRouteAudit } from '../services/auditEvents';
 import { CommandTypes, queueCommandForExecution } from '../services/commandQueue';
 import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../services/tenantWorkEligibility';
-import { getTemplateSettings } from '../services/auditBaselineService';
+import {
+  getTemplateSettings,
+  type AuditBaselineOsType,
+  type AuditBaselineProfile,
+} from '../services/auditBaselineService';
+import {
+  lockAuditBaselines,
+  switchedOffDetails,
+  switchOffActiveBaselines,
+} from '../services/auditBaselineActivation';
+import { latestAuditBaselineResults } from '../services/auditBaselineLatest';
 import {
   applyRequestBaselineMatch,
   baselineApplyRecord,
@@ -22,6 +32,7 @@ import {
 import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
 import { resolveOrgId } from './networkShared';
 import { canAccessSite, type UserPermissions } from '../services/permissions';
+import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
 export const auditBaselineRoutes = new Hono();
 
@@ -48,14 +59,26 @@ const listBaselinesSchema = z.object({
   }, z.boolean().optional()),
 });
 
-const createUpdateBaselineSchema = z.object({
-  id: z.string().guid().optional(),
-  orgId: z.string().guid().optional(),
+const baselineIdentitySchema = z.object({
   name: z.string().trim().min(1).max(200),
   osType: osTypeSchema,
   profile: profileSchema,
+});
+
+// With an `id` the request is an update, and a field it leaves out keeps its
+// stored value. Without one it is a create, which needs all three.
+const createUpdateBaselineSchema = baselineIdentitySchema.partial().extend({
+  id: z.string().guid().optional(),
+  orgId: z.string().guid().optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
   isActive: z.boolean().optional(),
+}).superRefine((body, ctx) => {
+  if (body.id) return;
+  const result = baselineIdentitySchema.safeParse(body);
+  if (result.success) return;
+  for (const issue of result.error.issues) {
+    ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  }
 });
 
 const complianceSummarySchema = z.object({
@@ -91,6 +114,23 @@ const applyApprovalDecisionSchema = z.object({
   orgId: z.string().guid().optional(),
   decision: approvalDecisionSchema,
 });
+
+/**
+ * The settings to store: those the request sends, or the template of a named
+ * profile when it sends none. Null for a custom profile without settings,
+ * which has no template to fall back to.
+ */
+function settingsOrTemplate(
+  settings: Record<string, unknown> | undefined,
+  osType: AuditBaselineOsType,
+  profile: AuditBaselineProfile,
+): Record<string, unknown> | null {
+  if (settings && Object.keys(settings).length > 0) return settings;
+  if (profile === 'custom') return null;
+  return getTemplateSettings(osType, profile);
+}
+
+const CUSTOM_SETTINGS_REQUIRED = 'settings are required for custom profile';
 
 function mapBaselineRow(row: BaselineRow) {
   return {
@@ -187,6 +227,8 @@ auditBaselineRoutes.get(
 
     return c.json({
       data: rows.map(mapBaselineRow),
+      // Whether the caller may create, edit or switch baselines (POST /).
+      canManage: canMutateOrgWideGovernance(auth),
     });
   }
 );
@@ -200,6 +242,11 @@ auditBaselineRoutes.post(
     const auth = c.get('auth');
     const body = c.req.valid('json');
 
+    // A baseline applies to the whole organization, on every site.
+    if (!canMutateOrgWideGovernance(auth)) {
+      return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+    }
+
     const orgResult = resolveOrgId(auth, body.orgId, true);
     if ('error' in orgResult) {
       return c.json({ error: orgResult.error }, orgResult.status);
@@ -210,59 +257,53 @@ auditBaselineRoutes.post(
       return c.json({ error: 'orgId is required' }, 400);
     }
 
-    let settings = body.settings;
-    if ((!settings || Object.keys(settings).length === 0) && body.profile !== 'custom') {
-      settings = getTemplateSettings(body.osType, body.profile);
-    }
-
-    if ((!settings || Object.keys(settings).length === 0) && body.profile === 'custom') {
-      return c.json({ error: 'settings are required for custom profile' }, 400);
-    }
-
     const now = new Date();
 
     if (body.id) {
       const baselineId = body.id;
-      const [existing] = await db
-        .select()
-        .from(auditBaselines)
-        .where(and(
-          eq(auditBaselines.id, baselineId),
-          eq(auditBaselines.orgId, orgId),
-        ))
-        .limit(1);
+      const outcome = await db.transaction(async (tx) => {
+        await lockAuditBaselines(tx, orgId);
 
-      if (!existing) {
-        return c.json({ error: 'Baseline not found' }, 404);
-      }
+        const [existing] = await tx
+          .select()
+          .from(auditBaselines)
+          .where(and(
+            eq(auditBaselines.id, baselineId),
+            eq(auditBaselines.orgId, orgId),
+          ))
+          .limit(1);
+        if (!existing) return { status: 404, error: 'Baseline not found' } as const;
 
-      await db.transaction(async (tx) => {
-        if (body.isActive ?? existing.isActive) {
-          await tx
-            .update(auditBaselines)
-            .set({
-              isActive: false,
-              updatedAt: now,
-            })
-            .where(and(
-              eq(auditBaselines.orgId, orgId),
-              eq(auditBaselines.osType, body.osType),
-              eq(auditBaselines.isActive, true),
-            ));
+        // Only what the request sends is written: the caller can be looking at
+        // values that are older than someone else's saved edit.
+        const changes: Partial<typeof auditBaselines.$inferInsert> = { updatedAt: now };
+        if (body.name !== undefined) changes.name = body.name;
+        if (body.osType !== undefined) changes.osType = body.osType;
+        if (body.profile !== undefined) changes.profile = body.profile;
+        if (body.isActive !== undefined) changes.isActive = body.isActive;
+
+        const osType = body.osType ?? existing.osType as AuditBaselineOsType;
+        const profile = body.profile ?? existing.profile as AuditBaselineProfile;
+        // Stored settings belong to the stored system and profile.
+        if (body.settings !== undefined || osType !== existing.osType || profile !== existing.profile) {
+          const settings = settingsOrTemplate(body.settings, osType, profile);
+          if (!settings) return { status: 400, error: CUSTOM_SETTINGS_REQUIRED } as const;
+          changes.settings = settings;
         }
+
+        // One active baseline per system: make room only when this request
+        // activates this one, or moves an active one to another system.
+        const switchedOff = body.isActive ?? (existing.isActive && osType !== existing.osType)
+          ? await switchOffActiveBaselines(tx, { orgId, osType, exceptId: baselineId, now })
+          : [];
 
         await tx
           .update(auditBaselines)
-          .set({
-            name: body.name,
-            osType: body.osType,
-            profile: body.profile,
-            settings: settings ?? {},
-            isActive: body.isActive ?? existing.isActive,
-            updatedAt: now,
-          })
+          .set(changes)
           .where(eq(auditBaselines.id, baselineId));
+        return { switchedOff };
       });
+      if ('error' in outcome) return c.json({ error: outcome.error }, outcome.status);
 
       const [updated] = await db
         .select()
@@ -284,6 +325,7 @@ auditBaselineRoutes.post(
           osType: updated.osType,
           profile: updated.profile,
           isActive: updated.isActive,
+          ...switchedOffDetails(outcome.switchedOff),
         },
       });
 
@@ -298,34 +340,31 @@ auditBaselineRoutes.post(
       return c.json(mapBaselineRow(updated));
     }
 
-    const [created] = await db.transaction(async (tx) => {
-      if (body.isActive ?? true) {
-        await tx
-          .update(auditBaselines)
-          .set({
-            isActive: false,
-            updatedAt: now,
-          })
-          .where(and(
-            eq(auditBaselines.orgId, orgId),
-            eq(auditBaselines.osType, body.osType),
-            eq(auditBaselines.isActive, true),
-          ));
-      }
+    // The schema requires these three when there is no id.
+    const { name, osType, profile } = baselineIdentitySchema.parse(body);
+    const settings = settingsOrTemplate(body.settings, osType, profile);
+    if (!settings) return c.json({ error: CUSTOM_SETTINGS_REQUIRED }, 400);
 
-      return tx
+    const { created, switchedOff } = await db.transaction(async (tx) => {
+      await lockAuditBaselines(tx, orgId);
+      const switchedOff = body.isActive ?? true
+        ? await switchOffActiveBaselines(tx, { orgId, osType, now })
+        : [];
+
+      const [created] = await tx
         .insert(auditBaselines)
         .values({
           orgId,
-          name: body.name,
-          osType: body.osType,
-          profile: body.profile,
-          settings: settings ?? {},
+          name,
+          osType,
+          profile,
+          settings,
           isActive: body.isActive ?? true,
           createdBy: auth.user.id,
           updatedAt: now,
         })
         .returning();
+      return { created, switchedOff };
     });
 
     if (!created) {
@@ -342,6 +381,7 @@ auditBaselineRoutes.post(
         osType: created.osType,
         profile: created.profile,
         isActive: created.isActive,
+        ...switchedOffDetails(switchedOff),
       },
     });
 
@@ -382,30 +422,30 @@ auditBaselineRoutes.get(
       conditions.push(eq(auditBaselineResults.baselineId, query.baselineId));
     }
 
-    const rows = await db
+    // Site axis, as `/devices/:deviceId` applies it: the devices of the
+    // caller's sites, or every device for a caller without a site limit.
+    const allowedSiteIds = (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds;
+    if (allowedSiteIds) {
+      conditions.push(sql`exists (
+        select 1 from ${devices}
+        where ${devices.id} = ${auditBaselineResults.deviceId}
+          and ${inArray(devices.siteId, allowedSiteIds)}
+      )`);
+    }
+
+    const latest = latestAuditBaselineResults(conditions);
+    const latestRows = await db
       .select({
-        result: auditBaselineResults,
+        result: { baselineId: latest.baselineId, compliant: latest.compliant, score: latest.score },
         baselineName: auditBaselines.name,
         baselineOsType: auditBaselines.osType,
       })
-      .from(auditBaselineResults)
-      .innerJoin(auditBaselines, eq(auditBaselineResults.baselineId, auditBaselines.id))
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(auditBaselineResults.checkedAt));
+      .from(latest)
+      .innerJoin(auditBaselines, eq(latest.baselineId, auditBaselines.id))
+      .where(query.osType ? eq(auditBaselines.osType, query.osType) : undefined)
+      // The answer lists the baselines in this order.
+      .orderBy(desc(latest.checkedAt), desc(latest.id));
 
-    const latestByDeviceBaseline = new Map<string, (typeof rows)[number]>();
-
-    for (const row of rows) {
-      if (query.osType && row.baselineOsType !== query.osType) {
-        continue;
-      }
-      const key = `${row.result.deviceId}:${row.result.baselineId}`;
-      if (!latestByDeviceBaseline.has(key)) {
-        latestByDeviceBaseline.set(key, row);
-      }
-    }
-
-    const latestRows = Array.from(latestByDeviceBaseline.values());
     const compliant = latestRows.filter((row) => row.result.compliant).length;
     const nonCompliant = latestRows.length - compliant;
     const averageScore = latestRows.length > 0
@@ -566,7 +606,7 @@ auditBaselineRoutes.post(
     }
 
     const targetDevices = await db
-      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, siteId: devices.siteId })
+      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, displayName: devices.displayName, siteId: devices.siteId })
       .from(devices)
       .where(and(
         eq(devices.orgId, baseline.orgId),
@@ -585,6 +625,7 @@ auditBaselineRoutes.post(
       .map((device) => ({
         deviceId: device.id,
         hostname: device.hostname,
+        displayName: device.displayName,
         reason: `OS mismatch (${device.osType})`,
       }));
 
@@ -822,14 +863,11 @@ auditBaselineRoutes.post(
       return c.json({ error: 'Apply request has expired' }, 409);
     }
 
-    if (body.decision === 'approved' && approval.requestedBy === auth.user.id) {
-      return c.json({ error: 'Requester cannot approve their own apply request' }, 400);
-    }
-
     // Approval is a decision about a specific device set, so every requested
     // device must still resolve within the request's org; a target removed
     // (decommissioned or deleted) or moved away since the request was made
-    // fails closed. Separation-of-duties: a site-restricted approver may only
+    // fails closed. The person who made the request may approve it (#15922); the
+    // audit entry below says when they did. A site-restricted approver may only
     // approve a request whose target devices fall entirely within their site
     // scope. (A reject is site-bound above, like the list; it is not
     // target-gated, since denying grants nothing.)
@@ -911,6 +949,8 @@ auditBaselineRoutes.post(
       details: {
         baselineId: updated.baselineId,
         decision: body.decision,
+        requestedBy: updated.requestedBy,
+        ownRequest: updated.requestedBy === auth.user.id,
       },
     });
 
@@ -968,7 +1008,7 @@ auditBaselineRoutes.post(
     }
 
     const targetDevices = await db
-      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, siteId: devices.siteId })
+      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, displayName: devices.displayName, siteId: devices.siteId })
       .from(devices)
       .where(and(
         eq(devices.orgId, baseline.orgId),
@@ -988,6 +1028,7 @@ auditBaselineRoutes.post(
       .map((device) => ({
         deviceId: device.id,
         hostname: device.hostname,
+        displayName: device.displayName,
         reason: `OS mismatch (${device.osType})`,
       }));
 

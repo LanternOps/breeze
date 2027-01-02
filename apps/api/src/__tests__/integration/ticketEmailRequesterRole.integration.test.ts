@@ -164,9 +164,10 @@ describe('ticket created from inbound email', () => {
 
 describe('ticket converted from the review queue', () => {
   runDb('every later reply is the requester\'s, with no contact bound and no verified requester', async () => {
-    const pat = await addContact(`pat@${fx.domain}`);
     const first = mail(`pat@${fx.domain}`);
     await ingest(first);
+    // Added while the message waits: mail of a contact known on arrival is filed without review (#15065).
+    const pat = await addContact(`pat@${fx.domain}`);
     const t = await convertQueued();
     // Converting is a staff filing decision about a message nobody vouched for:
     // it neither opens the ticket to the contact's portal nor verifies them.
@@ -274,7 +275,7 @@ describe('organization scope', () => {
       const t = await convertQueued();
       if (known === 'domain') await mapDomain(false);
       if (known === 'contact') await addContact(address);
-      if (known === 'login') await admin().insert(portalUsers).values({ orgId: fx.orgId, email: address, name: 'Pat', status: 'active' });
+      if (known === 'login') await admin().insert(portalUsers).values({ browserAccess: 'granted', orgId: fx.orgId, email: address, name: 'Pat', status: 'active' });
       await admin().update(tickets).set({ emailThreadKey: first.messageId }).where(eq(tickets.id, t.id));
       await ingest(replyTo(t, first, address));
       if (known === 'paused domain') await admin().insert(customerEmailDomains).values({ partnerId: fx.partnerId, orgId: fx.orgId, domain: fx.domain, isActive: false });
@@ -321,7 +322,7 @@ describe('organization scope', () => {
     const otherPartner = (await createPartner())!;
     const otherOrg = (await createOrganization({ partnerId: otherPartner.id }))!;
     if (known === 'contact') await addContact(`pat@${fx.domain}`, otherOrg.id);
-    else await admin().insert(portalUsers).values({ orgId: otherOrg.id, email: `pat@${fx.domain}`, name: 'Pat', status: 'active' });
+    else await admin().insert(portalUsers).values({ browserAccess: 'granted', orgId: otherOrg.id, email: `pat@${fx.domain}`, name: 'Pat', status: 'active' });
     const first = mail(`pat@${fx.domain}`);
     await ingest(first);
     const t = await convertQueued();

@@ -34,6 +34,12 @@ import {
   codeAuthorityFor,
   ConfigPolicyCodeAuthoringError,
 } from '../services/configPolicyCodeAuthoring';
+import { withoutWebhookDelivery } from '../services/automationRunResponse';
+import {
+  AUTOMATION_WEBHOOK_WINDOW_MS,
+  runOfWebhookDelivery,
+  type AutomationWebhookDelivery,
+} from '../services/automationWebhookDelivery';
 import { getRedis } from '../services/redis';
 import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import {
@@ -48,6 +54,8 @@ import {
   resolveAutomationReferencesForOwner,
   withWebhookDefaults,
   type AutomationTargetDiagnostics,
+  type AutomationTrigger,
+  type NotificationTargets,
 } from '../services/automationRuntime';
 import {
   validateAutomationTargetConditions,
@@ -56,6 +64,9 @@ import {
 import { checkedTargetConfig, InvalidTargetFilterError } from '../services/requestRule';
 import { AutomationReferenceAuthorizationError } from '../services/automationReferenceAuthorization';
 import { canAccessAutomation } from '../services/automationAccess';
+import { deleteAutomation, JOB_FLOW_STILL_ON_MESSAGE } from '../services/automationDelete';
+import { checkJobTargetFilter, type JobTargetFilterCheck } from '../services/targetFilterRefusal';
+import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody, triggerTimeZoneIsUnknown } from '../services/scheduleTimeZone';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import {
   canManagePartnerWidePolicies,
@@ -84,7 +95,7 @@ export const automationRoutes = new Hono();
 export const automationWebhookRoutes = new Hono();
 const requireAutomationRead = requirePermission(PERMISSIONS.AUTOMATIONS_READ.resource, PERMISSIONS.AUTOMATIONS_READ.action);
 const requireAutomationWrite = requirePermission(PERMISSIONS.AUTOMATIONS_WRITE.resource, PERMISSIONS.AUTOMATIONS_WRITE.action);
-const AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
+const AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS = AUTOMATION_WEBHOOK_WINDOW_MS;
 const automationWebhookReplayCache = new Map<string, number>();
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -181,37 +192,35 @@ function checkLocalAutomationWebhookReplay(replayKey: string, now: number): bool
   return true;
 }
 
+/**
+ * What a replay key holds. This version stores each delivery on its run, so
+ * for a key it wrote the run row decides whether a delivery is a repeat. The
+ * previous version stored nothing but the key ('1'): there the key decides.
+ */
+const REPLAY_KEY_RECORDED_ON_RUN = 'run';
+
+/** `seen`: this key was already taken inside the window. */
 async function reserveAutomationWebhookReplayNonce(replayKey: string, now: number): Promise<
-  { ok: true } | { ok: false; error: string; status: 409 | 503 }
+  { ok: true; seen: boolean } | { ok: false; error: string; status: 409 | 503 }
 > {
   const redis = getRedis();
   if (!redis) {
     if (shouldAllowLocalWebhookReplayFallback()) {
-      return checkLocalAutomationWebhookReplay(replayKey, now)
-        ? { ok: true }
-        : { ok: false, error: 'Duplicate webhook delivery', status: 409 };
+      return { ok: true, seen: !checkLocalAutomationWebhookReplay(replayKey, now) };
     }
     return { ok: false, error: 'Webhook replay protection is temporarily unavailable', status: 503 };
   }
 
   try {
-    const result = await redis.set(
-      `automation-webhook-replay:${replayKey}`,
-      '1',
-      'PX',
-      AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS,
-      'NX',
-    );
-    if (result !== 'OK') {
-      return { ok: false, error: 'Duplicate webhook delivery', status: 409 };
-    }
-    return { ok: true };
+    const key = `automation-webhook-replay:${replayKey}`;
+    const result = await redis.set(key, REPLAY_KEY_RECORDED_ON_RUN, 'PX', AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS, 'NX');
+    if (result === 'OK') return { ok: true, seen: false };
+    if (await redis.get(key) === '1') return { ok: false, error: 'Duplicate webhook delivery', status: 409 };
+    return { ok: true, seen: true };
   } catch (error) {
     console.error('[automation-webhook] Redis replay nonce write failed:', error);
     if (shouldAllowLocalWebhookReplayFallback()) {
-      return checkLocalAutomationWebhookReplay(replayKey, now)
-        ? { ok: true }
-        : { ok: false, error: 'Duplicate webhook delivery', status: 409 };
+      return { ok: true, seen: !checkLocalAutomationWebhookReplay(replayKey, now) };
     }
     return { ok: false, error: 'Webhook replay protection is temporarily unavailable', status: 503 };
   }
@@ -226,7 +235,7 @@ async function verifyAutomationWebhookSignature(input: {
   timestampHeader?: string | null;
   eventIdHeader?: string | null;
 }): Promise<
-  | { ok: true; signatureDigest: string }
+  | { ok: true; delivery: AutomationWebhookDelivery; seen: boolean }
   | { ok: false; unverified: BreezeHmacFailure }
   | { ok: false; unverified?: undefined; error: string; status: 409 | 503 }
 > {
@@ -251,16 +260,18 @@ async function verifyAutomationWebhookSignature(input: {
   const signatureReplayKey = `${input.automationId}:${signatureNonceHash}`;
   const signatureReservation = await reserveAutomationWebhookReplayNonce(signatureReplayKey, now);
   if (!signatureReservation.ok) return signatureReservation;
+  let seen = signatureReservation.seen;
 
   const trimmedEventId = input.eventIdHeader?.trim();
+  let eventDigest: string | null = null;
   if (trimmedEventId) {
-    const eventIdNonceHash = createHash('sha256').update(trimmedEventId).digest('hex');
-    const eventIdReplayKey = `${input.automationId}:${eventIdNonceHash}`;
-    const eventIdReservation = await reserveAutomationWebhookReplayNonce(eventIdReplayKey, now);
+    eventDigest = createHash('sha256').update(trimmedEventId).digest('hex');
+    const eventIdReservation = await reserveAutomationWebhookReplayNonce(`${input.automationId}:${eventDigest}`, now);
     if (!eventIdReservation.ok) return eventIdReservation;
+    seen ||= eventIdReservation.seen;
   }
 
-  return { ok: true, signatureDigest: verified.signatureDigest };
+  return { ok: true, delivery: { signatureDigest: verified.signatureDigest, eventDigest }, seen };
 }
 
 function getPagination(query: { page?: string; limit?: string }) {
@@ -316,6 +327,11 @@ function automationTargetInvalid(
     ...(result.groupIds ? { groupIds: result.groupIds } : {}),
     ...(result.deviceIds ? { deviceIds: result.deviceIds } : {}),
   }, 400);
+}
+
+/** A filter target no run would use (`services/targetFilterRefusal.ts`): 400 with the filter fields at fault. */
+function automationTargetFilterRefused(c: Context, check: Extract<JobTargetFilterCheck, { ok: false }>): Response {
+  return c.json({ error: check.error, code: check.code, fields: check.fields }, 400);
 }
 
 /**
@@ -383,9 +399,6 @@ function convertedAutomationResponse(
   if (!automation.convertedToFlowId) return null;
   return c.json({ error: 'automation_converted', flowId: automation.convertedToFlowId }, 409);
 }
-
-/** Rolls back a write whose row changed (switched or deleted) since the route read it. */
-class AutomationChangedSinceRead extends Error {}
 
 /** Rolls back a write the route refuses once it holds the row lock; carries the refusal. */
 class AutomationSaveRefused extends Error {
@@ -458,6 +471,26 @@ function normalizeIncomingTrigger(input: {
     secret: asString(triggerConfig.secret) ?? asString(triggerConfig.webhookSecret),
     webhookUrl: asString(triggerConfig.webhookUrl),
   };
+}
+
+/** The fields of a normalized schedule trigger that decide when it runs. */
+const TRIGGER_SCHEDULE_KEYS = ['type', 'cronExpression', 'timezone'] as const;
+
+/**
+ * The refusal for a schedule trigger with an unknown time zone, on the field
+ * the caller sent it in. `stored` is the trigger the automation has now;
+ * `turnsOn`: the save switches the automation on.
+ */
+function triggerTimeZoneRefusal(input: { trigger?: unknown }, next: AutomationTrigger, stored?: unknown, turnsOn = false) {
+  if (next.type !== 'schedule') return null;
+  let current: AutomationTrigger | undefined;
+  try {
+    if (stored !== undefined) current = normalizeAutomationTrigger(stored);
+  } catch {
+    // The stored trigger is malformed: nothing to compare with.
+  }
+  if (!refusesScheduleTimeZone(TRIGGER_SCHEDULE_KEYS, next, current, turnsOn)) return null;
+  return scheduleTimeZoneErrorBody('Invalid automation trigger', [input.trigger !== undefined ? 'trigger' : 'triggerConfig', 'timezone']);
 }
 
 function normalizeIncomingNotificationTargets(input: {
@@ -795,11 +828,12 @@ async function softwareDeployRefusal(
   actions: unknown,
   turnsOffOnly = false,
   executor: Parameters<typeof assertAutomationScriptAuthority>[0] = db,
+  storedActions?: unknown,
 ): Promise<Response | null> {
   const authority = () => codeAuthorityFor(c.get('auth'), c.get('permissions') as UserPermissions | undefined);
   try {
     await assertAutomationSoftwareDeployAuthority(authority, { actions, turnsOffOnly });
-    await assertAutomationScriptAuthority(executor, authority, { actions, turnsOffOnly });
+    await assertAutomationScriptAuthority(executor, authority, { actions, turnsOffOnly, storedActions });
     return null;
   } catch (error) {
     if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
@@ -1266,7 +1300,7 @@ automationRoutes.get(
       ...shapeAutomationForResponse(automation),
       conversion,
       recentRuns: recentRuns.map((run) => ({
-        ...run,
+        ...withoutWebhookDelivery(run),
         status: toRunStatus(run.status),
         logs: serializeRunLogs(run.logs),
       })),
@@ -1333,13 +1367,13 @@ automationRoutes.get(
         .where(whereCondition);
       total = Number(countResult[0]?.count ?? 0);
 
-      rows = await db
+      rows = (await db
         .select()
         .from(automationRuns)
         .where(whereCondition)
         .orderBy(desc(automationRuns.startedAt), desc(automationRuns.id))
         .limit(limit)
-        .offset(offset);
+        .offset(offset)).map(withoutWebhookDelivery);
     }
 
     return c.json({
@@ -1455,14 +1489,15 @@ automationRoutes.post(
     if (!targetCheck.ok) {
       return automationTargetInvalid(c, targetCheck);
     }
+    const filterCheck = checkJobTargetFilter({ sent: conditions, stored: undefined, turnsOn: data.enabled });
+    if (!filterCheck.ok) return automationTargetFilterRefused(c, filterCheck);
 
     try {
       const automationId = randomUUID();
-      const trigger = withWebhookDefaults(
-        normalizeAutomationTrigger(triggerInput),
-        automationId,
-        c.req.url,
-      );
+      const normalizedTrigger = normalizeAutomationTrigger(triggerInput);
+      const timeZoneRefusal = triggerTimeZoneRefusal(data, normalizedTrigger);
+      if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
+      const trigger = withWebhookDefaults(normalizedTrigger, automationId, c.req.url);
       const storedTrigger = encryptAutomationTriggerSecret(trigger);
       const actions = normalizeAutomationActions(data.actions);
       const notificationTargets = normalizeNotificationTargets(
@@ -1602,6 +1637,12 @@ async function handleUpdateAutomation(c: Context) {
   if (!targetCheck.ok) {
     return automationTargetInvalid(c, targetCheck);
   }
+  // A filter no run would use: not newly saved, and not turned on. A Job that
+  // already has one can be edited otherwise; the answer then carries a warning.
+  const turnsOn = data.enabled === true && !automation.enabled;
+  const filterCheck = checkJobTargetFilter({ sent: conditions, stored: automation.conditions, turnsOn });
+  if (!filterCheck.ok) return automationTargetFilterRefused(c, filterCheck);
+  const saveWarnings = [...(targetCheck.warnings ?? []), ...(filterCheck.warnings ?? [])];
 
   try {
     const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -1615,6 +1656,9 @@ async function handleUpdateAutomation(c: Context) {
     const triggerProvided = data.trigger !== undefined
       || data.triggerType !== undefined
       || data.triggerConfig !== undefined;
+    if (turnsOn && !triggerProvided && triggerTimeZoneIsUnknown(automation.trigger)) {
+      return c.json(scheduleTimeZoneErrorBody('Invalid automation trigger', ['trigger', 'timezone']), 400);
+    }
 
     if (triggerProvided) {
       const triggerInput = normalizeIncomingTrigger(data);
@@ -1623,6 +1667,8 @@ async function handleUpdateAutomation(c: Context) {
       }
 
       let nextTrigger = normalizeAutomationTrigger(triggerInput);
+      const timeZoneRefusal = triggerTimeZoneRefusal(data, nextTrigger, automation.trigger, turnsOn);
+      if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
       if (nextTrigger.type === 'webhook' && !nextTrigger.secret) {
         const currentTrigger = isPlainRecord(automation.trigger)
           ? decryptAutomationTriggerSecret(automation.trigger) as Record<string, unknown>
@@ -1670,23 +1716,27 @@ async function handleUpdateAutomation(c: Context) {
       || data.notifyOnFailureChannelId !== undefined;
 
     if (notificationTargetsProvided) {
+      // An empty value clears the stored targets. It normalizes to `undefined`,
+      // which the update would skip, so it is written as null.
       updates.notificationTargets = normalizeNotificationTargets(
         normalizeIncomingNotificationTargets(data),
-      );
+      ) ?? null;
     }
 
     const effectiveActions = data.actions !== undefined
       ? updates.actions as ReturnType<typeof normalizeAutomationActions>
       : normalizeAutomationActions(automation.actions);
     const effectiveNotificationTargets = notificationTargetsProvided
-      ? updates.notificationTargets as ReturnType<typeof normalizeNotificationTargets>
+      ? (updates.notificationTargets as NotificationTargets | null) ?? undefined
       : normalizeNotificationTargets(automation.notificationTargets);
 
     // Judged on the actions this save keeps (see softwareDeployRefusal). A
     // save whose only change is turning the automation off starts nothing.
     const turnsOffOnly = data.enabled === false
       && Object.entries(data).every(([key, value]) => key === 'enabled' || value === undefined);
-    const updateDeployRefusal = await softwareDeployRefusal(c, effectiveActions, turnsOffOnly);
+    const updateDeployRefusal = await softwareDeployRefusal(
+      c, effectiveActions, turnsOffOnly, db, data.actions === undefined ? effectiveActions : automation.actions,
+    );
     if (updateDeployRefusal) return updateDeployRefusal;
 
     // Site-scope gate: re-validate the post-update target set against the
@@ -1725,7 +1775,7 @@ async function handleUpdateAutomation(c: Context) {
       if (data.actions === undefined) {
         const lockedActions = normalizeAutomationActions(row.actions);
         if (JSON.stringify(lockedActions) !== JSON.stringify(effectiveActions)) {
-          const lockedDeployRefusal = await softwareDeployRefusal(c, lockedActions, turnsOffOnly, tx);
+          const lockedDeployRefusal = await softwareDeployRefusal(c, lockedActions, turnsOffOnly, tx, lockedActions);
           if (lockedDeployRefusal) throw new AutomationSaveRefused(lockedDeployRefusal);
           finalResolved = await resolveAutomationReferencesForOwner(
             tx,
@@ -1754,7 +1804,12 @@ async function handleUpdateAutomation(c: Context) {
       details: { changedFields: Object.keys(data) },
     });
 
-    return c.json({ ...shapeAutomationForResponse(updated), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) });
+    return c.json({
+      ...shapeAutomationForResponse(updated),
+      ...(saveWarnings.length > 0 ? { warnings: saveWarnings } : {}),
+      // The page words this warning itself, from the fields.
+      ...(filterCheck.fields ? { refusedFilterFields: filterCheck.fields } : {}),
+    });
   } catch (error) {
     if (error instanceof AutomationSaveRefused) return error.response;
     if (error instanceof AutomationValidationError) {
@@ -1804,6 +1859,12 @@ automationRoutes.delete(
     if (!automation) {
       return c.json({ error: 'Automation not found' }, 404);
     }
+    // As GET /:id answers: a Job whose targets are outside the caller's sites is not theirs to see or delete.
+    const permissions = c.get('permissions') as UserPermissions | undefined;
+    if (permissions?.allowedSiteIds !== undefined) {
+      const siteCheck = await checkAutomationTargetsWithinSiteScope(automation, permissions);
+      if (!siteCheck.ok) return c.json({ error: 'Automation not found' }, 404);
+    }
     const frozen = convertedAutomationResponse(c, automation);
     if (frozen) return frozen;
 
@@ -1845,24 +1906,11 @@ automationRoutes.delete(
       }, 409);
     }
 
-    // One transaction, and the row delete re-checks `converted_to_flow_id IS NULL` after
-    // any lock wait: a switch that committed after the frozen check above leaves the
-    // Job (and its run history) in place (#10685).
-    const deleted = await db.transaction(async (tx) => {
-      await tx
-        .delete(automationRuns)
-        .where(eq(automationRuns.automationId, automationId));
-      const rows = await tx
-        .delete(automations)
-        .where(and(eq(automations.id, automationId), isNull(automations.convertedToFlowId)))
-        .returning({ id: automations.id });
-      if (rows.length === 0) throw new AutomationChangedSinceRead();
-      return true;
-    }).catch((error: unknown) => {
-      if (error instanceof AutomationChangedSinceRead) return false;
-      throw error;
-    });
-    if (!deleted) {
+    // The Job, its run history and what would still run of it, in one transaction.
+    // A move to Flows that committed after the frozen check above deletes nothing (#10685).
+    const deletion = await deleteAutomation(auth, automationId);
+    if (!deletion.deleted) {
+      if (deletion.refused) return c.json({ error: JOB_FLOW_STILL_ON_MESSAGE }, 403);
       return convertedSinceReadResponse(c, automationId, auth);
     }
 
@@ -1872,9 +1920,10 @@ automationRoutes.delete(
       resourceType: 'automation',
       resourceId: automation.id,
       resourceName: automation.name,
+      ...(deletion.disabledFlows.length > 0 ? { details: { disabledFlowIds: deletion.disabledFlows.map((flow) => flow.id) } } : {}),
     });
 
-    return c.json({ success: true });
+    return c.json({ success: true, disabledFlows: deletion.disabledFlows });
   },
 );
 
@@ -1907,8 +1956,8 @@ async function triggerAutomationRun(
   try {
     await enqueueAutomationRun(run.id, targetDeviceIds);
   } catch (error) {
-    // The run has already committed `running`, and nothing reaps a run no job
-    // will ever execute: fail it here rather than leave it spinning forever.
+    // The run has already committed `running`. The caller is told that it did
+    // not start, so it is failed here and not left open until the run sweep.
     console.error(`[automations] Failed to enqueue manually triggered run ${run.id}:`, error);
     captureException(error, undefined, { runId: run.id, automationId: automation.id });
     await withAuthDbAccessContext(auth, () =>
@@ -2211,7 +2260,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
     return refuse('query_string_secret');
   }
 
-  let signatureDigest: string | null = null;
+  let delivery: AutomationWebhookDelivery | null = null;
   if (signatureHeader || timestampHeader) {
     const signatureCheck = await verifyAutomationWebhookSignature({
       automationId,
@@ -2223,10 +2272,19 @@ automationWebhookRoutes.post('/:id', async (c) => {
     });
     if (!signatureCheck.ok) {
       if (signatureCheck.unverified) return refuse(signatureCheck.unverified);
-      // Verified, then refused as a replay (409) or for want of replay protection (503).
+      // Verified, then refused: a repeat the previous version took (409), or no replay protection (503).
       return c.json({ error: signatureCheck.error }, signatureCheck.status);
     }
-    signatureDigest = signatureCheck.signatureDigest;
+    delivery = signatureCheck.delivery;
+    // Seen before is a repeat only when it started a run. After a server error
+    // it did not, and the sender's retry of it must be taken: the run row,
+    // which stores the delivery, decides here and again when a run is created.
+    if (signatureCheck.seen) {
+      const seen = signatureCheck.delivery;
+      const earlier = await runOutsideDbContext(() => withSystemDbAccessContext(
+        () => runOfWebhookDelivery(db, automationId, seen), 'automations.webhook.repeated'));
+      if (earlier) return c.json({ error: 'Duplicate webhook delivery' }, 409);
+    }
   } else {
     if (!headerSecret) {
       return refuse('no_verification');
@@ -2314,11 +2372,12 @@ automationWebhookRoutes.post('/:id', async (c) => {
     // preferred engine (a switched row is disabled and never gets this far).
     // A row with no conversion keeps today's path: no lock, no hook.
     const conversion = await currentConversionForAutomation(db, current.id);
-    const claimKeys = conversion ? webhookOccurrenceKeys(signatureDigest, eventIdHeader) : [];
+    const claimKeys = conversion ? webhookOccurrenceKeys(delivery?.signatureDigest ?? null, eventIdHeader) : [];
     try {
       return await createAutomationRunRecord({
         automation: current,
         triggeredBy: 'webhook',
+        ...(delivery ? { webhookDelivery: delivery } : {}),
         details: {
           sourceIp: getTrustedClientIp(c, 'unknown'),
           userAgent: c.req.header('user-agent') ?? 'unknown',
@@ -2362,8 +2421,8 @@ automationWebhookRoutes.post('/:id', async (c) => {
   if (!admitted) {
     return c.json({ error: 'Automation not found' }, 404);
   }
-  if (admitted === 'claimed') {
-    // The same answer a Redis replay hit gives: this delivery was already admitted.
+  if (admitted === 'claimed' || admitted.reused) {
+    // This delivery already started a run, here or on the flow side.
     return c.json({ error: 'Duplicate webhook delivery' }, 409);
   }
   const { run, targetDeviceIds } = admitted;
@@ -2372,8 +2431,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
   try {
     await enqueueAutomationRun(run.id, targetDeviceIds);
   } catch (error) {
-    // Same as the manual trigger: nothing reaps a `running` run no job will
-    // ever execute, so fail it rather than leave it spinning forever.
+    // Same as the manual trigger: the sender is told that it did not start.
     console.error(`[automations] Failed to enqueue webhook-triggered run ${run.id}:`, error);
     captureException(error, undefined, { runId: run.id, automationId: automation.id });
     await runOutsideDbContext(() => withDbAccessContext(ownerContext, () =>

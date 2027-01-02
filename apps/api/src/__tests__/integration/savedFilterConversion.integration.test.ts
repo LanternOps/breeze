@@ -30,6 +30,9 @@ import {
 import { createOrganization, createPartner, createUser, setupTestEnvironment } from './db-utils';
 import { HAS_DB, WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, members, seedDevice, setup, sorted, unique } from './deviceGroupSaveFixtures';
 
+/** Nobody's authority: these groups hand no device to a policy that needs any. */
+const NO_AUTHORITY = { codeAuthority: { scriptsExecute: false, canAccessOrg: () => false } };
+
 const runDb = it.runIf(HAS_DB);
 
 /**
@@ -173,7 +176,7 @@ describe('saved filter conversion (enforce)', () => {
     const o = await org();
     const row = await savedFilter(o.orgId);
     await run('enforce', [o.orgId]);
-    await sys(() => deleteDeviceGroup(row.id, { orgId: o.orgId }));
+    await sys(() => deleteDeviceGroup(row.id, { orgId: o.orgId }, NO_AUTHORITY));
     const next = await run('enforce', [o.orgId]);
     expect(next.converted).toBe(0);
     expect(await groupRow(row.id)).toBeUndefined();

@@ -77,6 +77,7 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('../../middleware/auth', () => ({
+  hasSatisfiedMfa: vi.fn(() => true),
   requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
   isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((_c: any, next: any) => next()),
@@ -144,6 +145,7 @@ import { groupsRoutes } from './groups';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { pruneGroupMembershipsOutsideSite } from '../../services/groupMembership';
 import { DeviceGroupDeleteError } from '../../services/deviceGroupDelete';
+import { ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -795,7 +797,7 @@ describe('Device Groups routes — multi-tenant isolation', () => {
       const json = await res.json();
       expect(json.success).toBe(true);
       expect(writeRouteAudit).toHaveBeenCalled();
-      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A });
+      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A }, { codeAuthority: expect.objectContaining({ mfaSatisfied: true }) });
       expect(mockSchedulePeripheralPolicyDevice.mock.calls).toEqual([
         [DEVICE_1, 'group_deleted'],
         [DEVICE_2, 'group_deleted'],
@@ -949,7 +951,19 @@ describe('Device Groups routes — multi-tenant isolation', () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: 'Cannot delete group with child groups' });
-      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A });
+      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A }, { codeAuthority: expect.objectContaining({ mfaSatisfied: true }) });
+    });
+
+    it('answers a refusal of the caller\'s authority as it came', async () => {
+      mockSelect.mockReturnValueOnce(chainSelect([groupInOrgA]));
+      const refusal = new ConfigPolicyCodeAuthoringError('ARM_REMOVE_EXECUTE_DENIED');
+      mockDeleteDeviceGroup.mockRejectedValueOnce(refusal);
+
+      const res = await app.request(`/devices/groups/${GROUP_ID}`, { method: 'DELETE' });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual(refusal.body);
+      expect(mockSchedulePeripheralPolicyDevice).not.toHaveBeenCalled();
     });
   });
 

@@ -1,6 +1,9 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
+import { deviceCommands } from '../db/schema';
+import { PAM_NOT_DISPATCHED_FAILURE_CODE } from './pamOutcomeCodes';
 import { PAM_USER_REASON_UNVERIFIED, enqueuePamRequestNotify } from './pamRequestNotify';
+import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 
 export type PamRequestSnapshot = {
   id: string;
@@ -68,6 +71,8 @@ type ActuationRow = Record<string, unknown> & {
   request_revision: number;
   generation: number;
   desired_state: 'active' | 'cleanup';
+  current_command_id?: string | null;
+  observed_state?: string;
 };
 
 function rows<T>(result: unknown): T[] {
@@ -212,13 +217,42 @@ export async function createPamDecisionIntent(tx: PamLifecycleTx, input: {
   return toRef(inserted);
 }
 
+/**
+ * An apply that still waits for the device ends together with its elevation.
+ * True when the device never got it: it waited until now, or it was closed
+ * before a claim set `executed_at` (it ran out, or was cancelled at delivery).
+ *
+ * One that is being handed over is decided by the delivery check
+ * (pamApplyRevalidation.ts) and counts as sent: waiting for that command here,
+ * after the actuation, could deadlock with a reinstall, which locks commands first.
+ */
+async function endUndeliveredApply(tx: PamLifecycleTx, commandId: string): Promise<boolean> {
+  const cancelled = rows<{ id: string }>(await tx.execute<{ id: string }>(sql`
+    UPDATE ${deviceCommands}
+    SET status = 'cancelled', completed_at = now(),
+        result = ${JSON.stringify({ status: 'cancelled', reason: 'scope_changed', cancelledBy: 'pam_cleanup' })}::jsonb,
+        payload = ${terminalPayloadErasureSet().payload}
+    WHERE ${deviceCommands.id} = (
+      SELECT id FROM device_commands
+      WHERE id = ${commandId}::uuid AND status = 'pending'
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING ${deviceCommands.id}
+  `));
+  if (cancelled.length > 0) return true;
+  return rows<{ id: string }>(await tx.execute<{ id: string }>(sql`
+    SELECT id FROM device_commands
+    WHERE id = ${commandId}::uuid AND status IN ('failed', 'cancelled') AND executed_at IS NULL
+  `)).length > 0;
+}
+
 export async function requestPamCleanup(tx: PamLifecycleTx, input: {
   elevationRequestId: string;
   cause: 'denied' | 'revoked' | 'expired' | 'policy_removed'
     | 'approval_failed' | 'entitlement_removed';
 }): Promise<PamActuationRef> {
   const current = rows<ActuationRow>(await tx.execute<ActuationRow>(sql`
-    SELECT id, elevation_request_id, request_revision, generation, desired_state
+    SELECT id, elevation_request_id, request_revision, generation, desired_state, current_command_id, observed_state
     FROM pam_actuations
     WHERE elevation_request_id = ${input.elevationRequestId}
     ORDER BY request_revision DESC
@@ -227,8 +261,13 @@ export async function requestPamCleanup(tx: PamLifecycleTx, input: {
   `))[0];
   if (!current) throw new PamActuationNotFoundError(input.elevationRequestId);
   if (current.desired_state === 'cleanup') return toRef(current);
-
   const nextGeneration = current.generation + 1;
+  // Never sent, so the device has nothing to end. It still gets the cleanup,
+  // because only its confirmation closes the record, but not while another
+  // elevation is in use (pamCleanupRules.ts reads `applyFailureCode`).
+  const neverSent = current.current_command_id
+    ? await endUndeliveredApply(tx, current.current_command_id)
+    : current.observed_state === 'pending_dispatch' || current.observed_state === 'failed';
   const updated = rows<ActuationRow>(await tx.execute<ActuationRow>(sql`
     UPDATE pam_actuations
     SET generation = ${nextGeneration},
@@ -237,7 +276,10 @@ export async function requestPamCleanup(tx: PamLifecycleTx, input: {
         cleanup_requested_at = now(),
         current_command_id = NULL,
         failure_code = NULL,
-        latest_evidence = latest_evidence || jsonb_build_object('cleanupCause', ${input.cause}::text),
+        latest_evidence = latest_evidence || jsonb_build_object('cleanupCause', ${input.cause}::text)
+          || CASE WHEN ${neverSent}::boolean
+            THEN jsonb_build_object('applyFailureCode', COALESCE(failure_code, ${PAM_NOT_DISPATCHED_FAILURE_CODE}))
+            ELSE '{}'::jsonb END,
         updated_at = now()
     WHERE id = ${current.id} AND generation = ${current.generation}
     RETURNING id, elevation_request_id, request_revision, generation, desired_state

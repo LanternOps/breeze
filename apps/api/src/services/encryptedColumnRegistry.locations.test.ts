@@ -32,8 +32,8 @@ import { decryptForColumn, decryptSecret, encryptSecret } from './secretCrypto';
 import { decryptMfaTotpSecret, encryptMfaTotpSecret } from './mfaSecretCrypto';
 import { signBytesWithActiveKey } from './manifestSigning';
 import { getSupersededStripeCredential } from './stripeCredentialArchive';
-import { openUnifiKey } from './unifi/unifiKeyService';
 import { decryptConnectionKey } from './googleHelpers';
+import { openUnifiKey } from './unifi/unifiKeyService';
 
 /**
  * Every durable column sealed with the general application key must be
@@ -148,11 +148,18 @@ const LOCATIONS: Location[] = [
     shape: { kind: 'text', alwaysAad: true },
   },
   {
-    // The pre-move cloud key column, still read as a fallback.
+    // Moved out of unifi_integrations.api_key_encrypted (unused since #12279); keeps that tag.
+    table: 'unifi_integration_keys',
+    column: 'api_key_encrypted',
+    writerAad: 'unifi_integrations.api_key_encrypted',
+    read: (v) => openUnifiKey(v),
+    shape: { kind: 'text', alwaysAad: true, aadTag: 'unifi_integrations.api_key_encrypted' },
+  },
+  {
+    // Unused legacy column, re-sealed until it is dropped: the drop copies a key that exists only here.
     table: 'unifi_integrations',
     column: 'api_key_encrypted',
     writerAad: 'unifi_integrations.api_key_encrypted',
-    // The key service's reader; its legacy-column fallback opens with it too.
     read: (v) => openUnifiKey(v),
     shape: { kind: 'text', alwaysAad: true },
   },

@@ -23,6 +23,7 @@ For test-writing conventions (Drizzle mock patterns, table-driven Go tests, vali
 - Test suites run in CI (`.github/workflows/ci.yml`), each in its own job: `test-api`, `test-web`, `test-portal`, `test-viewer`, `test-helper` (Breeze Assist JavaScript tests and typecheck), `test-shared` (`packages/shared` vitest, #8373), `test-agent`, the add-in/M365 suites and `integration-test`. Anything without a job there is not run in CI — check before assuming a suite is covered
 - `test-api`, `test-web`, `test-agent` are **required** jobs on PRs
 - New test files are auto-discovered — no CI config changes needed
+- **API type check:** `pnpm --filter @breeze/api typecheck` is the one command, here and in CI. It checks the runtime code and then the test files in parts, one at a time, because one program with all of them does not fit in the CI runner's memory. New test files and folders are picked up without a change. `apiTypecheckProjects.test.ts` fails when a file is in no part, or when a part has grown too large and must be split (it says how)
 - Go coverage is uploaded as artifact; no threshold enforced yet
 - Integration tests run in the **`integration-test`** matrix (16 jobs, 32 Vitest shards), which **blocks PRs**: it carries no `continue-on-error`, and `ci-success` hard-fails on `needs.integration-test.result`. Do not hand-dispatch CI to get an integration run on a PR that targets `main` — it already ran. The `continue-on-error: ${{ github.event_name == 'pull_request' }}` in `ci.yml` belongs to the separate **`smoke-test`** job (Docker image build + stack boot + endpoint smoke), which is non-blocking on PRs and required on main. A green PR can still redden main, but through a stale base or a stacked branch (see `docs/agents/tenancy-rls.md`, last paragraph of the cascade section), not through a skipped integration run
 - **`CI Gate` (#10746)** is a separate workflow (`ci-gate.yml`), run only by an org ruleset and never by a dispatch. It judges queue entries from the base revision's policy and proves selection, not that tests ran honestly. Its tests are `.github/scripts/ci-gate.test.mjs`, registered in `lint`, plus the `pinned-ci-gate-invariants` rule in `check-workflow-security.mjs`. What can be checked before a real queue run: `gh workflow run CI --ref <branch>`, whose `ci-gate-replay` job runs the verdict code against recent real queue runs. The map, reasons and rollback order are in `docs/agents/merge-and-deploy.md`
@@ -86,10 +87,10 @@ Use `merge_group` to model queue conditions. Local replay lacks the live file-li
 
 ### Two API processes (`multi-api`, #13656)
 
-`.github/workflows/multi-api.yml` builds the API image, starts two `api`-role processes and one `worker` behind a least-connections proxy (`docker/docker-compose.multi-api.test.yml`), and runs `apps/api/src/__tests__/multiApi/`. It catches what one process cannot show: lease ownership, commands relayed between processes, agents moving off a killed process. Put a two-process regression case there, beside the smoke test; `stack.ts` has the admin session and a simulated agent that can be pointed at either process. It asserts only behaviour that is correct on `main`.
+`.github/workflows/multi-api.yml` builds the API image, starts the shipped multi-API override (`deploy/docker-compose.multi-api.yml`: two `api`-role processes and one `worker` behind the shipped proxy file rendered for the slots, round robin, `/health/serving`, dial-only retries) under the test layer `docker/docker-compose.multi-api.test.yml` (#14533, #14260), and runs `apps/api/src/__tests__/multiApi/`. It catches what one process cannot show: lease ownership, commands relayed between processes, agents moving off a killed process. Put a two-process regression case there, beside the smoke test; `stack.ts` has the admin session and a simulated agent that can be pointed at either process. It asserts only behaviour that is correct on `main`.
 
 - **When it runs:** on PRs that touch the presence, relay or agent-socket files, the stack files or the suite (the `paths:` list in the workflow), nightly on `main`, and by dispatch. It is **not** part of `CI Success` and not in the merge queue: red blocks nothing, so read it. Nightly results: `gh run list --workflow multi-api.yml --event schedule`.
-- **Locally or in the perf lab:** the commands are in the header of the compose overlay. The stack is test-only and is not a supported deployment. `apps/api/src/config/multiApiTestTopology.test.ts` (required Test API job) checks the rendered stack and keeps its proxy file's header handling identical to `docker/Caddyfile.prod`: a change to an API route or to the header rules there must be mirrored in `docker/Caddyfile.multi-api.test`. Slot routes are never written by hand in either file: `docker/render-caddy-api-slots.sh` derives them, and `scripts/check-api-slot-routing.sh` (Lint job) runs them in real Caddy. A viewer in this suite sends every request through the proxy, because tickets are bound to the client address.
+- **Locally or in the perf lab:** the commands are in the header of the compose overlay. The stack is test-only and is not a supported deployment. `apps/api/src/config/multiApiTestTopology.test.ts` (required Test API job) checks that the test layer changes nothing the suite tests, and `multiApiShippedTopology.test.ts` checks the shipped override and that a default install renders as before. There is no test-only proxy file: the stack runs `docker/Caddyfile.prod` as `docker/render-caddy-api-slots.sh` renders it for the slots (slot routes, AI pin, API pool), and `scripts/check-api-slot-routing.sh` (Lint job) runs that rendering in real Caddy. A viewer in this suite sends every request through the proxy, because tickets are bound to the client address.
 
 ### Related unit tests
 
@@ -137,6 +138,9 @@ cd agent && go test -race ./...
 
 # Specific Go package
 cd agent && go test -race ./internal/discovery/...
+
+# internal/heartbeat: 7 minutes that way, about 2 with its tests spread over processes
+scripts/dev/heavy --slots 4 -- scripts/dev/go-race ./internal/heartbeat
 
 # E2E
 cd e2e-tests && pnpm test

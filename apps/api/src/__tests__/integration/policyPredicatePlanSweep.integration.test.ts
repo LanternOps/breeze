@@ -357,8 +357,24 @@ describe('plan-only sweep of every command on every table with row security', ()
     expect(await outsideTheSweep(owner)).toEqual({ elsewhere: [], otherRoles: KNOWN_OTHER_ROLE_POLICIES });
   });
 
-  it('every command on organizations, device_custom_field_values and device_patches plans in both forms', async () => {
-    const tables = ['public.devices', 'public.organizations', 'public.device_custom_field_values', 'public.device_patches'];
+  it.each([
+    ['organizations, device_custom_field_values and device_patches',
+      ['public.devices', 'public.organizations', 'public.device_custom_field_values', 'public.device_patches'], []],
+    // Swept with the tables whose policies read one of them.
+    ['the network asset tables', [
+      'public.discovered_assets', 'public.snmp_devices', 'public.network_monitors', 'public.discovery_jobs',
+      'public.discovery_profiles', 'public.sites',
+    ], ['public.snmp_alert_thresholds', 'public.network_monitor_alert_rules']],
+    ['alerts, tickets and device_vulnerabilities', ['public.alerts', 'public.tickets', 'public.device_vulnerabilities'], [
+      'public.alert_notifications', 'public.alert_correlations', 'public.push_notifications',
+      'public.ticket_comments', 'public.psa_ticket_mappings',
+    ]],
+    ['the device detail tables', [
+      'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
+      'public.security_status', 'public.script_executions', 'public.device_reliability',
+    ], []],
+    ['user_notifications', ['public.user_notifications'], []],
+  ] as Array<[string, string[], string[]]>)('every command on %s plans in both forms', async (_name, tables, readers) => {
     const listed = (await owner<{ t: string }[]>`
       SELECT format('%I.%I', n.nspname, c.relname) AS t
         FROM unnest(public.breeze_policy_predicate_canary_tables()) AS l(oid)
@@ -378,12 +394,12 @@ describe('plan-only sweep of every command on every table with row security', ()
     try {
       await converge(list, 'per_row');
       expect(await formOf()).toEqual(Object.fromEntries(tables.map((t) => [t, 'one'])));
-      const before = await planOnlySweep(owner, { appRole: APP_ROLE, tables });
+      const before = await planOnlySweep(owner, { appRole: APP_ROLE, tables: [...tables, ...readers] });
       await converge(list, 'per_statement');
       expect(await formOf()).toEqual(Object.fromEntries(tables.map((t) => [t, 'three'])));
-      const after = await planOnlySweep(owner, { appRole: APP_ROLE, tables });
+      const after = await planOnlySweep(owner, { appRole: APP_ROLE, tables: [...tables, ...readers] });
 
-      expect(before.length).toBe(tables.length * COMMANDS.length * CONTEXTS.length);
+      expect(before.length).toBe((tables.length + readers.length) * COMMANDS.length * CONTEXTS.length);
       expect(after.length).toBe(before.length);
       expect(unplannedList(before)).toEqual([]);
       expect(unexpectedErrorList(before)).toEqual([]);

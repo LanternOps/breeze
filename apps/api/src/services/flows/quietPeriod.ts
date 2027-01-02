@@ -10,6 +10,9 @@
  * meet their own claim and pass. Another run is told the device is covered
  * while the period lasts, and after it for as long as the run that holds the
  * device is still active. The key outlives the period for that second question.
+ * A device this call newly claimed is looked up in the run rows too
+ * (`flowRunsHoldingDevices`), so a run of the period still has it when its key
+ * is gone.
  *
  * Redis decides ties (`SET NX`, then compare-and-set for a takeover), so a
  * device is never given to two runs. With Redis unavailable a claim throws and
@@ -19,7 +22,7 @@
 import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { assertOutsideHeldDbContextSafe } from '../rate-limit';
 import { getRedis } from '../redis';
-import { activeRunTokens } from './runStore';
+import { activeRunTokens, flowRunsHoldingDevices } from './runStore';
 
 const MINUTE_MS = 60_000;
 /**
@@ -110,8 +113,8 @@ export async function claimFlowDevices(i: ClaimFlowDevicesInput): Promise<FlowDe
   const conflicts = deviceIds.filter((_, n) => set?.[n]?.[1] !== 'OK');
 
   const coveredBy = new Map<string, string>();
-  const release = async (): Promise<void> => {
-    for (const id of claimed) {
+  const giveBack = async (ids: readonly string[]): Promise<void> => {
+    for (const id of ids) {
       try {
         await redis.eval(RELEASE, 1, keyOf(i, id), mine);
       } catch (err) {
@@ -120,6 +123,7 @@ export async function claimFlowDevices(i: ClaimFlowDevicesInput): Promise<FlowDe
       }
     }
   };
+  const release = (): Promise<void> => giveBack(claimed);
 
   try {
     okResults(set);
@@ -147,6 +151,31 @@ export async function claimFlowDevices(i: ClaimFlowDevicesInput): Promise<FlowDe
           // Another run took it between the read and the write.
           if (Number(ok) !== 1) coveredBy.set(free[n]!.deviceId, 'another run');
         });
+      }
+    }
+    if (claimed.length > 0) {
+      const holds = await runOutsideDbContext(() => withSystemDbAccessContext(
+        () => flowRunsHoldingDevices({
+          flowId: i.flowId,
+          orgId: i.orgId,
+          excludeToken: i.token,
+          deviceIds: claimed,
+          since: new Date(now - quietMs),
+          activeSince: new Date(now - ttlMs),
+        }),
+        'flows.quietPeriod.runsHolding',
+      ));
+      const holderOf = new Map<string, string>();
+      for (const hold of holds) {
+        const firedAt = hold.firedAt === null ? Number.NaN : Date.parse(hold.firedAt);
+        const at = Number.isFinite(firedAt) ? Math.min(firedAt, hold.createdAt.getTime()) : hold.createdAt.getTime();
+        if (hold.active || now - at < quietMs) holderOf.set(hold.deviceId, hold.token);
+      }
+      const held = claimed.filter((id) => holderOf.has(id.toLowerCase()));
+      if (held.length > 0) {
+        claimed.splice(0, claimed.length, ...claimed.filter((id) => !holderOf.has(id.toLowerCase())));
+        await giveBack(held);
+        for (const id of held) coveredBy.set(id, holderOf.get(id.toLowerCase())!);
       }
     }
   } catch (err) {

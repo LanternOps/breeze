@@ -10,13 +10,21 @@ import {
   Building2,
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
+import { ActionError, handleActionError, runAction } from "../../lib/runAction";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useOrgStore } from "../../stores/orgStore";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
+import { ErrorState } from "../shared/states/ErrorState";
+import { StateRegion } from "../shared/states/StateRegion";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
+import { OrgInText } from "../settings/OrgName";
 
 type Connection = {
   connected: boolean;
@@ -51,17 +59,35 @@ type OrgNameSource = {
 const TENANT_GUID_REGEX =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
-export default function M365Integration({
+/**
+ * One card per organization: with another one in the store the card starts
+ * over, so a connection never stays on screen (or gets saved, or disconnected)
+ * under another organization's name.
+ */
+export default function M365Integration(props: M365IntegrationProps = {}) {
+  const currentOrgId = useOrgStore((value) => value.currentOrgId);
+  const { t } = useTranslation("integrations");
+  return (
+    <StateRegion key={currentOrgId ?? "none"} label={t("m365Integration.legacyHeading")}>
+      <M365ConnectionCard {...props} />
+    </StateRegion>
+  );
+}
+
+function M365ConnectionCard({
   onStatusChange,
   legacyBadge = false,
   showPrecedenceNote = false,
   consentAvailable = false,
-}: M365IntegrationProps = {}) {
+}: M365IntegrationProps) {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write");
+  // The connection holds for the whole organization: with a limit to some sites there is no form, only its state.
+  const siteLimited = useSiteLimit() === "limited" && mayChange;
   const fieldId = useId();
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
-  const claims = getJwtClaims();
-  const orgId = currentOrgId || (claims.scope === "organization" ? claims.orgId : null);
+  const jwt = useJwtClaims();
+  const orgId = currentOrgId || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   const orgName = useOrgStore((value) => {
     const organizations = (value as OrgNameSource).organizations;
     return orgId && Array.isArray(organizations)
@@ -80,7 +106,18 @@ export default function M365Integration({
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+
   const isConnected = !!connection?.connected;
+  // What was typed before the limit was known is gone, the secret first of all.
+  useCloseWhenSiteLimited(siteLimited, !loading, () => {
+    setTenantId(connection?.tenantId ?? "");
+    setClientId(connection?.clientId ?? "");
+    setClientSecret("");
+    setShowSecret(false);
+    setConfirmingDisconnect(false);
+    setSaveState({ status: "idle" });
+  });
 
   const status: M365LegacyStatus = loading
     ? "loading"
@@ -98,11 +135,17 @@ export default function M365Integration({
   }, [status]);
   const tenantIdInvalid =
     tenantId.trim().length > 0 && !TENANT_GUID_REGEX.test(tenantId.trim());
+  // The stored secret belongs to the tenant and app it was entered for: with
+  // either one edited it has to be entered again (the server refuses otherwise).
+  const same = (value: string, stored?: string | null) =>
+    value.trim().toLowerCase() === (stored ?? "").trim().toLowerCase();
+  const keepsStoredSecret =
+    isConnected && same(tenantId, connection?.tenantId) && same(clientId, connection?.clientId);
   const canSave =
     tenantId.trim().length > 0 &&
     !tenantIdInvalid &&
     clientId.trim().length > 0 &&
-    (clientSecret.trim().length > 0 || isConnected);
+    (clientSecret.trim().length > 0 || keepsStoredSecret);
 
   const fetchConnection = useCallback(async () => {
     try {
@@ -118,12 +161,16 @@ export default function M365Integration({
           return;
         }
         setLoadError(
-          `Failed to load connection (${res.status}): ${(json as Record<string, unknown>).error ?? res.statusText}`,
+          t("m365Integration.loadConnectionFailedStatus", {
+            status: res.status,
+            reason: String((json as Record<string, unknown>).error ?? res.statusText),
+          }),
         );
         return;
       }
       const data = (await res.json()) as Connection;
       setConnection(data);
+      setLoadError(null);
       if (data.connected) {
         setTenantId(data.tenantId ?? "");
         setClientId(data.clientId ?? "");
@@ -131,19 +178,22 @@ export default function M365Integration({
       }
     } catch (err) {
       setLoadError(
-        `Failed to load connection: ${err instanceof Error ? err.message : "Network error"}`,
+        t("m365Integration.loadConnectionFailed", {
+          reason: err instanceof Error ? err.message : t("m365Integration.networkError"),
+        }),
       );
     }
   }, []);
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      await fetchConnection();
-      setLoading(false);
-    };
-    load();
+  const load = useCallback(async () => {
+    setLoading(true);
+    await fetchConnection();
+    setLoading(false);
   }, [fetchConnection]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
@@ -153,7 +203,8 @@ export default function M365Integration({
         body: JSON.stringify({
           tenantId: tenantId.trim(),
           clientId: clientId.trim(),
-          clientSecret: clientSecret.trim(),
+          // Left out when blank: the server then keeps the stored secret.
+          ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -183,23 +234,14 @@ export default function M365Integration({
   };
 
   const handleDisconnect = async () => {
-    // Same confirmation pattern as the consent steps' Disconnect.
-    if (!window.confirm(t("m365Integration.disconnectConfirm"))) return;
+    setConfirmingDisconnect(false);
     setSaveState({ status: "saving" });
     try {
-      const res = await fetchWithAuth("/m365/connection", { method: "DELETE" });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        const err = (json as Record<string, unknown>).error;
-        setSaveState({
-          status: "error",
-          message:
-            typeof err === "string"
-              ? err
-              : t("m365Integration.failedToDisconnect"),
-        });
-        return;
-      }
+      await runAction({
+        request: () => fetchWithAuth("/m365/connection", { method: "DELETE" }),
+        errorFallback: t("m365Integration.failedToDisconnect"),
+        successMessage: t("m365Integration.disconnectedToast"),
+      });
       setSaveState({ status: "idle" });
       setConnection({ connected: false });
       setTenantId("");
@@ -208,17 +250,15 @@ export default function M365Integration({
     } catch (err) {
       setSaveState({
         status: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : t("m365Integration.networkError"),
+        message: err instanceof ActionError ? err.message : t("m365Integration.networkError"),
       });
+      handleActionError(err, t("m365Integration.failedToDisconnect"));
     }
   };
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
+      <div className="flex items-center justify-center py-20" data-state-loading="">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -269,7 +309,7 @@ export default function M365Integration({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">
               {orgName
-                ? t("m365Integration.legacyHeadingForOrg", { orgName })
+                ? <OrgInText id={orgId} name={orgName}>{(org) => t("m365Integration.legacyHeadingForOrg", { orgName: org })}</OrgInText>
                 : t("m365Integration.legacyHeading")}
               <MaturityBadge feature="m365" className="ml-2 align-middle" />
             </h2>
@@ -286,7 +326,7 @@ export default function M365Integration({
             {t("m365Integration.legacyScopeSummary")}
           </p>
         </div>
-        {isConnected ? (
+        {loadError ? null : isConnected ? (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
             <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
           </span>
@@ -322,7 +362,7 @@ export default function M365Integration({
             <li>{t("m365Integration.doesNotPowerReports")}</li>
           </ul>
         </div>
-        {consentAvailable && (
+        {consentAvailable && !siteLimited && (
           <p
             data-testid="m365-legacy-use-consent"
             className="font-medium md:col-span-2"
@@ -332,14 +372,23 @@ export default function M365Integration({
         )}
       </div>
 
-      {loadError && (
-        <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {loadError}
-        </div>
-      )}
-
+      {/* Without a successful read there is no form: a connection may be stored
+          behind the failure. */}
+      {loadError ? (
+        <ErrorState
+          title={t("m365Integration.loadFailed")}
+          message={loadError}
+          onRetry={() => void load()}
+          testId="m365-load-error"
+        />
+      ) : (
+      <>
+      {/* Where consent is available, its first step says it for the whole section. */}
+      {siteLimited && !consentAvailable && <SiteLimitNotice about="microsoft365" />}
+      {/* The answer to what was sent just before the limit was known. */}
+      {siteLimited && saveState.status === "error" && <p role="alert" className="mt-2 text-sm text-destructive">{saveState.message}</p>}
       {/* Connection card */}
-      <div className="rounded-xl border bg-card p-6 shadow-xs">
+      {!siteLimited && <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h3 className="text-base font-semibold">
           {t("m365Integration.connection")}
         </h3>
@@ -419,6 +468,7 @@ export default function M365Integration({
           </ol>
         </details>
 
+        <PermissionFieldset allowed={mayChange}>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label htmlFor={`${fieldId}-tenant`} className="mb-1 block text-sm font-medium">
@@ -464,8 +514,13 @@ export default function M365Integration({
             <label htmlFor={`${fieldId}-secret`} className="mb-1 block text-sm font-medium">
               {t("m365Integration.clientSecret")}
               {isConnected && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  {t("m365Integration.leaveBlankToKeepTheStoredSecret")}
+                <span
+                  className="ml-1 text-xs text-muted-foreground"
+                  data-testid={keepsStoredSecret ? undefined : "m365-secret-required"}
+                >
+                  {keepsStoredSecret
+                    ? t("m365Integration.leaveBlankToKeepTheStoredSecret")
+                    : t("m365Integration.enterTheSecretAgain")}
                 </span>
               )}
             </label>
@@ -476,7 +531,7 @@ export default function M365Integration({
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={
-                  isConnected
+                  keepsStoredSecret
                     ? t("m365Integration.clientSecretStoredPlaceholder")
                     : t("m365Integration.clientSecretPlaceholder")
                 }
@@ -538,7 +593,7 @@ export default function M365Integration({
           {isConnected && (
             <button
               type="button"
-              onClick={handleDisconnect}
+              onClick={() => setConfirmingDisconnect(true)}
               disabled={saveState.status === "saving"}
               className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
@@ -556,7 +611,8 @@ export default function M365Integration({
             </span>
           )}
         </div>
-      </div>
+        </PermissionFieldset>
+      </div>}
 
       {/* Status card */}
       {isConnected && (
@@ -584,12 +640,29 @@ export default function M365Integration({
               <span className="text-foreground">
                 {connection?.lastVerifiedAt
                   ? formatDateTime(connection.lastVerifiedAt)
-                  : "Never"}
+                  : t("m365Integration.never")}
               </span>
             </div>
           </div>
         </div>
       )}
+      </>
+      )}
+      <ConfirmDialog
+        open={confirmingDisconnect}
+        onClose={() => setConfirmingDisconnect(false)}
+        onConfirm={() => void handleDisconnect()}
+        title={t("m365Integration.disconnectTitle")}
+        message={
+          <>
+            {orgName && <strong className="block break-words text-foreground">{orgName}</strong>}
+            {t("m365Integration.disconnectConfirm")}
+          </>
+        }
+        confirmLabel={t("m365Integration.disconnect")}
+        confirmTestId="m365-legacy-disconnect-confirm"
+        dialogTestId="m365-legacy-disconnect-dialog"
+      />
     </div>
   );
 }

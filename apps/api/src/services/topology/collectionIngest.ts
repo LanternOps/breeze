@@ -2,11 +2,12 @@ import { planConfirmedRevivals } from './collectionAging';
 import { topologyPositiveKeys } from './collectionFactKeys';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { networkContextV1Schema, physicalSourceSectionSchema, type NetworkContextUnchanged } from '@breeze/shared';
+import { networkContextV1Schema, physicalSourceSectionSchema, type NetworkContextFull, type NetworkContextUnchanged } from '@breeze/shared';
 import { db, assertInTransaction } from '../../db';
 import { topologyCollectionRuns, topologyCollectionSources, topologyRelationshipSupport, topologySiteState } from '../../db/schema';
 import { requireCurrentTopologyProducer } from './collectionAuthority';
 import { normalizeNetworkContext } from './collectionDigest';
+import { withoutPerHostBaseline, withoutPerHostRows } from './perHostRows';
 import { effectiveTopologyCapture, advanceTopologyAbsence, assessTopologyRetainedCapacity, prunableTopologyKnownKeys, readTopologyAbsence, retainTopologyKnownKeys } from './collectionState';
 import { compareTopologySequences } from './sequence';
 import { TOPOLOGY_TELEMETRY_PROTOCOL } from './interfaceMetricTypes';
@@ -42,7 +43,8 @@ async function confirm(p: AuthenticatedTopologyProducer,source: Source,input: {
   if (input.snapshotId===last.snapshotId || input.capturedAt===last.capturedAt) return {...receipt(source),accepted:false,reason:'snapshot_conflict'};
   const timing=effectiveTopologyCapture(input.capturedAt,input.captureAgeAtSendMs,input.expectedIntervalSeconds,new Date());
   if (!timing.effectiveAt) return {...receipt(source),accepted:false,reason:'invalid_capture_time'};
-  const section=source.currentBaseline.section as NormalizedTopologySnapshot['section']|undefined;
+  const currentBaseline=withoutPerHostBaseline(source.currentBaseline);
+  const section=currentBaseline.section as NormalizedTopologySnapshot['section']|undefined;
   const absence=advanceTopologyAbsence(readTopologyAbsence(source.pendingMisses),{digest:input.contentDigest,sequence:input.sequence,effectiveAt:timing.effectiveAt,
     outcome:source.lastOutcome,positiveKeys:section?topologyPositiveKeys(section):[],previousKeys:[],generation:randomUUID()});
   const revivals=await planConfirmedRevivals(source,input.sequence,timing.effectiveAt,timing.freshUntil!,absence.state);
@@ -54,8 +56,9 @@ async function confirm(p: AuthenticatedTopologyProducer,source: Source,input: {
   const [updated]=await db.update(topologyCollectionSources).set({acceptedSequence:input.sequence,confirmedSequence:input.sequence,
     confirmedThroughAt:outcomeHasPositives(source.lastOutcome)?timing.effectiveAt:source.confirmedThroughAt,
     freshUntil:outcomeHasPositives(source.lastOutcome)?timing.freshUntil:source.freshUntil,
-    currentBaseline:{...source.currentBaseline,_lastCapture:{snapshotId:input.snapshotId,capturedAt:input.capturedAt},
-      ...(Array.isArray(source.currentBaseline._knownKeys)?{_knownKeys:retainTopologyKnownKeys(source.currentBaseline._knownKeys as string[],[],absence.newTransitions).keys}:{})},
+    currentBaseline:{...currentBaseline,_lastCapture:{snapshotId:input.snapshotId,capturedAt:input.capturedAt},
+      ...(Array.isArray(currentBaseline._knownKeys)?{_knownKeys:retainTopologyKnownKeys(currentBaseline._knownKeys as string[],[],absence.newTransitions).keys}:{})},
+    publishedBaseline:withoutPerHostBaseline(source.publishedBaseline),
     pendingMisses:{...absence.state},lastReceivedAt:new Date(),updatedAt:new Date()}).where(eq(topologyCollectionSources.id,source.id)).returning();
   return receipt(updated!);
 }
@@ -139,7 +142,9 @@ async function admit(p: AuthenticatedTopologyProducer,snapshot: NormalizedTopolo
   const bytes=Buffer.byteLength(JSON.stringify(snapshot));
   const old=source!.currentBaseline.section as NormalizedTopologySnapshot['section']|undefined;
   const positives=topologyPositiveKeys(snapshot.section);
-  let knownKeys=(source!.currentBaseline._knownKeys as string[]|undefined)??(old?topologyPositiveKeys(old):[]);
+  // The rows of the last report always count as seen: a key list that was cut to the
+  // published relationships can lack those of a report that was not published then.
+  let knownKeys=[...new Set([...(source!.currentBaseline._knownKeys as string[]|undefined??[]),...(old?topologyPositiveKeys(old):[])])];
   if (p.producerKind!=='agent') knownKeys=await pruneArchivedPhysicalKeys(source!,knownKeys,positives);
   const absence=advanceTopologyAbsence(readTopologyAbsence(source!.pendingMisses),{digest:snapshot.contentDigest,sequence:snapshot.sequence,effectiveAt:timing.effectiveAt,
     outcome:snapshot.section.outcome,positiveKeys:outcomeHasPositives(snapshot.section.outcome)?positives:[],
@@ -213,8 +218,10 @@ export async function ingestTopologySourceReport(p: AuthenticatedTopologyProduce
 export async function ingestTopologyNetworkContext(p: AuthenticatedTopologyProducer,payload: unknown): Promise<TopologyIngestReceipt> {
   assertInTransaction('ingestTopologyNetworkContext');
   if (p.producerKind!=='agent') throw new Error('unsupported_producer');
-  const report=networkContextV1Schema.parse(payload);
-  const normalized=normalizeNetworkContext(p,report);
+  const received=networkContextV1Schema.parse(payload);
+  const normalized=normalizeNetworkContext(p,received);
+  // The digests above are checked against what the agent sent; only this is stored.
+  const report=received.reportKind==='full'?{...received,sections:received.sections.map((section)=>withoutPerHostRows(section))}:received;
   return db.transaction(async () => {
     const {root}=await requireCurrentTopologyProducer(p);
     const capture=effectiveTopologyCapture(report.capturedAt,report.captureAgeAtSendMs,report.expectedIntervalSeconds,new Date());
@@ -240,7 +247,9 @@ export async function ingestTopologyNetworkContext(p: AuthenticatedTopologyProdu
         eq(topologyCollectionSources.producerId,p.producerId),eq(topologyCollectionSources.producerKind,'agent')));
       for (const source of sources) {
         if (source.protocol==='envelope' || source.revokedAt || report.contextManifest.contexts.some(c=>c.contextKey===source.contextKey)) continue;
-        const old=source.currentBaseline as unknown as OsTopologySnapshot;
+        // The seen row keys belong to the source, not to a report that is stored.
+        const {_knownKeys:_seen,...baseline}=source.currentBaseline;
+        const old=baseline as unknown as OsTopologySnapshot;
         if (!old.section) continue;
         const section={...old.section,rows:[],rowCount:0,omittedRowCount:0,outcome:'complete' as const};
         const digest=createHash('sha256').update(JSON.stringify({kind:section.kind,context:section.contextKey,absent:true,epoch:p.producerEpoch})).digest('hex');
@@ -271,8 +280,9 @@ async function confirmEnvelope(p:AuthenticatedTopologyProducer,root:Source,repor
     receipts.push(await confirm(p,source,{...report,contentDigest:baseline.contentDigest!}));
   }
   const accepted=receipts.every(r=>r.accepted);
+  const sections=root.currentBaseline.sections as NetworkContextFull['sections']|undefined;
   if (accepted) await db.update(topologyCollectionSources).set({acceptedSequence:report.sequence,confirmedSequence:report.sequence,
-    currentBaseline:{...root.currentBaseline,_lastCapture:{snapshotId:report.snapshotId,capturedAt:report.capturedAt}},lastReceivedAt:new Date(),updatedAt:new Date()}).where(eq(topologyCollectionSources.id,root.id));
+    currentBaseline:{...root.currentBaseline,...(Array.isArray(sections)?{sections:sections.map((section)=>withoutPerHostRows(section))}:{}),_lastCapture:{snapshotId:report.snapshotId,capturedAt:report.capturedAt}},lastReceivedAt:new Date(),updatedAt:new Date()}).where(eq(topologyCollectionSources.id,root.id));
   return {producerEpoch:p.producerEpoch,accepted,sourceReceipts:receipts,...(accepted?{acceptedSequence:report.sequence,contentDigest:root.contentDigest!,baseSnapshotId:root.baseSnapshotId!,
     nextFullValidationAt:new Date((root.lastFullValidationAt?.getTime()??0)+86400_000).toISOString()}:{reason:'scope_not_admitted'})};
 }

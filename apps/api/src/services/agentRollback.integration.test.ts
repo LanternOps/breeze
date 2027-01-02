@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../db';
 import { createOrganization, createPartner, createUser } from '../__tests__/integration/db-utils';
+import { useDeploymentSigningKey } from '../__tests__/integration/deviceReattachFixtures';
 import { getTestDb } from '../__tests__/integration/setup';
 import { ensureActiveSigningKey, signManifest } from './manifestSigning';
 import { mintStepUpGrant, rollbackResourceDigest } from './mfaStepUpGrant';
@@ -11,6 +12,14 @@ import { verifyRollbackDirectiveSignature } from './rollbackDirectiveSigning';
 
 const CURRENT_VERSION = '98.2.0';
 const TARGET_VERSION = '98.1.0';
+
+// The releases below are signed with a deployment key. Neither the key nor the
+// releases are truncated between files, and a key sealed under this file's
+// encryption key id fails a later file that walks every sealed column.
+useDeploymentSigningKey();
+afterAll(async () => {
+  await getTestDb().execute(sql`DELETE FROM agent_versions WHERE version IN (${CURRENT_VERSION}, ${TARGET_VERSION})`);
+});
 
 type Fixture = { orgId: string; userId: string; deviceId: string };
 

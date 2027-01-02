@@ -1,4 +1,4 @@
-import { getJwtClaims } from '../lib/authScope';
+import { useJwtClaims } from '../lib/authScope';
 import { useOrgScope } from './useOrgScope';
 
 export type OwnerScope = 'organization' | 'partner';
@@ -21,8 +21,8 @@ export function useDefaultOwnerScope(): {
   defaultOwnerScope: OwnerScope;
 } {
   const orgScope = useOrgScope();
-  const { scope, partnerId } = getJwtClaims();
-  const isPartnerScope = scope === 'partner' && !!partnerId;
+  const jwt = useJwtClaims();
+  const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
   return {
     isPartnerScope,
     defaultOwnerScope: isPartnerScope && orgScope.scope === 'all' ? 'partner' : 'organization',

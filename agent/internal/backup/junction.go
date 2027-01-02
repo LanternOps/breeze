@@ -153,6 +153,13 @@ func junctionRestoreTarget(targetBase, source, target string, asCaptured bool) (
 	return resolved, true, nil
 }
 
+// junctionLands reports whether a restore to targetBase will create j, as far
+// as its recorded target decides that (see restoreJunctions).
+func junctionLands(targetBase string, j SnapshotJunction, asCaptured bool) bool {
+	_, _, err := junctionRestoreTarget(targetBase, j.restorePath(), j.Target, asCaptured)
+	return junctionsSupported && err == nil
+}
+
 // Seams over the securefs calls and the host check, so the junction pass can
 // be driven on hosts that have no junctions.
 var (
@@ -166,7 +173,8 @@ var (
 // ever written through a junction this pass creates. blockedBeneath names the
 // restricted directory a relative path lies under ("" if none), exactly as
 // for files and links: nothing is created beneath a directory whose recorded
-// security descriptor could not be applied.
+// security descriptor could not be applied. places names the entry that
+// already holds a junction's place.
 //
 // Outcomes:
 //   - restored: a created (or already-correct) junction;
@@ -178,7 +186,7 @@ var (
 //     through a reparse point), or a host that has no junctions (one summary
 //     warning). A deliberate skip, as the backup's own skip of a volume
 //     mount point is.
-func restoreJunctions(targetBase string, junctions []SnapshotJunction, asCaptured bool, blockedBeneath func(relative string) string, result *RestoreResult) (skipped int) {
+func restoreJunctions(targetBase string, junctions []SnapshotJunction, asCaptured bool, blockedBeneath func(relative string) string, places *restorePlaces, result *RestoreResult) (skipped int) {
 	if len(junctions) == 0 {
 		return 0
 	}
@@ -234,9 +242,14 @@ func restoreJunctions(targetBase string, junctions []SnapshotJunction, asCapture
 			continue
 		}
 		if err != nil {
-			fail(display, fmt.Sprintf("could not recreate junction %s: %v", display, err))
+			warning := places.explain(display, relative, securefs.ItemLink, err)
+			if warning == "" {
+				warning = fmt.Sprintf("could not recreate junction %s: %v", display, err)
+			}
+			fail(display, warning)
 			continue
 		}
+		places.junction(display, relative, target)
 		for _, w := range warnings {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("recreated junction %s with reduced fidelity: %v", display, w))
 		}

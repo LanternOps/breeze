@@ -24,7 +24,7 @@ async function open(overrides = {}) {
   const monitor = { ...base, managedByMonitorId: null, ...overrides };
   fetchMock.mockResolvedValue(json({ data: monitor }));
   const onUpdated = vi.fn();
-  render(<MonitorDetailModal monitorId="m1" onClose={vi.fn()} onUpdated={onUpdated} />);
+  render(<MonitorDetailModal mayCheck monitorId="m1" onClose={vi.fn()} onUpdated={onUpdated} />);
   await screen.findByTestId(monitor.managedByMonitorId ? 'monitor-check-open-monitor' : 'monitor-check-not-converted');
   return onUpdated;
 }
@@ -51,6 +51,12 @@ describe('MonitorDetailModal HTTP target and certificate', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Check rejected' })));
     expect(onUpdated).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenLastCalledWith('/monitors/m1/check', { method: 'POST' });
+  });
+
+  it('says how many results it shows', async () => {
+    const result = (i: number) => ({ id: `r${i}`, status: 'online', responseMs: 5, statusCode: null, error: null, details: null, timestamp: new Date().toISOString() });
+    await open({ recentResults: Array.from({ length: 20 }, (_, i) => result(i)) });
+    expect(screen.getByRole('heading', { name: 'Last 20 results' })).toBeInTheDocument();
   });
 
   it('hides the certificate when TLS state is null', async () => {

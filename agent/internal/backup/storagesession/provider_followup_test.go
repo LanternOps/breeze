@@ -2,9 +2,12 @@ package storagesession
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -373,5 +376,81 @@ func TestPersistentlyStalledStorageTransferGivesUp(t *testing.T) {
 	st.put(other, []byte("ok"))
 	if err := p.Download(other, filepath.Join(t.TempDir(), "f")); err != nil {
 		t.Fatalf("session unusable after a stalled object: %v", err)
+	}
+}
+
+type restoreLeaseTransport struct{}
+
+func (restoreLeaseTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"expiresIn":900}`))}, nil
+}
+
+func TestRestoreRenewalCarriesReadPastInitialDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name, wire string
+		rolling    bool
+	}{
+		{"legacy", `{}`, false},
+		{"restore", `{"rollingDeadline":true}`, true},
+		{"write", `{"rollingDeadline":true,"scope":"snapshot_write"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			d := Descriptor{baseURL: &url.URL{}, deadline: now.Add(2 * time.Minute)}
+			if err := json.Unmarshal([]byte(tc.wire), &d); err != nil {
+				t.Fatal(err)
+			}
+			c := &sessionControl{desc: &d, now: func() time.Time { return now }, control: &http.Client{Transport: restoreLeaseTransport{}}, canRenew: true}
+			if err := c.ensureLease(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			now = now.Add(3 * time.Minute)
+			if got := c.TimeUntilDeadline() > 0; got != tc.rolling {
+				t.Fatalf("lease after original deadline = %t, want %t", got, tc.rolling)
+			}
+			if err := c.checkDeadline(); (err == nil) != tc.rolling {
+				t.Fatalf("deadline check: %v", err)
+			}
+		})
+	}
+}
+
+func TestPrepareDownloadsRetiresPreviousWindow(t *testing.T) {
+	p := &Provider{cache: map[string]*resolvedObject{}, denied: map[string]struct{}{}}
+	p.PrepareDownloads([]string{"old", "keep", "missing"})
+	p.cache["old"] = &resolvedObject{}
+	p.cache["keep"] = &resolvedObject{}
+	p.denied["missing"] = struct{}{}
+	p.PrepareDownloads([]string{"keep", "new"})
+	if len(p.cache) != 1 || p.cache["keep"] == nil || len(p.denied) != 0 {
+		t.Errorf("retained %d grants and %d denials", len(p.cache), len(p.denied))
+	}
+}
+
+func TestRestoreRenewalAfterLeaseLapse(t *testing.T) {
+	waits := noSleep(t)
+	now := time.Now()
+	requests := 0
+	transport := sessionRoundTrip(func(r *http.Request) (*http.Response, error) {
+		requests++
+		if requests == 1 {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		}
+		return restoreLeaseTransport{}.RoundTrip(r)
+	})
+	c := &sessionControl{
+		desc: &Descriptor{baseURL: &url.URL{}, deadline: now.Add(2 * time.Minute), RollingDeadline: true},
+		now:  func() time.Time { return now }, control: &http.Client{Transport: transport},
+		canRenew: true, leaseExpiresAt: now.Add(-time.Minute),
+	}
+	if err := c.ensureLease(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || len(*waits) != 1 {
+		t.Fatalf("requests %d waits %v", requests, *waits)
+	}
+	now = now.Add(3 * time.Minute)
+	if err := c.checkDeadline(); err != nil {
+		t.Fatal(err)
 	}
 }

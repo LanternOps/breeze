@@ -140,6 +140,6 @@ describe('ContractsTabs — currency mismatch report tab (#3778)', () => {
     contractsApi.listContractCurrencyMismatches.mockResolvedValue(resp({ error: 'nope' }, 500));
     await openTab();
     await screen.findByTestId('currency-mismatches-error');
-    expect(screen.queryByTestId('currency-mismatches-empty')).toBeTruthy();
+    expect(screen.queryByTestId('currency-mismatches-empty')).toBeNull();
   });
 });

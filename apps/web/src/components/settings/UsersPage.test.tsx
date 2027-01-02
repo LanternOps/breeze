@@ -1,18 +1,26 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 
 import UsersPage from './UsersPage';
+import { openMenu } from './settingsListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({
+  ...(await orig<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: ReactNode }) => table,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: (sel: (s: { user: { id: string } | null }) => unknown) => sel({ user: { id: 'me' } }),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }), { getState: () => ({ user: { id: 'me' } }) }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }),
@@ -183,7 +191,8 @@ describe('UsersPage — mfaProtected mapping from GET /users (RMM-QA-166)', () =
     render(<UsersPage />);
     await screen.findByText('Trevor');
 
-    expect(await screen.findByRole('button', { name: 'Reset MFA' })).toBeInTheDocument();
+    openMenu(`user-menu-${TREVOR.id}`);
+    expect(await screen.findByRole('menuitem', { name: 'Reset MFA' })).toBeInTheDocument();
   });
 
   it('W-5: a row with no factors (mfaEnabled=false, mfaProtected=false) gets no Reset MFA action', async () => {
@@ -191,7 +200,8 @@ describe('UsersPage — mfaProtected mapping from GET /users (RMM-QA-166)', () =
     render(<UsersPage />);
     await screen.findByText('Trevor');
 
-    expect(screen.queryByRole('button', { name: 'Reset MFA' })).toBeNull();
+    openMenu(`user-menu-${TREVOR.id}`);
+    expect(screen.queryByRole('menuitem', { name: 'Reset MFA' })).toBeNull();
   });
 });
 
@@ -252,7 +262,8 @@ describe('UsersPage — remove confirmation surfaces failures (#3531)', () => {
   async function openRemoveDialog() {
     render(<UsersPage />);
     await screen.findByText('Trevor');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    openMenu(`user-menu-${TREVOR.id}`);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     await screen.findByRole('heading', { name: 'Remove User' });
     const buttons = screen.getAllByRole('button', { name: 'Remove' });
     return buttons[buttons.length - 1];
@@ -311,7 +322,8 @@ describe('UsersPage — shared toasts (#9603)', () => {
     seedResend({ success: true, inviteEmailSent: true });
     render(<UsersPage />);
     await screen.findByText('Trevor');
-    fireEvent.click(screen.getByRole('button', { name: /resend/i }));
+    openMenu(`user-menu-${TREVOR.id}`);
+    fireEvent.click(screen.getByRole('menuitem', { name: /resend/i }));
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })),
     );
@@ -319,11 +331,23 @@ describe('UsersPage — shared toasts (#9603)', () => {
     expect(call.duration).not.toBe(0);
   });
 
+  it('reads the list again after a resend, so the mail state of the row is the present one', async () => {
+    const listReads = () => fetchMock.mock.calls.filter(([url]) => url === '/users').length;
+    seedResend({ success: true, inviteEmailSent: true });
+    render(<UsersPage />);
+    await screen.findByText('Trevor');
+    expect(listReads()).toBe(1);
+    openMenu(`user-menu-${TREVOR.id}`);
+    fireEvent.click(screen.getByRole('menuitem', { name: /resend/i }));
+    await waitFor(() => expect(listReads()).toBe(2));
+  });
+
   it('manual-link toast is sticky and carries the link to copy', async () => {
     seedResend({ success: true, inviteEmailSent: false, inviteUrl: 'https://x.test/invite/abc' });
     render(<UsersPage />);
     await screen.findByText('Trevor');
-    fireEvent.click(screen.getByRole('button', { name: /resend/i }));
+    openMenu(`user-menu-${TREVOR.id}`);
+    fireEvent.click(screen.getByRole('menuitem', { name: /resend/i }));
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'warning', duration: 0, copyValue: 'https://x.test/invite/abc' }),
@@ -345,6 +369,8 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     status: 'active',
   };
 
+  const linked = (id: string) => screen.getByTestId(`users-table-row-${id}`).querySelector('[aria-current="true"]') !== null;
+
   beforeEach(() => {
     vi.clearAllMocks();
     fetchMock.mockImplementation(async (url) => {
@@ -363,9 +389,9 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     render(<UsersPage />);
     await screen.findByText('Dana');
 
-    const row = screen.getByTestId(`user-row-${DANA.id}`);
-    await waitFor(() => expect(row).toHaveAttribute('aria-current', 'true'));
-    expect(screen.getByTestId(`user-row-${TREVOR.id}`)).not.toHaveAttribute('aria-current');
+    const row = screen.getByTestId(`users-table-row-${DANA.id}`);
+    await waitFor(() => expect(linked(DANA.id)).toBe(true));
+    expect(linked(TREVOR.id)).toBe(false);
     expect(scrollWithinNearest).toHaveBeenCalledWith(row, { block: 'center' });
     expect(scrollWithinNearest.mock.calls[0][0]).toBe(row);
     expect(screen.queryByTestId('users-linked-user-missing')).not.toBeInTheDocument();
@@ -376,7 +402,7 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     render(<UsersPage />);
     await screen.findByText('Dana');
     await waitFor(() =>
-      expect(screen.getByTestId(`user-row-${DANA.id}`)).toHaveAttribute('aria-current', 'true'),
+      expect(linked(DANA.id)).toBe(true),
     );
   });
 
@@ -387,14 +413,28 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
 
     const notice = await screen.findByTestId('users-linked-user-missing');
     expect(notice).toHaveTextContent(/isn't in this list/i);
-    expect(screen.getByTestId(`user-row-${DANA.id}`)).not.toHaveAttribute('aria-current');
-    expect(screen.getByTestId(`user-row-${TREVOR.id}`)).not.toHaveAttribute('aria-current');
+    expect(linked(DANA.id)).toBe(false);
+    expect(linked(TREVOR.id)).toBe(false);
+  });
+
+  it('a link with the page and size of the list still names the user, and one without a user names nobody', async () => {
+    window.history.replaceState(null, '', `/settings/users#${DANA.id}&users.size=100`);
+    const first = render(<UsersPage />);
+    await screen.findByText('Dana');
+    await waitFor(() => expect(linked(DANA.id)).toBe(true));
+    expect(screen.queryByTestId('users-linked-user-missing')).toBeNull();
+    first.unmount();
+    window.history.replaceState(null, '', '/settings/users#users.size=100');
+    render(<UsersPage />);
+    await screen.findByText('Dana');
+    expect(linked(DANA.id)).toBe(false);
+    expect(screen.queryByTestId('users-linked-user-missing')).toBeNull();
   });
 
   it('selects nothing and shows no notice without a hash', async () => {
     render(<UsersPage />);
     await screen.findByText('Dana');
-    expect(screen.getByTestId(`user-row-${DANA.id}`)).not.toHaveAttribute('aria-current');
+    expect(linked(DANA.id)).toBe(false);
     expect(screen.queryByTestId('users-linked-user-missing')).not.toBeInTheDocument();
     expect(scrollWithinNearest).not.toHaveBeenCalled();
   });
@@ -404,23 +444,23 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     render(<UsersPage />);
     await screen.findByText('Dana');
     await waitFor(() =>
-      expect(screen.getByTestId(`user-row-${TREVOR.id}`)).toHaveAttribute('aria-current', 'true'),
+      expect(linked(TREVOR.id)).toBe(true),
     );
 
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
 
     await waitFor(() =>
-      expect(screen.getByTestId(`user-row-${DANA.id}`)).toHaveAttribute('aria-current', 'true'),
+      expect(linked(DANA.id)).toBe(true),
     );
-    expect(screen.getByTestId(`user-row-${TREVOR.id}`)).not.toHaveAttribute('aria-current');
+    expect(linked(TREVOR.id)).toBe(false);
   });
 
   it('does not jump back to the linked row when a save refetches the list', async () => {
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
     render(<UsersPage />);
-    const row = await screen.findByTestId(`user-row-${DANA.id}`);
-    await waitFor(() => expect(row).toHaveAttribute('aria-current', 'true'));
+    const row = await screen.findByTestId(`users-table-row-${DANA.id}`);
+    await waitFor(() => expect(linked(DANA.id)).toBe(true));
     expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
 
     // An unchanged-role save still refetches /users (spinner remounts the list).
@@ -429,7 +469,7 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     await waitFor(() =>
       expect(fetchMock.mock.calls.filter(([url]) => url === '/users')).toHaveLength(2),
     );
-    await screen.findByTestId(`user-row-${DANA.id}`);
+    await screen.findByTestId(`users-table-row-${DANA.id}`);
     await waitFor(() => expect(screen.queryByLabelText(/^Role$/)).not.toBeInTheDocument());
 
     expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
@@ -443,7 +483,7 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     window.history.replaceState(null, '', '/settings/users');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() =>
-      expect(screen.getByTestId(`user-row-${DANA.id}`)).not.toHaveAttribute('aria-current'),
+      expect(linked(DANA.id)).toBe(false),
     );
 
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
@@ -451,32 +491,48 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
   });
 
+  it('following the link to the same user again shows that user again, also on the second page', async () => {
+    const crowd = Array.from({ length: 60 }, (_, i) => ({ ...TREVOR, id: `aa-${i}`, name: `Aaron ${i}`, email: `a${i}@example.com` }));
+    fetchMock.mockImplementation(async (url) => jsonResponse({ data: String(url).startsWith('/users') && !String(url).includes('roles') ? [...crowd, DANA] : [] }));
+    window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
+    render(<UsersPage />);
+    await waitFor(() => expect(linked(DANA.id)).toBe(true));
+    expect(window.location.hash).toContain('users.page=2');
+    const scrolled = scrollWithinNearest.mock.calls.length;
+
+    window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(scrollWithinNearest.mock.calls.length).toBe(scrolled + 1));
+    expect(linked(DANA.id)).toBe(true);
+    expect(window.location.hash).toContain('users.page=2');
+  });
+
   it('leaves the search usable after landing on a linked user', async () => {
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
     render(<UsersPage />);
     await waitFor(() =>
-      expect(screen.getByTestId(`user-row-${DANA.id}`)).toHaveAttribute('aria-current', 'true'),
+      expect(linked(DANA.id)).toBe(true),
     );
 
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'trevor' } });
-    expect(screen.getByRole('searchbox')).toHaveValue('trevor');
-    expect(screen.queryByTestId(`user-row-${DANA.id}`)).not.toBeInTheDocument();
-    expect(screen.getByTestId(`user-row-${TREVOR.id}`)).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('user-search'), { target: { value: 'trevor' } });
+    expect(screen.getByTestId('user-search')).toHaveValue('trevor');
+    expect(screen.queryByTestId(`users-table-row-${DANA.id}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`users-table-row-${TREVOR.id}`)).toBeInTheDocument();
   });
 
   it('clears an earlier search that would hide the newly linked user', async () => {
     render(<UsersPage />);
     await screen.findByText('Dana');
 
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'trevor' } });
-    expect(screen.queryByTestId(`user-row-${DANA.id}`)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('user-search'), { target: { value: 'trevor' } });
+    expect(screen.queryByTestId(`users-table-row-${DANA.id}`)).not.toBeInTheDocument();
 
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
 
-    const row = await screen.findByTestId(`user-row-${DANA.id}`);
-    expect(row).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('searchbox')).toHaveValue('');
+    const row = await screen.findByTestId(`users-table-row-${DANA.id}`);
+    expect(linked(DANA.id)).toBe(true);
+    expect(screen.getByTestId('user-search')).toHaveValue('');
     expect(scrollWithinNearest.mock.calls.at(-1)?.[0]).toBe(row);
   });
 });

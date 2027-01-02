@@ -30,7 +30,7 @@ import { Queue, type Job } from 'bullmq';
 import { sql, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { wispEnabled } from '../../config/env';
-import { getBullMQConnection } from '../redis';
+import { getBullMQConnection, getRedisConnection } from '../redis';
 import { notHoldingOrgCondition } from '../unassignedPool/selectorPredicate';
 import type { BreezeEvent } from '../eventBus';
 import { GrantInactiveError, resolveGrantCeiling, type GrantCeiling } from './grantAuthority';
@@ -527,7 +527,7 @@ function digestHintFor(event: BreezeEvent): DeterministicDigestHint {
  * #10388: the event reason carries the event's subject — `alertId` /
  * `deviceId` from the payload, uuids only — so the assessment can look up the
  * alert the event is about. The bus event id alone names nothing a tool can
- * read (events live in Redis streams, not a table). A request that coalesces
+ * read (events are not kept in a table). A request that coalesces
  * onto a live job keeps the FIRST event's reason (requestAssessment), so a
  * later event's subject can be lost here; the changes digest (alerts
  * triggered OR resolved since the watermark) is what covers it.
@@ -614,8 +614,8 @@ export async function handleWispWakeEvent(event: BreezeEvent): Promise<void> {
   // The grant events route on the grant's org, or on its PARTNER id for a
   // partner-wide grant (routes/wisp.ts publishGrantEvent): never treat
   // event.orgId as an org here.
-  if (event.type === 'wisp.grant.created') return onboardGrant(event.payload?.grantId);
-  if (event.type === 'wisp.grant.resumed') return tickResumedGrant(event.payload?.grantId);
+  if (event.type === 'wisp.grant.created') return oncePerEvent(event.id, 'grant', () => onboardGrant(event.payload?.grantId));
+  if (event.type === 'wisp.grant.resumed') return oncePerEvent(event.id, 'grant', () => tickResumedGrant(event.payload?.grantId));
 
   if (!isUuid(event.orgId)) return;
   // #11965: a parked troubleshooting run settling after its steps were decided
@@ -640,6 +640,21 @@ export async function handleWispWakeEvent(event: BreezeEvent): Promise<void> {
   const reason = eventReason(event);
   const hint = digestHintFor(event);
   for (const g of grants) {
-    await requestAssessment({ grantId: g.grantId, orgId: g.orgId, reason, ...hint });
+    await oncePerEvent(event.id, g.grantId, () => requestAssessment({ grantId: g.grantId, orgId: g.orgId, reason, ...hint }));
   }
+}
+
+/** Longer than an event can be repeated (services/eventOutbox.ts, 24 hours). */
+const SEEN_EVENT_TTL_SECONDS = 48 * 60 * 60;
+
+/**
+ * The debounce covers a minute; an event can be repeated later than that. The
+ * mark is set after the request, so a request that failed is made again.
+ */
+async function oncePerEvent(eventId: string, grantId: string, request: () => Promise<unknown>): Promise<void> {
+  const key = `wisp:wake:seen:${eventId}:${grantId}`;
+  const redis = getRedisConnection();
+  if ((await redis.exists(key)) === 1) return;
+  await request();
+  await redis.set(key, '1', 'EX', SEEN_EVENT_TTL_SECONDS);
 }

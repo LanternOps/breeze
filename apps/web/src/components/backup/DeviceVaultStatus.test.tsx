@@ -144,7 +144,7 @@ describe('DeviceVaultStatus — failures are surfaced (#3531)', () => {
     expect(await screen.findByText('Completed')).toBeTruthy();
     expect(screen.queryByText('Never synced')).toBeNull();
     // vaultType (not `type`) must render too.
-    expect(screen.getByText('local')).toBeTruthy();
+    expect(screen.getByText('Local disk')).toBeTruthy();
   });
 
   it('normalizes a failed lastSyncStatus to the Failed badge', async () => {

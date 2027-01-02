@@ -8,11 +8,14 @@ import {
   type TicketFormFieldType
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import TicketFormFields from '../tickets/TicketFormFields';
+import { OwnerOrgName } from './OrgName';
+import { SortedList } from './SortedList';
 
 interface TicketForm {
   id: string;
@@ -43,10 +46,11 @@ interface CategoryOption {
   isActive?: boolean;
 }
 
-// Editor field row: `key` is DERIVED from the label (admins never hand-author
-// keys), so the draft stores label/type/options-as-text and we compute keys at
-// build time.
+// Editor field row: admins never hand-author keys. A stored field keeps the key
+// it has (title templates and answers refer to it); a new one gets its key from
+// the label at build time.
 interface DraftField {
+  key?: string;
   label: string;
   type: TicketFormFieldType;
   required: boolean;
@@ -100,10 +104,11 @@ function slugifyKey(label: string): string {
     .slice(0, 50);
 }
 
-/** Derive unique field keys from labels; collisions get a `_2`, `_3`… suffix. */
-function deriveKeys(labels: string[]): string[] {
-  const used = new Set<string>();
-  return labels.map((label) => {
+/** Stored keys as they are, else unique ones from the labels; collisions get a `_2`, `_3`… suffix. */
+function fieldKeys(fields: DraftField[]): string[] {
+  const used = new Set(fields.flatMap((f) => f.key ?? []));
+  return fields.map(({ key: stored, label }) => {
+    if (stored) return stored;
     const base = slugifyKey(label) || 'field';
     let key = base;
     let n = 2;
@@ -118,7 +123,7 @@ function deriveKeys(labels: string[]): string[] {
 
 /** Build the shared TicketFormField[] (with derived keys) from the draft rows. */
 function buildFields(fields: DraftField[]): TicketFormField[] {
-  const keys = deriveKeys(fields.map((f) => f.label));
+  const keys = fieldKeys(fields);
   return fields.map((f, i) => {
     const field: TicketFormField = {
       key: keys[i],
@@ -150,6 +155,7 @@ function draftFromForm(form: TicketForm): FormDraft {
     limitOrgs: form.visibleOrgIds != null,
     visibleOrgIds: form.visibleOrgIds ?? [],
     fields: form.fields.map((f) => ({
+      key: f.key,
       label: f.label,
       type: f.type,
       required: f.required,
@@ -190,6 +196,8 @@ const inputCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 
 export default function TicketFormsCard() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('tickets', 'write');
+  const mayChangeShared = useMayChange('tickets', 'write', { partnerWide: true });
   const [forms, setForms] = useState<TicketForm[]>([]);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -254,7 +262,7 @@ export default function TicketFormsCard() {
     setIssues([]);
     setPreviewValues({});
     setConfirmDeleteId(null);
-    setEditing({ draft: emptyDraft() });
+    setEditing({ draft: { ...emptyDraft(), ...(mayChangeShared ? {} : { ownerScope: 'organization' as const }) } });
   };
   const openEdit = (form: TicketForm) => {
     setIssues([]);
@@ -297,9 +305,9 @@ export default function TicketFormsCard() {
       return { ...e, draft: { ...e.draft, visibleOrgIds: next } };
     });
 
-  // Derived keys + built fields for the current draft (drives read-only key labels + preview).
+  // Field keys + built fields for the current draft (drives read-only key labels + preview).
   const draft = editing?.draft;
-  const derivedKeys = useMemo(() => (draft ? deriveKeys(draft.fields.map((f) => f.label)) : []), [draft]);
+  const derivedKeys = useMemo(() => (draft ? fieldKeys(draft.fields) : []), [draft]);
   const previewFields = useMemo(() => (draft ? buildFields(draft.fields) : []), [draft]);
 
   const save = useCallback(async () => {
@@ -449,15 +457,16 @@ export default function TicketFormsCard() {
             <h2 className="text-sm font-semibold">{t('ticketFormsCard.heading')}</h2>
             <p className="text-xs text-muted-foreground">{t('ticketFormsCard.subheading')}</p>
           </div>
-          <button
+          {mayChange && <button
             type="button"
             onClick={openNew}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
             data-testid="ticket-form-create"
           >
             {t('ticketFormsCard.newForm')}
-          </button>
+          </button>}
         </div>
+        <ReadOnlyNote allowed={mayChange} />
 
         {editing && draft && (
           <div className="mb-4 rounded-md border bg-muted/20 p-3" data-testid="ticket-form-editor">
@@ -473,6 +482,7 @@ export default function TicketFormsCard() {
                         name="ticket-form-owner-scope"
                         value="partner"
                         checked={draft.ownerScope === 'partner'}
+                        disabled={!mayChangeShared}
                         onChange={() => patchDraft({ ownerScope: 'partner' })}
                         data-testid="ticket-form-owner-partner"
                       />
@@ -890,8 +900,9 @@ export default function TicketFormsCard() {
             {t('ticketFormsCard.emptyState')}
           </p>
         ) : (
-          <ul className="divide-y">
-            {forms.map((form) => (
+          <SortedList rows={forms} testId="ticket-forms" inAddress={false} valueOf={{ name: (form) => form.name }} labels={{ name: t('common:labels.name') }}>
+          {(rows) => <ul className="divide-y">
+            {rows.map((form) => (
               <li
                 key={form.id}
                 className="flex items-start justify-between gap-3 py-2"
@@ -900,6 +911,7 @@ export default function TicketFormsCard() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     <span>{form.name}</span>
+                    <OwnerOrgName orgId={form.orgId} testId={`ticket-form-org-${form.id}`} />
                     {form.orgId === null &&
                       (form.visibleOrgIds == null ? (
                         <span
@@ -936,7 +948,7 @@ export default function TicketFormsCard() {
                       : ''}
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2 text-sm">
+                {(form.orgId === null ? mayChangeShared : mayChange) && <div className="flex shrink-0 items-center gap-2 text-sm">
                   <button
                     type="button"
                     onClick={() => openEdit(form)}
@@ -953,10 +965,11 @@ export default function TicketFormsCard() {
                   >
                     {confirmDeleteId === form.id ? t('ticketFormsCard.confirmDelete') : t('ticketFormsCard.delete')}
                   </button>
-                </div>
+                </div>}
               </li>
             ))}
-          </ul>
+          </ul>}
+          </SortedList>
         )}
       </section>
     </div>

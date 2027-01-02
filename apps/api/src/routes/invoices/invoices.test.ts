@@ -18,6 +18,8 @@ vi.mock('../../services/invoiceService', () => ({
   requireOrgAccess: vi.fn(),
   requireSiteAccess: vi.fn(),
   issueInvoice: vi.fn(),
+  getInvoiceTimeChanges: vi.fn(),
+  takeOverTimeHours: vi.fn(),
   voidInvoice: vi.fn(),
   recordPayment: vi.fn(),
   listPayments: vi.fn(),
@@ -32,6 +34,9 @@ vi.mock('../../services/invoiceBillingGate', () => ({
 }));
 
 // Mock the Phase 5 PDF/email service — /:id/send + /:id/pdf delegate here.
+// #15344: who emails a contract invoice, staff or the retry pass, runs on real
+// Postgres in contractAutoIssue.integration.test.ts.
+vi.mock('../../services/invoiceStaffSend', () => ({ sendInsteadOfPass: (_id: string, _actor: unknown, send: () => unknown) => send() }));
 vi.mock('../../services/invoicePdf', () => ({
   sendInvoiceEmail: vi.fn(),
   resendInvoiceEmail: vi.fn(),
@@ -68,13 +73,12 @@ vi.mock('../../middleware/auth', () => ({
   requirePermission: () => async (_c: any, next: any) => next()
 }));
 
-// #3205 W07: lifecycle.ts's applyDeviceAppendixOverride calls `db` directly
-// (the reset-link/public-link routes already do too, but are untested here).
-// Only `.update().set().where().returning()` needs a controllable result —
+// lifecycle.ts calls `db` directly in the reset-link/public-link routes.
+// `.update().set().where().returning()` is recorded, so a test can say that nothing was written —
 // dbAppendixState is shared with the test bodies below via vi.hoisted so the
 // mock factory (hoisted above these imports) can close over it.
 const { dbAppendixState } = vi.hoisted(() => ({
-  dbAppendixState: { updateAffectedRows: 1 as number, callOrder: [] as string[] },
+  dbAppendixState: { callOrder: [] as string[] },
 }));
 vi.mock('../../db', () => {
   const chain: Record<string, unknown> = {};
@@ -82,8 +86,8 @@ vi.mock('../../db', () => {
     chain[m] = vi.fn(() => chain);
   }
   chain.returning = vi.fn(() => {
-    dbAppendixState.callOrder.push('device_appendix_update');
-    return Promise.resolve(dbAppendixState.updateAffectedRows > 0 ? [{ id: 'x' }] : []);
+    dbAppendixState.callOrder.push('row_update');
+    return Promise.resolve([{ id: 'x' }]);
   });
   return { db: chain };
 });
@@ -272,6 +276,38 @@ describe('invoice crud + lines routes', () => {
   });
 });
 
+describe('POST /:id/time-changes (#15335)', () => {
+  const lineId = '44444444-4444-4444-8444-444444444444';
+  const post = (lines: unknown) => app().request(`/${INV_ID}/time-changes`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines }),
+  });
+  beforeEach(() => vi.clearAllMocks());
+
+  it('takes the named hours over and audits from what to what', async () => {
+    (svc.takeOverTimeHours as any).mockResolvedValue({
+      invoiceId: INV_ID, orgId: ORG_ID, lines: [{ lineId, timeEntryId: 'te', description: 'private', lineQuantity: '1.50', entryQuantity: '2.00' }],
+    });
+    expect((await post([{ lineId, entryQuantity: '2.00' }])).status).toBe(200);
+    expect(svc.takeOverTimeHours).toHaveBeenCalledWith(INV_ID, [{ lineId, entryQuantity: '2.00' }], expect.objectContaining({ userId: 'u1' }));
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'invoice.time_lines.hours_taken_over', resourceId: INV_ID, details: { lines: [{ lineId, timeEntryId: 'te', from: '1.50', to: '2.00' }] },
+    }));
+  });
+
+  it('answers 409 when the hours changed again, without an audit entry', async () => {
+    (svc.takeOverTimeHours as any).mockRejectedValue(new InvoiceServiceError('changed', 409, 'TIME_ENTRY_CHANGED'));
+    const res = await post([{ lineId, entryQuantity: '2.00' }]);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('TIME_ENTRY_CHANGED');
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it.each([[[]], [[{ lineId, entryQuantity: '-1' }]], [[{ lineId, entryQuantity: '2' }, { lineId, entryQuantity: '2' }]]])('refuses %j', async (lines) => {
+    expect((await post(lines)).status).toBe(400);
+    expect(svc.takeOverTimeHours).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /:id/refresh-time-lines (#8606)', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -400,7 +436,7 @@ describe('invoice lifecycle routes', () => {
     // the classic billing-contact send, with every composer field undefined.
     expect(pdfSvc.sendInvoiceEmail).toHaveBeenCalledWith(INV_ID, expect.anything(), {
       to: undefined, cc: undefined, subject: undefined, message: undefined, includePdf: undefined,
-    });
+    }, {});
   });
 
   it('POST /:id/send surfaces emailed:false + reason when nothing was emailed', async () => {
@@ -430,7 +466,7 @@ describe('invoice lifecycle routes', () => {
     expect(res.status).toBe(200);
     expect(pdfSvc.sendInvoiceEmail).toHaveBeenCalledWith(INV_ID, expect.anything(), {
       to: ['a@x.test'], cc: ['b@x.test'], subject: 'Your invoice', message: 'Thanks!', includePdf: false,
-    });
+    }, {});
   });
 
   // #12249: a held send is a clear 4xx, never the 500 it used to be. The
@@ -570,7 +606,6 @@ describe('POST /:id/send — includeDeviceAppendix (#3205 W07)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    dbAppendixState.updateAffectedRows = 1;
     dbAppendixState.callOrder = [];
     (pdfSvc.sendInvoiceEmail as any).mockImplementation(async () => {
       dbAppendixState.callOrder.push('sendInvoiceEmail');
@@ -578,20 +613,22 @@ describe('POST /:id/send — includeDeviceAppendix (#3205 W07)', () => {
     });
   });
 
-  it('persists device_appendix on a DRAFT before issuing, then sends', async () => {
+  it.each([true, false])('hands the choice (%s) to the issue and writes nothing itself', async (choice) => {
     const res = await app().request(`/${DRAFT_ID}/send`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ includeDeviceAppendix: true }),
+      body: JSON.stringify({ includeDeviceAppendix: choice }),
     });
     expect(res.status).toBe(200);
-    // The atomic update runs BEFORE sendInvoiceEmail (which issues, which
-    // enqueues the async render) — the only ordering that survives the job.
-    expect(dbAppendixState.callOrder).toEqual(['device_appendix_update', 'sendInvoiceEmail']);
+    // Issue locks the row on its own connection: a write in the request's
+    // transaction would make this request wait for itself
+    // (invoiceSendAppendix.integration.test.ts runs it on real Postgres).
+    expect(dbAppendixState.callOrder).toEqual(['sendInvoiceEmail']);
+    expect((pdfSvc.sendInvoiceEmail as any).mock.calls[0]![3]).toEqual({ deviceAppendix: choice });
   });
 
-  it('409 INVOICE_ALREADY_ISSUED when the flag is present on a non-draft, and sends nothing', async () => {
-    dbAppendixState.updateAffectedRows = 0;              // the WHERE status='draft' matched nothing
+  it('answers the 409 INVOICE_ALREADY_ISSUED of the service', async () => {
+    (pdfSvc.sendInvoiceEmail as any).mockRejectedValueOnce(new InvoiceServiceError('already issued', 409, 'INVOICE_ALREADY_ISSUED'));
     const res = await app().request(`/${SENT_ID}/send`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -599,13 +636,12 @@ describe('POST /:id/send — includeDeviceAppendix (#3205 W07)', () => {
     });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'INVOICE_ALREADY_ISSUED' });
-    expect(pdfSvc.sendInvoiceEmail).not.toHaveBeenCalled();
   });
 
   it('OMITTING the field on an issued invoice is unaffected', async () => {
     const res = await app().request(`/${SENT_ID}/send`, { method: 'POST' });
     expect(res.status).toBe(200);
-    expect(dbAppendixState.callOrder).toEqual(['sendInvoiceEmail']); // no override call at all
+    expect((pdfSvc.sendInvoiceEmail as any).mock.calls[0]![3]?.deviceAppendix).toBeUndefined(); // no choice made
   });
 
   it('400s on an unknown composer field (the .strict() guard still bites)', async () => {
@@ -618,7 +654,7 @@ describe('POST /:id/send — includeDeviceAppendix (#3205 W07)', () => {
     expect(pdfSvc.sendInvoiceEmail).not.toHaveBeenCalled();
   });
 
-  it('composerOptions does NOT forward includeDeviceAppendix — the column is the channel', async () => {
+  it('the email options do NOT carry includeDeviceAppendix — it belongs to the issue', async () => {
     await app().request(`/${DRAFT_ID}/send`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -837,6 +873,7 @@ describe('billing master switch', () => {
     ['due date', 'PATCH', `/${INV_ID}/due-date`, { dueDate: '2026-12-01' }, () => svc.updateIssuedDueDate],
     ['refresh time lines', 'POST', `/${INV_ID}/refresh-time-lines`, undefined, () => svc.refreshDraftTimeLines],
     ['issue', 'POST', `/${INV_ID}/issue`, undefined, () => svc.issueInvoice],
+    ['time changes', 'GET', `/${INV_ID}/time-changes`, undefined, () => svc.getInvoiceTimeChanges],
     ['void', 'POST', `/${INV_ID}/void`, { reason: 'dup' }, () => svc.voidInvoice],
   ];
   beforeEach(() => vi.clearAllMocks());
@@ -864,7 +901,7 @@ describe('billing master switch', () => {
     expect(await r2.json()).toEqual({ error: 'Not found', code: 'BILLING_DISABLED' });
   });
 
-  it.each(['send', 'resend'])('POST /:id/%s -> 404 BEFORE the device-appendix write and before any email', async (op) => {
+  it.each(['send', 'resend'])('POST /:id/%s -> 404 before any write and before any email', async (op) => {
     (assertInvoiceBillingEnabledById as any).mockRejectedValueOnce(off());
     dbAppendixState.callOrder = [];
     const res = await app().request(`/${INV_ID}/${op}`, {

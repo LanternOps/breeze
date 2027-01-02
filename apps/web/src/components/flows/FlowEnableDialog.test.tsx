@@ -6,11 +6,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ enableFlow: vi.fn() }));
+const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => api);
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
 
 import { ActionError } from '@/lib/runAction';
 import { FlowEnableDialog } from './FlowEnableDialog';
+import { resetFlowLookups } from './flowLookups';
 
 function flow(
   triggerType: 'schedule' | 'event' | 'webhook' = 'schedule',
@@ -90,6 +92,7 @@ function lastEnableBody(): Record<string, unknown> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetFlowLookups();
 });
 
 describe('FlowEnableDialog', () => {
@@ -127,7 +130,7 @@ describe('FlowEnableDialog', () => {
     const { onEnabled } = setup();
     await user.click(screen.getByTestId('flow-enable-confirm'));
     const list = await screen.findByTestId('flow-enable-missing');
-    expect(within(list).getByText(/scripts\.execute/)).toBeTruthy();
+    expect(within(list).getByText(/Scripts: Execute/)).toBeTruthy();
     expect(onEnabled).not.toHaveBeenCalled();
   });
 
@@ -148,6 +151,27 @@ describe('FlowEnableDialog', () => {
     expect(await screen.findByTestId('flow-enable-error-version_conflict')).toBeTruthy();
   });
 
+  it('says a validation issue in the words of the editor, never the raw server text or a pointer', async () => {
+    const user = userEvent.setup();
+    api.enableFlow.mockRejectedValueOnce(
+      new ActionError('x', 422, undefined, {
+        error: 'invalid',
+        validation: {
+          valid: false,
+          issues: [
+            { code: 'input_invalid', severity: 'error', message: '/steps/0/input/scriptId: Invalid uuid', pointer: '/steps/0/input/scriptId' },
+            { code: 'reference_not_owned', severity: 'error', message: 'script not owned', pointer: '/steps/0/input/scriptId' },
+          ],
+        },
+      }),
+    );
+    setup();
+    await user.click(screen.getByTestId('flow-enable-confirm'));
+    const box = await screen.findByTestId('flow-enable-validation');
+    expect(box).toHaveTextContent('Choose a script');
+    expect(box.textContent).not.toMatch(/\/steps|uuid|not owned/);
+  });
+
   it('shows the event scope notice only for event flows', () => {
     setup(flow('event'));
     expect(screen.getByTestId('flow-enable-event-scope')).toBeTruthy();
@@ -161,7 +185,7 @@ describe('FlowEnableDialog', () => {
     setup();
     await user.click(screen.getByTestId('flow-enable-confirm'));
     const el = await screen.findByTestId('flow-enable-error-MFA_REQUIRED');
-    expect(el.textContent).toBe('Multi-factor authentication is required');
+    expect(el.textContent).toBe('Multi-factor authentication is required. Sign out and sign in again with your second factor.');
   });
 
   it('renders a localized message for flow_not_found', async () => {
@@ -175,7 +199,7 @@ describe('FlowEnableDialog', () => {
   it.each([
     [409, 'version_conflict', /changed since you opened/i],
     [409, 'already_enabled', /already enabled/i],
-    [422, 'event_dispatch_not_durable', /not durable/i],
+    [422, 'event_dispatch_not_durable', /deliver every event reliably/i],
     [422, 'foreach_concurrency_not_available', /in parallel/i],
     [403, 'delegation_scope_restricted', /limited to some sites/i],
     [403, 'partner_wide_forbidden', /all organizations/i],
@@ -228,9 +252,7 @@ describe('FlowEnableDialog', () => {
     setup();
     await user.click(screen.getByTestId('flow-enable-confirm'));
     const list = await screen.findByTestId('flow-enable-missing');
-    for (const text of ['run_a', 'scripts.execute', 'run_b', 'devices.write']) {
-      expect(within(list).getByText(text)).toBeTruthy();
-    }
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['run_a: Scripts: Execute', 'run_b: Devices: Write']);
   });
 
   it('a 409 asks the caller to reload the flow; a 422 does not', async () => {
@@ -422,8 +444,149 @@ describe('FlowEnableDialog — a document with several triggers (#13824)', () =>
     expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
   });
 
+  it('opens for a flow with an unknown kind, does not take it for a webhook flow, and shows the refusal', async () => {
+    const user = userEvent.setup();
+    api.enableFlow.mockRejectedValueOnce(
+      new ActionError('x', 422, undefined, {
+        error: 'invalid',
+        validation: { valid: false, issues: [{ code: 'schema', severity: 'error', message: 'Invalid discriminator value', pointer: '/triggers/0/kind' }] },
+      }),
+    );
+    render(<FlowEnableDialog open flow={withTriggers('once')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('flow-enable-event-scope')).not.toBeInTheDocument();
+    expect(screen.getByTestId('flow-enable-preapprove-run_a')).toBeEnabled();
+    await user.click(screen.getByTestId('flow-enable-confirm'));
+    expect((await screen.findByTestId('flow-enable-validation')).querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('is not a webhook-only flow when an unknown kind stands beside the webhook', () => {
+    render(<FlowEnableDialog open flow={withTriggers('webhook', 'once')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+  });
+
   it('offers none when the webhook is the only trigger', () => {
     render(<FlowEnableDialog open flow={withTriggers('webhook')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
     expect(screen.getByTestId('flow-enable-webhook-no-preapproval')).toBeInTheDocument();
+  });
+});
+
+describe('FlowEnableDialog step rows', () => {
+  const RECALL = '11111111-1111-4111-8111-111111111111';
+  const FLUSH = '22222222-2222-4222-8222-222222222222';
+  // `find` needs no approval, so it is not listed; it still counts in the flow's numbering.
+  const STEPS = [
+    { id: 'find', tool: 'resolve_targets', input: {} },
+    { id: 'a1_run_script', tool: 'run_script_on_targets', input: { scriptId: RECALL } },
+    { id: 'a2_run_script', tool: 'run_script', input: { scriptId: FLUSH } },
+    { id: 'call', tool: 'http_request', input: {} },
+    { id: 'pick', tool: 'run_script', input: { scriptId: '{{inputs.script}}' } },
+    { id: 'custom', tool: 'acme_reboot', input: {} },
+  ];
+  const stepFlow = (type: 'schedule' | 'webhook' = 'schedule') => {
+    const base = flow(type, { eligibility: { a1_run_script: { eligible: true } } }) as unknown as { definition: object };
+    return { ...base, definition: { ...base.definition, steps: STEPS } } as never;
+  };
+  const stepValidation = {
+    valid: true, effectiveTier: 3, issues: [],
+    steps: STEPS.map(({ id, tool }) => ({ id, tool, source: 'core', tier: id === 'find' ? 1 : 3, approval: 'default' })),
+  } as never;
+  const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+  const names = (rows: Array<{ id: string; name: string }>) => fetchWithAuth.mockResolvedValue(answer({ data: rows }));
+  const both = [{ id: RECALL, name: 'Disable Windows Recall' }, { id: FLUSH, name: 'Flush DNS' }];
+  const open = (props: Partial<Parameters<typeof FlowEnableDialog>[0]> = {}) =>
+    render(<FlowEnableDialog open flow={stepFlow()} validation={stepValidation} onClose={vi.fn()} onEnabled={vi.fn()} {...props} />);
+  const title = (id: string) => screen.getByTestId(`flow-step-title-${id}`).textContent;
+
+  it.each(['schedule', 'webhook'] as const)('a script step of a %s flow leads with its number in the flow and its script', async (type) => {
+    names(both);
+    open({ flow: stepFlow(type) });
+    await waitFor(() => expect(title('a1_run_script')).toBe('Step 2: Disable Windows Recall'));
+    expect(title('a2_run_script')).toBe('Step 3: Flush DNS');
+    // Error messages name the id, so the row keeps it.
+    expect(within(screen.getByTestId('flow-enable-step-a1_run_script')).getByText('a1_run_script')).toBeInTheDocument();
+  });
+
+  it('names the checkbox by what it pre-approves', async () => {
+    names(both);
+    open();
+    expect(await screen.findByRole('checkbox', { name: /Step 2: Disable Windows Recall.*a1_run_script/ })).toBeInTheDocument();
+  });
+
+  it('says the kind of any other step, and the tool where there is no word for it', () => {
+    names(both);
+    open();
+    expect(title('call')).toBe('Step 4: Call an outside API');
+    expect(title('custom')).toBe('Step 6: acme_reboot');
+  });
+
+  it('says the kind while the names load', () => {
+    fetchWithAuth.mockReturnValue(new Promise(() => {}));
+    open();
+    expect(title('a1_run_script')).toBe('Step 2: Run a script on devices');
+    expect(title('a2_run_script')).toBe('Step 3: Run a script');
+  });
+
+  it('keeps the kind for a script that is not listed, has a blank name, or is chosen by the run', async () => {
+    names([{ id: FLUSH, name: '  ' }, { id: 'other', name: 'Another script' }]);
+    open();
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    await fetchWithAuth.mock.results[0]!.value;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(title('a1_run_script')).toBe('Step 2: Run a script on devices');
+    expect(title('a2_run_script')).toBe('Step 3: Run a script');
+    expect(title('pick')).toBe('Step 5: Run a script');
+  });
+
+  it('keeps the kind when the viewer may not read scripts', async () => {
+    fetchWithAuth.mockResolvedValue(answer({}, 403));
+    open();
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(title('a1_run_script')).toBe('Step 2: Run a script on devices');
+  });
+
+  it('gives no number to a step that the definition does not hold', () => {
+    names(both);
+    open({ flow: flow() });
+    expect(title('a1_run_script')).toBe('Run a script on devices');
+  });
+
+  it('reads no names when no listed step names a script', () => {
+    names(both);
+    const steps = [{ id: 'pick', tool: 'run_script', source: 'core', tier: 3, approval: 'default' }];
+    open({ validation: { valid: true, effectiveTier: 3, issues: [], steps } as never });
+    expect(title('pick')).toBe('Step 5: Run a script');
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('reads no names while it is closed', () => {
+    names(both);
+    open({ open: false });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('scrolls only the middle: the title, the error and the buttons stay outside it', async () => {
+    names(both);
+    api.enableFlow.mockRejectedValue(new ActionError('x', 422, undefined, { error: 'webhook_secret_missing' }));
+    open();
+    const panel = screen.getByRole('dialog', { name: 'Enable flow' });
+    expect(panel).toHaveClass('flex', 'flex-col', 'max-h-[90vh]');
+    const region = screen.getByRole('region', { name: 'Enable flow' });
+    expect(region).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toContainElement(screen.getByTestId('flow-enable-step-custom'));
+    await userEvent.setup().click(confirmButton());
+    for (const outside of [screen.getByRole('heading', { level: 2 }), await screen.findByTestId('flow-enable-error'), screen.getByTestId('flow-enable-footer')]) {
+      expect(region).not.toContainElement(outside);
+      expect(outside).toHaveClass('shrink-0');
+    }
+    expect(screen.getByTestId('flow-enable-footer')).toContainElement(confirmButton());
+  });
+
+  it('gives the keyboard the scroll region first', async () => {
+    names(both);
+    open();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Enable flow' })).toHaveFocus());
   });
 });

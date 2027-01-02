@@ -19,7 +19,13 @@ import { assertNetworkCheckAssetOwner, NetworkCheckAssetError } from './networkC
 import { presentEndpointTarget } from '../../utils/endpointDisplay';
 import { isPgForeignKeyViolation, pgErrorConstraint } from '../../utils/pgErrors';
 import { validateConditions } from '../alertConditions';
+import { callerMayChooseRunAs, newRunAsChoices, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from '../scriptRunAsAuthority';
 import { assertChannelsWritable, DeliveryWriteError } from '../delivery/routingRuleWrites';
+import {
+  assertAutomationScriptAuthority,
+  assertAutomationSoftwareDeployAuthority,
+  codeAuthorityForToolCaller,
+} from '../configPolicyCodeAuthoring';
 import {
   isLegacyRecoveryCondition,
   isValidRearmPair,
@@ -42,9 +48,17 @@ export class MonitorNotFoundError extends Error {
 
 /** 403 at the route layer: the caller may not write in this ownership axis. */
 export class MonitorOwnershipError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly code?: string) {
     super(message);
     this.name = 'MonitorOwnershipError';
+  }
+}
+
+/** 403 like its parent: a response names the identity a script runs as, and the caller may not edit scripts. */
+export class MonitorRunAsError extends MonitorOwnershipError {
+  constructor() {
+    super(RUN_AS_CHOICE_MESSAGE, RUN_AS_CHOICE_CODE);
+    this.name = 'MonitorRunAsError';
   }
 }
 
@@ -232,6 +246,60 @@ async function assertDeliveryChannelsWritable(
   }
 }
 
+/**
+ * An automatic restart of the watched service: the agent restarts it, and the
+ * server sends no command (executeCommandAction in automationRuntime.ts). One
+ * that carries a command is an ordinary command.
+ */
+function isAgentServiceRestart(action: unknown): boolean {
+  const { type, kind, command } = (action ?? {}) as { type?: unknown; kind?: unknown; command?: unknown };
+  return type === 'execute_command' && kind === 'restart_service'
+    && (command === undefined || (typeof command === 'string' && command.trim() === ''));
+}
+
+/**
+ * A monitor's responses and recurrence actions compile into a managed
+ * automation that runs them on the devices of every policy the monitor is
+ * attached to, and a `script` monitor runs its diagnostic script on an
+ * interval: the references the compiler binds (monitorCompiler.ts). Saving
+ * one that keeps a script or a command, or turning it on, therefore needs the
+ * saver's own `scripts:execute` and access to every script named, and one
+ * that deploys software their `devices:execute` and MFA: the rule automations
+ * follow (configPolicyCodeAuthoring.ts). Judged on what the save keeps; a save
+ * that only turns the monitor off, or keeps none of these, needs nothing more.
+ * Every writer goes through create or update here: the REST routes, the AI
+ * and MCP monitor tools, the conversions and Fleet Design. Throws
+ * `ConfigPolicyCodeAuthoringError`; named scripts are read through `executor`.
+ *
+ * An internal system principal is not judged: the boot-time legacy alerting
+ * retirement sweep and the platform administrator's partner conversion
+ * (routes/admin/monitorConversion.ts) move actions already stored on legacy
+ * rows into monitors, and no person's role stands behind them. A platform
+ * administrator's own session is a user session and is judged as any other.
+ */
+async function assertMonitorCodeAuthority(
+  executor: DbExecutor,
+  auth: AuthContext,
+  def: { kind: MonitorKind; condition: Record<string, unknown>; responses: unknown[]; recurrenceActions: unknown[] },
+  turnsOffOnly: boolean,
+  held: readonly unknown[],
+): Promise<void> {
+  if (auth.principal?.kind === 'system') return;
+  const diagnosticScriptId = def.kind === 'script' ? def.condition.scriptId : undefined;
+  const actions = [
+    ...[...def.responses, ...def.recurrenceActions].filter((action) => !isAgentServiceRestart(action)),
+    ...(typeof diagnosticScriptId === 'string' && diagnosticScriptId.length > 0
+      ? [{ type: 'run_script', scriptId: diagnosticScriptId }]
+      : []),
+  ];
+  let authority: ReturnType<typeof codeAuthorityForToolCaller> | undefined;
+  const resolveAuthority = () => (authority ??= codeAuthorityForToolCaller(auth));
+  // An identity already held was chosen before this save (assertRunAsChoicesAllowed).
+  const change = { actions, turnsOffOnly, storedActions: held };
+  await assertAutomationSoftwareDeployAuthority(resolveAuthority, change);
+  await assertAutomationScriptAuthority(executor as Parameters<typeof assertAutomationScriptAuthority>[0], resolveAuthority, change);
+}
+
 async function assertEscalationPolicyCompatible(
   escalationPolicyId: string | null,
   owner: MonitorOwner,
@@ -336,7 +404,28 @@ function validateDefinitionShape(args: {
   return { condition: parsed.data as Record<string, unknown>, responses, recurrenceActions };
 }
 
-type MonitorListFilters = { kind?: MonitorKind; enabled?: boolean };
+const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/**
+ * A monitor's responses run scripts long after it is saved. Naming the identity
+ * a script runs as needs `scripts:write` (scriptRunAsAuthority.ts); one the
+ * monitor, or the source it is converted from, already held stays.
+ */
+async function assertRunAsChoicesAllowed(
+  shape: { responses: readonly unknown[]; recurrenceActions: readonly unknown[] },
+  held: readonly unknown[],
+  auth: AuthContext,
+): Promise<void> {
+  if (!newRunAsChoices([...shape.responses, ...shape.recurrenceActions], held)) return;
+  if (!(await callerMayChooseRunAs(auth))) throw new MonitorRunAsError();
+}
+
+type MonitorListFilters = {
+  kind?: MonitorKind;
+  enabled?: boolean;
+  /** That organization's monitors, plus its partner's monitors for all organizations. */
+  orgId?: string;
+};
 
 /**
  * The visibility + filter predicate shared by listMonitorDefinitions and
@@ -350,6 +439,11 @@ function listConditions(auth: AuthContext, filters?: MonitorListFilters): SQL | 
   if (filters?.kind) conditions.push(eq(monitorDefinitions.kind, filters.kind));
   if (filters?.enabled !== undefined) {
     conditions.push(eq(monitorDefinitions.enabled, filters.enabled));
+  }
+  if (filters?.orgId) {
+    conditions.push(
+      sql`(${monitorDefinitions.orgId} = ${filters.orgId} OR (${monitorDefinitions.orgId} IS NULL AND ${monitorDefinitions.partnerId} = (SELECT ${organizations.partnerId} FROM ${organizations} WHERE ${organizations.id} = ${filters.orgId})))`,
+    );
   }
   return conditions.length > 0 ? and(...conditions) : undefined;
 }
@@ -431,7 +525,18 @@ export async function getMonitorDefinition(
  * (a conversion carries a legacy rule's own channels), kept valid like the
  * ids an edited monitor already holds.
  */
-export type CreateMonitorOptions = CompileOptions & { heldDeliveryChannelIds?: readonly string[] };
+export type CreateMonitorOptions = CompileOptions & {
+  heldDeliveryChannelIds?: readonly string[];
+  /** The actions the definition's source already held: an identity named there was chosen there. */
+  heldActions?: readonly unknown[];
+  /**
+   * The caller always rolls this write back: a conversion preview creates the
+   * monitors only to compare behaviour. Nothing is kept, so the saver's own
+   * right to run the actions is judged when the conversion is made, on the
+   * sources that it keeps. Never set it on a write that can commit.
+   */
+  rolledBackTrial?: boolean;
+};
 
 export async function createMonitorDefinition(
   input: CreateMonitorDefinitionInput,
@@ -450,6 +555,7 @@ export async function createMonitorDefinition(
     recurrenceActions: input.recurrenceActions,
     aiAgentId: input.aiAgentId ?? null,
   });
+  await assertRunAsChoicesAllowed(shape, options.heldActions ?? [], auth);
   assertRecoveryCondition(input.kind, input.autoResolveConditions, { allowLegacy: false });
 
   try {
@@ -457,6 +563,9 @@ export async function createMonitorDefinition(
   } catch (error) {
     if (error instanceof NetworkCheckAssetError) throw new MonitorValidationError(error.message);
     throw error;
+  }
+  if (!options.rolledBackTrial) {
+    await assertMonitorCodeAuthority(executor, auth, { kind: input.kind, ...shape }, false, options.heldActions ?? []);
   }
 
   return createValidatedMonitorInTx(input, auth, owner, shape, options, executor);
@@ -532,6 +641,8 @@ export async function updateMonitorDefinition(
     aiAgentId: input.aiAgentId !== undefined ? input.aiAgentId : existing.aiAgentId,
   };
   const shape = validateDefinitionShape(merged);
+  const held = [...asList(existing.responses), ...asList(existing.recurrenceActions)];
+  await assertRunAsChoicesAllowed(shape, held, auth);
   // The schema cannot see the stored kind on a recovery-only patch, nor the
   // stored recovery condition on a kind-only one. A patch touching neither leaves
   // the stored value alone, so a row that could not be saved today can still be
@@ -548,6 +659,11 @@ export async function updateMonitorDefinition(
     if (error instanceof NetworkCheckAssetError) throw new MonitorValidationError(error.message);
     throw error;
   }
+  // Judged on what this save keeps; a save whose only change is turning the
+  // monitor off starts nothing.
+  const turnsOffOnly = input.enabled === false
+    && Object.entries(input).every(([key, value]) => key === 'enabled' || value === undefined);
+  await assertMonitorCodeAuthority(executor, auth, { kind: merged.kind, ...shape }, turnsOffOnly, held);
 
   const effectiveEscalationPolicyId =
     input.escalationPolicyId !== undefined
@@ -638,6 +754,26 @@ export async function updateMonitorDefinition(
     const refs = await compileMonitorInTx(tx, updated);
     return { ...updated, compiledHash: refs.hash };
   });
+}
+
+/**
+ * Enable or disable one definition (#7947 bulk). The checks of a PATCH of
+ * `{ enabled }`: read under the caller's scope, then ownership. A monitor
+ * already in the requested state is reported unchanged and is not rewritten or
+ * recompiled. Ownership is judged before that, so a caller who cannot write
+ * the monitor is refused, never told it is unchanged.
+ */
+export async function setMonitorDefinitionEnabled(
+  id: string,
+  enabled: boolean,
+  auth: AuthContext,
+  executor: DbExecutor = db,
+): Promise<{ monitor: MonitorDefinitionRow; changed: boolean }> {
+  const existing = await getMonitorDefinition(id, auth, executor);
+  if (!existing) throw new MonitorNotFoundError(id);
+  assertCanWrite(auth, { orgId: existing.orgId, partnerId: existing.partnerId });
+  if (existing.enabled === enabled) return { monitor: existing, changed: false };
+  return { monitor: await updateMonitorDefinition(id, { enabled }, auth, executor), changed: true };
 }
 
 export async function deleteMonitorDefinition(id: string, auth: AuthContext, executor: DbExecutor = db): Promise<void> {

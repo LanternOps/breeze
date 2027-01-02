@@ -183,17 +183,22 @@ describe('CronOccurrenceCache', () => {
     const cache = new CronOccurrenceCache();
     const now = new Date('2026-10-25T10:00:20Z');
     cache.beginPass();
-    // A malformed cron is never due, so its answer (null) is remembered...
-    expect(cache.latest('x\u00000 * * * *', 'UTC', now)).toBeNull();
-    // ...and must not be handed to a different (cron, zone) pair.
-    expect(() => cache.latest('0 * * * *', 'UTC\u0000x', now)).toThrow();
+    // An answer for one (cron, zone) pair...
+    expect(cache.latest('0,x\u00000 * * * *', 'UTC', now)?.at).toEqual(new Date('2026-10-25T10:00:00Z'));
+    expect(cache.size).toBe(1);
+    // ...must not be handed to a different one.
+    expect(cache.latest('0 * * * *', 'UTC\u00000,x', now)).toBeNull();
+    expect(cache.size).toBe(1);
     cache.endPass();
   });
 
-  it('does not remember a schedule that cannot be evaluated', () => {
+  it('finds no occurrence for a schedule that cannot be evaluated, and does not remember it', () => {
     const cache = new CronOccurrenceCache();
+    const now = new Date('2026-10-25T10:00:20Z');
+    expect(latestCronOccurrence('0 * * * *', 'Not/AZone', now)).toBeNull();
     cache.beginPass();
-    expect(() => cache.latest('0 * * * *', 'Not/AZone', new Date('2026-10-25T10:00:20Z'))).toThrow();
+    expect(cache.latest('0 * * * *', 'Not/AZone', now)).toBeNull();
+    expect(cache.latest('99 99 * * *', 'UTC', now)).toBeNull();
     cache.endPass();
     expect(cache.size).toBe(0);
   });

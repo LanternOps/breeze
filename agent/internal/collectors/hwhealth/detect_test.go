@@ -28,6 +28,7 @@ func TestDetectionCache(t *testing.T) {
 }
 
 func TestExtraDirs(t *testing.T) {
+	allowAnyTool(t)
 	dir := t.TempDir()
 	name := "breeze-hw-fixture-tool"
 	if runtime.GOOS == "windows" {
@@ -37,8 +38,8 @@ func TestExtraDirs(t *testing.T) {
 	if e := os.WriteFile(p, []byte("fixture"), 0700); e != nil {
 		t.Fatal(e)
 	}
-	got, ok := lookupTool([]string{name}, []string{dir})
-	if !ok || got != p {
-		t.Fatalf("%s %v", got, ok)
+	got := lookupTool([]string{name}, []string{dir})
+	if !got.Available || got.Path != p {
+		t.Fatalf("%+v", got)
 	}
 }

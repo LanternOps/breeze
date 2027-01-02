@@ -407,6 +407,7 @@ describe('transient secret holders', () => {
       unopenable: [],
       plaintext: [],
       skippedMissingTables: [],
+      skippedMissingColumns: [],
       errors: [],
       ok: true,
     };

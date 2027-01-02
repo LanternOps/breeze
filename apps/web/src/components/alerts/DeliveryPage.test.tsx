@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({}), fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({ useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }) }));
 vi.mock('./AlertsTabStrip', () => ({ default: () => null }));
@@ -21,6 +21,6 @@ it.each(['routing','escalation'])('a failed %s read never offers an inbox-only d
   expect(screen.getByTestId('channels-ready')).toBeInTheDocument();
   expect(screen.queryByTestId('routing-default-edit')).toBeNull();
   if (rail === 'escalation') expect(screen.queryByTestId('escalation-new')).toBeNull();
-  failed = false; fireEvent.click(screen.getByTestId(`delivery-${rail}-retry`));
+  failed = false; fireEvent.click(screen.getByTestId(`delivery-${rail}-error-retry`));
   expect(await screen.findByTestId('routing-default-edit')).toBeInTheDocument();
 });

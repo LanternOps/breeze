@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import ReportPreview from './ReportPreview';
 
 const dataOf = (rows: Record<string, unknown>[]) => ({
@@ -31,5 +31,15 @@ describe('ReportPreview raw table: date-only values and headers (#13284)', () =>
     render(<ReportPreview data={dataOf([{ id: 'y', osSupport: 'x', lifeUsed: 1 }])} timezone="UTC" />);
     const headers = Array.from(document.querySelectorAll('thead th')).map((th) => th.textContent);
     expect(headers).toEqual(['ID', 'OS Support', 'Life Used']);
+  });
+
+  it('names the buttons that turn the pages', () => {
+    const rows = Array.from({ length: 60 }, (_, n) => ({ hostname: `pc-${n}` }));
+    render(<ReportPreview data={dataOf(rows)} timezone="UTC" />);
+    expect(screen.getByText('pc-0')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.queryByText('pc-0')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(screen.getByText('pc-0')).toBeInTheDocument();
   });
 });

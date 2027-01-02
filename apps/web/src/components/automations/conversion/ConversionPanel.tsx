@@ -353,6 +353,7 @@ export function ConversionPanel({
             isWebhook={job.triggerType === 'webhook'}
             conversion={live}
             preview={preview}
+            steps={flow.flow.definition.steps}
             flowVersion={flow.flow.definitionVersion}
             onClose={() => setSwitchOpen(false)}
             onSwitched={onSwitched}

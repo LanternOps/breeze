@@ -73,7 +73,7 @@ const DOTTED_DIRECTORY_SOURCES: Record<string, string> = {};
  * root-relative. A standalone file (deploy/docker-compose.prod.yml) is its own
  * project directory and must not be listed.
  */
-const ROOT_OVERLAYS = new Set(['docker/docker-compose.multi-api.test.yml']);
+const ROOT_OVERLAYS = new Set(['docker/docker-compose.multi-api.test.yml', 'deploy/docker-compose.multi-api.yml']);
 
 interface Mount {
   composeFile: string; // repo-root-relative
@@ -179,7 +179,10 @@ describe('Compose bind-mount sources', () => {
 
     // A listed overlay that was moved or deleted must leave the list too.
     expect(composeFiles).toEqual(expect.arrayContaining([...ROOT_OVERLAYS]));
-    expect(allMounts.map((m) => m.resolved)).toContain(path.join(REPO_ROOT, 'docker/Caddyfile.multi-api.test'));
+    expect(allMounts.map((m) => m.resolved)).toContain(path.join(REPO_ROOT, 'apps/api/src/__tests__/multiApi/llmStub.mjs'));
+    // The shipped multi-API override (#14260) mounts the proxy renderer from the root.
+    expect(allMounts.filter((m) => m.composeFile === 'deploy/docker-compose.multi-api.yml').map((m) => m.resolved))
+      .toContain(path.join(REPO_ROOT, 'docker/render-caddy-api-slots.sh'));
   });
 
   it('mounts every file-shaped source from a file that actually exists', () => {
@@ -234,13 +237,14 @@ describe('Compose bind-mount sources', () => {
  * .worktree files, so the .dev entries are what wt-stack relies on; the
  * worktree portal block repeats them (as it does the apps/portal mounts) so it
  * stays correct if it ever gains `!override`. Each file is checked on its own.
+ * The same holds for `@breeze/remote-desktop-ui`, which only apps/web uses (#12359).
  */
-describe('document-ui dev mounts (#9519)', () => {
-  const REQUIRED = [
-    './packages/document-ui/src:/app/packages/document-ui/src:cached',
-    './packages/document-ui/package.json:/app/packages/document-ui/package.json:ro',
-    './packages/document-ui/tsconfig.json:/app/packages/document-ui/tsconfig.json:ro',
-    '/app/packages/document-ui/node_modules',
+describe('UI package dev mounts (#9519, #12359)', () => {
+  const requiredMounts = (pkg: string) => [
+    `./packages/${pkg}/src:/app/packages/${pkg}/src:cached`,
+    `./packages/${pkg}/package.json:/app/packages/${pkg}/package.json:ro`,
+    `./packages/${pkg}/tsconfig.json:/app/packages/${pkg}/tsconfig.json:ro`,
+    `/app/packages/${pkg}/node_modules`,
   ];
 
   function serviceVolumes(composeFile: string, service: string): string[] {
@@ -252,10 +256,12 @@ describe('document-ui dev mounts (#9519)', () => {
   }
 
   it.each([
-    ['docker-compose.override.yml.dev', 'web'],
-    ['docker-compose.override.yml.dev', 'portal'],
-    ['docker-compose.override.yml.worktree', 'portal'],
-  ])('%s: %s mounts packages/document-ui', (composeFile, service) => {
-    expect(serviceVolumes(composeFile, service)).toEqual(expect.arrayContaining(REQUIRED));
+    ['docker-compose.override.yml.dev', 'web', 'document-ui'],
+    ['docker-compose.override.yml.dev', 'portal', 'document-ui'],
+    ['docker-compose.override.yml.worktree', 'portal', 'document-ui'],
+    ['docker-compose.override.yml.dev', 'web', 'remote-desktop-ui'],
+    ['docker-compose.dev.yml', 'web', 'remote-desktop-ui'],
+  ])('%s: %s mounts packages/%s', (composeFile, service, pkg) => {
+    expect(serviceVolumes(composeFile, service)).toEqual(expect.arrayContaining(requiredMounts(pkg)));
   });
 });

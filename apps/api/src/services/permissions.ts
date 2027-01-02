@@ -7,6 +7,12 @@ import { permissionGrantMatches } from './permissionMatching';
 import { normalizeSiteAllowlist } from './siteAllowlist';
 import { getRolePermissionGrants } from './roleInheritance';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  PERMISSIONS_EPOCH_RECHECK_MS,
+  forgetPermissionsEpoch,
+  notePermissionsEpoch,
+  seenPermissionsEpoch,
+} from './permissionsEpochSeen';
 
 /**
  * Request-scoped "never serve this user's permissions from cache". Used for a
@@ -50,9 +56,17 @@ type PermissionCacheEntry = {
   userPerms: UserPermissions;
   expiresAt: number;
   versions: PermissionCacheVersions | null;
+  /** `users.permissions_epoch` read before the entry was loaded; null when it was not known. */
+  permissionsEpoch: number | null;
+  /** When the entry was loaded, or last compared with the epoch. */
+  checkedAt: number;
 };
 
-// Local hot cache. Redis version keys provide cross-process invalidation when available.
+// Local hot cache. Two versions guard an entry. The Redis counters tell the
+// other processes at once, but such a message can be lost. The permissions epoch
+// is durable: a request of the user brings its current value along
+// (permissionsEpochSeen.ts), and an entry nobody compared for
+// PERMISSIONS_EPOCH_RECHECK_MS is compared before it is used again.
 const permissionCache = new Map<string, PermissionCacheEntry>();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 const PERMISSION_CACHE_GLOBAL_VERSION_KEY = 'permission-cache:version';
@@ -94,6 +108,38 @@ function cacheVersionsMatch(
   if (!cached || !current) return cached === current;
   return cached.globalVersion === current.globalVersion
     && cached.userVersion === current.userVersion;
+}
+
+/** One primary-key read in system scope: the epoch is a property of the identity, not tenant data. */
+async function readPermissionsEpoch(userId: string): Promise<number | null> {
+  const read = async (): Promise<number | null> => {
+    const [row] = await db
+      .select({ permissionsEpoch: users.permissionsEpoch })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return typeof row?.permissionsEpoch === 'number' ? row.permissionsEpoch : null;
+  };
+  const epoch = getCurrentDbAccessContext()?.scope === 'system'
+    ? await read()
+    : await runOutsideDbContext(() => withSystemDbAccessContext(read));
+  notePermissionsEpoch(userId, epoch);
+  return epoch;
+}
+
+/** Whether the entry still matches the durable version. Reads Postgres only when nobody has lately. */
+async function matchesPermissionsEpoch(userId: string, entry: PermissionCacheEntry): Promise<boolean> {
+  const seen = seenPermissionsEpoch(userId);
+  if (seen && seen.at >= entry.checkedAt) {
+    if (entry.permissionsEpoch !== seen.epoch) return false;
+    entry.checkedAt = seen.at;
+  }
+  if (Date.now() - entry.checkedAt <= PERMISSIONS_EPOCH_RECHECK_MS) return true;
+
+  const live = await readPermissionsEpoch(userId);
+  if (live === null || entry.permissionsEpoch !== live) return false;
+  entry.checkedAt = Date.now();
+  return true;
 }
 
 async function bumpSharedPermissionCacheVersion(userId?: string): Promise<void> {
@@ -223,9 +269,15 @@ export async function getUserPermissions(
     && cached
     && cached.expiresAt > Date.now()
     && cacheVersionsMatch(cached.versions, versions)
+    && await matchesPermissionsEpoch(userId, cached)
   ) {
     return cached.userPerms;
   }
+  // Taken before the reads below: a change that commits between them makes the
+  // entry look older than it is, never newer.
+  const loadedAt = Date.now();
+  const seen = seenPermissionsEpoch(userId);
+  const permissionsEpoch = seen && loadedAt - seen.at <= PERMISSIONS_EPOCH_RECHECK_MS ? seen.epoch : null;
 
   // The membership/role reads below hit RLS-protected tables (organization_users,
   // partner_users, role_permissions). If they run under a context that can't SEE the
@@ -335,6 +387,8 @@ export async function getUserPermissions(
       userPerms,
       expiresAt: Date.now() + CACHE_TTL,
       versions,
+      permissionsEpoch,
+      checkedAt: loadedAt,
     });
   }
 
@@ -450,6 +504,7 @@ export async function clearPermissionCache(userId?: string): Promise<void> {
   } else {
     permissionCache.clear();
   }
+  forgetPermissionsEpoch(userId);
 
   await bumpSharedPermissionCacheVersion(userId);
   if (userId) await notifyPermissionAuthorityChanged(userId);

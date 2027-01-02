@@ -38,8 +38,9 @@ const ActionDropSockets = "drop-sockets"
 
 // ActionDrainSockets stands in for a draining API instance: it gives every
 // live session a drain hint of withinMs, then closes its socket as a server
-// going away (close code 1001). The drain SENDER is the API's (W5c); this
-// action replaces it for the agent-side measurement.
+// going away (close code 1001), all at once. It measures the agent side
+// alone; the API's own paced drain (W5c, #14262) sends a real drain frame,
+// which ws.go honours, and is driven by storms/rolling-deploy-drain.json.
 const ActionDrainSockets = "drain-sockets"
 
 var internalActions = map[string]bool{ActionDropSockets: true, ActionDrainSockets: true}

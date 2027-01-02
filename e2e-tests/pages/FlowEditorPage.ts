@@ -41,7 +41,6 @@ export class FlowEditorPage extends BasePage {
 
   // ── list + tab strip ──────────────────────────────────────────────────────
   newButton() { return this.page.getByTestId('flows-new'); }
-  previewTag() { return this.page.getByTestId('flows-preview-tag'); }
   flowRow(id: string) { return this.page.getByTestId(`flow-row-${id}`); }
   tabFlows() { return this.page.getByTestId('automations-tab-flows'); }
   tabJobs() { return this.page.getByTestId('automations-tab-jobs'); }
@@ -53,6 +52,8 @@ export class FlowEditorPage extends BasePage {
   saveButton() { return this.page.getByTestId('flow-editor-save'); }
   saveEnableButton() { return this.page.getByTestId('flow-editor-save-enable'); }
   savedNotice() { return this.page.getByTestId('flow-editor-saved'); }
+  /** Save on a document as it is stored: nothing was sent. */
+  unchangedNotice() { return this.page.getByTestId('flow-editor-unchanged'); }
   notFormShaped() { return this.page.getByTestId('flow-editor-not-form-shaped'); }
   enabledReadonly() { return this.page.getByTestId('flow-editor-enabled-readonly'); }
   conflict() { return this.page.getByTestId('flow-editor-conflict'); }
@@ -62,6 +63,8 @@ export class FlowEditorPage extends BasePage {
   documentPanel() { return this.page.getByTestId('flow-editor-document'); }
   parseError() { return this.page.getByTestId('flow-editor-parse-error'); }
   issues() { return this.page.getByTestId('flow-issues'); }
+  /** What a run dialog filled in (`/flows/new#from=@<key>`). */
+  prefillNotice() { return this.page.getByTestId('flow-prefill-notice'); }
 
   async openTab(which: 'form' | 'document') {
     await this.tab(which).click();
@@ -70,11 +73,10 @@ export class FlowEditorPage extends BasePage {
   // ── form fields ───────────────────────────────────────────────────────────
   name() { return this.page.getByTestId('flow-form-name'); }
   description() { return this.page.getByTestId('flow-form-description'); }
-  trigger(type: 'schedule' | 'event' | 'webhook' | 'manual') {
-    return this.page.getByTestId(`flow-form-trigger-${type}`);
-  }
-  cron() { return this.page.getByTestId('flow-form-cron'); }
-  timezone() { return this.page.getByTestId('flow-form-timezone'); }
+  /** One row of the trigger list. A new flow opens with a schedule in the first. */
+  trigger(i = 0) { return this.page.getByTestId(`flow-form-trigger-${i}`); }
+  cron(i = 0) { return this.page.getByTestId(`flow-form-trigger-${i}-cron`); }
+  timezone(i = 0) { return this.page.getByTestId(`flow-form-trigger-${i}-timezone`); }
   target() { return this.page.getByTestId('flow-form-target'); }
   addAction(type: 'run_script' | 'notify' | 'create_alert') {
     return this.page.getByTestId(`flow-form-add-${type}`);
@@ -90,30 +92,27 @@ export class FlowEditorPage extends BasePage {
     await this.name().fill(value);
   }
 
-  /** Select the schedule trigger and set its cron expression. */
+  /** Set the cron expression of the schedule that a new flow opens with. */
   async setCron(cron: string) {
-    await this.trigger('schedule').click();
     await this.cron().fill(cron);
   }
 
   /**
-   * Pick the first real (non-placeholder) script in action `i`'s script select.
-   * The placeholder option has an empty value. Returns the chosen script id.
+   * Pick the first script that the picker of action `i` offers: the one changed last.
+   * Its rows have no test id of their own, so they are found inside the action's.
    */
-  async pickFirstScript(i = 0): Promise<string> {
-    const select = this.actionField(i, 'script');
-    await select.waitFor();
-    // The script list loads after the form renders; wait for a real option.
-    const readValues = () => select.locator('option').evaluateAll((opts) =>
-      (opts as HTMLOptionElement[]).map((o) => o.value).filter((v) => v !== ''),
-    );
-    await expect.poll(async () => (await readValues()).length, {
-      message: 'a script option in the flow action script select',
-      timeout: 15_000,
-    }).toBeGreaterThan(0);
-    const values = await readValues();
-    await select.selectOption(values[0]);
-    return values[0];
+  async pickFirstScript(i = 0): Promise<void> {
+    await this.actionField(i, 'script').click();
+    const first = this.page.getByTestId(`flow-form-action-${i}`).locator('[data-picker-row]').first();
+    // The script list loads after the form renders.
+    await first.waitFor({ timeout: 15_000 });
+    await first.click();
+    await expect(first).toHaveCount(0);
+  }
+
+  /** A new flow starts with no devices chosen; Save is held until a target is picked. */
+  async pickAllDevices() {
+    await this.page.getByTestId('flow-form-target-pick-all').click();
   }
 
   // ── save / enable ─────────────────────────────────────────────────────────

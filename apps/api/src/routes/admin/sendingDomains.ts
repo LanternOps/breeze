@@ -5,8 +5,9 @@ import { requireMfa } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import {
   SendingDomainServiceError, forceReleaseSendingDomain, listAllSendingDomainsWithMetrics,
-  suspendSendingDomain, unsuspendSendingDomain,
+  pageAllSendingDomainsWithMetrics, suspendSendingDomain, unsuspendSendingDomain,
 } from '../../services/emailDomains/sendingDomainService';
+import { listSortParams } from '../../utils/listSort';
 
 /**
  * Platform-admin surface for sending domains (spec §7, §9.1 kill switch).
@@ -33,6 +34,10 @@ const idParamSchema = z.object({ id: z.string().guid() });
 // the largest page this endpoint will serve, not a 400 they have to decode.
 const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  // Part of the domain or of the partner's name, over every page.
+  search: z.string().trim().max(255).optional(),
+  ...listSortParams(['partner', 'domain', 'status']),
 });
 
 function fail(c: Context, err: unknown): Response {
@@ -43,9 +48,14 @@ function fail(c: Context, err: unknown): Response {
 }
 
 adminSendingDomainsRoutes.get('/', zValidator('query', listQuerySchema), async (c) => {
-  const { limit } = c.req.valid('query');
-  const data = await listAllSendingDomainsWithMetrics({ limit: Math.min(limit ?? DEFAULT_LIST, MAX_LIST) });
-  return c.json({ data });
+  const { limit: asked, offset, ...chosen } = c.req.valid('query');
+  const limit = Math.min(asked ?? DEFAULT_LIST, MAX_LIST);
+  // Only a caller that asks for a page gets the fields of one.
+  if (offset === undefined && Object.values(chosen).every((value) => value === undefined)) {
+    return c.json({ data: await listAllSendingDomainsWithMetrics({ limit }) });
+  }
+  const page = { limit, offset: offset ?? 0 };
+  return c.json({ ...(await pageAllSendingDomainsWithMetrics({ ...page, ...chosen })), ...page });
 });
 
 adminSendingDomainsRoutes.post('/:id/suspend', requireMfa(), zValidator('param', idParamSchema), async (c) => {
@@ -59,13 +69,14 @@ adminSendingDomainsRoutes.post('/:id/suspend', requireMfa(), zValidator('param',
     orgId: null, action: 'partner_sending_domain.admin_suspend',
     resourceType: 'partner_sending_domain', resourceId: id,
   });
-  return c.json({ success: true, status: 'suspended' });
+  return c.json({ success: true, status: 'suspended', statusReason: 'platform_suspended' });
 });
 
 adminSendingDomainsRoutes.post('/:id/unsuspend', requireMfa(), zValidator('param', idParamSchema), async (c) => {
   const { id } = c.req.valid('param');
+  let status: Awaited<ReturnType<typeof unsuspendSendingDomain>>;
   try {
-    await unsuspendSendingDomain(id);
+    status = await unsuspendSendingDomain(id);
   } catch (err) {
     return fail(c, err);
   }
@@ -73,7 +84,7 @@ adminSendingDomainsRoutes.post('/:id/unsuspend', requireMfa(), zValidator('param
     orgId: null, action: 'partner_sending_domain.admin_unsuspend',
     resourceType: 'partner_sending_domain', resourceId: id,
   });
-  return c.json({ success: true });
+  return c.json({ success: true, status, statusReason: null });
 });
 
 adminSendingDomainsRoutes.post('/:id/force-release', requireMfa(), zValidator('param', idParamSchema), async (c) => {

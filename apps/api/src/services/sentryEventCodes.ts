@@ -116,6 +116,8 @@ export const SENTRY_EVENT_CODES = [
   'nvd_pagination_truncated',
   /** NVD pagination finished without the feed ever reporting a total. */
   'nvd_pagination_no_total',
+  /** A queued NVD re-import by CVE id failed; the CVE stays queued (#14475). */
+  'nvd_reimport_failed',
   /** A CVE feed sync skipped an abnormal share of its entries. */
   'cve_feed_high_skip_rate',
   /** The FX provider returned rows the sync could not use. */
@@ -564,6 +566,20 @@ export const SENTRY_EVENT_CODES = [
   /** The reaper gave up destroying a sandbox after its attempt ceiling; the
    *  provider deadline still stops it. */
   'workspace_destroy_abandoned',
+
+  // --- stored schedules ----------------------------------------------------
+  /** A stored schedule cannot be evaluated (unknown time zone, a cron that
+   *  matches no minute, a value of another type). Once per row and day; the
+   *  row is in the `schedule_*` tags. */
+  'schedule_not_evaluable',
+
+  // --- event log forwarding -------------------------------------------------
+  /** Event logs of an organization waited for more than three days for their
+   *  destination and are not forwarded any more. The log line names it. */
+  'log_forwarding_skipped',
+  /** Event logs of an organization have waited for more than two days; from three
+   *  days on they are left out. Once until the next success. */
+  'log_forwarding_behind',
 ] as const;
 
 /**

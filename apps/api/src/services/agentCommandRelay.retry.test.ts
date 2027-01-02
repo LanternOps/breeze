@@ -277,6 +277,30 @@ describe('pre-send retry (#13656 W2b Task 1)', () => {
     }
   });
 
+  // #14332 item 3: the first relay too. Its delivery deadline is set before
+  // the shard read, so a slow read can use it up; the consumer would only
+  // refuse the job.
+  it('a delivery deadline reached during the first shard read enqueues nothing and answers expired', async () => {
+    const realNow = Date.now.bind(Date);
+    let now: number | null = null;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now ?? realNow());
+    try {
+      leases(A);
+      const start = realNow();
+      redisMock.exists.mockImplementationOnce(async () => {
+        // Past the delivery deadline (5 s) and short of the transport one (7 s).
+        now = start + RELAY_DELIVERY_DEADLINE_MS + 100;
+        return 1;
+      });
+      acks = [{ status: 'sent', via: 'relay' }];
+
+      await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'expired' });
+      expect(enqueued).toHaveLength(0);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('the wait before a retry is jittered and grows with each retry, within bounds', () => {
     expect(relayRetryDelayMs(0, () => 0)).toBe(20);
     expect(relayRetryDelayMs(0, () => 0.999)).toBe(49);
@@ -342,11 +366,20 @@ describe('local fast path (#13656 W2b Task 0)', () => {
     expect(enqueued).toHaveLength(0);
   });
 
-  it.each(['not_connected', 'refused', 'write_failed'] as const)('a local write that answers %s is offline, as the direct send was, with no relay', async (written) => {
+  it.each(['not_connected', 'refused'] as const)('a local write that answers %s is offline, as the direct send was, with no relay', async (written) => {
     vi.mocked(isAgentConnected).mockReturnValue(true);
     vi.mocked(writeCommandToLocalSocket).mockReturnValue(written);
 
     await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'offline' });
+    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(enqueued).toHaveLength(0);
+  });
+
+  it('a local write that answers write_failed is indeterminate, with no relay (#14621 W2)', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+    await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'indeterminate' });
     expect(readAgentPresence).not.toHaveBeenCalled();
     expect(enqueued).toHaveLength(0);
   });

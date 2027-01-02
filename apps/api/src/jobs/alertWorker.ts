@@ -26,6 +26,7 @@ import {
   selectNetworkCheckOrgIds,
 } from '../services/monitors/networkCheckAlertSweep';
 import { evaluateDiskRunwayAlertsForOrg } from '../services/monitors/diskRunway/orgSweep';
+import { recoverAlertNotices } from '../services/alertNotices/recovery';
 import { drainSubjectAlertOutbox } from '../services/subjectAlertOutbox';
 import { alertEligibleDeviceCondition, alertEligibleOrgCondition } from '../services/alertSweepEligibility';
 import { selectDevicesWithAlertWork } from '../services/alertSweepScope';
@@ -301,6 +302,10 @@ export async function processEvaluateAll(_data: EvaluateAllJobData): Promise<{
   if (outboxBacklog) {
     console.warn('[AlertWorker] Alert outbox has a backlog; device evaluations will drain their own device this tick');
   }
+
+  // Notices that should have gone out by now (services/alertNotices). After the
+  // drain, so an alert whose event was only just published is not taken for lost.
+  await recoverAlertNotices();
 
   // Per-run cap from configuration only (default 5000; 0 means "unlimited per
   // run"). Nothing in the job payload can change it.

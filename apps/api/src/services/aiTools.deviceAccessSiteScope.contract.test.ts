@@ -81,7 +81,7 @@ const RETIRED_PER_FILE_ALLOWLIST = [
   'aiToolsVault.ts', 'aiToolsSecurity.ts', 'aiToolsBackup.ts', 'aiToolsBackupVm.ts',
   'aiToolsMssql.ts', 'aiToolsHyperv.ts', 'aiToolsDevice.ts', 'aiToolsFleet.ts',
   'aiToolsFleetStatus.ts', 'aiToolsAgentLogs.ts', 'aiToolsAlerts.ts', 'aiToolsRemote.ts',
-  'aiToolsBrowser.ts', 'aiToolsAnalytics.ts', 'aiToolsEventLogs.ts', 'aiToolsPeripherals.ts',
+  'aiToolsAnalytics.ts', 'aiToolsEventLogs.ts', 'aiToolsPeripherals.ts',
   'aiToolsSentinelOne.ts', 'aiToolsCompliance.ts', 'aiToolsMonitoring.ts', 'aiToolsDns.ts',
   'aiToolsHuntress.ts', 'aiToolsSLABackup.ts', 'aiToolsAudit.ts', 'aiToolsCisBenchmark.ts',
   'aiToolsPam.ts',

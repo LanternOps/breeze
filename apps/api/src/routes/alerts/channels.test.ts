@@ -476,13 +476,13 @@ describe('notification channels — partner-wide gating (#2130)', () => {
       expect(strip.sql).toMatch(/ - \$\d+::text$/);
       expect(strip.params).toContain(CHANNEL_ID);
       // The mocked schema columns are plain objects, so they bind as $n params.
-      // Full partner org access: org-owned rules in reach plus this partner's partner-wide rules.
+      // A partner's channel: the partner's own rules and those of all its organizations.
       const match = dialect.sqlToQuery(routingUpdateRef.where as SQL);
-      expect(match.sql).toBe('(jsonb_exists($1, $2::text) and (($3 is not null and $4 = $5) or ($6 is null and $7 = $8)))');
+      expect(match.sql).toBe('(jsonb_exists($1, $2::text) and (($3 is null and $4 = $5) or $6 in (select $7 from $8 where $9 = $10)))');
       expect(match.params).toEqual([
         { name: 'channel_ids' }, CHANNEL_ID,
-        { name: 'org_id' }, { name: 'org_id' }, 'org-1',
         { name: 'org_id' }, { name: 'partner_id' }, PARTNER_ID,
+        { name: 'org_id' }, { name: 'id' }, expect.anything(), { name: 'partner_id' }, PARTNER_ID,
       ]);
       expect(vi.mocked(writeRouteAudit)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
         action: 'notification_channel.delete',

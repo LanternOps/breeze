@@ -68,6 +68,10 @@ describe('device row reset (§5.5 capability columns)', () => {
     expect(missing, 'a new *ProtocolVersion column must join INSTALL_BOUNDARY_RESET_COLUMNS').toEqual([]);
   });
 
+  it('forgets the old install\'s last patch scan, whose patch rows go too', () => {
+    expect(INSTALL_BOUNDARY_RESET_COLUMNS).toHaveProperty('lastPatchScanAt', null);
+  });
+
   it('keeps the possible-replacement flag: it is row history, not install state (#8318 §7.3)', () => {
     const reset = Object.keys(INSTALL_BOUNDARY_RESET_COLUMNS);
     for (const key of ['possibleReplacementOfDeviceId', 'possibleReplacementReason', 'possibleReplacementDetectedAt']) {

@@ -8,7 +8,7 @@ const ORG_ID = '11111111-1111-4111-8111-111111111111';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: false } }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: false, permissions: [{ resource: 'alerts', action: 'write' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: ORG_ID }),

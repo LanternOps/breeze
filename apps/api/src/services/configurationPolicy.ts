@@ -53,6 +53,7 @@ import {
 } from '../db/schema';
 import { and, eq, desc, or, isNull, isNotNull, sql, inArray, notInArray, asc, getTableColumns, SQL } from 'drizzle-orm';
 import { canManagePartnerWidePolicies, PartnerWideWriteDeniedError } from './partnerWideAccess';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 import { policyAccessCondition, policyReadCondition } from './configPolicyReadScope';
 import { appliesToOrgCondition, notAppliedCondition } from './configPolicyListFilters';
 import { buildRoleOsFilterConditions } from './featureConfigResolver';
@@ -62,6 +63,7 @@ import {
   PolicyHasChildrenError,
 } from './configPolicyOwnership';
 import { pgErrorCode, pgErrorConstraint, isPgForeignKeyViolationCode } from '../utils/pgErrors';
+import { chosenOrder, textOrder } from '../utils/listSort';
 import { captureException } from './sentry';
 import { z } from 'zod';
 import {
@@ -109,11 +111,15 @@ import type { AutomationAction } from './automationRuntime';
 import { automationRowInEffect } from './configPolicyAutomationRows';
 import {
   readItemTriggers,
+  AutomationTriggerError,
   resolveItemTriggers,
+  automationItemName,
+  matchLiveAutomationItems,
   type ConfigPolicyTrigger,
   type LiveItemTriggers,
   type StoredTriggerRow,
 } from './configPolicyAutomationTriggers';
+import { ScheduleTimeZoneError, refusesScheduleTimeZone, withTrimmedTimeZone } from './scheduleTimeZone';
 import {
   assertConfigPolicyCodeAuthoringAllowed,
   assertCodeHandoffAllowed,
@@ -123,6 +129,7 @@ import {
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import { assertPamInEffectChangeAuthorized, assertPamLinkWriteAuthorized } from './configPolicyPamLink';
+import { lockConfigPolicies } from './configPolicyRowLock';
 export {
   PAM_LINK_MANAGE_POLICY_MESSAGE,
   PamLinkWriteError,
@@ -1096,7 +1103,14 @@ export async function listEligibleParentPolicies(
 
 export async function listConfigPolicies(
   auth: AuthContext,
-  filters: { status?: string; search?: string; orgId?: string; appliesToOrgId?: string; notApplied?: boolean },
+  filters: {
+    status?: string; search?: string; orgId?: string; appliesToOrgId?: string; notApplied?: boolean;
+    /** Only policies with a link of their own for this feature; one that only inherits it is left out. */
+    featureType?: ConfigFeatureType;
+    /** Absent = the last change, newest first. */
+    sort?: 'name' | 'status' | 'owner' | 'updatedAt';
+    order?: 'asc' | 'desc';
+  },
   pagination: { page: number; limit: number }
 ) {
   const conditions: SQL[] = [];
@@ -1128,8 +1142,9 @@ export async function listConfigPolicies(
   }
   if (filters.appliesToOrgId) {
     // W03a: every policy this org owns (#12567), plus the MSP-managed ones
-    // that apply to it or are inactive and apply nowhere yet (Q3). The org's partner is read in the caller's context, as
-    // the orgId filter above reads it; a missing or invisible org fails closed
+    // that apply to it, or that are inactive or archived and apply nowhere (Q3,
+    // #16056). The org's partner is read in the caller's context, as the orgId
+    // filter above reads it; a missing or invisible org fails closed
     // to that org's own policies.
     const [appliesOrg] = await db
       .select({ partnerId: organizations.partnerId })
@@ -1147,8 +1162,15 @@ export async function listConfigPolicies(
     const escaped = filters.search.replace(/[%_\\]/g, '\\$&');
     conditions.push(sql`${configurationPolicies.name} ILIKE ${'%' + escaped + '%'}`);
   }
+  if (filters.featureType) {
+    conditions.push(sql`EXISTS (SELECT 1 FROM ${configPolicyFeatureLinks} WHERE ${configPolicyFeatureLinks.configPolicyId} = ${configurationPolicies.id} AND ${configPolicyFeatureLinks.featureType} = ${filters.featureType})`);
+  }
 
   const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
+
+  // The policies of the whole partner have no organization to sort by: they
+  // stand together after all organizations, in both directions.
+  const ownerGroup = filters.sort === 'owner' ? [asc(isNull(configurationPolicies.orgId))] : [];
 
   const countResult = await db
     .select({ count: sql<number>`count(*)` })
@@ -1163,7 +1185,13 @@ export async function listConfigPolicies(
     .from(configurationPolicies)
     .leftJoin(organizations, eq(configurationPolicies.orgId, organizations.id))
     .where(whereCondition)
-    .orderBy(desc(configurationPolicies.updatedAt), desc(configurationPolicies.id))
+    .orderBy(...ownerGroup, ...chosenOrder({
+      name: textOrder(configurationPolicies.name),
+      // The order of the enum: active, inactive, archived.
+      status: configurationPolicies.status,
+      owner: textOrder(organizations.name),
+      updatedAt: configurationPolicies.updatedAt,
+    }, filters), desc(configurationPolicies.updatedAt), desc(configurationPolicies.id))
     .limit(pagination.limit)
     .offset(offset);
 
@@ -1289,6 +1317,7 @@ export async function updateConfigPolicy(
     scheduleComplianceAlertReconcile({ configPolicyId: id }, 'policy-status');
     // A switched-on/off policy carrying vendor updates changes its devices' winning link (#11242).
     scheduleOemPolicySideRefresh({ configPolicyId: id, onlyIfOemLinked: true }, 'policy-status');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId: id, onlyIfPatchLinked: true });
     // Only an active config policy's Peripheral Control link governs devices
     // (#9619); a no-op when the policy carries no peripheral link.
     schedulePeripheralLinkReconcile({ configPolicyId: id, standalone: true }, 'policy-status');
@@ -1347,6 +1376,7 @@ export async function deleteConfigPolicy(id: string, auth: AuthContext, options:
       : existing.partnerId ? { partnerId: existing.partnerId } : null;
     if (deleted && owner) scheduleComplianceAlertReconcile(owner, 'policy-delete');
     if (deleted && owner) scheduleOemPolicySideRefresh(owner, 'policy-delete');
+    if (deleted && owner) schedulePatchComplianceMarks({ kind: 'policy-owner', owner });
     if (deleted && peripheralScope) {
       schedulePeripheralLinkReconcile({ ...peripheralScope, standalone: true }, 'policy-delete');
     }
@@ -1656,6 +1686,7 @@ async function decomposeInlineSettings(
         targets = { ...rawTargets, excludes: parsed.data };
       }
       targets = withBackupStagingDir(s, targets);
+      targets = withBackupSkipAppCaches(s, targets);
 
       // #6001: `paths` and `targets.paths` are BOTH written for a file-mode
       // custom selection (the Backup tab sends the same array in both fields),
@@ -1944,6 +1975,33 @@ function withBackupStagingDir(
 }
 
 /**
+ * "Skip application caches" (#14580). Like `stagingDir`, the inline field is
+ * top-level (`skipAppCaches`, on both backup inline-settings shapes, so a
+ * profile-linked link carries it too) and is stored as `targets.skipAppCaches`,
+ * where the resolver and the dispatch worker read it. Absent means on.
+ *
+ * The top-level value wins. When it is absent, a boolean already in `targets`
+ * is kept, so an AI/MCP caller that hand-builds `targets` is honoured rather
+ * than silently turned back on; anything else there is dropped. Validated here
+ * as well as in the route schema because the AI/MCP
+ * `manage_policy_feature_link` tool reaches decomposeInlineSettings with
+ * inlineSettings unvalidated.
+ */
+function withBackupSkipAppCaches(
+  s: Record<string, unknown>,
+  targets: Record<string, unknown>,
+): Record<string, unknown> {
+  const { skipAppCaches: raw, ...rest } = targets;
+  if (s.skipAppCaches === undefined || s.skipAppCaches === null) {
+    return typeof raw === 'boolean' ? { ...rest, skipAppCaches: raw } : rest;
+  }
+  if (typeof s.skipAppCaches !== 'boolean') {
+    throw new Error('Invalid backup setting: skipAppCaches must be true or false');
+  }
+  return { ...rest, skipAppCaches: s.skipAppCaches };
+}
+
+/**
  * Assemble inlineSettings from normalized per-feature table rows.
  * Returns the reconstructed settings object, or null if the feature type has
  * no normalized table. Most normalized-table feature types also return null
@@ -2186,9 +2244,10 @@ async function assembleInlineSettings(
         .where(eq(configPolicyBackupSettings.featureLinkId, linkId))
         .limit(1);
       if (!row) return null;
-      // The staging location is stored as targets.stagingDir and edited as a
-      // top-level field (#13125 W03): lift it back out for the form.
-      const { stagingDir, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
+      // The staging location (#13125 W03) and "Skip application caches"
+      // (#14580) are stored in targets and edited as top-level fields: lift
+      // them back out for the form.
+      const { stagingDir, skipAppCaches, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
       return {
         schedule: row.schedule,
         retention: row.retention,
@@ -2196,6 +2255,7 @@ async function assembleInlineSettings(
         backupMode: row.backupMode,
         targets,
         ...(typeof stagingDir === 'string' ? { stagingDir } : {}),
+        ...(typeof skipAppCaches === 'boolean' ? { skipAppCaches } : {}),
         ...(row.backupProfileId ? { backupProfileId: row.backupProfileId } : {}),
         ...(row.destinationConfigId ? { destinationConfigId: row.destinationConfigId } : {}),
       };
@@ -2304,6 +2364,7 @@ async function readLiveAutomationItems(
     .select({
       itemKey: configPolicyAutomations.itemKey,
       name: configPolicyAutomations.name,
+      enabled: configPolicyAutomations.enabled,
       triggerType: configPolicyAutomations.triggerType,
       cronExpression: configPolicyAutomations.cronExpression,
       timezone: configPolicyAutomations.timezone,
@@ -2344,6 +2405,7 @@ async function readLiveAutomationItems(
     return {
       itemKey: row.itemKey,
       name: row.name,
+      enabled: row.enabled,
       legacy,
       triggers: readItemTriggers(triggers, legacy, row.itemKey),
       quietPeriodMinutes: row.quietPeriodMinutes,
@@ -2384,34 +2446,27 @@ async function normalizeConfigPolicyAutomationSettings(
   const rows = sourceItems.map((item) => (
     item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {}
   ));
-  const names = rows.map((row, index) => String(row.name ?? `Automation ${index + 1}`));
-  const liveKeys = options.liveItems ? new Set(options.liveItems.map((live) => live.itemKey)) : null;
+  const names = rows.map(automationItemName);
 
-  // Pass 1: keys the caller sent that may be kept.
+  // The key each item keeps: with the live rows at hand, the one of the live
+  // item it is; without them, a well-formed key the caller sent, once each.
   const usedKeys = new Set<string>();
-  const keys: (string | null)[] = rows.map((row) => {
-    if (options.freshKeys) return null;
-    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
-    if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
-    if (liveKeys && !liveKeys.has(sent)) return null;
-    usedKeys.add(sent);
-    return sent;
-  });
-
-  // Pass 2: an item without a kept key takes a live item's key by unique
-  // name, else a new one.
-  const countBy = (list: readonly string[]) => list.reduce(
-    (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1),
-    new Map<string, number>(),
-  );
-  const incomingNameCounts = countBy(names);
-  const liveNameCounts = countBy(options.liveItems?.map((live) => live.name) ?? []);
-  const liveKeyByName = new Map(options.liveItems?.map((live) => [live.name, live.itemKey]) ?? []);
+  const keys: Array<string | null> = options.freshKeys
+    ? rows.map(() => null)
+    : options.liveItems
+      ? matchLiveAutomationItems(rows.map((row, index) => ({ itemKey: row.itemKey, name: names[index]! })), options.liveItems)
+      : rows.map((row) => {
+        const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
+        if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
+        usedKeys.add(sent);
+        return sent;
+      });
   const liveTriggersByKey = new Map<string, LiveItemTriggers>();
   for (const live of options.liveItems ?? []) {
     if (live.legacy) {
       liveTriggersByKey.set(live.itemKey, {
         itemKey: live.itemKey,
+        enabled: live.enabled,
         legacy: live.legacy,
         triggers: live.triggers ?? [],
         quietPeriodMinutes: live.quietPeriodMinutes ?? QUIET_PERIOD_MINUTES.default,
@@ -2421,16 +2476,7 @@ async function normalizeConfigPolicyAutomationSettings(
   const items = rows.map((row, index) => {
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
-    let itemKey = keys[index];
-    if (!itemKey && !options.freshKeys) {
-      const name = names[index]!;
-      const byName = liveKeyByName.get(name);
-      if (byName && incomingNameCounts.get(name) === 1 && liveNameCounts.get(name) === 1 && !usedKeys.has(byName)) {
-        itemKey = byName;
-      }
-    }
-    itemKey ??= randomUUID();
-    usedKeys.add(itemKey);
+    const itemKey = keys[index] ?? randomUUID();
     // The item's trigger list and its keys, judged against the live item that
     // has the same key (none for a new link or a new item).
     const live = options.freshKeys ? undefined : liveTriggersByKey.get(itemKey);
@@ -2759,6 +2805,59 @@ function withHelperCreateDefaults(inlineSettings: unknown): Record<string, unkno
 }
 
 /**
+ * The inline schedules that carry a time zone of their own: where it is, and the fields that decide when it runs.
+ * `runsByZone`: whether this one does, for a feature where not every schedule does.
+ */
+const INLINE_SCHEDULES: Partial<Record<ConfigFeatureType, {
+  at: readonly string[];
+  keys: readonly string[];
+  runsByZone?: (schedule: Record<string, unknown>) => boolean;
+}>> = {
+  backup: { at: ['schedule'], keys: ['frequency', 'time', 'timezone', 'dayOfWeek', 'dayOfMonth', 'windowStart', 'windowEnd'] },
+  sensitive_data: {
+    at: [],
+    keys: ['scheduleType', 'intervalMinutes', 'cron', 'timezone'],
+    runsByZone: (schedule) => schedule.scheduleType === 'cron',
+  },
+};
+
+function inlineScheduleOf(settings: unknown, at: readonly string[]): Record<string, unknown> | null {
+  let value = settings;
+  for (const key of at) value = (value as Record<string, unknown> | null | undefined)?.[key];
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** The settings with the spaces around their schedule's time zone removed: its readers ignore them. */
+function withTrimmedInlineTimeZone<T>(featureType: ConfigFeatureType, settings: T): T {
+  const at = INLINE_SCHEDULES[featureType]?.at;
+  if (!at || !inlineScheduleOf(settings, at)) return settings;
+  const trim = (value: unknown, path: readonly string[]): unknown => {
+    const [key, ...rest] = path;
+    if (key === undefined) return withTrimmedTimeZone(value);
+    const parent = value as Record<string, unknown>;
+    return { ...parent, [key]: trim(parent[key], rest) };
+  };
+  return trim(settings, at) as T;
+}
+
+/**
+ * The refusal for an inline schedule with an unknown time zone, or null.
+ * `stored` is what the link holds now (absent for a new link): a schedule sent
+ * back as it is stored is not refused. Checked here and not in the route
+ * schemas because the assistant's `manage_policy_feature_link` reaches the
+ * service with settings no schema has seen. An empty zone means the default.
+ * `maintenance` has its own schema, `automation` its trigger list
+ * (configPolicyAutomationTriggers.ts).
+ */
+function inlineTimeZoneRefusal(featureType: ConfigFeatureType, settings: unknown, stored?: unknown): ScheduleTimeZoneError | null {
+  const schedule = INLINE_SCHEDULES[featureType];
+  const next = schedule && inlineScheduleOf(settings, schedule.at);
+  if (!next?.timezone || schedule!.runsByZone?.(next) === false) return null;
+  if (!refusesScheduleTimeZone(schedule!.keys, next, inlineScheduleOf(stored, schedule!.at))) return null;
+  return new ScheduleTimeZoneError([...schedule!.at, 'timezone']);
+}
+
+/**
  * Whether `addFeatureLink` would accept these settings for a new link: the
  * same per-feature schema and rule-set-name checks it and
  * `decomposeInlineSettings` run, read-only. Copy (#12309) runs it before any
@@ -2786,6 +2885,11 @@ export function featureLinkSettingsWritable(featureType: ConfigFeatureType, inli
     if (featureType === 'containment') containmentInlineSettingsSchema.parse(inlineSettings);
     if (featureType === 'wake_on_lan') wakeOnLanInlineSettingsSchema.parse(inlineSettings);
     if (featureType === 'compliance') assertValidComplianceItemNames(inlineSettings);
+    if (featureType === 'automation') {
+      const items = (inlineSettings as { items?: unknown } | null | undefined)?.items;
+      for (const item of Array.isArray(items) ? items : []) resolveItemTriggers((item ?? {}) as Record<string, unknown>, undefined);
+    }
+    if (inlineTimeZoneRefusal(featureType, withTrimmedInlineTimeZone(featureType, inlineSettings))) return false;
     assertDecomposableInlineSettings(featureType, inlineSettings);
     return true;
   } catch (err) {
@@ -2794,6 +2898,7 @@ export function featureLinkSettingsWritable(featureType: ConfigFeatureType, inli
       || err instanceof DuplicateComplianceItemNameError
       || err instanceof ComplianceItemNameTooLongError
       || err instanceof ComplianceRegistryPathNotCollectedError
+      || err instanceof AutomationTriggerError
     ) {
       return false;
     }
@@ -2870,6 +2975,10 @@ export async function addFeatureLink(
   }
 
   if (featureType === 'compliance') assertValidComplianceItemNames(inlineSettings);
+
+  inlineSettings = withTrimmedInlineTimeZone(featureType, inlineSettings);
+  const timeZoneRefusal = inlineTimeZoneRefusal(featureType, inlineSettings);
+  if (timeZoneRefusal) throw timeZoneRefusal;
 
   // #6960: service-level backstop for the route/AI checks (arming authorization,
   // NULL featurePolicyId, strict settings, enableable vendors). A link without
@@ -2998,6 +3107,9 @@ export async function addFeatureLink(
   // A vendor-updates link changes which link wins for the policy's devices (#11242).
   if (added && featureType === 'oem_updates') {
     scheduleOemPolicySideRefresh({ configPolicyId }, 'feature-link-add');
+  }
+  if (added && featureType === 'patch') {
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId });
   }
   // #9619: a Peripheral Control link is authoritative for which devices get the
   // linked peripheral policy; linking moves devices in/out of it.
@@ -3271,14 +3383,20 @@ export async function updateFeatureLink(
     // Judged on the settings being saved: an edit that keeps a script or a
     // command needs the writer's script authority; one that removes them does not.
     if (updates.inlineSettings !== undefined) {
-      await assertConfigPolicyCodeAuthoringAllowed(tx, existing.featureType, updates.inlineSettings, options.codeAuthority);
+      await assertConfigPolicyCodeAuthoringAllowed(
+        tx, existing.featureType, updates.inlineSettings, options.codeAuthority,
+        // The rows in effect, not the link's JSON mirror.
+        async () => (await tx.select({ actions: configPolicyAutomations.actions }).from(configPolicyAutomations)
+          .where(and(eq(configPolicyAutomations.featureLinkId, linkId), automationRowInEffect())))
+          .flatMap((row) => (Array.isArray(row.actions) ? row.actions : [])),
+      );
     }
 
     const setValues: Record<string, unknown> = { updatedAt: new Date() };
     const normalizedInlineSettings =
       existing.featureType === 'patch' && updates.inlineSettings !== undefined
         ? normalizePatchInlineSettings(updates.inlineSettings)
-        : updates.inlineSettings;
+        : withTrimmedInlineTimeZone(existing.featureType as ConfigFeatureType, updates.inlineSettings);
     if (updates.featurePolicyId !== undefined) setValues.featurePolicyId = updates.featurePolicyId;
     if (updates.inlineSettings !== undefined) {
       // Keep JSONB as a compatibility/UI mirror; runtime must read normalized settings.
@@ -3294,7 +3412,13 @@ export async function updateFeatureLink(
     // throws — so without this the delete would already have run against an
     // invalid payload.
     if (updates.inlineSettings !== undefined) {
-      assertDecomposableInlineSettings(existing.featureType as ConfigFeatureType, normalizedInlineSettings);
+      const featureType = existing.featureType as ConfigFeatureType;
+      assertDecomposableInlineSettings(featureType, normalizedInlineSettings);
+      if (inlineTimeZoneRefusal(featureType, normalizedInlineSettings)) {
+        const stored = await assembleInlineSettings(featureType, existing.id, tx) ?? existing.inlineSettings;
+        const refusal = inlineTimeZoneRefusal(featureType, normalizedInlineSettings, stored);
+        if (refusal) throw refusal;
+      }
     }
 
     const [updated] = await tx
@@ -3346,6 +3470,7 @@ export async function updateFeatureLink(
     }
     if (existing.featureType === 'compliance') updatedComplianceOf = existing.configPolicyId;
     if (existing.featureType === 'oem_updates') updatedOemUpdatesOf = existing.configPolicyId;
+    if (existing.featureType === 'patch') schedulePatchComplianceMarks({ kind: 'policy', configPolicyId: existing.configPolicyId });
     if (existing.featureType === 'peripheral_control' && updates.featurePolicyId !== undefined) {
       // Re-pointing the link moves devices out of the old policy and into the new one.
       peripheralLinkChange = {
@@ -3409,6 +3534,9 @@ export async function removeFeatureLink(linkId: string, configPolicyId: string, 
   if (removed?.featureType === 'oem_updates') {
     scheduleOemPolicySideRefresh({ configPolicyId }, 'feature-link-remove');
   }
+  if (removed?.featureType === 'patch') {
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId });
+  }
   // Unlinking returns the peripheral policy to its own targeting (#9619). A
   // `kept` row stayed live, so nothing changed for it.
   if (removed && !('kept' in removed && removed.kept)
@@ -3421,9 +3549,21 @@ export async function removeFeatureLink(linkId: string, configPolicyId: string, 
   return removed;
 }
 
+/**
+ * Notes on the policy that its reach or settings changed, where the change itself
+ * leaves no newer row: a removed link or assignment, an assignment edited in place.
+ * The schedule look-backs go by it (services/scheduleLookback.ts).
+ */
+export async function noteConfigPolicyChanged(executor: DbExecutor, configPolicyIds: readonly string[]): Promise<void> {
+  if (configPolicyIds.length === 0) return;
+  await executor.update(configurationPolicies).set({ updatedAt: new Date() })
+    .where(inArray(configurationPolicies.id, [...new Set(configPolicyIds)]));
+}
+
 async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: string, options: FeatureLinkRemoveOptions) {
   return db.transaction(async (tx) => {
     const predicate = and(eq(configPolicyFeatureLinks.id, linkId), eq(configPolicyFeatureLinks.configPolicyId, configPolicyId));
+    await lockConfigPolicies(tx, [configPolicyId]);
     const [existing] = await tx.select().from(configPolicyFeatureLinks).where(predicate).for('update');
     if (!existing) return null;
     assertPamLinkWriteAuthorized(existing.featureType, options.codeAuthority);
@@ -3474,6 +3614,10 @@ async function removeFeatureLinkInTransaction(linkId: string, configPolicyId: st
     // same type: code that link runs needs the authority authoring it needs.
     await assertInheritedCodeAllowed(tx, configPolicyId, existing.featureType, options.codeAuthority);
     const [deleted] = await tx.delete(configPolicyFeatureLinks).where(predicate).returning();
+    // The policy can now follow its parent's link of the type. No row of its own
+    // is left to say since when, and an occurrence from before the change must
+    // not be caught up (services/scheduleLookback.ts).
+    if (deleted) await noteConfigPolicyChanged(tx, [configPolicyId]);
     return deleted ? { ...deleted, kept: false as const } : null;
   });
 }
@@ -3596,6 +3740,7 @@ export async function assignPolicy(
   if (assignment) {
     scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-add');
     scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-add');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
     // A new assignment brings a linked peripheral policy to the target's devices (#9619).
     schedulePeripheralLinkReconcile({ configPolicyId, assignments: [{ level, targetId }] }, 'assignment-add');
   }
@@ -3647,6 +3792,7 @@ export async function updateAssignment(
     eq(configPolicyAssignments.id, assignmentId),
     eq(configPolicyAssignments.configPolicyId, configPolicyId),
   );
+  await lockConfigPolicies(executor, [configPolicyId]);
   // Under a row lock (the caller's transaction): the priority and filters
   // compared below decide which check applies, so a concurrent edit of the
   // same row waits until this write lands instead of changing them in between.
@@ -3698,8 +3844,10 @@ export async function updateAssignment(
 
   const [updated] = await executor.update(configPolicyAssignments).set(changes).where(match).returning();
   if (!updated) return null;
+  await noteConfigPolicyChanged(executor, [configPolicyId]);
   scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-update');
   scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-update');
+  schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
   schedulePeripheralLinkReconcile(
     { configPolicyId, assignments: [{ level: updated.level, targetId: updated.targetId }] },
     'assignment-update',
@@ -4100,6 +4248,7 @@ export async function getAssignments(assignmentIds: readonly string[], configPol
 }
 
 export async function unassignPolicy(assignmentId: string, configPolicyId: string, options: PolicyInEffectOptions = {}) {
+  await lockConfigPolicies(db, [configPolicyId]);
   // Removing an assignment of a policy that carries PAM settings hands its
   // devices to the next policy's settings or the organization's fallback.
   await assertPamInEffectChangeAuthorized(db, configPolicyId, options.codeAuthority);
@@ -4126,8 +4275,10 @@ export async function unassignPolicy(assignmentId: string, configPolicyId: strin
     .where(match)
     .returning();
   if (deleted) {
+    await noteConfigPolicyChanged(db, [configPolicyId]);
     scheduleComplianceAlertReconcile({ configPolicyId }, 'assignment-remove');
     scheduleOemPolicySideRefresh({ configPolicyId, onlyIfOemLinked: true }, 'assignment-remove');
+    schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
     schedulePeripheralLinkReconcile(
       { configPolicyId, assignments: [{ level: deleted.level, targetId: deleted.targetId }] },
       'assignment-remove',

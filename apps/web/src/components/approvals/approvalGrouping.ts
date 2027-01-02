@@ -5,6 +5,7 @@ import {
   approvalCrossOrgBatchKey,
   isCrossOrgBatchEligible,
 } from '@breeze/shared';
+import type { AiApprovalDeviceList } from '@breeze/shared';
 
 /**
  * Pure list-shaping helpers for the AI-agent approvals inbox — issue #4456.
@@ -56,6 +57,8 @@ export interface PendingApproval {
   orgName: string | null;
   action: string | null;
   targetDevice: { id: string; hostname: string } | null;
+  /** #14795: the pinned devices of an assistant software removal, named under the reader's access. Absent from older APIs. */
+  targetDeviceList?: AiApprovalDeviceList | null;
   /** W03b: `{ state, sentence }` when Wisp's own policy decided this request (read-only; Pending never lists one). Absent from older APIs. */
   wispHandled?: unknown;
   /** The ticket this request's run was working, when it came from a ticket diagnosis. Absent from older APIs. */

@@ -8,6 +8,7 @@ import AiApprovalDialog from '../ai/AiApprovalDialog';
 import { topologyRead } from './topologyApi';
 import TopologyEvidenceCitation, { type TopologyEvidenceTarget } from './TopologyEvidenceCitation';
 import { useTopologyInvestigation, type TopologyInvestigationError } from './useTopologyInvestigation';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 
 /**
  * Topology M4 Task 5 (#6000): "Explain this" for one selected device or
@@ -131,7 +132,7 @@ function ProposedCheck({ proposal, graph, disabled, reason }: { proposal: Pendin
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
       <dt>{t('ai.proposal.recipe')}</dt><dd data-testid="topology-proposal-recipe">{fields.recipeId ? t(/* i18n-dynamic */ `recipes.${fields.recipeId}`, { defaultValue: fields.recipeId }) : t('unknown')}</dd>
       <dt>{t('ai.proposal.origin')}</dt><dd data-testid="topology-proposal-origin">{origin}{fields.contextKey ? ` · ${fields.contextKey}` : ''}{fields.family ? ` · ${fields.family}` : ''}</dd>
-      <dt>{t('ai.proposal.expires')}</dt><dd>{fields.expiresAt ? new Date(fields.expiresAt).toLocaleString() : t('unknown')}</dd>
+      <dt>{t('ai.proposal.expires')}</dt><dd>{fields.expiresAt ? formatDateTime(fields.expiresAt) : t('unknown')}</dd>
     </dl>
     {disabled
       ? <p data-testid="topology-proposal-disabled" className="text-sm text-muted-foreground">{proposal.description} — {reason}</p>
@@ -140,7 +141,7 @@ function ProposedCheck({ proposal, graph, disabled, reason }: { proposal: Pendin
         onReject={() => void useAiStore.getState().approveExecution(proposal.executionId, false)}
         intentBacked={proposal.intentBacked} selfApprovalRequestId={proposal.selfApprovalRequestId} approvalScope={proposal.approvalScope}
         intentExpiresAt={proposal.intentExpiresAt} approvalWindowMs={proposal.approvalWindowMs} approvalExpiresAt={proposal.approvalExpiresAt}
-        resolution={proposal.resolution} policyRefusal={proposal.policyRefusal}
+        resolution={proposal.resolution} policyRefusal={proposal.policyRefusal} askReason={proposal.askReason}
         onIntentDecided={() => useAiStore.getState().clearPendingApproval()} testIdPrefix="topology-proposal" />}
   </div>;
 }

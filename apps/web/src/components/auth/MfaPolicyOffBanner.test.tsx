@@ -75,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.localStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 describe('MfaPolicyOffBanner', () => {
@@ -92,9 +93,37 @@ describe('MfaPolicyOffBanner', () => {
     );
   });
 
+  it('on Partner settings itself, the button opens the Security tab', async () => {
+    window.history.replaceState({}, '', '/settings/partner#company');
+    fetchWithAuthMock.mockResolvedValueOnce(partnerResponse(false));
+    const heard = vi.fn();
+    window.addEventListener('hashchange', heard);
+    render(<MfaPolicyOffBanner placement="page" />);
+    // Claimed: left to the router, the address would change without a hashchange.
+    expect(fireEvent.click(await screen.findByRole('link'))).toBe(false);
+    await waitFor(() => expect(heard).toHaveBeenCalled());
+    expect(window.location.hash).toBe('#security');
+    window.removeEventListener('hashchange', heard);
+  });
+
   it('renders when requireMfa is explicitly false', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(partnerResponse(false));
     render(<MfaPolicyOffBanner />);
+    expect(await screen.findByTestId(TEST_ID)).toBeInTheDocument();
+  });
+
+  it('renders nothing while the partner enforces single sign-on (#13413)', async () => {
+    const partner = { id: 'p1', settings: { security: { requireMfa: false } } };
+    const answer = (ssoRequired: boolean) => ({ ok: true, status: 200, json: async () => ({ ...partner, ssoRequired }) }) as unknown as Response;
+    fetchWithAuthMock.mockResolvedValueOnce(answer(true));
+    render(<MfaPolicyOffBanner />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId(TEST_ID)).not.toBeInTheDocument();
+
+    // Enforcement was turned off again.
+    fetchWithAuthMock.mockResolvedValueOnce(answer(false));
+    act(() => { window.dispatchEvent(new Event(PARTNER_SETTINGS_SAVED_EVENT)); });
     expect(await screen.findByTestId(TEST_ID)).toBeInTheDocument();
   });
 

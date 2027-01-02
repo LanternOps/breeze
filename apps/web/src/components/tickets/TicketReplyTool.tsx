@@ -147,7 +147,7 @@ function Reply({ carried }: { carried: CarriedTicket }) {
               compact
               // The dock's ended line already links to the continuation.
               ticket={ticket.continuedAs ? { ...ticket, continuedAs: null } : ticket}
-              merged={!!ticket.mergedIntoTicketId} mergedFromNumbers={{}}
+              merged={!!ticket.mergedIntoTicketId} mergedFromNumbers={{}} canWrite={false}
               canManageAnyComment={false} onSaveDescription={() => {}}
             />
           </div>

@@ -5,7 +5,8 @@ import { Loader2, Users } from 'lucide-react';
 import { asList } from '@/lib/asList';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
 import { GroupExecutionNotice } from '../filters/GroupExecutionNotice';
-import { MAX_SCRIPT_RUN_GROUPS } from '@/lib/scriptExecute';
+import { useScriptRunGroupPreview } from '@/hooks/useScriptRunGroupPreview';
+import { MAX_SCRIPT_RUN_GROUPS, MAX_SCRIPT_RUN_TARGETS } from '@/lib/scriptExecute';
 import { useJwtClaims } from '@/lib/authScope';
 import { AllOrgsBadge } from '../devices/AllOrgsBadge';
 import { fetchWithAuth, getAmbientOrgId, useAuthStore } from '../../stores/auth';
@@ -17,24 +18,40 @@ type GroupRow = {
   deviceCount: number | null;
   /** A partner-wide group (no owning organization). */
   partnerWide: boolean;
+  /** The owning organization; null for a partner-wide group, and when the list does not say. */
+  orgId: string | null;
 };
 
 type MemberRow = { deviceId: string; hostname: string; displayName?: string | null; status: string; osType: string };
 
 export type GroupSelectionSummary = {
-  /** idle: nothing selected. error: at least one member list could not be read. */
+  /**
+   * The state of the server's answer. idle: nothing selected. error: it could
+   * not be read. The numbers and `overLimit` say something only when `ready`.
+   */
   status: 'idle' | 'loading' | 'ready' | 'error';
-  /** Every selected group would be skipped, so a run would reach no device. */
+  /** The server skips every selected group, so a run would reach no device. */
   allSkipped: boolean;
   /**
    * Distinct devices across the selected groups a run would use (a device in two
-   * groups counts once).
+   * groups counts once), as the server counts them.
    */
   uniqueDevices: number;
-  /** Of those, how many run an OS this script supports. */
-  compatibleDevices: number;
-  /** Of the compatible ones, how many are not online right now. */
-  offlineCompatible: number;
+  /** Most devices one run takes. */
+  maxTargets: number;
+  /** `uniqueDevices` is more than one run takes. */
+  overLimit: boolean;
+  /** The selected groups with their owners, in the order they were ticked. Known in every state. */
+  groups: ReadonlyArray<{ id: string; name: string; orgId: string | null; partnerWide: boolean }>;
+  /**
+   * Of the devices, how many run an OS this script supports. Counted from the
+   * member lists, without removed devices. Null when it is not known: a list is
+   * not read, or the lists need not hold the devices that the run takes.
+   */
+  compatibleDevices: number | null;
+  /** Of the compatible ones, how many are not online right now. Null together with `compatibleDevices`. */
+  offlineCompatible: number | null;
+  /** Names of the members read so far, in every state. */
   deviceLabels: ReadonlyMap<string, string>;
   groupNames: ReadonlyMap<string, string>;
 };
@@ -44,7 +61,11 @@ type GroupTargetPickerProps = {
   selectedIds: string[];
   onSelectedIdsChange: (ids: string[]) => void;
   onSummaryChange?: (summary: GroupSelectionSummary) => void;
-  /** Pin the list to one org (device pages / org switcher). Omitted: every group the caller can see. */
+  /**
+   * Pin the list to one org (device pages / org switcher). Omitted: every group
+   * the caller can see. What was read belongs to one organization: give the
+   * picker a new `key`, and clear `selectedIds`, when the organization changes.
+   */
   orgId?: string;
 };
 
@@ -60,6 +81,7 @@ function toGroupRow(raw: unknown): GroupRow | null {
     type: row.type === 'dynamic' ? 'dynamic' : 'static',
     deviceCount: typeof row.deviceCount === 'number' ? row.deviceCount : null,
     partnerWide: row.ownerScope === 'partner',
+    orgId: typeof row.orgId === 'string' ? row.orgId : null,
   };
 }
 
@@ -116,8 +138,8 @@ export default function GroupTargetPicker({
   }, [orgId, partnerScope, canManagePartnerWide, reloadKey]);
 
   // Membership of every selected group, read once per group. This is what the
-  // Groups page shows (dynamic groups: the last materialised evaluation), and
-  // it is site-scoped server-side, so the counts here match what a run will see.
+  // Groups page shows (dynamic groups: the last materialised evaluation). It
+  // gives what the preview does not: names, systems and who is offline.
   useEffect(() => {
     for (const id of selectedIds) {
       if (requested.current.has(id)) continue;
@@ -137,59 +159,71 @@ export default function GroupTargetPicker({
     }
   }, [selectedIds, membersReloadKey]);
 
-  const retryMembers = useCallback(() => {
-    for (const id of selectedIds) {
-      if (members[id] === 'error') requested.current.delete(id);
-    }
+  // How many devices a run takes, which groups it skips and the limit: the
+  // server's answer, the same one the Device groups page shows.
+  const { status: previewStatus, preview, retry: retryPreview } = useScriptRunGroupPreview(selectedIds, { orgId });
+
+  const retryCount = useCallback(() => {
+    if (previewStatus === 'error') retryPreview();
+    // Every failed list, also of a group no longer ticked: it is read when ticked again.
+    const failed = Object.keys(members).filter((id) => members[id] === 'error');
+    if (failed.length === 0) return;
+    for (const id of failed) requested.current.delete(id);
     setMembers((prev) => Object.fromEntries(Object.entries(prev).filter(([, v]) => v !== 'error')));
     setMembersReloadKey((k) => k + 1);
-  }, [members, selectedIds]);
+  }, [members, previewStatus, retryPreview]);
 
   const groupNames = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
+  const chosenGroups = useMemo(
+    () => selectedIds.flatMap((id) => {
+      const group = groups.find((g) => g.id === id);
+      return group ? [{ id, name: group.name, orgId: group.orgId, partnerWide: group.partnerWide }] : [];
+    }),
+    [groups, selectedIds],
+  );
 
-  // What the server will do with each selected group: a skipped group's devices
-  // are not counted, and a run with only skipped groups is not offered.
+  // What the server will do with each selected group, for the notice in its row
+  // until the preview has answered.
   const verdicts = useGroupExecutionVerdicts(selectedIds);
-  const runningIds = selectedIds.filter((id) => verdicts.verdictFor(id)?.execution.source !== 'refused');
-  const runningKey = runningIds.join(',');
-  const allSkipped = selectedIds.length > 0 && runningIds.length === 0;
 
-  const summary = useMemo<GroupSelectionSummary>(() => {
-    const empty = { allSkipped, uniqueDevices: 0, compatibleDevices: 0, offlineCompatible: 0 };
+  const deviceLabels = useMemo(() => {
     const labels = new Map<string, string>();
-    if (selectedIds.length === 0) {
-      return { status: 'idle', ...empty, deviceLabels: labels, groupNames };
+    for (const id of selectedIds) {
+      const rows = members[id];
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) labels.set(row.deviceId, row.displayName || row.hostname);
     }
-    const loaded = (runningKey ? runningKey.split(',') : []).map((id) => members[id]);
-    if (loaded.some((entry) => entry === 'error')) {
-      return { status: 'error', ...empty, deviceLabels: labels, groupNames };
-    }
-    if (verdicts.pending || loaded.some((entry) => entry === undefined)) {
-      return { status: 'loading', ...empty, deviceLabels: labels, groupNames };
-    }
-    const unique = new Map<string, MemberRow>();
-    for (const entry of loaded as MemberRow[][]) {
-      for (const row of entry) unique.set(row.deviceId, row);
-    }
-    let compatible = 0;
-    let offline = 0;
-    for (const row of unique.values()) {
-      labels.set(row.deviceId, row.displayName || row.hostname);
-      if (scriptOsTypes.includes(row.osType)) {
-        compatible += 1;
-        if (row.status !== 'online') offline += 1;
-      }
-    }
-    return {
-      status: 'ready',
-      allSkipped,
-      uniqueDevices: unique.size,
-      compatibleDevices: compatible,
-      offlineCompatible: offline,
-      deviceLabels: labels,
-      groupNames,
-    };
-  }, [allSkipped, groupNames, members, runningKey, scriptOsTypes, selectedIds, verdicts.pending]);
+    return labels;
+  }, [members, selectedIds]);
+
+  // What the member lists add to the server's number. They can be used only when
+  // they hold the run's devices: a reviewed group's list also has devices that
+  // are not admitted, and any other difference means that a list has other ones.
+  const details = useMemo<{ state: 'known'; compatible: number; offline: number } | { state: 'unknown' | 'error' }>(() => {
+    if (!preview || preview.groups.some((group) => group.execution.source === 'admissions')) return { state: 'unknown' };
+    // A skipped group's members are no part of the run.
+    const lists = preview.groups.filter((group) => !group.refused).map((group) => members[group.groupId]);
+    if (lists.some((list) => list === 'error')) return { state: 'error' };
+    if (lists.some((list) => list === undefined)) return { state: 'unknown' };
+    const unique = new Map((lists as MemberRow[][]).flat().map((row) => [row.deviceId, row]));
+    if (unique.size !== preview.count) return { state: 'unknown' };
+    // The server counts a removed device of a static group; the run leaves it out.
+    const compatible = [...unique.values()].filter((row) => row.status !== 'decommissioned' && scriptOsTypes.includes(row.osType));
+    return { state: 'known', compatible: compatible.length, offline: compatible.filter((row) => row.status !== 'online').length };
+  }, [members, preview, scriptOsTypes]);
+
+  const summary = useMemo<GroupSelectionSummary>(() => ({
+    status: previewStatus,
+    allSkipped: preview !== null && preview.groups.length > 0 && preview.groups.every((group) => group.refused),
+    uniqueDevices: preview?.count ?? 0,
+    maxTargets: preview?.maxTargets ?? MAX_SCRIPT_RUN_TARGETS,
+    overLimit: preview !== null && preview.count > preview.maxTargets,
+    compatibleDevices: details.state === 'known' ? details.compatible : null,
+    offlineCompatible: details.state === 'known' ? details.offline : null,
+    groups: chosenGroups,
+    deviceLabels,
+    groupNames,
+  }), [chosenGroups, details, deviceLabels, groupNames, preview, previewStatus]);
 
   const onSummaryRef = useRef(onSummaryChange);
   onSummaryRef.current = onSummaryChange;
@@ -207,6 +241,8 @@ export default function GroupTargetPicker({
     onSelectedIdsChange([...next]);
   };
 
+  // The preview decides whether the run can start, so its reasons are the ones shown.
+  const previewed = new Map((preview?.groups ?? []).map((group) => [group.groupId, group]));
   const needle = search.trim().toLowerCase();
   const visible = needle ? groups.filter((g) => g.name.toLowerCase().includes(needle) || selectedIds.includes(g.id)) : groups;
   const atGroupLimit = selectedIds.length >= MAX_SCRIPT_RUN_GROUPS;
@@ -290,7 +326,7 @@ export default function GroupTargetPicker({
                       </span>
                     )}
                   </div>
-                  {checked && <GroupExecutionNotice verdict={verdicts.verdictFor(group.id)} reviewable={!group.partnerWide} className="mt-1" />}
+                  {checked && <GroupExecutionNotice verdict={previewed.get(group.id) ?? verdicts.verdictFor(group.id)} reviewable={!group.partnerWide} className="mt-1" />}
                 </div>
               </label>
             );
@@ -311,14 +347,18 @@ export default function GroupTargetPicker({
         </p>
       )}
 
-      {summary.status === 'error' && (
+      {(summary.status === 'error' || details.state === 'error') && (
         <div
           role="alert"
           data-testid="group-summary-error"
           className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-400"
         >
-          <span>{t('scriptExecutionModal.groups.countFailed')}</span>
-          <button type="button" data-testid="group-summary-retry" onClick={retryMembers} className="font-medium underline">
+          <span>
+            {summary.status === 'error'
+              ? t('scriptExecutionModal.groups.countFailed')
+              : t('scriptExecutionModal.groups.detailsFailed')}
+          </span>
+          <button type="button" data-testid="group-summary-retry" onClick={retryCount} className="font-medium underline">
             {t('scriptExecutionModal.groups.retry')}
           </button>
         </div>
@@ -329,9 +369,16 @@ export default function GroupTargetPicker({
           <p className="font-medium text-foreground">
             {t('scriptExecutionModal.groups.summaryUnique', { count: summary.uniqueDevices })}
           </p>
-          <p>{t('scriptExecutionModal.groups.summaryCompatible', { count: summary.compatibleDevices })}</p>
-          {summary.offlineCompatible > 0 && (
+          {summary.compatibleDevices !== null && (
+            <p>{t('scriptExecutionModal.groups.summaryCompatible', { count: summary.compatibleDevices })}</p>
+          )}
+          {summary.offlineCompatible !== null && summary.offlineCompatible > 0 && (
             <p>{t('scriptExecutionModal.groups.summaryOffline', { count: summary.offlineCompatible })}</p>
+          )}
+          {preview !== null && preview.outsideSites > 0 && (
+            <p data-testid="group-outside-sites" className="text-warning-ink">
+              {t('devices:deviceGroupsPage.scriptRun.outsideSites', { count: preview.outsideSites })}
+            </p>
           )}
           <p className="mt-1">{t('scriptExecutionModal.groups.membershipNote')}</p>
         </div>

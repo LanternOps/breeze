@@ -9,6 +9,8 @@ export const DEVICE_LIST_BENCHMARK_TARGETS = Object.freeze({
   latencyP95MsMax: Object.freeze({
     allOrgsFirstPage: 300,
     allOrgsLastPage: 300,
+    /** #14585: a page of 200 whose rows are VM hosts, each with its count of guests; the first-page target. */
+    vmHostsFirstPage200: 300,
     filterSoftware: 600,
     filterSiteRestricted: 600,
     filterCustom: 600,

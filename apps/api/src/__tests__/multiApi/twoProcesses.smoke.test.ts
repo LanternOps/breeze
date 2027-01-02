@@ -126,6 +126,16 @@ describe('two real API processes', () => {
     })));
     console.log(`[multi-api] ${onVictim} of ${proxied.length} agents moved in ${Date.now() - killedAt} ms`);
 
+    // The agents can be back before the proxy's next health check has taken
+    // api-2 out; until then it still picks api-2 for some requests, and those
+    // fail with 502 (it retries nothing, #14533).
+    await eventually('the proxy to stop picking api-2', MOVE_WINDOW_MS, async () => {
+      for (let i = 0; i < 6; i += 1) {
+        if ((await fetch(`${PROXY}/health`)).status !== 200) return undefined;
+      }
+      return true;
+    });
+
     // The survivor serves them fully through the proxy, with one process gone.
     for (const agent of proxied) {
       await agent.heartbeat(PROXY);

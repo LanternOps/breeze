@@ -99,3 +99,24 @@ func TestFailureCode(t *testing.T) {
 		}
 	}
 }
+
+func TestStoredDownloadLimit(t *testing.T) {
+	attested := mustParse(t, attestedJSON("snap-1", "m"))
+	for _, tc := range []struct {
+		name string
+		want Stored
+		e    *Expectation
+		max  int64
+	}{
+		{"exact", Stored{Size: 5}, nil, 5},
+		{"attested", Stored{Size: 5}, attested, 5},
+		{"volatile", Stored{Size: 5, Volatile: true}, nil, 5 + 2<<30},
+		{"attested volatile", Stored{Size: 5, Volatile: true}, attested, 5},
+		{"empty", Stored{}, nil, 0},
+		{"negative size", Stored{Size: -1}, nil, 0},
+	} {
+		if got := tc.want.DownloadLimit(tc.e); got != tc.max {
+			t.Errorf("%s: limit %d, want %d", tc.name, got, tc.max)
+		}
+	}
+}

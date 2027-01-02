@@ -43,7 +43,7 @@ func TestGraphicalLoginServiceListRefusesGeneralServices(t *testing.T) {
 		"su", "su-l", "sudo", "sudo-i", "runuser", "runuser-l", "doas", "systemd-run0",
 		"cron", "crond", "atd",
 		"systemd-user",
-		"gdm-launch-environment", "lightdm-greeter", "sddm-greeter",
+		"gdm-launch-environment", "lightdm-greeter", "sddm-greeter", "plasmalogin-greeter",
 	}
 
 	t.Run("each refused name is left out, reported with its line, and the rest of the file is used", func(t *testing.T) {

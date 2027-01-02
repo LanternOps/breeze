@@ -280,3 +280,37 @@ func TestControlCallsArePaced(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoSliceUsesLastResolve(t *testing.T) {
+	p, b := budgetWriter(t, 100, 4)
+	// Keep the renewal accounting and use ordinary unsigned PUTs.
+	hook := b.controlHook
+	b.controlHook = func(op string, body map[string]any, w http.ResponseWriter) bool {
+		return op == renewOp && hook(op, body, w)
+	}
+	b.storageHook = nil
+	b.sse = map[string]string{}
+	if err := p.EnableAutoSliceBudget(0.1); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(local, []byte("body"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var plan []providers.PlannedUpload
+	for _, name := range []string{"a", "b", "c"} {
+		plan = append(plan, providers.PlannedUpload{LocalPath: local, Key: objKey("files/" + name)})
+	}
+	p.PrepareUploads(plan)
+	for _, e := range plan[:2] {
+		if _, err := p.UploadWithDigest(t.Context(), local, e.Key); err != nil {
+			t.Fatalf("admitted %s: %v", e.Key, err)
+		}
+	}
+	if _, err := p.UploadWithDigest(t.Context(), local, plan[2].Key); !errors.Is(err, ErrSeedObjectsLimit) {
+		t.Fatalf("third upload: %v", err)
+	}
+	if got := len(b.callsFor("objects:resolve")); got != 1 {
+		t.Fatalf("resolves %d", got)
+	}
+}

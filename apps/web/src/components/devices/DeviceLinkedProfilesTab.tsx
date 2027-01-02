@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Link2Off, Plus } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { useDialogReturnFocus } from "@/hooks/useDialogReturnFocus";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import LinkGroupAddMemberDialog from "./LinkGroupAddMemberDialog";
@@ -11,9 +12,7 @@ import {
 } from "./linkGroupSelection";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
-import { useDeviceListPreview } from "./list/useDeviceListPreview";
 import { LinkedProfilesList } from "./LinkedProfilesList";
-import DeviceLinkedProfilesTable from "./DeviceLinkedProfilesTable";
 import {
   linkedProfileRow,
   orderedMembers,
@@ -33,8 +32,8 @@ export default function DeviceLinkedProfilesTab({
 }: {
   deviceId: string;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
-  const preview = useDeviceListPreview();
   const [data, setData] = useState<LinkGroupResponse | null>(null);
   const [loading, setLoading] = useState(true);
   // 'none' = ok, 'denied' = 403 (a Retry can never succeed), 'other' = a
@@ -46,14 +45,19 @@ export default function DeviceLinkedProfilesTab({
   // Dissolving the group is destructive and irreversible from this panel, so it
   // gets the same confirm step as every other destructive device flow (#2429).
   const [confirmDissolve, setConfirmDissolve] = useState(false);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
   // #13493: picker for adding a guest VM / boot profile to this group.
   const [addOpen, setAddOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
+  const load = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const read = ++readRef.current;
+    if (!quiet) setLoading(true);
     setErrorKind("none");
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}/link-group`);
+      if (read !== readRef.current) return;
       if (res.status === 403) {
         setErrorKind("denied");
         return;
@@ -67,12 +71,14 @@ export default function DeviceLinkedProfilesTab({
         setErrorKind("other");
         return;
       }
-      setData((await res.json()) as LinkGroupResponse);
+      const next = (await res.json()) as LinkGroupResponse;
+      if (read === readRef.current) setData(next);
     } catch (err) {
+      if (read !== readRef.current) return;
       console.error(`Failed to load linked profiles for ${deviceId}:`, err);
       setErrorKind("other");
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, [deviceId]);
 
@@ -82,9 +88,10 @@ export default function DeviceLinkedProfilesTab({
 
   const group = data?.group ?? null;
   const isVmHost = group?.kind === 'vm_host';
+  const isHost = isVmHost && data?.members.find((m) => m.deviceId === deviceId)?.role === 'host';
   // vm_host (#2308): host first, then guests, preserving API order within each.
   const members = useMemo(() => orderedMembers(data?.members ?? [], group?.kind), [data, group?.kind]);
-  // The shared list's rows: the same members, in the same order.
+  // The same members as list rows, in the same order.
   const rows = useMemo(() => (group ? members.map((m) => linkedProfileRow(m, group)) : []), [members, group]);
   // Room left under the API's group-size ceiling, and never more than one
   // PATCH accepts.
@@ -121,6 +128,16 @@ export default function DeviceLinkedProfilesTab({
     await load();
   };
 
+  // This device is in no group now: shown at once, and read again behind that.
+  const showUnlinked = () => {
+    setData({ group: null, members: [] });
+    void load({ quiet: true });
+  };
+
+  const asking = confirmUnlink || confirmDissolve;
+  const emptyRef = useRef<HTMLDivElement>(null);
+  const notePressed = useDialogReturnFocus(asking, asking, emptyRef);
+
   const unlinkThisDevice = async () => {
     if (!group) return;
     setBusy(true);
@@ -132,12 +149,13 @@ export default function DeviceLinkedProfilesTab({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ removeDeviceIds: [deviceId] }),
           }),
-        errorFallback: "Could not unlink this device",
-        successMessage: "Device unlinked",
+        errorFallback: t("recordWords.linked.unlinkFailed"),
+        successMessage: t("recordWords.linked.unlinked"),
       });
-      await load();
+      setConfirmUnlink(false);
+      showUnlinked();
     } catch (err) {
-      handleActionError(err, "Could not unlink this device");
+      handleActionError(err, t("recordWords.linked.unlinkFailed"));
     } finally {
       setBusy(false);
     }
@@ -152,24 +170,20 @@ export default function DeviceLinkedProfilesTab({
           fetchWithAuth(`/devices/link-groups/${group.id}`, {
             method: "DELETE",
           }),
-        errorFallback: "Could not remove the link",
-        successMessage: "Link removed",
+        errorFallback: t("recordWords.linked.removeFailed"),
+        successMessage: t("recordWords.linked.removed"),
       });
-      await load();
-    } catch (err) {
-      handleActionError(err, "Could not remove the link");
-    } finally {
-      setBusy(false);
-      // Close on FAILURE as well as success. runAction surfaces the failure as a
-      // toast, but the Toast island and the Dialog portal both sit at z-50 and
-      // the portal is appended later in the DOM — leaving the modal open would
-      // paint its backdrop straight over the only error signal the user gets,
-      // turning a failed dissolve into a silent no-op (#2429).
       setConfirmDissolve(false);
+      showUnlinked();
+    } catch (err) {
+      handleActionError(err, t("recordWords.linked.removeFailed"));
+    } finally {
+      // A refused removal keeps the question; the toast above it says why (#2429).
+      setBusy(false);
     }
   };
 
-  if (loading || !preview.settled) {
+  if (loading) {
     return (
       <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
         {t("deviceLinkedProfilesTab.loadingLinkedProfiles")}
@@ -213,6 +227,7 @@ export default function DeviceLinkedProfilesTab({
   if (!group) {
     return (
       <div
+        ref={emptyRef}
         className="rounded-lg border bg-card p-6"
         data-testid="linked-profiles-empty"
       >
@@ -229,16 +244,14 @@ export default function DeviceLinkedProfilesTab({
           {t("deviceLinkedProfilesTab.toGroupThemWhenOnlyOne")}{" "}
         </p>
         <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          For a virtualization host and its guest VMs, choose
-          <span className="font-medium"> Link as VM host + guests</span> instead — the guests nest under
-          the host server&apos;s row in the device list while remaining fully managed endpoints.
+          {t("recordWords.linked.vmHostHint", { action: t("deviceListV2.actions.linkVmHost") })}
         </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4" data-testid="linked-profiles-tab">
+    <div className="space-y-4" data-testid="linked-profiles-tab" onClickCapture={notePressed}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Link2 className="h-4 w-4 text-muted-foreground" />
@@ -250,7 +263,7 @@ export default function DeviceLinkedProfilesTab({
           </h3>
           <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
             {isVmHost
-              ? `${members.filter((m) => m.role === "guest").length} guests`
+              ? t("deviceLinkedProfilesTab.guests", { count: members.filter((m) => m.role === "guest").length })
               : `${members.length} ${t("deviceLinkedProfilesTab.profiles")}`}
           </span>
         </div>
@@ -275,13 +288,8 @@ export default function DeviceLinkedProfilesTab({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void unlinkThisDevice()}
+            onClick={() => setConfirmUnlink(true)}
             data-testid="linked-profiles-unlink-self"
-            title={
-              isVmHost && members.find((m) => m.deviceId === deviceId)?.role === 'host'
-                ? 'This device is the host — unlinking it removes the whole group (guests are unlinked too).'
-                : undefined
-            }
             className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
           >
             <Link2Off className="h-3.5 w-3.5" />
@@ -311,6 +319,29 @@ export default function DeviceLinkedProfilesTab({
         />
       )}
 
+      {confirmUnlink && (
+        <ConfirmDialog
+          open
+          onClose={() => {
+            if (!busy) setConfirmUnlink(false);
+          }}
+          onConfirm={() => void unlinkThisDevice()}
+          title={t("deviceLinkedProfilesTab.confirmUnlink.title")}
+          // The server keeps no group without its host, or with one device left.
+          message={
+            isHost
+              ? t("deviceLinkedProfilesTab.confirmUnlink.host", { count: members.length - 1 })
+              : members.length <= 2
+                ? t("deviceLinkedProfilesTab.confirmUnlink.last")
+                : t("deviceLinkedProfilesTab.confirmUnlink.message", { count: members.length - 1 })
+          }
+          confirmLabel={t("deviceLinkedProfilesTab.confirmUnlink.confirm")}
+          variant={isHost || members.length <= 2 ? "destructive" : "warning"}
+          confirmTestId="linked-profiles-unlink-confirm"
+          isLoading={busy}
+        />
+      )}
+
       {confirmDissolve && (
         <ConfirmDialog
           open
@@ -329,11 +360,7 @@ export default function DeviceLinkedProfilesTab({
         />
       )}
 
-      {preview.available ? (
-        <LinkedProfilesList rows={rows} deviceId={deviceId} isVmHost={isVmHost} />
-      ) : (
-        <DeviceLinkedProfilesTable members={members} deviceId={deviceId} isVmHost={isVmHost} />
-      )}
+      <LinkedProfilesList rows={rows} deviceId={deviceId} isVmHost={isVmHost} />
     </div>
   );
 }

@@ -12,22 +12,22 @@ import { setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 /**
- * The per-device task hands an install still running at the end of its
- * 30-minute poll to the deferred doors (devices_pending → devices_queued).
+ * Handing over an install that a version before this one sent: its task waited
+ * for the result and is gone, and the device has no rows yet
+ * (devices_pending → devices_queued).
  *
- * The device worker runs 10 devices at a time, so in a job with more devices
- * than that the eleventh onward start late, and reach the hand-off after the
- * 35-minute completion check has already force-failed every pending device
- * (devices_failed += devices_pending; devices_pending = 0). That hand-off must
- * be refused: devices_pending must not go negative, the device must not be
- * counted twice, and no `queued` rows may land on the job.
+ * That can come after the end of the run, when the completion check has already
+ * counted every pending device as failed (devices_failed += devices_pending;
+ * devices_pending = 0). The hand-over takes the device back out of
+ * devices_failed: devices_pending must not go negative, the device is counted
+ * once, and its result has a `queued` row to land on.
  *
- * Real Postgres, because the guard is a fenced UPDATE and a row lock, which a
+ * Real Postgres, because the move is one UPDATE under a row lock, which a
  * mocked `db` cannot model.
  */
 
-const WORKER_CONCURRENCY = 10;
-const DEVICE_COUNT = WORKER_CONCURRENCY + 1;
+const FIRST = 10;
+const DEVICE_COUNT = FIRST + 1;
 const MINUTE_MS = 60 * 1000;
 
 function asSystem<T>(fn: () => Promise<T>): Promise<T> {
@@ -40,7 +40,7 @@ function sleep(ms: number) {
 
 type HandOffOutcome = { handedOff?: boolean; stillRunning?: boolean; reason?: string };
 
-describe('poll hand-off after the completion check, more devices than the worker concurrency', () => {
+describe('handing over an install around the end of the run', () => {
   let env: Awaited<ReturnType<typeof setupTestEnvironment>>;
 
   beforeEach(async () => {
@@ -78,7 +78,10 @@ describe('poll hand-off after the completion check, more devices than the worker
     return patch;
   }
 
-  async function makeRunningJob(deviceIds: string[]) {
+  /** Past its end, and past the day that the check gives the pass to record sent installs. */
+  const LONG_OVER_MINUTES = 31 * 60;
+
+  async function makeRunningJob(deviceIds: string[], minutes = 361) {
     const [job] = await getTestDb()
       .insert(patchJobs)
       .values({
@@ -89,15 +92,15 @@ describe('poll hand-off after the completion check, more devices than the worker
         targets: { deviceIds, deployment: { rebootPolicy: 'never' } },
         devicesTotal: deviceIds.length,
         devicesPending: deviceIds.length,
-        // Past the 35-minute deadline, so the completion check acts.
-        startedAt: new Date(Date.now() - 36 * MINUTE_MS),
+        // The run is over, so the completion check acts.
+        startedAt: new Date(Date.now() - minutes * MINUTE_MS),
       })
       .returning();
     if (!job) throw new Error('patch job fixture insert failed');
     return job;
   }
 
-  /** The install the agent is still working on when the poll closes. */
+  /** The install the agent is still working on. */
   async function makeRunningCommand(deviceId: string, jobId: string) {
     const [command] = await getTestDb()
       .insert(deviceCommands)
@@ -117,6 +120,8 @@ describe('poll hand-off after the completion check, more devices than the worker
           approvedPatches: [{ patchId, externalId: 'KB-handoff', requiresReboot: false }] as never,
           targets: { deployment: { rebootPolicy: 'never' } },
         },
+        // Reboot policy `never`: no restart is owed, so nothing is pushed after the commit.
+        {},
       ),
     ) as Promise<HandOffOutcome>;
   }
@@ -137,77 +142,115 @@ describe('poll hand-off after the completion check, more devices than the worker
     return getTestDb().select().from(patchJobResults).where(eq(patchJobResults.jobId, jobId));
   }
 
-  it('the first wave hands off, the check fails the late device, and its own hand-off is refused', async () => {
+  it('the check fails the device that is not handed over yet, and its own hand-over takes it back', async () => {
     const devs = await makeDevices(DEVICE_COUNT);
     const patch = await makePatch();
-    const job = await makeRunningJob(devs.map((d) => d.id));
+    const job = await makeRunningJob(devs.map((d) => d.id), LONG_OVER_MINUTES);
     const commands = await Promise.all(devs.map((d) => makeRunningCommand(d.id, job.id)));
 
-    // The first WORKER_CONCURRENCY devices started at once and are still
-    // installing when their polls close at minute 30: each is parked queued.
-    for (let i = 0; i < WORKER_CONCURRENCY; i++) {
+    for (let i = 0; i < FIRST; i++) {
       const outcome = await handOff(job.id, devs[i]!.id, commands[i]!.id, patch.id);
       expect(outcome).toMatchObject({ stillRunning: true });
       expect(outcome.handedOff).not.toBe(false);
     }
-    expect(await jobRow(job.id)).toMatchObject({ devicesPending: 1, devicesQueued: WORKER_CONCURRENCY, devicesFailed: 0 });
+    expect(await jobRow(job.id)).toMatchObject({ devicesPending: 1, devicesQueued: FIRST, devicesFailed: 0 });
 
-    // Minute 35: the eleventh device, which only got a worker slot late, is
-    // still pending. The check force-fails it; the queued devices keep the job open.
+    // The end of the run: the check fails the eleventh device; the queued ones keep the job open.
     const check = await runCompletionCheck(job.id);
-    expect(check).toMatchObject({ timedOut: true, pendingAtTimeout: 1, waitingForQueuedDevices: WORKER_CONCURRENCY });
+    expect(check).toMatchObject({ timedOut: true, pendingAtTimeout: 1, waitingForQueuedDevices: FIRST });
     expect(await jobRow(job.id)).toMatchObject({ status: 'running', devicesPending: 0, devicesFailed: 1 });
 
-    // Later: the eleventh device's own poll closes with the install still live.
     const late = devs[DEVICE_COUNT - 1]!;
     const outcome = await handOff(job.id, late.id, commands[DEVICE_COUNT - 1]!.id, patch.id);
-    expect(outcome).toMatchObject({ handedOff: false, reason: 'job_timed_out_device' });
+    expect(outcome.handedOff).not.toBe(false);
 
-    const after = await jobRow(job.id);
-    expect(after.devicesPending).toBe(0);
-    expect(after.devicesQueued).toBe(WORKER_CONCURRENCY);
-    expect(after.devicesFailed).toBe(1);
-    expect(after.devicesCompleted).toBe(0);
-    expect(after.status).toBe('running');
+    expect(await jobRow(job.id)).toMatchObject({
+      status: 'running', devicesPending: 0, devicesQueued: DEVICE_COUNT, devicesFailed: 0, devicesCompleted: 0,
+    });
     const rows = await resultRows(job.id);
-    expect(rows.filter((r) => r.deviceId === late.id)).toHaveLength(0);
-    expect(rows).toHaveLength(WORKER_CONCURRENCY);
+    expect(rows.filter((r) => r.deviceId === late.id).map((r) => r.status)).toEqual(['queued']);
+    expect(rows).toHaveLength(DEVICE_COUNT);
+
+    // A second hand-off of the same device changes nothing.
+    expect(await handOff(job.id, late.id, commands[DEVICE_COUNT - 1]!.id, patch.id)).toMatchObject({ handedOff: false });
+    expect(await jobRow(job.id)).toMatchObject({ devicesQueued: DEVICE_COUNT, devicesFailed: 0 });
   });
 
-  it('a late hand-off after the check failed the job writes nothing to the failed job', async () => {
+  it('holds the command until its own rows are committed, so nothing closes the command in between', async () => {
+    const [device] = await makeDevices(1);
+    const patch = await makePatch();
+    const job = await makeRunningJob([device!.id]);
+    const command = await makeRunningCommand(device!.id, job.id);
+    let handing!: Promise<HandOffOutcome>;
+
+    await getTestDb().transaction(async (tx) => {
+      // The hand-off reads the command first and then waits here, for the job's counters.
+      await tx.execute(sql`SELECT 1 FROM patch_jobs WHERE id = ${job.id} FOR UPDATE`);
+      handing = handOff(job.id, device!.id, command.id, patch.id);
+      await vi.waitFor(async () => {
+        expect([...await getTestDb().execute(sql`SELECT 1 FROM pg_locks WHERE NOT granted`)].length).toBeGreaterThan(0);
+      }, { timeout: 5_000, interval: 50 });
+
+      const free = await getTestDb().execute(sql`SELECT id FROM device_commands WHERE id = ${command.id} FOR UPDATE SKIP LOCKED`);
+      expect([...free]).toEqual([]);
+    });
+
+    expect(await handing).toMatchObject({ stillRunning: true });
+    expect((await resultRows(job.id)).map((r) => r.status)).toEqual(['queued']);
+  });
+
+  it('the check waits for a sent install that is not recorded yet, and the hand-over then counts it', async () => {
+    const [recorded, late] = await makeDevices(2);
+    const patch = await makePatch();
+    const job = await makeRunningJob([recorded!.id, late!.id]);
+    const commands = [await makeRunningCommand(recorded!.id, job.id), await makeRunningCommand(late!.id, job.id)];
+    await handOff(job.id, recorded!.id, commands[0]!.id, patch.id);
+
+    expect(await runCompletionCheck(job.id)).toEqual({ waitingForUnrecordedInstalls: 1 });
+    expect(await jobRow(job.id)).toMatchObject({ status: 'running', devicesPending: 1, devicesQueued: 1, devicesFailed: 0 });
+
+    await handOff(job.id, late!.id, commands[1]!.id, patch.id);
+    expect(await jobRow(job.id)).toMatchObject({ status: 'running', devicesPending: 0, devicesQueued: 2, devicesFailed: 0 });
+  });
+
+  it('a late hand-off after the check failed the job gives the device a row, and the job keeps its status', async () => {
     const devs = await makeDevices(DEVICE_COUNT);
     const patch = await makePatch();
-    const job = await makeRunningJob(devs.map((d) => d.id));
+    const job = await makeRunningJob(devs.map((d) => d.id), LONG_OVER_MINUTES);
     const late = devs[DEVICE_COUNT - 1]!;
     const command = await makeRunningCommand(late.id, job.id);
 
-    // The first wave finished inside its poll; only the late starter is pending.
+    // The others are done; only this one is pending.
     await getTestDb()
       .update(patchJobs)
-      .set({ devicesCompleted: WORKER_CONCURRENCY, devicesPending: 1 })
+      .set({ devicesCompleted: FIRST, devicesPending: 1 })
       .where(eq(patchJobs.id, job.id));
 
     const check = await runCompletionCheck(job.id);
     expect(check).toMatchObject({ timedOut: true, pendingAtTimeout: 1 });
     const failed = await jobRow(job.id);
-    expect(failed).toMatchObject({ status: 'failed', devicesPending: 0, devicesFailed: 1, devicesCompleted: WORKER_CONCURRENCY });
+    expect(failed).toMatchObject({ status: 'failed', devicesPending: 0, devicesFailed: 1, devicesCompleted: FIRST });
 
     const outcome = await handOff(job.id, late.id, command.id, patch.id);
-    expect(outcome).toMatchObject({ handedOff: false });
+    expect(outcome.handedOff).not.toBe(false);
 
     const after = await jobRow(job.id);
     expect(after).toMatchObject({
       status: 'failed',
       devicesPending: 0,
-      devicesQueued: 0,
-      devicesFailed: 1,
-      devicesCompleted: WORKER_CONCURRENCY,
+      devicesQueued: 1,
+      devicesFailed: 0,
+      devicesCompleted: FIRST,
     });
     expect(after.completedAt?.getTime()).toBe(failed.completedAt?.getTime());
-    expect(await resultRows(job.id)).toHaveLength(0);
+    // The other devices of this fixture have neither a command nor a row, and
+    // are recorded as not sent. This one has a command.
+    const rows = await resultRows(job.id);
+    expect(rows.map((row) => `${row.deviceId}:${row.status}:${row.errorMessage}`).sort()).toEqual(devs.map((d) =>
+      (d.id === late.id ? `${d.id}:queued:null` : `${d.id}:skipped:run_stopped_before_device`)).sort());
   });
 
-  it('RACE: a hand-off that waits on the completion check sees the zeroed counter and is refused', async () => {
+  it('RACE: a hand-off that waits on the completion check sees what it left, and counts the device once', async () => {
     const [dev] = await makeDevices(1);
     const patch = await makePatch();
     const job = await makeRunningJob([dev!.id]);
@@ -241,15 +284,16 @@ describe('poll hand-off after the completion check, more devices than the worker
     await checker;
     const outcome = await outcomePromise;
 
-    // A pre-read of devices_pending would have seen the committed 1 and moved
-    // the device; the fence re-evaluated after the check committed.
-    expect(outcome).toMatchObject({ handedOff: false });
-    expect(await jobRow(job.id)).toMatchObject({ status: 'failed', devicesPending: 0, devicesQueued: 0, devicesFailed: 1 });
-    expect(await resultRows(job.id)).toHaveLength(0);
+    // A pre-read of devices_pending would have seen the committed 1; the UPDATE
+    // was evaluated again after the check committed.
+    expect(outcome.handedOff).not.toBe(false);
+    expect(await jobRow(job.id)).toMatchObject({ status: 'failed', devicesPending: 0, devicesQueued: 1, devicesFailed: 0 });
+    expect((await resultRows(job.id)).map((row) => row.status)).toEqual(['queued']);
   });
 
   it('RACE: a completion check that waits on an uncommitted hand-off reads it and keeps the job open', async () => {
     const [dev] = await makeDevices(1);
+    const patch = await makePatch();
     const job = await makeRunningJob([dev!.id]);
 
     let releaseHandOff!: () => void;
@@ -257,8 +301,9 @@ describe('poll hand-off after the completion check, more devices than the worker
     let signalLocked!: () => void;
     const locked = new Promise<void>((resolve) => { signalLocked = resolve; });
 
-    // recordDeviceQueued's counter move, in flight.
+    // recordDeviceQueued's row and counter move, in flight.
     const mover = getTestDb().transaction(async (tx) => {
+      await tx.insert(patchJobResults).values({ jobId: job.id, deviceId: dev!.id, patchId: patch.id, status: 'queued' });
       await tx
         .update(patchJobs)
         .set({

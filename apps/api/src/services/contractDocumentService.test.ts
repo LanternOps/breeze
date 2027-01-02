@@ -729,6 +729,30 @@ describe('contractDocumentService.listContractDocuments predicates', () => {
     expect(joined).toContain(quotes);
   });
 
+  // A contract is named only to a reader who may open it: the caller's own
+  // conditions stand in the join, beside the same-organization rule.
+  it('joins the contract name only under the conditions the reader brings', async () => {
+    const { contracts } = await import('../db/schema/contracts');
+    const auth = { orgCondition: (col: AnyPgColumn) => inArray(col, ['org-1']) } as unknown as AuthContext;
+    const joinOf = async (contractReadable?: SQL[]) => {
+      queueResult([]);
+      await listContractDocuments(auth, { linked: 'all', contractReadable });
+      const chain = db as unknown as Record<string, { mock: { calls: unknown[][] } }>;
+      const call = chain.leftJoin!.mock.calls.filter((c) => c[0] === contracts).at(-1)!;
+      return {
+        on: new PgDialect().sqlToQuery(call[1] as SQL).sql.toLowerCase(),
+        projection: chain.select!.mock.calls.at(-1)![0] as Record<string, unknown>,
+      };
+    };
+    const named = await joinOf([inArray(contracts.orgId, ['org-1'])]);
+    expect(named.projection.contractName).toBe(contracts.name);
+    expect(named.on).toContain('"contracts"."id" = "contract_documents"."contract_id"');
+    expect(named.on).toContain('"contracts"."org_id" = "contract_documents"."org_id"');
+    expect(named.on).toContain('"contracts"."org_id" in (');
+    // No reader: the join matches nothing, so every name is null.
+    expect((await joinOf()).on).toBe('false');
+  });
+
   it('ANDs orgId with the caller org condition rather than substituting for it', async () => {
     const sqlText = await whereSqlFor({ orgId: 'org-2', linked: 'all' });
     // both the access condition (in (...)) and the narrowing equality survive

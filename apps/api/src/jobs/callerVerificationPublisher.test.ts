@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
-  rows: [] as unknown[], updates: [] as Array<Record<string, unknown>>, applyDecision: vi.fn(), deliver: vi.fn(),
+  rows: [] as unknown[], updates: [] as Array<Record<string, unknown>>, applyDecision: vi.fn(), giveUp: vi.fn(), deliver: vi.fn(),
   recipients: vi.fn(), capture: vi.fn(), notify: vi.fn(), sendEmail: vi.fn(), emailService: null as null | { sendEmail: unknown },
 }));
 vi.mock('../db', () => ({
@@ -18,7 +18,7 @@ vi.mock('../services/email', () => ({ getEmailService: () => m.emailService }));
 vi.mock('../services/sentry', () => ({ captureException: m.capture }));
 vi.mock('../services/callerVerification/effects', () => ({ securityRecipients: m.recipients }));
 vi.mock('../services/callerVerification/ports', () => ({ callerVerificationPorts: { deliver: m.deliver } }));
-vi.mock('../services/callerVerification/service', () => ({ applyDecision: m.applyDecision }));
+vi.mock('../services/callerVerification/service', () => ({ applyDecision: m.applyDecision, giveUpDelivery: m.giveUp }));
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 
 import { publishCallerVerificationEffects } from './callerVerificationPublisher';
@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.rows = [];
   m.updates = [];
+  m.giveUp.mockResolvedValue(true);
   m.emailService = { sendEmail: m.sendEmail };
   m.recipients.mockResolvedValue([{ id: 'u1', email: 'sec@example.com' }, { id: 'u2', email: 'sec2@example.com' }]);
 });
@@ -72,9 +73,23 @@ it('marks a row undeliverable after 3 consecutive delivery failures', async () =
   m.deliver.mockRejectedValue(new Error('boom'));
   await publishCallerVerificationEffects();
   await publishCallerVerificationEffects();
-  expect(m.applyDecision).not.toHaveBeenCalled();
+  expect(m.giveUp).not.toHaveBeenCalled();
   await publishCallerVerificationEffects();
-  expect(m.applyDecision).toHaveBeenCalledWith({ verificationId: 'flaky', decision: { kind: 'undeliverable', reason: 'sms_failed' } });
+  expect(m.giveUp).toHaveBeenCalledWith('flaky', 'sms_failed');
+});
+
+it('keeps publishing a row whose command turned out to be with the device', async () => {
+  m.rows = [row({ id: 'taken', method: 'workstation' })];
+  m.deliver.mockRejectedValue(new Error('boom'));
+  m.giveUp.mockResolvedValue(false);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  for (let i = 0; i < 3; i++) await publishCallerVerificationEffects();
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('not giving up'), { verificationId: 'taken' });
+  expect(m.updates).toEqual([]);
+  m.deliver.mockResolvedValue(undefined); // nothing is left to push
+  await publishCallerVerificationEffects();
+  expect(m.updates).toEqual([{ deliveryPublishedAt: expect.any(Date) }]);
+  warn.mockRestore();
 });
 
 it.each([
@@ -84,7 +99,7 @@ it.each([
   m.rows = [row({ id: `flaky-${method}`, method })];
   m.deliver.mockRejectedValue(new Error('boom'));
   for (let i = 0; i < 3; i++) await publishCallerVerificationEffects();
-  expect(m.applyDecision).toHaveBeenCalledWith({ verificationId: `flaky-${method}`, decision: { kind: 'undeliverable', reason } });
+  expect(m.giveUp).toHaveBeenCalledWith(`flaky-${method}`, reason);
 });
 
 it('notifies every security recipient with a per-verification dedupe key, emails them, then marks the rejection', async () => {

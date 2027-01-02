@@ -42,6 +42,7 @@ vi.mock('../services/monitors/conversion/networkChecks', () => ({
 }));
 import { monitorConversionRoutes } from './monitorDefinitions.conversion';
 import { ConversionError, ConversionPrerequisiteMissingError } from '../services/monitors/conversion';
+import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 
 const ORG = '10000000-0000-4000-8000-000000000001';
 const PARTNER = '10000000-0000-4000-8000-000000000002';
@@ -176,6 +177,13 @@ describe('conversion resource', () => {
     expect(await r.json()).toEqual({ error: 'CONVERSION_PREREQUISITE_MISSING', missing: ['#6342'] });
     m.convert.mockRejectedValueOnce(new Error('storage unavailable'));
     expect((await request(mutations[0]![0], 'POST', mutations[0]![1])).status).toBe(500);
+  });
+  it('a converted monitor whose responses run code the caller may not author answers the automation rule', async () => {
+    m.convert.mockRejectedValueOnce(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED', 'needs scripts:execute'));
+    const r = await request(mutations[0]![0], 'POST', mutations[0]![1]);
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ error: 'needs scripts:execute', code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(m.audit).not.toHaveBeenCalled();
   });
   it.each([
     ['invalid_retirement_reason', 400], ['site_restricted_conversion', 403],

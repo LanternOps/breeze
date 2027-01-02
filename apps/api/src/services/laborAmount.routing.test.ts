@@ -31,7 +31,7 @@ const FORMER_COPIES: Record<string, RegExp> = {
   'apps/api/src/services/businessReports/technicianTimeReport.ts': /\blaborAmountSql\(/,
   'apps/api/src/services/contractHourBlocks.ts': /\blaborHundredths\(/,
   'apps/web/src/components/tickets/TicketTimeBilling.tsx': /\blaborHours\(/,
-  'apps/web/src/components/time/TimesheetPage.tsx': /\blaborHours\(/,
+  'apps/web/src/components/time/timesheetShared.tsx': /\blaborHours\(/,
 };
 
 /**

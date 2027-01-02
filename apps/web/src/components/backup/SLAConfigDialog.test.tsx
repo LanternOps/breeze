@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SLAConfigDialog from './SLAConfigDialog';
 import { fetchWithAuth } from '../../stores/auth';
@@ -20,6 +20,34 @@ describe('SLAConfigDialog device options', () => {
     render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
     expect(await screen.findByText('zzz-sla-device')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => /^\/devices(?:\?|$)/.test(String(url)))).toBe(false);
+  });
+});
+
+describe('SLAConfigDialog device groups (F48)', () => {
+  const groupConfig = { id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true, targetGroups: ['g-1'] };
+
+  it('says that the groups could not be loaded, not that there are none, and Retry reads them again', async () => {
+    let fail = true;
+    fetchMock.mockReset();
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url === '/device-groups'
+      ? fail
+        ? ({ ok: false, status: 500, json: vi.fn().mockResolvedValue({}) } as unknown as Response)
+        : ok({ data: [{ id: 'g-1', name: 'Servers' }] })
+      : ok({ data: [] })));
+    render(<SLAConfigDialog config={groupConfig} onClose={vi.fn()} />);
+    const error = await screen.findByTestId('sla-groups-error');
+    expect(screen.queryByText('No device groups available.')).toBeNull();
+    fail = false;
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Servers')).toBeChecked();
+  });
+
+  it('does not say that there are no groups while they are still loading', () => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    render(<SLAConfigDialog config={groupConfig} onClose={vi.fn()} />);
+    expect(screen.queryByText('No device groups available.')).toBeNull();
+    expect(screen.getByText('Loading device groups...')).toBeTruthy();
   });
 });
 
@@ -88,6 +116,76 @@ describe('SLAConfigDialog API contract', () => {
       rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: false, alertOnBreach: false,
     });
     expect(w.body).not.toHaveProperty('targetDevices');
+  });
+
+  it.each([['RPO', 'rpoTargetMinutes', '60'], ['RTO', 'rtoTargetMinutes', '120']])('leaves an emptied %s target empty and says what is missing (F46)', async (label, field) => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
+    fireEvent.click(await screen.findByLabelText(/h1/));
+    const create = screen.getByRole('button', { name: /^create$/i });
+    await waitFor(() => expect(create).toBeEnabled());
+    const target = screen.getByLabelText(new RegExp(`${label} Target`));
+    fireEvent.change(target, { target: { value: '' } });
+    expect(target).toHaveValue(null);
+    expect(target).toHaveAccessibleDescription('Enter a whole number of minutes, 1 or more.');
+    fireEvent.submit(screen.getByTestId('sla-config-form'));
+    expect(lastWrite()).toBeUndefined();
+    fireEvent.change(target, { target: { value: '15' } });
+    fireEvent.click(create);
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body[field]).toBe(15);
+  });
+
+  it('is a window with a name, and asks before Escape loses what was typed', async () => {
+    const onClose = vi.fn();
+    render(<SLAConfigDialog config={null} onClose={onClose} />);
+    const dialog = screen.getByRole('dialog', { name: 'Add SLA configuration' });
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, () => void]>([
+    ['the devices', () => fireEvent.click(screen.getByLabelText(/h1/))],
+    ['the groups', () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Device Groups' }));
+      fireEvent.click(screen.getByLabelText('Servers'));
+    }],
+    ['the RPO minutes', () => fireEvent.change(screen.getByLabelText(/RPO/), { target: { value: '45' } })],
+    ['the RTO minutes', () => fireEvent.change(screen.getByLabelText(/RTO/), { target: { value: '45' } })],
+    ['the days of grace', () => fireEvent.change(screen.getByTestId('sla-seed-grace'), { target: { value: '7' } })],
+    ['the switch of the alert', () => fireEvent.click(screen.getByRole('switch', { name: 'Alert on breach' }))],
+    ['the switch of the rule', () => fireEvent.click(screen.getByRole('switch', { name: 'Active' }))],
+  ])('asks before closing when only a change of %s would be lost', async (_name, change) => {
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => (url === '/device-groups'
+      ? Promise.resolve(ok({ data: [{ id: 'g-1', name: 'Servers' }] })) : served(url, init)));
+    const onClose = vi.fn();
+    render(<SLAConfigDialog config={null} onClose={onClose} />);
+    await screen.findByLabelText(/h1/);
+    change();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes at once when nothing was typed', () => {
+    const onClose = vi.fn();
+    render(<SLAConfigDialog config={null} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('names its two switches and says whether they are on', () => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    const alert = screen.getByRole('switch', { name: 'Alert on breach' });
+    expect(alert).toBeChecked();
+    fireEvent.click(alert);
+    expect(alert).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Active' })).toBeChecked();
   });
 
   it.each(['', '0', '1.5', '366'])('blocks invalid grace "%s" until corrected', async (value) => {

@@ -139,7 +139,7 @@ describe('network isolation sweeper', () => {
     expect(mocks.publish.mock.calls.filter(([type]) => type === 'alert.triggered')).toHaveLength(1);
     expect(mocks.publish).toHaveBeenCalledWith('alert.triggered', row.orgId, expect.objectContaining({
       alertId: 'alert-id', isolationId: row.id, failureCode: 'not_delivered', ownerKey: `device:${row.deviceId}`,
-    }), 'network-isolation-result', { siteId: 'site' });
+    }), 'network-isolation-result', { siteId: 'site', eventId: 'alert-id' });
   });
 
   it.each([

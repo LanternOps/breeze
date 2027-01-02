@@ -30,7 +30,7 @@ describe('useFilesystemVolumes', () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.volumes.map((v) => v.scanPath)).toEqual(['C:\\', 'D:\\']);
-    expect(result.current.error).toBeUndefined();
+    expect(result.current.error).toBeNull();
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
       '/devices/device-1/filesystem/volumes',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
@@ -45,7 +45,7 @@ describe('useFilesystemVolumes', () => {
     const { result } = renderHook(() => useFilesystemVolumes('device-1'));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBe('boom');
+    expect(result.current.error).toEqual({ kind: 'error', message: 'boom', retryable: true });
     expect(result.current.volumes).toEqual([]);
   });
 

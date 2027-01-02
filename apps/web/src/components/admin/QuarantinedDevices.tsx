@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShieldAlert, RefreshCw, Loader2 } from 'lucide-react';
+import { ShieldAlert, RefreshCw } from 'lucide-react';
 import type { DeviceListQuarantineProjection, DeviceListQuery, FilterConditionGroup } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -13,9 +13,7 @@ import type { ActionTargets, ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import { DeviceListView } from '../devices/list/DeviceListView';
 import type { DeviceAction } from '../devices/list/deviceActions';
-import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
 import { ReasonBadge, useQuarantineActions, type QuarantineTarget } from './quarantineActions';
-import { LegacyQuarantinedTable } from './QuarantinedDevicesTable';
 
 /** Preference key of the page's list (feature #13852 W5). */
 export const QUARANTINED_DEVICES_LIST_ID = 'admin-quarantined';
@@ -35,14 +33,14 @@ const QUARANTINE_INCLUDE = [{ name: 'quarantine' }];
  */
 const NO_QUICK_FILTERS: readonly never[] = [];
 
-/** Newest quarantine first, as the table before it. */
+/** Newest quarantine first. */
 const QUARANTINED_DEFAULT_SORT = { key: 'quarantine.at', dir: 'desc' } as const;
 
 const QUARANTINED_AT_COLUMN_ID = 'quarantine.at';
 const QUARANTINE_REASON_COLUMN_ID = 'quarantine.reason';
 const AGENT_ID_COLUMN_ID = 'quarantine.agentId';
 
-/** Columns the page shows until the account chooses its own: the old table's. */
+/** Columns the page shows until the account chooses its own. */
 const QUARANTINED_DEFAULT_COLUMNS = ['hostname', AGENT_ID_COLUMN_ID, 'os', QUARANTINED_AT_COLUMN_ID, QUARANTINE_REASON_COLUMN_ID] as const;
 
 function quarantineOf(row: DeviceRow): DeviceListQuarantineProjection | undefined {
@@ -51,16 +49,9 @@ function quarantineOf(row: DeviceRow): DeviceListQuarantineProjection | undefine
 
 export default function QuarantinedDevices() {
   const { t } = useTranslation('admin');
-  const preview = useDeviceListPreview();
-  // The shared list reads again when this changes; the table refetches itself.
-  const [listRefreshKey, setListRefreshKey] = useState(0);
-  const [legacyRefresh, setLegacyRefresh] = useState<{ run: () => void; loading: boolean } | null>(null);
-
-  const refresh = () => {
-    if (preview.available) setListRefreshKey((k) => k + 1);
-    else legacyRefresh?.run();
-  };
-  const refreshing = !preview.available && (legacyRefresh?.loading ?? false);
+  // The list reads again when this changes.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = () => setRefreshKey((k) => k + 1);
 
   return (
     <div className="space-y-6">
@@ -74,24 +65,15 @@ export default function QuarantinedDevices() {
         <button
           type="button"
           onClick={refresh}
-          disabled={!preview.settled || refreshing}
           data-testid="quarantined-devices-refresh"
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium transition hover:bg-muted"
         >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          <RefreshCw className="h-4 w-4" />
           {t('admin.quarantinedDevices.refresh')}
         </button>
       </div>
 
-      {!preview.settled ? (
-        <div data-testid="quarantined-devices-loading" className="flex u-min-h-px-220 items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      ) : preview.available ? (
-        <QuarantinedDeviceList refreshKey={listRefreshKey} onChanged={() => setListRefreshKey((k) => k + 1)} />
-      ) : (
-        <LegacyQuarantinedTable onRefreshState={setLegacyRefresh} />
-      )}
+      <QuarantinedDeviceList refreshKey={refreshKey} onChanged={refresh} />
     </div>
   );
 }
@@ -101,7 +83,7 @@ export default function QuarantinedDevices() {
  * Approve and Deny on each row. Rows are not selectable (#13852): Approve and
  * Deny are per row only, and no Devices-list bulk action is valid for a
  * quarantined device (its commands are not delivered until it is approved,
- * Enable maintenance refuses it, Disable maintenance, Restore and Permanent
+ * Start maintenance refuses it, End maintenance, Restore and Permanent
  * delete have nothing to act on, and Remove would be Deny by another name).
  * "Export all matching" stays.
  */

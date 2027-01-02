@@ -203,14 +203,37 @@ The key constraint: agents connect from wherever your managed machines live (roa
 
    In **Zero Trust → Access → Applications**, add a **Self-hosted** application for `breeze.example.com`.
 
-2. **Add a bypass policy for agent paths**
+2. **Bypass the paths that have no browser session**
 
-   Agents and remote sessions must reach these paths without an Access login. Add an **Access policy** with action **Bypass** (source: *Everyone*) scoped to the agent paths, or define the Access application path so it excludes them:
+   The agent, its companion tools and the native viewer cannot complete an Access login. Add one or more further **Self-hosted** applications for the same hostname, limited to the paths below, each with a single policy: action **Bypass**, include *Everyone*. The more specific path wins over the application from step 1. Bypass only removes the Access login; Breeze still runs its own checks on every request.
 
-   - `/api/v1/agents/*` — agent REST (enroll, heartbeat, logs, binary download)
-   - `/api/v1/agent-ws/*` — agent WebSocket (the live connection)
-   - `/api/v1/agent-versions/*` — agent self-update (fetches the signed update manifest; required for auto-update regardless of `BINARY_SOURCE`)
-   - `/api/v1/desktop-ws`, `/api/v1/tunnel-ws`, `/api/v1/remote/sessions` — remote desktop / terminal
+   Agent, watchdog and backup:
+
+   - `/api/v1/agents/*`: enrollment, heartbeat, commands, logs, certificate renewal, `install.sh` and binary downloads
+   - `/api/v1/agent-ws/*`: agent WebSocket (the live connection)
+   - `/api/v1/agent-versions/*`: signed update manifest and release checksums, for auto-update and the install scripts (needed regardless of `BINARY_SOURCE`)
+   - `/api/v1/backup/bmr/recover/*`: bare-metal recovery (recovery media, `bmr-recover`), authenticated by a recovery code or token
+   - `/api/v1/workspace/agent/*`: file indexing, only if you run the [Workspace extension](/features/extensions/)
+
+   Installers:
+
+   - `/api/v1/installer/bootstrap` and `/api/v1/installer/bootstrap/cancel`: the Windows and macOS installers exchange their one-time token here, and return it if enrollment fails
+   - `/s/*` and `/api/v1/enrollment-keys/public-download/*`: installer links opened on a machine that has no Access login
+   - `/api/v1/support/redeem`: the Quick Support client exchanges its code here
+
+   Breeze Assist:
+
+   - `/api/v1/helper/*`: chat, requests, screenshots and settings of the Assist app
+   - `/api/v1/workspace/helper/*`: file search in Assist, only if you run the Workspace extension
+
+   Native viewer:
+
+   - `/api/v1/desktop-ws/*`: remote desktop sessions
+   - `/api/v1/vnc-exchange/*`: exchanges the one-time code of a VNC link
+   - `/api/v1/vnc-viewer/*`: switches a session between WebRTC and VNC
+   - `/api/v1/tunnel-ws/*`: the VNC connection itself
+
+   The browser terminal (`/api/v1/remote/sessions/*`) is not in the list: only the dashboard calls it, and the dashboard already has an Access login.
 
 3. **Require identity for everything else**
 
@@ -218,9 +241,42 @@ The key constraint: agents connect from wherever your managed machines live (roa
 
 </Steps>
 
-<Aside type="tip">
-  Prefer plain IP filtering over Access? You can do the same split in Caddy with a `remote_ip` matcher: allow the agent paths from anywhere, and return `403` on every other path unless the source is one of your office/VPN CIDRs. Because Caddy trusts `CF-Connecting-IP` (set in step 4), `remote_ip` sees the real visitor, not the Cloudflare edge.
+<Aside type="caution">
+  Pages and endpoints meant for people and services outside your team are blocked too, until you add a bypass for the ones you use:
+
+  - **Customer portal and its quote, invoice, autopay, agreement and trust links:** `/portal`, `/portal/*`, `/api/v1/portal/*`, `/api/v1/quotes/public/*`, `/api/v1/invoices/public/*`, `/api/v1/autopay/public/*`, `/api/v1/agreements/public/*`, `/api/v1/trust/*`
+  - **Incoming webhooks:** `/api/v1/automations/webhooks/*`, `/api/v1/webhooks/flows/*`, `/api/v1/webhooks/edr/*`, `/api/v1/huntress/webhook`, `/api/v1/webhooks/stripe/connect`, `/api/v1/webhooks/quickbooks`, `/api/v1/webhooks/xero`, `/api/v1/webhooks/tickets/email-inbound`, `/api/v1/webhooks/email-provider/resend`
+  - **Other services:** `/api/v1/scim/portal/v2/*` (portal user provisioning), `/api/v1/email/unsubscribe` (unsubscribe links), `/health` (external uptime monitors and the check in step 6 of Setup)
+  - **Quick Support page and caller verification links:** `/quick`, `/api/v1/support/*`, `/verify/*`, `/api/v1/verify/*`, plus the dashboard assets that both pages load: `/_astro/*`, `/theme-bootstrap.js`, `/same-page-history.js`
+
+  The Breeze mobile app is blocked as well. It uses the same API paths as the dashboard, so no narrow bypass covers it.
 </Aside>
+
+### Plain IP filtering in Caddy instead
+
+Prefer plain IP filtering over Access? With Option A you can do the same split in Caddy with a `client_ip` matcher: allow the paths above from anywhere, and return `403` on every other path unless the source is one of your office/VPN CIDRs. Use `client_ip`, not `remote_ip`: `remote_ip` is the direct peer, which behind a tunnel is always `cloudflared`, while `client_ip` is the visitor's address from `CF-Connecting-IP`, which Caddy accepts from the proxies in `CADDY_TRUSTED_PROXIES` (set in step 4 of [Setup](#setup)).
+
+In `docker/Caddyfile.prod`, add this inside the `{$CADDY_SITE_ADDRESS::80}` block, directly above the `# --- SSE / streaming` comment, with your own CIDRs:
+
+```caddyfile
+@outsideOffice {
+	not client_ip 203.0.113.0/24 198.51.100.7/32
+	not path /api/v1/agents/* /api/v1/agent-ws/* /api/v1/agent-versions/*
+	not path /api/v1/backup/bmr/recover/*
+	not path /api/v1/installer/bootstrap /api/v1/installer/bootstrap/cancel
+	not path /s/* /api/v1/enrollment-keys/public-download/* /api/v1/support/redeem
+	not path /api/v1/helper/*
+	not path /api/v1/desktop-ws/* /api/v1/tunnel-ws/*
+	not path /api/v1/vnc-exchange/* /api/v1/vnc-viewer/*
+	# Only with the Workspace extension:
+	# not path /api/v1/workspace/agent/* /api/v1/workspace/helper/*
+}
+handle @outsideOffice {
+	respond "Forbidden" 403
+}
+```
+
+The public paths in the caution above need a `not path` line here as well if you use them. An upgrade that replaces `Caddyfile.prod` removes the block, so check for it after each upgrade.
 
 ---
 
@@ -237,7 +293,10 @@ The key constraint: agents connect from wherever your managed machines live (roa
 - Expected if TURN runs on the same host. The tunnel can't carry UDP. Move TURN to a separate VPS — see [TURN Server](/deploy/turn-server/).
 
 **Agents can't connect after adding Cloudflare Access**
-- The Access bypass for `/api/v1/agents/*` and `/api/v1/agent-ws/*` is missing or too narrow. Agents have no browser session and will be blocked by an identity policy.
+- The Access bypass for `/api/v1/agents/*` and `/api/v1/agent-ws/*` is missing or too narrow. New installs also need `/api/v1/installer/bootstrap` and, for installer links, `/s/*`. Agents have no browser session and will be blocked by an identity policy.
 
 **Agents connect but never auto-update behind Cloudflare Access**
 - The Access bypass is missing `/api/v1/agent-versions/*`. The agent fetches its signed update manifest from this path before downloading a new binary; if Access challenges it, the update fails while the live connection keeps working. This applies to both `BINARY_SOURCE=github` and `BINARY_SOURCE=local`.
+
+**Assist, the native viewer or bare-metal recovery fails behind Cloudflare Access**
+- Each has its own paths: `/api/v1/helper/*` for Assist, `/api/v1/desktop-ws/*`, `/api/v1/vnc-exchange/*`, `/api/v1/vnc-viewer/*` and `/api/v1/tunnel-ws/*` for the viewer, `/api/v1/backup/bmr/recover/*` for recovery. Compare your bypass with the [full list](#restricting-the-dashboard-with-cloudflare-access).

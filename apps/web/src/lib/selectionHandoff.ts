@@ -135,20 +135,32 @@ export function deployHandoffPath(nonce: string): string {
   return `/software#deploy=@${nonce}`;
 }
 
-export type DeployHashTarget = { kind: 'ref'; nonce: string } | { kind: 'ids'; ids: string[] };
+/**
+ * Where the deploy wizard opens for these devices. `orgId` names whose they
+ * are: the wizard works in the header's organization, and a device's record
+ * can stand open under another one.
+ */
+export function deployDevicesPath(ids: readonly string[], orgId?: string | null): string {
+  return `/software#deploy=${ids.join(',')}${orgId ? `&org=${encodeURIComponent(orgId)}` : ''}`;
+}
+
+export type DeployHashTarget = { kind: 'ref'; nonce: string } | { kind: 'ids'; ids: string[]; orgId?: string };
 
 /**
  * Reads the `deploy=` hash of `/software`: `@<nonce>` (a stored selection) or
- * the comma-separated ids an old link carries. Null for any other hash.
+ * comma-separated ids, with the devices' organization (`&org=<id>`) when the
+ * link names it. Null for any other hash.
  */
 export function parseDeployHash(hash: string): DeployHashTarget | null {
   const raw = hash.replace(/^#/, '');
   if (!raw.startsWith('deploy=')) return null;
-  const value = raw.slice('deploy='.length);
+  const [value = '', ...rest] = raw.slice('deploy='.length).split('&');
   if (value.startsWith('@')) {
     const nonce = value.slice(1);
     return nonce ? { kind: 'ref', nonce } : null;
   }
   const ids = value.split(',').filter(Boolean);
-  return ids.length > 0 ? { kind: 'ids', ids } : null;
+  if (ids.length === 0) return null;
+  const orgId = new URLSearchParams(rest.join('&')).get('org');
+  return { kind: 'ids', ids, ...(orgId ? { orgId } : {}) };
 }

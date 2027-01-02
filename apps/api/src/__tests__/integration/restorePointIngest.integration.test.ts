@@ -38,6 +38,7 @@ import { createAgentWsHandlers } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
 import { ingestRestorePointOutcome } from '../../services/restorePointIngest';
 import { dispatchScriptToDevice } from '../../services/scriptDispatch';
+import { prepareScriptDispatches } from '../../services/scriptDispatchPreparation';
 import { createOrganization, createPartner, createSite } from './db-utils';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -129,11 +130,11 @@ async function seedTenant(): Promise<Tenant> {
 
 /** Stamp through the real W05 chokepoint, then mark the command delivered. */
 async function stamp(t: Tenant): Promise<{ commandId: string; requestId: string }> {
+  // As a manual run does it: prepared before the org-scoped transaction (#15416).
+  const source = { kind: 'raw', content: 'Write-Output ok', language: 'powershell', provenance: 'restore-point-ingest-it' } as const;
+  const preparation = (await prepareScriptDispatches({ source }, [t.device])).get(t.device.id);
   const result = await withDbAccessContext(orgContext(t.orgId, t.partnerId), () =>
-    dispatchScriptToDevice({
-      device: t.device,
-      source: { kind: 'raw', content: 'Write-Output ok', language: 'powershell', provenance: 'restore-point-ingest-it' },
-    }),
+    dispatchScriptToDevice({ device: t.device, source, preparation }),
   );
   if (!result.ok) throw new Error('dispatch failed');
   const requestId = await withSystemDbAccessContext(async () => {

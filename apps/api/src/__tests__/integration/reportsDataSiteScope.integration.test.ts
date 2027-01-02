@@ -12,8 +12,9 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 
-import { devices, deviceSoftware, organizationUsers, partnerUsers } from '../../db/schema';
+import { devices, organizationUsers, partnerUsers } from '../../db/schema';
 import { dataRoutes } from '../../routes/reports/data';
+import { ingestSoftwareInventoryReport } from '../../services/softwareInventoryObservations';
 import {
   createDevice,
   createIntegrationTestClient,
@@ -78,7 +79,11 @@ async function seedDevice(orgId: string, siteId: string, hostname: string) {
   await getTestDb().update(devices)
     .set({ agentVersion: hostname, lastSeenAt: new Date(Date.now() - 30 * 24 * 60 * 60_000) })
     .where(eq(devices.id, device.id));
-  await getTestDb().insert(deviceSoftware).values({ deviceId: device.id, name: `app-${hostname}`, version: '1' });
+  await ingestSoftwareInventoryReport({
+    device: { id: device.id, orgId, agentVersion: hostname },
+    report: { software: [{ name: `app-${hostname}`, version: '1' }] },
+    receivedAt: new Date(),
+  });
 }
 
 function reader(client: Client, route: Route) {

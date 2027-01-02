@@ -17,7 +17,6 @@ import (
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/helper"
 	"github.com/breeze-rmm/agent/internal/ipc"
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
@@ -561,9 +560,7 @@ func TestPrincipalAPI_MintAndRevokeWireFormat(t *testing.T) {
 // path has, with the credential in the server's answer, and greps the
 // formatted errors and the log output for it.
 func TestPrincipalTokens_TokenNeverInLogsOrErrors(t *testing.T) {
-	var logs syncBuf
-	logging.Init("text", "debug", &logs)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	logs := captureLog(t, "debug")
 
 	p := newPrincipalTestServer(t)
 	api := heartbeatPrincipalAPI{h: principalTestHeartbeat(p.srv.URL)}
@@ -677,9 +674,7 @@ func TestPrincipalTokens_RefuseRedirectAndRedactTransportErrors(t *testing.T) {
 	if err := api.revokePrincipalToken(context.Background(), "iss-1"); err == nil || calls.Load() != 0 {
 		t.Fatal("revoke followed a redirect")
 	}
-	var logs syncBuf
-	logging.Init("text", "debug", &logs)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	logs := captureLog(t, "debug")
 	h.setHTTPClient(&http.Client{Transport: failoverRoundTripper(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New(leakToken)
 	})})

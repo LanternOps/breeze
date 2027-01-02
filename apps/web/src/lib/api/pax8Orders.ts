@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../../stores/auth';
+import { parsePagedAnswer, type PagedAnswer } from '../../components/shared/list/usePagedRead';
 import type { Pax8BillingTerm } from '@breeze/shared';
 
 export type Pax8OrderStatus =
@@ -45,6 +46,8 @@ export interface Pax8Order {
   status: Pax8OrderStatus;
   source: 'direct' | 'quote';
   sourceQuoteId: string | null;
+  /** Absent from an older server; null when the quote is gone. */
+  sourceQuoteNumber?: string | null;
   pax8OrderId: string | null;
   error: string | null;
   submittedAt: string | null;
@@ -127,14 +130,45 @@ export async function readData<T>(response: Response, fallback: string): Promise
   return payload.data as T;
 }
 
+/** One page of a list, with how many there are over all pages. An answer without the count is a failed read. */
+export async function readListPage<T>(response: Response, fallback: string): Promise<{ rows: T[]; total: number }> {
+  const payload = await response.json().catch(() => null) as { error?: string } | null;
+  if (!response.ok) throw new Error(payload?.error || fallback);
+  const page = parsePagedAnswer<PagedAnswer<T>>(payload);
+  if (!page) throw new Error(fallback);
+  return { rows: page.data, total: page.pagination.total };
+}
+
+export const PAX8_ORDERS_PER_PAGE = 50;
+
 export const listPax8Companies = () => fetchWithAuth('/pax8/companies');
-export const listPax8Products = () => fetchWithAuth('/pax8/products');
-export const listPax8Orders = (orgId: string) =>
-  fetchWithAuth(`/pax8/orders?orgId=${encodeURIComponent(orgId)}`);
+export const listPax8Products = ({ search, productIds, page, limit }: {
+  search?: string;
+  /** Only these, at most as many as `limit` allows (100). */
+  productIds?: string[];
+  page?: number;
+  limit: number;
+}) => {
+  const params = new URLSearchParams();
+  if (search) params.set('search', search);
+  if (productIds) params.set('productIds', productIds.join(','));
+  if (page) params.set('page', String(page));
+  params.set('limit', String(limit));
+  return fetchWithAuth(`/pax8/products?${params}`);
+};
+export const listPax8Orders = (orgId: string, page: number) =>
+  fetchWithAuth(`/pax8/orders?orgId=${encodeURIComponent(orgId)}&limit=${PAX8_ORDERS_PER_PAGE}&page=${page}`);
 export const getPax8Order = (orderId: string) =>
   fetchWithAuth(`/pax8/orders/${encodeURIComponent(orderId)}`);
-export const listPax8Subscriptions = (orgId: string) =>
-  fetchWithAuth(`/pax8/subscriptions?orgId=${encodeURIComponent(orgId)}&limit=100`);
+export const listPax8Subscriptions = (
+  orgId: string,
+  { page, limit, search }: { page: number; limit: number; search?: string },
+  signal?: AbortSignal,
+) => {
+  const params = new URLSearchParams({ orgId, page: String(page), limit: String(limit) });
+  if (search) params.set('search', search);
+  return fetchWithAuth(`/pax8/subscriptions?${params}`, { signal });
+};
 export const getProvisionDetails = (productId: string) =>
   fetchWithAuth(`/pax8/products/${encodeURIComponent(productId)}/provision-details`);
 export const getProductDependencies = (productId: string) =>

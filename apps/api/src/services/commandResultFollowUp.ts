@@ -13,17 +13,23 @@
  * caused by the committed result has at least its device read and its insert to do before it is sent.
  * A turn ends with the delivery, or after the relay's own transport deadline, so a stuck one holds nobody longer.
  * Its delivery has then expired: it never writes to the agent any more, and its claim is released, so the row is
- * `pending` for the heartbeat. A newer restart schedule is not pushed past one still owed (`dispatchDeviceCommand`):
+ * `pending` for the heartbeat. A newer restart schedule or setting is not pushed past one still owed (`dispatchDeviceCommand`):
  * it stays `pending` behind it, and the heartbeat claims both in the order they were created.
  * Two turns keep the order in which they were opened: that of the COMMIT replies as this process reads them. It is
  * the order of the commits when the second was sent after the first was answered; two results recorded at the same
  * time have no order to keep.
  * A send made inside a held DB context waits too, holding its connection: usually for the one claim and
  * socket write ahead of it, and only behind a follow-up to the same agent.
- * Not ordered: sends that do not go through `dispatchCommandToAgent` (with one API process `agentRouting` writes
- * to the socket itself, which is how Wake-on-LAN sends), and sends from another process. A heartbeat claims
- * pending rows oldest first, so it takes a follow-up before a later row; but one that comes while a push has
- * claimed the follow-up and not yet written it gets only the later row.
+ * A send from another API process to an agent whose socket is here is relayed, and the relay consumer waits for
+ * these turns before it writes, within that send's own delivery deadline (#14423). A result over the agent's socket
+ * is handled here, on the owner, so its follow-ups are ordered against every process's sends.
+ * Not ordered: sends that do not go through `dispatchCommandToAgent` or the relay consumer (with one API process
+ * `agentRouting` writes to the socket itself, which is how Wake-on-LAN sends), and a follow-up whose result reached
+ * a process that does not hold the agent's socket (a result over HTTP, or the per-device patch task on a worker):
+ * its turn is taken on that process, which orders that process's sends only. A heartbeat claims pending rows oldest
+ * first, so it takes a follow-up before a later row; but one that comes while a push has claimed the follow-up and
+ * not yet written it gets only the later row, unless its type is one whose order the claim itself keeps
+ * (services/commandOlderInFlight.ts).
  *
  * The WebSocket transport waits for the turn before it acknowledges the result. The REST route cannot: its
  * transaction belongs to the auth middleware and commits after the handler has answered.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -891,5 +892,131 @@ func TestTestRestore_StalledManifestFailsWithStallReason(t *testing.T) {
 	if result.Status != "failed" || strings.Contains(result.Error, "not found") ||
 		!strings.Contains(result.Error, "manifest download stalled") {
 		t.Fatalf("status=%q error=%q, want failed with a manifest-stall reason, not 'not found'", result.Status, result.Error)
+	}
+}
+
+type scratchDownloadProvider struct {
+	*scriptedDownloadProvider
+	t    *testing.T
+	root string
+}
+
+func (p scratchDownloadProvider) DownloadContext(ctx context.Context, remote, local string) error {
+	sweepRestoreScratch(p.root)
+	dir := filepath.Dir(local)
+	if filepath.Dir(dir) != p.root || !strings.HasPrefix(filepath.Base(dir), "restore-run-") {
+		p.t.Errorf("expected %s in live verification scratch, got %s", remote, local)
+	}
+	return p.scriptedDownloadProvider.DownloadContext(ctx, remote, local)
+}
+
+func TestVerifyScratch(t *testing.T) {
+	work := t.TempDir()
+	p := scratchDownloadProvider{newScriptedDownloadProvider(t, "scratch", 1), t, filepath.Join(work, "restore-work")}
+	result, err := VerifyIntegrityWithOptions(t.Context(), p, "scratch", VerifyOptions{WorkRoot: work})
+	if err != nil || result.FilesVerified != 1 {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	if runs, err := filepath.Glob(filepath.Join(work, "restore-work", "restore-run-*")); err != nil || len(runs) != 0 {
+		t.Errorf("verification scratch retained: %v (%v)", runs, err)
+	}
+}
+
+func TestVerifyScratchLegacy(t *testing.T) {
+	dir := t.TempDir()
+	work := t.TempDir()
+	old := time.Now().Add(-25 * time.Hour)
+	keep := []string{"verify-file-01", "verify-manifest-01.json", "verify-manifest-2", "object-123", "verify-file-4294967296", "verify-file-12.bak", "verify-file-abc", "verify-file-"}
+	stale := "verify-file-1079559236"
+	manifest := "verify-manifest-123.json"
+	for _, name := range append(keep, stale, manifest) {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "verify-file-5"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "verify-file-6"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, "verify-file-6"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	keep = append(keep, "verify-file-5", "verify-file-6")
+	if os.Symlink(filepath.Join(dir, keep[0]), filepath.Join(dir, "verify-file-7")) == nil {
+		backdateVerifyLink(t, filepath.Join(dir, "verify-file-7"), old)
+		keep = append(keep, "verify-file-7")
+	}
+	if os.Link(filepath.Join(dir, keep[0]), filepath.Join(dir, "verify-file-8")) == nil {
+		keep = append(keep, "verify-file-8")
+	}
+	if os.Geteuid() >= 0 {
+		public := filepath.Join(dir, "verify-file-9")
+		if err := os.WriteFile(public, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(public, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(public, old, old); err != nil {
+			t.Fatal(err)
+		}
+		keep = append(keep, "verify-file-9")
+		other := filepath.Join(dir, "verify-file-10")
+		if err := os.WriteFile(other, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(other, os.Geteuid()+1, -1); err == nil {
+			if err := os.Chtimes(other, old, old); err != nil {
+				t.Fatal(err)
+			}
+			keep = append(keep, "verify-file-10")
+		} else {
+			t.Logf("another owner unavailable: %v", err)
+		}
+	}
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
+	cleanupRestoreScratch(work, dir)
+	if _, err := os.Lstat(filepath.Join(dir, manifest)); !os.IsNotExist(err) {
+		t.Errorf("manifest retained: %v", err)
+	}
+	if !strings.Contains(logs.String(), "files=2") {
+		t.Errorf("missing summary: %s", logs.String())
+	}
+	if _, err := os.Lstat(filepath.Join(dir, stale)); !os.IsNotExist(err) {
+		t.Errorf("stale file retained: %v", err)
+	}
+	for _, name := range keep {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestVerifyScratchLegacyLinkedRoot(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "temp")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("cannot create a directory symlink: %v", err)
+	}
+	stale := filepath.Join(dir, "verify-file-1")
+	if err := os.WriteFile(stale, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	sweepLegacyVerifyFiles(link)
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale file retained under linked temp root: %v", err)
 	}
 }

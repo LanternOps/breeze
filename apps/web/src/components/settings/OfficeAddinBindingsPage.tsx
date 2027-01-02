@@ -1,9 +1,17 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { handleActionError, runAction } from '../../lib/runAction';
+import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ListPager } from '../shared/list/ListPager';
+import { PageHeader } from '../shared/PageHeader';
+import { SortableTh } from '../shared/SortableTh';
+import { ReadRegion, readBody, useRead } from '../shared/states';
+import { UserLink } from '../remote/UserLink';
+import { useSortedPages } from './useSortedPages';
+import { useTakenOut } from './useTakenOut';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
 type Binding = {
@@ -18,9 +26,7 @@ type Binding = {
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
-function formatDate(value: string): string {
-  return formatDateTime(value);
-}
+const NONE: Binding[] = [];
 
 /**
  * Partner admin surface for the Outlook tech add-in's Entra identity → Breeze
@@ -31,119 +37,97 @@ function formatDate(value: string): string {
  */
 export default function OfficeAddinBindingsPage() {
   const { t } = useTranslation('settings');
-  const [bindings, setBindings] = useState<Binding[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<Binding | null>(null);
   const [revoking, setRevoking] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const response = await fetchWithAuth('/office-addin/bindings');
-      if (response.status === 401) {
-        UNAUTHORIZED();
-        return;
-      }
-      if (!response.ok) throw new Error('load failed');
-      const body = (await response.json()) as { bindings?: Binding[] };
-      setBindings(body.bindings ?? []);
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const read = useRead<Binding[]>(
+    '/office-addin/bindings',
+    async (url, signal) => {
+      const response = await fetchWithAuth(url);
+      if (response.status === 401 && !signal.aborted) UNAUTHORIZED();
+      return (await readBody<{ bindings?: Binding[] }>(response)).bindings ?? [];
+    },
+    { keepOnFailure: (rows) => rows.length > 0 },
+  );
+  const { takeOut, isTakenOut } = useTakenOut(read);
+  const rows = (read.data ?? NONE).filter((binding) => !isTakenOut(binding.id));
+  const list = useSortedPages({
+    rows,
+    testId: 'office-addin-bindings',
+    valueOf: {
+      user: (binding) => binding.userName,
+      tenant: (binding) => binding.entraTenantId,
+      bound: (binding) => Date.parse(binding.createdAt),
+      verified: (binding) => Date.parse(binding.mfaVerifiedAt),
+    },
+  });
 
   const openConfirm = (binding: Binding) => setConfirmTarget(binding);
   const closeConfirm = () => setConfirmTarget(null);
 
   const confirmRevoke = async () => {
     if (!confirmTarget) return;
+    const { id } = confirmTarget;
+    const settle = () => {
+      takeOut(id);
+      setConfirmTarget(null);
+      read.reload();
+    };
     setRevoking(true);
     try {
       await runAction({
-        request: () => fetchWithAuth(`/office-addin/bindings/${confirmTarget.id}`, { method: 'DELETE' }),
+        request: () => fetchWithAuth(`/office-addin/bindings/${id}`, { method: 'DELETE' }),
         errorFallback: t('officeAddinBindings.revokeFailed'),
         successMessage: t('officeAddinBindings.revoked'),
         onUnauthorized: UNAUTHORIZED,
       });
-      setConfirmTarget(null);
-      await load();
+      settle();
     } catch (error) {
+      // Revoked meanwhile: there is nothing left to ask.
+      if (error instanceof ActionError && error.status === 404) settle();
       handleActionError(error, t('officeAddinBindings.revokeFailed'));
     } finally {
       setRevoking(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('officeAddinBindings.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{t('officeAddinBindings.loadFailed')}</p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('officeAddinBindings.retry')}
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('officeAddinBindings.title')}</h1>
-        <p className="text-muted-foreground">{t('officeAddinBindings.description')}</p>
-      </div>
+      <PageHeader title={t('officeAddinBindings.title')} description={t('officeAddinBindings.description')} />
 
-      <div className="overflow-x-auto rounded-md border">
+      <ReadRegion read={read} label={t('officeAddinBindings.title')} errorTitle={t('officeAddinBindings.loadFailed')} layout="rows" testId="office-addin-bindings">
+      {(bindings) => (
+      <div className="rounded-md border">
+      <div className="overflow-x-auto">
         <table className="min-w-full divide-y" data-testid="office-addin-bindings-table">
           <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('officeAddinBindings.user')}</th>
-              <th className="px-4 py-3">{t('officeAddinBindings.entraTenant')}</th>
-              <th className="px-4 py-3">{t('officeAddinBindings.boundOn')}</th>
-              <th className="px-4 py-3">{t('officeAddinBindings.mfaVerified')}</th>
-              <th className="px-4 py-3 text-right">{t('officeAddinBindings.actions')}</th>
+            <tr className="text-left text-xs text-muted-foreground">
+              <SortableTh {...list.column('user', t('officeAddinBindings.user'))} className="px-4 py-3" />
+              <SortableTh {...list.column('tenant', t('officeAddinBindings.entraTenant'))} className="px-4 py-3" />
+              <SortableTh {...list.column('bound', t('officeAddinBindings.boundOn'))} className="px-4 py-3" />
+              <SortableTh {...list.column('verified', t('officeAddinBindings.mfaVerified'))} className="px-4 py-3" />
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('officeAddinBindings.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {bindings.length === 0 ? (
+            {rows.length === 0 ? (
+              // The last one was just revoked: what is left is known once the list was read again.
               <tr>
                 <td colSpan={5} className="px-4 py-12 text-center text-sm text-muted-foreground">
-                  {t('officeAddinBindings.empty')}
+                  {bindings.length === 0 ? t('officeAddinBindings.empty') : read.loading ? t('common:states.loading') : null}
                 </td>
               </tr>
             ) : (
-              bindings.map((binding) => (
+              list.pageRows.map((binding) => (
                 <tr key={binding.id} className="transition hover:bg-muted/40">
                   <td className="px-4 py-3 text-sm">
-                    <div className="font-medium">{binding.userName}</div>
+                    <div className="font-medium"><UserLink id={binding.userId} name={binding.userName} /></div>
                     <div className="text-xs text-muted-foreground">{binding.userEmail}</div>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{binding.entraTenantId}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(binding.createdAt)}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(binding.mfaVerifiedAt)}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDateTime(binding.createdAt)}</td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDateTime(binding.mfaVerifiedAt)}</td>
+                  <td className="sticky right-0 bg-card px-4 py-3 text-right">
                     <button
                       type="button"
                       data-testid={`revoke-binding-${binding.id}`}
@@ -159,35 +143,22 @@ export default function OfficeAddinBindingsPage() {
           </tbody>
         </table>
       </div>
-
-      {confirmTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('officeAddinBindings.confirmTitle')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('officeAddinBindings.confirmBody', { name: confirmTarget.userName })}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={closeConfirm}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('officeAddinBindings.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="confirm-revoke-binding"
-                onClick={() => void confirmRevoke()}
-                disabled={revoking}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('officeAddinBindings.confirmRevoke')}
-              </button>
-            </div>
-          </div>
-        </div>
+      {list.pager && <ListPager {...list.pager} />}
+      </div>
       )}
+      </ReadRegion>
+
+      <ConfirmDialog
+        open={confirmTarget !== null}
+        onClose={closeConfirm}
+        onConfirm={() => void confirmRevoke()}
+        isLoading={revoking}
+        title={t('officeAddinBindings.confirmTitle')}
+        message={t('officeAddinBindings.confirmBody', { name: confirmTarget?.userName ?? '' })}
+        cancelLabel={t('officeAddinBindings.cancel')}
+        confirmLabel={t('officeAddinBindings.confirmRevoke')}
+        confirmTestId="confirm-revoke-binding"
+      />
     </div>
   );
 }

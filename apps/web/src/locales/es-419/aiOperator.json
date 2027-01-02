@@ -13,7 +13,8 @@
     "expired": "Vencida"
   },
   "operatorTaskDetail": {
-    "loading": "Cargando tarea...",
+    "object": "tarea de IA",
+    "back": "Volver a las tareas de IA",
     "agent": "Atendida por {{name}}",
     "requestedBy": "Solicitado por",
     "wispFor": "Wisp para {{name}}",
@@ -35,6 +36,7 @@
       "label": "Estado"
     },
     "phase": {
+      "label": "Fase",
       "investigate": "Investigar",
       "plan": "Planificar",
       "execute": "Ejecutar",
@@ -103,15 +105,16 @@
     },
     "runs": {
       "heading": "Ejecuciones vinculadas",
-      "empty": "Aún no hay ejecuciones vinculadas."
+      "empty": "Aún no hay ejecuciones vinculadas.",
+      "numbered": "Ejecución {{number}}"
     },
     "notFound": {
-      "title": "Tarea no encontrada",
       "description": "Esta tarea no existe o no tienes acceso a ella."
     },
     "errors": {
       "load": "No se pudo cargar la tarea."
-    }
+    },
+    "refreshFailed": "No se pudo actualizar la tarea. Esta página la muestra tal como estaba el {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "Cargando tareas de IA…",
@@ -170,8 +173,13 @@
     "loadFailed": "No se pudieron cargar las tareas.",
     "empty": "Aún no hay tareas de IA.",
     "emptyHint": "Las tareas que inicie desde la Biblioteca, un ticket, un contacto o una alerta aparecen aquí.",
+    "allStates": "Todos los estados",
+    "waitingAny": "En espera o no",
+    "waitingPerson": "Esperando a una persona",
+    "search": "Buscar tareas por propósito u objetivo",
     "loadMore": "Cargar más",
-    "loadMoreFailed": "No se pudieron cargar más tareas."
+    "loadMoreFailed": "No se pudieron cargar más tareas.",
+    "refreshFailed": "No se pudieron actualizar las tareas. La lista las muestra tal como estaban el {{time}}."
   },
   "recipeLibrary": {
     "loading": "Cargando recetas...",
@@ -218,6 +226,8 @@
       "offboard": "Dar de baja a una persona",
       "notEnabled": "Esta receta no está habilitada en esta implementación.",
       "fromDeviceOrAlert": "Inicie esta receta desde un dispositivo o una alerta.",
+      "openDevices": "Abrir dispositivos",
+      "openAlerts": "Abrir alertas",
       "onboard": "Dar de alta a una persona"
     },
     "recipe": {
@@ -233,6 +243,8 @@
   "startRecipe": {
     "title": "Dar de baja a una persona",
     "close": "Cerrar",
+    "unnamedContact": "Contacto sin nombre",
+    "unnamedSite": "Sitio sin nombre",
     "person": {
       "label": "Persona que se va",
       "hintLabel": "Nombre o correo electrónico",
@@ -399,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Vistas de la tarea",
     "tabs": {
       "steps": "Pasos",
       "plan": "Plan de cambios",
@@ -425,6 +436,7 @@
         "effects": "Aprobar y hacer los cambios",
         "manualWork": "Trabajo de la lista de verificación",
         "verifyOutcome": "Verificar el resultado",
+        "observe": "Observar",
         "document": "Redactar el registro",
         "confirmDetails": "Confirmar los datos de la persona nueva",
         "createAccounts": "Aprobar y crear las cuentas",

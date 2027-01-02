@@ -40,6 +40,8 @@ const h = vi.hoisted(() => ({
   failAck: false,
   failRetirementOutbox: false,
   failNextTriggeredPublish: false,
+  /** The next `alert.triggered` publish finds Redis away. */
+  nextPublishFailsWith: null as null | 'EventNotStoredError' | 'DeliveryNotStoredError',
   /** True only while a test's inserting transaction is still open. */
   insideOpenTransaction: false,
 }));
@@ -72,6 +74,11 @@ vi.mock('../../services/eventBus', async (original) => {
       if (h.failNextTriggeredPublish && args[0] === 'alert.triggered') {
         h.failNextTriggeredPublish = false;
         return Promise.reject(new Error('redis down (test)'));
+      }
+      if (h.nextPublishFailsWith && args[0] === 'alert.triggered') {
+        const failure = new actual[h.nextPublishFailsWith]({ type: 'alert.triggered', id: 'test' } as never, new Error('no database (test)'));
+        h.nextPublishFailsWith = null;
+        return Promise.reject(failure);
       }
       return actual.publishEvent(...args);
     }),
@@ -249,9 +256,10 @@ async function seedOrgWithRecipient() {
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
   const site = await createSite({ orgId: org.id });
-  // One active org user, so process-alert has an in-app recipient.
+  // One active org user who may read alerts, so process-alert has an in-app recipient.
   await createUser({
-    partnerId: partner.id, orgId: org.id, withMembership: true, email: `recipient-${randomUUID()}@example.com`,
+    partnerId: partner.id, orgId: org.id, withMembership: true, membershipPermissions: [{ resource: 'alerts', action: 'read' }],
+    email: `recipient-${randomUUID()}@example.com`,
   });
   const [device] = await withSystemDbAccessContext(() => db.insert(devices).values({
     orgId: org.id, siteId: site.id, agentId: `publish-after-commit-${randomUUID()}`,
@@ -548,6 +556,34 @@ runDb('#10926 — alert.triggered reaches process-alert only after the alert row
     await expectDelivered(alertId);
     expect(triggeredPublishes(alertId)).toBe(2);
     expect(pendingDispatch(await readAlert(alertId))).toBeUndefined();
+  });
+
+  it.each([
+    ['could neither be published nor stored', 'EventNotStoredError'],
+    ['reached people, but a failed handler could not be stored', 'DeliveryNotStoredError'],
+  ] as const)('a subject alert whose event %s keeps its row, and a later drain delivers it', async (_what, failure) => {
+    const f = await seedOrgWithRecipient();
+    h.dropAlertDispatch = true;
+    let alertId: string;
+    try {
+      alertId = await createWithTransactionHeldOpen(() => createSourcedAlert({
+        orgId: f.orgId, deviceId: f.deviceId, severity: 'high', title: 'Subject', message: 'Subject',
+        context: { source: 'publish-after-commit-test' }, publisher: 'publish-after-commit-test',
+      }));
+    } finally {
+      h.dropAlertDispatch = false;
+    }
+    // A subject envelope does not carry the flag; any other failed publish deletes its alert.
+    await withSystemDbAccessContext(() => db.execute(sql`
+      UPDATE alerts SET context = context #- '{_subjectDispatch,retryOnPublishFailure}' WHERE id = ${alertId}`));
+    h.nextPublishFailsWith = failure;
+    await drainSubjectAlertOutbox();
+    expect(h.nextPublishFailsWith).toBeNull();
+    expect(pendingDispatch(await readAlert(alertId))).toMatchObject({ failedAttempts: 1 });
+
+    await expireLease(alertId);
+    await drainSubjectAlertOutbox();
+    await expectDelivered(alertId);
   });
 
   it('an alert resolved before its dispatch is never announced as triggered', async () => {

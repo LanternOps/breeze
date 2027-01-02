@@ -18,12 +18,17 @@ const EXISTING_FEATURE_LABEL_KEYS: Partial<Record<ConfigFeatureType, string>> = 
   wake_on_lan: 'policies:configurationPolicies.featureTabs.wakeOnLanTab.title',
 };
 
+/** The key of a configuration-policy feature's name, for who translates it later (search). */
+export function configFeatureLabelKey(featureType: ConfigFeatureType): string {
+  return (
+    EXISTING_FEATURE_LABEL_KEYS[featureType] ??
+    `policies:configurationPolicies.featureNames.${featureType}.label`
+  );
+}
+
 /** The translated name of a configuration-policy feature, read at call time. */
 export function configFeatureLabel(featureType: ConfigFeatureType): string {
-  const key =
-    EXISTING_FEATURE_LABEL_KEYS[featureType] ??
-    `policies:configurationPolicies.featureNames.${featureType}.label`;
-  return i18n.t(/* i18n-dynamic */ key);
+  return i18n.t(/* i18n-dynamic */ configFeatureLabelKey(featureType));
 }
 
 /** The translated name of an assignment level; 'default' is the Breeze Defaults layer. */

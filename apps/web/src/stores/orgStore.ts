@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { fetchWithAuth, registerOrgIdProvider } from './auth';
 import { isGlobalScopeRoute } from '../lib/routeScope';
+import { orgScopeChanged } from '../lib/orgScopeStamp';
 import { fetchAllOrganizations } from '../lib/fetchAllOrganizations';
 import { fetchAllPages } from '../lib/fetchAllPages';
 import { sortByDisplayName } from '../lib/sortByDisplayName';
@@ -49,6 +50,8 @@ export interface Site {
   orgId: string;
   name: string;
   address?: string;
+  /** IANA zone; 'UTC' also when none was ever set (the column's default). */
+  timezone?: string;
   deviceCount: number;
   createdAt: string;
 }
@@ -101,6 +104,13 @@ interface OrgState {
   enrollmentDefaults: ResolvedEnrollmentDefaults | null;
   isLoading: boolean;
   error: string | null;
+  /**
+   * How the last read of the organizations ended without them: `denied` is a
+   * refusal (403), which reading again cannot help. It stays until a read
+   * succeeds, also while a new one runs, and unlike `error` it is never set or
+   * cleared by the reads of partners and sites.
+   */
+  organizationsFailure: 'denied' | 'failed' | null;
   /**
    * Flips true the first time `fetchOrganizations` completes successfully this
    * session (never persisted — resets each load). Lets consumers tell "the org
@@ -165,6 +175,7 @@ export const useOrgStore = create<OrgState>()(
       enrollmentDefaults: null,
       isLoading: false,
       error: null,
+      organizationsFailure: null,
       organizationsLoaded: false,
       serviceManagementMode: 'native',
       recentOrgIds: [],
@@ -276,6 +287,7 @@ export const useOrgStore = create<OrgState>()(
         const { currentPartnerId } = get();
 
         set({ isLoading: true, error: null });
+        let denied = false;
         try {
           // Walk every page (#3446): the server clamps limit to 100, so a
           // single request truncates past-100 tenants. This store feeds the
@@ -287,6 +299,7 @@ export const useOrgStore = create<OrgState>()(
               `/orgs/organizations?page=${page}&limit=${limit}${partnerParam}`
             );
             if (!response.ok) {
+              denied = response.status === 403;
               throw new Error('Failed to fetch organizations');
             }
             return response.json();
@@ -298,6 +311,7 @@ export const useOrgStore = create<OrgState>()(
           set({
             organizations,
             isLoading: false,
+            organizationsFailure: null,
             // The list has now resolved for this session; a still-null org from
             // here on means "zero orgs", not "not loaded yet".
             organizationsLoaded: true
@@ -320,6 +334,7 @@ export const useOrgStore = create<OrgState>()(
         } catch (error) {
           set({
             error: error instanceof Error ? error.message : 'Failed to fetch organizations',
+            organizationsFailure: denied ? 'denied' : 'failed',
             isLoading: false
           });
         }
@@ -395,6 +410,7 @@ export const useOrgStore = create<OrgState>()(
           partners: [],
           organizations: [],
           organizationsLoaded: false,
+          organizationsFailure: null,
           sites: [],
           enrollmentDefaults: null,
           error: null,
@@ -464,6 +480,10 @@ registerOrgIdProvider(() => {
     return null;
   }
   return useOrgStore.getState().currentOrgId;
+});
+
+useOrgStore.subscribe((now, before) => {
+  if (now.currentOrgId !== before.currentOrgId || now.currentPartnerId !== before.currentPartnerId || now.allOrgs !== before.allOrgs) orgScopeChanged();
 });
 
 // Helper to get current organization details

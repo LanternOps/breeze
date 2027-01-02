@@ -4,14 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
-import { ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, renderedRowIds } from './boardTestKit';
+import { ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, renderedRowIds, signInForBoard } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock, keepHashAcrossOrgSwitch: () => () => {} }));
 // The workspace (OrgSwitcher) selection and the partner's Service Management
 // mode, read through store selectors; mutate per test before rendering.
 const store = vi.hoisted(() => ({
@@ -52,12 +56,13 @@ const listGets = () => fetchMock.mock.calls.filter(([url, init]) => String(url).
 /** Drag the desktop row with `sourceId` onto the row with `targetId`. */
 function drag(sourceId: string, targetId: string) {
   const dataTransfer = { effectAllowed: '', setData: vi.fn(), dropEffect: '' };
-  fireEvent.dragStart(desktop().getByTestId(`org-board-row-${sourceId}`), { dataTransfer });
-  fireEvent.dragOver(desktop().getByTestId(`org-board-row-${targetId}`), { dataTransfer });
-  fireEvent.drop(desktop().getByTestId(`org-board-row-${targetId}`), { dataTransfer });
+  fireEvent.dragStart(desktop().getByTestId(`org-board-table-row-${sourceId}`), { dataTransfer });
+  fireEvent.dragOver(desktop().getByTestId(`org-board-table-row-${targetId}`), { dataTransfer });
+  fireEvent.drop(desktop().getByTestId(`org-board-table-row-${targetId}`), { dataTransfer });
 }
 
 beforeEach(() => {
+  signInForBoard();
   vi.useFakeTimers();
   fetchMock.mockReset();
   toastMock.mockReset();
@@ -154,7 +159,7 @@ describe('OrganizationsBoardPage — a failed reorder reconciles with the server
     await flush();
     expect(releaseGet).toBeDefined();
     expect(renderedRowIds()).toHaveLength(3);
-    expect(screen.queryByTestId('org-board-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('org-board-state-loading')).not.toBeInTheDocument();
     releaseGet!();
     await flush();
     expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id]);

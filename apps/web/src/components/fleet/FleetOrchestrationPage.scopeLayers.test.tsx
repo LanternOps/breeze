@@ -83,7 +83,7 @@ function setSwitcher(orgId: string | null) {
   });
 }
 
-const runPanel = () => document.querySelector('[role="dialog"][aria-label="Remediation run"]');
+const runPanel = () => screen.queryByRole('dialog', { name: 'Remediation run' });
 const writes = () =>
   fetchWithAuthMock.mock.calls.filter(([, init]) => {
     const method = (init as RequestInit | undefined)?.method?.toUpperCase();
@@ -118,7 +118,7 @@ async function openRunOverDrawer() {
   fireEvent.click(remediate);
   fireEvent.click(await screen.findByTestId('fix-picker-start'));
   await waitFor(() => expect(runPanel()).not.toBeNull());
-  expect(document.activeElement).toBe(runPanel());
+  await waitFor(() => expect(document.activeElement).toBe(runPanel()));
   return remediate;
 }
 
@@ -138,7 +138,7 @@ describe('switching organization with the run panel open over the finding drawer
     // Focus is not left in a closed layer: whatever holds it is still in the page.
     const active = document.activeElement;
     expect(active === document.body || (active as Element).isConnected).toBe(true);
-    expect(active?.closest('[data-testid="finding-drawer"], [aria-label="Remediation run"]') ?? null).toBeNull();
+    expect(active?.closest('[data-testid="finding-drawer"], [data-testid="run-progress"]') ?? null).toBeNull();
 
     // Nothing traps it any more: Tab from the page start reaches the page itself.
     (document.activeElement as HTMLElement | null)?.blur?.();

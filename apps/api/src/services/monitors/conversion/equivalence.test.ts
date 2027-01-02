@@ -179,7 +179,7 @@ it.each([false, true])('preserves unrelated attachments and carries open alerts,
     { scope: 'organization', user: { id: 'actor' }, canAccessOrg: () => true } as never);
   expect(result).toEqual({ conversionIds: ['conversion'], retired: 1, monitorsCreated: reuse ? 0 : 1 });
   if (reuse) expect(createMonitorDefinition).not.toHaveBeenCalled();
-  else expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization', orgId: 'org' }), expect.anything(), { heldDeliveryChannelIds: expect.any(Array) }, tx);
+  else expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization', orgId: 'org' }), expect.anything(), { heldDeliveryChannelIds: expect.any(Array), heldActions: expect.any(Array) }, tx);
   expect(writes.find((w) => w.table === configPolicyFeatureLinks)?.values.inlineSettings.items).toEqual([
     { monitorId: 'keep-monitor', enabled: false, overrides: { value: 90 }, sortOrder: 5 },
     { monitorId: 'new-monitor', enabled: true, overrides: null, sortOrder: 6 },
@@ -194,4 +194,47 @@ it.each([false, true])('preserves unrelated attachments and carries open alerts,
   expect(writes.find((w) => w.table === monitorConversions)?.values.previewHash).toBe('authorized-freshness-hash');
   expect(writes[alertWrite]!.values).not.toHaveProperty('orgId');
   expect(alertWrite).toBeLessThan(writes.findIndex((w) => w.table === configPolicyAlertRules));
+});
+
+/** A transaction that stores nothing, enough for one source to become one monitor. */
+function stagingTx() {
+  const tx: any = {
+    select: () => { const chain: any = { from: () => chain, where: () => chain, limit: async () => [], for: () => chain, then: (yes: any, no: any) => Promise.resolve([]).then(yes, no) }; return chain; },
+    insert: (table: unknown) => ({ values: () => {
+      const rows = table === monitorConversions ? [{ id: 'conversion' }] : [{ id: 'row' }];
+      const chain: any = { returning: async () => rows, then: (yes: any, no: any) => Promise.resolve(rows).then(yes, no) };
+      chain.onConflictDoNothing = () => chain;
+      return chain;
+    } }),
+    update: () => ({ set: () => ({ where: () => ({ returning: async () => [{ id: 'rule' }], then: (yes: any, no: any) => Promise.resolve([]).then(yes, no) }) }) }),
+  };
+  tx.transaction = async (fn: any) => fn(tx);
+  return tx;
+}
+
+describe('who a conversion judges (the monitor service reads the saver\'s own rights)', () => {
+  const caller = { scope: 'organization', user: { id: 'actor' }, canAccessOrg: () => true } as never;
+  const plan = { policy: { id: 'policy', orgId: 'org', partnerId: null } as never, inheritanceMode: 'replace' as const,
+    bySource: [{ sourceTable: 'config_policy_alert_rules' as const, sourceId: 'rule', monitors: [proposed()] }] };
+  beforeEach(() => {
+    vi.mocked(createMonitorDefinition).mockReset();
+    vi.mocked(createMonitorDefinition).mockResolvedValue({ ...proposed(), id: 'new-monitor', compiledAlertRuleId: 'compiled-rule', orgId: 'org', partnerId: null } as never);
+    vi.mocked(resolveLegacyBaseline).mockResolvedValue({ rules: [], monitoring: null });
+    vi.mocked(resolveMonitorsForDevice).mockResolvedValue({ kind: 'resolved', monitors: [] });
+    vi.mocked(loadPolicySources).mockResolvedValue({ policy: { id: 'policy', orgId: 'org', partnerId: null },
+      links: { monitors: { id: 'link', inheritance: 'replace', items: [] } },
+      inlineRules: [{ id: 'rule' }], watches: [], standaloneAutomations: [], policyAutomations: [] } as never);
+  });
+
+  it('the comparison, which it rolls back, says so to the monitor service', async () => {
+    await computeEquivalence(plan, [], caller, undefined, stagingTx());
+    expect(createMonitorDefinition).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createMonitorDefinition).mock.calls[0]![2]).toMatchObject({ rolledBackTrial: true });
+  });
+
+  it('the conversion that is kept does not', async () => {
+    await applyProposalInTx(stagingTx(), plan, caller);
+    expect(createMonitorDefinition).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createMonitorDefinition).mock.calls[0]![2]).not.toHaveProperty('rolledBackTrial');
+  });
 });

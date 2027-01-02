@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Impossible de récupérer l’automatisation",
+      "fetch": "Impossible de charger la tâche",
       "generic": "Une erreur est survenue",
-      "save": "Impossible d’enregistrer l’automatisation",
+      "save": "Impossible d’enregistrer la tâche",
       "invalidTarget": "La cible d'appareils n'est pas valide : {{detail}}"
     },
-    "loading": "Chargement de l’automatisation...",
+    "loading": "Chargement de la tâche...",
     "breadcrumb": {
       "automations": "Tâches",
-      "new": "Nouvelle automatisation",
-      "edit": "Modifier l’automatisation"
+      "new": "Nouvelle tâche",
+      "edit": "Modifier la tâche"
     },
     "title": {
-      "create": "Créer une automatisation",
-      "edit": "Modifier l’automatisation"
+      "create": "Créer une tâche",
+      "edit": "Modifier la tâche"
     },
     "description": {
-      "create": "Créez un workflow automatisé avec déclencheurs, conditions et actions.",
-      "edit": "Modifiez la configuration de l’automatisation."
+      "create": "Créez une tâche avec un déclencheur, des conditions et des actions.",
+      "edit": "Modifiez ce que fait la tâche et quand elle s’exécute."
     },
     "managed": {
       "title": "Gérée par un agent IA",
-      "description": "Cette automatisation est maintenue par son agent IA. Configurez plutôt l’agent."
+      "description": "Cette tâche est maintenue par son agent IA. Configurez plutôt l’agent."
     },
     "actions": {
-      "create": "Créer l’automatisation",
+      "create": "Créer la tâche",
       "saveChanges": "Enregistrer les modifications",
       "backToAutomations": "Retour aux tâches"
-    }
+    },
+    "saved": "Tâche « {{name}} » enregistrée"
   },
   "automationForm": {
     "cron": {
@@ -45,6 +46,13 @@
       "everyMinute": "Toutes les minutes",
       "everyNMinutes": "Toutes les {{count}} minutes",
       "everyHourAtMinute": "Toutes les heures à la minute {{minute}}",
+      "everyDayAt": "Tous les jours à {{times}}",
+      "onWeekdays": "Chaque {{days}} à {{times}}",
+      "onMonthDay": "Le jour {{day}} de chaque mois à {{times}}",
+      "onMonthDays": "Les jours {{days}} de chaque mois à {{times}}",
+      "exceptShortMonths": "{{schedule}}, sauf les mois qui n’ont pas ce jour",
+      "skippingMissingDays": "{{schedule}} ; les jours qui n’existent pas dans un mois sont omis",
+      "timezone": "Fuseau horaire : {{timezone}}",
       "quickPresets": "Préréglages rapides :",
       "presets": {
         "everyFifteenMin": "Toutes les 15 min",
@@ -61,8 +69,9 @@
     },
     "validation": {
       "valueRequired": "La valeur est obligatoire",
-      "nameRequired": "Le nom de l’automatisation est obligatoire",
-      "actionRequired": "Au moins une action est obligatoire"
+      "nameRequired": "Le nom de la tâche est requis",
+      "actionRequired": "Au moins une action est obligatoire",
+      "failureChannelRequired": "« Arrêter et notifier » nécessite un canal. Choisissez-en un ou sélectionnez une autre option ci-dessus."
     },
     "triggerTypes": {
       "schedule": {
@@ -127,19 +136,22 @@
     "failure": {
       "stop": {
         "label": "Arrêter l’exécution",
-        "description": "Arrêter toutes les actions restantes"
+        "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes ne s’exécutent pas sur cet appareil."
       },
       "continue": {
         "label": "Continuer",
-        "description": "Continuer avec les actions restantes"
+        "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes s’exécutent quand même sur cet appareil."
       },
       "notify": {
-        "label": "Notifier et continuer",
-        "description": "Envoyer une notification et continuer"
-      }
+        "label": "Arrêter et notifier",
+        "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes ne s’exécutent pas sur cet appareil et le canal ci-dessous est averti.",
+        "alsoNotified": "Également notifiés :",
+        "removeChannel": "Ne plus notifier {{name}}"
+      },
+      "meaning": "Seule une action qui ne peut pas être lancée ou envoyée compte comme un échec ; une action ignorée à cause d’un appareil hors ligne (avec l’option Ignorer), d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une action fait ensuite sur l’appareil n’arrête rien et n’avertit personne. Lorsqu’un appareil hors ligne est laissé de côté avec l’option Ignorer, les actions restantes ne s’exécutent sur cet appareil qu’avec Continuer."
     },
     "actions": {
-      "saveAutomation": "Enregistrer l’automatisation",
+      "saveAutomation": "Enregistrer la tâche",
       "copyUrl": "Copier l’URL",
       "addCondition": "Ajouter une condition",
       "addAction": "Ajouter une action",
@@ -148,11 +160,12 @@
     "scope": {
       "title": "Périmètre",
       "allOrganizations": "Toutes les organisations",
-      "partnerWide": "(automatisation à l’échelle du partenaire)",
-      "organizationOnly": "Cette organisation uniquement"
+      "partnerWide": "(tâche à l’échelle du partenaire)",
+      "organizationOnly": "Cette organisation uniquement",
+      "orgUnset": "Avant d’enregistrer, choisissez l’organisation à laquelle appartient cette tâche."
     },
     "fields": {
-      "name": "Nom de l’automatisation",
+      "name": "Nom de la tâche",
       "cronExpression": "Expression cron",
       "eventType": "Type d’événement",
       "webhookUrl": "URL du webhook",
@@ -166,6 +179,7 @@
       "command": "Commande",
       "whenOffline": "Si l'appareil est hors ligne",
       "software": "Logiciel",
+      "scheduleTimezone": "Fuseau horaire",
       "failureNotificationChannel": "Canal de notification d’échec",
       "actionType": "Type d'action"
     },
@@ -176,7 +190,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Le travail en file d'attente attend l'appareil et s'exécute à sa prochaine connexion, ou expire après 7 jours. Ignorer fait échouer l'étape immédiatement."
+      "whenOffline": "Le travail en file d'attente attend l'appareil et s'exécute à sa prochaine connexion, ou expire après 7 jours. Ignorer laisse l'appareil de côté : l'étape est enregistrée comme ignorée, pas comme échouée. Avec Arrêter l’exécution ou Arrêter et notifier, les actions suivantes sont aussi ignorées sur cet appareil ; avec Continuer, elles s’exécutent quand même."
     },
     "placeholders": {
       "name": "Contrôle de maintenance quotidien",
@@ -214,7 +228,19 @@
       "noActions": "Aucune action définie. Cliquez sur \"Ajouter une action\" pour en créer une."
     },
     "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des appareils précis ou des groupes d'appareils d'une organisation, ce qui n'est pas pris en charge. Retirez-les ou remplacez la cible par Tous les appareils, les groupes d'appareils du partenaire ou un filtre avancé avant d'enregistrer.",
-    "groupsTargetEmpty": "Sélectionnez au moins un groupe d'appareils ou remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer."
+    "groupsTargetEmpty": "Sélectionnez au moins un groupe d'appareils ou remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer.",
+    "channels": {
+      "loadFailed": "Impossible de charger les canaux de notification.",
+      "removedAction": "Ce canal de notification n’existe plus. Choisissez-en un autre ou retirez l’action avant d’enregistrer.",
+      "removedFailure": "Ce canal de notification n’existe plus. Choisissez-en un autre avant d’enregistrer.",
+      "removedOther": "N’existe plus : retirez-le avant d’enregistrer."
+    },
+    "lists": {
+      "reading": "Lecture d’autres entrées : {{shown}} sur {{total}} pour l’instant.",
+      "failedPart": "Seulement {{shown}} entrées sur {{total}} ont pu être lues. Les autres ne sont pas proposées ici.",
+      "changed": "La liste a changé pendant la lecture. Il peut manquer une entrée."
+    },
+    "notInList": "{{name}} (absent de la liste)"
   },
   "automationList": {
     "elevated": "Privilèges élevés",
@@ -224,14 +250,16 @@
       "hoursAgo": "Il y a {{count}} h",
       "daysAgo": "Il y a {{count}} j"
     },
-    "title": "Automatisations",
-    "summary": "{{shown}} sur {{total}} automatisations",
-    "searchPlaceholder": "Rechercher des automatisations...",
+    "title": "Tâches",
+    "summary": "{{shown}} sur {{total}} tâches",
+    "object": "tâches",
+    "sortCut": "Seule une partie des tâches a été lue ; elles ne peuvent donc pas être triées.",
+    "searchPlaceholder": "Rechercher des tâches...",
     "filters": {
       "allTriggers": "Tous les déclencheurs",
-      "allStatus": "Tous les statuts",
       "triggerLabel": "Déclencheur",
-      "statusLabel": "État"
+      "statusLabel": "État",
+      "notHere": "Cette liste ne peut être filtrée que par un statut à la fois."
     },
     "trigger": {
       "schedule": "Planification",
@@ -243,29 +271,36 @@
       "trigger": "Déclencheur",
       "lastRun": "Dernière exécution"
     },
-    "empty": "Aucune automatisation trouvée. Essayez d’ajuster votre recherche ou vos filtres.",
-    "partnerWideTitle": "Automatisation à l’échelle du partenaire — s’applique à toutes les organisations",
+    "empty": "Il n’y a pas encore de tâches ici.",
+    "read": {
+      "reading": "Lecture des tâches : {{read}} sur {{total}} pour l’instant.",
+      "limit": "Les {{read}} tâches modifiées le plus récemment, sur {{total}}. La recherche, les onglets et les filtres ne portent que sur celles-ci.",
+      "monitors": "{{count}} d’entre elles appartiennent à un moniteur et ne figurent pas ici.",
+      "monitors_one": "{{count}} d’entre elles appartient à un moniteur et ne figure pas ici.",
+      "monitors_other": "{{count}} d’entre elles appartiennent à un moniteur et ne figurent pas ici.",
+      "failed": "Seulement {{read}} tâches sur {{total}} ont pu être lues. La recherche, les onglets et les filtres ne portent que sur celles-ci.",
+      "changed": "La liste a changé pendant la lecture. Il peut manquer une tâche.",
+      "emptySoFar": "Aucun résultat dans les {{read}} tâches lues pour l’instant. La lecture du reste est en cours.",
+      "emptyPart": "Aucun résultat dans les {{read}} tâches lues. Il peut y en avoir un dans les autres."
+    },
+    "partnerWideTitle": "Tâche à l’échelle du partenaire : s’applique à toutes les organisations",
+    "partnerWideLocked": "Cette tâche s’applique à toutes les organisations. Seule une personne ayant accès à toutes peut la modifier ou l’exécuter.",
     "allOrgs": "À l’échelle du partenaire",
     "managedByAgent": "Gérée par un agent IA",
-    "managedByAgentHint": "Cette automatisation est maintenue par son agent IA. Configurez plutôt l’agent.",
+    "managedByAgentHint": "Cette tâche est maintenue par son agent IA. Configurez plutôt l’agent.",
+    "runDisabled": "Cette tâche est désactivée. Activez-la pour l’exécuter.",
     "never": "Jamais",
     "actions": {
-      "viewHistory": "Voir l’historique",
-      "runNow": "Exécuter maintenant",
-      "runHistory": "Historique d’exécution"
+      "runHistory": "Historique d’exécution",
+      "runNowNamed": "Exécuter « {{name}} » maintenant",
+      "enabledNamed": "« {{name}} » est activée"
     },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
-    },
-    "status": {
-      "idle": "Inactif",
-      "running": "En cours",
-      "success": "Réussi",
-      "failed": "Échec",
-      "partial": "Partiel",
-      "skipped": "Ignorée"
-    }
+    "movedToFlows": "{{formatted}} autres déplacées vers Flux",
+    "movedToFlows_one": "{{formatted}} autre déplacée vers Flux",
+    "movedToFlows_other": "{{formatted}} autres déplacées vers Flux",
+    "managedByAgents": "{{formatted}} autres gérées par des agents IA",
+    "managedByAgents_one": "{{formatted}} autre gérée par un agent IA",
+    "managedByAgents_other": "{{formatted}} autres gérées par des agents IA"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -311,7 +346,10 @@
     "title": "Historique d’exécution",
     "summary": "{{shown}} sur {{total}} exécutions",
     "filters": {
-      "allStatus": "Tous les statuts"
+      "allStatus": "Tous les statuts",
+      "allTriggers": "Tous les déclencheurs",
+      "trigger": "Déclencheur",
+      "triggerLoadedOnly": "Le filtre de déclencheur porte sur les exécutions chargées jusqu'ici. Chargez-en davantage pour chercher dans les exécutions plus anciennes."
     },
     "status": {
       "success": "Réussi",
@@ -366,31 +404,55 @@
     "notAdmitted_other": "{{count}} propositions non admises",
     "summaryMore": "Exécutions affichées : {{shown}}. Des exécutions plus anciennes sont disponibles.",
     "loading": "Chargement…",
-    "noMatch": "Aucune exécution chargée n'a ce statut."
+    "noMatch": "Aucune exécution chargée n'a ce statut.",
+    "trigger": {
+      "label": "Déclencheur",
+      "daily": "tous les jours à {{time}}",
+      "schedule": "Planification, {{when}}",
+      "scheduleBare": "Planification",
+      "event": "Événement",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Déclencheur inconnu",
+      "eventType": {
+        "cameOnline": "Passé en ligne",
+        "wentOffline": "Passé hors ligne",
+        "enrolled": "Inscrit",
+        "alertTriggered": "Alerte déclenchée",
+        "alertResolved": "Alerte résolue"
+      }
+    },
+    "counters": "{{covered}} événements couverts, {{dropped}} abandonnés au cours des 7 derniers jours",
+    "countersUnavailable": "Le nombre d'événements abandonnés n'est pas disponible pour le moment.",
+    "rateLimitWarning": "La limite de débit a fait abandonner des événements au cours du dernier jour",
+    "rateLimitNote": "Les déclencheurs d'événements sont soumis à une limite de débit. Les événements au-delà de la limite sont abandonnés et comptés dans l'historique des exécutions."
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Automatisation sans titre"
+      "untitled": "Tâche sans titre"
     },
     "errors": {
-      "fetch": "Impossible de récupérer les automatisations",
+      "fetch": "Impossible de charger les tâches",
       "generic": "Une erreur est survenue",
-      "run": "Impossible d’exécuter l’automatisation",
-      "enable": "Impossible d’activer l’automatisation",
-      "disable": "Impossible de désactiver l’automatisation",
-      "delete": "Impossible de supprimer l’automatisation"
+      "run": "Impossible d’exécuter la tâche",
+      "enable": "Impossible d’activer la tâche",
+      "disable": "Impossible de désactiver la tâche",
+      "delete": "Impossible de supprimer la tâche"
     },
-    "loading": "Chargement des automatisations...",
+    "loading": "Chargement des tâches...",
+    "refreshFailed": "La liste n’a pas pu être relue. Elle montre les tâches telles qu’elles étaient avant.",
+    "link": {
+      "missing": "La tâche de ce lien n’est pas ici. Elle a été supprimée, appartient à un moniteur, ou vous n’y avez pas accès.",
+      "failed": "La tâche de ce lien n’a pas pu être lue."
+    },
     "title": "Tâches",
-    "description": "Automatisations planifiées, à la demande, par webhook et par événement.",
+    "description": "Tâches planifiées, à la demande, par webhook et par événement.",
     "actions": {
-      "new": "Nouvelle automatisation",
-      "deleting": "Suppression…"
+      "new": "Nouvelle tâche"
     },
     "deleteDialog": {
-      "title": "Supprimer l’automatisation",
-      "confirmPrefix": "Voulez-vous vraiment supprimer",
-      "confirmSuffix": "Cette action est irréversible."
+      "title": "Supprimer la tâche",
+      "message": "Supprimer « {{name}} » ? Cette action est irréversible."
     },
     "tabs": {
       "ariaLabel": "Types de tâches",
@@ -399,12 +461,30 @@
       "on-demand": "À la demande",
       "webhooks": "Webhooks",
       "event-rules": "Flux d'alertes"
+    },
+    "run": {
+      "started": "L’exécution de « {{name}} » a démarré.",
+      "noDevices": "« {{name}} » ne s’est exécutée sur aucun appareil : sa cible n’en contient aucun pour le moment.",
+      "starting": "Démarrage…",
+      "view": "Voir l’exécution",
+      "noAnswer": "Aucune réponse n’a été reçue pour l’exécution de « {{name}} ». Elle a peut-être démarré : consultez son historique d’exécution avant de la relancer.",
+      "viewHistory": "Voir l’historique d’exécution"
+    },
+    "toast": {
+      "enabled": "« {{name}} » activée",
+      "disabled": "« {{name}} » désactivée",
+      "deleted": "« {{name}} » supprimée",
+      "deletedWithFlow_one": "« {{name}} » supprimée. Le flux d’où la tâche avait été remise est désactivé.",
+      "deletedWithFlow_other": "« {{name}} » supprimée. Les {{count}} flux d’où la tâche avait été remise sont désactivés."
     }
   },
   "executionDetails": {
     "output": {
       "emptyMarker": "(vide)",
       "noOutput": "Aucune sortie",
+      "loading": "Chargement de la sortie…",
+      "loadFailed": "La sortie n'a pas pu être chargée.",
+      "waiting": "Cette exécution n'est pas terminée. Sa sortie s'affichera ici à la fin.",
       "purged": "Sortie supprimée après la période de conservation ({{date}})",
       "title": "Sortie",
       "stdout": "Sortie standard (stdout)",
@@ -431,7 +511,10 @@
         "marker_too_large": "Le marqueur a dépassé la limite de taille",
         "forbidden_key": "La clé n'est pas autorisée",
         "envelope_unparseable": "Le résultat structuré n'a pas pu être analysé",
-        "envelope_unsupported_version": "Le résultat structuré utilise une version non prise en charge"
+        "envelope_unsupported_version": "Le résultat structuré utilise une version non prise en charge",
+        "too_short": "La valeur est plus courte que ce que le champ autorise",
+        "pattern_mismatch": "La valeur ne respecte pas le modèle du champ",
+        "required": "Le champ est obligatoire et ne peut pas être vidé"
       }
     },
     "actions": {
@@ -448,17 +531,20 @@
       "queued": "Le script est en file d'attente pour être envoyé à l'appareil",
       "queuedAwaitingPickup": "Aucune session d'agent active ne l'a encore récupéré. Le script sera livré lors du prochain contact de l'agent de l'appareil.",
       "deviceOffline": "L'appareil est hors ligne. Le script sera livré lorsqu'il se reconnectera.",
+      "notPickedUp": "L'appareil n'a pas récupéré cette exécution à temps.",
       "cancelling": "Arrêt demandé — en attente de confirmation de l'appareil.",
       "cancelled": "Le script a été arrêté sur l'appareil",
       "cancelledBeforeDelivery": "Annulé avant d’atteindre l’appareil – rien n’a été exécuté"
     },
     "fields": {
       "startedAt": "Démarré le",
+      "requestedAt": "Demandé le",
       "duration": "Durée",
       "durationNotRun": "Non exécuté",
       "exitCode": "Code de sortie",
       "completedAt": "Terminé le",
-      "runAs": "Contexte d’exécution"
+      "runAs": "Contexte d’exécution",
+      "parameters": "Paramètres"
     },
     "status": {
       "running": "En cours…",
@@ -481,7 +567,7 @@
     "relativeTime": {
       "yesterday": "Hier {{time}}"
     },
-    "searchPlaceholder": "Rechercher...",
+    "searchPlaceholder": "Rechercher dans cette page…",
     "filters": {
       "allStatus": "Tous les statuts",
       "allTime": "Toute la période",
@@ -508,28 +594,59 @@
       "queuedOffline": "En file d'attente — appareil hors ligne",
       "queuedAwaitingPickup": "En file d'attente — en attente de récupération"
     },
-    "summary": "{{shown}} sur {{total}}",
     "headers": {
       "script": "Script",
       "started": "Démarré",
+      "completed": "Terminée le",
       "duration": "Durée",
-      "exitCode": "Code de sortie"
+      "exitCode": "Code de sortie",
+      "lastOutput": "Dernière sortie"
     },
     "empty": "Aucune exécution trouvée. Essayez d’ajuster vos filtres.",
+    "noneYet": "Ce script n’a pas encore été exécuté.",
+    "object": "exécutions de scripts",
+    "requested": "Demandée {{time}}",
+    "expires": "Expire {{when}}",
+    "pageOnly": {
+      "note": "La recherche, la période, le tri et « Arrêt en cours » ne portent que sur les {{count}} exécutions de cette page : {{shown}} affichées. Les autres statuts sont cherchés dans toutes les exécutions.",
+      "empty": "Aucune exécution de cette page ne correspond. Il peut y en avoir une dans les autres pages."
+    },
     "actions": {
       "viewDetails": "Voir les détails",
       "stop": "Arrêter",
       "forceStop": "Arrêter immédiatement",
       "confirmStopTitle": "Arrêter cette exécution ?",
-      "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
-    },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
+      "confirmStopOnDevice": "Vous êtes sur le point d’arrêter {{script}} sur {{device}}.",
+      "stopRules": "Une exécution que l’appareil n’a pas encore reçue ne sera pas lancée. Sinon, Breeze demande à l’appareil de l’arrêter, ce qui peut prendre quelques secondes. Un appareil hors ligne reçoit la demande s’il se reconnecte dans les 2 heures. « Arrêter immédiatement » ignore le délai de grâce : l’appareil met fin au processus dès qu’il reçoit la demande."
     },
     "errors": {
       "noLongerCancellable": "Cette exécution est déjà terminée et ne peut plus être arrêtée.",
       "cancelFailed": "Impossible d'arrêter l'exécution."
+    },
+    "stopMany": {
+      "action": "Arrêter les exécutions",
+      "title_one": "Arrêter {{count}} exécution ?",
+      "title_other": "Arrêter {{count}} exécutions ?",
+      "message": "Vous êtes sur le point d’arrêter {{script}} sur ces appareils.",
+      "messageOnDevice": "Vous êtes sur le point d’arrêter ces scripts sur {{device}}.",
+      "states": "En cours : {{running}}. En attente de l’appareil : {{waiting}}. Appareil hors ligne : {{offline}}.",
+      "hasEnded": "Cette exécution est terminée.",
+      "result": "Arrêt de {{script}} : {{result}}",
+      "resultOnDevice": "Arrêt des exécutions sur {{device}} : {{result}}",
+      "asked_one": "Arrêt demandé pour {{count}} exécution.",
+      "asked_other": "Arrêt demandé pour {{count}} exécutions.",
+      "stopped_one": "{{count}} arrêtée.",
+      "stopped_other": "{{count}} arrêtées.",
+      "alreadyStopping_one": "{{count}} était déjà en cours d’arrêt.",
+      "alreadyStopping_other": "{{count}} étaient déjà en cours d’arrêt.",
+      "ended_one": "{{count}} était déjà terminée.",
+      "ended_other": "{{count}} étaient déjà terminées.",
+      "unconfirmed_one": "{{count}} sans confirmation de l’arrêt.",
+      "unconfirmed_other": "{{count}} sans confirmation de l’arrêt.",
+      "failed_one": "{{count}} n’a pas pu être arrêtée : {{reason}}",
+      "failed_other": "{{count}} n’ont pas pu être arrêtées : {{reason}}",
+      "noAnswer_one": "Pas de réponse pour {{count}} : l’arrêt a peut-être été demandé. Vérifiez son statut.",
+      "noAnswer_other": "Pas de réponse pour {{count}} : l’arrêt a peut-être été demandé. Vérifiez leur statut."
     }
   },
   "scriptAiInput": {
@@ -605,7 +722,7 @@
     },
     "deleteDialog": {
       "title": "Supprimer la catégorie",
-      "description": "Cela supprimera la catégorie et ses sous-catégories. Les scripts resteront mais ne seront plus catégorisés."
+      "message": "Supprimer « {{name}} » et ses sous-catégories ? Les scripts sont conservés, mais n’ont plus de catégorie."
     },
     "status": {
       "active": "Actif",
@@ -616,21 +733,29 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Impossible de récupérer le script",
-      "generic": "Une erreur est survenue",
       "save": "Impossible d’enregistrer le script",
       "duplicate": "Impossible de dupliquer le script"
     },
     "toast": {
       "created": "Script créé",
-      "saved": "Script enregistré"
+      "saved": "Script enregistré",
+      "duplicated": "Copie créée. Vous modifiez maintenant la copie.",
+      "copyMade": "Copie créée. Elle se trouve dans la liste des scripts."
     },
-    "loading": "Chargement du script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Retour aux scripts",
       "executionHistory": "Historique d’exécution",
       "duplicate": "Dupliquer",
+      "run": "Exécuter sur des appareils",
       "create": "Créer le script",
       "saveChanges": "Enregistrer les modifications"
+    },
+    "runUnsaved": "Enregistrez vos modifications pour exécuter le script : une exécution utilise la version enregistrée.",
+    "duplicateUnsaved": {
+      "title": "Dupliquer sans vos modifications ?",
+      "message": "La copie reprend la version enregistrée de ce script. Vos modifications non enregistrées sont perdues, car la page passe à la copie.",
+      "confirm": "Abandonner et dupliquer"
     },
     "breadcrumb": {
       "scripts": "Scripts",
@@ -645,7 +770,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Veuillez sélectionner au moins un appareil",
-      "executionFailed": "Échec de l’exécution"
+      "executionFailed": "Échec de l’exécution",
+      "sitesUnread": "Les sites n’ont pas pu être chargés ; les appareils ne peuvent pas être filtrés par site.",
+      "sitesForbidden": "Vous n’avez pas accès aux sites ; les appareils ne peuvent pas être filtrés par site."
     },
     "title": "Exécuter le script",
     "fields": {
@@ -682,12 +809,29 @@
     "status": {
       "maintenance": "Maintenance"
     },
+    "advancedFilter": {
+      "incomplete": "Complétez chaque condition pour appliquer le filtre, ou fermez Filtres avancés pour choisir sans lui. D’ici là, aucun appareil ne peut être choisi et le script ne peut pas être exécuté.",
+      "outside": "Hors des filtres",
+      "notLoaded": "Pas parmi les appareils chargés jusqu’ici",
+      "selectedOutside_one": "{{count}} appareil sélectionné est hors des filtres. Il reste sélectionné et le script s’exécutera dessus.",
+      "selectedOutside_other": "{{count}} appareils sélectionnés sont hors des filtres. Ils restent sélectionnés et le script s’exécutera dessus.",
+      "listChanged": "Les appareils correspondants ont changé pendant le chargement. Réessayez.",
+      "tooLarge": "Ce filtre contient trop de conditions ou de groupes imbriqués pour être appliqué ici. Supprimez-en quelques-uns.",
+      "removedOutside_one": "{{count}} appareil sélectionné hors des filtres a été retiré de la sélection.",
+      "removedOutside_other": "{{count}} appareils sélectionnés hors des filtres ont été retirés de la sélection.",
+      "tooManyConditions": "Filtres avancés peut contenir ici au plus {{left}} conditions. Un filtre en compte au plus {{max}}, et la recherche, le statut et le système d’exploitation utilisent les autres. Supprimez quelques conditions."
+    },
     "matchCount": "{{count}} correspondance",
     "empty": {
       "noCompatibleDevices": "Aucun appareil compatible trouvé. Ce script nécessite {{os}}.",
       "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — afficher tous les appareils pour l'inclure.",
       "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — afficher tous les appareils pour les inclure.",
       "showAllDevices": "Afficher tous les appareils"
+    },
+    "leftOut": {
+      "some": "Seuls les appareils à l’état « {{status}} » sont affichés.",
+      "counted_one": "Seuls les appareils à l’état « {{status}} » sont affichés. {{formatted}} autre appareil peut exécuter ce script.",
+      "counted_other": "Seuls les appareils à l’état « {{status}} » sont affichés. {{formatted}} autres appareils peuvent exécuter ce script."
     },
     "orSeparator": " ou ",
     "progress": {
@@ -701,6 +845,15 @@
       "partiallyAdmitted": "Certains appareils ont été admis et placés en file d’attente. Examinez les cibles restantes.",
       "rejected": "Aucun appareil n’a été admis. Examinez les raisons ci-dessous.",
       "queued": "En file d’attente",
+      "notQueued": {
+        "excluded": "Exclu",
+        "suppressed": "Ignoré",
+        "denied": "Refusé"
+      },
+      "judged": {
+        "excluded": "Le serveur a exclu cet appareil de l'exécution",
+        "suppressed": "Le serveur a ignoré cet appareil"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Appareil introuvable ou inaccessible",
         "site_access_denied": "Vous n'avez pas accès au site de cet appareil",
@@ -743,7 +896,12 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "S'exécute quand l'appareil est en ligne"
+      "deliveryUnknown_one": "Pour {{formatted}} appareil, on ne sait pas si le script est arrivé, et il n’est pas renvoyé",
+      "deliveryUnknown_other": "Pour {{formatted}} appareils, on ne sait pas si le script est arrivé, et il n’est pas renvoyé",
+      "runsWhenOnline": "S'exécute quand l'appareil est en ligne",
+      "someRunWhenOnline": "{{formatted}} appareils sur {{total}} ne sont pas en ligne : le script s’y exécutera dès qu’ils le seront",
+      "someRunWhenOnline_one": "{{formatted}} appareil sur {{total}} n’est pas en ligne : le script s’y exécutera dès qu’il le sera",
+      "someRunWhenOnline_other": "{{formatted}} appareils sur {{total}} ne sont pas en ligne : le script s’y exécutera dès qu’ils le seront"
     },
     "targetMode": {
       "label": "Exécuter sur",
@@ -763,6 +921,7 @@
       "tooManyGroups": "Une exécution peut cibler au plus {{max}} groupes.",
       "countingMembers": "Dénombrement des membres...",
       "countFailed": "Impossible de dénombrer les membres des groupes sélectionnés. Le serveur vérifie la limite lors de l'exécution.",
+      "detailsFailed": "Impossible de lire lesquels de ces appareils correspondent au système d’exploitation du script et lesquels sont hors ligne.",
       "summaryUnique": "{{count}} appareil(s) unique(s) dans les groupes sélectionnés",
       "summaryCompatible": "{{count}} peuvent exécuter ce script (système d'exploitation compatible)",
       "summaryOffline": "{{count}} d'entre eux sont hors ligne et s'exécuteront lorsque l'appareil sera en ligne",
@@ -772,6 +931,7 @@
       "warningsTitle": "Remarques du serveur",
       "confirmDescription": "Exécuter « {{name}} » sur {{groups}} groupe(s) d'appareils en tant que {{runAs}}. Les scripts sont mis en file d'attente et démarrent immédiatement.",
       "confirmDescriptionOffline": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{offline}} appareil(s) hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
+      "confirmDescriptionUnknown": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et les appareils hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
       "confirmMembers": "{{count}} appareil(s) unique(s) font partie de ces groupes en ce moment ; l'appartenance est relue lorsque vous confirmez.",
       "confirmMembersUnknown": "Le nombre d'appareils n'est pas encore connu ; l'appartenance est lue lorsque vous confirmez.",
       "errors": {
@@ -783,7 +943,8 @@
         "partnerGroupNeedsAllOrgs": "Pour exécuter un script sur un groupe d'appareils à l'échelle du partenaire, vous devez avoir accès à toutes les organisations du partenaire.",
         "partnerGroupNotForThisRun": "Les groupes d'appareils à l'échelle du partenaire ne peuvent pas être utilisés pour cette exécution."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} appareils sont sélectionnés, au-delà de la limite de {{max}} par exécution. Désélectionnez des appareils ou scindez l’exécution."
   },
   "secretParameters": {
     "requiresSystemContext": "Ce script utilise des variables secrètes, qui ne sont transmises qu’aux exécutions dans le contexte système sans session ciblée. Avec « Utilisateur connecté », ou lorsqu’une session précise est ciblée, les appareils échoueront avec « non exécuté »."
@@ -791,14 +952,11 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
-      "generic": "Une erreur est survenue",
-      "fetchExecutions": "Impossible de charger les exécutions",
+      "openRun": "L’exécution de ce lien n’a pas pu être ouverte.",
       "execute": "Impossible d’exécuter un script"
     },
-    "loading": "Chargement des exécutions...",
     "actions": {
       "backToScripts": "Retour aux scripts",
-      "backToScript": "Retour au script",
       "runScript": "Exécuter un script"
     },
     "breadcrumb": {
@@ -866,6 +1024,19 @@
       "source": "Provenance",
       "fallbackValue": "Valeur de repli"
     },
+    "validation": {
+      "nameRequired": "Le nom du script est obligatoire",
+      "categoryRequired": "La catégorie est obligatoire",
+      "osRequired": "Sélectionnez au moins un système d’exploitation",
+      "contentRequired": "Le contenu du script est obligatoire",
+      "timeoutRequired": "Saisissez un délai d’expiration",
+      "timeoutWhole": "Le délai d’expiration doit être un nombre entier",
+      "timeoutMin": "Le délai d’expiration doit être d’au moins 1 seconde",
+      "timeoutMax": "Le délai d’expiration ne peut pas dépasser 1 heure (3600 secondes)",
+      "exitCodeWhole": "Le code de sortie doit être un entier positif ou nul",
+      "exitCodeDuplicate": "Code de sortie {{code}} en double"
+    },
+    "categoriesUnread": "Les catégories des autres scripts n'ont pas pu être chargées ; seules les catégories standard sont proposées.",
     "placeholders": {
       "name": "Nettoyer les fichiers temporaires",
       "description": "Décrivez ce que fait ce script...",
@@ -901,6 +1072,7 @@
       "suppressHint": "Masquer l’alerte : le code de sortie est considéré comme informatif et aucun incident n’est créé."
     },
     "keyboardSave": "{{shortcut}} pour enregistrer",
+    "savedWithMore": "Enregistré. Ce que vous avez modifié pendant l’enregistrement n’est pas encore enregistré.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -945,7 +1117,9 @@
       "insertTitle": "Insérer une variable",
       "empty": "Aucune variable pour l'instant.",
       "secretUnavailable": "Secret — liez-le par un paramètre dont la source est « À partir d’une variable secrète ».",
-      "unknown": "Aucune variable ne correspond à {{keys}} — les appareils ciblés échoueront tant qu'elle n'existe pas."
+      "unknown": "Aucune variable ne correspond à {{keys}} — les appareils ciblés échoueront tant qu'elle n'existe pas.",
+      "unread": "Les variables n'ont pas pu être chargées ; celles qui sont inconnues dans le script ne sont donc pas signalées.",
+      "forbidden": "Vous n'avez pas accès aux variables ; celles qui sont inconnues dans le script ne sont donc pas signalées."
     },
     "parameterSources": {
       "runtime": "Demandé à l’exécution",
@@ -991,6 +1165,16 @@
       "docsLink": "Documentation des champs personnalisés"
     }
   },
+  "scriptFilters": {
+    "category": "Détails du script",
+    "search": "Rechercher des scripts",
+    "builtIn": "Scripts intégrés",
+    "unknownOrganization": "Organisation inconnue",
+    "includesNeverRun": "Inclut les scripts qui n’ont jamais été exécutés",
+    "orNever": "{{condition}}, ou jamais",
+    "wholeMonths": "Les mois n’acceptent que des nombres entiers",
+    "notHere": "La liste des scripts ne peut pas être filtrée ainsi"
+  },
   "scriptList": {
     "never": "Jamais",
     "relativeTime": {
@@ -999,11 +1183,9 @@
       "hoursAgo": "Il y a {{count}} h",
       "daysAgo": "Il y a {{count}} j"
     },
-    "searchPlaceholder": "Rechercher des scripts...",
     "filters": {
       "allCategories": "Toutes les catégories",
-      "allLanguages": "Tous les langages",
-      "allOs": "Tous les OS"
+      "allLanguages": "Tous les langages"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1016,23 +1198,29 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} sur {{total}}",
     "headers": {
       "language": "Langage",
       "category": "Catégorie",
       "os": "OS",
       "lastRun": "Dernière exécution"
     },
-    "empty": "Aucun script trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
     "actions": {
-      "runTitle": "Exécuter le script",
-      "editTitle": "Modifier le script",
-      "duplicateTitle": "Dupliquer le script",
-      "deleteTitle": "Supprimer le script"
+      "duplicateTitle": "Dupliquer le script"
     },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
+    "bulk": {
+      "changeCategory": "Changer la catégorie",
+      "deleteTitle": "Supprimer les scripts",
+      "deleteMessage": "Supprimer les scripts sélectionnés ({{formatted}}) ? Les scripts qui ne peuvent pas être supprimés sont ignorés, puis nommés.",
+      "categoryTitle": "Changer la catégorie",
+      "categoryMessage": "Définir la catégorie des scripts sélectionnés ({{formatted}}).",
+      "categoryPlaceholder": "Choisissez ou saisissez une catégorie",
+      "failed": "Impossible de modifier les scripts",
+      "codes": {
+        "NOT_FOUND": "Introuvable",
+        "SYSTEM_SCRIPT_READ_ONLY": "Les scripts système sont en lecture seule",
+        "PARTNER_WIDE_FORBIDDEN": "Autorisation requise pour les scripts à l’échelle du partenaire",
+        "ACTIVE_EXECUTIONS": "A des exécutions actives"
+      }
     },
     "status": {
       "active": "Actif",
@@ -1087,8 +1275,7 @@
     "bulkDescription": "Sélectionnez des scripts, puis choisissez les tags à appliquer.",
     "deleteDialog": {
       "title": "Supprimer le tag",
-      "confirmPrefix": "Supprimer le tag",
-      "confirmSuffix": "? Cela le retirera de tous les scripts."
+      "message": "Supprimer le tag « {{name}} » ? Il sera retiré de tous les scripts."
     }
   },
   "scriptTemplateGallery": {
@@ -1113,47 +1300,42 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Impossible de récupérer les versions des scripts",
-      "generic": "Une erreur est survenue",
-      "rollback": "Impossible de revenir en arrière au script",
-      "rollbackFailed": "Échec du retour arrière"
+      "fetch": "Impossible de récupérer les versions des scripts"
     },
-    "currentVersion": "Version actuelle",
     "loading": "Chargement de l’historique des versions...",
-    "title": "Historique des versions",
-    "description": "Suivez les révisions du script et comparez les changements.",
-    "activeVersion": "Version active :",
-    "empty": "Aucun historique de versions disponible.",
-    "actions": {
-      "rollback": "Revenir en arrière",
-      "rollingBack": "Retour arrière...",
-      "confirmRollback": "Confirmer le retour arrière"
-    },
-    "compare": {
-      "title": "Comparer les versions",
-      "onlyOne": "Une seule version disponible. Apportez des modifications pour voir les diffs.",
-      "selectTwo": "Sélectionnez deux versions pour afficher un diff."
-    },
-    "rollbackDialog": {
-      "title": "Retour arrière du script",
-      "confirmPrefix": "Revenir à la version",
-      "confirmSuffix": "Cela en fera la révision active."
+    "version": "Version {{number}}",
+    "showEarlier_one": "Afficher {{count}} version antérieure",
+    "showEarlier_other": "Afficher {{count}} versions antérieures",
+    "hideEarlier": "Masquer les versions antérieures",
+    "sameText": "Même texte de script que la version actuelle",
+    "differentText": "Le texte du script diffère de la version actuelle",
+    "openProposal": "Ouvrir la proposition",
+    "nameUnavailable": "Nom non disponible",
+    "approvalMethod": {
+      "supervised_self": "approuvé par la personne qui l’a demandé",
+      "four_eyes": "approuvé par une seconde personne",
+      "unattended_reviewer_gated": "exécuté sans surveillance après une relecture par l’IA",
+      "direct_ui": "enregistré dans la console",
+      "automation": "exécuté par une automatisation",
+      "unattended_mcp_principal": "exécuté sans surveillance via MCP"
     }
   },
   "scriptsPage": {
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
-      "generic": "Une erreur est survenue",
       "execute": "Impossible d’exécuter un script",
       "delete": "Impossible de supprimer un script",
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",
       "alreadyInLibrary": "\"{{name}}\" est déjà dans votre bibliothèque",
       "import": "Impossible d’importer un script",
-      "duplicate": "Impossible de dupliquer le script"
+      "duplicate": "Impossible de dupliquer le script",
+      "runLink": "Le script de ce lien n’est pas dans la liste ; il ne peut pas être exécuté d’ici.",
+      "linkForbidden": "Vous n'avez pas l'autorisation que ce lien exige."
     },
     "toast": {
       "deleting": "Suppression de \"{{name}}\"...",
       "deleteCancelled": "Suppression du script annulée",
+      "deleteTooLate": "Trop tard pour annuler : « {{name}} » est déjà en cours de suppression",
       "deleted": "\"{{name}}\" supprimé"
     },
     "loading": "Chargement des scripts...",
@@ -1184,6 +1366,7 @@
       "description": "Importez des scripts dans votre organisation",
       "searchPlaceholder": "Rechercher des scripts système...",
       "empty": "Aucun script système disponible",
+      "loadFailed": "La bibliothèque de scripts n’a pas pu être chargée",
       "noMatches": "Aucun script ne correspond à votre recherche",
       "imported": "Importé",
       "import": "Importer",
@@ -1195,10 +1378,10 @@
     "importButton": "Importer un bundle",
     "exportTitle": "Exporter un bundle de scripts",
     "exportDescription": "Sélectionnez les scripts à télécharger sous forme de bundle JSON portable.",
-    "selectAll": "Tout sélectionner",
-    "clearSelection": "Effacer la sélection",
     "exportSelected": "Exporter {{count}} sélectionnés",
     "exportEmpty": "Aucun script disponible à exporter.",
+    "incomplete": "Cette liste n’est pas complète : elle affiche {{shown}} scripts et il y en a d’autres. « Tout sélectionner » ne prend que les scripts affichés.",
+    "loadFailed": "Les scripts n’ont pas pu être chargés",
     "exportFailed": "Échec de l'export des scripts",
     "importTitle": "Importer un bundle de scripts",
     "importDescription": "Téléversez un bundle (.json) ou des fichiers de script isolés (.ps1, .sh, .py, .bat).",
@@ -1229,6 +1412,9 @@
     "exportLimit": "Vous pouvez exporter jusqu’à {{max}} scripts par bundle.",
     "importDoneTitle": "Importation terminée",
     "importDoneNothing": "Rien n’a été importé",
+    "importDonePartly": "Seule une partie des scripts a été importée. Les raisons sont ci-dessous.",
+    "importDoneFailed": "Aucun script n’a été importé. Les raisons sont ci-dessous.",
+    "importDoneSkipped": "Rien n’a été importé : tous les scripts ont été ignorés.",
     "importDoneOpen": "Ouvrir le script",
     "resultActionImported": "Importé",
     "resultActionRenamed": "Renommé depuis {{name}}",
@@ -1249,6 +1435,7 @@
     "saveFirst": "Enregistrez le script une première fois pour activer les exécutions de test.",
     "requiredParams": "Paramètres obligatoires sans valeur par défaut ({{params}}) — utilisez plutôt la boîte de dialogue Exécuter le script.",
     "offlineWarning": "L'appareil sélectionné est hors ligne — l'exécution attendra sa reconnexion.",
+    "sessionsUnread": "Les sessions de cet appareil n'ont pas pu être chargées ; aucune ne peut donc être choisie.",
     "exitCode": "sortie {{code}}",
     "viewHistory": "Voir l'historique",
     "runAgain": "Exécuter à nouveau",
@@ -1265,7 +1452,7 @@
     },
     "errors": {
       "execute": "Impossible de démarrer l'exécution de test",
-      "save": "Échec de l'enregistrement — corrigez les erreurs ci-dessus et réessayez.",
+      "save": "Échec de l'enregistrement — corrigez ce que signale le formulaire et réessayez.",
       "notStarted": "L'exécution n'a pas démarré (l'appareil est peut-être en maintenance).",
       "pollDeadline": "Toujours aucun résultat — consultez l'historique des exécutions.",
       "pollFailed": "Impossible de lire le résultat — l'exécution a peut-être été supprimée ou votre accès a changé."
@@ -1285,20 +1472,33 @@
     "provenanceTitle": "Traçabilité",
     "reviewSummary": "Résumé de la relecture",
     "approvedBy": "Approuvé par",
-    "evidenceErased": "Preuves de relecture supprimées",
-    "allOrigins": "Toutes les origines"
+    "evidenceErased": "Preuves de relecture supprimées"
   },
   "scriptProposalDetail": {
-    "loading": "Chargement…",
     "loadError": "Impossible de charger cette proposition.",
+    "object": "proposition de script",
+    "pageName": "Proposition de script",
     "evidenceErased": "Les preuves de révision de cette proposition ont été effacées (l'organisation source a été fusionnée ou sa période de conservation a expiré). L'exécution de script qui en résulte reste visible dans l'historique de l'appareil.",
-    "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",
     "reviewSummaryLabel": "Résumé du réviseur",
-    "riskLow": "Faible",
-    "riskMedium": "Moyen",
-    "riskHigh": "Élevé",
-    "riskCritical": "Critique",
+    "savedScript": "Enregistré dans la bibliothèque",
+    "openSavedScript": "Ouvrir le script",
+    "noReview": "Aucune revue par l’IA de ce script n’est enregistrée.",
+    "dangerousPatterns": "Motifs dangereux trouvés dans le script",
+    "scanHits": "Pourquoi l’analyse de sécurité a rejeté le script",
+    "findingLine": "(ligne {{line}})",
+    "claim": {
+      "exitCode": "Le script se termine avec le code de sortie {{code}}",
+      "serviceRunning": "Le service « {{name}} » est en cours d’exécution",
+      "processAbsent": "Le processus « {{name}} » n’est pas en cours d’exécution",
+      "fileExists": "Le fichier « {{path}} » existe",
+      "outputMatches": "La sortie correspond à « {{pattern}} »"
+    },
+    "runs": "Exécutions",
+    "noRuns": "Ce script ne s’est exécuté sur aucun appareil que vous pouvez voir.",
+    "noDevices": "Aucun appareil ciblé que vous pouvez voir.",
+    "visibleDevicesOnly": "Seuls les appareils ciblés que vous pouvez voir sont répertoriés, ici et sous Exécutions. Il peut y en avoir d’autres.",
+    "deviceUnnamed": "Appareil sans nom",
     "reviewInApprovals": "Examiner dans Approbations",
     "status": {
       "proposed": "En attente de revue",

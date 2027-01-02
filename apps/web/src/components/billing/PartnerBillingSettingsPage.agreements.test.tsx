@@ -11,6 +11,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // automatic-reminder cadence, saved by the page's one Save button.
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) => sel({ user: { canManagePartnerWide: true } }),
 }));
@@ -91,14 +92,14 @@ describe('Billing → Agreements settings tab (#9075 W4a)', () => {
     expect(patchBody()).toMatchObject({ ...PARTNER, agreementDefaultExpiryDays: 21, agreementReminderIntervalDays: 5, agreementMaxReminders: 4 });
   });
 
-  it('switching reminders off saves a null interval (keeps the cap)', async () => {
+  it('switching reminders off saves a null interval and leaves the cap alone', async () => {
     fetchMock.mockResolvedValue(json({ ...PARTNER, agreementDefaultExpiryDays: 30, agreementReminderIntervalDays: 3, agreementMaxReminders: 2 }));
     renderPage();
     await gotoAgreements();
     await userEvent.click(screen.getByTestId('agreements-settings-reminders-enabled'));
     fireEvent.click(screen.getByTestId('partner-billing-save'));
     await waitFor(() => expect(patchBody()).not.toBeNull());
-    expect(patchBody()).toMatchObject({ agreementDefaultExpiryDays: 30, agreementReminderIntervalDays: null, agreementMaxReminders: 2 });
+    expect(patchBody()).toEqual({ ...PARTNER, agreementReminderIntervalDays: null });
   });
 
   it.each([

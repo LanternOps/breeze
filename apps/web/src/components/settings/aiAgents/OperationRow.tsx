@@ -23,6 +23,8 @@ export interface OperationRowProps {
   checked: boolean;
   /** False when the org's partner-wide baseline does not include this operation. */
   withinCeiling: boolean;
+  /** False for a person who may only look at the agent. */
+  mayChange?: boolean;
   outcome: OperationOutcome;
   outcomeLabel: string;
   /** Show the literal `tool` or `tool:action` key in mono, gated by the picker's "Show tool names" switch. */
@@ -44,6 +46,7 @@ export default function OperationRow({
   label,
   checked,
   withinCeiling,
+  mayChange = true,
   outcome,
   outcomeLabel,
   showKey,
@@ -67,7 +70,7 @@ export default function OperationRow({
         // A stale grant outside the current ceiling must stay removable —
         // only block a NEW selection outside the ceiling, never block
         // unchecking an existing one.
-        disabled={!withinCeiling && !checked}
+        disabled={!mayChange || (!withinCeiling && !checked)}
         onChange={() => onToggle(op.key)}
         data-testid={`operation-checkbox-${op.key}`}
       />

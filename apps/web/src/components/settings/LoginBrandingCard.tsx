@@ -3,6 +3,7 @@ import { sanitizeImageSrc } from '../../lib/safeImageSrc';
 import { useLoginBrandingDraft, type LoginBrandingValue } from './partnerSettings/units/loginBrandingUnit';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { useFormLocked } from './partnerSettings/formLock';
 
 // Fallback swatch when no accent has been set yet, so the color picker and the
 // preview have something sensible to render. Not persisted unless the user saves.
@@ -23,6 +24,7 @@ const inputClass = 'h-10 w-full rounded-md border bg-background px-3 text-sm';
  */
 export default function LoginBrandingCard({ partnerSlug }: { partnerSlug?: string } = {}) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   // The draft lives in the page-scoped store (W2), so it survives a tab switch;
   // the header Save sends it through the loginBranding unit.
   const { slice, setDraft, retry } = useLoginBrandingDraft();
@@ -86,6 +88,7 @@ export default function LoginBrandingCard({ partnerSlug }: { partnerSlug?: strin
               {t('loginBranding.logoUrl')}
             </label>
             <input
+              disabled={locked}
               id="login-branding-logo-url"
               data-testid="login-branding-logo-url"
               type="url"
@@ -105,6 +108,7 @@ export default function LoginBrandingCard({ partnerSlug }: { partnerSlug?: strin
             </label>
             <div className="flex items-center gap-3">
               <input
+                disabled={locked}
                 aria-label={t('loginBranding.colorPicker')}
                 data-testid="login-branding-accent-color"
                 type="color"
@@ -113,6 +117,7 @@ export default function LoginBrandingCard({ partnerSlug }: { partnerSlug?: strin
                 className="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background"
               />
               <input
+                disabled={locked}
                 id="login-branding-accent-hex"
                 data-testid="login-branding-accent-hex"
                 type="text"
@@ -131,6 +136,7 @@ export default function LoginBrandingCard({ partnerSlug }: { partnerSlug?: strin
               {t('loginBranding.headline')}
             </label>
             <input
+              disabled={locked}
               id="login-branding-headline"
               data-testid="login-branding-headline"
               type="text"

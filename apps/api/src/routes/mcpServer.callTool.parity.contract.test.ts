@@ -171,7 +171,7 @@ describe('fixtures', () => {
       ...harnessState.catalog,
       run_widget_job: { tier: 3, domain: 'devices' },
     };
-    harnessState.tenantTools = [{ tier: 1, definition: { name: 'acme__lookup_widget', description: 'Look up a widget.', input_schema: { type: 'object', properties: {} } } }];
+    harnessState.tenantTools = [{ tier: 1, ownerRef: { orgId: null, partnerId: 'partner-1' }, definition: { name: 'acme__lookup_widget', description: 'Look up a widget.', input_schema: { type: 'object', properties: {} } } }];
   });
 
   it.each(['legacy', 'modern'] as const)('%s: a tenant tool, a flow tool and an alias', async (era) => {

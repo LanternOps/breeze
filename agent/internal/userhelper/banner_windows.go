@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // A borderless, always-on-top, non-activating, click-through pill pinned
@@ -288,7 +290,7 @@ func bannerWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		clickable, onClick := bannerClickable, bannerOnClick
 		bannerMu.Unlock()
 		if clickable && onClick != nil {
-			go onClick()
+			go rtcguard.Func("session banner click", onClick)()
 		}
 		return 0
 	case bwmClose:
@@ -437,7 +439,7 @@ func showPillOS(label string, startedAtUnixMs int64, clickable bool, onClick fun
 	// abandon guard atomic with the show — see bannerWindowLoop's doc comment.
 	ready := make(chan uintptr)
 	abandoned := make(chan struct{})
-	go bannerWindowLoop(ready, abandoned)
+	go rtcguard.Func("session banner window", func() { bannerWindowLoop(ready, abandoned) })()
 	var hwnd uintptr
 	select {
 	case hwnd = <-ready:

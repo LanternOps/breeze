@@ -127,29 +127,29 @@ func execMSSQLBackup(payload json.RawMessage, mgr *backup.BackupManager) backupi
 	}
 	attestation, attestWarning := attestProviderBackedSnapshot(snapshotID, p.JobID, mgr.GetAgentID(), manifestObj)
 
+	metadata := map[string]any{
+		"backupKind":      "mssql_database",
+		"instance":        result.InstanceName,
+		"instanceName":    result.InstanceName,
+		"database":        result.DatabaseName,
+		"databaseName":    result.DatabaseName,
+		"backupSubtype":   result.BackupType,
+		"mssqlBackupType": result.BackupType,
+		"backupFileName":  filepath.Base(result.BackupFile),
+		"backupFile":      remotePath,
+		"storagePrefix":   path.Join("snapshots", snapshotID),
+		"compressed":      result.Compressed,
+		"durationMs":      result.DurationMs,
+		"sizeBytes":       totalSize,
+	}
+	addMSSQLHeaderMetadata(metadata, result)
+
 	out := map[string]any{
 		"snapshotId":    snapshotID,
 		"filesBackedUp": 1,
 		"bytesBackedUp": totalSize,
 		"backupType":    "database",
-		"metadata": map[string]any{
-			"backupKind":        "mssql_database",
-			"instance":          result.InstanceName,
-			"instanceName":      result.InstanceName,
-			"database":          result.DatabaseName,
-			"databaseName":      result.DatabaseName,
-			"backupSubtype":     result.BackupType,
-			"mssqlBackupType":   result.BackupType,
-			"backupFileName":    filepath.Base(result.BackupFile),
-			"backupFile":        remotePath,
-			"storagePrefix":     path.Join("snapshots", snapshotID),
-			"firstLsn":          result.FirstLSN,
-			"lastLsn":           result.LastLSN,
-			"databaseBackupLsn": result.DatabaseLSN,
-			"compressed":        result.Compressed,
-			"durationMs":        result.DurationMs,
-			"sizeBytes":         totalSize,
-		},
+		"metadata":      metadata,
 		"snapshot": map[string]any{
 			"id":        snapshot.ID,
 			"timestamp": snapshot.Timestamp.Format(time.RFC3339),
@@ -172,6 +172,38 @@ func execMSSQLBackup(payload json.RawMessage, mgr *backup.BackupManager) backupi
 		out["warning"] = attestWarning
 	}
 	return marshalResult(out, nil)
+}
+
+// addMSSQLHeaderMetadata adds what the backup header said. A value that could
+// not be read is left out. The server takes checkpointLsn as the sign that the
+// positions were read by column name: helpers that predate it reported other
+// columns as firstLsn, lastLsn and databaseBackupLsn.
+//
+// baseCheckpointLsn is the checkpointLsn of the full backup that a differential
+// or log backup names as its base (DatabaseBackupLSN). It has a key of its own,
+// and databaseBackupLsn is never sent: servers that predate baseCheckpointLsn
+// compare databaseBackupLsn with the full backup's own value, which names the
+// full backup before it.
+func addMSSQLHeaderMetadata(metadata map[string]any, result *mssql.BackupResult) {
+	positions := map[string]string{
+		"firstLsn":      result.FirstLSN,
+		"lastLsn":       result.LastLSN,
+		"checkpointLsn": result.CheckpointLSN,
+	}
+	if result.BackupType != "full" {
+		positions["baseCheckpointLsn"] = result.DatabaseLSN
+	}
+	for key, lsn := range positions {
+		if lsn != "" {
+			metadata[key] = lsn
+		}
+	}
+	if !result.FinishedAt.IsZero() {
+		metadata["backupFinishDate"] = result.FinishedAt.UTC().Format(time.RFC3339)
+	}
+	if result.CopyOnly {
+		metadata["isCopyOnly"] = true
+	}
 }
 
 func execMSSQLRestore(payload json.RawMessage, mgr *backup.BackupManager) backupipc.BackupCommandResult {

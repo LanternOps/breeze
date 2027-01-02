@@ -12,9 +12,11 @@ import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ActionError, runAction } from '../../lib/runAction';
 import { formatDate } from '../../lib/dateTimeFormat';
+import { formatLastSeen } from '../../lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type MonitorDetail = {
   id: string;
@@ -69,28 +71,15 @@ const typeLabelKeys: Record<string, string> = {
   dns_check: 'longTail.monitors.MonitorDetailModal.types.dnsCheck'
 };
 
-function formatRelativeTime(dateString: string | null, t: (key: string, options?: Record<string, unknown>) => string) {
-  if (!dateString) return t('longTail.monitors.MonitorDetailModal.time.never');
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  if (diffMins < 1) return t('longTail.monitors.MonitorDetailModal.time.justNow');
-  if (diffMins < 60) return t('longTail.monitors.MonitorDetailModal.time.minutesAgo', { count: diffMins });
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return t('longTail.monitors.MonitorDetailModal.time.hoursAgo', { count: diffHours });
-  const diffDays = Math.floor(diffHours / 24);
-  return t('longTail.monitors.MonitorDetailModal.time.daysAgo', { count: diffDays });
-}
-
 type MonitorDetailModalProps = {
   monitorId: string;
+  /** Whether the person may run this check now. */
+  mayCheck: boolean;
   onClose: () => void;
   onUpdated: () => void;
 };
 
-export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: MonitorDetailModalProps) {
+export default function MonitorDetailModal({ monitorId, mayCheck, onClose, onUpdated }: MonitorDetailModalProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [monitor, setMonitor] = useState<MonitorDetail | null>(null);
@@ -179,7 +168,7 @@ export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: Mo
             {t('longTail.monitors.MonitorDetailModal.labels.response', { response: monitor.lastResponseMs != null ? `${Math.round(monitor.lastResponseMs)}ms` : '—' })}
           </div>
           <div className="text-xs text-muted-foreground">
-            {t('longTail.monitors.MonitorDetailModal.labels.lastChecked', { time: formatRelativeTime(monitor.lastChecked, t) })}
+            {t('longTail.monitors.MonitorDetailModal.labels.lastChecked', { time: monitor.lastChecked ? formatLastSeen(monitor.lastChecked) : t('longTail.monitors.MonitorDetailModal.time.never') })}
           </div>
           {monitor.consecutiveFailures > 0 && (
             <div className="text-xs text-destructive">
@@ -220,7 +209,7 @@ export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: Mo
         )}
 
         {/* Actions */}
-        <div className="mt-4 flex items-center gap-2">
+        {mayCheck && <div className="mt-4 flex items-center gap-2">
           <button
             type="button"
             onClick={handleCheck}
@@ -230,15 +219,15 @@ export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: Mo
             {actionLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             {t('longTail.monitors.MonitorDetailModal.actions.checkNow')}
           </button>
-        </div>
+        </div>}
 
         {/* Recent Results */}
         {monitor.recentResults.length > 0 && (
           <div className="mt-6">
-            <h3 className="text-sm font-semibold mb-2">{t('longTail.monitors.MonitorDetailModal.recentResults.title')}</h3>
+            <h3 className="text-sm font-semibold mb-2">{t('longTail.monitors.MonitorDetailModal.recentResults.title', { count: monitor.recentResults.length })}</h3>
             <div className="max-h-60 overflow-y-auto rounded-md border">
               <table className="min-w-full divide-y text-xs">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-3 py-2">{t('longTail.monitors.MonitorDetailModal.recentResults.time')}</th>
                     <th className="px-3 py-2">{t('common:labels.status')}</th>
@@ -251,7 +240,7 @@ export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: Mo
                     const rsc = statusConfig[r.status] ?? statusConfig.unknown;
                     return (
                       <tr key={r.id}>
-                        <td className="px-3 py-1.5 text-muted-foreground">{formatRelativeTime(r.timestamp, t)}</td>
+                        <td className="px-3 py-1.5 text-muted-foreground">{formatLastSeen(r.timestamp)}</td>
                         <td className="px-3 py-1.5">
                           <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs ${rsc.color}`}>
                             {t(/* i18n-dynamic */ rsc.labelKey)}

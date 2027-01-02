@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
@@ -50,7 +50,7 @@ describe('DeviceDetails header links (ui-flow W03)', () => {
     const site = screen.getByTestId('site-record-link');
     expect(org).toHaveAttribute('href', '/organizations/org-1');
     expect(org).toHaveTextContent('Org One');
-    expect(site).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(site).toHaveAttribute('href', '/sites/site-1');
     expect(site).toHaveTextContent('HQ');
     expect(org.compareDocumentPosition(site) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

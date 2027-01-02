@@ -399,6 +399,10 @@ describe('isPartnerGuardExemptPath — exempt list (table-driven)', () => {
     ['/api/v1/partner/me', true],
     ['/api/v1/agents/abc', true],
     ['/api/v1/internal/synthetic/x', true],
+    // feed publisher export (#14138): exact path only
+    ['/api/v1/internal/patch-advisories/export', true],
+    ['/api/v1/internal/patch-advisories/export/x', false],
+    ['/api/v1/internal/patch-advisories', false],
     // public trust pages (spec trust-center §13): GETs must never trigger staff account activation
     ['/api/v1/trust/card/nw/acme', true],
     ['/api/v1/trust/card/nw', true],

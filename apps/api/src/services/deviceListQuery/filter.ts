@@ -78,7 +78,7 @@ const TIME_UNITS = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
  * Yes/no fields whose value only chooses the polarity (`buildConditionSQL`):
  * no value, true/false or yes/no. No value reads as yes.
  */
-const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing']);
+const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing', 'hasBrokenInstall']);
 /** Text matches: the compiler reads their value as one string. */
 const TEXT_MATCH_OPERATORS = new Set(['contains', 'notContains', 'startsWith', 'endsWith']);
 /** Operators whose value is not one value: a list, a range, `{ amount, unit }`, or none. */
@@ -187,7 +187,7 @@ export function operandShapeError(condition: FilterCondition): string | null {
  * and keeps its 500.
  *
  * `projectionFields` are the leaf compilers of the projections the request
- * includes. A filter that uses none of them compiles through `buildGroupSQL`
+ * includes, and the list's own (`listFields.ts`). A filter that uses none of them compiles through `buildGroupSQL`
  * unchanged; one that does is walked here with the same AND/OR shape, each
  * projection leaf compiled by its projection and every other leaf by
  * `buildConditionSQL`, as `buildGroupSQL` would.
@@ -203,15 +203,30 @@ export function compileDeviceListFilter(
   projectionFields: ReadonlyMap<string, ProjectionLeafCompiler> = new Map(),
   filterReads: ReadonlyMap<string, SQL> = new Map(),
 ): SQL {
+  const { condition, reads, own } = compileDeviceListFilterParts(filter, projectionFields, filterReads);
+  if (reads.size === 0) return condition;
+  const shared = sql`(SELECT ${condition} FROM (SELECT 1) filter_row ${sql.join([...reads], sql` `)})`;
+  return allOf([...own, shared]);
+}
+
+/**
+ * The same filter with its reads left to the caller: `own` are the conditions
+ * that stand on `devices` alone, `condition` the rest (with no read, the whole
+ * filter), which holds where the statement joins `reads`. A statement with
+ * several filters joins each read once for all of them (`counts.ts`).
+ */
+export function compileDeviceListFilterParts(
+  filter: FilterConditionGroup,
+  projectionFields: ReadonlyMap<string, ProjectionLeafCompiler> = new Map(),
+  filterReads: ReadonlyMap<string, SQL> = new Map(),
+): CompiledPart & { own: SQL[] } {
   try {
-    if (!usesField(filter, projectionFields)) return buildGroupSQL(filter);
+    if (!usesField(filter, projectionFields)) return { condition: buildGroupSQL(filter), reads: new Set(), own: [] };
     const conjuncts = compileConjuncts(filter, { fields: projectionFields, reads: filterReads }, ['filter']);
     const own = conjuncts.filter((part) => part.reads.size === 0).map((part) => part.condition);
     const sharing = conjuncts.filter((part) => part.reads.size > 0);
-    if (sharing.length === 0) return allOf(own);
-    const reads = new Set(sharing.flatMap((part) => [...part.reads]));
-    const shared = sql`(SELECT ${allOf(sharing.map((part) => part.condition))} FROM (SELECT 1) filter_row ${sql.join([...reads], sql` `)})`;
-    return allOf([...own, shared]);
+    if (sharing.length === 0) return { condition: allOf(own), reads: new Set(), own: [] };
+    return { condition: allOf(sharing.map((part) => part.condition)), reads: new Set(sharing.flatMap((part) => [...part.reads])), own };
   } catch (error) {
     if (error instanceof FilterValueError) throw invalidListQuery(error.message, ['filter']);
     throw error;
@@ -240,7 +255,7 @@ interface CompiledPart {
   reads: ReadonlySet<SQL>;
 }
 
-const allOf = (conditions: SQL[]): SQL => (conditions.length === 0 ? sql`TRUE` : sql.join(conditions, sql` AND `));
+export const allOf = (conditions: SQL[]): SQL => (conditions.length === 0 ? sql`TRUE` : sql.join(conditions, sql` AND `));
 
 /** The conditions the group is an AND of: an AND inside an AND adds its own, an OR is one. */
 function compileConjuncts(group: FilterConditionGroup, leaves: ProjectionLeaves, path: Array<string | number>): CompiledPart[] {

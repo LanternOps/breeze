@@ -28,6 +28,7 @@ const OPEN_FOR_OWN_ORG = [
   '/jobs/run-all/preview',
   '/usage-history',
   '/dashboard',
+  '/overdue-devices',
   '/status/:deviceId',
   '/sla/configs',
   '/sla/events',

@@ -7,7 +7,7 @@ vi.mock('@/stores/auth', () => ({
     ok: true,
     status: 200,
     statusText: 'OK',
-    json: vi.fn().mockResolvedValue({ data: [] }),
+    json: vi.fn().mockResolvedValue({ data: [], pagination: { total: 0 } }),
   }),
   registerOrgIdProvider: vi.fn(),
 }));

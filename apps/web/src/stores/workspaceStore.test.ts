@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import type { CreateTicketFromChatInput } from '@breeze/shared';
 
 const storageHarness = vi.hoisted(() => {
@@ -22,9 +23,12 @@ const storageHarness = vi.hoisted(() => {
   return { data, localStorageMock };
 });
 
+const viewer = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> }));
 vi.mock('./auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: { getState: () => ({ user: { permissions: viewer.permissions } }) },
 }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 vi.mock('../components/shared/Toast', () => ({
   showToast: vi.fn(),
@@ -32,6 +36,7 @@ vi.mock('../components/shared/Toast', () => ({
 
 import { showToast } from '../components/shared/Toast';
 import { fetchWithAuth } from './auth';
+import { navigateTo } from '@/lib/navigation';
 import { useWorkspaceStore, type TabState } from './workspaceStore';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -228,6 +233,18 @@ describe('workspace store renameTab', () => {
     expect(tabById('tab-1').error).toBe('Failed to rename chat');
   });
 
+  it('says a failed rename in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      fetchWithAuthMock.mockRejectedValueOnce(new Error('network down'));
+      await useWorkspaceStore.getState().renameTab('tab-1', 'Will fail');
+      expect(tabById('tab-1').error).toBe('Der Chat konnte nicht umbenannt werden.');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('updates local state without calling the API when the tab has no session yet', async () => {
     useWorkspaceStore.setState({
       tabs: [tab({ id: 'tab-1', sessionId: null, title: 'New Chat', isTitleCustom: false })],
@@ -372,6 +389,24 @@ describe('workspace store sendMessage refused before the turn ran (#10108)', () 
     expect(t.isStreaming).toBe(false);
   });
 
+  it('a refused session create gives the first message back to the composer', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'tab-1', sessionId: null })], activeTabId: 'tab-1' });
+    fetchWithAuthMock.mockResolvedValue(
+      makeResponse({ error: 'AI is not configured on this deployment', code: 'ai_not_configured' }, false, 503)
+    );
+
+    const sending = useWorkspaceStore.getState().sendMessage('tab-1', 'Is the disk still full?');
+    // What the composer does right after it hands the message over.
+    useWorkspaceStore.getState().setComposerDraft('tab-1', '');
+    await sending;
+
+    const t = useWorkspaceStore.getState().tabs[0]!;
+    expect(t.composerDraft).toBe('Is the disk still full?');
+    expect(t.error).toBe('AI is not configured on this deployment');
+    expect(t.sessionId).toBeNull();
+    expect(t.isLoading).toBe(false);
+  });
+
   it('a coded 409 that is not turn_in_progress also restores the draft', async () => {
     useWorkspaceStore.setState({ tabs: [tab({ id: 'tab-1', sessionId: 'session-1' })], activeTabId: 'tab-1' });
     fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ error: 'Session is closed', code: 'session_closed' }, false, 409));
@@ -497,6 +532,25 @@ describe('workspace store ticket actions', () => {
       body: JSON.stringify({ ...ticketPayload, status: 'resolved', resolutionNote: 'Fixed', timeMinutes: 15 }),
     });
     expect(warningToasts()).toHaveLength(0);
+  });
+
+  it('saveTicketFromChat offers the new ticket to a user who may read tickets', async () => {
+    viewer.permissions = [{ resource: 'tickets', action: 'read' }];
+    fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ data: { id: 'ti-1', internalNumber: 'INT-7' }, resolved: true }));
+    await useWorkspaceStore.getState().saveTicketFromChat('tab-1', { ...ticketPayload, status: 'resolved', resolutionNote: 'Fixed' });
+    const toast = showToastMock.mock.calls.map(([t]) => t).find((t) => t.type === 'success')!;
+    expect(toast).toMatchObject({ message: 'Ticket INT-7 created and resolved', action: { label: 'Open ticket' } });
+    toast.action!.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/tickets/ti-1');
+  });
+
+  it('saveTicketFromChat only says it to a user who may not', async () => {
+    viewer.permissions = [];
+    fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ data: { id: 'ti-1', internalNumber: 'INT-7' } }));
+    await useWorkspaceStore.getState().saveTicketFromChat('tab-1', ticketPayload);
+    const toast = showToastMock.mock.calls.map(([t]) => t).find((t) => t.type === 'success')!;
+    expect(toast.message).toBe('Ticket INT-7 created');
+    expect(toast.action).toBeUndefined();
   });
 
   it('saveTicketFromChat warns when requested resolve does not complete', async () => {

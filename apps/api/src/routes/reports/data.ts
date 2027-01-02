@@ -4,12 +4,13 @@ import { and, eq, or, sql, desc, gte, lte, inArray, type SQL } from 'drizzle-orm
 import { db } from '../../db';
 import {
   devices,
-  deviceSoftware,
   deviceHardware,
   alerts,
-  alertRules
+  alertRules,
+  softwareInventory
 } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
+import { installedTitleColumns, installedTitleGroup } from '../../services/installedSoftwareRows';
 import { latest, reportRange, sampleAverages, type TenantScope } from '../../services/metricsStore';
 import { PERMISSIONS } from '../../services/permissions';
 import {
@@ -305,44 +306,57 @@ dataRoutes.get(
     const limit = Math.min(1000, Number.parseInt(query.limit ?? '100', 10) || 100);
     const offset = Number.parseInt(query.offset ?? '0', 10) || 0;
 
-    // Get software inventory with device info
+    // One row per installed title, version and device, with device info
+    const title = installedTitleColumns();
+    // Unique per result row: a stored row is in one group only. It ends the
+    // order, so a page neither skips nor repeats a row with an equal name.
+    const rowId = sql<string>`min(${softwareInventory.id}::text)`;
     const softwareList = await db
       .select({
-        id: deviceSoftware.id,
-        name: deviceSoftware.name,
-        version: deviceSoftware.version,
-        publisher: deviceSoftware.publisher,
-        installDate: deviceSoftware.installDate,
-        isSystem: deviceSoftware.isSystem,
-        deviceId: deviceSoftware.deviceId,
+        id: rowId,
+        name: title.name,
+        version: softwareInventory.version,
+        publisher: title.publisher,
+        installDate: title.installDate,
+        // Agents do not report it; the key stays for existing readers.
+        isSystem: sql<boolean | null>`null`,
+        deviceId: devices.id,
         deviceHostname: devices.hostname
       })
-      .from(deviceSoftware)
-      .innerJoin(devices, eq(deviceSoftware.deviceId, devices.id))
+      .from(softwareInventory)
+      .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
       .where(whereCondition)
-      .orderBy(deviceSoftware.name, deviceSoftware.id)
+      .groupBy(...installedTitleGroup())
+      .orderBy(title.name, rowId)
       .limit(limit)
       .offset(offset);
 
-    // Get total count
+    // Get total count: a grouped subquery, far cheaper than count(distinct ...)
+    const installedTitles = db
+      .select({ deviceId: devices.id })
+      .from(softwareInventory)
+      .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
+      .where(whereCondition)
+      .groupBy(...installedTitleGroup())
+      .as('installed_titles');
     const countResult = await db
       .select({ count: sql<number>`count(*)` })
-      .from(deviceSoftware)
-      .innerJoin(devices, eq(deviceSoftware.deviceId, devices.id))
-      .where(whereCondition);
+      .from(installedTitles);
 
-    // Get aggregated software summary
+    // Devices per name and version. Without a vendor in the answer, one name
+    // from two vendors is one entry here and two rows above.
+    const deviceCount = sql<number>`count(distinct ${softwareInventory.deviceId})`;
     const softwareSummary = await db
       .select({
-        name: deviceSoftware.name,
-        version: deviceSoftware.version,
-        deviceCount: sql<number>`count(distinct ${deviceSoftware.deviceId})`
+        name: title.name,
+        version: softwareInventory.version,
+        deviceCount
       })
-      .from(deviceSoftware)
-      .innerJoin(devices, eq(deviceSoftware.deviceId, devices.id))
+      .from(softwareInventory)
+      .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
       .where(whereCondition)
-      .groupBy(deviceSoftware.name, deviceSoftware.version)
-      .orderBy(desc(sql`count(distinct ${deviceSoftware.deviceId})`))
+      .groupBy(sql`lower(${softwareInventory.name})`, softwareInventory.version)
+      .orderBy(desc(deviceCount), title.name, softwareInventory.version)
       .limit(50);
 
     return c.json({

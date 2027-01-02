@@ -96,6 +96,7 @@ const KIND_OF_FIELD: Record<string, Kind> = {
   'patches.pending': 'polarity',
   'alerts.critical': 'polarity',
   'system.rebootRequired': 'polarity',
+  hasBrokenInstall: 'polarity',
   logShippingFailing: 'polarity',
   orgId: 'id',
   siteId: 'id',
@@ -258,6 +259,7 @@ const OWN_CODE_ROWS: Record<string, Rows> = {
   'alerts.critical': 'deviceState',
   'system.rebootRequired': 'deviceState',
   'networkIsolation.active': 'deviceState',
+  hasBrokenInstall: 'deviceState',
   logShippingFailing: 'deviceState',
   'software.installed': 'many',
   'software.version': 'many',
@@ -685,7 +687,7 @@ describe('the allowlist follows the engine', () => {
     // way of its own; a new one must be given a kind above and listed here.
     const ownCode = [
       'alerts.critical', 'architecture', 'daysSinceEnrolled', 'daysSinceLastSeen', 'groupId', 'hardware.health',
-      'logShippingFailing', 'networkIsolation.active', 'patches.pending', 'software.installed', 'software.vendor',
+      'hasBrokenInstall', 'logShippingFailing', 'networkIsolation.active', 'patches.pending', 'software.installed', 'software.vendor',
       'software.version', 'system.rebootRequired', 'tags', 'warranty.status', 'workloadRuntimes',
     ];
     const named = new Set<string>();

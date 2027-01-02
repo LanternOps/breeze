@@ -27,6 +27,7 @@ import SenderIdentitiesForm from './sendingDomains/SenderIdentitiesForm';
 import TestSendControl from './sendingDomains/TestSendControl';
 import { isTabVisible, isTrustLock, lockedCopySuffix, pollIntervalMs } from './sendingDomains/domainView';
 import '@/lib/i18n';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -48,6 +49,7 @@ interface InboundState {
  */
 export default function PartnerSendingDomainTab() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const [data, setData] = useState<SendingDomainsListResponse | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -125,15 +127,17 @@ export default function PartnerSendingDomainTab() {
   const maxDomains = data?.capability.maxDomains ?? 0;
 
   const run = useCallback(
-    async (action: () => Promise<unknown>, fallbackKey: string) => {
+    async (action: () => Promise<unknown>, fallbackKey: string): Promise<boolean> => {
       setBusy(true);
       try {
         await action();
         await load(false);
+        return true;
       } catch (err) {
         // 401 is the auth redirect's business; a non-ActionError has not been
         // toasted yet; an ActionError already has (lib/runAction.ts:196).
         handleActionError(err, t(/* i18n-dynamic */ `partnerSendingDomains.${fallbackKey}`));
+        return false;
       } finally {
         setBusy(false);
       }
@@ -144,8 +148,9 @@ export default function PartnerSendingDomainTab() {
   const handleAdd = (domain: string) =>
     run(() => createSendingDomain({ domain, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorAddFailed');
 
-  const handleCheck = (domainId: string) =>
-    run(() => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorCheckFailed');
+  const handleCheck = (domainId: string) => {
+    void run(() => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorCheckFailed');
+  };
 
   const handleRemove = (domain: SendingDomainDto) => setConfirmRemove(domain);
 
@@ -162,13 +167,17 @@ export default function PartnerSendingDomainTab() {
   const handleSaveIdentity = (input: {
     stream: PartnerMailStreamValue; sendingDomainId: string;
     localPart: string; displayName: string | null; replyTo: string | null;
-  }) => run(() => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  }) => {
+    void run(() => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  };
 
-  const handleClearIdentity = (stream: PartnerMailStreamValue) =>
-    run(() => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  const handleClearIdentity = (stream: PartnerMailStreamValue) => {
+    void run(() => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  };
 
-  const handleTest = (domainId: string) =>
-    run(() => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorTestFailed');
+  const handleTest = (domainId: string) => {
+    void run(() => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorTestFailed');
+  };
 
   if (loading) {
     return (
@@ -247,8 +256,9 @@ export default function PartnerSendingDomainTab() {
         </section>
       ) : (
         <>
+          <ReadOnlyNote allowed={mayChange} className="" />
           <AddDomainForm
-            disabled={busy || domains.length >= capability.maxDomains}
+            disabled={!mayChange || busy || domains.length >= capability.maxDomains}
             showRecommendation={domains.length === 0}
             onAdd={handleAdd}
           />
@@ -258,12 +268,12 @@ export default function PartnerSendingDomainTab() {
               key={d.id}
               domain={d}
               verifiesByDns={capability.verifiesByDns}
-              busy={busy}
+              busy={!mayChange || busy}
               nowMs={nowMs}
               onCheckNow={handleCheck}
               onRemove={handleRemove}
             >
-              <TestSendControl domain={d} busy={busy} onSend={handleTest} />
+              <TestSendControl domain={d} busy={!mayChange || busy} onSend={handleTest} />
             </DomainStatusPanel>
           ))}
 
@@ -271,7 +281,7 @@ export default function PartnerSendingDomainTab() {
             domains={domains}
             identities={identities}
             inbound={inbound}
-            busy={busy}
+            busy={!mayChange || busy}
             onSave={handleSaveIdentity}
             onClear={handleClearIdentity}
           />

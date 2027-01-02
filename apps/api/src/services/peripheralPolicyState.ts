@@ -7,16 +7,18 @@ import {
   digestPeripheralEnvelope,
   loadAndResolveEffectivePeripheralPolicySetInCurrentDbContext,
 } from './peripheralEffectivePolicy';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   deviceCommands,
   devices,
   organizations,
   partners,
+  peripheralPolicies,
   peripheralPolicyDeliveryEvents,
   peripheralPolicyDeviceStates,
 } from '../db/schema';
+import { storedGroupIdsForDevices } from './executionGroupMembers';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
 // The insert chokepoint, from its LEAF module -- never from `commandQueue.ts`,
 // the heavy command-queue hub (hundreds of modules). This module sits in the
@@ -190,6 +192,62 @@ function stateSnapshot(
     appliedRevision: state.appliedRevision,
     appliedDigest: state.appliedDigest,
   };
+}
+
+/**
+ * The devices a periodic reconcile would coalesce, found without locking them.
+ * Only devices whose organization and partner own no active policy are judged,
+ * so the effective set is known to be empty; every other device is left out and
+ * must go through {@link reconcilePeripheralPolicyDevice}. System context is
+ * required: without one, row security hides every policy and all devices look
+ * policy-free.
+ */
+export async function findSettledPolicyFreeDevices(
+  candidates: ReadonlyArray<{ id: string; orgId: string; siteId: string; partnerId: string | null }>,
+): Promise<Set<string>> {
+  if (candidates.length === 0) return new Set();
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const orgIds = [...new Set(candidates.map((device) => device.orgId))];
+    const partnerIds = [...new Set(candidates.flatMap((device) => device.partnerId ?? []))];
+    const owners = await db
+      .selectDistinct({ orgId: peripheralPolicies.orgId, partnerId: peripheralPolicies.partnerId })
+      .from(peripheralPolicies)
+      .where(and(
+        eq(peripheralPolicies.isActive, true),
+        or(inArray(peripheralPolicies.orgId, orgIds), inArray(peripheralPolicies.partnerId, partnerIds)),
+      ));
+    const ownerIds = new Set(owners.flatMap((owner) => [owner.orgId, owner.partnerId]));
+    const policyFree = candidates.flatMap(({ partnerId, ...device }) =>
+      partnerId && !ownerIds.has(device.orgId) && !ownerIds.has(partnerId) ? [{ ...device, partnerId }] : []);
+    if (policyFree.length === 0) return new Set<string>();
+
+    const deviceIds = policyFree.map((device) => device.id);
+    const groupIds = await storedGroupIdsForDevices(deviceIds);
+    const states = await db
+      .select({
+        deviceId: peripheralPolicyDeviceStates.deviceId,
+        desiredPhase: peripheralPolicyDeviceStates.desiredPhase,
+        desiredRevision: peripheralPolicyDeviceStates.desiredRevision,
+        desiredDigest: peripheralPolicyDeviceStates.desiredDigest,
+        deliveryStatus: peripheralPolicyDeviceStates.deliveryStatus,
+        appliedPhase: peripheralPolicyDeviceStates.appliedPhase,
+        appliedRevision: peripheralPolicyDeviceStates.appliedRevision,
+        appliedDigest: peripheralPolicyDeviceStates.appliedDigest,
+      })
+      .from(peripheralPolicyDeviceStates)
+      .where(inArray(peripheralPolicyDeviceStates.deviceId, deviceIds));
+    const stateByDevice = new Map(states.map((state) => [state.deviceId, state]));
+    const generatedAt = new Date().toISOString();
+
+    return new Set(policyFree.filter(({ id, orgId, siteId, partnerId }) =>
+      planPeripheralPolicyReconciliation({
+        identity: { deviceId: id, orgId, siteId, partnerId, groupIds: groupIds.get(id) ?? [] },
+        effectivePolicies: [],
+        currentState: stateByDevice.get(id) ?? null,
+        generatedAt,
+        reason: 'periodic_drift',
+      }).kind === 'coalesced').map((device) => device.id));
+  }));
 }
 
 export async function reconcilePeripheralPolicyDevice(

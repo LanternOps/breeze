@@ -168,3 +168,30 @@ func TestSeedExpiryPendingAck(t *testing.T) {
 	}
 	rig.expectNoForwarded(t)
 }
+
+func TestAutoSliceMaintenanceKeepsHelperBusy(t *testing.T) {
+	for _, ack := range []string{ackQueued, ackStarted} {
+		t.Run(ack, func(t *testing.T) {
+			rig := newBackupDeathRig(t)
+			payload := []byte(`{"seed":{"autoSlice":true,"seriesId":null,"ordinal":1,"sliceKind":"reconcile","stopPublishSeconds":900}}`)
+			rig.forwardQueueAsync(t, rig.helper, "auto", ack, payload)
+			b := rig.broker
+			if b.HasSeedRuns() {
+				t.Fatal("ordinary backup counted as an active seed")
+			}
+			now := time.Unix(1000, 0)
+			for _, stop := range []func(time.Time) (time.Time, bool){b.StopSeedRunsForUpdate, b.StopSeedRuns} {
+				if until, ordinary := stop(now); !ordinary || !until.IsZero() {
+					t.Fatalf("ordinary backup got publication deadline %v, ordinary %v", until, ordinary)
+				}
+			}
+			if b.StopBackupHelperIfIdleOrExpiredSeeds(now.Add(time.Hour)) || rig.trackedRuns() != 1 {
+				t.Fatal("ordinary backup lost helper after seed grace")
+			}
+			if b.StopBackupRunsForRestart() != 1 {
+				t.Fatal("ordinary restart did not stop the backup")
+			}
+			rig.replyStopped(t, rig.recvBackupStop(t, "auto"))
+		})
+	}
+}

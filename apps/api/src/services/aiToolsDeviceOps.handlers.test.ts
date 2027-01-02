@@ -139,6 +139,17 @@ describe('get_device_events (W13-D4)', () => {
     expect(out.events.map((e) => e.actor.name)).toEqual(['User', 'Pat Tech']);
   });
 
+  it('passes both directions of a correction on (#14783)', async () => {
+    const correction = { id: 'c1', outcome: 'not_saved', part: 'request' };
+    const corrects = { id: 'e1', action: 'device.update', outcome: 'not_saved' };
+    h.feed.mockResolvedValue({
+      data: [{ ...row, correction, corrects: null }, { ...row, id: 'c1', correction: null, corrects }, { ...row, id: 'e3', correction: null, corrects: null }],
+      pagination: { page: 1, limit: 25, total: null },
+    });
+    const { events } = await run('get_device_events', { deviceId: DEV }) as { events: Array<Record<string, unknown>> };
+    expect(events.map((e) => [e.id, e.correction, e.corrects])).toEqual([['e1', correction, undefined], ['c1', undefined, corrects], ['e3', undefined, undefined]]);
+  });
+
   it('an unreachable device is "not found" and the feed is never queried', async () => {
     h.verify.mockResolvedValue({ error: 'Device not found or access denied' });
     const out = await run('get_device_events', { deviceId: DEV });

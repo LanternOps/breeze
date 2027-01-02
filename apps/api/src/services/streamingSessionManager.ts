@@ -80,6 +80,7 @@ import { hasCoreAiToolName } from './aiToolNames';
 import { markAiBudgetReservationIndeterminate, readSdkUsageSnapshot } from './aiBudgetReservations';
 import { getEffectiveAiBudget } from './effectiveSettings';
 import { DEFAULT_APPROVAL_WAIT_BUDGET_MS, loadApprovalWaitBudgetMs } from './aiApprovalTimeout';
+import { applyStoredPause, readStoredPause } from './aiSessionPause';
 import { resolveTenantTools, type TenantToolDescriptor } from './toolSources/resolver';
 import { buildTenantSdkTools, tenantMcpToolNames } from './toolSources/sdkBridge';
 import type { FlowToolDescriptor } from './flows/flowTools';
@@ -683,8 +684,14 @@ export interface ActiveSession {
    * via the generic (non-topology) paths once `topologyInvestigation` is gone.
    */
   topologyTurnSealed?: boolean;
-  /** True when admin has paused auto-approve — falls back to per_step */
+  /**
+   * True when admin has paused auto-approve — falls back to per_step. Stored on
+   * the row (`ai_sessions.paused_at`, aiSessionPause.ts), so a rebuilt session
+   * and another process keep it.
+   */
   isPaused: boolean;
+  /** Paused only because the stored state could not be read; nobody pressed Pause. */
+  pauseStateUnknown?: boolean;
   /** ID of the currently active action plan (if any) */
   activePlanId: string | null;
   /** Approved plan steps keyed by step index */
@@ -1189,6 +1196,10 @@ export class StreamingSessionManager {
             loadApprovalMode(dbSession.orgId),
             loadApprovalWaitBudgetMs(dbSession.orgId),
           ]));
+          // The stored pause, for a session whose pause was saved elsewhere. On
+          // its own after the pair above: the read runs in a savepoint when the
+          // caller holds a transaction.
+          const storedPause = await timePreStreamPhase('reuse.pauseState', () => readStoredPause(breezeSessionId));
           // Re-read through the map rather than the narrowed `reusable` alias:
           // a concurrent request may have started a turn — or evicted the
           // session entirely — while this lookup was outstanding.
@@ -1196,6 +1207,7 @@ export class StreamingSessionManager {
           if (stateAfterLookup && stateAfterLookup !== 'processing') {
             reusable.approvalMode = refreshedApprovalMode;
             reusable.approvalWaitBudgetMs = refreshedWaitBudgetMs;
+            applyStoredPause(reusable, storedPause);
           }
         }
         reusable.lastActivityAt = Date.now();
@@ -1386,7 +1398,9 @@ export class StreamingSessionManager {
       // here (see the reuse branch and tryTransitionToProcessing).
       topologyInvestigation: options?.topologyInvestigation,
       topologyStopped: false,
-      isPaused: false,
+      // Paused until the stored state is read, at the end of the build.
+      isPaused: true,
+      pauseStateUnknown: true,
       activePlanId: null,
       approvedPlanSteps: new Map(),
       currentPlanStepIndex: 0,
@@ -1542,6 +1556,12 @@ export class StreamingSessionManager {
         err,
       );
     }
+
+    // The stored pause (aiSessionPause.ts). Kept the LAST await of the build:
+    // everything from here to the registration is synchronous, so a pause saved
+    // meanwhile is either in this answer or finds the session registered.
+    // Never throws.
+    applyStoredPause(session, await timePreStreamPhase('pauseState', () => readStoredPause(breezeSessionId)));
 
     // CRITICAL: Create SDK query and background processor OUTSIDE the request's
     // AsyncLocalStorage DB context. The auth middleware wraps requests in a
@@ -2422,8 +2442,10 @@ export class StreamingSessionManager {
             // W05 (spike constraint 5): what actually ran — the served model and
             // applied options from the turn's OUTCOME, never the request — then
             // persisted so a reload shows exactly what was published.
+            // A turn that failed before any output was answered by no model (#15863).
             if (!topologyTurn) {
-              await this.publishTurnModel(session, turnBinding, turnDisplay, turn.outcome);
+              const answered = sawOutput || turn.outcome.refused || (resultMsg.subtype === 'success' && !isErrorResult);
+              await this.publishTurnModel(session, turnBinding, turnDisplay, answered ? turn.outcome : null);
             }
 
             // #10428 (W05): the Wisp turn-end hooks (wisp/turnEnd.ts). The cheap
@@ -2805,18 +2827,19 @@ export class StreamingSessionManager {
 
   /**
    * W05 (spike constraint 5): publish the turn's `turn_model` and persist it as
-   * ai_sessions.last_turn_model. Provenance is informative: a failure here is
+   * ai_sessions.last_turn_model. Without an outcome (no model answered) both
+   * are null, so that no earlier turn's model stands under this one. Provenance is informative: a failure here is
    * reported loudly but never fails the turn (`done` still follows).
    */
   private async publishTurnModel(
     session: ActiveSession,
     binding: TurnBinding,
     display: TurnDisplay,
-    outcome: TurnOutcome,
+    outcome: TurnOutcome | null,
   ): Promise<void> {
     let turnModel;
     try {
-      turnModel = await describeTurnModel({ binding, outcome, display });
+      turnModel = outcome && await describeTurnModel({ binding, outcome, display });
     } catch (err) {
       captureException(err);
       console.error('[StreamingSessionManager] Failed to describe the turn model:', safeErrorMessage(err));

@@ -24,6 +24,7 @@ import {
   type BulkWakeFailed
 } from '../deviceActions';
 import { i18n } from '../../lib/i18n';
+import { UnknownOutcomeError } from '../../lib/unknownOutcome';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -323,10 +324,33 @@ describe('deviceActions service', () => {
       expect(result).toEqual(execution);
     });
 
-    it('falls back to default message when error body is unreadable', async () => {
+    it.each([
+      ['no answer', () => fetchWithAuthMock.mockRejectedValue(new TypeError('Failed to fetch'))],
+      ['a gateway answer', () => fetchWithAuthMock.mockResolvedValue(makeResponse({ error: 'Bad gateway' }, false, 502))],
+      ['a success without targets', () => fetchWithAuthMock.mockResolvedValue(makeResponse({}))],
+      ['a server error that cannot be read', () => fetchWithAuthMock.mockResolvedValue({
+        ok: false, status: 500, json: vi.fn().mockRejectedValue(new Error('invalid json')),
+      } as unknown as Response)],
+    ])('says that the outcome is not known after %s', async (_what, serve) => {
+      serve();
+      await expect(executeScript('script-1', ['dev-1'])).rejects.toBeInstanceOf(UnknownOutcomeError);
+    });
+
+    it('says for several devices of how many it is not known', async () => {
+      fetchWithAuthMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(executeScript('script-1', ['dev-1', 'dev-2'])).rejects.toThrow('on how many of the 2 devices');
+    });
+
+    it('passes on that the session could not be renewed: nothing was sent', async () => {
+      const err = Object.assign(new Error('Session expired'), { name: 'AuthSessionExpiredError' });
+      fetchWithAuthMock.mockRejectedValue(err);
+      await expect(executeScript('script-1', ['dev-1'])).rejects.toBe(err);
+    });
+
+    it('falls back to default message when the body of a refusal is unreadable', async () => {
       fetchWithAuthMock.mockResolvedValue({
         ok: false,
-        status: 500,
+        status: 400,
         json: vi.fn().mockRejectedValue(new Error('invalid json'))
       } as unknown as Response);
 
@@ -551,12 +575,19 @@ describe('deviceActions service', () => {
   });
 
   describe('summarizeBulkWakeFailures', () => {
-    it('groups TARGET_ONLINE skips and preserves unknown server messages', () => {
+    it('says why for the refusals that are not about the network', () => {
+      const failure = (code: string) => ({ deviceId: code, code: code as never, message: 'raw' });
+      expect(summarizeBulkWakeFailures(['TENANT_INACTIVE', 'TENANT_INACTIVE', 'SITE_ACCESS_DENIED', 'DEVICE_PENDING_ASSIGNMENT'].map(failure))).toBe(
+        "1 in a site you cannot access; 1 not assigned to an organization yet; This device's organization or partner is not active. It can only receive removal and stop commands. (2)",
+      );
+    });
+
+    it('groups TARGET_ONLINE skips and says an unknown code in one general phrase', () => {
       expect(summarizeBulkWakeFailures([
         { deviceId: 'a', code: 'TARGET_ONLINE', message: 'Online' },
         { deviceId: 'b', code: 'TARGET_ONLINE', message: 'Online' },
         { deviceId: 'c', code: 'FUTURE_CODE' as BulkWakeFailed['code'], message: 'Wake policy declined' },
-      ])).toBe('2 already online; 1 Wake policy declined');
+      ])).toBe('2 already online; 1 could not be woken');
     });
 
     it('returns empty string when nothing failed', () => {

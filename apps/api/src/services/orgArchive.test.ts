@@ -10,7 +10,12 @@ const state = vi.hoisted(() => ({
   // enum cast and RETURNING status), so those are captured separately.
   executeRows: [] as unknown[][],
   executed: [] as unknown[],
+  /** What the restore reads when it locks the organization. */
+  lockedStatus: 'archived',
 }));
+
+const withdrawErasuresMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ withdrawn: [] as unknown[], begun: false, partlyErased: false })));
+vi.mock('./orgJobRequests', () => ({ withdrawErasures: withdrawErasuresMock }));
 
 vi.mock('../db', () => ({
   db: {
@@ -18,6 +23,7 @@ vi.mock('../db', () => ({
       from: vi.fn(() => ({
         where: vi.fn(() => ({
           limit: vi.fn(async () => state.selectRows.shift() ?? []),
+          for: vi.fn(async () => [{ status: state.lockedStatus }]),
         })),
       })),
     })),
@@ -84,6 +90,7 @@ import {
   buildArchiveRestoreCas,
   computePurgeAt,
   OrgArchiveStateError,
+  OrgErasureBegunError,
   restoreOrgFromArchive,
   REVERSIBILITY_NOTES,
 } from './orgArchive';
@@ -99,6 +106,7 @@ beforeEach(() => {
   state.updates = [];
   state.executeRows = [];
   state.executed = [];
+  state.lockedStatus = 'archived';
 });
 
 describe('computePurgeAt', () => {
@@ -297,6 +305,7 @@ describe('restoreOrgFromArchive', () => {
       recreateRequired: REVERSIBILITY_NOTES,
       aborted: false,
       uninstallsCancelled: 0,
+      erasureWithdrawn: false,
     });
     expect(state.executed).toHaveLength(1);
     expect(dialect.sqlToQuery(state.executed[0] as SQL).sql).toContain("status = 'archived'");
@@ -310,6 +319,8 @@ describe('restoreOrgFromArchive', () => {
   // a mis-clicked archive was uncancellable for up to 72h while self_uninstall
   // was delivered to the customer's entire fleet.
   it('aborts an archive-target drain: cancels uninstalls FIRST, then CASes back', async () => {
+    state.lockedStatus = 'offboarding';
+    withdrawErasuresMock.mockResolvedValueOnce({ withdrawn: [{ id: 'request' }], begun: false, partlyErased: false });
     state.executeRows.push([]); // archived CAS loses — the org is still draining
     state.selectRows.push([{ status: 'offboarding', offboardingTarget: 'archive' }]);
     state.executeRows.push([{ id: ORG_ID, status: 'trial' }]);
@@ -321,6 +332,7 @@ describe('restoreOrgFromArchive', () => {
       recreateRequired: REVERSIBILITY_NOTES,
       aborted: true,
       uninstallsCancelled: 3,
+      erasureWithdrawn: true,
     });
     expect(abortOrganizationOffboarding).toHaveBeenCalledWith(ORG_ID);
     // Order matters: an uncollected self_uninstall must never survive into a
@@ -349,7 +361,16 @@ describe('restoreOrgFromArchive', () => {
     expect(state.executed).toHaveLength(1); // no abort CAS was even attempted
   });
 
+  // The real races are in adminErasureStops.integration.test.ts.
+  it('changes nothing once an erasure of the organization has begun', async () => {
+    withdrawErasuresMock.mockResolvedValueOnce({ withdrawn: [], begun: true, partlyErased: false });
+    await expect(restoreOrgFromArchive({ orgId: ORG_ID, actor: ACTOR_ID })).rejects.toBeInstanceOf(OrgErasureBegunError);
+    expect(state.executed).toHaveLength(0);
+    expect(liftArchiveSuspension).not.toHaveBeenCalled();
+  });
+
   it('does not lift suspensions when the org is in neither restorable state', async () => {
+    state.lockedStatus = 'purging';
     state.executeRows.push([]);
     state.selectRows.push([{ status: 'purging', offboardingTarget: 'archive' }]);
 
@@ -358,6 +379,7 @@ describe('restoreOrgFromArchive', () => {
     ).rejects.toMatchObject({ name: 'OrgArchiveStateError', currentStatus: 'purging' });
 
     expect(liftArchiveSuspension).not.toHaveBeenCalled();
+    expect(withdrawErasuresMock).not.toHaveBeenCalled();
   });
 
   it('throws when the abort CAS loses the race after the uninstall cancellation', async () => {

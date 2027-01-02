@@ -12,7 +12,7 @@ import { db } from '../db';
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
 import { alerts, devices, notificationChannels } from '../db/schema';
 import { selectNotificationChannelsWithConfig, writeNotificationChannelConfig } from './notificationChannelConfig';
-import { removeChannelFromWritableRoutingRules } from './delivery/routingRuleWrites';
+import { deleteNotificationChannel } from './delivery/routingRuleWrites';
 import { auditToolWrite } from './aiToolsSecurityPolicyShared';
 import { eq, and, desc, sql, inArray, ne, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
@@ -851,11 +851,7 @@ export function registerAlertTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ error: 'Modifying a partner-wide notification channel requires full partner org access (orgAccess must be "all")' });
         }
 
-        const routingRuleIds = await db.transaction(async (tx) => {
-          const ruleIds = await removeChannelFromWritableRoutingRules(tx, existing.id, auth);
-          await tx.delete(notificationChannels).where(eq(notificationChannels.id, existing.id));
-          return ruleIds;
-        });
+        const routingRuleIds = await deleteNotificationChannel(existing, auth);
         auditToolWrite(auth, {
           orgId: existing.orgId,
           partnerId: existing.partnerId,

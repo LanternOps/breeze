@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketFormsCard from './TicketFormsCard';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
@@ -131,6 +132,32 @@ describe('TicketFormsCard', () => {
       expect(body.titleTemplate).toBeNull();
       expect(body.descriptionIntro).toBeNull();
       expect(body.defaultPriority).toBeNull();
+    });
+  });
+
+  it('keeps the key of a field whose label is corrected, so a title template that uses it still saves', async () => {
+    const withTemplate = { ...FORM, titleTemplate: 'New user: {{affected_user}}' };
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/ticket-forms/f-1' && init?.method === 'PUT') return makeJsonResponse({ data: withTemplate });
+      if (String(input) === '/ticket-forms') return makeJsonResponse({ data: [withTemplate] });
+      return makeJsonResponse({ data: [] });
+    });
+    render(<TicketFormsCard />);
+    fireEvent.click(await screen.findByTestId('ticket-form-edit-f-1'));
+    fireEvent.change(screen.getByTestId('ticket-form-field-label-0'), { target: { value: 'New employee' } });
+    expect(screen.getByTestId('ticket-form-field-key-0')).toHaveTextContent('affected_user');
+    // A new field never takes the key of a stored one.
+    fireEvent.click(screen.getByTestId('ticket-form-field-add'));
+    fireEvent.change(screen.getByTestId('ticket-form-field-label-1'), { target: { value: 'Affected user' } });
+    fireEvent.click(screen.getByTestId('ticket-form-save'));
+
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+      expect(put).toBeTruthy();
+      expect(JSON.parse(String(put![1]!.body)).fields).toMatchObject([
+        { key: 'affected_user', label: 'New employee' },
+        { key: 'affected_user_2', label: 'Affected user' },
+      ]);
     });
   });
 

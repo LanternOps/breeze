@@ -7,7 +7,7 @@ import type { VpnPresence } from '@breeze/shared';
 import DeviceInfoTab from './DeviceInfoTab';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./time/DeviceTimeSection', () => ({ default: () => null }));
 

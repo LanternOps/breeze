@@ -31,9 +31,12 @@ export default function UnifiIntegration() {
     hosts,
     hostsLoading,
     hostsError,
+    hostsRejectedKeys,
     hostsComplete,
     hostKeys,
     savedMappings,
+    mappingsState,
+    loadDetails,
     handleKeysChanged,
     selection,
     setSelection,
@@ -45,6 +48,7 @@ export default function UnifiIntegration() {
     translateDeviceStatus,
     collectorDrafts,
     savingCollector,
+    removingCollector,
     selfHostedCollectors,
     controllerSites,
     controllerDraft,
@@ -69,6 +73,7 @@ export default function UnifiIntegration() {
     handleRegisterController,
     handleSaveControllerMappings,
     handleSaveCollector,
+    handleRemoveCollector,
     handleLoadTelemetry,
     handleConnect,
     handleConnectSelfHosted,
@@ -207,6 +212,8 @@ export default function UnifiIntegration() {
           setSelection={setSelection}
           sitesByOrg={sitesByOrg}
           savingControllerMappings={savingControllerMappings}
+          mappingsState={mappingsState}
+          onRetryMappings={() => void loadSelfHosted()}
           onRefresh={loadSelfHosted}
           onSave={handleSaveControllerMappings}
         />
@@ -228,12 +235,15 @@ export default function UnifiIntegration() {
           hosts={hosts}
           hostsLoading={hostsLoading}
           hostsError={hostsError}
+          hostsRejectedKeys={hostsRejectedKeys}
           hostsComplete={hostsComplete}
           hostKeys={hostKeys}
           selection={selection}
           setSelection={setSelection}
           sitesByOrg={sitesByOrg}
           savingMappings={savingMappings}
+          mappingsState={mappingsState}
+          onRetryMappings={() => void loadDetails()}
           onRefresh={loadHosts}
           onSave={handleSaveMappings}
         />
@@ -251,6 +261,8 @@ export default function UnifiIntegration() {
           savingCollector={savingCollector}
           updateDraft={updateDraft}
           onSaveCollector={handleSaveCollector}
+          removingCollector={removingCollector}
+          onRemoveCollector={handleRemoveCollector}
         />
       )}
 

@@ -14,7 +14,7 @@ const BADGE = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs 
  * the scan's pinned `dispatched_rule_sets` (W05-9) and sends `ruleSetVersion`,
  * which is shown only when present (legacy and unmatched hits carry none).
  */
-export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) {
+export default function ThreatRulePanel({ rule, framed = true }: { rule: YaraThreatRuleView; /** False inside another panel, which has the frame. */ framed?: boolean }) {
   const { t } = useTranslation("security");
   const [copied, setCopied] = useState(false);
 
@@ -34,7 +34,7 @@ export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) 
   const label = (text: string) => <p className="text-xs uppercase text-muted-foreground">{text}</p>;
 
   return (
-    <div data-testid="threat-rule-panel" className="rounded-lg border bg-card p-6 shadow-xs">
+    <div data-testid="threat-rule-panel" className={framed ? "rounded-lg border bg-card p-6 shadow-xs" : undefined}>
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         <FileCode className="h-4 w-4" />
         {t("securityThreatDetail.rule.title")}
@@ -64,12 +64,12 @@ export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) 
                   {rule.ruleSet.name}
                 </a>
                 {rule.ruleSet.isBuiltin && (
-                  <span data-testid="threat-rule-set-badge-builtin" className={`${BADGE} border-primary/40 bg-primary/10 text-primary`}>
+                  <span data-testid="threat-rule-set-badge-builtin" className={`${BADGE} border-primary/40 bg-primary/10 text-primary-ink`}>
                     {t("detectionRules.badges.builtin")}
                   </span>
                 )}
                 {rule.ruleSet.partnerWide && (
-                  <span data-testid="threat-rule-set-badge-all-orgs" className={`${BADGE} border-blue-500/40 bg-blue-500/10 text-blue-700`}>
+                  <span data-testid="threat-rule-set-badge-all-orgs" className={`${BADGE} border-primary/40 bg-primary/10 text-primary-ink`}>
                     {t("detectionRules.badges.allOrgs")}
                   </span>
                 )}
@@ -149,9 +149,10 @@ export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) 
             </div>
           )}
           {rule.quarantineFailed && (
-            <p data-testid="threat-rule-quarantine-failed" role="alert" className="text-sm font-medium text-destructive sm:col-span-2">
-              {t("securityThreatDetail.rule.quarantineFailed")}
-            </p>
+            <div data-testid="threat-rule-quarantine-failed" role="alert" className="text-sm sm:col-span-2">
+              <p className="font-medium text-destructive">{t("securityThreatDetail.rule.quarantineFailed")}</p>
+              {rule.quarantineError && <p className="break-words">{rule.quarantineError}</p>}
+            </div>
           )}
         </div>
       )}

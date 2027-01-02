@@ -64,17 +64,27 @@ func newTestTracker(store renameStore, boot *renameBoot) *renameTracker {
 	})
 }
 
-// fakeRebootRegistry is a windowsRebootRegistry with fixed contents.
+// fakeRebootRegistry is a windowsRebootRegistry with fixed contents: renames
+// and readErr are PendingFileRenameOperations, renames2 and readErr2
+// PendingFileRenameOperations2.
 type fakeRebootRegistry struct {
-	keys    map[string]bool
-	renames []string
-	readErr error
+	keys     map[string]bool
+	renames  []string
+	readErr  error
+	renames2 []string
+	readErr2 error
 }
 
 func (r fakeRebootRegistry) KeyExists(path string) bool { return r.keys[path] }
 
-func (r fakeRebootRegistry) PendingFileRenames() ([]string, error) {
-	return r.renames, r.readErr
+func (r fakeRebootRegistry) PendingFileRenames(value string) ([]string, error) {
+	switch value {
+	case pendingFileRenamesValue:
+		return r.renames, r.readErr
+	case pendingFileRenames2Value:
+		return r.renames2, r.readErr2
+	}
+	return nil, errors.New("unexpected value " + value)
 }
 
 func TestRenameTrackerAcrossBoots(t *testing.T) {
@@ -424,9 +434,44 @@ func TestDetectWindowsPendingReboot(t *testing.T) {
 			want:    false,
 		},
 		{
-			name:        "PendingFileRenameOperations2 key: pending",
-			reg:         fakeRebootRegistry{keys: map[string]bool{pendingFileRenames2Key: true}, renames: stale},
+			name:        "new rename in PendingFileRenameOperations2 alone: pending",
+			reg:         fakeRebootRegistry{renames2: []string{newSrc, newDst}},
 			tracker:     staleTracker,
+			want:        true,
+			wantReasons: []string{"Pending file rename operations (v2)"},
+		},
+		{
+			name:        "stale rename in the first value, new one in the second: pending for the second",
+			reg:         fakeRebootRegistry{renames: stale, renames2: []string{newSrc, newDst}},
+			tracker:     staleTracker,
+			want:        true,
+			wantReasons: []string{"Pending file rename operations (v2)"},
+		},
+		{
+			name:        "new renames in both values: pending for both",
+			reg:         fakeRebootRegistry{renames: []string{newSrc, newDst}, renames2: []string{spoolSrc2, spoolDst2}},
+			tracker:     staleTracker,
+			want:        true,
+			wantReasons: []string{"Pending file rename operations", "Pending file rename operations (v2)"},
+		},
+		{
+			name:    "stale rename moved to the second value: not pending",
+			reg:     fakeRebootRegistry{renames2: stale},
+			tracker: staleTracker,
+			want:    false,
+		},
+		{
+			name:    "a key named PendingFileRenameOperations2 is not the value: not pending",
+			reg:     fakeRebootRegistry{keys: map[string]bool{sessionManagerKey + `\PendingFileRenameOperations2`: true}},
+			tracker: staleTracker,
+			want:    false,
+		},
+		{
+			name: "no tracker: renames in the second value pending",
+			reg:  fakeRebootRegistry{renames2: stale},
+			tracker: func(*testing.T) *renameTracker {
+				return nil
+			},
 			want:        true,
 			wantReasons: []string{"Pending file rename operations (v2)"},
 		},
@@ -482,6 +527,98 @@ func TestDetectWindowsPendingRebootReadErrorLeavesTracker(t *testing.T) {
 	boot = bootB
 	if got, _ := detectWindowsPendingReboot(fakeRebootRegistry{readErr: errors.New("access denied")}, tr); got {
 		t.Fatal("an unreadable value reported pending")
+	}
+	if string(store.data) != before {
+		t.Fatalf("state changed on a read error: %s -> %s", before, store.data)
+	}
+	if got, _ := detectWindowsPendingReboot(fakeRebootRegistry{renames: stale}, tr); got {
+		t.Fatal("after the restart the rename should be stale")
+	}
+}
+
+// PendingFileRenameOperations2 alone, across boots (#13927): a rename there that
+// survives a restart is stale; once it goes and comes back, it counts again.
+func TestDetectWindowsPendingRebootSecondValueAcrossBoots(t *testing.T) {
+	r := []string{spoolSrc, spoolDst}
+	boot := bootA
+	tr := newTestTracker(&memRenameStore{}, &boot)
+
+	steps := []struct {
+		boot     renameBoot
+		renames2 []string
+		want     bool
+	}{
+		{bootA, r, true},
+		{bootB, r, false},   // survived the restart: stale
+		{bootB, nil, false}, // it went
+		{bootB, r, true},    // and came back in this boot: a restart has not had a go at it
+		{bootC, r, false},   // survived the next restart too
+	}
+	for i, st := range steps {
+		boot = st.boot
+		got, reasons := detectWindowsPendingReboot(fakeRebootRegistry{renames2: st.renames2}, tr)
+		if got != st.want {
+			t.Fatalf("step %d: pending = %v, want %v (reasons %v)", i, got, st.want, reasons)
+		}
+		if got && strings.Join(reasons, "|") != "Pending file rename operations (v2)" {
+			t.Fatalf("step %d: reasons = %v", i, reasons)
+		}
+	}
+}
+
+// Both values are one observation (#13927): an empty second value must not
+// clear the history of the first, and the other way round.
+func TestDetectWindowsPendingRebootBothValuesShareHistory(t *testing.T) {
+	stale1 := []string{spoolSrc, spoolDst}
+	stale2 := []string{spoolSrc2, spoolDst2}
+	boot := bootA
+	tr := newTestTracker(&memRenameStore{}, &boot)
+
+	steps := []struct {
+		boot              renameBoot
+		renames, renames2 []string
+		want              []string
+	}{
+		{bootA, stale1, stale2, []string{"Pending file rename operations", "Pending file rename operations (v2)"}},
+		{bootB, stale1, stale2, nil}, // both survived the restart
+		{bootB, stale1, nil, nil},    // the second value emptied: the first's rename is still stale
+		{bootB, stale1, nil, nil},
+		{bootB, nil, stale2, []string{"Pending file rename operations (v2)"}}, // gone and back: counts
+		{bootB, stale1, []string{newSrc, newDst}, []string{"Pending file rename operations", "Pending file rename operations (v2)"}},
+		{bootC, stale1, []string{newSrc, newDst}, nil},
+	}
+	for i, st := range steps {
+		boot = st.boot
+		got, reasons := detectWindowsPendingReboot(fakeRebootRegistry{renames: st.renames, renames2: st.renames2}, tr)
+		if got != (len(st.want) > 0) || strings.Join(reasons, "|") != strings.Join(st.want, "|") {
+			t.Fatalf("step %d: pending = %v, reasons = %v, want %v", i, got, reasons, st.want)
+		}
+	}
+}
+
+// An unreadable second value leaves the tracker alone and counts the first
+// value's renames in full; the unreadable value itself counts as none.
+func TestDetectWindowsPendingRebootSecondValueReadError(t *testing.T) {
+	stale := []string{spoolSrc, spoolDst}
+	store := &memRenameStore{}
+	boot := bootA
+	tr := newTestTracker(store, &boot)
+	detectWindowsPendingReboot(fakeRebootRegistry{renames: stale}, tr)
+	before := string(store.data)
+
+	boot = bootB
+	got, reasons := detectWindowsPendingReboot(fakeRebootRegistry{renames: stale, readErr2: errors.New("access denied")}, tr)
+	if !got || strings.Join(reasons, "|") != "Pending file rename operations" {
+		t.Fatalf("pending = %v, reasons = %v; want the first value counted in full", got, reasons)
+	}
+	if string(store.data) != before {
+		t.Fatalf("state changed on a read error: %s -> %s", before, store.data)
+	}
+	if got, _ := detectWindowsPendingReboot(fakeRebootRegistry{readErr: errors.New("access denied"), renames2: []string{newSrc, newDst}}, tr); !got {
+		t.Fatal("a new rename in the second value was not counted while the first was unreadable")
+	}
+	if got, _ := detectWindowsPendingReboot(fakeRebootRegistry{readErr: errors.New("access denied"), readErr2: errors.New("access denied")}, tr); got {
+		t.Fatal("two unreadable values reported pending")
 	}
 	if string(store.data) != before {
 		t.Fatalf("state changed on a read error: %s -> %s", before, store.data)

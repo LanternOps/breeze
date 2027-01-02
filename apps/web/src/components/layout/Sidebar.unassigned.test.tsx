@@ -39,6 +39,7 @@ vi.mock('./BrandHeader', () => ({ default: () => null }));
 
 import Sidebar from './Sidebar';
 import { useFeaturesStore } from '../../stores/featuresStore';
+import { invalidateHoldingAreaAccess } from '../../lib/holdingAreaAccess';
 
 function has(container: HTMLElement, href: string): boolean {
   return container.querySelector(`a[href="${href}"]`) !== null;
@@ -52,14 +53,20 @@ function hasSectionHeader(container: HTMLElement, label: string): boolean {
 }
 
 const flag = vi.hoisted(() => ({ preAssignmentEnrollment: true }));
+// GET /pre-assignment/access (#8318 wave H); null answers 404.
+const access = vi.hoisted(() => ({ body: null as null | { fullAdmin: boolean; technicianAccess: boolean; canTriage: boolean } }));
 
 beforeEach(() => {
   fetchWithAuthMock.mockReset();
   flag.preAssignmentEnrollment = true;
   // The runtime /config carries the platform enrollment flag; everything else 404s.
+  access.body = null;
+  invalidateHoldingAreaAccess();
   fetchWithAuthMock.mockImplementation(async (url: string) => (url === '/config'
     ? { ok: true, status: 200, json: async () => ({ features: { preAssignmentEnrollment: flag.preAssignmentEnrollment } }) }
-    : { ok: false, status: 404, json: async () => ({}) }) as Response);
+    : url === '/pre-assignment/access' && access.body
+      ? { ok: true, status: 200, json: async () => access.body }
+      : { ok: false, status: 404, json: async () => ({}) }) as Response);
   useFeaturesStore.setState({
     features: { billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false },
     loaded: false,
@@ -146,5 +153,61 @@ describe('Sidebar — Unassigned Devices entry', () => {
     state.user.canManagePartnerWide = true;
     const { container } = render(<Sidebar currentPath="/fleet" />);
     await waitFor(() => expect(has(container, '/devices/unassigned')).toBe(true));
+  });
+});
+
+// #8318 §9 (wave H): a technician limited to selected orgs sees the entry
+// only while the partner's technician triage is on.
+describe('Sidebar — Unassigned Devices entry for a technician', () => {
+  const TECH: Perm[] = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }];
+  const accessCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/pre-assignment/access');
+
+  it('is shown when GET /pre-assignment/access says the technician can triage', async () => {
+    state.user.permissions = TECH;
+    state.user.canManagePartnerWide = false;
+    access.body = { fullAdmin: false, technicianAccess: true, canTriage: true };
+    const { container } = render(<Sidebar currentPath="/fleet" />);
+    await waitFor(() => expect(has(container, '/devices/unassigned')).toBe(true));
+  });
+
+  it('is hidden while technician triage is off', async () => {
+    state.user.permissions = TECH;
+    state.user.canManagePartnerWide = false;
+    access.body = { fullAdmin: false, technicianAccess: false, canTriage: false };
+    const { container } = render(<Sidebar currentPath="/fleet" />);
+    await waitFor(() => expect(accessCalls()).toHaveLength(1));
+    await waitFor(() => expect(has(container, '/devices/groups')).toBe(true));
+    expect(has(container, '/devices/unassigned')).toBe(false);
+  });
+
+  it('is not asked for without devices:write', async () => {
+    state.user.permissions = [{ resource: 'devices', action: 'read' }];
+    state.user.canManagePartnerWide = false;
+    access.body = { fullAdmin: false, technicianAccess: true, canTriage: true };
+    const { container } = render(<Sidebar currentPath="/fleet" />);
+    await waitFor(() => expect(has(container, '/devices/groups')).toBe(true));
+    expect(has(container, '/devices/unassigned')).toBe(false);
+    expect(accessCalls()).toHaveLength(0);
+  });
+
+  it('is not asked for while the platform flag is off', async () => {
+    flag.preAssignmentEnrollment = false;
+    state.user.permissions = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }];
+    state.user.canManagePartnerWide = false;
+    access.body = { fullAdmin: false, technicianAccess: true, canTriage: true };
+    const { container } = render(<Sidebar currentPath="/fleet" />);
+    await waitFor(() => expect(has(container, '/devices/groups')).toBe(true));
+    // The features read settles with the flag off before the check below.
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => url === '/config')).toBe(true));
+    expect(has(container, '/devices/unassigned')).toBe(false);
+    expect(accessCalls()).toHaveLength(0);
+  });
+
+  it('a full partner admin never asks for it', async () => {
+    state.user.permissions = [{ resource: '*', action: '*' }];
+    state.user.canManagePartnerWide = true;
+    const { container } = render(<Sidebar currentPath="/fleet" />);
+    await waitFor(() => expect(has(container, '/devices/unassigned')).toBe(true));
+    expect(accessCalls()).toHaveLength(0);
   });
 });

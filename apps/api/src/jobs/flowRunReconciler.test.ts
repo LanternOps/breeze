@@ -15,6 +15,10 @@ const h = vi.hoisted(() => ({
   enqueue: vi.fn(async () => 'job'),
   pauseFlow: vi.fn(async () => {}),
   durable: true,
+  onQuery: undefined as ((q: string) => void) | undefined,
+  txSeq: 0,
+  updateTx: [] as number[],
+  lockTimeouts: [] as Array<[tx: number, ms: number]>,
   inTx: false,
   enqueuedInTx: [] as boolean[],
   failOn: new Map<string, Error>(),
@@ -30,6 +34,8 @@ vi.mock('../db', () => ({
     execute: vi.fn(async (q: SQL) => {
       const text = render(q);
       h.queries.push(text);
+      if (text.includes('UPDATE flows')) h.updateTx.push(h.txSeq);
+      h.onQuery?.(text);
       for (const [marker, err] of h.failOn) if (text.includes(marker)) throw err;
       for (const [marker, rows] of h.responses) if (text.includes(marker)) return rows;
       return [];
@@ -37,10 +43,12 @@ vi.mock('../db', () => ({
   },
   withSystemDbAccessContext: async (fn: () => unknown) => {
     h.inTx = true;
+    h.txSeq += 1;
     try { return await fn(); } finally { h.inTx = false; }
   },
   runOutsideDbContext: (fn: () => unknown) => fn(),
 }));
+vi.mock('../db/lockTimeout', () => ({ tightenLockTimeout: async (_tx: unknown, ms: number) => { h.lockTimeouts.push([h.txSeq, ms]); return 0; } }));
 vi.mock('./flowRunQueue', () => ({
   enqueueFlowRunSlice: (...a: unknown[]) => { h.enqueuedInTx.push(h.inTx); return (h.enqueue as (...x: unknown[]) => Promise<string>)(...a); },
 }));
@@ -52,7 +60,7 @@ vi.mock('../services/auditEvents', () => ({
   writeAuditEvent: (...a: unknown[]) => h.audit(...a),
 }));
 
-import { reconcileFlowRuns, FLOW_RUN_RECONCILE_LIMIT, FlowRunReconcileError } from './flowRunReconciler';
+import { reconcileFlowRuns, FLOW_RUN_RECONCILE_LIMIT, FLOW_RUN_RECONCILE_LOCK_TIMEOUT_MS, FlowRunReconcileError } from './flowRunReconciler';
 import { LEGACY_DRAIN_MIN_MS } from '@breeze/shared';
 import { TERMINAL_FLOW_RUN_STATUSES } from '../services/flows/runStore';
 
@@ -65,6 +73,9 @@ beforeEach(() => {
   h.enqueuedInTx.length = 0;
   h.failOn.clear();
   h.durable = true;
+  h.onQuery = undefined;
+  h.updateTx.length = 0;
+  h.lockTimeouts.length = 0;
 });
 
 describe('reconcileFlowRuns', () => {
@@ -114,7 +125,7 @@ describe('reconcileFlowRuns', () => {
     const flowId = 'eeeeeeee-0000-4000-8000-000000000001';
     h.responses.set("definition->'trigger'->>'type' = 'event'", [{ id: flowId }]);
     const summary = await reconcileFlowRuns();
-    expect(h.pauseFlow).toHaveBeenCalledWith(flowId, 'event_dispatch_not_durable');
+    expect(h.pauseFlow).toHaveBeenCalledWith(flowId, 'event_dispatch_not_durable', { lockTimeoutMs: FLOW_RUN_RECONCILE_LOCK_TIMEOUT_MS });
     expect(summary.pausedEventFlows).toBe(1);
     expect(h.queries.find((s) => s.includes("'event'"))).toContain("status = 'enabled'");
   });
@@ -213,9 +224,13 @@ describe('reconcileFlowRuns', () => {
     const summary = await reconcileFlowRuns();
     expect(summary.disabledRevertedFlows).toBe(1);
 
-    const q = h.queries.find((s) => s.includes("fac.state = 'reverted'"))!;
-    // One statement: the flow alone flips, with no publication and no pause reason.
+    const [pick, q] = h.queries.filter((s) => s.includes("fac.state = 'reverted'")) as [string, string];
+    // The pick writes nothing; each flow is disabled in its own transaction (#12444).
+    expect(pick).not.toContain('UPDATE flows');
+    expect(pick).toContain('LIMIT 500 FOR UPDATE OF f SKIP LOCKED');
+    // One statement per flow, drained re-checked: the flow alone flips, with no publication and no pause reason.
     expect(q.trim()).toMatch(/^WITH drained AS/);
+    expect(q).toContain('f.id = ');
     expect(q).toContain("SET status = 'disabled', enabled_publication_seq = NULL, paused_reason = NULL");
     expect(q).toContain("f.status IN ('enabled', 'paused')");
     expect(q).toContain(`fac.revert_at < now() - interval '${LEGACY_DRAIN_MIN_MS} milliseconds'`);
@@ -223,7 +238,7 @@ describe('reconcileFlowRuns', () => {
     expect(q).toMatch(/NOT EXISTS \( ?SELECT 1 FROM flow_runs r WHERE r\.flow_id = f\.id AND r\.status NOT IN \(/);
     for (const status of TERMINAL_FLOW_RUN_STATUSES) expect(q).toContain(`'${status}'`);
     expect(q).toContain("i.status NOT IN ('completed', 'failed', 'rejected', 'expired', 'cancelled')");
-    expect(q).toContain('LIMIT 500 FOR UPDATE OF f SKIP LOCKED');
+    expect(q).toContain('LIMIT 1 FOR UPDATE OF f SKIP LOCKED');
     // Cancels nothing: no run, intent or step is written.
     expect(h.queries.some((s) => /UPDATE (flow_runs|action_intents|flow_run_steps)/.test(s))).toBe(false);
     expect(h.enqueue).not.toHaveBeenCalled();
@@ -231,6 +246,68 @@ describe('reconcileFlowRuns', () => {
       action: 'flow.disable', resourceType: 'flow', resourceId: flowId, actorType: 'system',
       details: { reason: 'flow_conversion_reverted_drained', conversionId },
     }));
+  });
+
+  it('(f) disables each drained flow in its own transaction, and one failure does not stop the others', async () => {
+    const rows = [1, 2, 3].map((n) => ({
+      id: `ffffffff-0000-4000-8000-00000000000${n}`, org_id: `cccccccc-0000-4000-8000-00000000000${n}`, partner_id: null, name: `F${n}`, conversion_id: id(n),
+    }));
+    h.responses.set("fac.state = 'reverted'", rows as unknown as { id: string }[]);
+    let updates = 0;
+    h.onQuery = (q) => { if (q.includes('UPDATE flows') && (updates += 1) === 2) throw new Error('lock timeout'); };
+    const err = await reconcileFlowRuns().then(() => null, (e: unknown) => e);
+    expect(updates).toBe(3);
+    expect(new Set(h.updateTx).size).toBe(3);
+    expect(err).toBeInstanceOf(FlowRunReconcileError);
+    expect((err as FlowRunReconcileError).summary).toMatchObject({ disabledRevertedFlows: 2, disableFailures: 1 });
+    expect(h.capture).toHaveBeenCalledWith(
+      expect.any(Error),
+      undefined,
+      { org_id: rows[1]!.org_id, flow_id: rows[1]!.id, flow_site: 'reconciler.disable_reverted_flow' },
+      { fingerprint: ['flow', 'reconciler.disable_reverted_flow'] },
+    );
+  });
+
+  const lockTimeout = () => Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+
+  it('(f) a lock timeout leaves that owner for the next pass: counted, not a failure', async () => {
+    const [orgA, orgB] = ['cccccccc-0000-4000-8000-00000000000a', 'cccccccc-0000-4000-8000-00000000000b'];
+    const rows = [orgA, orgA, orgB].map((org, n) => ({
+      id: `ffffffff-0000-4000-8000-00000000000${n}`, org_id: org, partner_id: null, name: `F${n}`, conversion_id: id(n),
+    }));
+    h.responses.set("fac.state = 'reverted'", rows as unknown as { id: string }[]);
+    let updates = 0;
+    h.onQuery = (q) => { if (q.includes('UPDATE flows') && (updates += 1) === 1) throw lockTimeout(); };
+    const summary = await reconcileFlowRuns();
+    // The same owner's second flow is not tried again in this pass; the other owner's is.
+    expect(updates).toBe(2);
+    expect(summary).toMatchObject({ disabledRevertedFlows: 1, disableFailures: 0, disableDeferred: 2 });
+    expect(h.capture).not.toHaveBeenCalled();
+    // Bounded inside each disable's own transaction.
+    expect(h.lockTimeouts).toEqual(h.updateTx.map((tx) => [tx, FLOW_RUN_RECONCILE_LOCK_TIMEOUT_MS]));
+  });
+
+  it('(f) a flow that changed between the pick and its disable is neither counted nor audited', async () => {
+    h.responses.set('UPDATE flows', []);
+    h.responses.set("fac.state = 'reverted'", [{ id: 'ffffffff-0000-4000-8000-000000000001' }]);
+    const summary = await reconcileFlowRuns();
+    expect(h.updateTx).toHaveLength(1);
+    expect(summary).toMatchObject({ disabledRevertedFlows: 0, disableFailures: 0, disableDeferred: 0 });
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it('(e) a lock timeout leaves that owner for the next pass: counted, not a failure', async () => {
+    h.durable = false;
+    const org = 'cccccccc-0000-4000-8000-000000000001';
+    const partner = 'dddddddd-0000-4000-8000-000000000001';
+    h.responses.set("definition->'trigger'->>'type' = 'event'", [
+      { id: id(1), org_id: org, partner_id: null }, { id: id(2), org_id: org, partner_id: null }, { id: id(3), org_id: null, partner_id: partner },
+    ] as unknown as { id: string }[]);
+    h.pauseFlow.mockRejectedValueOnce(lockTimeout());
+    const summary = await reconcileFlowRuns();
+    expect(h.pauseFlow).toHaveBeenCalledTimes(2);
+    expect(summary).toMatchObject({ pausedEventFlows: 1, pauseFailures: 0, pauseDeferred: 2 });
+    expect(h.capture).not.toHaveBeenCalled();
   });
 
   it('(f) a failing drain statement is collected like any clause', async () => {

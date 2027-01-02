@@ -19,6 +19,10 @@ const RELIABILITY_ERROR_THRESHOLD = 25;
 // junction table (`members`) always carries every affected device.
 const MAX_EVIDENCE_SAMPLES = 20;
 
+/** Equal samples keep one order, so that an unchanged finding keeps its evidence (#16045). */
+const byDeviceId = (a: { deviceId: string }, b: { deviceId: string }): number =>
+  a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0;
+
 /**
  * The devices a fleet finding is allowed to name: real, still-managed machines.
  * `isEphemeral = false` is the codebase-standard Quick Support exclusion used
@@ -133,7 +137,7 @@ export async function produceMetricAnomalyPatterns(orgId: string): Promise<Candi
     }));
 
     const samples = [...deviceRows]
-      .sort((a, b) => b.peakScore - a.peakScore)
+      .sort((a, b) => b.peakScore - a.peakScore || byDeviceId(a, b))
       .slice(0, MAX_EVIDENCE_SAMPLES)
       .map((r) => ({
         deviceId: r.deviceId,
@@ -224,7 +228,7 @@ export async function produceLogCorrelationFindings(orgId: string): Promise<Cand
     }));
 
     const samples = [...deviceEntries]
-      .sort((a, b) => b.count - a.count)
+      .sort((a, b) => b.count - a.count || byDeviceId(a, b))
       .slice(0, MAX_EVIDENCE_SAMPLES)
       .map((d) => ({ deviceId: d.deviceId, hostname: d.hostname, count: d.count }));
 
@@ -284,7 +288,7 @@ export async function produceReliabilityOffenders(orgId: string): Promise<Candid
   }));
 
   const samples = [...rows]
-    .sort((a, b) => a.reliabilityScore - b.reliabilityScore)
+    .sort((a, b) => a.reliabilityScore - b.reliabilityScore || byDeviceId(a, b))
     .slice(0, MAX_EVIDENCE_SAMPLES)
     .map((r) => ({ deviceId: r.deviceId, reliabilityScore: r.reliabilityScore }));
 

@@ -68,10 +68,7 @@ describe.runIf(RUN)('document currency columns have no DEFAULT (spec §5 fail-lo
     try {
       await withSystemDbAccessContext(() =>
         // @ts-expect-error — deliberately omitting the now-required currencyCode
-        db.insert(contracts).values({
-          partnerId: f.partnerId, orgId: f.orgId, name: 'no-currency',
-          intervalMonths: 1, startDate: '2026-07-01'
-        })
+        db.insert(contracts).values({ partnerId: f.partnerId, orgId: f.orgId, name: 'no-currency', intervalMonths: 1, startDate: '2026-07-01' })
       );
     } catch (err) { caught = err; }
     expect(caught).toBeDefined();

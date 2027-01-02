@@ -30,6 +30,22 @@ describe('bodyLimitForPath', () => {
     expect(bodyLimitForPath('/api/v1/webhooks/flows').rule).toBe('default');
   });
 
+  it('carves out software inventory bulk and its targets at 4.5 MiB, exact paths only (#7947)', () => {
+    for (const path of ['/api/v1/software-inventory/bulk', '/api/v1/software-inventory/query/targets']) {
+      expect(bodyLimitForPath(path)).toMatchObject({ rule: 'software-inventory-bulk', maxSize: 4.5 * MB });
+    }
+    for (const path of ['/api/v1/software-inventory/approve', '/api/v1/software-inventory/bulk/extra', '/api/v1/software-inventory']) {
+      expect(bodyLimitForPath(path).rule).toBe('default');
+    }
+  });
+
+  it('carves out the software policy remediate route at 4.5 MiB, exact path only (#15436)', () => {
+    expect(bodyLimitForPath('/api/v1/software-policies/7d2b1c4e-0a3f-4b5c-9d6e-1f2a3b4c5d6e/remediate')).toMatchObject({ rule: 'software-remediate', maxSize: 4.5 * MB });
+    for (const path of ['/api/v1/software-policies/x', '/api/v1/software-policies/x/check', '/api/v1/software-policies/x/remediate/preview']) {
+      expect(bodyLimitForPath(path).rule).toBe('default');
+    }
+  });
+
   it('applies the tight 1MB default to ordinary routes', () => {
     expect(bodyLimitForPath('/api/v1/devices')).toEqual({
       rule: 'default',

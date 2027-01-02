@@ -1,0 +1,50 @@
+{
+  "states": {
+    "open": "Abierta",
+    "in_progress": "En curso",
+    "contained": "Contenida",
+    "closed": "Cerrada"
+  },
+  "statuses": {
+    "detected": "Detectada",
+    "failed": "Con error",
+    "closed": "Cerrada"
+  },
+  "fields": {
+    "threat": "Amenaza",
+    "state": "Situación",
+    "status": "Estado en la fuente",
+    "severity": "Gravedad",
+    "source": "Fuente",
+    "category": "Categoría",
+    "device": "Dispositivo",
+    "organization": "Organización",
+    "found": "Encontrada",
+    "hasIncident": "Tiene un incidente",
+    "disconnected": "Incluir fuentes desconectadas"
+  },
+  "lastFailure": "El último intento falló: {{action}}, {{when}}",
+  "blocks": {
+    "disconnected": "{{source}} está desconectado",
+    "already_contained": "Ya está en cuarentena",
+    "closed": "Esta amenaza está cerrada",
+    "no_device": "Esta amenaza no está vinculada a un dispositivo",
+    "agent_too_old": "Este dispositivo necesita un agente más reciente para restaurar",
+    "file_location_unknown": "Breeze no sabe dónde está el archivo",
+    "has_incident": "Esta amenaza ya tiene un incidente",
+    "wrong_state": "No es posible en la situación actual de esta amenaza"
+  },
+  "refused": {
+    "nested": "Las condiciones sobre amenazas solo se pueden unir con Y, fuera de un grupo",
+    "twice": "La lista acepta una sola condición para este campo",
+    "notHere": "Las amenazas no se pueden filtrar por esto",
+    "days": "El primer día es posterior al último",
+    "category": "Solo Breeze tiene estas categorías. Elija Breeze como única fuente.",
+    "pinned": "Esta lista está fijada en otro valor"
+  },
+  "read": {
+    "noRoute": "Este servidor aún no tiene la lista combinada de amenazas. Inténtelo de nuevo después de la actualización.",
+    "failed": "No se pudieron cargar las amenazas",
+    "search": "Busque con entre 2 y 200 caracteres"
+  }
+}

@@ -1,7 +1,7 @@
 // apps/api/src/services/backupHealthRows.test.ts
 import { describe, expect, it } from 'vitest';
 
-import { EXTERNAL_BACKUP_STATUSES, deriveBackupHealth, isFirstBackupInProgress, mapBackupJobStatus, type ExternalBackupStatus } from '@breeze/shared';
+import { EXTERNAL_BACKUP_STATUSES, deriveBackupHealth, isFirstBackupInProgress, mapBackupJobStatus, type ExternalBackupStatus, type LargeBackupState } from '@breeze/shared';
 import { RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema/backup';
 import {
   BACKUP_HISTORY_DAYS,
@@ -15,6 +15,7 @@ import {
   foldProviderLedgerIntoDays,
   invertBackupJobStatus,
   isConnectionStale,
+  markOutdatedLargeBackupDays,
   mergeSortedRows,
   providerLabelFor,
   toBreezeHealthRow,
@@ -132,6 +133,43 @@ describe('verified-bootable fields', () => {
     expect(row.verifiedBootableAt).toBeNull();
     expect(row.verifiedBootable).toBeNull();
     expect(row.verifiedBootableFailedChecks).toBeNull();
+  });
+});
+
+const largeBackup = (o: Partial<LargeBackupState> = {}): LargeBackupState => ({
+  stalled: false, overdue: false, stalledSince: null, openedAt: '2026-09-01T02:00:00.000Z',
+  lastCompleteAt: '2026-09-01T02:00:00.000Z', ...o,
+});
+
+it('marks a later backup in parts and judges it by its own last complete backup', () => {
+  const plain = toBreezeHealthRow(breezeLeg(), { now: NOW });
+  expect(plain.health).toBe('healthy');
+  expect(toBreezeHealthRow(breezeLeg({ largeBackups: null }), { now: NOW })).toStrictEqual(plain);
+  const row = (o: Partial<LargeBackupState>) => toBreezeHealthRow(breezeLeg({ largeBackups: [largeBackup(o)] }), { now: NOW });
+  const recent = { lastCompleteAt: breezeLeg().lastSuccessAt };
+  expect(row(recent)).toStrictEqual({ ...plain, largeBackupInParts: true });
+  expect(row({ ...recent, stalled: true })).toStrictEqual({ ...plain, largeBackupInParts: true, largeBackupStalled: true });
+  expect(row({})).toStrictEqual({ ...plain, largeBackupInParts: true, health: 'warning' });
+  expect(row({ stalled: true })).toStrictEqual({ ...plain, largeBackupInParts: true, largeBackupStalled: true, health: 'critical' });
+});
+
+it('keeps the history in step with the verdict of a large backup in parts', () => {
+  const now = new Date('2026-09-15T12:00:00.000Z');
+  const days = new Map<string, ExternalBackupStatus>([
+    ['2026-09-10', 'completed'], ['2026-09-11', 'completed'], ['2026-09-12', 'completed'],
+    ['2026-09-13', 'failed'], ['2026-09-14', 'completed_with_errors'], ['2026-09-15', 'completed'],
+  ]);
+  const marked = (o: Partial<LargeBackupState>) => Object.fromEntries(markOutdatedLargeBackupDays(days, [largeBackup(o)], now));
+  const complete = { lastCompleteAt: '2026-09-10T02:00:00.000Z' };
+  // Old from 09-12 02:00 on, so the 11th still ended with a recent backup.
+  expect(marked(complete)).toEqual({ ...Object.fromEntries(days), '2026-09-12': 'in_progress', '2026-09-15': 'in_progress' });
+  expect(marked({ ...complete, stalled: true, stalledSince: '2026-09-13T08:00:00.000Z' })).toEqual({
+    ...Object.fromEntries(days), '2026-09-12': 'in_progress', '2026-09-14': 'interrupted', '2026-09-15': 'interrupted',
+  });
+  // Today changes when the row does, not already at midnight.
+  expect(marked({ lastCompleteAt: '2026-09-13T12:00:01.000Z', stalled: true })).toMatchObject({ '2026-09-15': 'completed' });
+  expect(marked({ lastCompleteAt: null, openedAt: '2026-09-12T12:00:00.000Z' })).toMatchObject({
+    '2026-09-11': 'completed', '2026-09-12': 'in_progress',
   });
 });
 

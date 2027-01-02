@@ -11,6 +11,15 @@ func (b *Broker) preferredLinuxRunAsUserSession() *Session {
 	return b.preferredRunAsUserSessionOwnedBy(func(s *Session) bool { return s.UID == uid }, known)
 }
 
+// preferredDarwinRunAsUserSession binds runAs=user to the macOS console user
+// tracked by SetConsoleUser, so with fast user switching a backgrounded
+// user's helper never receives a script meant for the user at the screen.
+// At the login window nobody is at the console and nothing is delivered.
+func (b *Broker) preferredDarwinRunAsUserSession() *Session {
+	_, console := b.snapshotSessions()
+	return b.preferredRunAsUserSessionOwnedBy(func(s *Session) bool { return s.Username == console }, console != "")
+}
+
 func (b *Broker) linuxConsoleUID() (uint32, bool) {
 	if b.linuxConsoleUIDFn != nil {
 		return b.linuxConsoleUIDFn()

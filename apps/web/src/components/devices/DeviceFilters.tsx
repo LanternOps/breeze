@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X, Filter, ChevronDown, ChevronUp, Tag } from "lucide-react";
-import type { DeviceStatus, OSType } from "./DeviceList";
+import type { DeviceStatus, OSType } from "./deviceTypes";
 import {
   DEVICE_ROLES,
   getDeviceRoleLabel,
@@ -42,12 +42,9 @@ const osOptions: { value: OSType; label: string }[] = [
   { value: "linux", label: "Linux" },
 ];
 
-const roleOptions: { value: DeviceRole; label: string }[] = DEVICE_ROLES.map(
-  (role) => ({
-    value: role,
-    label: getDeviceRoleLabel(role),
-  }),
-);
+/** Built while rendering: the labels follow the language of the person. */
+const roleOptionList = (): { value: DeviceRole; label: string }[] =>
+  DEVICE_ROLES.map((role) => ({ value: role, label: getDeviceRoleLabel(role) }));
 
 export default function DeviceFilters({
   statusFilter,
@@ -66,6 +63,7 @@ export default function DeviceFilters({
   layout = "sidebar",
 }: DeviceFiltersProps) {
   const { t } = useTranslation("devices");
+  const roleOptions = roleOptionList();
   const [expandedSections, setExpandedSections] = useState({
     status: true,
     os: true,

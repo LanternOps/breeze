@@ -5,6 +5,9 @@ import { isFlowAdmissionRefusal, type FlowWebhookDeliveryDto } from '@breeze/sha
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
+import { OrgName } from '../scripts/ScriptScope';
+import { ListShownFooter } from '../billing/shared/ListShownFooter';
+import { ErrorState, StateRegion } from '../shared/states';
 import { listWebhookDeliveries } from './api';
 
 const PAGE = 50;
@@ -32,10 +35,13 @@ export function FlowDeliveriesList({ flowId }: { flowId: string }) {
   const orgs = useOrgStore((s) => s.organizations) as Array<{ id: string; name: string }>;
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setState({ kind: 'loading' });
+    setMoreError(false);
     listWebhookDeliveries(flowId, { limit: PAGE })
       .then(({ deliveries, identifiersHidden }) => {
         if (!cancelled) setState({ kind: 'ready', deliveries, identifiersHidden, more: deliveries.length === PAGE });
@@ -47,13 +53,14 @@ export function FlowDeliveriesList({ flowId }: { flowId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [flowId]);
+  }, [flowId, attempt]);
 
   const loadMore = async () => {
     if (state.kind !== 'ready' || loadingMore) return;
     const last = state.deliveries[state.deliveries.length - 1];
     if (!last) return;
     setLoadingMore(true);
+    setMoreError(false);
     try {
       const page = await listWebhookDeliveries(flowId, { limit: PAGE, before: last.receivedAt });
       setState({
@@ -64,22 +71,26 @@ export function FlowDeliveriesList({ flowId }: { flowId: string }) {
       });
     } catch (err) {
       console.error('[FlowDeliveriesList] could not load more deliveries', err);
-      setState({ kind: 'error' });
+      setMoreError(true); // what is on screen is still right
     } finally {
       setLoadingMore(false);
     }
   };
 
-  const orgName = (id: string | null) => (id ? orgs?.find((o) => o.id === id)?.name ?? id : '—');
+  const orgName = (id: string | null) => {
+    const name = orgs?.find((o) => o.id === id)?.name;
+    return id && name ? <OrgName orgId={id} name={name} /> : id ?? '—';
+  };
   const refusal = (code: string | null) =>
     code === null ? null : isFlowAdmissionRefusal(code) ? t(/* i18n-dynamic */ `usage.refused.${code}`) : code;
 
   return (
     <section className="space-y-2" data-testid="flow-deliveries">
       <h2 className="text-sm font-semibold">{t('deliveries.title')}</h2>
+      <StateRegion label={t('deliveries.title')} className="space-y-2">
       {state.kind === 'loading' && <p className="text-sm text-muted-foreground">{t('runDetail.step.loading')}</p>}
       {state.kind === 'error' && (
-        <p className="text-sm text-destructive" data-testid="flow-deliveries-error">{t('deliveries.loadFailed')}</p>
+        <ErrorState title={t('deliveries.loadFailed')} onRetry={() => setAttempt((n) => n + 1)} testId="flow-deliveries-error" />
       )}
       {state.kind === 'ready' && state.deliveries.length === 0 && (
         <p className="text-sm text-muted-foreground" data-testid="flow-deliveries-empty">{t('deliveries.empty')}</p>
@@ -131,13 +142,17 @@ export function FlowDeliveriesList({ flowId }: { flowId: string }) {
               </tbody>
             </table>
           </div>
-          {state.more && (
-            <button type="button" className="rounded border px-3 py-1 text-sm" disabled={loadingMore} onClick={loadMore} data-testid="flow-deliveries-more">
-              {t('deliveries.loadMore')}
-            </button>
-          )}
+          <ListShownFooter
+            testIdPrefix="flow-deliveries"
+            list={{
+              // The server does not count deliveries.
+              rows: state.deliveries, total: null, hasMore: state.more, loading: false, loadingMore, moreError,
+              loadMore: () => void loadMore(),
+            }}
+          />
         </>
       )}
+      </StateRegion>
     </section>
   );
 }

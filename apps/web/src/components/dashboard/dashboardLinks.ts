@@ -1,5 +1,6 @@
 // The one producer of dashboard click-through links (spec 2026-10-18 §3.6) and
-// the registry of every number the dashboard renders (§3.1).
+// the registry of every number the dashboard renders (§3.1). The analytics page
+// takes its links from here too (#15505).
 //
 // - Every href is built from the destination's OWN encoder (the Devices list's
 //   `devicesListHref`, C8 keys), never by concatenating a hash string by hand,
@@ -12,11 +13,14 @@
 //   `exempt` with a reason; the alert / vulnerability / security / patch waves
 //   flip them.
 import type { FilterCondition } from '@breeze/shared';
-import { devicesListHref } from '../devices/list/devicesHref';
+import { deviceGroupDevicesHref, devicesListHash, devicesListHref } from '../devices/list/devicesHref';
+import { withRemovedInHash } from '../devices/list/removedDevices';
 import { encodeAlertsHash } from '../alerts/alertsHash';
+import type { AlertSeverity, AlertStatus } from '../alerts/alertConfig';
 import { encodeVulnHash, type VulnHashInput } from '../vulnerabilities/vulnHash';
 import { encodeThreatsHash } from '../security/threatsHash';
-import { encodePatchesHash, type ComplianceStatusFilter } from '../patches/patchesHash';
+import { encodeListFilter } from '../shared/list/useListHashState';
+import { PATCH_LIST_HASH_PREFIX, encodePatchesHash, type ComplianceStatusFilter } from '../patches/patchesHash';
 import { canOpenDestination, type NavDestinationGate, type NavViewer } from '../../lib/navVisibility';
 import type { DeviceStats } from './types';
 
@@ -25,6 +29,12 @@ export type MetricKind = 'count' | 'affected' | 'section' | 'exempt';
 /** What an href builder may read. Only what the registry actually needs. */
 export interface DashboardData {
   devices?: DeviceStats | null;
+  /** The device group a Device groups card row counts. */
+  groupId?: string;
+  /** The operating system an analytics row counts, as the API stores it. */
+  os?: { osType: string; osVersion: string } | null;
+  /** The start (UTC) of the week an enrollment count covers. */
+  week?: Date | null;
 }
 
 export interface MetricDef {
@@ -85,12 +95,49 @@ function otherStatuses(d: DashboardData): string[] {
 
 const DEVICES_GATE = gatedBy('/devices');
 
-/** Alerts page: the same active critical+high / medium sets the KPI numbers
- *  count (`/alerts/summary` bySeverity counts active alerts only). */
-const alertsCriticalHref = (): string =>
-  `/alerts${encodeAlertsHash({ status: ['active'], severity: ['critical', 'high'] })}`;
-const alertsWarningHref = (): string =>
-  `/alerts${encodeAlertsHash({ status: ['active'], severity: ['medium'] })}`;
+/** Agents of exactly one operating system type and version. */
+function osVersionHref({ os }: DashboardData): string | null {
+  // A blank value is none the list's filter can show or edit, so such a row opens no list.
+  if (!os || os.osType.trim() === '' || os.osVersion.trim() === '') return null;
+  return devicesListHref({
+    cls: 'agent',
+    filter: {
+      operator: 'AND',
+      conditions: [
+        { field: 'osType', operator: 'equals', value: os.osType },
+        { field: 'osVersion', operator: 'equals', value: os.osVersion },
+      ],
+    },
+  });
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Agents enrolled in one UTC week. `between` takes in both its ends, so the
+ * range ends at the last microsecond of the week (the resolution of the
+ * column): a device enrolled as the next week starts is in that week alone.
+ * The count keeps devices removed since, so the list shows them too.
+ */
+function weekEnrollmentsHref({ week }: DashboardData): string | null {
+  if (!week || Number.isNaN(week.getTime())) return null;
+  const lastMillisecond = new Date(week.getTime() + WEEK_MS - 1).toISOString();
+  const value = { from: week.toISOString(), to: lastMillisecond.replace('.999Z', '.999999Z') };
+  const hash = devicesListHash({
+    cls: 'agent',
+    filter: { operator: 'AND', conditions: [{ field: 'enrolledAt', operator: 'between', value }] },
+  });
+  return `/devices${withRemovedInHash(hash, true)}`;
+}
+
+/** An open alert: nobody has closed it, whether or not someone acknowledged it.
+ *  Every alert number on the dashboard and in analytics counts this set
+ *  (`/alerts/summary` openBySeverity), and so do the feed's rows. */
+export const OPEN_ALERT_STATUSES = ['active', 'acknowledged'] as const satisfies readonly AlertStatus[];
+
+/** Alerts page over the open alerts, optionally of one severity. */
+const openAlertsHref = (severity?: AlertSeverity) => (): string =>
+  `/alerts${encodeAlertsHash({ status: [...OPEN_ALERT_STATUSES], severity: severity ? [severity] : [] })}`;
 
 /** Vulnerabilities page, CVE tab, over open findings. */
 const vulnCvesHref = (filters: Omit<VulnHashInput, 'tab' | 'status'>): string =>
@@ -120,12 +167,17 @@ export const DASHBOARD_METRICS = {
   },
   'kpi.critical': {
     kind: 'count',
-    href: alertsCriticalHref,
+    href: openAlertsHref('critical'),
     visible: alertsGate,
   },
-  'kpi.warnings': {
+  'kpi.high': {
     kind: 'count',
-    href: alertsWarningHref,
+    href: openAlertsHref('high'),
+    visible: alertsGate,
+  },
+  'kpi.medium': {
+    kind: 'count',
+    href: openAlertsHref('medium'),
     visible: alertsGate,
   },
   'kpi.tickets': {
@@ -148,15 +200,28 @@ export const DASHBOARD_METRICS = {
   // --- Alerts feed header --------------------------------------------------
   'alerts.criticalCount': {
     kind: 'count',
-    href: alertsCriticalHref,
+    href: openAlertsHref('critical'),
     visible: alertsGate,
     testId: 'dashboard-alerts-critical-count-link',
   },
-  'alerts.warningCount': {
+  'alerts.highCount': {
     kind: 'count',
-    href: alertsWarningHref,
+    href: openAlertsHref('high'),
     visible: alertsGate,
-    testId: 'dashboard-alerts-warning-count-link',
+    testId: 'dashboard-alerts-high-count-link',
+  },
+  'alerts.mediumCount': {
+    kind: 'count',
+    href: openAlertsHref('medium'),
+    visible: alertsGate,
+    testId: 'dashboard-alerts-medium-count-link',
+  },
+  'alerts.shownOfTotal': {
+    // The total of the read the rows come from.
+    kind: 'count',
+    href: openAlertsHref(),
+    visible: alertsGate,
+    testId: 'dashboard-alerts-shown-link',
   },
 
   // --- Fleet card ----------------------------------------------------------
@@ -254,6 +319,12 @@ export const DASHBOARD_METRICS = {
     visible: patchesGate,
     testId: 'dashboard-patch-noncompliant-link',
   },
+  'patch.devicesNotScanned': {
+    kind: 'count',
+    href: () => patchesHref('not-scanned'),
+    visible: patchesGate,
+    testId: 'dashboard-patch-not-scanned-link',
+  },
   'patch.installed': {
     kind: 'exempt',
     reason: 'Counts device×patch rows; no list shows that grain.',
@@ -290,7 +361,16 @@ export const DASHBOARD_METRICS = {
   },
   'patch.unratedPending': {
     kind: 'exempt',
-    reason: 'No list filters on unrated severity.',
+    reason: 'Counts device×patch rows; the affected link "View the patches without a rating" carries the destination.',
+  },
+  'patch.viewUnratedPatches': {
+    kind: 'affected',
+    href: () => `/patches#patches&${PATCH_LIST_HASH_PREFIX}.filters=${encodeURIComponent(encodeListFilter({
+      operator: 'AND',
+      conditions: [{ field: 'severity', operator: 'equals', value: 'unrated' }],
+    }))}`,
+    visible: patchesGate,
+    testId: 'dashboard-patch-unrated-patches-link',
   },
   'patch.imagesNotChecked': {
     kind: 'exempt',
@@ -346,6 +426,37 @@ export const DASHBOARD_METRICS = {
     visible: vulnGate,
     testId: 'dashboard-vuln-patch-ready-link',
   },
+
+  // --- Device groups card (#13139) -----------------------------------------
+  'dashboardGroups.count': {
+    // The count is POST /devices/query/counts over the state this link opens
+    // (dashboardGroupCounts.ts), so it equals the list's rows.
+    kind: 'count',
+    href: (d) => (d.groupId ? deviceGroupDevicesHref(d.groupId) : null),
+    visible: DEVICES_GATE,
+  },
+  'dashboardGroups.otherOrgs': {
+    kind: 'exempt',
+    reason: "Counts the user's own dashboard settings (groups of other organizations), not devices.",
+  },
+
+  // --- Analytics page (#15505) ---------------------------------------------
+  // Its other numbers are the dashboard's own: kpi.*, fleet.legend.offline.
+  'analytics.lowAlerts': {
+    kind: 'count',
+    href: openAlertsHref('low'),
+    visible: alertsGate,
+  },
+  'analytics.osVersion': {
+    kind: 'count',
+    href: osVersionHref,
+    visible: DEVICES_GATE,
+  },
+  'analytics.weekEnrollments': {
+    kind: 'count',
+    href: weekEnrollmentsHref,
+    visible: DEVICES_GATE,
+  },
 } as const satisfies Record<string, MetricDef>;
 
 export type MetricKey = keyof typeof DASHBOARD_METRICS;
@@ -354,4 +465,10 @@ export type MetricKey = keyof typeof DASHBOARD_METRICS;
 export function metricHref(key: MetricKey, data: DashboardData = {}): string | null {
   const def: MetricDef = DASHBOARD_METRICS[key];
   return def.href ? def.href(data) : null;
+}
+
+/** The same href, or null for a viewer who cannot open its destination (R4). */
+export function visibleMetricHref(key: MetricKey, viewer: NavViewer, data: DashboardData = {}): string | null {
+  const def: MetricDef = DASHBOARD_METRICS[key];
+  return def.visible && !def.visible(viewer) ? null : metricHref(key, data);
 }

@@ -26,7 +26,7 @@ describe('createSelfHostedIntegration', () => {
     expect(out).toEqual({ id: 'int-1', connectionType: 'self_hosted' });
     const values = (tx.insert as any).mock.results[0].value.values.mock.calls[0][0];
     expect(values.connectionType).toBe('self_hosted');
-    expect(values.apiKeyEncrypted ?? null).toBeNull();
+    expect(values).not.toHaveProperty('apiKeyEncrypted');
     expect(values.partnerId).toBe('partner-1');
     expect(tx.delete).toHaveBeenCalledTimes(1);
   });

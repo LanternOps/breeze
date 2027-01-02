@@ -8,7 +8,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeploymentTargetConfig, FilterConditionGroup } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // jsdom draws no layout: record the scroll the form asks for.
@@ -16,7 +19,7 @@ const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWi
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: ORG }) };
+  return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: ORG }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', partnerId: null, orgId: ORG } }) };
 });
 vi.mock('../../stores/orgStore', () => {
   const state = { currentOrgId: ORG, allOrgs: false, error: null, organizationsLoaded: true, organizations: [{ id: ORG, name: 'Acme' }] };

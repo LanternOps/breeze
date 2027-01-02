@@ -108,7 +108,7 @@ func TestRestoreFiles_RefusesFolderTargetReplacedByLinkAfterPlanning(t *testing.
 			mustSymlink(t, outside, dst)
 
 			provider := &destRecorder{}
-			_, _, warnings, failed, _ := restoreFiles(context.Background(), manifest, plan, cfg, provider)
+			_, _, warnings, failed, _ := restoreFiles(context.Background(), manifest, plan, nil, cfg, provider)
 			if failed != 1 || len(provider.dests) != 0 {
 				t.Fatalf("failed=%d dests=%v warnings=%v, want the write refused", failed, provider.dests, warnings)
 			}
@@ -151,7 +151,7 @@ func TestRestoreFiles_FolderSourceDirectoryEntryNotAppliedThroughLinkAtTarget(t 
 	t.Cleanup(func() { chmodFile = origChmod })
 
 	provider := &destRecorder{}
-	_, _, warnings, failed, _ := restoreFiles(context.Background(), manifest, plan, cfg, provider)
+	_, _, warnings, failed, _ := restoreFiles(context.Background(), manifest, plan, nil, cfg, provider)
 	if failed != 2 || len(chmodded) != 0 || len(provider.dests) != 0 {
 		t.Fatalf("failed=%d chmod=%v dests=%v warnings=%v, want both entries refused", failed, chmodded, provider.dests, warnings)
 	}

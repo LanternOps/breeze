@@ -1,7 +1,7 @@
 import type { DeviceRole } from '@/lib/deviceRoles';
 import { i18n } from '@/lib/i18n';
 import { asRecord, toPercent } from '@/lib/deviceUtils';
-import type { Device, DeviceStatus, OSType, WakeAvailability, WarrantyStatus } from './DeviceList';
+import type { Device, DeviceStatus, OSType, WakeAvailability, WarrantyStatus } from './deviceTypes';
 
 const WARRANTY_STATUSES: ReadonlySet<string> = new Set<WarrantyStatus>([
   'active', 'expiring', 'expired', 'unknown', 'subscription_active',

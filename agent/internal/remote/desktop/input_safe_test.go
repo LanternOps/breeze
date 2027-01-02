@@ -259,7 +259,7 @@ func TestSafeInputInjectTextUsesInnerTextTyper(t *testing.T) {
 	inner := &workerRecorder{}
 	s := NewSafeInput(inner, "t")
 	defer s.Close()
-	if err := s.InjectText("hello"); err != nil {
+	if err := s.InjectText("hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(inner.texts, []string{"hello"}) {

@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { useReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
@@ -17,7 +19,9 @@ import {
   type ParkedAssignResource,
 } from '../../lib/parkedAssignResource';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { StateRegion } from '../shared/states/StateRegion';
 import ReattachDeviceForm from './ReattachDeviceForm';
 import { useReinstallCandidates } from './useReinstallCandidates';
 import { useCanReattachDevice } from '../../lib/reattachCapability';
@@ -58,6 +62,12 @@ export interface AssignParkedDeviceDialogProps {
    * (#8318 §8): reads the device's reattach candidates when the dialog opens.
    */
   offerReattach?: boolean;
+  /**
+   * False for a technician (#8318 §9): a hint-only reattach of a device a
+   * deploy key parked needs a full partner admin (§9.3), so the reattach form
+   * says so instead of offering a request the server refuses.
+   */
+  fullAdmin?: boolean;
 }
 
 type Phase = 'form' | 'stepUp' | 'done';
@@ -83,9 +93,9 @@ export default function AssignParkedDeviceDialog({
   onClose,
   onCompleted,
   offerReattach = false,
+  fullAdmin = true,
 }: AssignParkedDeviceDialogProps) {
   const { t } = useTranslation('devices');
-  const stableT = useStableT(t);
   const organizations = useOrgStore((s) => s.organizations);
   const fetchOrganizations = useOrgStore((s) => s.fetchOrganizations);
   const bulk = devices.length > 1;
@@ -101,6 +111,8 @@ export default function AssignParkedDeviceDialog({
   const [targetSiteId, setTargetSiteId] = useState('');
   const [sites, setSites] = useState<SiteOption[]>([]);
   const [sitesLoading, setSitesLoading] = useState(false);
+  const [sitesFailure, setSitesFailure] = useState<LoadError | null>(null);
+  const [sitesAttempt, setSitesAttempt] = useState(0);
   const [possessionConfirmed, setPossessionConfirmed] = useState(false);
   const [collision, setCollision] = useState(false);
   const [acceptCollision, setAcceptCollision] = useState(false);
@@ -125,6 +137,17 @@ export default function AssignParkedDeviceDialog({
   const reattach = useReinstallCandidates(open && offerReattach && !bulk && single ? single.id : null);
 
   const { tier, ensureTier, resetTier } = useReauthTier(passkeyCount, mfaMethod, totpEnrolled);
+
+  // Our words for the refusals a person can act on. A technician's
+  // destination outside their orgs, and technician triage turned off while
+  // the dialog was open (#8318 §9), come from the same routes.
+  const assignRefusal = (refusalCode: string | undefined): string | undefined => {
+    if (refusalCode === 'STEP_UP_REQUIRED') return t('assignParkedDialog.stepUpIntro');
+    if (refusalCode === 'TARGET_ORG_ACCESS_DENIED' || refusalCode === 'PARTNER_WIDE_WRITE_DENIED') {
+      return t(/* i18n-dynamic */ `assignParkedDialog.refusals.${refusalCode}`);
+    }
+    return undefined;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -161,13 +184,20 @@ export default function AssignParkedDeviceDialog({
     if (!open || !targetOrgId) { setSites([]); return; }
     let cancelled = false;
     setSitesLoading(true);
+    setSitesFailure(null);
     setTargetSiteId('');
     fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${targetOrgId}`)
-      .then((list) => { if (!cancelled) setSites(list); })
-      .catch(() => { if (!cancelled) { setSites([]); setError(stableT('assignParkedDialog.genericError')); } })
-      .finally(() => { if (!cancelled) setSitesLoading(false); });
+      .then((list) => { if (!cancelled) { setSites(list); setSitesLoading(false); } })
+      .catch((err: unknown) => {
+        const failure = loadErrorFromThrown(err);
+        // Null: the session ended and the auth redirect takes over.
+        if (cancelled || !failure) return;
+        setSites([]);
+        setSitesFailure(failure);
+        setSitesLoading(false);
+      });
     return () => { cancelled = true; };
-  }, [open, targetOrgId, stableT]);
+  }, [open, targetOrgId, sitesAttempt]);
 
   const noUsableFactor = phase === 'stepUp' && tier === 'password';
 
@@ -195,7 +225,7 @@ export default function AssignParkedDeviceDialog({
           reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
         });
       } catch (err) {
-        setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('assignParkedDialog.genericError'));
+        setError(stepUpErrorMessage(t, err, tier !== 'passkey', t('assignParkedDialog.genericError')));
         return;
       }
     }
@@ -210,7 +240,7 @@ export default function AssignParkedDeviceDialog({
             body: JSON.stringify(parkedBulkAssignRequestBody(resources, stepUpGrant)),
           }),
           errorFallback: t('assignParkedDialog.genericError'),
-          friendly: (c) => (c === 'STEP_UP_REQUIRED' ? t('assignParkedDialog.stepUpIntro') : undefined),
+          friendly: assignRefusal,
           successMessage: (d) => t('assignParkedDialog.bulkSummary', {
             ok: d.results.filter((r) => r.ok).length,
             total: d.results.length,
@@ -227,7 +257,7 @@ export default function AssignParkedDeviceDialog({
           body: JSON.stringify(parkedAssignRequestBody(resources[0]!, { stepUpGrant, acceptIdentityCollision: acceptCollision })),
         }),
         errorFallback: t('assignParkedDialog.genericError'),
-        friendly: (c) => (c === 'STEP_UP_REQUIRED' ? t('assignParkedDialog.stepUpIntro') : undefined),
+        friendly: assignRefusal,
         successMessage: t('assignParkedDialog.successSingle', { hostname: single?.hostname ?? '', orgName }),
       });
       onCompleted();
@@ -291,7 +321,7 @@ export default function AssignParkedDeviceDialog({
   const heading = reattachCandidate ? t('reattachDialog.title', { target: reattachCandidate.hostname }) : title;
 
   return (
-    <Dialog open={open} onClose={onClose} title={heading} maxWidth={reattachCandidate ? '2xl' : 'lg'} className="p-6">
+    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={heading} maxWidth={reattachCandidate ? '2xl' : 'lg'} className="p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <Inbox className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -375,6 +405,11 @@ export default function AssignParkedDeviceDialog({
           // re-enrolled target arrives with a new version and restarts it).
           onConflict={() => { void reattach.reload(); }}
           onBusyChange={setReattachBusy}
+          // A hint-only reattach of a key-parked source needs a full partner
+          // admin (§9.3). The candidates read says whether the ledger counts
+          // this source as key-parked; without the field, assume it is, which
+          // only hides a submit the server would allow, never the reverse.
+          fullAdminRequiredForHint={!fullAdmin && (reattachView.source.keyParked ?? true)}
         />
       ) : (
       <>
@@ -447,10 +482,21 @@ export default function AssignParkedDeviceDialog({
           </div>
 
           {targetOrgId !== '' && (
-            <div className="space-y-2">
+            <StateRegion label={t('assignParkedDialog.targetSiteLabel')} className="space-y-2">
               <label className="text-sm font-medium" htmlFor="assign-parked-target-site">{t('assignParkedDialog.targetSiteLabel')}</label>
               {sitesLoading ? (
-                <p className="text-xs text-muted-foreground">{t('assignParkedDialog.loadingSites')}</p>
+                <p className="text-xs text-muted-foreground" data-state-loading="">{t('assignParkedDialog.loadingSites')}</p>
+              ) : sitesFailure?.kind === 'forbidden' ? (
+                <p className="text-xs text-destructive" role="alert" data-testid="assign-parked-sites-denied">
+                  {t('assignParkedDialog.sitesFailed')} {t('common:shared.accessDenied.message')}
+                </p>
+              ) : sitesFailure ? (
+                <ReadFailed
+                  message={t('assignParkedDialog.sitesFailed')}
+                  onRetry={() => setSitesAttempt((n) => n + 1)}
+                  testId="assign-parked-sites-error"
+                  retryTestId="assign-parked-sites-retry"
+                />
               ) : sites.length === 0 ? (
                 <p className="text-xs text-muted-foreground" data-testid="assign-parked-no-sites">{t('assignParkedDialog.noSites')}</p>
               ) : (
@@ -466,7 +512,7 @@ export default function AssignParkedDeviceDialog({
                   {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               )}
-            </div>
+            </StateRegion>
           )}
 
           <label className="flex items-start gap-2 text-sm">
@@ -516,6 +562,7 @@ export default function AssignParkedDeviceDialog({
                     maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={submitOnEnter(canSubmit, handleSubmit)}
                     disabled={submitting}
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />

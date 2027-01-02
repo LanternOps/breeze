@@ -15,11 +15,24 @@ vi.mock('../../lib/helperFetch', () => ({
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }));
 
+// The real renderer, counting which message text it is asked to render.
+const { markdownRenders } = vi.hoisted(() => ({ markdownRenders: [] as string[] }));
+vi.mock('react-markdown', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-markdown')>();
+  return {
+    ...actual,
+    default: (props: Parameters<typeof actual.default>[0]) => {
+      markdownRenders.push(props.children ?? '');
+      return actual.default(props);
+    },
+  };
+});
+
 import { invoke as coreInvoke } from '@tauri-apps/api/core';
 import ChatView from './ChatView';
 import { resetOsAccountForTests } from '../../home/osAccount';
 import { ShellIdentityContext } from '../../shell/identity';
-import { useChatStore } from '../../stores/chatStore';
+import { processSSELines, useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 
 function baseChatState(overrides: Record<string, unknown> = {}) {
@@ -469,5 +482,110 @@ describe('greeting', () => {
     useChatStore.setState(baseChatState({ username: 'dlopez' }));
     renderChatView();
     expect(screen.getByText("Hi, dlopez! I'm Breeze Assist.")).toBeInTheDocument();
+  });
+});
+
+describe('markdown rendering while an answer streams', () => {
+  const CITED = 'See [file:abc|Docs/guide.pdf].';
+  const user = (id: string) => ({ id, role: 'user' as const, content: 'hi', createdAt: new Date() });
+  const answer = (id: string, content: string) => ({ id, role: 'assistant' as const, content, createdAt: new Date() });
+  const passages = (id: string, relPath: string) => ({
+    id,
+    role: 'tool_result' as const,
+    content: '{}',
+    toolOutput: { passages: [{ fileIndexId: 'abc', relPath, openPath: `/srv/${relPath}` }] },
+    createdAt: new Date(),
+  });
+  const live = { value: null as string | null };
+  const stream = (...events: unknown[]) =>
+    act(async () => {
+      await processSSELines(
+        events.map((e) => `data: ${JSON.stringify(e)}`),
+        live,
+        (fn) => useChatStore.setState(fn),
+        (partial) => useChatStore.setState(partial),
+        's1',
+      );
+    });
+  const show = (...messages: unknown[]) => {
+    useChatStore.setState(baseChatState({ isStreaming: true, messages }));
+    renderChatView();
+    markdownRenders.length = 0;
+  };
+
+  beforeEach(() => {
+    live.value = null;
+  });
+
+  it('renders only the streaming answer on a delta, not the finished ones', async () => {
+    show(user('u1'), passages('r1', 'Docs/guide.pdf'), answer('a1', CITED), user('u2'));
+    await stream({ type: 'message_start', messageId: 'a2' });
+    markdownRenders.length = 0;
+
+    await stream({ type: 'content_delta', delta: 'Checking ' });
+    await stream({ type: 'content_delta', delta: 'now' });
+
+    expect(markdownRenders).toEqual(['Checking ', 'Checking now']);
+    expect(screen.getByText('Checking now')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'guide.pdf' })).toBeInTheDocument();
+  });
+
+  it('turns a finished citation into a chip when its file arrives late', async () => {
+    show(user('u1'), answer('a1', CITED));
+    expect(screen.queryByRole('button', { name: 'guide.pdf' })).toBeNull();
+
+    await stream({
+      type: 'tool_result',
+      toolUseId: 't1',
+      output: { passages: [{ fileIndexId: 'abc', relPath: 'Docs/guide.pdf', openPath: '/srv/Docs/guide.pdf' }] },
+    });
+
+    expect(markdownRenders).toEqual([CITED]);
+    expect(screen.getByRole('button', { name: 'guide.pdf' })).toBeEnabled();
+  });
+
+  it('resolves citations from the new session after a switch with as many tool results', () => {
+    show(passages('r1', 'Docs/old.pdf'), answer('a1', CITED));
+    expect(screen.getByRole('button', { name: 'old.pdf' })).toBeInTheDocument();
+
+    act(() => useChatStore.setState({ sessionId: 's2', messages: [passages('r1', 'Docs/new.pdf'), answer('a1', CITED)] }));
+
+    expect(screen.getByRole('button', { name: 'new.pdf' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'old.pdf' })).toBeNull();
+  });
+
+  it('opens a finished citation as the current user after the username changes', async () => {
+    const recordActivity = vi.spyOn(useWorkspaceStore.getState(), 'recordActivity');
+    show(passages('r1', 'Docs/guide.pdf'), answer('a1', CITED));
+
+    act(() => useChatStore.setState({ username: 'dana' }));
+    fireEvent.click(screen.getByRole('button', { name: 'guide.pdf' }));
+    await act(async () => {});
+
+    expect(recordActivity).toHaveBeenCalledWith('abc', 'open', 'dana');
+  });
+
+  it('shows an answer whose text was replaced', () => {
+    show(answer('a1', 'first'), answer('a2', 'other'));
+
+    act(() => useChatStore.setState({ messages: [answer('a1', 'edited'), answer('a2', 'other')] as never }));
+
+    expect(screen.getByText('edited')).toBeInTheDocument();
+    expect(markdownRenders).toEqual(['edited']);
+  });
+
+  it('keeps the partial answer when a stream drops, and streams the next one below it', async () => {
+    show(user('u1'));
+    await stream({ type: 'message_start', messageId: 'a1' }, { type: 'content_delta', delta: 'Partial' });
+    act(() => useChatStore.setState({ error: 'Stream read error', isStreaming: false }));
+
+    live.value = null;
+    act(() => useChatStore.setState((s) => ({ messages: [...s.messages, user('u2')], isStreaming: true, error: null })));
+    markdownRenders.length = 0;
+    await stream({ type: 'message_start', messageId: 'a2' }, { type: 'content_delta', delta: 'Complete' });
+
+    expect(markdownRenders).not.toContain('Partial');
+    expect(screen.getByText('Partial')).toBeInTheDocument();
+    expect(screen.getByText('Complete')).toBeInTheDocument();
   });
 });

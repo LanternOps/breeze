@@ -208,7 +208,7 @@ describe('service principal management routes', () => {
   it.each([
     [{ name: 'Write without controls', scopes: ['enrollment-keys:write'], sourceCidrs: [], expiresAt: null }],
     [{ name: 'Write without expiry', scopes: ['enrollment-keys:write'], sourceCidrs: ['203.0.113.0/24'], expiresAt: null }],
-    [{ name: 'Write without CIDR', scopes: ['enrollment-keys:write'], sourceCidrs: [], expiresAt: '2027-01-01T00:00:00.000Z' }],
+    [{ name: 'Write without CIDR', scopes: ['enrollment-keys:write'], sourceCidrs: [], expiresAt: new Date(Date.now() + 86_400_000).toISOString() }],
   ])('rejects enrollment-key write principals without both security controls', async (payload) => {
     const res = await app.request('/partner-service-principals', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),

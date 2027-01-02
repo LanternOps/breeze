@@ -12,7 +12,13 @@ const fixture = fixtureJson as StorageRunwayResponse;
 const [VOL_1, VOL_2, VOL_3] = fixture.data;
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const session = vi.hoisted(() => ({ scope: 'partner', permissions: [{ resource: '*', action: '*' }] }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) =>
+    select({ user: { permissions: session.permissions }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope }))}.x` } }),
+}));
 
 const okJson = (payload: unknown) => ({ ok: true, status: 200, json: () => Promise.resolve(payload) }) as Response;
 const failed = (status: number) => ({ ok: false, status, json: () => Promise.resolve({ error: 'x' }) }) as Response;
@@ -46,6 +52,8 @@ describe('StorageRunway', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
     fetchWithAuth.mockReset();
+    Object.assign(session, { scope: 'partner', permissions: [{ resource: '*', action: '*' }] });
+    window.history.replaceState(null, '', '/analytics');
   });
 
   afterEach(() => {
@@ -94,6 +102,22 @@ describe('StorageRunway', () => {
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('7.1 TB / 8 TB');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('Org B');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('/volume1');
+  });
+
+  it('leads from the organization and the site of a volume to their pages', async () => {
+    await renderWith({ ...fixture, data: [{ ...VOL_1, siteId: 'site-1', siteName: 'Main office' }] });
+    const row = within(rowFor(VOL_1.volumeId));
+    expect(row.getByRole('link', { name: 'Org A' })).toHaveAttribute('href', `/organizations/${VOL_1.orgId}`);
+    expect(row.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', '/sites/site-1');
+  });
+
+  it('names them as text to a person who may open neither', async () => {
+    session.permissions = [{ resource: 'devices', action: 'read' }];
+    await renderWith({ ...fixture, data: [{ ...VOL_1, siteId: 'site-1', siteName: 'Main office' }] });
+    const row = within(rowFor(VOL_1.volumeId));
+    expect(row.getByText('Org A')).toBeInTheDocument();
+    expect(row.getByText('Main office')).toBeInTheDocument();
+    expect(row.getAllByRole('link').map((link) => link.textContent)).toEqual(['SRV-01']);
   });
 
   it('prints terabyte sizes and paces with two decimals', async () => {
@@ -219,6 +243,14 @@ describe('StorageRunway', () => {
       await expectError();
     });
 
+    it('on a 403 as "Access denied", without Retry', async () => {
+      fetchWithAuth.mockResolvedValue(failed(403));
+      render(<StorageRunway refreshToken={0} />);
+      await expectError();
+      expect(screen.getByTestId('storage-runway-error')).toHaveTextContent('Access denied');
+      expect(within(screen.getByTestId('storage-runway-error')).queryByRole('button')).toBeNull();
+    });
+
     it('on a network error', async () => {
       fetchWithAuth.mockRejectedValue(new TypeError('Failed to fetch'));
       render(<StorageRunway refreshToken={0} />);
@@ -294,6 +326,22 @@ describe('StorageRunway', () => {
     await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('1–25 of 60'));
     expect(requestedUrls().at(-1)).toBe(url('90', 1));
     expect(screen.getByTestId('storage-runway-prev')).toBeDisabled();
+  });
+
+  it('opens the window and page the address names, and keeps the choice there', async () => {
+    window.history.replaceState(null, '', '/analytics#capacity&range=7d&within=180&page=2');
+    fetchWithAuth.mockResolvedValue(okJson({ ...fixture, pagination: { page: 2, limit: 25, total: 60 } }));
+    render(<StorageRunway refreshToken={0} />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(requestedUrls()).toEqual([url('180', 2)]);
+    expect(screen.getByTestId('storage-runway-window-180')).toHaveAttribute('aria-pressed', 'true');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('storage-runway-next'));
+    expect(window.location.hash).toBe('#capacity&range=7d&within=180&page=3');
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(screen.getByTestId('storage-runway-window-30'));
+    expect(window.location.hash).toBe('#capacity&range=7d&within=30');
   });
 
   it('a later page that comes back empty returns to page 1', async () => {

@@ -123,8 +123,8 @@ func TestPreferredRunAsUserSessionFiltersByConsoleSession(t *testing.T) {
 		t.Fatalf("preferredRunAsUserSessionForOS(windows) = %q, want console session %q", gotID, consoleUser.SessionID)
 	}
 
-	// On non-Windows the console filter does not apply: the newest user helper
-	// wins as before (otherUser is newer).
+	// On macOS with no console user recorded and one account (both helpers
+	// run as UID 1000), the newest helper wins.
 	if got := b.preferredRunAsUserSessionForOS("darwin"); got != otherUser {
 		t.Fatalf("preferredRunAsUserSessionForOS(darwin) selected the wrong session")
 	}

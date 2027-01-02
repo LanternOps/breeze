@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { resolvedFormattingLocale } from '../../lib/i18n/format';
 import type { SessionType as RemoteSessionType } from './SessionHistory';
 import '../../lib/i18n';
@@ -92,6 +92,7 @@ async function denialKind(res: Response): Promise<Denial> {
 }
 
 export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('remote');
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const hadRowsRef = useRef(false);

@@ -1,6 +1,6 @@
 // apps/api/src/services/workTypeService.ts
 import { and, asc, eq } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransactionIfHeld } from '../db';
 import { workTypes, type WorkType } from '../db/schema/workTypes';
 // ticketCategories lives in tickets.ts; ticketConfig.ts holds orgTicketSettings.
 import { ticketCategories } from '../db/schema/tickets';
@@ -57,14 +57,13 @@ export async function createWorkType(
 ): Promise<WorkType> {
   assertPartnerWideWriter(caller);
   try {
-    const [row] = await db
+    const [row] = await withDbTransactionIfHeld(() => db
       .insert(workTypes)
       .values({ partnerId, name: input.name, sortOrder: input.sortOrder ?? 0, isAfterHours: input.isAfterHours ?? false })
-      .returning();
+      .returning());
     if (!row) throw new Error('Failed to create work type');
     return row;
   } catch (err) {
-    // Re-throw, never swallow: the request transaction is already aborted.
     if (isPgUniqueViolation(err)) {
       throw new WorkTypeServiceError('A work type with that name already exists', 409, 'WORK_TYPE_NAME_TAKEN');
     }
@@ -86,14 +85,14 @@ export async function updateWorkType(
   // #4617: takes effect for entries written from now on; the gate reads it at write time.
   if (input.isAfterHours !== undefined) set.isAfterHours = input.isAfterHours;
   try {
-    const [row] = await db
+    const [row] = await withDbTransactionIfHeld(() => db
       .update(workTypes)
       .set(set)
       // partnerId is belt-and-braces over the RLS policy: an explicit predicate
       // makes the tenancy visible at the call site and survives a future system
       // -context caller that the policy would not constrain.
       .where(and(eq(workTypes.id, id), eq(workTypes.partnerId, partnerId)))
-      .returning();
+      .returning());
     if (!row) throw new WorkTypeServiceError('Work type not found', 404, 'WORK_TYPE_NOT_FOUND');
     return row;
   } catch (err) {

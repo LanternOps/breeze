@@ -4,6 +4,15 @@ import { normalizePatch, normalizeRing } from './patchHelpers';
 
 // #13529: the details drawer needs the category to keep a macOS major upgrade
 // out of its auto-approval projection.
+describe('normalizePatch — decisions', () => {
+  it('carries the deferral date and the ring\'s own approval', () => {
+    expect(normalizePatch({ id: 'p1', title: 'KB1', approvalStatus: 'deferred', deferUntil: '2099-01-02T03:04:00.000Z' }, 0))
+      .toMatchObject({ approvalStatus: 'deferred', deferUntil: '2099-01-02T03:04:00.000Z' });
+    expect(normalizePatch({ id: 'p1', title: 'KB1', approvalStatus: 'pending', approvedByRing: true }, 0).approvedByRing).toBe(true);
+    expect(normalizePatch({ id: 'p1', title: 'KB1' }, 0)).toMatchObject({ deferUntil: null, approvedByRing: false });
+  });
+});
+
 describe('normalizePatch — category', () => {
   it('keeps a non-blank category string and drops anything else', () => {
     expect(normalizePatch({ id: 'p1', title: 'macOS Tahoe 26', category: 'feature' }, 0).category).toBe('feature');

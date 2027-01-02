@@ -254,13 +254,15 @@ vi.mock('./resolvePartner', () => ({ resolvePartnerByRecipient: resolveMock }));
 
 // Phase 5: sender-domain routing helpers. Mocked so the dispatch-precedence
 // tests don't hit the DB — resolveOrg has its own integration suite.
-const { resolveOrgMock, resolveRequesterMock, loadPolicyMock } = vi.hoisted(() => ({
+const { resolveOrgMock, resolveRequesterMock, loadPolicyMock, resolveContactOrgMock } = vi.hoisted(() => ({
   resolveOrgMock: vi.fn(),
   resolveRequesterMock: vi.fn(),
+  resolveContactOrgMock: vi.fn(),
   loadPolicyMock: vi.fn()
 }));
 vi.mock('./resolveOrg', () => ({
   resolveOrgBySenderDomain: resolveOrgMock,
+  resolveOrgBySenderContact: resolveContactOrgMock,
   resolveEmailRequester: resolveRequesterMock,
   loadPartnerInboundPolicy: loadPolicyMock
 }));
@@ -1529,6 +1531,7 @@ describe('processInboundEmail — Phase 5 sender-domain routing', () => {
     resolveOrgMock.mockReset();
     resolveRequesterMock.mockReset();
     loadPolicyMock.mockReset();
+    resolveContactOrgMock.mockReset();
     // Safe defaults: no domain match, quarantine unknown senders.
     resolveOrgMock.mockResolvedValue(null);
     loadPolicyMock.mockResolvedValue({ enabled: true, unknownSenderMode: 'quarantine', defaultTriageOrgId: null, dropUnverifiedSenders: false });
@@ -1759,6 +1762,38 @@ describe('processInboundEmail — Phase 5 sender-domain routing', () => {
     await processInboundEmail(email({ senderAuth: { spf: 'fail', dkim: 'fail', dmarc: 'fail', verified: false } }));
 
     expect(resolveOrgMock).not.toHaveBeenCalled();
+    expect(createTicketMock).not.toHaveBeenCalled();
+    expect(inboundOf()[0]!.parseStatus).toBe('quarantined');
+  });
+
+  it.each(['quarantine', 'triage', 'drop'] as const)('files mail of a known contact in their org, also when unknown senders get %s (#15065)', async (unknownSenderMode) => {
+    state.selectRows['organizations'] = [{ id: 'o-c' }];
+    loadPolicyMock.mockResolvedValue({ enabled: true, unknownSenderMode, defaultTriageOrgId: 'o-triage', dropUnverifiedSenders: false });
+    resolveContactOrgMock.mockResolvedValue('o-c');
+    resolveRequesterMock.mockResolvedValue({ kind: 'contact', contactId: 'ct-1', created: false, trustedOrigin: true });
+    createTicketMock.mockResolvedValue({ id: 't-c', internalNumber: 'T-2026-0102' });
+
+    await processInboundEmail(email());
+
+    expect(resolveContactOrgMock).toHaveBeenCalledWith('jane@customer.com', 'p-1');
+    expect(createTicketMock).toHaveBeenCalledTimes(1);
+    expect(createTicketMock.mock.calls[0]![0]).toMatchObject({ orgId: 'o-c', requesterContactId: 'ct-1', requesterVerification: 'matched_contact' });
+    expect(inboundOf()[0]!.parseStatus).toBe('created');
+    expect(maybeSendAutoresponseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a mapped domain wins over a known contact (#15065)', async () => {
+    state.selectRows['organizations'] = [{ id: 'o-9' }];
+    resolveOrgMock.mockResolvedValue({ orgId: 'o-9', autoCreateContact: false });
+    createTicketMock.mockResolvedValue({ id: 't-d', internalNumber: 'T-2026-0103' });
+    await processInboundEmail(email());
+    expect(resolveContactOrgMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['exchange-internal', 'mailbox-domain-stamp'] as const)('does not look for a contact when the verdict (%s) does not prove the From address (#15065)', async (source) => {
+    resolveContactOrgMock.mockResolvedValue('o-c');
+    await processInboundEmail(email({ senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source, authenticatedDomain: 'customer.com' } }));
+    expect(resolveContactOrgMock).not.toHaveBeenCalled();
     expect(createTicketMock).not.toHaveBeenCalled();
     expect(inboundOf()[0]!.parseStatus).toBe('quarantined');
   });

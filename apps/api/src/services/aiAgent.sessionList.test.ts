@@ -144,12 +144,24 @@ describe('searchSessions (#9427)', () => {
       [{ id: 's1', title: 'disk full', createdAt, status: 'active', type: 'general', orgId: 'org-a', deviceId: null }],
       [{ sessionId: 's2', content: 'the disk is at 99%', sessionTitle: 'Server', sessionCreatedAt: createdAt, status: 'closed', type: 'topology', orgId: 'org-b', deviceId: 'dev-1' }],
     );
-    const results = await searchSessions(auth, 'disk', {});
+    const { results, truncated } = await searchSessions(auth, 'disk', {});
+    expect(truncated).toBe(false);
     expect(results).toEqual([
       { id: 's1', title: 'disk full', matchedContent: 'disk full', createdAt, status: 'active', type: 'general', orgId: 'org-a', deviceId: null },
       expect.objectContaining({ id: 's2', title: 'Server', createdAt, status: 'closed', type: 'topology', orgId: 'org-b', deviceId: 'dev-1' }),
     ]);
     expect(calls.selects[0]!.projection).toMatchObject({ status: 'aiSessions.status', type: 'aiSessions.type', orgId: 'aiSessions.orgId', deviceId: 'aiSessions.deviceId' });
     expect(calls.selects[1]!.projection).toMatchObject({ status: 'aiSessions.status', type: 'aiSessions.type', orgId: 'aiSessions.orgId', deviceId: 'aiSessions.deviceId' });
+  });
+
+  it('says when it left matches out, also when many messages belong to one conversation', async () => {
+    const createdAt = new Date('2026-10-22T00:00:00Z');
+    const message = (sessionId: string) => ({ sessionId, content: 'disk', sessionTitle: 'T', sessionCreatedAt: createdAt, status: 'active', type: 'general', orgId: 'org-a', deviceId: null });
+    calls.results.push([], [message('s1'), message('s1'), message('s1')]);
+    const cut = await searchSessions(auth, 'disk', { limit: 2 });
+    expect(cut.results).toHaveLength(1);
+    expect(cut.truncated).toBe(true);
+    calls.results.push([], [message('s1'), message('s2')]);
+    expect((await searchSessions(auth, 'disk', { limit: 2 })).truncated).toBe(false);
   });
 });

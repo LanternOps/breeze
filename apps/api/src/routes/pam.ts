@@ -56,9 +56,11 @@ import {
   cleanupPamRuleActuations,
   PAM_ACTIVE_ELEVATION_STATUSES,
   pamRuleInsertValues,
+  pamRuleTimeZoneRefusal,
   pamRuleUpdateSet,
   tierDriftResponse,
 } from '../services/pamPolicyAdmin';
+import { scheduleTimeZoneErrorBody } from '../services/scheduleTimeZone';
 import {
   createRuleSchema,
   createSignerGroupSchema,
@@ -85,6 +87,8 @@ import {
   requestPamCleanup,
   type PamActuationRef,
 } from '../services/pamActuationLifecycle';
+import { PAM_ENDED_WITH_ANOTHER_REASON } from '../services/pamOutcomeCodes';
+import { PAM_CLEANUP_JOINS, PAM_CLEANUP_STATE, type PamCleanupState } from '../services/pamCleanupRules';
 import { enqueuePamRequestNotify } from '../services/pamRequestNotify';
 import { resolvePamTechnicianName } from '../services/pamTechnicianName';
 
@@ -174,6 +178,17 @@ const pamEnforcementProjection = {
     WHERE a.elevation_request_id = ${elevationRequests.id}
     ORDER BY a.request_revision DESC LIMIT 1
   )`,
+  // The minute pass's own conditions, so this never says "still trying" when nothing is tried.
+  cleanupState: sql<PamCleanupState | null>`(
+    SELECT latest.state FROM (
+      SELECT a.request_revision, ${PAM_CLEANUP_STATE} AS state
+      FROM pam_actuations a
+      LEFT JOIN devices d ON d.id = a.device_id AND d.org_id = a.org_id AND d.ownership_epoch = a.device_epoch
+      ${PAM_CLEANUP_JOINS}
+      WHERE a.elevation_request_id = ${elevationRequests.id}
+      ORDER BY a.request_revision DESC LIMIT 1
+    ) latest
+  )`,
   endpointObservedAt: sql<Date | null>`(
     SELECT r.observed_at
     FROM pam_actuation_results r
@@ -195,10 +210,14 @@ function enforcementResponse(row: {
   enforcementStatus?: string | null;
   enforcementGeneration?: number | null;
   enforcementReason?: string | null;
+  cleanupState?: PamCleanupState | null;
   endpointObservedAt?: Date | null;
   cleanupReceivedAt?: Date | null;
+  request?: { revokedReason: string | null; revokedByUserId: string | null };
 }) {
   return {
+    cleanupState: row.cleanupState ?? null,
+    endedWithAnother: row.request?.revokedByUserId === null && row.request.revokedReason === PAM_ENDED_WITH_ANOTHER_REASON,
     enforcementStatus: row.enforcementStatus ?? null,
     enforcementGeneration: row.enforcementGeneration ?? null,
     enforcementReason: row.enforcementReason ?? null,
@@ -312,6 +331,7 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
       .select({
         request: elevationRequests,
         deviceHostname: historyDeviceHostname,
+        deviceDisplayName: devices.displayName,
         siteName: sites.name,
         approvedByName: approvedByUser.name,
         deniedByName: deniedByUser.name,
@@ -370,6 +390,7 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
       return {
         ...r.request,
         deviceHostname: r.deviceHostname,
+        deviceDisplayName: r.deviceDisplayName,
         siteName: r.siteName,
         approvedByName: r.approvedByName,
         deniedByName: r.deniedByName,
@@ -420,6 +441,7 @@ pamRoutes.get('/active', requirePamRead, async (c) => {
     .select({
       request: elevationRequests,
       deviceHostname: historyDeviceHostname,
+      deviceDisplayName: devices.displayName,
       siteName: sites.name,
       approvedByName: approvedByUser.name,
       deniedByName: deniedByUser.name,
@@ -442,6 +464,7 @@ pamRoutes.get('/active', requirePamRead, async (c) => {
     active: rows.map((r) => ({
       ...r.request,
       deviceHostname: r.deviceHostname,
+      deviceDisplayName: r.deviceDisplayName,
       siteName: r.siteName,
       approvedByName: r.approvedByName,
       deniedByName: r.deniedByName,
@@ -1143,6 +1166,9 @@ pamRoutes.post('/rules', requirePamManagePolicy, requireMfa(), zValidator('json'
     return c.json({ error: 'Site access denied' }, 403);
   }
 
+  const timeZoneRefusal = pamRuleTimeZoneRefusal(payload);
+  if (timeZoneRefusal) return c.json(scheduleTimeZoneErrorBody('Invalid rule', timeZoneRefusal.path), 400);
+
   const tierDrift = tierDriftResponse(payload);
   if (tierDrift) {
     return c.json(tierDrift, 400);
@@ -1389,6 +1415,8 @@ pamRoutes.patch('/rules/:id', requirePamManagePolicy, requireMfa(), zValidator('
   if (shapeError) {
     return c.json({ error: shapeError }, 400);
   }
+  const timeZoneRefusal = pamRuleTimeZoneRefusal(payload, existing);
+  if (timeZoneRefusal) return c.json(scheduleTimeZoneErrorBody('Invalid rule', timeZoneRefusal.path), 400);
 
   // Validate the MERGED tier selector: a PATCH that only moves matchRiskTier
   // must be checked against the rule's STORED matchToolName (and vice versa).

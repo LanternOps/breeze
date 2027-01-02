@@ -19,6 +19,7 @@ import type {
   YaraIocKind,
   YaraRuleSeverity,
   YaraTestResult,
+  ThreatActionFailure,
   YaraThreatRuleView,
 } from '@breeze/shared';
 
@@ -141,6 +142,7 @@ export async function getRuleSet(id: string): Promise<YaraRuleSetDetail> {
 export interface ThreatDetailsResponse {
   threat: Record<string, unknown>;
   rule: YaraThreatRuleView;
+  lastActionFailure?: ThreatActionFailure | null;
 }
 
 export async function getThreatDetails(threatId: string): Promise<ThreatDetailsResponse> {

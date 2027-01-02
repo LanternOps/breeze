@@ -9,6 +9,7 @@ import { dispatchPendingBillingNotices } from '../services/autopay/noticeOutbox'
 import { drainAutopayMethodDetaches } from '../services/autopay/merge';
 import { checkExpiringAutopayCards } from '../services/autopay/cardExpiryCheck';
 import { runInvoiceReminderSweep } from '../services/autopay/reminderSweep';
+import { drainContractAutoIssues } from '../services/contractAutoIssue';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -38,6 +39,16 @@ export async function processNoticeDispatch(): Promise<{ sent: number; failed: n
   catch (error) {
     console.error('[autopayWorker] detach drain failed', { phase: 'detach' });
     captureException(error, undefined, { service: 'autopayWorker', autopay_phase: 'detach' });
+  }
+  // Contract invoices whose first try at issue and mail did not finish. In this
+  // tick, not in the daily billing sweep: an invoice should not wait a day. After
+  // the notices, because an issue plans the next one.
+  try {
+    const issued = await drainContractAutoIssues();
+    if (issued.done || issued.retry || issued.failed) console.log('[autopayWorker] contract invoices finished later', issued);
+  } catch (error) {
+    console.error('[autopayWorker] contract auto-issue drain failed', { phase: 'contract-auto-issue' });
+    captureException(error, undefined, { service: 'autopayWorker', autopay_phase: 'contract_auto_issue' });
   }
   if (dispatchError || !result) throw dispatchError;
   return result;

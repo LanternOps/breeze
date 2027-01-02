@@ -11,6 +11,11 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
+const mayExecute = vi.hoisted(() => ({ current: true }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => resource === 'devices' && action === 'execute' && mayExecute.current }),
+}));
+
 vi.mock('../shared/Toast', () => ({
   showToast: vi.fn(),
 }));
@@ -82,6 +87,64 @@ describe('DeviceSoftwareInventory action buttons', () => {
     );
   });
 
+  // #14627: the server refuses an update of a package that has a held version.
+  describe('an update refused for a held version', () => {
+    const refusal = {
+      error: 'A version of this package is held',
+      code: 'held_version',
+      held: [
+        { packageId: 'Google.Chrome', version: '131.0.6778.86', reasonCode: 'removes_app', origin: 'auto', expiresAt: null },
+        { packageId: 'Google.Chrome', version: '130.0.1', reasonCode: 'fails_to_install', origin: 'advisory', expiresAt: null },
+      ],
+    };
+    const answer = (posts: Response[]) =>
+      fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return posts.shift()!;
+        return makeJsonResponse(String(url).includes('/commands?status=') ? { data: [] } : SOFTWARE_FIXTURE);
+      });
+    const bodies = () => postCalls().map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+    it('names the held versions and why, with no error toast, and repeats the update once confirmed', async () => {
+      answer([makeJsonResponse(refusal, false, 409), makeJsonResponse({ commandId: 'c1' })]);
+      render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+      fireEvent.click(await screen.findByTestId('software-update-sw-chrome'));
+
+      const dialog = await screen.findByTestId('held-install-dialog');
+      expect(dialog).toHaveTextContent('Google Chrome 131.0.6778.86 is held: it removed the app on devices.');
+      expect(dialog).toHaveTextContent('Google Chrome 130.0.1 is held: a Breeze advisory reports that it fails to install.');
+      expect(showToastMock).not.toHaveBeenCalled();
+      expect(bodies()).toEqual([{ name: 'Google Chrome', packageId: 'Google.Chrome' }]);
+
+      fireEvent.click(screen.getByTestId('held-install-confirm'));
+      await waitFor(() => expect(bodies()).toHaveLength(2));
+      expect(bodies()[1]).toEqual({
+        name: 'Google Chrome',
+        packageId: 'Google.Chrome',
+        confirmHeld: [{ version: '131.0.6778.86' }, { version: '130.0.1' }],
+      });
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+      expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    });
+
+    it('cancelling sends nothing', async () => {
+      answer([makeJsonResponse(refusal, false, 409)]);
+      render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+      fireEvent.click(await screen.findByTestId('software-update-sw-chrome'));
+      await screen.findByTestId('held-install-dialog');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('held-install-dialog')).toBeNull());
+      expect(postCalls()).toHaveLength(1);
+    });
+
+    it('a refusal that names no version is an error toast, not a dialog that can never pass', async () => {
+      answer([makeJsonResponse({ ...refusal, held: [] }, false, 409)]);
+      render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+      fireEvent.click(await screen.findByTestId('software-update-sw-chrome'));
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    });
+  });
+
   it('renders Update and Uninstall buttons enabled on Windows', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(SOFTWARE_FIXTURE));
 
@@ -130,6 +193,114 @@ describe('DeviceSoftwareInventory action buttons', () => {
         expect.objectContaining({
           type: 'success',
           message: expect.stringContaining('Update to 131.0.6778.86 queued'),
+        })
+      );
+    });
+  });
+
+  it('forwards a winget packageId that contains "+" (#14566)', async () => {
+    const fixture = {
+      thirdPartyUpdatesManaged: false,
+      data: [
+        {
+          id: 'sw-npp',
+          name: 'Notepad++',
+          version: '8.6.9',
+          publisher: 'Notepad++ Team',
+          installDate: '2026-02-01',
+          updateAvailable: true,
+          availableVersion: '8.7.1',
+          updatePackageId: 'Notepad++.Notepad++',
+          updateSource: 'third_party',
+        },
+      ],
+    };
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeJsonResponse(fixture))
+      .mockResolvedValueOnce(makeJsonResponse({ success: true, commandId: 'c', action: 'update' }));
+
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+
+    fireEvent.click(await screen.findByTestId('software-update-sw-npp'));
+
+    await waitFor(() => {
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(
+        `/devices/${deviceId}/software/update`,
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ name: 'Notepad++', packageId: 'Notepad++.Notepad++' }),
+        })
+      );
+    });
+  });
+
+  it('forwards a "winget:"-prefixed packageId without the prefix (#14583)', async () => {
+    const fixture = {
+      thirdPartyUpdatesManaged: false,
+      data: [
+        {
+          id: 'sw-npp',
+          name: 'Notepad++ (x64)',
+          version: '8.9.8',
+          publisher: 'Notepad++ Team',
+          installDate: '2026-02-01',
+          updateAvailable: true,
+          availableVersion: '8.9.9.1',
+          updatePackageId: 'winget:Notepad++.Notepad++',
+          updateSource: 'third_party',
+        },
+      ],
+    };
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeJsonResponse(fixture))
+      .mockResolvedValueOnce(makeJsonResponse({ success: true, commandId: 'c', action: 'update' }));
+
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+
+    fireEvent.click(await screen.findByTestId('software-update-sw-npp'));
+
+    await waitFor(() => {
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(
+        `/devices/${deviceId}/software/update`,
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ name: 'Notepad++ (x64)', packageId: 'Notepad++.Notepad++' }),
+        })
+      );
+    });
+  });
+
+  it('does not forward a packageId with shell characters; updates by name', async () => {
+    const fixture = {
+      thirdPartyUpdatesManaged: false,
+      data: [
+        {
+          id: 'sw-npp',
+          name: 'Notepad++',
+          version: '8.6.9',
+          publisher: 'Notepad++ Team',
+          installDate: '2026-02-01',
+          updateAvailable: true,
+          availableVersion: '8.7.1',
+          updatePackageId: 'Notepad++.Notepad++;calc',
+          updateSource: 'third_party',
+        },
+      ],
+    };
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeJsonResponse(fixture))
+      .mockResolvedValueOnce(makeJsonResponse({ success: true, commandId: 'c', action: 'update' }));
+
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+
+    fireEvent.click(await screen.findByTestId('software-update-sw-npp'));
+
+    await waitFor(() => {
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(
+        `/devices/${deviceId}/software/update`,
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ name: 'Notepad++' }),
         })
       );
     });
@@ -367,5 +538,118 @@ describe('DeviceSoftwareInventory uninstall outcome', () => {
     const seen = n;
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(n).toBe(seen);
+  });
+});
+
+describe('DeviceSoftwareInventory choices in the address', () => {
+  const list = (count: number, extra: Record<string, unknown> = {}) => fetchWithAuthMock.mockImplementation(async (url: string) =>
+    makeJsonResponse({ data: String(url).includes('/software?') ? Array.from({ length: count }, (_, i) => ({
+      id: `s${i}`, name: `App ${String(i).padStart(2, '0')}`, version: '1.0', publisher: i % 2 ? 'Odd & Sons' : 'Even', ...extra,
+    })) : [] }));
+  const open = (osType = 'windows') => render(<DeviceSoftwareInventory deviceId={deviceId} osType={osType} />);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mayExecute.current = true;
+    window.history.replaceState(null, '', '/devices/d1#software');
+  });
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('shows the same page, search and publisher after a reload', async () => {
+    list(120);
+    const first = open();
+    fireEvent.change(await screen.findByTestId('software-publisher-filter'), { target: { value: 'Odd & Sons' } });
+    fireEvent.change(screen.getByTestId('software-search'), { target: { value: 'App' } });
+    fireEvent.keyDown(screen.getByTestId('software-search'), { key: 'Enter' });
+    fireEvent.click(screen.getByText('Last'));
+    expect(screen.getByText('App 119')).toBeInTheDocument();
+    first.unmount();
+
+    open();
+    expect(await screen.findByText('App 119')).toBeInTheDocument();
+    expect(screen.getByTestId('software-search')).toHaveValue('App');
+    expect(screen.getByTestId('software-publisher-filter')).toHaveValue('Odd & Sons');
+    expect(screen.queryByText('App 118')).toBeNull();
+  });
+
+  it('starts at the first page again when a filter changes', async () => {
+    list(120);
+    window.history.replaceState(null, '', '/devices/d1#software&swPage=3');
+    open();
+    expect(await screen.findByText('App 50')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('software-publisher-filter'), { target: { value: 'Even' } });
+    expect(screen.getByText('App 00')).toBeInTheDocument();
+    expect(window.location.hash).not.toContain('swPage');
+  });
+
+  it('shows the last page when the address names one that the list does not have', async () => {
+    list(30);
+    window.history.replaceState(null, '', '/devices/d1#software&swPage=9');
+    open();
+    expect(await screen.findByText('App 29')).toBeInTheDocument();
+  });
+
+  it('lets a publisher that this device does not have be taken off', async () => {
+    list(3);
+    window.history.replaceState(null, '', '/devices/d1#software&swPublisher=Gone');
+    open();
+    expect(await screen.findByText('No software matches your filters.')).toBeInTheDocument();
+    expect(screen.getByTestId('software-publisher-filter')).toHaveValue('Gone');
+    fireEvent.click(screen.getByText('Clear'));
+    expect(screen.getByText('App 00')).toBeInTheDocument();
+  });
+
+  it('ignores the Apple choice of a link on a device that does not offer it', async () => {
+    list(3);
+    window.history.replaceState(null, '', '/devices/d1#software&swType=apple');
+    open();
+    expect(await screen.findByText('App 00')).toBeInTheDocument();
+  });
+
+  it('keeps the Apple choice of a Mac after a reload', async () => {
+    list(2);
+    const first = open('macos');
+    await screen.findByText('App 00');
+    const choices = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'));
+    fireEvent.click(choices()[1]!);
+    expect(screen.queryByText('App 00')).toBeNull();
+    first.unmount();
+    open('macos');
+    expect(await screen.findByText('No software matches your filters.')).toBeInTheDocument();
+    expect(choices()[1]).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows an install day as that day, west of UTC too', async () => {
+    list(1, { installDate: '2026-02-01' });
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" timezone="America/Los_Angeles" />);
+    expect((await screen.findByText('App 00')).closest('tr')).toHaveTextContent('2/1/2026');
+  });
+
+  it('offers no action to a person who may not run commands on devices', async () => {
+    mayExecute.current = false;
+    list(1);
+    open();
+    await screen.findByText('App 00');
+    expect(screen.queryByTestId('software-uninstall-s0')).toBeNull();
+    expect(screen.queryByTestId('software-update-s0')).toBeNull();
+  });
+
+  it('asks about an uninstall in the shared dialog, which Escape closes', async () => {
+    list(1);
+    open();
+    fireEvent.click(await screen.findByTestId('software-uninstall-s0'));
+    const dialog = await screen.findByRole('dialog', { name: 'Uninstall App 00?' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(postCalls()).toHaveLength(0);
+  });
+
+  it('names the version, and says that an offline device gets the command later', async () => {
+    list(1);
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" offline />);
+    fireEvent.click(await screen.findByTestId('software-uninstall-s0'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Version: 1.0');
+    expect(dialog).toHaveTextContent('The device is offline.');
   });
 });

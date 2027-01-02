@@ -17,6 +17,7 @@ import { decryptToolSourceAuth, redactSecrets, secretValuesOf } from './secrets'
 import { loadTenantToolForExecution, type TenantToolDescriptor } from './resolver';
 import { checkTenantToolRateLimit } from './guardrails';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../auditEvents';
+import { aiSessionRecordOwner } from '../aiRecordOwner';
 import { toolSourcesAllowPrivateEgress } from '../../config/env';
 import type { AuthContext } from '../../middleware/auth';
 import {
@@ -224,7 +225,10 @@ export async function executeTenantToolDetailed(
   // details, never into actor_id as if it were a person.
   const flowRunId = opts.actor?.kind === 'flow' ? opts.actor.id : null;
   writeAuditEvent(requestLikeFromSnapshot({}), {
-    orgId: opts.orgId ?? auth.orgId,
+    // A flow names its own org; a tool one org owns is that org's; anything else is the caller's.
+    ...(flowRunId && opts.orgId
+      ? { orgId: opts.orgId }
+      : d.ownerRef.orgId ? { orgId: d.ownerRef.orgId } : aiSessionRecordOwner(auth)),
     action: 'ai.external_tool.call',
     resourceType: 'tool_source_tool',
     resourceId: d.id,

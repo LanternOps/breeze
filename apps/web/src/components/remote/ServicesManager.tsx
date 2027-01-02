@@ -13,11 +13,12 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Dialog } from '../shared/Dialog';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
-export type ServiceStatus = 'Running' | 'Stopped' | 'Paused' | 'Starting' | 'Stopping';
-export type StartupType = 'Automatic' | 'Manual' | 'Disabled' | 'Automatic (Delayed)' | 'Masked';
+export type ServiceStatus = 'Running' | 'Stopped' | 'Paused' | 'Starting' | 'Stopping' | 'Failed' | 'Unknown';
+export type StartupType = 'Automatic' | 'Manual' | 'Disabled' | 'Automatic (Delayed)' | 'Masked' | 'Unknown';
 
 export type WindowsService = {
   name: string;
@@ -28,7 +29,6 @@ export type WindowsService = {
   description?: string;
   path?: string;
   dependencies?: string[];
-  dependentServices?: string[];
 };
 
 export type ServicesManagerProps = {
@@ -44,6 +44,8 @@ export type ServicesManagerProps = {
    * post-#4935).
    */
   loadError?: string | null;
+  /** The device has more services than it listed. */
+  cut?: boolean;
   onRefresh?: () => void;
   onStartService?: (name: string) => Promise<void>;
   onStopService?: (name: string) => Promise<void>;
@@ -59,7 +61,19 @@ const statusColors: Record<ServiceStatus, string> = {
   Stopped: 'bg-destructive/15 text-destructive border-destructive/30',
   Paused: 'bg-warning/15 text-warning border-warning/30',
   Starting: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
-  Stopping: 'bg-blue-500/20 text-blue-700 border-blue-500/40'
+  Stopping: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
+  Failed: 'bg-destructive/15 text-destructive border-destructive/30',
+  Unknown: 'bg-muted text-muted-foreground border-border'
+};
+
+const statusLabelKeys: Record<ServiceStatus, string> = {
+  Running: 'servicesManager.status.running',
+  Stopped: 'servicesManager.status.stopped',
+  Paused: 'servicesManager.status.paused',
+  Starting: 'servicesManager.status.starting',
+  Stopping: 'servicesManager.status.stopping',
+  Failed: 'servicesManager.status.failed',
+  Unknown: 'servicesManager.status.unknown'
 };
 
 const startupTypeColors: Record<StartupType, string> = {
@@ -67,7 +81,17 @@ const startupTypeColors: Record<StartupType, string> = {
   'Automatic (Delayed)': 'bg-success/15 text-success border-success/30',
   Manual: 'bg-muted text-muted-foreground border-border',
   Disabled: 'bg-destructive/15 text-destructive border-destructive/30',
-  Masked: 'bg-destructive/15 text-destructive border-destructive/30'
+  Masked: 'bg-destructive/15 text-destructive border-destructive/30',
+  Unknown: 'bg-muted text-muted-foreground border-border'
+};
+
+const startupTypeLabelKeys: Record<StartupType, string> = {
+  Automatic: 'servicesManager.startupTypes.automatic',
+  'Automatic (Delayed)': 'servicesManager.startupTypes.automaticDelayed',
+  Manual: 'servicesManager.startupTypes.manual',
+  Disabled: 'servicesManager.startupTypes.disabled',
+  Masked: 'servicesManager.startupTypes.masked',
+  Unknown: 'servicesManager.startupTypes.unknown'
 };
 
 const startupTypeOptions: StartupType[] = ['Automatic', 'Automatic (Delayed)', 'Manual', 'Disabled'];
@@ -104,6 +128,7 @@ export default function ServicesManager({
   services = [],
   loading = false,
   loadError,
+  cut = false,
   onRefresh,
   onStartService,
   onStopService,
@@ -120,8 +145,10 @@ export default function ServicesManager({
     (deviceOs !== 'linux' && service.startupType === 'Disabled');
   const startTitle = (service: WindowsService, label: string) =>
     service.startupType === 'Masked' ? t('servicesManager.cannotStartMasked') : label;
+  // No counts while there is nothing to count: not read yet, or not readable.
+  const unknown = Boolean(loadError) || (loading && services.length === 0);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'Running' | 'Stopped'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'Running' | 'Stopped' | 'Failed'>('all');
   const [sortField, setSortField] = useState<SortField>('displayName');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [expandedService, setExpandedService] = useState<string | null>(null);
@@ -255,12 +282,19 @@ export default function ServicesManager({
             <p className="text-sm text-muted-foreground">
               {/* A failed fetch must not report counts that were never
                   actually fetched (same fix as ProcessManager's tiles, #4935). */}
-              {t('servicesManager.summary', {
-                shown: loadError ? '-' : filteredServices.length,
-                total: loadError ? '-' : services.length,
-                device: deviceName
-              })}
+              {cut && !unknown
+                ? t('servicesManager.summaryCut', { shown: filteredServices.length, device: deviceName })
+                : t('servicesManager.summary', {
+                    shown: unknown ? '-' : filteredServices.length,
+                    total: unknown ? '-' : services.length,
+                    device: deviceName
+                  })}
             </p>
+            {cut && !unknown && (
+              <p className="text-sm text-muted-foreground" data-testid="services-coverage">
+                {t('servicesManager.listCut', { listed: services.length })}
+              </p>
+            )}
           </div>
         </div>
 
@@ -284,7 +318,7 @@ export default function ServicesManager({
           <select
             value={statusFilter}
             onChange={e => {
-              setStatusFilter(e.target.value as 'all' | 'Running' | 'Stopped');
+              setStatusFilter(e.target.value as typeof statusFilter);
               setCurrentPage(1);
             }}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-32"
@@ -292,6 +326,7 @@ export default function ServicesManager({
             <option value="all">{t('servicesManager.allStatus')}</option>
             <option value="Running">{t('servicesManager.status.running')}</option>
             <option value="Stopped">{t('servicesManager.status.stopped')}</option>
+            <option value="Failed">{t('servicesManager.status.failed')}</option>
           </select>
 
           {/* Refresh Button */}
@@ -309,8 +344,7 @@ export default function ServicesManager({
 
       {/* Confirmation Dialog */}
       {confirmAction && isAgentService(confirmAction.serviceName) && confirmAction.type === 'stop' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
+        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.actionBlocked')} maxWidth="md" className="p-6">
             <h3 className="text-lg font-semibold">{t('servicesManager.actionBlocked')}</h3>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('servicesManager.agentStopBlocked')}
@@ -324,12 +358,10 @@ export default function ServicesManager({
                 {t('servicesManager.ok')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
       {confirmAction && isAgentService(confirmAction.serviceName) && confirmAction.type === 'restart' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
+        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.confirmAction')} maxWidth="md" className="p-6">
             <h3 className="text-lg font-semibold">{t('servicesManager.confirmAction')}</h3>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('servicesManager.agentRestartConfirm')}
@@ -350,12 +382,10 @@ export default function ServicesManager({
                 {t('servicesManager.restartService')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
       {confirmAction && !isAgentService(confirmAction.serviceName) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
+        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.confirmAction')} maxWidth="md" className="p-6">
             <h3 className="text-lg font-semibold">{t('servicesManager.confirmAction')}</h3>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('servicesManager.serviceConfirm', { action: t(/* i18n-dynamic */ `servicesManager.action.${confirmAction.type}`), service: confirmAction.serviceDisplayName })}
@@ -385,8 +415,7 @@ export default function ServicesManager({
                     : t('servicesManager.restartService')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Table */}
@@ -472,7 +501,7 @@ export default function ServicesManager({
                           statusColors[service.status]
                         )}
                       >
-                        {service.status}
+                        {t(/* i18n-dynamic */ statusLabelKeys[service.status])}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm">
@@ -482,7 +511,7 @@ export default function ServicesManager({
                           startupTypeColors[service.startupType]
                         )}
                       >
-                        {service.startupType}
+                        {t(/* i18n-dynamic */ startupTypeLabelKeys[service.startupType])}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{service.account}</td>
@@ -593,51 +622,24 @@ export default function ServicesManager({
                             </p>
                           </div>
 
-                          {/* Dependencies */}
-                          <div>
-                            <h4 className="text-xs font-semibold uppercase text-muted-foreground">
-                              {t('servicesManager.dependencies')}
-                            </h4>
-                            <div className="mt-1">
-                              {service.dependencies && service.dependencies.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {service.dependencies.map(dep => (
-                                    <span
-                                      key={dep}
-                                      className="rounded bg-muted px-2 py-0.5 text-xs"
-                                    >
-                                      {dep}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="text-sm text-muted-foreground">{t('common:labels.none')}</span>
-                              )}
+                          {/* Dependencies: nothing is said unless the device sent them */}
+                          {service.dependencies && service.dependencies.length > 0 && (
+                            <div>
+                              <h4 className="text-xs font-semibold uppercase text-muted-foreground">
+                                {t('servicesManager.dependencies')}
+                              </h4>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {service.dependencies.map(dep => (
+                                  <span
+                                    key={dep}
+                                    className="rounded bg-muted px-2 py-0.5 text-xs"
+                                  >
+                                    {dep}
+                                  </span>
+                                ))}
+                              </div>
                             </div>
-                          </div>
-
-                          {/* Dependent Services */}
-                          <div>
-                            <h4 className="text-xs font-semibold uppercase text-muted-foreground">
-                              {t('servicesManager.dependentServices')}
-                            </h4>
-                            <div className="mt-1">
-                              {service.dependentServices && service.dependentServices.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {service.dependentServices.map(dep => (
-                                    <span
-                                      key={dep}
-                                      className="rounded bg-muted px-2 py-0.5 text-xs"
-                                    >
-                                      {dep}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="text-sm text-muted-foreground">{t('common:labels.none')}</span>
-                              )}
-                            </div>
-                          </div>
+                          )}
 
                           {/* Change Startup Type: a select only when a handler is wired */}
                           {onChangeStartupType ? (
@@ -652,9 +654,12 @@ export default function ServicesManager({
                                   disabled={actionLoading === service.name}
                                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                  {startupTypeOptions.map(option => (
+                                  {(startupTypeOptions.includes(service.startupType)
+                                    ? startupTypeOptions
+                                    : [service.startupType, ...startupTypeOptions]
+                                  ).map(option => (
                                     <option key={option} value={option}>
-                                      {option}
+                                      {t(/* i18n-dynamic */ startupTypeLabelKeys[option])}
                                     </option>
                                   ))}
                                 </select>
@@ -669,7 +674,7 @@ export default function ServicesManager({
                                 {t('servicesManager.startup')}
                               </h4>
                               <p className="mt-2 text-sm" data-testid="service-startup-type">
-                                {service.startupType}
+                                {t(/* i18n-dynamic */ startupTypeLabelKeys[service.startupType])}
                               </p>
                             </div>
                           )}

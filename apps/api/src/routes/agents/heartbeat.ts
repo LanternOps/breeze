@@ -24,7 +24,7 @@ import { ownDeviceRowChangedHands, selectOwnDeviceRowForUpdate, updateOwnDeviceR
 import type { OsFloorHoldReason } from '../../services/agentOsFloor';
 import { hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
 import type { AssistOwnerRevision, BatteryStatus, ContainmentDesiredBlock, DesktopAccessState, TCCPermissions } from '@breeze/shared';
-import { ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
+import { AGENT_SESSION_HEADER, ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { recordWithheldAgentReportedRole, resolveAgentReportedDeviceRole } from '../../services/agentReportedDeviceRole';
 import { raiseRenamedHostnameCollisionAlert } from '../../services/deviceIdentityCollisionAlert';
@@ -84,7 +84,7 @@ import {
 } from './helpers';
 import { buildFeatureUpdateConfigUpdate, toFeatureUpdateSettingsWire } from './featureUpdateConfig';
 import type { RingFeatureUpdates } from '@breeze/shared/validators';
-import { isolationAgentUpgradeGate, shouldSendAgentUpgrade } from './agentUpdatePolicy';
+import { isolationAgentUpgradeGate, shouldSendAgentUpgrade, type AgentUpdateGate } from './agentUpdatePolicy';
 import { DeferredCacheFills } from '../../services/hotPathCache';
 import {
   buildSettingsDecisionFields,
@@ -100,6 +100,7 @@ import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHisto
 import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { publishEvent } from '../../services/eventBus';
 import { DRAIN_CLAIM_TYPE_ALLOWLIST, staleAgentCredentialRejection } from '../../middleware/agentAuth';
@@ -291,6 +292,23 @@ function warnEditionRecoveryWithheld(args: EditionWithheldContext): void {
         `artifact edition. Manual recovery may be required.`,
     ),
   );
+}
+
+// The update policy gate is per org but runs on every beat of every device, so
+// log only when an org's outcome changes. Holds one entry per withheld org,
+// removed when upgrades are allowed again.
+const withheldUpgradeReasonByOrg = new Map<string, AgentUpdateGate['reason']>();
+
+function logUpgradeGateChange(orgId: string, gate: AgentUpdateGate): void {
+  if (gate.allow) {
+    if (withheldUpgradeReasonByOrg.delete(orgId)) {
+      console.log(`[agents] auto-upgrade no longer withheld for org ${orgId} by org update policy`);
+    }
+    return;
+  }
+  if (withheldUpgradeReasonByOrg.get(orgId) === gate.reason) return;
+  withheldUpgradeReasonByOrg.set(orgId, gate.reason);
+  console.log(`[agents] auto-upgrade withheld for org ${orgId} by org update policy (${gate.reason})`);
 }
 
 const WATCHDOG_RESTART_LOG_INTERVAL_MS = 60 * 60 * 1000;
@@ -646,6 +664,7 @@ heartbeatRoutes.on('POST', '/:id/heartbeat', async (c, next) => {
 });
 
 heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), zValidator('json', heartbeatSchema), async (c) => {
+  const received = new Date();
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
   const agent = c.get('agent') as AgentAuthContext | undefined;
@@ -653,6 +672,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   if (!agent?.deviceId) {
     return c.json({ error: 'Agent context not found' }, 401);
   }
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
 
   // #3986 Layer 4 — MINIMAL DRAIN BEAT.
   //
@@ -705,7 +725,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     const drainCommands = await runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const claimed = await claimPendingCommandsForDevice(
-          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
           10,
           'agent',
           // Fail closed: the middleware always populates this while draining,
@@ -838,11 +858,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     pinsResolved = true;
     const gate = shouldSendAgentUpgrade(updateConfig.settings, new Date());
     updateGateAllows = gate.allow;
-    if (!gate.allow) {
-      console.log(
-        `[agents] auto-upgrade withheld for ${agentId} by org update policy (${gate.reason})`,
-      );
-    }
+    logUpgradeGateChange(agent.orgId, gate);
   } catch (err) {
     // Fail-closed enlarges the blast radius of a persistent lookup failure: it
     // would silently withhold every version-to-version upgrade for the org's
@@ -1382,7 +1398,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     data.backupHypervCheckpointProtocolVersion,
   );
 
-  deviceUpdates.backupSeedProtocolVersion = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion);
+  const seedCapability = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion, data.backupSeedAutoSlice);
+  deviceUpdates.backupSeedProtocolVersion = seedCapability;
   deviceUpdates.backupManifestProtocolVersion = manifestProtocolColumnWrite(data.backupManifestProtocolVersion);
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
@@ -1528,7 +1545,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // targeting, per-role contract lines) is agent-reported and
   // server-unverified, so it is not auto-applied: the stored role is left
   // as-is and the claim is recorded for review instead, once per change rather
-  // than once per beat. Re-enrollment applies
+  // than once per beat. A report of `unknown` keeps a real stored role and
+  // records nothing. Re-enrollment applies
   // the same rule (services/agentReportedDeviceRole.ts).
   const roleOutcome = resolveAgentReportedDeviceRole(device, data.deviceRole);
   if (roleOutcome.kind === 'apply') {
@@ -2257,8 +2275,17 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // Today a device-remove drain returns from the minimal branch at the top of
   // this handler and never reaches this line; the invariant is stated here
   // because that branch is what a future refactor is most likely to remove.
+  const inventory = c.req.header('X-Breeze-Backup-In-Flight');
+  if (inventory && agent.role === 'agent') {
+    try {
+      const { reconcileBackupStartup } = await import('../../services/backupStartup');
+      await withDbTransaction(() => reconcileBackupStartup(db, agent, inventory, received));
+    } catch (error) {
+      console.warn('[heartbeat] Could not check interrupted backups. The normal timeout checks will continue.', error);
+    }
+  }
   const commands = await claimPendingCommandsForDevice(
-    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
     10,
     'agent',
     agent?.claimTypeAllowlist,
@@ -2587,7 +2614,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // The checkpoint capability's null is carried through: a checkpoint
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
-    reportedBackupSeedProtocolVersion: backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion),
+    // A failed probe still defers an ordinary seed on this beat.
+    reportedBackupSeedProtocolVersion: seedCapability,
     reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,
@@ -3821,6 +3849,10 @@ heartbeatRoutes.put('/:id/monitoring-results', requireAgentRole, bodyLimit({ max
     }
 
     if (counts) {
+      const notPublished = (error: unknown): void => {
+        console.error(`[monitoring] device ${device.id}: a check event was not published:`, error);
+        captureException(error);
+      };
       let published = 0;
       let suppressed = 0;
       let uncounted = 0;
@@ -3839,21 +3871,21 @@ heartbeatRoutes.put('/:id/monitoring-results', requireAgentRole, bodyLimit({ max
         published += 1;
         if (isFailure) {
           // Publish event for real-time UI updates
-          publishEvent(
+          void publishEvent(
             'monitoring.check_failed',
             device.orgId,
             { deviceId: device.id, name: result.name, watchType: result.watchType, status: result.status, consecutiveFailures: value },
             'agent-monitoring',
             { siteId: device.siteId }
-          );
+          ).catch(notPublished);
         } else {
-          publishEvent(
+          void publishEvent(
             'monitoring.check_recovered',
             device.orgId,
             { deviceId: device.id, name: result.name, watchType: result.watchType, previousFailures: value },
             'agent-monitoring',
             { siteId: device.siteId }
-          );
+          ).catch(notPublished);
         }
       });
       if (suppressed > 0 || uncounted > 0) {

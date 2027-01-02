@@ -3,6 +3,7 @@ import {
   assertInTransaction,
   db,
   getCurrentDbAccessContext,
+  runAfterDbContextCommit,
   runOutsideDbContext,
   withDbAccessContext,
   withSystemDbAccessContext,
@@ -17,6 +18,7 @@ import {
   type DispatchOutcome,
 } from './agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
+import { noteBeforeCommand } from './commandPhase';
 import { captureException, captureMessage } from './sentry';
 import { recordBackupCommandTimeout, recordRestoreTimeout } from './backupMetrics';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +26,7 @@ import {
   claimPendingCommandForDelivery,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
+import { mustWaitBehindOlder } from './commandOrderCheck';
 import { refreshClaimedPayloadForPush } from './commandDelivery';
 import { cancelledCommandError } from './commandCancelMessage';
 import { BACKUP_WRITE_CREDENTIAL_COMMAND_TYPES } from './backupCommandCredentials';
@@ -33,7 +36,9 @@ import {
   agentBinaryUpdateDispatchRefusal,
 } from './agentEditionCompat';
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
+import { authorizationSubjectFor, type RequesterToRecheck } from './commandAuthorizationSubject';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
+import { assertDeviceExecuteAllowedOnHeldTransaction } from './orgTrustSnapshot';
 import {
   assertNoRestartSuspendKey,
   payloadCarriesRestartSuspendKey,
@@ -55,6 +60,7 @@ import {
 } from './unassignedPool/deliveryEligibility';
 import {
   TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  TenantInactiveCommandRefusedError,
   assertDeviceTenantAcceptsCommand,
   deviceTenantAcceptsCommand,
 } from './tenantWorkEligibility';
@@ -105,9 +111,10 @@ export const SEND_RETRY_DELAY_MS = 500;
 async function dispatchToAgent(
   agentId: string,
   frame: AgentCommand,
+  recordUnder: Date | undefined,
 ): Promise<{ outcome: DispatchOutcome | null; disposition: DispatchDisposition }> {
   try {
-    const outcome = await dispatchCommandToAgent(agentId, frame);
+    const outcome = await dispatchCommandToAgent(agentId, frame, { recordUnder });
     return { outcome, disposition: dispatchDisposition(outcome) };
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)));
@@ -133,6 +140,11 @@ import {
 } from './scriptRequesterAuthority';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 import { reportDeviceCommand } from './deviceCommandReports';
+import {
+  assertNotProtectedSoftwareUninstall,
+  isProtectedSoftwareUninstall,
+  PROTECTED_SOFTWARE_TITLE_MESSAGE,
+} from './softwareProtectedTitles';
 
 export interface CommandPayload {
   [key: string]: unknown;
@@ -173,6 +185,8 @@ export interface CommandResult {
    * before the row is created (device missing/offline, insert failure).
    */
   commandId?: string;
+  /** Set on a `timeout` when no device ever got the command, nor can get it later. Read its exception at `ObservedCommand`. */
+  neverSent?: true;
   /**
    * Where this outcome came from (#12956 W02, R2/R3). Set at every return of
    * the dispatch phase (`dispatchPreparedCommand`, `waitForCommandResult` and
@@ -461,8 +475,8 @@ export async function rearmIdempotentCommandForDelivery(input: {
   const { disposition } = await dispatchToAgent(claimed.agentId, {
     id: input.commandId,
     type: input.type,
-    payload: input.payload,
-  });
+    payload: claimed.payload ?? input.payload,
+  }, claimed.recordUnder);
   if (disposition === 'delivered') return { delivered: true };
   if (disposition === 'uncertain') {
     // It may have reached the agent: keep the claim, never re-push it.
@@ -517,6 +531,9 @@ const AUDITED_COMMANDS: Set<string> = new Set([
   CommandTypes.SCRIPT_CANCEL,
   CommandTypes.PATCH_SCAN,
   CommandTypes.INSTALL_PATCHES,
+  // #14130: a verify can run a restore install as SYSTEM; a repair installs.
+  CommandTypes.VERIFY_PACKAGES,
+  CommandTypes.REPAIR_PACKAGE,
   CommandTypes.ROLLBACK_PATCHES,
   CommandTypes.SOFTWARE_INSTALL,
   CommandTypes.SOFTWARE_UNINSTALL,
@@ -572,11 +589,13 @@ const AUDITED_COMMANDS: Set<string> = new Set([
   CommandTypes.MSSQL_BACKUP,
   CommandTypes.MSSQL_RESTORE,
   CommandTypes.MSSQL_VERIFY,
+  CommandTypes.MSSQL_DISCOVER,
   // Hyper-V
   CommandTypes.HYPERV_BACKUP,
   CommandTypes.HYPERV_RESTORE,
   CommandTypes.HYPERV_CHECKPOINT,
   CommandTypes.HYPERV_VM_STATE,
+  CommandTypes.HYPERV_DISCOVER,
   // BMR
   CommandTypes.VM_RESTORE_FROM_BACKUP,
   CommandTypes.VM_INSTANT_BOOT,
@@ -773,6 +792,16 @@ function persistableCommandPayload(
   };
 }
 
+/** See `queueCommand`'s `preread` option. */
+export interface QueueCommandPreread {
+  /** `deviceTenantAcceptsCommand` for this device and command type. */
+  tenantAccepts: boolean;
+  /** The device's organization, for the partner trust read. */
+  orgId: string;
+  /** The acting id when it is a `users` row, else null (`resolveCommandCreatedBy`). */
+  createdBy: string | null;
+}
+
 /**
  * Queue a command for execution on a device
  */
@@ -805,6 +834,11 @@ export async function queueCommand(
      */
     suppressAiCommandAudit?: boolean;
     /**
+     * The caller's transaction decides whether this command exists: write its
+     * audit rows once that has committed, and none when it has not.
+     */
+    auditAfterCommit?: boolean;
+    /**
      * #13202 — SERVER-ONLY. The restart decision (services/restartBitLocker.ts,
      * called by `prepareDeviceCommand`) asks this restart to suspend BitLocker:
      * the key is added to the payload here, after the fence below has checked
@@ -813,12 +847,30 @@ export async function queueCommand(
      * onto it (contract: __tests__/restartSuspendKey.contract.test.ts).
      */
     bitlockerSuspend?: boolean;
+    /**
+     * #5137 — what `userId` is re-checked on when the device claims this row.
+     * Set by `prepareDeviceCommand` for a person acting in their own session
+     * (services/commandAuthorizationCapture.ts). Stored with the resolved user
+     * id; ignored when the id is not a `users` row.
+     */
+    requester?: RequesterToRecheck;
+    /**
+     * #15416 — SERVER-ONLY. Facts `dispatchScriptToDevice` has already read.
+     * It holds a transaction with locks on the device by now, so the tenant and
+     * requester reads below must not open a second connection. The
+     * checks themselves still run here; partner trust is read on the held
+     * transaction. Never map a route or tool input onto it.
+     */
+    preread?: QueueCommandPreread;
   } = {}
 ): Promise<QueuedCommand> {
   // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
   // is checked first, with the binary-update refusal below. Checked on the
   // caller's payload whatever the options say.
   assertNoRestartSuspendKey(payload);
+  // #8959: no caller may uninstall the Breeze agent or Breeze Assist. A pure
+  // name check, before any read or write.
+  assertNotProtectedSoftwareUninstall(type, payload);
   const bitlockerSuspend = options.bitlockerSuspend === true;
   if (bitlockerSuspend && !isRestartCommandType(type)) {
     throw new Error(`bitlockerSuspend is only for a restart command, not ${type}`);
@@ -842,13 +894,20 @@ export async function queueCommand(
   // A device of a tenant that is not active receives removal and teardown
   // only. Before trust (nothing about trust is revealed for such a device) and
   // before any payload is sealed or row written.
-  await assertDeviceTenantAcceptsCommand({ deviceId, commandType: type });
-
-  await assertDeviceExecuteAllowed(deviceId, type, userId);
+  const { preread } = options;
+  if (preread) {
+    if (!preread.tenantAccepts) throw new TenantInactiveCommandRefusedError(deviceId, type);
+    await assertDeviceExecuteAllowedOnHeldTransaction({ id: deviceId, orgId: preread.orgId }, type, userId);
+  } else {
+    await assertDeviceTenantAcceptsCommand({ deviceId, commandType: type });
+    await assertDeviceExecuteAllowed(deviceId, type, userId);
+  }
 
   // Never stamp `userId` verbatim — it may be a synthetic-auth id with no
   // `users` row, which would fail the created_by FK with 23503 (#3978).
-  const safeUserId = await resolveCommandCreatedBy(deviceId, userId, options.aiOrigin);
+  const safeUserId = preread
+    ? preread.createdBy
+    : await resolveCommandCreatedBy(deviceId, userId, options.aiOrigin);
 
   // An inline storage destination is never persisted in plaintext: it is
   // sealed under an AAD bound to this command's id, so the id is reserved
@@ -885,6 +944,9 @@ export async function queueCommand(
         ...(options.submittedOrgId ? { submittedOrgId: options.submittedOrgId } : {}),
         ...aiOriginColumns(options.aiOrigin),
         ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
+        ...(options.requester && safeUserId
+          ? { authorizationSubject: authorizationSubjectFor(safeUserId, options.requester) }
+          : {}),
       })
       .returning();
   });
@@ -907,6 +969,10 @@ export async function queueCommand(
   // users row is not a human actor, so labelling it 'user' would misreport the
   // dispatch (and, below, write an audit row claiming a user acted).
   const dispatchActor: 'user' | 'system' = safeUserId ? 'user' : 'system';
+  const whenWritten = (audit: () => void): void => {
+    if (options.auditAfterCommit) runAfterDbContextCommit('commandQueue.audit', audit);
+    else audit();
+  };
   if (!AUDITED_COMMANDS.has(type)) {
     recordCommandDispatch(type, dispatchActor);
   }
@@ -927,7 +993,7 @@ export async function queueCommand(
     const aiOrigin = options.aiOrigin;
     const aiCommandId = command.id;
     const aiActorId = safeUserId ?? (userId ?? null);
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -953,7 +1019,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   if (command && AUDITED_COMMANDS.has(type)) {
@@ -961,7 +1027,7 @@ export async function queueCommand(
     // Claimed up front, like createAuditLogAsync: the write below is
     // fire-and-forget and may land after the request has returned.
     markRequestAuditWritten();
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -1006,7 +1072,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   return command as QueuedCommand;
@@ -1092,7 +1158,20 @@ export function terminalCommandAgentStatus(row: { status: string; result: unknow
 }
 
 /** The row `waitForCommandResult` observed, with where its outcome came from. */
-export type ObservedCommand = QueuedCommand & { provenance: 'agent_result' | 'server_outcome' };
+export type ObservedCommand = QueuedCommand & {
+  provenance: 'agent_result' | 'server_outcome';
+  /**
+   * Set when this wait closed the row while it was still `pending`. Every sender
+   * claims the row (`sent`) before a frame can leave and gives it back only when
+   * none did, so no device got the command, and a closed row is never handed out.
+   * Not true of `schedule_reboot`: `releaseStrandedPatchRestart`
+   * (services/patchJobFinalizer.ts) also gives back one that may have arrived.
+   */
+  neverSent?: true;
+};
+
+/** The first poll delay, which then backs off to `pollIntervalMs`: an agent often answers within milliseconds. */
+const FIRST_POLL_DELAY_MS = 10;
 
 /**
  * Wait for a command to complete with polling.
@@ -1109,9 +1188,11 @@ export type ObservedCommand = QueuedCommand & { provenance: 'agent_result' | 'se
 export async function waitForCommandResult(
   commandId: string,
   timeoutMs: number = 30000,
-  pollIntervalMs: number = 500
+  pollIntervalMs: number = 500,
+  /** Awaited after each look that finds the row still `pending`. */
+  whilePending?: () => Promise<void>,
 ): Promise<ObservedCommand> {
-  const observed = await observeCommandResult(commandId, timeoutMs, pollIntervalMs);
+  const observed = await observeCommandResult(commandId, timeoutMs, pollIntervalMs, whilePending);
   const agentStatus = observed.provenance === 'agent_result' ? terminalCommandAgentStatus(observed) : null;
   reportDeviceCommand({
     provenance: observed.provenance,
@@ -1128,9 +1209,11 @@ async function observeCommandResult(
   commandId: string,
   timeoutMs: number,
   pollIntervalMs: number,
+  whilePending?: () => Promise<void>,
 ): Promise<ObservedCommand> {
   const startTime = Date.now();
   let lastObservedCommand: QueuedCommand | null = null;
+  let delayMs = FIRST_POLL_DELAY_MS;
 
   while (Date.now() - startTime < timeoutMs) {
     const [command] = await db
@@ -1153,15 +1236,18 @@ async function observeCommandResult(
       return { ...(command as QueuedCommand), provenance: terminalCommandProvenance(command) };
     }
 
+    if (command.status === 'pending') await whilePending?.();
+
     // Wait before next poll
-    await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
+    await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, pollIntervalMs)));
+    delayMs *= 1.5;
   }
 
   // Timeout - update command status. device_commands is system-scoped and this
   // can run from a runOutsideDbContext poll loop — wrap in a system context so
   // the write isn't a contextless bare-pool write (#1375).
   const completedAt = new Date();
-  const [timedOutUpdate] = await withSystemDbAccessContext(() =>
+  const closeAsTimedOut = (open: Array<'pending' | 'sent'>) => withSystemDbAccessContext(() =>
     db
       .update(deviceCommands)
       .set({
@@ -1181,13 +1267,17 @@ async function observeCommandResult(
       })
       .where(and(
         eq(deviceCommands.id, commandId),
-        inArray(deviceCommands.status, ['pending', 'sent']),
+        inArray(deviceCommands.status, open),
       ))
       .returning({
         id: deviceCommands.id,
         status: deviceCommands.status,
       }),
   );
+  // `pending` alone first: only the update itself can tell that no sender had
+  // claimed the row (`neverSent`). `executed_at` is no proof of a delivery.
+  const [closedUnsent] = await closeAsTimedOut(['pending']);
+  const timedOutUpdate = closedUnsent ?? (await closeAsTimedOut(['pending', 'sent']))[0];
 
   const timedOutType = lastObservedCommand?.type;
   if (timedOutUpdate && timedOutType) {
@@ -1216,7 +1306,11 @@ async function observeCommandResult(
   }
   // Usually the timeout marker written above (`server_outcome`); an agent
   // result that landed between the last poll and that write keeps the row.
-  return { ...(timedOutCommand as QueuedCommand), provenance: terminalCommandProvenance(timedOutCommand) };
+  return {
+    ...(timedOutCommand as QueuedCommand),
+    provenance: terminalCommandProvenance(timedOutCommand),
+    ...(closedUnsent ? { neverSent: true as const } : {}),
+  };
 }
 
 /**
@@ -1248,8 +1342,15 @@ export async function queueCommandForExecution(
      * the result carries `deliver` for the caller to run after commit.
      */
     deferDelivery?: boolean;
+    /** See `DispatchDeviceCommandInput`. */
+    deliverWithinMs?: number;
+    /** #5137 — see `DispatchDeviceCommandInput`. */
+    requesterSession?: boolean;
+    requesterScope?: 'partner';
   } = {}
 ): Promise<QueueCommandForExecutionResult> {
+  // #8959: answered as an error, like the refusals made outside the seam.
+  if (isProtectedSoftwareUninstall(type, payload)) return { error: PROTECTED_SOFTWARE_TITLE_MESSAGE };
   const res = await dispatchDeviceCommand({
     deviceId,
     type,
@@ -1261,6 +1362,9 @@ export async function queueCommandForExecution(
     ...(options.expectedOrgId !== undefined ? { expectedOrgId: options.expectedOrgId } : {}),
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
+    ...(options.deliverWithinMs !== undefined ? { deliverWithinMs: options.deliverWithinMs } : {}),
+    ...(options.requesterSession !== undefined ? { requesterSession: options.requesterSession } : {}),
+    ...(options.requesterScope !== undefined ? { requesterScope: options.requesterScope } : {}),
   });
 
   return toQueueCommandForExecutionResult(res);
@@ -1273,6 +1377,7 @@ export async function queueCommandForExecutionWithSystemPrecheck(
   payload: CommandPayload = {},
   options: NonNullable<Parameters<typeof queueCommandForExecution>[3]> & { expectedOrgId: string },
 ): Promise<QueueCommandForExecutionResult> {
+  if (isProtectedSoftwareUninstall(type, payload)) return { error: PROTECTED_SOFTWARE_TITLE_MESSAGE };
   const res = await dispatchDeviceCommandWithSystemPrecheck({ deviceId, type, payload, ...options });
   return toQueueCommandForExecutionResult(res);
 }
@@ -1746,6 +1851,15 @@ async function precheckCommandExecution(
   return { ok: true, device };
 }
 
+interface InsertedCommand {
+  command: typeof deviceCommands.$inferSelect;
+  /**
+   * Settles when the dispatch-time audit entry is written, or could not be
+   * (reported here). It never rejects.
+   */
+  auditWritten: Promise<void>;
+}
+
 /**
  * The row-writing half of the dispatch phase, shared by `dispatchPreparedCommand`
  * (which then pushes over WS and waits) and `enqueueWatchdogCommand` (which
@@ -1760,7 +1874,7 @@ async function insertPreparedCommand(
   type: CommandType | string,
   payload: CommandPayload,
   options: ExecuteCommandOptions,
-): Promise<typeof deviceCommands.$inferSelect | undefined> {
+): Promise<InsertedCommand | undefined> {
   const { timeoutMs = 30000, userId } = options;
   const targetRole = options.targetRole ?? 'agent';
 
@@ -1852,12 +1966,14 @@ async function insertPreparedCommand(
     });
   }
 
-  // Audit log for mutating commands (fire-and-forget).
+  // Audit log for mutating commands. Not awaited here, so it does not hold up
+  // the send; `dispatchPreparedCommand` awaits it before it waits for the device.
   // Uses device info fetched in step 1 to avoid an RLS-gated query.
+  let auditWritten: Promise<void> = Promise.resolve();
   if (AUDITED_COMMANDS.has(type)) {
     // Claimed up front, like createAuditLogAsync (fire-and-forget write).
     markRequestAuditWritten();
-    withDbAccessContext(
+    auditWritten = withDbAccessContext(
       { scope: 'organization', orgId: device.orgId, accessibleOrgIds: [device.orgId] },
       () =>
         db
@@ -1877,7 +1993,7 @@ async function insertPreparedCommand(
           })
           .execute()
     )
-      .catch((err) => {
+      .then(() => undefined, (err) => {
         console.error('Failed to write audit log', {
           commandId: command.id,
           deviceId,
@@ -1889,7 +2005,177 @@ async function insertPreparedCommand(
       });
   }
 
-  return command;
+  return { command, auditWritten };
+}
+
+/**
+ * The one push of a command that `dispatchPreparedCommand` has queued: claim,
+ * prepare, send over the WebSocket, and give the claim back when nothing was
+ * delivered. Retries briefly on send failure: a transient WS hiccup (e.g.
+ * mid-reconnect) can fail a single send even when the connection comes back
+ * ~hundreds of ms later. Retrying gives the pool a chance to recover before we
+ * fall through to the multi-second timeout.
+ *
+ * Returns the caller's answer when the command can get no other, or null when the
+ * row is to be polled. `behind_older`: polled too, but nothing was sent, because the
+ * claim found an older command of its group ahead (services/commandOlderInFlight.ts).
+ */
+async function claimAndPushCommand(
+  command: { id: string },
+  deviceId: string,
+  type: CommandType | string,
+  payload: CommandPayload,
+  /** The end of the caller's wait for the answer. */
+  waitEndsAt: () => Date,
+): Promise<CommandResult | 'behind_older' | null> {
+  const claimed = await claimPendingCommandForDelivery(command.id);
+  if (claimed.status === 'held' && claimed.reason === 'behind_older_command') return 'behind_older';
+  if (claimed.status === 'cancelled') {
+    // Claim-time eligibility refused and terminalised the row: it will
+    // never reach the agent, so fail now with the reason instead of
+    // polling a terminal row until `timeoutMs`.
+    return {
+      status: 'failed' as const,
+      error: cancelledCommandError(claimed.reason),
+      commandId: command.id,
+      // This call's own claim refused the row it just inserted, before any push.
+      provenance: 'refused_before_send' as const,
+    };
+  }
+  if (claimed.status === 'claimed') {
+    // Same late-binding preparation as the heartbeat claim and the
+    // enqueue-time push: the registered refresher runs FIRST (it resolves
+    // anything the row stores only by reference, e.g. a storage
+    // destination), then decryption. The refresher sees the stored
+    // payload — the reference, never an inline credential.
+    const queuedPayload = claimed.payload ?? payload;
+    const refreshed = await refreshClaimedPayloadForPush(
+      type,
+      queuedPayload && typeof queuedPayload === 'object' && !Array.isArray(queuedPayload)
+        ? (queuedPayload as Record<string, unknown>)
+        : {},
+      { commandId: command.id, deviceId, type, claimedAt: claimed.executedAt },
+    );
+    if (!refreshed.ok && refreshed.refusal !== null) {
+      // Refused: the row is already expired (the reaper reports it), and
+      // no retry can succeed — fail now instead of burning `timeoutMs`.
+      // We hold the claim and have not pushed: no frame left.
+      return { status: 'failed' as const, error: refreshed.refusal, commandId: command.id, provenance: 'refused_before_send' as const };
+    }
+    // Decrypt once up-front; null means the payload can't be refreshed or
+    // decrypted, so there's nothing deliverable to retry — skip the send
+    // loop and release.
+    const delivered = refreshed.ok
+      ? decryptCommandForDelivery({ id: command.id, type, deviceId, payload: refreshed.payload })
+      : null;
+    // #8318 §6.4: every attempt goes to the agent_id read IN the claim,
+    // never to `device.agentId`, read before it: a reattach or re-enroll
+    // that committed in between hands the row to a different install.
+    const claimedAgentId = claimed.agentId;
+    // #4142: through the relay facade, so an agent on another instance is
+    // reached. Same command id on every attempt. Only `offline` is retried
+    // (a WS hiccup mid-reconnect); `uncertain` keeps the claim and falls
+    // through to polling (a re-push could run the command twice); any other
+    // not-delivered answer is final and releases once.
+    let disposition: DispatchDisposition = 'not_delivered';
+    let lastStatus: DispatchOutcome['status'] | 'rejected' | 'undeliverable' = 'undeliverable';
+    for (let attempt = 0; delivered && attempt < SEND_RETRY_ATTEMPTS; attempt++) {
+      const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered), claimed.recordUnder);
+      disposition = sent.disposition;
+      lastStatus = sent.outcome?.status ?? 'rejected';
+      if (disposition !== 'not_delivered') {
+        if (attempt > 0) {
+          console.warn('[commandQueue] dispatch recovered after retry', {
+            commandId: command.id,
+            deviceId,
+            agentId: claimedAgentId,
+            type,
+            attempt: attempt + 1,
+            status: lastStatus,
+          });
+        }
+        break;
+      }
+      if (lastStatus !== 'offline') break;
+      console.warn('[commandQueue] dispatch found the agent offline, will retry', {
+        commandId: command.id,
+        deviceId,
+        agentId: claimedAgentId,
+        type,
+        attempt: attempt + 1,
+        maxAttempts: SEND_RETRY_ATTEMPTS,
+      });
+      if (attempt < SEND_RETRY_ATTEMPTS - 1) {
+        await new Promise((resolve) => setTimeout(resolve, SEND_RETRY_DELAY_MS));
+      }
+    }
+    if (disposition === 'not_delivered') {
+      // An interactive command that goes on waiting (`expired`, below) gets the
+      // end of the wait as its delivery deadline (#15350): the wait closes the
+      // row, but not when this process stops during it, and the next heartbeat
+      // would then run what the user was told had failed.
+      if (INTERACTIVE_COMMAND_TYPES.has(type) && lastStatus === 'expired') {
+        await releaseClaimedCommandDelivery(command.id, claimed.executedAt, undefined, waitEndsAt());
+      } else {
+        await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
+      }
+      console.warn('[commandQueue] dispatch did not deliver; claim released', {
+        commandId: command.id,
+        deviceId,
+        agentId: claimedAgentId,
+        type,
+        status: lastStatus,
+      });
+      // Nothing was delivered. For interactive commands the user is
+      // staring at a spinner — short-circuit with the unreachable error
+      // rather than burning the full poll timeout. (An `uncertain` push
+      // never lands here: it polls, claim kept.)
+      // For non-interactive commands, fall through to polling: the agent
+      // may still pick the command up via the heartbeat path before the
+      // timeout fires, in which case the user gets a real result.
+      // So after `expired`: the seconds have been spent, on an agent whose
+      // process does not answer the relay (#15336) and which is about to come
+      // back on another. Told "not reachable" now, the user would try again, and
+      // the heartbeat would then deliver this one as well, an older file write
+      // after the newer. The end of the wait closes a row that nobody took.
+      if (INTERACTIVE_COMMAND_TYPES.has(type) && lastStatus !== 'expired') {
+        // Row already exists at this point — attach its id so the
+        // "commandId present ⇔ row exists" contract holds on this path too.
+        // A push was attempted and the claim released; the heartbeat claim
+        // can still deliver the row. Not evidence that nothing was sent.
+        return { status: 'failed' as const, error: DEVICE_UNREACHABLE_ERROR, commandId: command.id, provenance: 'server_outcome' as const };
+      }
+    }
+  }
+  return null;
+}
+
+/** How often a command that waits behind an older one looks whether that one has ended. */
+export const OLDER_COMMAND_RECHECK_MS = 2_000;
+
+/**
+ * For the poll of a command that had to wait behind an older one: runs `push`
+ * once, when the older one has ended. When its claim finds another one ahead, it
+ * goes on looking. Asked only while the row is `pending`, so
+ * one that a heartbeat took is left alone, and `push` claims the row like any
+ * other sender. A claim that is refused ends the row, which the poll then reads.
+ * Not near the end of the wait, also when the look itself took long: the caller
+ * would be told of a timeout for a command that then ran.
+ */
+function onceOlderHasEnded(
+  command: { id: string; type: string; agentId: string },
+  timeoutMs: number,
+  push: () => ReturnType<typeof claimAndPushCommand>,
+): () => Promise<void> {
+  const lastLookAt = Date.now() + timeoutMs - OLDER_COMMAND_RECHECK_MS;
+  let nextLookAt = Date.now() + OLDER_COMMAND_RECHECK_MS;
+  return async () => {
+    const now = Date.now();
+    if (now < nextLookAt || now > lastLookAt) return;
+    nextLookAt = now + OLDER_COMMAND_RECHECK_MS;
+    if (await mustWaitBehindOlder(command) || Date.now() > lastLookAt) return;
+    if (await push() !== 'behind_older') nextLookAt = Infinity;
+  };
 }
 
 /**
@@ -1911,131 +2197,41 @@ async function dispatchPreparedCommand(
   payload: CommandPayload,
   options: ExecuteCommandOptions,
 ): Promise<CommandResult> {
+  // #8959: the executeCommand insert site refuses the protected titles too.
+  assertNotProtectedSoftwareUninstall(type, payload);
   const { timeoutMs = 30000 } = options;
   const dispatchViaWs = dispatchesViaWs(options);
 
   return runOutsideDbContextSafe(async () => {
-    const command = await insertPreparedCommand(device, deviceId, type, payload, options);
-    if (!command) {
+    const inserted = await notingBeforeCommand('insert', () => insertPreparedCommand(device, deviceId, type, payload, options));
+    if (!inserted) {
       // No row: nothing can have been sent.
       return { status: 'failed' as const, error: 'Failed to create command', provenance: 'no_row' as const };
     }
+    const { command, auditWritten } = inserted;
 
-    // Dispatch via WebSocket. Retry briefly on send failure: a transient WS
-    // hiccup (e.g. mid-reconnect) can fail a single send even when the
-    // connection comes back ~hundreds of ms later. Retrying gives the pool a
-    // chance to recover before we fall through to the multi-second timeout.
-    // Watchdog-targeted commands skip this entirely — the watchdog has no WS
-    // and is picked up by the heartbeat claim query in heartbeat.ts.
+    // Dispatch via WebSocket. Watchdog-targeted commands skip this entirely —
+    // the watchdog has no WS and is picked up by the heartbeat claim query in
+    // heartbeat.ts. Behind an older one of its type (a log level: #14978) the
+    // command waits for the heartbeat, or until the older one has ended, and its
+    // answer is polled for like any other.
+    let whilePending: (() => Promise<void>) | undefined;
+    let waitStartedAt: number | undefined;
+    const waitEndsAt = () => new Date((waitStartedAt ?? Date.now()) + timeoutMs);
     if (device.agentId && dispatchViaWs) {
-      const claimed = await claimPendingCommandForDelivery(command.id);
-      if (claimed.status === 'cancelled') {
-        // Claim-time eligibility refused and terminalised the row: it will
-        // never reach the agent, so fail now with the reason instead of
-        // polling a terminal row until `timeoutMs`.
-        return {
-          status: 'failed' as const,
-          error: cancelledCommandError(claimed.reason),
-          commandId: command.id,
-          // This call's own claim refused the row it just inserted, before any push.
-          provenance: 'refused_before_send' as const,
-        };
-      }
-      if (claimed.status === 'claimed') {
-        // Same late-binding preparation as the heartbeat claim and the
-        // enqueue-time push: the registered refresher runs FIRST (it resolves
-        // anything the row stores only by reference, e.g. a storage
-        // destination), then decryption. The refresher sees the stored
-        // payload — the reference, never an inline credential.
-        const refreshed = await refreshClaimedPayloadForPush(
-          type,
-          payload && typeof payload === 'object' && !Array.isArray(payload)
-            ? (payload as Record<string, unknown>)
-            : {},
-          { commandId: command.id, deviceId, type, claimedAt: claimed.executedAt },
-        );
-        if (!refreshed.ok && refreshed.refusal !== null) {
-          // Refused: the row is already expired (the reaper reports it), and
-          // no retry can succeed — fail now instead of burning `timeoutMs`.
-          // We hold the claim and have not pushed: no frame left.
-          return { status: 'failed' as const, error: refreshed.refusal, commandId: command.id, provenance: 'refused_before_send' as const };
-        }
-        // Decrypt once up-front; null means the payload can't be refreshed or
-        // decrypted, so there's nothing deliverable to retry — skip the send
-        // loop and release.
-        const delivered = refreshed.ok
-          ? decryptCommandForDelivery({ id: command.id, type, deviceId, payload: refreshed.payload })
-          : null;
-        // #8318 §6.4: every attempt goes to the agent_id read IN the claim,
-        // never to `device.agentId`, read before it: a reattach or re-enroll
-        // that committed in between hands the row to a different install.
-        const claimedAgentId = claimed.agentId;
-        // #4142: through the relay facade, so an agent on another instance is
-        // reached. Same command id on every attempt. Only `offline` is retried
-        // (a WS hiccup mid-reconnect); `uncertain` keeps the claim and falls
-        // through to polling (a re-push could run the command twice); any other
-        // not-delivered answer is final and releases once.
-        let disposition: DispatchDisposition = 'not_delivered';
-        let lastStatus: DispatchOutcome['status'] | 'rejected' | 'undeliverable' = 'undeliverable';
-        for (let attempt = 0; delivered && attempt < SEND_RETRY_ATTEMPTS; attempt++) {
-          const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered));
-          disposition = sent.disposition;
-          lastStatus = sent.outcome?.status ?? 'rejected';
-          if (disposition !== 'not_delivered') {
-            if (attempt > 0) {
-              console.warn('[commandQueue] dispatch recovered after retry', {
-                commandId: command.id,
-                deviceId,
-                agentId: claimedAgentId,
-                type,
-                attempt: attempt + 1,
-                status: lastStatus,
-              });
-            }
-            break;
-          }
-          if (lastStatus !== 'offline') break;
-          console.warn('[commandQueue] dispatch found the agent offline, will retry', {
-            commandId: command.id,
-            deviceId,
-            agentId: claimedAgentId,
-            type,
-            attempt: attempt + 1,
-            maxAttempts: SEND_RETRY_ATTEMPTS,
-          });
-          if (attempt < SEND_RETRY_ATTEMPTS - 1) {
-            await new Promise((resolve) => setTimeout(resolve, SEND_RETRY_DELAY_MS));
-          }
-        }
-        if (disposition === 'not_delivered') {
-          await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
-          console.warn('[commandQueue] dispatch did not deliver; claim released', {
-            commandId: command.id,
-            deviceId,
-            agentId: claimedAgentId,
-            type,
-            status: lastStatus,
-          });
-          // Nothing was delivered. For interactive commands the user is
-          // staring at a spinner — short-circuit with the unreachable error
-          // rather than burning the full poll timeout. (An `uncertain` push
-          // never lands here: it polls, claim kept.)
-          // For non-interactive commands, fall through to polling: the agent
-          // may still pick the command up via the heartbeat path before the
-          // timeout fires, in which case the user gets a real result.
-          if (INTERACTIVE_COMMAND_TYPES.has(type)) {
-            // Row already exists at this point — attach its id so the
-            // "commandId present ⇔ row exists" contract holds on this path too.
-            // A push was attempted and the claim released; the heartbeat claim
-            // can still deliver the row. Not evidence that nothing was sent.
-            return { status: 'failed' as const, error: DEVICE_UNREACHABLE_ERROR, commandId: command.id, provenance: 'server_outcome' as const };
-          }
-        }
-      }
+      const ordered = { id: command.id, type, agentId: device.agentId };
+      const push = () => claimAndPushCommand(command, deviceId, type, payload, waitEndsAt);
+      const pushAnswer = await mustWaitBehindOlder(ordered) ? 'behind_older' : await push();
+      if (pushAnswer === 'behind_older') whilePending = onceOlderHasEnded(ordered, timeoutMs, push);
+      else if (pushAnswer) return pushAnswer;
     }
 
+    // What was sent is on record before the wait, which can outlive this process.
+    await auditWritten;
+
     // Poll for result
-    const result = await waitForCommandResult(command.id, timeoutMs);
+    waitStartedAt = Date.now();
+    const result = await waitForCommandResult(command.id, timeoutMs, undefined, whilePending);
 
     if (result.status === 'cancelled') {
       // Cancelled while we waited (e.g. by the heartbeat claim's eligibility
@@ -2061,6 +2257,7 @@ async function dispatchPreparedCommand(
       // status already IS the agent's, so its shape is unchanged.
       ...(agentStatus && agentStatus !== finalResult.status ? { agentStatus } : {}),
       commandId: command.id,
+      ...(result.neverSent ? { neverSent: true as const } : {}),
       provenance: result.result ? result.provenance : 'server_outcome' as const,
     };
   });
@@ -2116,10 +2313,20 @@ export async function executeCommand(
   options: ExecuteCommandOptions = {}
 ): Promise<CommandResult> {
   assertBackupWriteDispatchedAfterCommit(type);
-  const precheck = await precheckCommandExecution(deviceId, type, payload, options);
+  const precheck = await notingBeforeCommand('precheck', () => precheckCommandExecution(deviceId, type, payload, options));
   // Every precheck refusal predates the row.
   if (!precheck.ok) return { ...precheck.result, provenance: 'no_row' };
   return dispatchPreparedCommand(precheck.device, deviceId, type, payload, options);
+}
+
+/** Runs a step that comes before the command is sent, and marks what it throws (commandPhase.ts). */
+async function notingBeforeCommand<T>(name: 'precheck' | 'insert', step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    noteBeforeCommand(err, name);
+    throw err;
+  }
 }
 
 /**
@@ -2247,7 +2454,8 @@ export async function executeCommandWithSystemPrecheck(
  * the precheck gated by a specific TENANT's RLS — a self-managed AI tool
  * handler (#7918; `AiTool.selfManagedDbContext`), which the chat wrapper,
  * the MCP route and the intent-release worker deliberately run without a
- * per-call transaction so the device wait below pins no connection.
+ * per-call transaction so the device wait below pins no connection; and a
+ * route listed in middleware/selfManagedDbContextRoutes.ts for the same reason.
  *
  * Same two phases as `executeCommandWithSystemPrecheck`, with the caller's own
  * context in place of system scope: the precheck's `devices` read (and the
@@ -2269,12 +2477,12 @@ export async function executeCommandWithCallerPrecheck(
   options: ExecuteCommandOptions = {},
 ): Promise<CommandResult> {
   assertBackupWriteDispatchedAfterCommit(type);
-  const precheck = getCurrentDbAccessContext()
-    ? await precheckCommandExecution(deviceId, type, payload, options)
-    : await withDbAccessContext(
+  const precheck = await notingBeforeCommand('precheck', () => (getCurrentDbAccessContext()
+    ? precheckCommandExecution(deviceId, type, payload, options)
+    : withDbAccessContext(
       precheckContext,
       () => precheckCommandExecution(deviceId, type, payload, options),
-    );
+    )));
   if (!precheck.ok) return { ...precheck.result, provenance: 'no_row' };
   return dispatchPreparedCommand(precheck.device, deviceId, type, payload, options);
 }
@@ -2338,11 +2546,11 @@ export async function enqueueWatchdogCommand(
     // `expectedOrgId` refusal on purpose (#5264); this module owns it.
     return { status: 'failed', reason: error === 'Device not found' ? 'not_found' : 'refused', error };
   }
-  const command = await runOutsideDbContextSafe(() =>
+  const inserted = await runOutsideDbContextSafe(() =>
     insertPreparedCommand(precheck.device, deviceId, type, {}, execOptions),
   );
-  if (!command) return { status: 'failed', reason: 'insert_failed', error: 'Failed to create command' };
-  return { status: 'queued', commandId: command.id };
+  if (!inserted) return { status: 'failed', reason: 'insert_failed', error: 'Failed to create command' };
+  return { status: 'queued', commandId: inserted.command.id };
 }
 
 /**

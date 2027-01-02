@@ -81,7 +81,7 @@ vi.mock('../middleware/auth', () => ({
 
 vi.mock('../jobs/dnsSyncJob', () => ({
   scheduleDnsEventSync: vi.fn(),
-  schedulePolicySync: vi.fn()
+  schedulePolicySync: vi.fn(async () => 'job')
 }));
 
 vi.mock('../jobs/dnsSecurityRetention', () => ({

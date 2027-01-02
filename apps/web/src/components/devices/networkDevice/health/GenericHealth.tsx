@@ -12,7 +12,7 @@ import type { HealthCardProps } from './types';
 
 const VISIBLE_ROWS = 8;
 
-const STATE_KEYS: Record<CollectionOidState, string> = {
+export const STATE_KEYS: Record<CollectionOidState, string> = {
   collecting: 'networkDeviceDetailPage.collection.oidState.collecting',
   unsupported: 'networkDeviceDetailPage.collection.oidState.unsupported',
   stale: 'networkDeviceDetailPage.collection.oidState.stale',
@@ -85,6 +85,17 @@ export function GenericHealth({
                       ? <span aria-label={t('common:states.unknown')}>—</span>
                       : value}
                   </span>
+                  {/* A walk has a value for each row (port, disk): the first one is not the whole answer. */}
+                  {entry.instances.length > 1 && (
+                    <button
+                      type="button"
+                      data-testid={`network-detail-health-more-${entry.baseOid}`}
+                      onClick={onViewMonitoring}
+                      className="shrink-0 text-xs text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {t('networkDeviceDetailPage.health.moreValues', { count: entry.instances.length - 1 })}
+                    </button>
+                  )}
                   <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-xs ${STATE_CLASSES[entry.state]}`}>
                     {t(/* i18n-dynamic */ STATE_KEYS[entry.state])}
                   </span>

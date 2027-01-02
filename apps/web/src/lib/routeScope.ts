@@ -8,7 +8,7 @@
 // Kinds and what the shell does with them:
 //   org-or-all       Fleet-state page. Honors the selected org; aggregates
 //                    fleet-wide in All-organizations view (org column appears).
-//   org-required     Meaningless without one org (network discovery, org
+//   org-required     Meaningless without one org (backup, org
 //                    settings). In fleet view the shell shows a standard
 //                    "choose an organization" affordance.
 //   org-record       Pins its org from the URL, not from the switcher. Unlike
@@ -75,14 +75,6 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   { pattern: /^\/alert-templates(\/.*)?$/, kind: 'catalog' },
 
   // --- org-required ---
-  { pattern: /^\/discovery(\/.*)?$/, kind: 'org-required' },
-  // Printer supplies and usage (#13018) aggregate across orgs, so this one
-  // monitoring page is fleet-state; it must sit above the /monitoring catch-all.
-  { pattern: /^\/monitoring\/printers$/, kind: 'org-or-all' },
-  { pattern: /^\/monitoring(\/.*)?$/, kind: 'org-required' },
-  // AI operator recipe library + task list (#6171 R1b): needs one org. Exact
-  // match only — /operator/tasks/:id (org-or-all, #5205 W07) is registered below.
-  { pattern: /^\/operator\/?$/, kind: 'org-required' },
   // Their APIs 400 without an org (backup dashboard, C2C connections/jobs,
   // DR plans) — the pages render OrgRequiredState in fleet view.
   { pattern: /^\/backup(\/.*)?$/, kind: 'org-required' },
@@ -116,8 +108,11 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // The page carries its own org picker (independent of the global switcher,
   // since starting a design run always needs one concrete orgId even in
   // All-organizations view) — org-required is the closest existing kind to
-  // "meaningless without one org", same posture as discovery/monitoring.
+  // "meaningless without one org", same posture as backup/dr.
   { pattern: /^\/ai-agents\/fleet-design$/, kind: 'org-required' },
+  // AI operator task list + recipe library (#6171 R1b): the tasks of every org,
+  // or of the selected one. The Library tab needs one org and says so itself.
+  { pattern: /^\/operator$/, kind: 'org-or-all' },
   // Operator task detail (#5205 W07): a task belongs to one org, resolved by
   // the API from the task id, so the page works under any org context.
   { pattern: /^\/operator\/tasks\/[^/]+$/, kind: 'org-or-all' },
@@ -125,6 +120,12 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // proposals/:id resolves the org from the proposal id, not a query param.
   { pattern: /^\/ai-script-proposals\/[^/]+$/, kind: 'org-or-all' },
   { pattern: /^\/devices(\/.*)?$/, kind: 'org-or-all' },
+  // The Assets tab lists the network assets of every organization; each other
+  // tab asks for one organization in its place (#15691).
+  { pattern: /^\/discovery(\/.*)?$/, kind: 'org-or-all' },
+  // Assets and Templates work across organizations and Results asks for one in
+  // its place (#15691); Printers (#13018) aggregates across organizations.
+  { pattern: /^\/monitoring(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/alerts(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/patches(\/.*)?$/, kind: 'org-or-all' },
   { pattern: /^\/automations(\/.*)?$/, kind: 'org-or-all' },
@@ -173,9 +174,9 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   { pattern: /^\/workspace$/, kind: 'org-or-all' },
 
   // The Sites list and a site's detail (#9794) list/show sites fleet-wide or
-  // in the selected org — not MSP-level settings — so they sit above the
-  // /settings catch-all, which would hide the fleet scope line.
-  { pattern: /^\/settings\/sites(\/[^/]+)?$/, kind: 'org-or-all' },
+  // in the selected org — not MSP-level settings. Their former addresses
+  // under /settings only redirect here.
+  { pattern: /^\/sites(\/[^/]+)?$/, kind: 'org-or-all' },
 
   // --- partner-settings ---
   // Wisp thread page (W06 #9918): its subject is one grant (partner-wide or one

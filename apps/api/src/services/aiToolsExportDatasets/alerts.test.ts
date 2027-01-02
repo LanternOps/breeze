@@ -41,6 +41,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -205,7 +206,7 @@ describe('alerts', () => {
   it('second page uses keysetBefore on triggered_at::text', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([alertRow(1), alertRow(2)]).mockResolvedValueOnce([]);
-    const pager = await alertsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await alertsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.rows).toHaveLength(1);
     expect(first.nextCursor).not.toBeNull();

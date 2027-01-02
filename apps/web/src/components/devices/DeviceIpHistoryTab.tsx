@@ -10,8 +10,11 @@ import {
 } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
+import { MissingValue } from '@/components/shared/states/MissingValue';
 
 type IPAssignmentType = "dhcp" | "static" | "vpn" | "link-local" | "unknown";
 type IPType = "ipv4" | "ipv6";
@@ -53,8 +56,7 @@ const ASSIGNMENT_TYPES: Array<"all" | IPAssignmentType> = [
 const PAGE_SIZE = 25;
 const MAX_FETCH_LIMIT = 500;
 
-function formatDateTime(value?: string | null): string {
-  if (!value) return "—";
+function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return formatUserDateTime(date, {
@@ -66,13 +68,11 @@ function formatDateTime(value?: string | null): string {
   });
 }
 
-function formatAssignment(value?: string): string {
-  if (!value) return "Unknown";
+function formatAssignment(value: string | undefined, t: TFunction): string {
   if (value === "dhcp") return "DHCP";
   if (value === "vpn") return "VPN";
-  if (value === "link-local") return "Link-local";
-  if (value === "static") return "Static";
-  return "Unknown";
+  const word = value === "link-local" || value === "static" ? value : "unknown";
+  return t(/* i18n-dynamic */ `recordWords.ipAssignment.${word}`);
 }
 
 function badgeClassForAssignment(value?: string): string {
@@ -262,6 +262,97 @@ export default function DeviceIpHistoryTab({
     untilDate,
   );
 
+  const missing = <MissingValue reason="notReported" />;
+  // An entry of an older agent can come without an id.
+  const rowIds = new Map(
+    paginatedRows.map((row, index) => [
+      row,
+      row.id ??
+        `${row.interfaceName ?? "iface"}-${row.ipAddress ?? "ip"}-${index}`,
+    ]),
+  );
+  const columns: HistoryColumn<DeviceIpHistoryEntry>[] = [
+    {
+      id: "interface",
+      label: t("deviceIpHistoryTab.interface"),
+      card: "subtitle",
+      cell: (row) =>
+        row.interfaceName ? (
+          <span className="font-medium">{row.interfaceName}</span>
+        ) : (
+          missing
+        ),
+    },
+    {
+      id: "ipAddress",
+      label: t("deviceIpHistoryTab.ipAddress"),
+      card: "title",
+      cell: (row) =>
+        row.ipAddress ? (
+          <span className="font-mono text-xs text-muted-foreground max-sm:text-sm max-sm:text-foreground">
+            {row.ipAddress}
+          </span>
+        ) : (
+          missing
+        ),
+    },
+    {
+      id: "type",
+      label: t("deviceIpHistoryTab.type"),
+      cell: (row) => (
+        <span className="inline-flex rounded px-1.5 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
+          {(row.ipType ?? "ipv4").toUpperCase()}
+        </span>
+      ),
+    },
+    {
+      id: "assignment",
+      label: t("deviceIpHistoryTab.assignment"),
+      cell: (row) => (
+        <span
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForAssignment(row.assignmentType)}`}
+        >
+          {formatAssignment(row.assignmentType, t)}
+        </span>
+      ),
+    },
+    {
+      id: "firstSeen",
+      label: t("deviceIpHistoryTab.firstSeen"),
+      cell: (row) => (
+        <span className="text-muted-foreground">
+          {row.firstSeen ? formatDateTime(row.firstSeen) : missing}
+        </span>
+      ),
+    },
+    {
+      id: "lastSeen",
+      label: t("deviceIpHistoryTab.lastSeen"),
+      cell: (row) => (
+        <span className="text-muted-foreground">
+          {row.lastSeen ? formatDateTime(row.lastSeen) : missing}
+        </span>
+      ),
+    },
+    {
+      id: "status",
+      label: t("deviceIpHistoryTab.status"),
+      cell: (row) => (
+        <span
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${
+            row.isActive
+              ? "bg-green-500/10 text-green-600"
+              : "bg-muted text-muted-foreground"
+          }`}
+        >
+          {row.isActive
+            ? t("deviceIpHistoryTab.active")
+            : t("deviceIpHistoryTab.inactive")}
+        </span>
+      ),
+    },
+  ];
+
   if (loading) {
     return (
       <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
@@ -291,8 +382,8 @@ export default function DeviceIpHistoryTab({
   }
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex items-center justify-between gap-3">
+    <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Network className="h-4 w-4 text-muted-foreground" />
           <h3 className="text-lg font-semibold">
@@ -331,13 +422,13 @@ export default function DeviceIpHistoryTab({
           onChange={(event) =>
             setAssignmentFilter(event.target.value as "all" | IPAssignmentType)
           }
-          className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+          className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
         >
           {ASSIGNMENT_TYPES.map((value) => (
             <option key={value} value={value}>
               {value === "all"
                 ? t("deviceIpHistoryTab.allAssignments")
-                : formatAssignment(value)}
+                : formatAssignment(value, t)}
             </option>
           ))}
         </select>
@@ -345,7 +436,7 @@ export default function DeviceIpHistoryTab({
         <select
           value={interfaceFilter}
           onChange={(event) => setInterfaceFilter(event.target.value)}
-          className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+          className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
         >
           <option value="all">{t("deviceIpHistoryTab.allInterfaces")}</option>
           {interfaceNames.map((name) => (
@@ -360,7 +451,7 @@ export default function DeviceIpHistoryTab({
           onChange={(event) =>
             setIpTypeFilter(event.target.value as "all" | IPType)
           }
-          className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+          className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
         >
           <option value="all">{t("deviceIpHistoryTab.allIpTypes")}</option>
           <option value="ipv4">{t("deviceIpHistoryTab.ipv4")}</option>
@@ -410,104 +501,33 @@ export default function DeviceIpHistoryTab({
         )}
       </div>
 
-      <div className="mt-4 overflow-hidden rounded-md border">
-        <div className="max-h-[560px] overflow-auto">
-          <table className="min-w-full divide-y">
-            <thead className="sticky top-0 bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">
-                  {t("deviceIpHistoryTab.interface")}
-                </th>
-                <th className="px-4 py-3">
-                  {t("deviceIpHistoryTab.ipAddress")}
-                </th>
-                <th className="px-4 py-3">{t("deviceIpHistoryTab.type")}</th>
-                <th className="px-4 py-3">
-                  {t("deviceIpHistoryTab.assignment")}
-                </th>
-                <th className="px-4 py-3">
-                  {t("deviceIpHistoryTab.firstSeen")}
-                </th>
-                <th className="px-4 py-3">
-                  {t("deviceIpHistoryTab.lastSeen")}
-                </th>
-                <th className="px-4 py-3">{t("deviceIpHistoryTab.status")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {paginatedRows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-6 text-center text-sm text-muted-foreground"
-                  >
-                    {hasFilters
-                      ? t("deviceIpHistoryTab.noIpAssignmentsMatchYourFilters")
-                      : t("deviceIpHistoryTab.noIpHistoryReportedYet")}
-                  </td>
-                </tr>
-              ) : (
-                paginatedRows.map((row, index) => (
-                  <tr
-                    key={
-                      row.id ??
-                      `${row.interfaceName ?? "iface"}-${row.ipAddress ?? "ip"}-${index}`
-                    }
-                    className="text-sm hover:bg-muted/30"
-                  >
-                    <td className="px-4 py-3 font-medium">
-                      {row.interfaceName ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                      {row.ipAddress ?? "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex rounded px-1.5 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
-                        {(row.ipType ?? "ipv4").toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForAssignment(row.assignmentType)}`}
-                      >
-                        {formatAssignment(row.assignmentType)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {formatDateTime(row.firstSeen)}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {formatDateTime(row.lastSeen)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${
-                          row.isActive
-                            ? "bg-green-500/10 text-green-600"
-                            : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        {row.isActive
-                          ? t("deviceIpHistoryTab.active")
-                          : t("deviceIpHistoryTab.inactive")}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <HistoryTable
+        label={t("deviceIpHistoryTab.ipAssignmentHistory")}
+        columns={columns}
+        rows={paginatedRows}
+        getRowId={(row) => rowIds.get(row)!}
+        total={filteredRows.length}
+        offset={startIndex}
+        empty={
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+            {hasFilters
+              ? t("deviceIpHistoryTab.noIpAssignmentsMatchYourFilters")
+              : t("deviceIpHistoryTab.noIpHistoryReportedYet")}
+          </p>
+        }
+        scrollBox="tall"
+        className="mt-4 overflow-hidden rounded-md sm:border"
+        testId="ip-history"
+      />
 
       {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
             {t("deviceIpHistoryTab.showing")} {startIndex + 1} -{" "}
             {Math.min(startIndex + PAGE_SIZE, filteredRows.length)}{" "}
             {t("deviceIpHistoryTab.of")} {filteredRows.length}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setCurrentPage(1)}

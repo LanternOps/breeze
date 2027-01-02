@@ -6,6 +6,7 @@ type C = {
   intervalMinutes: number;
   timeoutSeconds: number;
   parameters?: Record<string, unknown>;
+  durationMinutes?: number;
   breachOnNonZeroExit: boolean;
 };
 
@@ -30,9 +31,10 @@ export const scriptKind: MonitorKindSpec<C> = {
   // DIFFERENT script than the one authoring authorized — effectively a
   // cross-tenant code-execution vector past `buildDiagnosticScriptReferences`
   // (monitorCompiler.ts)'s ownership-binding guard, which only ever checks
-  // the script named in the STORED condition. `intervalMinutes` and
-  // `timeoutSeconds` are pure scheduling/execution knobs with no such risk.
-  overridableKeys: ['intervalMinutes', 'timeoutSeconds'],
+  // the script named in the STORED condition. `intervalMinutes`,
+  // `timeoutSeconds` and `durationMinutes` are pure scheduling/evaluation knobs
+  // with no such risk.
+  overridableKeys: ['intervalMinutes', 'timeoutSeconds', 'durationMinutes'],
   defaultSeverity: 'medium',
   agentDelivered: false,
   titleTemplate: 'Script Monitor on {{deviceName}}',
@@ -46,5 +48,6 @@ export const scriptKind: MonitorKindSpec<C> = {
     monitorId: ctx.monitorId,
     intervalMinutes: c.intervalMinutes,
     breachOnNonZeroExit: c.breachOnNonZeroExit,
+    ...(c.durationMinutes ? { durationMinutes: c.durationMinutes } : {}),
   }),
 };

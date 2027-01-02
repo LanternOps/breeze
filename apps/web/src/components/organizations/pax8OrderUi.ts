@@ -1,3 +1,4 @@
+import { formatNumber } from '@/lib/i18n/format';
 import type { Pax8BillingTerm } from '@breeze/shared';
 import type { Pax8OrderAction, Pax8OrderStatus, Pax8OrderLine } from '../../lib/api/pax8Orders';
 
@@ -82,5 +83,5 @@ export function displayQuantity(value: string | null | undefined): string {
   if (value == null || value.trim() === '') return '—';
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return value;
-  return parsed.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return formatNumber(parsed, { maximumFractionDigits: 2 });
 }

@@ -3,9 +3,10 @@ import './setup';
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { alerts, deviceCommands, deviceMetrics, devices, fixMemory, fixOutcomes, remediationSuggestions, scriptExecutions, scripts, scriptVersions } from '../../db/schema';
 import { propagateTimedOutDeviceCommand } from '../../jobs/staleCommandReaper';
+import { runFixOutcomeSweep } from '../../jobs/fixOutcomeWorker';
 import { eraseOrgWithFixMemory } from '../../jobs/tenantErasure';
 import { advanceOutcome, handleFixOutcomeEvent } from '../../services/fixMemory/outcomeWatcher';
 import { lookupFixes } from '../../services/fixMemory/lookup';
@@ -17,6 +18,7 @@ import {
   stalePartnerIds, stampRebuildAttempt, transitionOutcome,
 } from '../../services/fixMemory/store';
 import { deleteDeviceCascade, type DeviceDeletionTx } from '../../services/deviceDeletion';
+import { claimOrgJobRequest, closeLapsedErasures, createOrgJobRequest } from '../../services/orgJobRequests';
 import { executeOrgMerge } from '../../services/orgMerge';
 import { TenantCascadeRefusalError } from '../../services/tenantCascade';
 import { probeTelemetryFreshness } from '../../services/outcomeProbes';
@@ -325,6 +327,75 @@ describe('fix outcome lifecycle (real Postgres)', () => {
     await sys(() => rebuildFixMemory({ partnerId: w.partnerId }));
     // ...which can now lift it: o2 still exists and nothing is pending.
     expect((await partnerMemory(w.partnerId))[0]).toMatchObject({ attempts: 2, staleSince: null, rebuildPendingOrgIds: [] });
+  });
+
+  describe('an erasure whose request was closed while the organization is still there', () => {
+    /** A marked partner; o2's erasure has begun and its worker is gone. */
+    async function interrupted() {
+      const w = await world();
+      const base = Date.UTC(2026, 11, 9);
+      await verify(w, w.o1, w.d1, w.partnerScript, new Date(base));
+      await verify(w, w.o2, w.d2, w.partnerScript, new Date(base + 30 * H));
+      const request = await createOrgJobRequest({
+        kind: 'tenant_erasure', subjectOrgId: w.o2, subjectPartnerId: w.partnerId, basis: 'archive_purge',
+      });
+      expect(await claimOrgJobRequest({ requestId: request.id, kind: 'tenant_erasure', subjectOrgId: w.o2, jobId: 'gone' })).toMatchObject({ ok: true });
+      await sys(() => markFixMemoryStaleForOrgErasure(w.o2));
+      return w;
+    }
+    const close = async (w: Awaited<ReturnType<typeof interrupted>>) => {
+      await getTestDb().execute(sql`UPDATE org_job_requests SET alive_at = now() - interval '31 minutes' WHERE subject_org_id = ${w.o2}::uuid`);
+      expect((await closeLapsedErasures()).filter(({ subjectOrgId }) => subjectOrgId === w.o2)).toMatchObject([{ outcomeReason: 'lapsed_incomplete' }]);
+    };
+
+    it('keeps the partner stale while it is open, and no longer', async () => {
+      const w = await interrupted();
+      await sys(() => rebuildFixMemory({ partnerId: w.partnerId }));
+      expect((await partnerMemory(w.partnerId))[0]).toMatchObject({ rebuildPendingOrgIds: [w.o2] });
+      await close(w);
+      await runFixOutcomeSweep();
+      expect((await partnerMemory(w.partnerId))[0]).toMatchObject({ attempts: 2, staleSince: null, rebuildPendingOrgIds: [] });
+      expect(await sys(() => stalePartnerIds(1000))).not.toContain(w.partnerId);
+    });
+
+    it('keeps the partner stale for a merged shell that is held: the erasure of its survivor deletes its outcomes without a mark', async () => {
+      const w = await interrupted();
+      const [event] = (await getTestDb().execute(sql`
+        INSERT INTO org_merge_events (partner_id, loser_org_id, loser_org_name, survivor_org_id, summary)
+        VALUES (${w.partnerId}::uuid, ${w.o2}::uuid, 'held fixture', ${w.o1}::uuid, '{"tables":{},"warnings":[]}'::jsonb)
+        RETURNING id`)) as unknown as Array<{ id: string }>;
+      await getTestDb().execute(sql`
+        INSERT INTO org_evidence_holds (loser_org_id, partner_id, survivor_org_id, merge_event_id, reason)
+        VALUES (${w.o2}::uuid, ${w.partnerId}::uuid, ${w.o1}::uuid, ${event!.id}::uuid, 'pam_evidence')`);
+      await close(w);
+      await runFixOutcomeSweep();
+      const held = (await partnerMemory(w.partnerId))[0]!;
+      expect(held).toMatchObject({ attempts: 2, rebuildPendingOrgIds: [w.o2] });
+      expect(held.staleSince).not.toBeNull();
+
+      // The survivor's run removes the shell's outcomes and stops before it marks the partner.
+      await getTestDb().execute(sql`DELETE FROM fix_outcomes WHERE org_id = ${w.o2}::uuid`);
+      expect(await sys(() => stalePartnerIds(1000))).toContain(w.partnerId);
+      await runFixOutcomeSweep();
+      expect((await partnerMemory(w.partnerId))[0]).toMatchObject({ attempts: 1, rebuildPendingOrgIds: [w.o2] });
+    });
+
+    it('is marked again by the next erasure, also while a rebuild drops the old mark', async () => {
+      const w = await interrupted();
+      await close(w);
+      let marking!: Promise<unknown>;
+      await sys(async () => {
+        await rebuildFixMemory({ partnerId: w.partnerId });
+        const next = await createOrgJobRequest({ kind: 'tenant_erasure', subjectOrgId: w.o2, basis: 'archive_purge' });
+        await claimOrgJobRequest({ requestId: next.id, kind: 'tenant_erasure', subjectOrgId: w.o2, jobId: 'next' });
+        marking = runOutsideDbContext(() => sys(() => markFixMemoryStaleForOrgErasure(w.o2)));
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      });
+      await marking;
+      const marked = (await partnerMemory(w.partnerId))[0]!;
+      expect(marked.rebuildPendingOrgIds).toEqual([w.o2]);
+      expect(marked.staleSince).not.toBeNull();
+    });
   });
 
   it('#7280: the erasure JOB path itself — a legal-hold refusal undoes the request, propagates unchanged, and deletes nothing', async () => {

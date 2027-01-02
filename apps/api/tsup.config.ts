@@ -19,6 +19,9 @@ export default defineConfig({
     // #8865 W1a: `node dist/scripts/verify-acceptance-hashes.cjs --limit 100` —
     // re-verify stored quote acceptance hashes after a freeze-path deploy.
     'scripts/verify-acceptance-hashes': 'scripts/verify-acceptance-hashes.ts',
+    // #14262: `docker compose exec -T api-2 node dist/scripts/api-drain.cjs drain --wait`
+    // — the operator drain of the API process in that container, on loopback.
+    'scripts/api-drain': 'scripts/api-drain.ts',
   },
   format: ['cjs'],
   // @breeze/api is a deployed application, not a consumed library: package.json
@@ -32,8 +35,8 @@ export default defineConfig({
   // All @breeze/* workspace packages are source-only (main → src/index.ts), so bundle
   // them; exclude future prebuilt packages here.
   //
-  // 'mailparser' and 'v9u-smb2' are third-party runtime dependencies of the built-in
-  // ee/workspace extension (bundled above via @breeze/ext-workspace) that are NOT among
+  // 'v9u-smb2' is a third-party runtime dependency of the built-in
+  // ee/workspace extension (bundled above via @breeze/ext-workspace) that is NOT among
   // apps/api's own `dependencies`. Both production Dockerfiles deploy only apps/api's own
   // dependency closure into the runner image's node_modules (docker/Dockerfile.api's
   // `pnpm deploy --prod`; apps/api/Dockerfile's direct node_modules copy) -- neither
@@ -43,15 +46,15 @@ export default defineConfig({
   // externalize them either) -- but that's an ACCIDENT of apps/api not happening to
   // depend on them itself, not a decision, and it would silently break (dangling
   // `require()` in dist/index.cjs, "Cannot find module" at boot) if apps/api ever gained
-  // its own same-named dependency for an unrelated reason. Listing them here makes the
-  // inlining a deliberate, explicit contract instead. Both are pure JS with no native
-  // bindings (verified: no `gypfile`, no `.node` binaries in their dependency trees) --
+  // its own same-named dependency for an unrelated reason. Listing it here makes the
+  // inlining a deliberate, explicit contract instead. It is pure JS with no native
+  // bindings (verified: no `gypfile`, no `.node` binaries in its dependency tree) --
   // safe to bundle. See apps/api/src/config/extensionBundledDependencies.test.ts for the
   // guard that keeps this list in sync with ee/workspace/package.json.
   //
   // Anything ee/workspace depends on that IS also one of apps/api's own dependencies
-  // (today: @anthropic-ai/sdk, drizzle-orm, hono, zod) is deliberately left OFF this
+  // (today: @anthropic-ai/sdk, drizzle-orm, hono, mailparser, zod) is deliberately left OFF this
   // list: it stays external and resolves from apps/api's own deployed node_modules,
   // which pnpm already dedupes at install time -- smaller bundle, one copy on disk.
-  noExternal: [/^@breeze\//, 'dotenv', 'mailparser', 'v9u-smb2'],
+  noExternal: [/^@breeze\//, 'dotenv', 'v9u-smb2'],
 });

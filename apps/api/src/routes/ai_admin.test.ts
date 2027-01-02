@@ -206,6 +206,15 @@ const ORG_ID = 'org-111';
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
 
 
+/** The routes hand on the real content condition for an organization login, not "everything". */
+const isOrgLoginContentCondition = {
+  asymmetricMatch: (value: unknown) => {
+    const text = JSON.stringify((value as { queryChunks?: unknown })?.queryChunks ?? null);
+    return text.includes('session_user') && text.includes('topology_site_id');
+  },
+  toString: () => 'OrgLoginContentCondition',
+};
+
 describe('AI routes', () => {
   let app: Hono;
 
@@ -460,6 +469,24 @@ describe('AI routes', () => {
       expect(updateBudget).not.toHaveBeenCalled();
     });
 
+    it('accepts null for every field, to put it back to its default', async () => {
+      vi.mocked(updateBudget).mockResolvedValueOnce(undefined);
+      const cleared = {
+        enabled: null, monthlyBudgetCents: null, dailyBudgetCents: null, maxTurnsPerSession: null,
+        messagesPerMinutePerUser: null, messagesPerHourPerOrg: null, approvalMode: null,
+        alertThresholdPercents: null, toolRateLimitMultiplier: null,
+      };
+
+      const res = await app.request('/ai/budget', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(cleared),
+      });
+
+      expect(res.status).toBe(200);
+      expect(updateBudget).toHaveBeenCalledWith(ORG_ID, cleared);
+    });
+
     it('stores a valid toolRateLimitMultiplier and checks the partner lock for it', async () => {
       vi.mocked(updateBudget).mockResolvedValueOnce(undefined);
 
@@ -551,6 +578,8 @@ describe('AI routes', () => {
         ORG_ID,
         expect.objectContaining({ flagged: true }),
         { kind: 'all' },
+        isOrgLoginContentCondition,
+        expect.any(String),
       );
     });
   });
@@ -682,6 +711,19 @@ describe('AI routes', () => {
       expect(body.executions).toEqual([]);
     });
 
+    it('action-requests asks for an organization when none is chosen, and reads nothing', async () => {
+      const { authMiddleware } = await import('../middleware/auth');
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', { user: { id: 'admin-1', email: 'admin@example.com' }, scope: 'partner', orgId: null, accessibleOrgIds: [], canAccessOrg: () => true });
+        return next();
+      });
+      const before = vi.mocked(db.select).mock.calls.length;
+      const res = await app.request('/ai/admin/action-requests', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [], truncated: false, completeSince: null, organizationRequired: true });
+      expect(vi.mocked(db.select).mock.calls.length).toBe(before);
+    });
+
     it('returns 400 for invalid since date', async () => {
       const res = await app.request(`/ai/admin/tool-executions?orgId=${ORG_ID}&since=not-a-date`, {
         method: 'GET',
@@ -721,13 +763,9 @@ describe('AI routes', () => {
       };
 
       vi.mocked(db.select)
-        .mockReturnValueOnce(makeChainMock([{ status: 'completed', count: 1 }]))
-        .mockReturnValueOnce(
-          makeChainMock([
-            { toolName: 'reset_password', count: 1, avgDurationMs: 10, completedCount: 1 },
-          ])
-        )
-        .mockReturnValueOnce(makeChainMock([]))
+        .mockReturnValueOnce(makeChainMock([
+          { toolName: 'reset_password', status: 'completed', date: '2026-10-29', count: 1, durationMsSum: '10', durationMsCount: 1 },
+        ]))
         .mockReturnValueOnce(
           makeChainMock([
             {
@@ -744,7 +782,11 @@ describe('AI routes', () => {
               completedAt: new Date(),
               intentId: 'intent-1',
               tempPasswordState: 'available',
+              contentVisible: true,
             },
+            { id: 'exec-2', sessionId: SESSION_ID, toolName: 'manage_tickets', status: 'failed', toolInput: { subject: 'marker' }, errorMessage: 'marker', contentVisible: false },
+            { id: 'exec-3', sessionId: SESSION_ID, toolName: 'manage_tickets', status: 'failed', toolInput: {}, errorMessage: null, contentVisible: false, requestEnd: { status: 'failed', errorCode: 'tool_returned_error', error: 'marker' } },
+            { id: 'exec-4', sessionId: SESSION_ID, toolName: 'manage_tickets', status: 'failed', toolInput: {}, errorMessage: null, contentVisible: true, requestEnd: { status: 'failed', errorCode: 'tool_returned_error', error: 'shown reason' } },
           ])
         );
 
@@ -758,6 +800,16 @@ describe('AI routes', () => {
       expect(body.executions[0].intentId).toBe('intent-1');
       expect(body.executions[0].tempPasswordState).toBe('available');
       expect(body.executions[0].toolInput.providerConfig.secretKey).toBe('[REDACTED]');
+      expect(body.executions[0]).toMatchObject({ contentWithheld: false });
+      expect(body.executions[0]).not.toHaveProperty('contentVisible');
+      // Text the caller may not read is left out; what ran and how it ended stays.
+      expect(body.executions[1]).toMatchObject({ toolName: 'manage_tickets', status: 'failed', toolInput: null, errorMessage: null, contentWithheld: true });
+      expect(JSON.stringify(body)).not.toContain('marker');
+      // The same for the text of the request behind the call.
+      expect(body.executions[2]).toMatchObject({ errorMessage: null, contentWithheld: true });
+      expect(body.executions[3]).toMatchObject({ contentWithheld: false });
+      expect(body.executions[3].errorMessage).toContain('shown reason');
+      expect(body.executions[2]).not.toHaveProperty('requestEnd');
 
       const selectCalls = vi.mocked(db.select).mock.calls;
       const execFields = selectCalls[selectCalls.length - 1]![0] as Record<string, unknown>;
@@ -776,9 +828,10 @@ describe('AI routes', () => {
 
     it('reports platform refusals as their own daily series, apart from approval rejections', async () => {
       vi.mocked(db.select)
-        .mockReturnValueOnce(makeChainMock([{ status: 'rejected', count: 1 }, { status: 'refused', count: 3 }]))
-        .mockReturnValueOnce(makeChainMock([]))
-        .mockReturnValueOnce(makeChainMock([{ date: '2026-10-29', completed: '0', failed: '0', rejected: '1', refused: '3' }]))
+        .mockReturnValueOnce(makeChainMock([
+          { toolName: 'run_script', status: 'rejected', date: '2026-10-29', count: '1', durationMsSum: null, durationMsCount: '0' },
+          { toolName: 'run_script', status: 'refused', date: '2026-10-29', count: '3', durationMsSum: null, durationMsCount: '0' },
+        ]))
         .mockReturnValueOnce(makeChainMock([]));
 
       const res = await app.request(`/ai/admin/tool-executions?orgId=${ORG_ID}`, { headers: { Authorization: 'Bearer token' } });
@@ -787,8 +840,6 @@ describe('AI routes', () => {
       const body = await res.json();
       expect(body.summary.byStatus).toEqual({ rejected: 1, refused: 3 });
       expect(body.timeSeries).toEqual([{ date: '2026-10-29', completed: 0, failed: 0, rejected: 1, refused: 3 }]);
-      const seriesFields = vi.mocked(db.select).mock.calls.at(-2)![0] as Record<string, unknown>;
-      expect(seriesFields).toHaveProperty('refused');
     });
   });
 
@@ -806,12 +857,15 @@ describe('AI routes', () => {
       vi.mocked(resolveTopologySessionVisibility).mockResolvedValueOnce(visibility);
       const SITE_FILTER = { sentinel: 'site-filter' };
       vi.mocked(topologySessionCondition).mockReturnValueOnce(SITE_FILTER as never);
-      const chains = [makeChainMock([]), makeChainMock([]), makeChainMock([]), makeChainMock([])];
+      const chains = [makeChainMock([]), makeChainMock([])];
+      const before = vi.mocked(db.select).mock.calls.length;
       for (const chain of chains) vi.mocked(db.select).mockReturnValueOnce(chain);
 
       const res = await app.request(`/ai/admin/tool-executions?orgId=${ORG_ID}`, { headers: { Authorization: 'Bearer token' } });
 
       expect(res.status).toBe(200);
+      // One read for every figure, one for the list.
+      expect(vi.mocked(db.select).mock.calls.length - before).toBe(2);
       expect(topologySessionCondition).toHaveBeenCalledWith(visibility);
       for (const chain of chains) {
         expect(JSON.stringify(chain.where.mock.calls[0])).toContain('site-filter');
@@ -1136,7 +1190,7 @@ describe('GET /ai/admin/tool-discovery', () => {
     expect(topologySessionCondition).toHaveBeenCalledWith(visibility);
     expect(readDiscoveryRows).toHaveBeenCalledTimes(1);
     expect(readDiscoveryRows).toHaveBeenCalledWith({
-      sessions: { orgId: ORG_A, condition: SITE_FILTER },
+      sessions: { orgId: ORG_A, condition: SITE_FILTER, contentVisible: isOrgLoginContentCondition },
       since: new Date(since),
       until: new Date(until),
     });
@@ -1152,7 +1206,7 @@ describe('GET /ai/admin/tool-discovery', () => {
 
     expect(res.status).toBe(200);
     const arg = vi.mocked(readDiscoveryRows).mock.calls[0]![0];
-    expect(arg.sessions).toEqual({ orgId: ORG_A, condition: undefined });
+    expect(arg.sessions).toEqual({ orgId: ORG_A, condition: undefined, contentVisible: isOrgLoginContentCondition });
     const span = arg.until.getTime() - arg.since.getTime();
     expect(span).toBe(7 * 24 * 3600 * 1000);
     expect(arg.until.getTime()).toBeGreaterThanOrEqual(before);

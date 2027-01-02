@@ -1,6 +1,8 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
+import { scannedAtSql } from './deviceListQuery/projections/managementPosture';
 import { dateFromSqlValue } from './portal/sqlTimestamp';
+import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { devices } from '../db/schema';
 import {
   MANAGEMENT_POSTURE_CATEGORIES,
@@ -49,7 +51,7 @@ export interface PostureDetectionRow {
 export interface PostureCoverageRow {
   orgId: string;
   totalDevices: number;
-  /** management_posture IS NULL — status UNKNOWN, never "clean". */
+  /** No scan with a valid time — status UNKNOWN, never "clean". */
   neverScanned: number;
   /** Scanned, but the scan is older than the staleness window. */
   stale: number;
@@ -90,16 +92,22 @@ interface QueryOpts {
 }
 
 /** Base liveness predicate shared by every query in this report. Mirrors the
- *  device list / stats conventions: decommissioned devices and ephemeral
+ *  device list / stats conventions: decommissioned, parked and ephemeral
  *  Quick Support devices are not part of the managed fleet. */
 function liveDevices(scope: SQL | undefined): SQL {
-  const base = sql`${devices.status} != 'decommissioned' AND ${devices.isEphemeral} = false`;
+  const base = sql`${devices.status} != 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`;
   return scope ? sql`${base} AND (${scope})` : base;
 }
 
-function freshPredicate(stalenessDays: number): SQL {
-  return sql`(${devices.managementPosture}->>'collectedAt')::timestamptz > now() - make_interval(days => ${stalenessDays}::int)`;
-}
+/**
+ * The three scan ages, on the value the device list filters (`scannedAtSql`):
+ * never scanned = `isNull`, stale = `notWithinLast`, fresh = `withinLast` the
+ * window. A scan without a valid time is never scanned, not an error.
+ */
+const neverScannedPredicate = (): SQL => sql`${scannedAtSql()} IS NULL`;
+const windowStart = (stalenessDays: number): SQL => sql`now() - make_interval(days => ${stalenessDays}::int)`;
+const freshPredicate = (stalenessDays: number): SQL => sql`${scannedAtSql()} >= ${windowStart(stalenessDays)}`;
+const stalePredicate = (stalenessDays: number): SQL => sql`${scannedAtSql()} < ${windowStart(stalenessDays)}`;
 
 function categoryArray(category: ManagementPostureCategory): SQL {
   // ::text — the bare bind param is ambiguous between the (jsonb, text) and
@@ -157,10 +165,9 @@ export async function getPostureCoverage(opts: QueryOpts): Promise<Array<Posture
   const rows = await execute(sql`
     SELECT ${devices.orgId} AS org_id,
            count(*)::int AS total_devices,
-           (count(*) FILTER (WHERE ${devices.managementPosture} IS NULL))::int AS never_scanned,
-           (count(*) FILTER (WHERE ${devices.managementPosture} IS NOT NULL
-             AND NOT (${freshPredicate(opts.stalenessDays)})))::int AS stale,
-           (count(*) FILTER (WHERE ${devices.managementPosture} IS NOT NULL
+           (count(*) FILTER (WHERE ${neverScannedPredicate()}))::int AS never_scanned,
+           (count(*) FILTER (WHERE ${stalePredicate(opts.stalenessDays)}))::int AS stale,
+           (count(*) FILTER (WHERE NOT (${neverScannedPredicate()})
              AND NOT (${hasDetection})))::int AS scanned_none_detected,
            (count(*) FILTER (WHERE ${devices.managementPosture} IS NOT NULL
              AND ${hasDetection}))::int AS detected_devices,

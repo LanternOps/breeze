@@ -3,7 +3,7 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, desc, sql, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { findOversizedDiscoverySubnet, discoverySubnetTooLargeMessage } from '@breeze/shared';
+import { findOversizedDiscoverySubnet, discoverySubnetTooLargeMessage, normalizeTimezone } from '@breeze/shared';
 import type { SQL } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { db } from '../db';
@@ -30,8 +30,11 @@ import { TopologyWriteError, lockLegacyTopologySourceRows } from '../services/to
 import { TopologyError } from '../services/topology/access';
 import { limitTopologyMutationBody } from './topology/mutations';
 import { isCronDue } from '../services/automationRuntime';
+import { cronScheduleFault } from '../services/cronDue';
+import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody, withTrimmedTimeZone } from '../services/scheduleTimeZone';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { DiscoveredAssetSiteMoveError, moveDiscoveredAssetsToSite } from '../services/discoveredAssetSiteMove';
+import { discoveredAssetListWhere } from '../services/discoveredAssetListConditions';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import {
   findLinkPlacementConflict,
@@ -403,23 +406,29 @@ const scheduleSchema = z.object({
   type: z.enum(['manual', 'cron', 'interval']),
   cron: z.string().min(1).optional(),
   intervalMinutes: z.number().int().positive().optional(),
-  timezone: z.string().min(1).optional()
+  // The worker ignores spaces around it.
+  timezone: z.string().trim().min(1).optional()
 }).refine((data) => {
   if (data.type === 'cron') return Boolean(data.cron);
   if (data.type === 'interval') return Boolean(data.intervalMinutes);
   return true;
-}, { message: 'Schedule details required for selected type' }).superRefine((data, ctx) => {
-  if (data.type !== 'cron' || !data.timezone) return;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: data.timezone });
-  } catch {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'Invalid schedule timezone',
-      path: ['timezone']
-    });
-  }
-});
+}, { message: 'Schedule details required for selected type' });
+
+/** The fields of a profile schedule that decide when it runs. */
+const SCHEDULE_KEYS = ['type', 'cron', 'intervalMinutes', 'timezone'] as const;
+
+/**
+ * The refusal for a cron schedule with an unknown time zone; `stored` is the
+ * schedule the profile has now. The other types do not run by the zone; it is
+ * checked when they become cron. `turnsOn`: the save switches the profile on,
+ * so the stored zone is checked too.
+ */
+function scheduleTimeZoneRefusal(next: z.infer<typeof scheduleSchema> | undefined, stored?: unknown, turnsOn = false) {
+  const schedule = withTrimmedTimeZone(next ?? (turnsOn ? stored : undefined)) as { type?: unknown; timezone?: unknown } | null | undefined;
+  if (schedule?.type !== 'cron' || typeof schedule.timezone !== 'string') return null; // no text: the worker's default, UTC
+  if (!refusesScheduleTimeZone(SCHEDULE_KEYS, schedule, stored, turnsOn)) return null;
+  return scheduleTimeZoneErrorBody('Invalid profile schedule', ['schedule', 'timezone']);
+}
 
 const alertSettingsSchema = z.object({
   enabled: z.boolean(),
@@ -480,7 +489,9 @@ const updateProfileSchema = z.object({
   // #7969: null clears the pin (automatic selection).
   pinnedDeviceId: z.string().guid().nullable().optional(),
   // Learned networks (#12369, spec 8.3): null clears the narrowing. A stored value is re-checked on every save.
-  networkId: z.string().guid().nullable().optional()
+  networkId: z.string().guid().nullable().optional(),
+  // The `updatedAt` the caller read. When it is given and the profile was changed since, nothing is written (409).
+  updatedAt: z.string().datetime({ offset: true }).optional()
 });
 
 const scanSchema = z.object({
@@ -496,6 +507,7 @@ const listJobsSchema = z.object({
 // --- Next-run helpers ---
 
 function getNextCronOccurrence(cronExpr: string, timezone: string, from: Date): Date | null {
+  if (cronScheduleFault(cronExpr, timezone)) return null;
   // Walk minute-by-minute up to 7 days ahead
   const limit = 7 * 24 * 60;
   const candidate = new Date(from);
@@ -692,6 +704,8 @@ discoveryRoutes.post(
     const auth = c.get('auth');
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const body = c.req.valid('json');
+    const timeZoneRefusal = scheduleTimeZoneRefusal(body.schedule);
+    if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
     const oversizedSubnet = body.deepScan ? null : findOversizedDiscoverySubnet(body.subnets);
     if (oversizedSubnet) return c.json({ error: discoverySubnetTooLargeMessage(oversizedSubnet) }, 400);
     const orgResult = resolveOrgId(auth, body.orgId, true);
@@ -835,7 +849,7 @@ discoveryRoutes.patch(
     const auth = c.get('auth');
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const profileId = c.req.param('id')!;
-    const updates = c.req.valid('json');
+    const { updatedAt: readAt, ...updates } = c.req.valid('json');
     const orgResult = resolveOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
 
@@ -873,13 +887,17 @@ discoveryRoutes.patch(
       siteIds: [existing.siteId, ...(updates.siteId ? [updates.siteId] : [])],
     });
     if (!locked) return c.json({ error: 'Profile not found' }, 404);
-    if (locked.siteId !== existing.siteId) {
+    const changedSinceRead = readAt !== undefined && Date.parse(readAt) !== locked.updatedAt.getTime();
+    if (locked.siteId !== existing.siteId || changedSinceRead) {
       // The locks were taken for the site this request saw; a profile moved in between cannot be saved under them.
       return c.json({
         error: 'This profile changed while it was being saved. Reload it and try again.',
         code: 'PROFILE_CHANGED',
       }, 409);
     }
+
+    const timeZoneRefusal = scheduleTimeZoneRefusal(updates.schedule, locked.schedule, updates.enabled === true && locked.enabled === false);
+    if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
 
     // The agent skips subnets over the host limit unless DeepScan is on.
     // Re-check whenever the update touches either input to that rule.
@@ -1309,7 +1327,7 @@ discoveryRoutes.get(
     for (const profile of activeProfiles.filter((entry) => canAccessRecordSite(permissions, entry.siteId))) {
       if (activeProfileIds.has(profile.id)) continue;
 
-      const sched = profile.schedule as { type?: string; cron?: string; intervalMinutes?: number; timezone?: string } | null;
+      const sched = profile.schedule as { type?: string; cron?: string; intervalMinutes?: number; timezone?: unknown } | null;
       if (!sched || sched.type === 'manual') continue;
 
       let nextRunAt: Date | null = null;
@@ -1320,8 +1338,9 @@ discoveryRoutes.get(
         const lastRunAt = lastJob?.scheduledAt ? new Date(lastJob.scheduledAt) : null;
         nextRunAt = getNextIntervalRun(lastRunAt, sched.intervalMinutes, now);
       } else if (sched.type === 'cron' && sched.cron) {
-        const tz = sched.timezone || 'UTC';
-        nextRunAt = getNextCronOccurrence(sched.cron, tz, now);
+        // The worker runs a profile whose stored zone is unknown on UTC (resolveScheduleTimeZone).
+        const zone = typeof sched.timezone === 'string' ? sched.timezone.trim() : null;
+        nextRunAt = getNextCronOccurrence(sched.cron, normalizeTimezone(zone), now);
       }
 
       if (nextRunAt) {
@@ -1484,24 +1503,16 @@ discoveryRoutes.get(
     const orgResult = resolveOrgId(auth, query.orgId);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
 
-    const conditions: SQL[] = [];
-    if (orgResult.orgId) conditions.push(eq(discoveredAssets.orgId, orgResult.orgId));
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Access to this site denied' }, 403);
-      }
-      conditions.push(eq(discoveredAssets.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: [] });
-      }
-      conditions.push(inArray(discoveredAssets.siteId, perms.allowedSiteIds));
+    // One definition of the list's conditions, site allowlist included, shared
+    // with the site summary's asset count (services/siteSummary.ts).
+    const listWhere = discoveredAssetListWhere({ ...query, orgId: orgResult.orgId }, perms);
+    if (listWhere.kind === 'site_denied') {
+      return c.json({ error: 'Access to this site denied' }, 403);
     }
-    if (query.approvalStatus) conditions.push(eq(discoveredAssets.approvalStatus, query.approvalStatus));
-    if (query.assetType) conditions.push(eq(discoveredAssets.assetType, query.assetType));
-    if (query.linkedDeviceId) conditions.push(eq(discoveredAssets.linkedDeviceId, query.linkedDeviceId));
-
-    const where = conditions.length ? and(...conditions) : undefined;
+    if (listWhere.kind === 'no_sites') {
+      return c.json({ data: [] });
+    }
+    const { where } = listWhere;
     const results = await db
       .select({
         asset: discoveredAssets,

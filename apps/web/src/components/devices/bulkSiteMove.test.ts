@@ -44,7 +44,7 @@ describe('moveDevicesToSite', () => {
     const err = await moveDevicesToSite({ siteId: 's9', devices, errorFallback: 'Failed' }).catch((e) => e);
     expect(err).toBeInstanceOf(ActionError);
     expect((err as ActionError).code).toBe('MFA_REQUIRED');
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Multi-factor authentication is required' }));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Multi-factor authentication is required. Sign out and sign in again with your second factor.' }));
   });
 
   it('a 401 calls onUnauthorized and does not toast', async () => {

@@ -13,7 +13,7 @@
  * so catalog drift after save (a tenant tool disabled later) surfaces as an
  * issue on read rather than as a broken row.
  */
-import { and, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   isValidFlowSlug,
   slugifyFlowName,
@@ -34,6 +34,7 @@ import { flows, flowVersions, organizations, type FlowRow } from '../../db/schem
 import type { AuthContext } from '../../middleware/auth';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
 import { isPgUniqueViolation } from '../../utils/pgErrors';
+import { escapeLike } from '../../utils/sql';
 import { captureException } from '../sentry';
 import { FlowStepPinError, flowPreApprovalBindingSchema, stepPinsFor, validateFlowDocument, type FlowDocumentValidation } from '../flowValidator';
 import { readFlowUsage } from './budgets';
@@ -54,6 +55,7 @@ import { restrictedReferenceReach, type ScriptReadExecutor } from './ownedRefere
 import { ownerForFlowRow, takenFlowSlugs } from './repository';
 import { triggerTypesJson } from './definitionSql';
 import { adoptFlowTriggerIds, storedFlowTriggers, storedWebhookTrigger } from './triggerIds';
+import { lockFlowSlugsForPartner } from './slugLock';
 
 const FLOW_SLUG_MAX = 48;
 const EDITABLE_STATUSES: readonly FlowStatus[] = ['draft', 'disabled', 'paused'];
@@ -87,6 +89,10 @@ export type SaveDraftFlowResult =
 export interface ListFlowsFilter {
   orgId?: string;
   status?: FlowStatus;
+  /** A part of the name, in any case. Orders by relevance in place of the newest change. */
+  search?: string;
+  /** Ranking hint for `search`: this organization's flows and the partner-wide ones it runs come first. It filters nothing. */
+  preferOrgId?: string;
   limit?: number;
   offset?: number;
 }
@@ -194,14 +200,7 @@ function suffixedSlug(base: string, n: number): string {
   return `${base.slice(0, FLOW_SLUG_MAX - suffix.length).replace(/_+$/, '')}${suffix}`;
 }
 
-/**
- * Serializes slug check-and-insert per partner. One lock per partner covers
- * both shadow directions (org vs partner-wide). Transaction-scoped: released
- * when the caller's DB context commits.
- */
-export async function lockFlowSlugsForPartner(partnerId: string): Promise<void> {
-  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`flows_slug:${partnerId}`}, 0))`);
-}
+export { lockFlowSlugsForPartner };
 
 /**
  * True when `slug` is free for `owner` under the shadow rule (see
@@ -350,6 +349,7 @@ async function updateDraft(auth: AuthContext, flowId: string, input: SaveDraftFl
   const callerReach = restrictedReferenceReach(auth);
   const checked = await validateFlowDocument(adoptFlowTriggerIds(input.document, storedFlowTriggers(existing.definition)), {
     owner,
+    storedDefinition: existing.definition,
     ...(input.scriptReadExecutor ? { scriptReadExecutor: input.scriptReadExecutor } : {}),
     ...(callerReach ? { callerReach } : {}),
   });
@@ -427,9 +427,25 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
     conditions.push(or(eq(flows.orgId, f.orgId), and(isNull(flows.orgId), sql`${flows.partnerId} = ${orgsPartner}`)) as SQL);
   }
   if (f.status) conditions.push(eq(flows.status, f.status));
+  const search = f.search?.trim();
+  if (search) conditions.push(ilike(flows.name, `%${escapeLike(search)}%`));
+  const order = search
+    ? [
+        ...(f.preferOrgId
+          ? [asc(sql`CASE WHEN ${flows.orgId} = ${f.preferOrgId} OR (${flows.orgId} IS NULL AND ${flows.partnerId} = (SELECT ${organizations.partnerId} FROM ${organizations} WHERE ${organizations.id} = ${f.preferOrgId})) THEN 0 ELSE 1 END`)]
+          : []),
+        asc(sql`CASE WHEN lower(${flows.name}) = lower(${search}) THEN 0 WHEN starts_with(lower(${flows.name}), lower(${search})) THEN 1 ELSE 2 END`),
+        asc(sql`lower(${flows.name})`),
+      ]
+    : [desc(flows.updatedAt)];
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(flows).where(where);
+  const countAll = async () => {
+    const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(flows).where(where);
+    return Number(count?.n ?? 0);
+  };
+  // A search runs while a person types: it counts only when the page does not show the total.
+  const counted = search ? null : await countAll();
   const rows = await db
     .select({
       id: flows.id,
@@ -447,13 +463,14 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
     })
     .from(flows)
     .where(where)
-    .orderBy(desc(flows.updatedAt), desc(flows.id))
+    .orderBy(...order, search ? asc(flows.id) : desc(flows.id))
     .limit(limit)
     .offset(offset);
 
+  const pageShowsTotal = rows.length < limit && (rows.length > 0 || offset === 0);
   return {
     flows: rows.map((r) => toSummaryDto(r, r.triggerTypes ?? ['unknown'])),
-    total: Number(count?.n ?? 0),
+    total: counted ?? (pageShowsTotal ? offset + rows.length : await countAll()),
   };
 }
 

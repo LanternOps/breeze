@@ -2,6 +2,8 @@ package seedinventory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,7 +16,6 @@ type RootIdentity struct {
 	File     bool
 	volume   uint64
 	Recorded bool
-	linkKind byte
 	mounts   map[string]uint64
 }
 
@@ -25,7 +26,22 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 	overflow := make(map[int]bool)
 	remaining := 4 << 20
 	checks = make(map[int]RootIdentity)
+	// A cut between two entries leaves a valid list without its last mounts.
+	// Only the cursor of the walk tells. An automatic part has no such files.
+	var c cursor
+	b, err := securefs.ReadRegularInRoot(dir, "cursor")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	_, e := dir.Lstat("segments")
+	walked := err == nil || e == nil
+	if walked && (len(b) <= sha256.Size || sha256.Sum256(b[sha256.Size:]) != [32]byte(b[:sha256.Size]) || json.Unmarshal(b[sha256.Size:], &c) != nil || !c.SeedInventoryComplete) {
+		return nil, errTorn
+	}
 	f, err := securefs.OpenRegularInRoot(dir, "directories", false)
+	if walked && errors.Is(err, os.ErrNotExist) {
+		return nil, errTorn
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return checks, nil
 	}
@@ -40,6 +56,9 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 	s := store{Options: Options{Roots: roots}}
 	s.queue.File = f
 	s.QueueEnd = fi.Size()
+	if s.QueueEnd == 0 || s.QueueEnd < c.QueueEnd {
+		return nil, errTorn
+	}
 	for pos := int64(0); pos < s.QueueEnd; {
 		q, next, err := s.directory(pos)
 		if err != nil {
@@ -49,8 +68,12 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true, linkKind: q.id.file[0]}
+		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true}
 		if q.rel == "" {
+			// Each root is there once. Zero bytes read as the first one again.
+			if _, again := checks[q.root]; again {
+				return nil, errTorn
+			}
 			checks[q.root] = prior
 			continue
 		}
@@ -100,16 +123,21 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 
 var ErrVolumeChanged = errors.New("seed directory changed volume")
 
+// ErrTorn reports a damaged list of directories: its volumes are unknown.
+var ErrTorn = errTorn
+var ErrNotDirectory = errors.New("seed directory was replaced")
+
 // Check compares only volume for directories. Recreating a directory on
-// the same volume need not preserve its file ID.
+// the same volume need not preserve its file ID. A selected file or link was
+// never a mounted volume, so whatever replaces it is no gap.
 func (q RootIdentity) Check(path string, info os.FileInfo) error {
-	if info.IsDir() == q.File {
-		return errors.New("seed root changed kind")
+	if q.File {
+		return nil
 	}
-	if q.File && q.linkKind != 0 && (info.Mode()&os.ModeSymlink != 0) != (q.linkKind == rootLink) {
-		return errors.New("seed root changed link kind")
+	if !info.IsDir() {
+		return ErrNotDirectory
 	}
-	if q.File || !q.Recorded {
+	if !q.Recorded {
 		return nil
 	}
 	id, err := observedDirectory(nil, path, info)
@@ -126,4 +154,33 @@ func (q RootIdentity) Check(path string, info os.FileInfo) error {
 func (q RootIdentity) Mount(rel string) bool {
 	_, ok := q.mounts[rel]
 	return ok
+}
+
+// VolumeLog uses the inventory queue format so a continuation can check
+// volumes even when the first walk was an ordinary incremental comparison.
+// Only roots and mount boundaries are needed. The caller holds the layout
+// lock and installs the log only when publishing a checkpoint.
+type VolumeLog []byte
+
+func (log *VolumeLog) Observe(root int, rel, path string, info os.FileInfo, parent uint64) (uint64, error) {
+	q := queuedDirectory{root: root, rel: rel}
+	if info.IsDir() {
+		id, err := observedDirectory(nil, path, info)
+		if err != nil {
+			return 0, err
+		}
+		if rel != "" && id.volume == parent {
+			return parent, nil
+		}
+		q.id = id
+	} else if rel == "" {
+		q.fileRoot = true
+	} else {
+		return 0, errors.New("directory changed during backup")
+	}
+	if len(q.rel) > maxPathBytes || len(*log)+queueHeader+len(q.rel) > 4<<20 {
+		return 0, errors.New("seed mount limit exceeded")
+	}
+	*log = append(*log, encodeDirectory(q)...)
+	return q.id.volume, nil
 }

@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import BulkOrgImport, { buildOrgImportSampleCsv, ORG_IMPORT_DOCS_URL } from './BulkOrgImport';
+import { chooseFileByKeyboard, csvFile, loadHiddenClass } from '../shared/form/fileFieldTestKit';
 
 const downloadBlobMock = vi.fn();
 vi.mock('../../lib/downloadBlob', () => ({
@@ -69,6 +70,26 @@ describe('BulkOrgImport', () => {
     expect(screen.getByTestId('bulk-org-import-map-organization')).toHaveValue('organization');
     expect(screen.getByTestId('bulk-org-import-map-site')).toHaveValue('site');
     expect(screen.getByTestId('bulk-org-import-map-externalId')).toHaveValue('external id');
+  });
+
+  it('says how many rows without an organization name are left out', async () => {
+    render(<BulkOrgImport />);
+    await uploadCsv('organization,site\nAcme,HQ\n,Depot\nWidget,Main\n  ,Yard\n,\n');
+    expect(screen.getByTestId('bulk-org-import-preview')).toHaveTextContent('Preview 2 rows');
+    expect(screen.getByTestId('bulk-org-import-left-out')).toHaveTextContent('2 rows without an organization name are left out.');
+    // Another column for the name leaves other rows out.
+    fireEvent.change(screen.getByTestId('bulk-org-import-map-organization'), { target: { value: 'site' } });
+    expect(screen.queryByTestId('bulk-org-import-left-out')).toBeNull();
+    // Without the column nothing is known about any row.
+    fireEvent.change(screen.getByTestId('bulk-org-import-map-organization'), { target: { value: '' } });
+    expect(screen.queryByTestId('bulk-org-import-left-out')).toBeNull();
+  });
+
+  it('says so also when no row is left to preview', async () => {
+    render(<BulkOrgImport />);
+    await uploadCsv('organization,site\n,Depot\n');
+    expect(screen.getByTestId('bulk-org-import-preview')).toBeDisabled();
+    expect(screen.getByTestId('bulk-org-import-left-out')).toHaveTextContent('1 row without an organization name is left out.');
   });
 
   it('previews rows with per-annotation badges and default selection', async () => {
@@ -168,7 +189,7 @@ describe('BulkOrgImport', () => {
     ]);
   });
 
-  it('commits selected rows with expectedAnnotation and shows a success toast', async () => {
+  it('commits selected rows with expectedAnnotation and warns that one was skipped', async () => {
     render(<BulkOrgImport />);
     await uploadAndPreview();
 
@@ -181,7 +202,7 @@ describe('BulkOrgImport', () => {
     fireEvent.click(screen.getByTestId('bulk-org-import-submit'));
 
     await waitFor(() =>
-      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })),
+      expect(showToastMock).toHaveBeenCalledWith({ type: 'warning', message: '1 imported, 1 skipped.' }),
     );
     const commitCall = fetchWithAuthMock.mock.calls[1]!;
     expect(commitCall[0]).toBe('/orgs/import');
@@ -224,7 +245,7 @@ describe('BulkOrgImport', () => {
     ]);
   });
 
-  it('shows an ERROR toast and lists failures when every row fails', async () => {
+  it('warns that nothing was imported and lists failures when every row fails', async () => {
     render(<BulkOrgImport />);
     await uploadAndPreview();
 
@@ -238,7 +259,7 @@ describe('BulkOrgImport', () => {
     fireEvent.click(screen.getByTestId('bulk-org-import-submit'));
 
     await waitFor(() =>
-      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })),
+      expect(showToastMock).toHaveBeenCalledWith({ type: 'warning', message: 'Nothing was imported: 2 failed.' }),
     );
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     await waitFor(() =>
@@ -347,5 +368,80 @@ describe('BulkOrgImport sample CSV + docs link (#6051)', () => {
     expect(link).toHaveAttribute('href', ORG_IMPORT_DOCS_URL);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+});
+
+describe('BulkOrgImport without a mouse', () => {
+  let unload: () => void;
+  beforeEach(() => { unload = loadHiddenClass(); });
+  afterEach(() => unload());
+
+  it('a file is chosen with the keyboard, and its name is read out', async () => {
+    render(<BulkOrgImport />);
+    await chooseFileByKeyboard('bulk-org-import-file-input', csvFile(CSV, 'orgs.csv'));
+    expect(await screen.findByTestId('bulk-org-import-map-organization')).toHaveValue('organization');
+    expect(screen.getByRole('status')).toHaveTextContent('Chosen file: orgs.csv');
+  });
+
+  it('a file that is no CSV is refused beside the field', async () => {
+    render(<BulkOrgImport />);
+    fireEvent.drop(screen.getByTestId('bulk-org-import-dropzone'), { dataTransfer: { files: [csvFile('PK', 'orgs.xlsx')] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('orgs.xlsx');
+    expect(screen.queryByTestId('bulk-org-import-map-organization')).not.toBeInTheDocument();
+  });
+});
+
+describe('BulkOrgImport tells what the import did', () => {
+  const org = (index: number) => ({ index, organization: `Org ${index}`, organizationId: `org-${index}` });
+  const skip = (index: number) => ({ index, organization: `Org ${index}`, reason: 'already_linked' });
+  const fail = (index: number) => ({ index, organization: `Org ${index}`, error: 'boom' });
+
+  it.each([
+    ['nothing imported, some skipped', { skipped: [skip(0), skip(1), skip(2)] }, 'warning', 'Nothing was imported: 3 skipped.'],
+    ['nothing imported, some skipped and some failed', { skipped: [skip(0)], errors: [fail(1)] }, 'warning', 'Nothing was imported: 1 skipped, 1 failed.'],
+    ['nothing at all', {}, 'warning', 'Nothing was imported.'],
+    ['some imported, some skipped', { imported: [org(0)], skipped: [skip(1)] }, 'warning', '1 imported, 1 skipped.'],
+    ['some updated, some failed', { updated: [org(0)], errors: [fail(1)] }, 'warning', '0 imported, 1 updated, 1 failed.'],
+    ['all imported', { imported: [org(0), org(1)] }, 'success', '2 imported.'],
+    ['all updated', { updated: [org(0)] }, 'success', '0 imported, 1 updated.'],
+  ])('%s', async (_what, answer, type, message) => {
+    render(<BulkOrgImport />);
+    await uploadAndPreview();
+    fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ imported: [], updated: [], skipped: [], errors: [], ...answer }));
+    fireEvent.click(screen.getByTestId('bulk-org-import-submit'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type, message }));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('bulk-org-import-summary')).toHaveTextContent(message);
+  });
+});
+
+describe('BulkOrgImport while a preview is under way', () => {
+  it('drops the answer when another column was chosen meanwhile', async () => {
+    render(<BulkOrgImport />);
+    await uploadCsv();
+    let answer!: (res: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('bulk-org-import-preview'));
+    fireEvent.change(screen.getByTestId('bulk-org-import-map-site'), { target: { value: '' } });
+    answer(await jsonResponse({ rows: PREVIEW_ROWS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-org-import-preview')).toBeEnabled());
+    expect(screen.queryByTestId('bulk-org-import-table')).not.toBeInTheDocument();
+  });
+
+  it('drops the answer when a file that was still being read arrives meanwhile', async () => {
+    render(<BulkOrgImport />);
+    await uploadCsv();
+    let read!: (text: string) => void;
+    const slow = new File(['x'], 'slow.csv');
+    Object.defineProperty(slow, 'text', { value: () => new Promise<string>((resolve) => { read = resolve; }) });
+    fireEvent.drop(screen.getByTestId('bulk-org-import-dropzone'), { dataTransfer: { files: [slow] } });
+    let answer!: (res: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('bulk-org-import-preview'));
+    read(CSV);
+    expect(await screen.findByText('slow.csv')).toBeInTheDocument();
+    answer(await jsonResponse({ rows: PREVIEW_ROWS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-org-import-preview')).toBeEnabled());
+    expect(screen.queryByTestId('bulk-org-import-table')).not.toBeInTheDocument();
   });
 });

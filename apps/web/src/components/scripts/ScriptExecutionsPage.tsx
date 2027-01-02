@@ -1,25 +1,43 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
+import { useCallback, useEffect, useState } from 'react';
+import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Play } from 'lucide-react';
-import ExecutionHistory, { type ScriptExecution } from './ExecutionHistory';
+import { Play } from 'lucide-react';
+import ExecutionHistory from './ExecutionHistory';
 import ExecutionDetails from './ExecutionDetails';
-import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
+import { isExecutionFinished } from './executionStatus';
+import ScriptExecutionModal from './ScriptExecutionModal';
+import { ScriptScope } from './ScriptScope';
+import type { ScriptExecution } from './scriptRun';
+import type { RunColumnId } from './scriptRunColumns';
+import { arrangePage, EXECUTION_STATUS_FILTERS, LEGACY_RUN_SORTS, RUN_PERIODS, useRunsLook, type ExecutionStatusFilter, type RunsPeriod } from './scriptRunsLook';
+import { useOpenRun } from './useOpenRun';
+import { useRunSites } from './useRunSites';
+import { useScriptRuns } from './useScriptRuns';
+import { useStopRuns } from './useStopRuns';
+import { followRun } from './followRun';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
-import { asList } from '@/lib/asList';
-import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink';
-import { handleActionError } from '@/lib/runAction';
-import { requestScriptExecutionCancel } from '@/lib/cancelScriptExecution';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { EmptyState } from '../shared/EmptyState';
+import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
+import type { ListToolbarApi } from '../shared/list';
+import ReadFailed from '../shared/ReadFailed';
+import { PageHeader } from '../shared/PageHeader';
+import { RecordState } from '../shared/record';
+import { loadErrorFromThrown, readBody, StateRegion, type LoadError } from '../shared/states';
 import { usePermissions } from '@/lib/permissions';
+import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 
 type ScriptExecutionsPageProps = {
@@ -31,22 +49,60 @@ type ScriptWithDetails = Script & {
   content?: string;
 };
 
-// #4767 — mirrors the ScriptTestRunner.tsx poll cadence. While any execution
-// is `running` or `cancelling` the list can go stale (a stop resolving, or a
-// run simply finishing) with nothing else on this page to re-trigger a fetch.
-const POLL_INTERVAL_MS = 2000;
+const parseOpenRun = (hash: string): string | null => parseHashGrammar(hash, []).params.run?.[0] ?? null;
+const readRun = (path: string) => fetchWithAuth(path);
+/** The route gives no more than 100 at once. */
+const PAGE_SIZES = [10, 25, 50, 100] as const;
+const COLUMNS: RunColumnId[] = ['device', 'status', 'started', 'duration', 'exitCode'];
 
+/** Another script is another page: nothing of the one before stays. */
 export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageProps) {
   const { t } = useTranslation('scripts');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { permissions } = usePermissions();
+  return (
+    <StateRegion key={scriptId} label={t('scriptExecutionsPage.title')}>
+      <ScriptExecutions scriptId={scriptId} />
+    </StateRegion>
+  );
+}
+
+function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
+  const { t } = useTranslation('scripts');
+  const { can } = usePermissions();
+  const canRun = can('scripts', 'execute'); // UX gate; the API enforces it
+  usePageHistory();
   const [script, setScript] = useState<ScriptWithDetails | null>(null);
-  const [executions, setExecutions] = useState<ScriptExecution[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
+  // The read of the script itself; what the page shows of it is `script`.
+  const [scriptRead, setScriptRead] = useState<'loading' | 'ready' | LoadError>('loading');
+  const { look, change, filterState } = useRunsLook();
+  const [openRunGoesOn, setOpenRunGoesOn] = useState(false);
+  const runs = useScriptRuns(scriptId, look.status, openRunGoesOn);
+  const { rows, refresh, started } = runs;
+  const stop = useStopRuns({ listOf: 'script', newest: rows, onStopped: refresh });
+
+  // The open run is in the address too (`#run=…`), so its window can be linked to and survives a reload.
+  const [runInHash, setRunInHash] = useHashState<string | null>(null, parseOpenRun);
+  const writeOpenRun = (id: string | null) => {
+    setRunInHash(id);
+    const hash = writeHashKeys(window.location.hash, { run: id === null ? null : [id] }, []);
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+  };
+  const details = useOpenRun({ linkedId: runInHash, rows, read: readRun, isOurs: (run) => run.scriptId === scriptId });
+  // The open run counts while it waits for its device too: the window reads its output when it ends.
+  const goesOn = details.run !== null && !isExecutionFinished(details.run.status);
+  useEffect(() => { setOpenRunGoesOn(goesOn); }, [goesOn]);
+  const handleViewDetails = (run: ScriptExecution) => {
+    details.open(run);
+    writeOpenRun(run.id);
+  };
+  const handleCloseDetails = () => {
+    details.close();
+    writeOpenRun(null);
+  };
+
+  // A list that was never read is read from the start by Retry.
+  const [attempt, setAttempt] = useState(0);
   const [showExecuteModal, setShowExecuteModal] = useState(false);
+  const runSites = useRunSites(showExecuteModal ? script : null);
   // #4885 "Run again" — carries the clicked execution's device + parameters
   // into the next open of the execute modal. Cleared on close so a later
   // "Run Script" from the toolbar (not tied to any past execution) opens
@@ -59,131 +115,28 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   const fetchScript = useCallback(async () => {
     try {
       const response = await fetchWithAuth(`/scripts/${scriptId}`);
-      if (!response.ok) {
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        throw new Error(stableT('scriptExecutionsPage.errors.fetchScript'));
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
       }
-      const data = await response.json();
+      const data = await readBody<any>(response);
       setScript(data.script ?? data);
+      setScriptRead('ready');
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('scriptExecutionsPage.errors.generic'));
+      const failure = loadErrorFromThrown(err);
+      if (failure) setScriptRead(failure); // none: the session ended, and the auth redirect handles it
     }
-  }, [scriptId, stableT]);
-
-  const fetchExecutions = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth(`/scripts/${scriptId}/executions`);
-      if (!response.ok) {
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        throw new Error(stableT('scriptExecutionsPage.errors.fetchExecutions'));
-      }
-      const data = await response.json();
-      const list = asList(data, 'executions') as ScriptExecution[];
-      setExecutions(list);
-      // #4767 review: the details modal holds its own snapshot
-      // (selectedExecution), so without this a Stop/Force-stop clicked from
-      // INSIDE the modal never reflects back into it — the header would keep
-      // reading "Running" and stay clickable after a successful cancel,
-      // inviting a second request that only ever gets a 409.
-      setSelectedExecution((prev) => {
-        if (!prev) return prev;
-        const updated = list.find((e) => e.id === prev.id);
-        return updated ? { ...prev, ...updated } : prev;
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('scriptExecutionsPage.errors.generic'));
-    } finally {
-      setLoading(false);
-    }
-  }, [scriptId, stableT]);
-
-  const fetchSites = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/orgs/sites');
-      if (response.ok) {
-        const data = await response.json();
-        setSites(asList(data, 'sites'));
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
+  }, [scriptId]);
 
   useEffect(() => {
-    fetchScript();
-    fetchExecutions();
-    fetchSites();
-  }, [fetchScript, fetchExecutions, fetchSites]);
-
-  // #4767 — poll while a Stop is in flight (or a run is simply still going) so
-  // "Stopping…" doesn't freeze forever once the device (or the reaper) settles
-  // it. Keyed on a boolean rather than the executions array itself so the
-  // interval isn't torn down and recreated on every poll tick.
-  const hasActiveExecutions = useMemo(
-    () => executions.some((execution) => execution.status === 'running' || execution.status === 'cancelling'),
-    [executions],
-  );
-  useEffect(() => {
-    if (!hasActiveExecutions) return;
-    const timer = setInterval(() => {
-      fetchExecutions();
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [hasActiveExecutions, fetchExecutions]);
-
-  const handleCancel = useCallback(async (execution: ScriptExecution, graceSeconds: number) => {
-    try {
-      await requestScriptExecutionCancel({
-        executionId: execution.id,
-        graceSeconds,
-        errorFallback: t('executionHistory.errors.cancelFailed'),
-        noLongerCancellableMessage: t('executionHistory.errors.noLongerCancellable'),
-        onUnauthorized: () => void navigateTo('/login', { replace: true }),
-      });
-      await fetchExecutions();
-    } catch (err) {
-      handleActionError(err, t('executionHistory.errors.cancelFailed'));
-    }
-  }, [t, fetchExecutions]);
-
-  const handleViewDetails = (execution: ScriptExecution) => {
-    // Open immediately with the list row, then upgrade with the full record —
-    // the list endpoint omits stdout/stderr to keep its payload small.
-    setSelectedExecution(execution);
-    void (async () => {
-      try {
-        const response = await fetchWithAuth(`/scripts/executions/${execution.id}`);
-        if (!response.ok) {
-          if (response.status === 401) void navigateTo('/login', { replace: true });
-          return;
-        }
-        const detail = await response.json();
-        setSelectedExecution(prev =>
-          prev && prev.id === execution.id ? { ...prev, ...detail } : prev
-        );
-      } catch {
-        // Keep the list row; the modal still shows status/metadata.
-      }
-    })();
-  };
-
-  const handleCloseDetails = () => {
-    setSelectedExecution(null);
-  };
+    void fetchScript();
+  }, [fetchScript]);
 
   // #4885 — re-open the execute flow pre-filled with this execution's device
   // and the runtime parameters it was submitted with, instead of the operator
   // re-picking both from scratch.
   const handleRunAgain = (execution: ScriptExecution) => {
-    setSelectedExecution(null);
+    handleCloseDetails();
     setRunAgainSeed({
       deviceIds: [execution.deviceId],
       parameters: execution.parameters ?? {}
@@ -204,96 +157,114 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   ): Promise<ScriptExecuteResult> => {
     // Failures throw an ActionError (toast suppressed) to ScriptExecutionModal,
     // which renders them, or the per-target admission result, inline.
-    const admission = await postScriptExecute(
-      scriptId,
-      target,
-      parameters,
-      runAs,
-      t('scriptExecutionsPage.errors.execute'),
-    );
+    let admission: ScriptExecuteResult;
+    try {
+      admission = await postScriptExecute(
+        scriptId,
+        target,
+        parameters,
+        runAs,
+        t('scriptExecutionsPage.errors.execute'),
+      );
+    } catch (err) {
+      // The script may have started: the list says whether it did.
+      if (err instanceof UnknownOutcomeError) {
+        started(false);
+      }
+      throw err;
+    }
     const admittedTargets = admission.targets.filter(target => target.admission === 'admitted');
     if (admittedTargets.length > 0) {
-      await fetchExecutions();
-      // #4886 mirror — same post-run navigation as ScriptsPage's library run:
-      // a single-device run (which is what "Run again" always seeds) jumps to
-      // that device's Scripts tab with the new execution highlighted; a
-      // multi-device run has no single "the" device, so it stays on this
-      // execution-history page (already the right place) via a self-navigate
-      // that picks up the just-fetched row.
-      // Keep the modal (and its warnings, e.g. a refused group) visible.
-      if ((admission.warnings?.length ?? 0) > 0) return admission;
-      if (!isGroupTarget(target) && target.length === 1) {
-        void navigateTo(deviceScriptsHref(target[0]!, admittedTargets[0]?.executionId));
-      } else {
-        void navigateTo(scriptExecutionsHref(scriptId));
-      }
+      started(true);
+      followRun(scriptId, target, admission);
     }
     return admission;
   };
 
   usePageItemName(script?.name);
 
-  if (loading && !script) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('scriptExecutionsPage.loading')}</p>
-        </div>
-      </div>
-    );
-  }
+  const scriptFailure = typeof scriptRead === 'object' ? scriptRead : null;
+  // Runs that were read stay on screen without the script; with neither, the page is about the script.
+  const neither = !script && !runs.hadRuns;
 
-  if (error && executions.length === 0 && !script) {
+  const toolbar = ({ sort }: ListToolbarApi) => {
+    // The server filters by every status but `cancelling`.
+    const pageOnly = (look.query.trim() !== '' || look.period !== 'all' || Boolean(sort) || look.status === 'cancelling')
+      && runs.total !== null && runs.total > rows.length;
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <div className="mt-4 flex justify-center gap-3">
-          <a
-            href="/scripts"
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-          >
-            {t('scriptExecutionsPage.actions.backToScripts')}
-          </a>
-          <button
-            type="button"
-            onClick={() => {
-              fetchScript();
-              fetchExecutions();
-            }}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            {t('common:actions.retry')}
-          </button>
-        </div>
-      </div>
+      <>
+        <SearchBox
+          framed
+          value={look.query}
+          onChange={(query) => change({ query })}
+          scope={t('executionHistory.searchPlaceholder')}
+          wait={false}
+          testId="script-runs-search"
+        />
+        <FilterSelect
+          label={t('executionHistory.filters.statusLabel')}
+          value={look.status}
+          onChange={(event) => change({ status: event.target.value as ExecutionStatusFilter })}
+          className="w-full sm:w-36"
+        >
+          {EXECUTION_STATUS_FILTERS.map((status) => (
+            <option key={status} value={status}>
+              {status === 'all' ? t('executionHistory.filters.allStatus') : t(/* i18n-dynamic */ `executionHistory.status.${status}`)}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect
+          label={t('executionHistory.filters.dateLabel')}
+          value={look.period}
+          onChange={(event) => change({ period: event.target.value as RunsPeriod })}
+          className="w-full sm:w-36"
+        >
+          {RUN_PERIODS.map((period) => <option key={period} value={period}>{periodLabels[period]}</option>)}
+        </FilterSelect>
+        {pageOnly && (
+          <p role="status" data-testid="script-runs-page-only" className="order-last basis-full text-sm text-muted-foreground">
+            {t('executionHistory.pageOnly.note', { shown: arrangePage(rows, look, null).length, count: rows.length })}
+          </p>
+        )}
+      </>
     );
-  }
+  };
+  const periodLabels: Record<RunsPeriod, string> = {
+    all: t('executionHistory.filters.allTime'),
+    hour: t('executionHistory.filters.lastHour'),
+    day: t('executionHistory.filters.lastDay'),
+    week: t('executionHistory.filters.lastWeek'),
+    month: t('executionHistory.filters.lastMonth'),
+  };
 
   return (
     <div className="space-y-6">
+      {neither ? (
+        <RecordState
+          id={scriptId}
+          object={t('scriptEditPage.object')}
+          home={{ href: '/scripts', label: t('scriptExecutionsPage.actions.backToScripts') }}
+          copy={{ errorTitle: t('scriptExecutionsPage.errors.fetchScript') }}
+          status={scriptRead}
+          onRetry={scriptFailure?.kind === 'forbidden' ? undefined : () => {
+            setScriptRead('loading');
+            void fetchScript();
+            setAttempt((n) => n + 1);
+          }}
+          testId="script"
+        />
+      ) : (
+      <>
       <Breadcrumbs items={[
         { label: t('scriptExecutionsPage.breadcrumb.scripts'), href: '/scripts' },
         { label: script?.name || t('scriptExecutionsPage.breadcrumb.script'), href: `/scripts/${scriptId}` },
         { label: t('scriptExecutionsPage.breadcrumb.executions') }
       ]} />
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <a
-            href={`/scripts/${scriptId}`}
-            className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-            aria-label={t('scriptExecutionsPage.actions.backToScript')}
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </a>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('scriptExecutionsPage.title')}</h1>
-            <p className="text-muted-foreground">
-              {script?.name || t('common:states.loading')}
-            </p>
-          </div>
-        </div>
-        {script && (
+      <PageHeader
+        title={t('scriptExecutionsPage.title')}
+        badge={script && <ScriptScope orgId={script.orgId ?? null} partnerId={script.partnerId ?? null} isSystem={script.isSystem ?? false} />}
+        description={script?.name || (scriptRead === 'loading' ? t('common:states.loading') : undefined)}
+        actions={script && canRun && (
           <button
             type="button"
             onClick={() => { setRunAgainSeed(null); setShowExecuteModal(true); }}
@@ -303,12 +274,28 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
             {t('scriptExecutionsPage.actions.runScript')}
           </button>
         )}
-      </div>
+      />
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
+      {scriptFailure && !script && (scriptFailure.retryable ? (
+        <ReadFailed
+          variant="warning"
+          message={t('scriptExecutionsPage.errors.fetchScript')}
+          onRetry={fetchScript}
+          testId="script-unread"
+        />
+      ) : (
+        <p role="alert" className="text-sm text-muted-foreground" data-testid="script-unread">
+          {t('scriptExecutionsPage.errors.fetchScript')}
+          {scriptFailure.kind === 'forbidden' && <>. {t('common:shared.accessDenied.message')}</>}
+        </p>
+      ))}
+      {details.linkFailed && (
+        <ReadFailed
+          variant="warning"
+          message={t('scriptExecutionsPage.errors.openRun')}
+          onRetry={details.openLinkAgain}
+          testId="script-run-unread"
+        />
       )}
 
       {script && (
@@ -328,7 +315,7 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground">{t('common:labels.status')}</p>
-              <p className="text-sm font-medium capitalize">{script.status ? t(/* i18n-dynamic */ `scriptExecutionsPage.status.${script.status}`) : t('common:states.unknown')}</p>
+              <p className="text-sm font-medium capitalize">{t(/* i18n-dynamic */ `scriptExecutionsPage.status.${script.status ?? 'active'}`)}</p>
             </div>
           </div>
           {script.description && (
@@ -337,31 +324,65 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
         </div>
       )}
 
-      <ExecutionHistory
-        executions={executions}
-        onViewDetails={handleViewDetails}
-        onCancel={handleCancel}
-        permissions={permissions}
-        showScriptName={false}
-      />
+      </>
+      )}
 
-      {/* Execution Details Modal */}
-      {selectedExecution && (
+      {/* The list reads from the start, so the runs are asked for beside the script; it shows once there is something to show. */}
+      <div hidden={neither}>
+        <ExecutionHistory
+          key={attempt}
+          listOf="script"
+          listId="script-runs"
+          rows={rows}
+          columns={COLUMNS}
+          pageSizes={PAGE_SIZES}
+          source={runs.source}
+          sourceKey={runs.sourceKey}
+          refreshToken={runs.refreshToken}
+          selectionKey={runs.shownPath}
+          filterState={filterState}
+          legacySortKeys={LEGACY_RUN_SORTS}
+          sortsPageOnly
+          arrangeRows={(page, sort) => arrangePage(page, look, sort)}
+          nothingDrawn={(
+            <EmptyState
+              size="sm"
+              title={runs.total !== null && runs.total > rows.length ? t('executionHistory.pageOnly.empty') : t('executionHistory.empty')}
+              action={(
+                <button type="button" onClick={filterState.clearFilters} className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted">
+                  {t('common:list.states.clearFilters')}
+                </button>
+              )}
+              testId="script-runs-empty"
+            />
+          )}
+          states={{ empty: <EmptyState title={t('executionHistory.noneYet')} testId="script-runs-none" /> }}
+          toolbar={toolbar}
+          stop={stop}
+          onViewDetails={handleViewDetails}
+          onRunAgain={canRun && script ? handleRunAgain : undefined}
+          testId="script-runs"
+        />
+      </div>
+
+      {details.run && (
         <ExecutionDetails
-          execution={selectedExecution}
-          isOpen={true}
+          execution={details.run}
           onClose={handleCloseDetails}
-          onRunAgain={handleRunAgain}
-          onCancel={handleCancel}
-          permissions={permissions}
+          onRunAgain={canRun && script ? handleRunAgain : undefined}
+          onStop={canRun ? (run) => stop.ask([run], 'one') : undefined}
+          record={details.record}
+          onReadAgain={details.readAgain}
+          mayBeOld={details.mayBeOld}
         />
       )}
+      {stop.question}
 
       {/* Execute Modal */}
       {showExecuteModal && script && (
         <ScriptExecutionModal
           script={script}
-          sites={sites}
+          {...runSites}
           isOpen={true}
           onClose={handleCloseExecuteModal}
           onExecute={handleExecute}

@@ -1,5 +1,9 @@
 /**
- * Single service-layer path for creating `scripts` rows (#3245, #3262 review).
+ * Single service-layer path for creating `scripts` rows (#3245, #3262 review),
+ * and the one write guard plus write blocks for editing and deleting them
+ * (#7947): `PUT /scripts/:id`, `DELETE /scripts/:id` and `POST /scripts/bulk`
+ * all go through `authorizeScriptWrite`, `applyScriptUpdate`, `deleteScript`
+ * and `setScriptCategory` below.
  *
  * Both `POST /scripts` and the bundle importer (`services/scriptBundle`) write
  * through these helpers so the tenancy resolution, the partner-wide capability
@@ -8,7 +12,8 @@
  * lived only in route handlers with no service-layer chokepoint — this module
  * is that chokepoint. Do not add a second script-insert path that bypasses it.
  */
-import type { ScriptOrigin, ScriptParameterDefinition } from '@breeze/shared';
+import type { ScriptBulkCode, ScriptOrigin, ScriptParameterDefinition } from '@breeze/shared';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db';
 import {
   cutScriptVersion,
@@ -16,7 +21,7 @@ import {
   type ScriptVersionProvenance,
   type ScriptVersionTx,
 } from './scriptVersions';
-import { scripts } from '../db/schema';
+import { scriptExecutions, scripts } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import {
   canManagePartnerWidePolicies,
@@ -297,4 +302,267 @@ export async function insertScriptRow(
 
     return { ...script, version: cut.version, headVersionId: cut.id };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Edit and delete (#7947). The row routes (`PUT /scripts/:id`,
+// `DELETE /scripts/:id`) and `POST /scripts/bulk` share these, so a guard
+// cannot drift between one script and many.
+// ---------------------------------------------------------------------------
+
+export type ScriptRow = typeof scripts.$inferSelect;
+
+type ScriptReadAuth = Pick<AuthContext, 'canAccessOrg'>;
+type ScriptGuardAuth = Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess' | 'canAccessOrg'>;
+
+/**
+ * Why a write to one script is refused. `code` is the bulk skip code;
+ * `status` and `error` are what the row route answers, unchanged.
+ */
+export interface ScriptWriteRefusal {
+  code: ScriptBulkCode;
+  status: 403 | 404 | 409;
+  error: string;
+  activeExecutions?: number;
+}
+
+const SCRIPT_NOT_FOUND: ScriptWriteRefusal = { code: 'NOT_FOUND', status: 404, error: 'Script not found' };
+
+/**
+ * Reads a script under the caller's RLS context plus the app-layer org check.
+ * A system script is readable by everyone; an org script the caller cannot
+ * reach reads as missing. Soft-deleted rows read as missing unless
+ * `includeDeleted` (the bulk delete, so a re-run can answer `unchanged`).
+ */
+export async function getScriptWithOrgCheck(
+  scriptId: string,
+  auth: ScriptReadAuth,
+  opts: { includeDeleted?: boolean } = {}
+): Promise<ScriptRow | null> {
+  const [script] = await db
+    .select()
+    .from(scripts)
+    .where(opts.includeDeleted ? eq(scripts.id, scriptId) : and(eq(scripts.id, scriptId), isNull(scripts.deletedAt)))
+    .limit(1);
+
+  if (!script) {
+    return null;
+  }
+
+  // System scripts are accessible to all
+  if (script.isSystem) {
+    return script;
+  }
+
+  // Check org access for non-system scripts
+  if (script.orgId && !auth.canAccessOrg(script.orgId)) {
+    return null;
+  }
+
+  return script;
+}
+
+/**
+ * Shared guard for writes (PUT/DELETE) against an EXISTING partner-wide script
+ * (org_id NULL, partner_id set). Returns the error to send, or null when the
+ * write may proceed. One helper for both handlers so the rules can never drift
+ * between them (#3262 review):
+ * - System scope administers every partner's rows.
+ * - Cross-partner: RLS normally makes another partner's row invisible (the
+ *   read 404s first), but the app layer must not depend on row invisibility
+ *   alone — enforce same-partner ownership here too, as 404 (not 403, which
+ *   would leak that the script id exists).
+ * - Org-scope users of the owning partner see it read-only.
+ * - Within the partner, only a full-partner admin
+ *   (canManagePartnerWidePolicies) may write — same reasoning as the create
+ *   path: the script body runs as SYSTEM on every org under the partner.
+ */
+export function partnerWideScriptWriteError(
+  script: { orgId: string | null; partnerId: string | null },
+  auth: Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess'>
+): { error: string; status: 403 | 404 } | null {
+  if (script.orgId !== null || script.partnerId === null) {
+    return null; // not partner-wide — org/system guards elsewhere apply
+  }
+  if (auth.scope === 'system') {
+    return null;
+  }
+  if (script.partnerId !== auth.partnerId) {
+    return { error: 'Script not found', status: 404 };
+  }
+  if (auth.scope === 'organization') {
+    return { error: 'This script is shared across your organization and is read-only here', status: 403 };
+  }
+  if (!canManagePartnerWidePolicies(auth)) {
+    return { error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, status: 403 };
+  }
+  return null;
+}
+
+/**
+ * The write guard of `PUT` and `DELETE /scripts/:id`, in their order: the
+ * script must be readable (org check), a partner-wide script needs the
+ * partner-wide capability, and a system script is read-only outside system
+ * scope. Reads the script's CURRENT row, never a snapshot.
+ */
+export async function authorizeScriptWrite(
+  scriptId: string,
+  auth: ScriptGuardAuth,
+  opts: { includeDeleted?: boolean } = {}
+): Promise<{ script: ScriptRow } | { refusal: ScriptWriteRefusal }> {
+  const script = await getScriptWithOrgCheck(scriptId, auth, opts);
+  if (!script) {
+    return { refusal: SCRIPT_NOT_FOUND };
+  }
+
+  // Partner-wide records belong to the MSP — ownership, read-only, and
+  // capability rules live in partnerWideScriptWriteError (#3262). Someone who
+  // cannot create a partner-wide script must not be able to edit or delete
+  // one either.
+  const partnerWideErr = partnerWideScriptWriteError(script, auth);
+  if (partnerWideErr) {
+    return {
+      refusal: partnerWideErr.status === 404
+        ? { ...SCRIPT_NOT_FOUND, error: partnerWideErr.error }
+        : { code: 'PARTNER_WIDE_FORBIDDEN', status: 403, error: partnerWideErr.error },
+    };
+  }
+  // Cannot edit or delete system scripts unless system scope
+  if (script.isSystem && auth.scope !== 'system') {
+    return { refusal: { code: 'SYSTEM_SCRIPT_READ_ONLY', status: 403, error: 'System scripts are read-only' } };
+  }
+  return { script };
+}
+
+/**
+ * The write block of `PUT /scripts/:id`: applies `updates` and, when a field a
+ * run consumes changed, cuts a new version AFTER the update so the version
+ * snapshots the after-image. `updates` must never carry `version`
+ * (cutScriptVersion owns it). Null when the UPDATE matched no row (RLS USING,
+ * or a concurrent soft-delete).
+ */
+export async function applyScriptUpdate(
+  scriptId: string,
+  updates: Record<string, unknown>,
+  opts: { versionChanged: boolean; actorUserId: string }
+): Promise<(ScriptRow & { version: number }) | null> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(scripts)
+      .set(updates)
+      .where(eq(scripts.id, scriptId))
+      .returning();
+
+    if (!row) return null;
+
+    const cut = opts.versionChanged
+      ? await cutScriptVersion(tx, {
+          scriptId,
+          provenance: {
+            origin: 'human',
+            changelog: null,
+            createdBy: opts.actorUserId
+          }
+        })
+      : null;
+
+    return { ...row, version: cut?.version ?? row.version };
+  });
+}
+
+export type ScriptDeleteOutcome =
+  | { outcome: 'deleted'; script: ScriptRow }
+  | { outcome: 'already_deleted'; script: ScriptRow | null }
+  | { refusal: ScriptWriteRefusal };
+
+/**
+ * Soft-deletes one script after the write guard and the active-execution
+ * check. `already_deleted` is a script the caller may write that is already
+ * gone: read with `includeDeleted`, or lost to a concurrent delete. The row
+ * route answers it as 404 (as before); the bulk route as `unchanged`.
+ */
+export async function deleteScript(
+  scriptId: string,
+  auth: ScriptGuardAuth,
+  opts: { includeDeleted?: boolean } = {}
+): Promise<ScriptDeleteOutcome> {
+  const guard = await authorizeScriptWrite(scriptId, auth, opts);
+  if ('refusal' in guard) return guard;
+  const { script } = guard;
+  if (script.deletedAt) {
+    return { outcome: 'already_deleted', script };
+  }
+
+  // Check for active executions
+  const activeStatuses = ['pending', 'queued', 'running'] as const;
+  const [active] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(scriptExecutions)
+    .where(
+      and(
+        eq(scriptExecutions.scriptId, scriptId),
+        inArray(scriptExecutions.status, [...activeStatuses])
+      )
+    );
+  const activeCount = Number(active?.count ?? 0);
+  if (activeCount > 0) {
+    return {
+      refusal: {
+        code: 'ACTIVE_EXECUTIONS',
+        status: 409,
+        error: 'Cannot delete script with active executions',
+        activeExecutions: activeCount,
+      },
+    };
+  }
+
+  // Soft delete: a hard `DELETE` throws an FK violation once the script has
+  // any execution history (script_executions / batches reference it), so we
+  // stamp deletedAt instead. Script listing/lookup paths filter
+  // `deletedAt IS NULL` to hide it; execution-history joins intentionally do
+  // not, so past runs still show the script name. The `isNull` guard in the
+  // WHERE makes a concurrent re-delete a genuine no-op the row-count catches.
+  const [deleted] = await db
+    .update(scripts)
+    .set({ deletedAt: new Date() })
+    .where(and(eq(scripts.id, scriptId), isNull(scripts.deletedAt)))
+    .returning({ id: scripts.id });
+
+  if (!deleted) {
+    return { outcome: 'already_deleted', script: null };
+  }
+  return { outcome: 'deleted', script };
+}
+
+export type ScriptCategoryOutcome =
+  | { outcome: 'updated'; script: ScriptRow & { version: number } }
+  | { outcome: 'unchanged'; script: ScriptRow }
+  | { refusal: ScriptWriteRefusal };
+
+/**
+ * `PUT /scripts/:id { category }` for one script of a bulk request: the same
+ * write guard and write block. A category is not part of what a run consumes,
+ * so no version is cut. A script already in `category` is `unchanged` and is
+ * not written.
+ */
+export async function setScriptCategory(
+  scriptId: string,
+  auth: ScriptGuardAuth,
+  category: string,
+  actorUserId: string
+): Promise<ScriptCategoryOutcome> {
+  const guard = await authorizeScriptWrite(scriptId, auth);
+  if ('refusal' in guard) return guard;
+  if (guard.script.category === category) {
+    return { outcome: 'unchanged', script: guard.script };
+  }
+  const updated = await applyScriptUpdate(
+    scriptId,
+    { category, updatedAt: new Date() },
+    { versionChanged: false, actorUserId }
+  );
+  if (!updated) {
+    return { refusal: SCRIPT_NOT_FOUND };
+  }
+  return { outcome: 'updated', script: updated };
 }

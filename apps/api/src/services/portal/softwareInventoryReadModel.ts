@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { devices, softwareInventory } from '../../db/schema';
+import { devices, deviceSoftwareInventoryState, softwareInventory } from '../../db/schema';
+import { inventoryStateJoin, softwareLastSeen } from '../softwareInventoryFreshness';
 
 // W04 (#7734): closed software projection; the organization comes from portalAuth.
 // No deviceSoftware, raw row spreading, or system-context escalation.
@@ -17,7 +18,7 @@ const columns = () => ({
   version: softwareInventory.version,
   vendor: softwareInventory.vendor,
   installDate: softwareInventory.installDate,
-  lastSeen: softwareInventory.lastSeen,
+  lastSeen: softwareLastSeen(),
 });
 const project = (row: SoftwareRow) => ({
   name: row.name,
@@ -52,9 +53,10 @@ export async function softwareInventorySummary(orgId: string, args: PageArgs) {
       vendor: softwareInventory.vendor,
       // Summary groups by name/version/vendor: earliest install, latest observation.
       installDate: sql<string | null>`min(${softwareInventory.installDate})`.mapWith(softwareInventory.installDate),
-      lastSeen: sql<Date | null>`max(${softwareInventory.lastSeen})`.mapWith(softwareInventory.lastSeen),
+      lastSeen: sql<Date | null>`max(${softwareLastSeen()})`.mapWith(softwareInventory.lastSeen),
     }).from(softwareInventory)
       .innerJoin(devices, eq(devices.id, softwareInventory.deviceId))
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
       .where(orgCondition(orgId))
       .groupBy(softwareInventory.name, softwareInventory.version, softwareInventory.vendor)
       .orderBy(...SUMMARY_GROUP_ORDER)
@@ -78,7 +80,8 @@ export async function softwareInventoryDevicePage(orgId: string, deviceId: strin
     db.select({ total: sql<number>`count(*)::int` }).from(softwareInventory)
       .innerJoin(devices, eq(devices.id, softwareInventory.deviceId)).where(condition),
     db.select(columns()).from(softwareInventory)
-      .innerJoin(devices, eq(devices.id, softwareInventory.deviceId)).where(condition)
+      .innerJoin(devices, eq(devices.id, softwareInventory.deviceId))
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin()).where(condition)
       .orderBy(asc(softwareInventory.name), asc(softwareInventory.version), asc(softwareInventory.vendor), asc(softwareInventory.id))
       .limit(args.limit).offset((args.page - 1) * args.limit),
   ]);

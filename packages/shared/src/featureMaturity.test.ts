@@ -28,7 +28,6 @@ const PINNED_HIDDEN = [
   'backup_vm_restore_new',
   'backup_instant_boot',
   'hp_warranty_collection',
-  'remote_multi_monitor',
 ];
 
 const PINNED_BETA = [
@@ -92,7 +91,7 @@ describe('feature maturity registry', () => {
 
   it('lists every key exactly once across hidden and beta', () => {
     expect([...FEATURE_KEYS]).toEqual([...PINNED_HIDDEN, ...PINNED_BETA]);
-    expect(Object.keys(FEATURE_MATURITY)).toHaveLength(54);
+    expect(Object.keys(FEATURE_MATURITY)).toHaveLength(53);
   });
 
   it('pins the docs-only keys, all of them beta', () => {
@@ -216,6 +215,20 @@ describe('partner-previewable keys', () => {
     expect(effectivePreviewKeys([], ['device_list_v2'])).toEqual([]);
   });
 
+  it('the viewer display picker (remote_multi_monitor) is generally available: no registry entry, not previewable (#15033)', () => {
+    expect(isFeatureKey('remote_multi_monitor')).toBe(false);
+    expect(featureMaturity('remote_multi_monitor')).toBe('ga');
+    expect(isPartnerPreviewable('remote_multi_monitor')).toBe(false);
+    // A stored grant left over from the preview adds nothing, and takes nothing from the others.
+    expect(effectivePreviewKeys([], ['remote_multi_monitor'])).toEqual([]);
+    expect(effectivePreviewKeys([], ['remote_multi_monitor', 'asset_circuits'])).toEqual(['asset_circuits']);
+    // A server that still names it in BREEZE_PREVIEW_FEATURES keeps its other previews.
+    expect(parsePreviewFeatures('remote_multi_monitor,asset_circuits')).toEqual({
+      keys: ['asset_circuits'],
+      ignored: ['remote_multi_monitor'],
+    });
+  });
+
   it('isPartnerPreviewable is false for beta, GA, unknown and prototype names', () => {
     for (const value of ['linux_agent', 'devices', 'toString', 'nope', '', null, undefined, 42]) {
       expect(isPartnerPreviewable(value)).toBe(false);
@@ -243,11 +256,11 @@ describe('partner-previewable keys', () => {
     // Registry order wins over input order; a key in both sets appears once; prototype names are not keys.
     expect(
       effectivePreviewKeys(
-        ['remote_multi_monitor'],
-        ['remote_multi_monitor', 'asset_circuits', 'toString'],
-        ['asset_circuits', 'remote_multi_monitor'],
+        ['asset_circuits'],
+        ['asset_circuits', 'device_compare', 'toString'],
+        ['device_compare', 'asset_circuits'],
       ),
-    ).toEqual(['asset_circuits', 'remote_multi_monitor']);
+    ).toEqual(['device_compare', 'asset_circuits']);
     // The default previewable list is PARTNER_PREVIEWABLE_FEATURE_KEYS.
     expect(effectivePreviewKeys([], new Set<string>(PARTNER_PREVIEWABLE_FEATURE_KEYS))).toEqual([
       ...PARTNER_PREVIEWABLE_FEATURE_KEYS,

@@ -758,3 +758,71 @@ describe('customFields routes', () => {
   });
 
 });
+
+describe('customFields routes: what a request names', () => {
+  let app: Hono;
+  const asPartner = () =>
+    vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+      c.set('auth', {
+        user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+        scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'all',
+        accessibleOrgIds: [ORG_ID], canAccessOrg: (orgId: string) => orgId === ORG_ID,
+      });
+      return next();
+    });
+  const send = (method: string, path: string, body: unknown) =>
+    app.request(path, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' }, body: JSON.stringify(body) });
+  const field = { name: 'Tier', fieldKey: 'tier', type: 'text' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    asPartner();
+    app = new Hono();
+    app.route('/custom-fields', customFieldRoutes);
+  });
+
+  it('refuses "one organization" without the organization, and creates nothing', async () => {
+    const res = await send('POST', '/custom-fields', { ...field, ownerScope: 'organization' });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/organization/i);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses "all organizations" together with one organization', async () => {
+    const res = await send('POST', '/custom-fields', { ...field, ownerScope: 'partner', orgId: ORG_ID });
+    expect(res.status).toBe(400);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('creates it for the organization that is named', async () => {
+    const values = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeField()]) });
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+    const res = await send('POST', '/custom-fields', { ...field, ownerScope: 'organization', orgId: ORG_ID });
+    expect(res.status).toBe(201);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, partnerId: null }));
+  });
+
+  it('refuses limits that no value can keep', async () => {
+    const res = await send('POST', '/custom-fields', { ...field, ownerScope: 'organization', orgId: ORG_ID, options: { minLength: 9, maxLength: 2 } });
+    expect(res.status).toBe(400);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new pattern that cannot be checked, but keeps one that is already stored', async () => {
+    const options = { pattern: '(?=x)y' };
+    const created = await send('POST', '/custom-fields', { ...field, ownerScope: 'organization', orgId: ORG_ID, options });
+    expect(created.status).toBe(400);
+
+    const stored = (row: unknown) =>
+      vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [row] }) }) } as any);
+    stored(makeField());
+    expect((await send('PATCH', `/custom-fields/${FIELD_ID_1}`, { options })).status).toBe(400);
+    expect(db.update).not.toHaveBeenCalled();
+
+    stored(makeField({ options }));
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: () => ({ where: () => ({ returning: async () => [makeField({ options })] }) }),
+    } as any);
+    expect((await send('PATCH', `/custom-fields/${FIELD_ID_1}`, { name: 'New', options })).status).toBe(200);
+  });
+});

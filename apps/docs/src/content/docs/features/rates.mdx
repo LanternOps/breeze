@@ -14,7 +14,8 @@ Rates is where you price the time your technicians log against tickets. Open **S
 The Rates screen is one grid: **rows are billing profiles, columns are work types**, plus a required **All other work** column that every profile has. Each cell shows how that profile prices that work type -- `$150`, `Included`, `Non-billable`, or `$225 · 1 h min` when a minimum applies. A work-type cell the profile does not name shows the **All other work** outcome, marked *inherits*. Click a cell or the profile's name to open that profile's editor.
 
 - The **column header menu** renames or archives a work type, or adds a new one.
-- The **row menu** clones a profile, sets it as your default for its currency, or archives it. The default profile cannot be archived.
+- The **row menu** clones a profile, sets it as your default for its currency, or archives it, and shows how many organizations use it. The default profile cannot be archived.
+- **Archived billing profiles** below the grid lists the profiles you archived, and restores one. Organizations that still have it assigned get its rates again.
 - **Rounding** and **currency** are set once per profile (per row), not per column.
 
 ## Work types
@@ -27,7 +28,7 @@ Work-type names are case-insensitive within your partner, so "On-site" and "ON-S
 
 A ticket category can name a **default work type**, set in the category editor under **Settings → Ticketing**. When a technician logs time on a ticket without picking one, Breeze stamps the category's default on the entry as it is saved -- on the server, so this applies no matter how the entry was created (quick-add, timer, mobile, the AI tools, or the Outlook add-in). Picking a work type explicitly always wins over the category default. Clearing the work type on an entry that already has one removes it outright; it does not re-apply the category default.
 
-Archiving a work type removes it from pickers for new entries but never changes historical entries -- they keep the label they were stamped with, shown marked *(archived)*. Archiving also clears it as the default on any category that named it, so Breeze never stamps a work type the pickers no longer offer.
+Archiving a work type removes it from pickers for new entries but never changes historical entries -- they keep the label they were stamped with, shown marked *(archived)*. Archiving also clears it as the default on any category that named it, so Breeze never stamps a work type the pickers no longer offer. **Restore** in the list of work types brings one back; the category defaults do not come back with it.
 
 ## Which profile an organization uses
 
@@ -74,7 +75,7 @@ Because the outcome is stamped, not linked:
 
 ## Deviating from a profile
 
-A technician can override what a profile would have priced an entry at -- typing a different rate, changing the billable flag, or hand-setting a minimum -- but only with the **`time_entries:manage_billing`** permission. Without it, the rate field on a time entry is read-only. Partner Admins hold this permission by default (via their `*:*` role); grant it to other roles from **Settings → Users & Roles** if your billing clerks or senior technicians need to price entries by hand.
+A technician can override what a profile would have priced an entry at -- typing a different rate, changing the billable flag, or hand-setting a minimum -- but only with the **`time_entries:manage_billing`** permission. Without it, the rate field on a time entry is read-only. Partner Admins hold this permission by default (via their `*:*` role); grant it to other roles from **Settings → Roles** if your billing clerks or senior technicians need to price entries by hand.
 
 An entry priced this way is flagged as **overridden**, which is how the billing approval queue tells hand-priced entries apart from ones a profile priced automatically.
 

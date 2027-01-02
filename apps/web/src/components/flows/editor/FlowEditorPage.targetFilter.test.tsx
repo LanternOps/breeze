@@ -25,7 +25,7 @@ vi.mock('../../../stores/featuresStore', () => ({ useFlowsGate: () => ({ enabled
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string) => r === 'automations' }),
 }));
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel?: (s: unknown) => unknown) => {
     const st = { user: { canManagePartnerWide: false } };
     return sel ? sel(st) : st;
@@ -75,7 +75,8 @@ const SCRIPT = '33333333-3333-4333-8333-333333333333';
 const BLANK: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] };
 const base: FlowFormValues = {
   name: 'Nightly cleanup',
-  trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+  triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+  quietPeriodMinutes: 60,
   target: { kind: 'target', target: { type: 'all' } },
   actions: [{ type: 'run_script', scriptId: SCRIPT, whenOffline: 'queue' }],
   onFailure: { mode: 'stop' },

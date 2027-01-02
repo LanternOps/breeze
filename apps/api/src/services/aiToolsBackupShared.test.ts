@@ -52,6 +52,14 @@ function mockSnapshotThenSourceDevice(snapshot: Record<string, unknown> | undefi
 describe('loadSnapshotWithSiteAccess', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('explains why a private checkpoint cannot be restored even after the series ends', async () => {
+    mockSnapshotThenSourceDevice({...snapshotRow, coverageKind: 'seed_checkpoint',
+      metadata: {privateSeedCheckpoint: true}, seedSeriesId: null}, 'site-A');
+    expect(await loadSnapshotWithSiteAccess(makeAuth(['site-A']), 's1')).toEqual({
+      error: 'This checkpoint contains only part of a backup and cannot be restored. Choose a complete backup.',
+    });
+  });
+
   it('selects checkpoint coverage for authorized restore tools', async () => {
     mockSnapshotThenSourceDevice({ ...snapshotRow, coverageKind: 'seed_checkpoint' }, 'site-A');
     await loadSnapshotWithSiteAccess(makeAuth(['site-A']), 's1');

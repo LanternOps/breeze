@@ -40,6 +40,7 @@ function renderRow(allocation: QuoteOrderLine, canFulfill = true, onChanged = vi
         <QuoteOrderAllocationRow
           quoteId="q-1"
           allocation={allocation}
+          lineTitle="Laptop"
           vendorLabel="TD SYNNEX"
           orderRef="PO-9"
           colSpan={5}
@@ -111,10 +112,13 @@ describe('QuoteOrderAllocationRow', () => {
     expect(mocks.updateQuoteOrderLine).not.toHaveBeenCalled();
   });
 
-  it('cancels an allocation', async () => {
+  it('asks before it cancels an allocation, and names the line', async () => {
     const onChanged = renderRow(alloc());
 
     await userEvent.click(screen.getByTestId('quote-order-breakdown-cancel-a-1'));
+    expect(screen.getByTestId('quote-order-breakdown-cancel-dialog-a-1')).toHaveTextContent('Laptop');
+    expect(mocks.updateQuoteOrderLine).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('quote-order-breakdown-cancel-confirm-a-1'));
 
     await waitFor(() => expect(mocks.updateQuoteOrderLine).toHaveBeenCalledTimes(1));
     expect(mocks.updateQuoteOrderLine).toHaveBeenCalledWith('q-1', 'ord-1', 'a-1', { cancelled: true });
@@ -208,6 +212,18 @@ describe('QuoteOrderTrackingDialog', () => {
     expect(screen.getByLabelText('Vendor')).toHaveValue('');
   });
 
+  it('says how many selected lines were left out, and nothing when none were', () => {
+    const view = (leftOut: number) => (
+      <QuoteOrderTrackingDialog open quoteId="q-1" candidates={candidates} leftOut={leftOut} onClose={vi.fn()} onChanged={vi.fn()} />
+    );
+    const { rerender } = render(view(0));
+    expect(screen.queryByTestId('quote-order-tracking-left-out')).not.toBeInTheDocument();
+    rerender(view(1));
+    expect(screen.getByTestId('quote-order-tracking-left-out')).toHaveTextContent('1 selected line was left out because it is already on order.');
+    rerender(view(3));
+    expect(screen.getByTestId('quote-order-tracking-left-out')).toHaveTextContent('3 selected lines were left out');
+  });
+
   it('refuses to submit a non-positive quantity', async () => {
     render(
       <QuoteOrderTrackingDialog open quoteId="q-1" candidates={candidates} onClose={vi.fn()} onChanged={vi.fn()} />,
@@ -215,6 +231,8 @@ describe('QuoteOrderTrackingDialog', () => {
     await userEvent.clear(screen.getByTestId('quote-order-tracking-qty-l-1'));
     await userEvent.type(screen.getByTestId('quote-order-tracking-qty-l-1'), '0');
     expect(screen.getByTestId('quote-order-tracking-submit')).toBeDisabled();
+    expect(screen.getByTestId('quote-order-tracking-submit')).toHaveAccessibleDescription('Enter a quantity above 0 for Laptop.');
+    expect(screen.getByTestId('quote-order-tracking-qty-l-1')).toBeInvalid();
     expect(mocks.createQuoteOrder).not.toHaveBeenCalled();
   });
 });

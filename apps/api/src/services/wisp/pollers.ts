@@ -45,6 +45,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { wispEnabled } from '../../config/env';
 import { publishEvent } from '../eventBus';
+import { stableEventId } from '../eventIds';
 import { getRedis } from '../redis';
 import { captureException } from '../sentry';
 import { updateConcern, upsertConcern } from './concerns';
@@ -80,16 +81,12 @@ export function ticketStaleWindow(
 }
 
 /**
- * Stable logical id for one ticket crossing one threshold. The event bus
- * requires a UUID, so the logical key `ticket-stale:<ticketId>:<staleHours>` is
- * hashed into a name-based (version 5 shaped) UUID.
+ * Stable logical id for one crossing: the ticket, the threshold and the last
+ * update the staleness counts from. A ticket that is worked on and goes stale
+ * again later is another crossing.
  */
-export function ticketStaleEventId(ticketId: string, staleHours: number): string {
-  const h = createHash('sha1').update(`ticket-stale:${ticketId}:${staleHours}`).digest();
-  h[6] = ((h[6] ?? 0) & 0x0f) | 0x50;
-  h[8] = ((h[8] ?? 0) & 0x3f) | 0x80;
-  const x = h.subarray(0, 16).toString('hex');
-  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
+export function ticketStaleEventId(ticketId: string, staleHours: number, updatedAt: Date): string {
+  return stableEventId('ticket.stale', ticketId, staleHours, updatedAt);
 }
 
 type StaleTicketRow = { id: string; org_id: string; updated_at: Date | string };
@@ -138,7 +135,7 @@ export async function pollStaleTickets(
   let published = 0;
   for (const row of rows) {
     const updatedAt = toUtcDate(row.updated_at);
-    const eventId = ticketStaleEventId(row.id, staleHours);
+    const eventId = ticketStaleEventId(row.id, staleHours, updatedAt);
     // Effectively-once across the overlapping windows: the first tick to see a
     // crossing claims its eventId; the next tick skips it. Without Redis the
     // poller still publishes (at least once) rather than dropping crossings.

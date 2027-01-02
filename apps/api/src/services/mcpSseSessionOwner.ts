@@ -18,15 +18,22 @@ import { sharedStateUsesRedis } from './sharedStateBackend';
 import { warnRedisStoreError } from './redisStoreWarning';
 import { UUID_REGEX } from '../utils/uuid';
 
-/** Same lifetime as the in-memory session (SESSION_TTL_MS in routes/mcpServer.ts). */
-const OWNER_TTL_MS = 30 * 60 * 1000;
+/** How often the stream writes a keep-alive ping; each one renews the record. */
+export const SSE_KEEPALIVE_INTERVAL_MS = 30_000;
+/**
+ * Three keep-alives (#14376): a stream that stays open keeps its record however
+ * long it lives, and a record whose stream ended without a delete (a killed
+ * process) goes 90 s after its last keep-alive. Until then the lookup reads the
+ * instance registry, which stops naming a dead process within its owner key's TTL.
+ */
+const OWNER_TTL_MS = 3 * SSE_KEEPALIVE_INTERVAL_MS;
 const OWNER_KEY_PREFIX = 'mcp:sse-owner:';
 
 function ownerKey(sessionId: string): string {
   return `${OWNER_KEY_PREFIX}${sessionId}`;
 }
 
-/** Record that this process holds the stream. Never throws. */
+/** Record, or renew on a keep-alive, that this process holds the stream. Never throws. */
 export async function recordSseSessionOwner(sessionId: string, principalKey: string): Promise<void> {
   if (!sharedStateUsesRedis()) return;
   try {

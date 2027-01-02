@@ -6,6 +6,7 @@ import {
   LEGACY_DEPLOY_HASH_MAX_IDS,
   SelectionHandoffError,
   deployHandoffPath,
+  deployDevicesPath,
   parseDeployHash,
   putSelection,
   takeSelection,
@@ -111,6 +112,14 @@ describe('selectionHandoff', () => {
       expect(LEGACY_DEPLOY_HASH_MAX_IDS).toBe(200);
       expect(parseDeployHash(`#deploy=${ids.join(',')}`)).toEqual({ kind: 'ids', ids });
       expect(parseDeployHash('deploy=dev-a,dev-b')).toEqual({ kind: 'ids', ids: ['dev-a', 'dev-b'] });
+    });
+
+    it('carries the organization of the devices, and reads it back', () => {
+      const path = deployDevicesPath(['dev-a', 'dev-b'], 'org-1');
+      expect(path).toBe('/software#deploy=dev-a,dev-b&org=org-1');
+      expect(parseDeployHash(path.slice(path.indexOf('#')))).toEqual({ kind: 'ids', ids: ['dev-a', 'dev-b'], orgId: 'org-1' });
+      expect(deployDevicesPath(['dev-a'])).toBe('/software#deploy=dev-a');
+      expect(parseDeployHash('#deploy=&org=org-1')).toBeNull();
     });
 
     it('is null for any other hash or an empty one', () => {

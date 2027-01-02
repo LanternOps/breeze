@@ -39,6 +39,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -109,7 +110,7 @@ describe('service_checks', () => {
   it('cursor carries timestamp::text and the next page uses keysetBefore', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([checkRow(1), checkRow(2, '2026-11-09 08:00:00')]).mockResolvedValueOnce([]);
-    const pager = await serviceChecksAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await serviceChecksAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.nextCursor).not.toBeNull();
     await pager(first.nextCursor);

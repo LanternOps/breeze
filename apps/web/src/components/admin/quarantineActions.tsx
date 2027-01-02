@@ -1,6 +1,6 @@
 /**
  * Approve and Deny of a quarantined device, shared by the Quarantined Devices
- * page's list and its table: `POST /agents/:id/approve` and
+ * page's list: `POST /agents/:id/approve` and
  * `POST /agents/:id/deny`, each through runAction so a failure is toasted.
  */
 import { useRef, useState } from 'react';
@@ -22,7 +22,7 @@ export function ReasonBadge({ reason }: { reason: string | null | undefined }) {
 }
 
 /**
- * Approve and Deny, for either list. Both go through runAction so a failure is
+ * Approve and Deny. Both go through runAction so a failure is
  * toasted (#3531). Deny asks first; on failure its dialog stays open for a
  * retry or cancel, and the list is not read again as if the action succeeded.
  */
@@ -40,6 +40,9 @@ export function useQuarantineActions(onChanged: () => void | Promise<void>) {
     try {
       await runAction({
         request: () => fetchWithAuth(`/agents/${device.id}/approve`, { method: 'POST' }),
+        successMessage: device.hostname
+          ? t('admin.quarantinedDevices.success.approve', { hostname: device.hostname })
+          : t('admin.quarantinedDevices.success.approveNoName'),
         errorFallback: t('admin.quarantinedDevices.errors.approve'),
         onUnauthorized: handleSessionExpired,
       });
@@ -61,6 +64,9 @@ export function useQuarantineActions(onChanged: () => void | Promise<void>) {
     try {
       await runAction({
         request: () => fetchWithAuth(`/agents/${device.id}/deny`, { method: 'POST' }),
+        successMessage: device.hostname
+          ? t('admin.quarantinedDevices.success.deny', { hostname: device.hostname })
+          : t('admin.quarantinedDevices.success.denyNoName'),
         errorFallback: t('admin.quarantinedDevices.errors.deny'),
         onUnauthorized: handleSessionExpired,
       });
@@ -99,5 +105,5 @@ export function useQuarantineActions(onChanged: () => void | Promise<void>) {
     />
   );
 
-  return { approve, requestDeny: setDenyTarget, busyId, denyDialog };
+  return { approve, requestDeny: setDenyTarget, denyDialog };
 }

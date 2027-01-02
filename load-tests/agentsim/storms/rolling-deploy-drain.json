@@ -1,0 +1,35 @@
+{
+  "name": "rolling-deploy-drain",
+  "description": "A rolling deploy of two API processes with the server-paced drain (W5c, #14262), then the rebalance onto the process that came back last. Per process: the deploy tool's drain inside its container (node dist/scripts/api-drain.cjs drain, 120 s window: /health/serving withdrawn, then the agents get the drain frame and a 1001 close in paced batches), a stop and a start. Then a shed of STORM_SHED_COUNT sockets on api-2, which holds every agent by then, so the proxy's round robin spreads them over both. Needs the multi-API topology and STORM_API_1, STORM_API_2 (container names) and STORM_SHED_COUNT (the agent count) exported; storm.sh resolves only a one-process stack. Compare the per-process accept rates (rate of each process's http_requests_total for the agent WebSocket route) with the steady state: the L2d gate is no process above twice its steady rate.",
+  "events": [
+    {
+      "name": "drain-api-2",
+      "at": "3m",
+      "hold": "2m30s",
+      "recovery": "2m",
+      "start": [{ "exec": ["docker", "exec", "${STORM_API_2}", "node", "dist/scripts/api-drain.cjs", "drain", "--window-ms", "120000"] }],
+      "end": [
+        { "exec": ["docker", "stop", "--time", "60", "${STORM_API_2}"] },
+        { "exec": ["docker", "start", "${STORM_API_2}"] }
+      ]
+    },
+    {
+      "name": "drain-api-1",
+      "at": "9m30s",
+      "hold": "2m30s",
+      "recovery": "2m",
+      "start": [{ "exec": ["docker", "exec", "${STORM_API_1}", "node", "dist/scripts/api-drain.cjs", "drain", "--window-ms", "120000"] }],
+      "end": [
+        { "exec": ["docker", "stop", "--time", "60", "${STORM_API_1}"] },
+        { "exec": ["docker", "start", "${STORM_API_1}"] }
+      ]
+    },
+    {
+      "name": "rebalance",
+      "at": "16m",
+      "hold": "2m30s",
+      "recovery": "2m",
+      "start": [{ "exec": ["docker", "exec", "${STORM_API_2}", "node", "dist/scripts/api-drain.cjs", "shed", "${STORM_SHED_COUNT}", "--window-ms", "120000"] }]
+    }
+  ]
+}

@@ -48,10 +48,10 @@ function buildApp(): Hono {
   return app;
 }
 
-async function orgUserToken(partnerId: string, orgId: string): Promise<string> {
+async function orgUserToken(partnerId: string, orgId: string, permissions = READ_AND_EXECUTE): Promise<string> {
   const user = await createUser({ partnerId, orgId, email: `org-${randomUUID()}@example.com` });
   const role = await createRole({ scope: 'organization', orgId, partnerId });
-  await grantRolePermissions(role.id, READ_AND_EXECUTE);
+  await grantRolePermissions(role.id, permissions);
   await assignUserToOrganization(user.id, orgId, role.id);
   return createAccessToken({
     sub: user.id,
@@ -346,6 +346,33 @@ describe('device command history is scoped to the current organization', () => {
       .from(deviceCommands)
       .where(eq(deviceCommands.id, queuedRemoval));
     expect(row?.status).toBe('pending');
+  });
+
+  it('the parameters and failure text of a script command need scripts:read', async () => {
+    const f = await seed();
+    const app = buildApp();
+    const id = await insertCommand(f.deviceId, {
+      type: 'script', status: 'failed', submittedOrgId: f.sourceOrg.id,
+      payload: { scriptId: randomUUID(), parameters: { path: 'C:/Temp' } },
+      result: { status: 'failed', exitCode: 3, stdout: 'output', error: 'boom' },
+    });
+    type Row = { payload: { parameters: unknown }; result: { exitCode: number; stdout: string; error: unknown } };
+    const read = async (token: string): Promise<Row[]> => {
+      const headers = { Authorization: `Bearer ${token}` };
+      const list = await app.request(`/devices/${f.deviceId}/commands`, { headers });
+      const single = await app.request(`/devices/${f.deviceId}/commands/${id}`, { headers });
+      expect([list.status, single.status]).toEqual([200, 200]);
+      return [((await list.json()) as { data: Row[] }).data[0]!, ((await single.json()) as { data: Row }).data];
+    };
+
+    for (const row of await read(await orgUserToken(f.partner.id, f.sourceOrg.id))) {
+      expect(row).toMatchObject({ payload: { parameters: null }, result: { exitCode: 3, error: null } });
+    }
+    const reader = await orgUserToken(f.partner.id, f.sourceOrg.id, [...READ_AND_EXECUTE, { resource: 'scripts', action: 'read' }]);
+    for (const row of await read(reader)) {
+      expect(row).toMatchObject({ payload: { parameters: { path: 'C:/Temp' } }, result: { exitCode: 3, error: 'boom' } });
+      expect(row.result.stdout).toContain('omitted');
+    }
   });
 
   it('the last-scan summary, mark-failed and the cleanup catalogue poll follow the same rule', async () => {

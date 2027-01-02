@@ -1,5 +1,5 @@
-import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import AutopayListPage from './AutopayListPage';
@@ -16,6 +16,7 @@ beforeEach(() => {
 it('does not label all-skipped bulk failure as success and retains per-org reason', async () => {
   render(<AutopayListPage />);
   fireEvent.click(await screen.findByTestId('autopay-send-now'));
+  fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
   expect(await screen.findByTestId('autopay-bulk-result')).toHaveTextContent('No billing contact email is available');
   expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'success')).toBe(false);
   const call = vi.mocked(fetchWithAuth).mock.calls.find(([, i]) => i?.method === 'POST')!;
@@ -38,9 +39,10 @@ it('does not label partial bulk failure as success and shows both requested coun
     ], notRequestedCount: 2 }));
   render(<AutopayListPage />);
   fireEvent.click(await screen.findByTestId('autopay-send-now'));
+  fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
   const result = await screen.findByTestId('autopay-bulk-result');
   expect(result).toHaveAttribute('role','alert');
-  expect(result).toHaveTextContent('Request sent to 1 client.');
+  expect(result).toHaveTextContent('Request sent to 1 organization.');
   expect(result).toHaveTextContent('Skipped client: No billing contact email is available');
   expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'success')).toBe(false);
   const call = vi.mocked(fetchWithAuth).mock.calls.find(([, init]) => init?.method === 'POST')!;
@@ -141,4 +143,153 @@ it('still shows the generic error for other failures', async () => {
   vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ error: 'boom' }, { status: 500 }));
   render(<AutopayListPage />);
   expect(await screen.findByTestId('autopay-list-error')).toBeInTheDocument();
+});
+
+describe('sending to every client that was never asked', () => {
+  const other = '22222222-2222-4222-8222-222222222222';
+  const rows = [
+    { orgId: id, orgName: 'First client', billingContact: null, status: 'not_requested', enrollment: null, method: null },
+    { orgId: other, orgName: 'Second client', billingContact: null, status: 'not_requested', enrollment: null, method: null },
+    { orgId: '3', orgName: 'Asked client', billingContact: null, status: 'requested', enrollment: { status: 'requested' }, method: null },
+  ];
+  const posts = () => vi.mocked(fetchWithAuth).mock.calls.filter(([, i]) => i?.method === 'POST');
+  let listAnswer: () => Promise<Response>;
+  let postAnswer: unknown;
+  beforeEach(() => {
+    listAnswer = async () => Response.json({ data: rows });
+    postAnswer = { requested: [other], skipped: [{ orgId: id, reason: 'no_billing_contact' }] };
+    vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => init?.method === 'POST'
+      ? Response.json(postAnswer) : listAnswer());
+  });
+
+  it('asks first with the number and the names, and sends nothing on Cancel', async () => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    const dialog = await screen.findByTestId('autopay-send-now-dialog');
+    expect(dialog).toHaveTextContent('2 organizations');
+    expect(dialog).toHaveTextContent('First client');
+    expect(dialog).toHaveTextContent('Second client');
+    expect(dialog).not.toHaveTextContent('Asked client');
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('autopay-send-now-dialog')).toBeNull());
+    expect(posts()).toHaveLength(0);
+  });
+
+  it.each([
+    ['a refusal', async () => Response.json({}, { status: 500 })],
+    ['a lost connection', async () => { throw new Error('offline'); }],
+    ['an answer without a list', async () => Response.json({})],
+  ])('keeps the result and the names, and says that only the list is old, after %s', async (_name, failed) => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    listAnswer = failed as () => Promise<Response>;
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    const result = await screen.findByTestId('autopay-bulk-result');
+    expect(result).toHaveTextContent('Request sent to 1 organization.');
+    expect(result).toHaveTextContent('First client: No billing contact email is available');
+    const stale = await screen.findByTestId('autopay-list-stale');
+    expect(stale).toHaveTextContent('may be old');
+    expect(screen.queryByTestId('autopay-list-error')).toBeNull();
+    expect(screen.getByTestId(`autopay-row-${id}`)).toBeInTheDocument();
+    // The old list must not offer the client that was just asked a second time.
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    const again = await screen.findByTestId('autopay-send-now-dialog');
+    expect(again).toHaveTextContent('First client');
+    expect(again).not.toHaveTextContent('Second client');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // The new list no longer holds the skipped client: its name stays.
+    listAnswer = async () => Response.json({ data: [rows[2]] });
+    fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('autopay-list-stale')).toBeNull());
+    expect(screen.queryByTestId(`autopay-row-${id}`)).toBeNull();
+    expect(screen.getByTestId('autopay-bulk-result')).toHaveTextContent('First client: No billing contact email is available');
+  });
+
+  it.each([
+    ['answers', async () => Response.json({ data: rows.map(row => ({ ...row, status: 'requested' })) })],
+    ['fails', async () => Response.json({}, { status: 500 })],
+  ])('does not take the answer of a Retry from before a send for the list after it, when the read after the send %s', async (_name, after) => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    listAnswer = async () => Response.json({}, { status: 500 });
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    const stale = await screen.findByTestId('autopay-list-stale');
+    let late!: (r: Response) => void;
+    listAnswer = () => new Promise<Response>(resolve => { late = resolve; });
+    fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(late).toBeTypeOf('function'));
+    // The other client is asked while that Retry is still on its way.
+    postAnswer = { requested: [id], skipped: [] };
+    listAnswer = after as () => Promise<Response>;
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('autopay-send-now')).toBeNull());
+    await act(async () => late(Response.json({ data: rows })));
+    expect(screen.queryByTestId('autopay-send-now')).toBeNull();
+    if (_name === 'fails') expect(screen.getByTestId('autopay-list-stale')).toBeInTheDocument();
+  });
+
+  it('says that the action failed when the request itself failed, and keeps the list', async () => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({}, { status: 500 }));
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    await waitFor(() => expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'error')).toBe(true));
+    expect(screen.queryByTestId('autopay-bulk-result')).toBeNull();
+    expect(screen.getByTestId(`autopay-row-${id}`)).toBeInTheDocument();
+  });
+
+  it('offers Retry when the list could not be read at first', async () => {
+    listAnswer = async () => Response.json({}, { status: 500 });
+    render(<AutopayListPage />);
+    const error = await screen.findByTestId('autopay-list-error');
+    listAnswer = async () => Response.json({ data: rows });
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId(`autopay-row-${id}`)).toBeInTheDocument();
+  });
+});
+
+describe('says what a row is about and why a control is off', () => {
+  const attention = { ...activeRow, status: 'needs_attention', awaitingNotice: null, requestNoticeStatus: null,
+    enrollment: { status: 'active', generation: 1, effectiveFrom: null, needsAttentionReason: 'method_unusable' },
+    lastCharge: { ...activeRow.lastCharge, state: 'failed', invoice: { id: 'inv-9', number: 'INV-0042' } } };
+  beforeEach(() => { vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ data: [attention] })); });
+  it('gives the reason on the phone card as on the wide table', async () => {
+    render(<AutopayListPage />);
+    expect(await screen.findByTestId(`autopay-card-attention-${id}`)).toHaveTextContent("The saved payment method can't be charged.");
+  });
+  it('names the amount and the invoice of the last charge and opens the invoice', async () => {
+    render(<AutopayListPage />);
+    for (const part of [await screen.findByTestId('autopay-last-charge'), screen.getByTestId(`autopay-card-${id}`)]) {
+      expect(part).toHaveTextContent('Failed');
+      expect(part).toHaveTextContent('$100.00');
+      expect(within(part).getByRole('link', { name: 'INV-0042' })).toHaveAttribute('href', '/billing/invoices/inv-9');
+    }
+  });
+  it('says why the box of an active organization is off', async () => {
+    render(<AutopayListPage />);
+    const box = await screen.findByTestId(`autopay-select-${id}`);
+    expect(box).toBeDisabled();
+    expect(box).toHaveAccessibleDescription('Automatic payments are already active or paused.');
+    expect(screen.getByTestId(`autopay-card-select-why-${id}`)).toHaveTextContent('Automatic payments are already active or paused.');
+  });
+  it('says why "Send request" is off, until an organization is selected', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ data: [{ ...activeRow, requestNoticeStatus: null }] }));
+    render(<AutopayListPage />);
+    const send = await screen.findByTestId('autopay-bulk-send');
+    expect(send).toBeDisabled();
+    expect(send).toHaveAccessibleDescription('Select at least one organization.');
+    fireEvent.click(screen.getByTestId(`autopay-select-${id}`));
+    expect(send).toBeEnabled();
+    expect(send).toHaveAccessibleDescription('');
+  });
+  it('says "organization", never "client"', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ data: [{ ...attention, orgName: 'Acme', status: 'not_requested', enrollment: null }] }));
+    const { container } = render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    expect(container).toHaveTextContent('1 organization not yet asked');
+    expect(document.body.textContent).not.toMatch(/client/i);
+  });
 });

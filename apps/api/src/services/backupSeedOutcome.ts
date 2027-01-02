@@ -22,6 +22,7 @@ export function intentionalSeedStop(alias: 'backup_jobs' | 'bj' | 'j' = 'backup_
     AND ${job}.seed_ordinal IS NOT NULL
     AND ${job}.status IN ('failed', 'cancelled')
     AND coalesce(${job}.error_log, '') NOT IN ('seed_result_missing', 'seed_result_mismatch', 'seed_snapshot_dropped')
+    AND ${job}.seed_result->>'autoRefusal' IS NULL
     AND ${job}.seed_result->>'seedCoverageKind' IS NULL
     AND coalesce(${job}.error_log, '') NOT LIKE ${`%${STALE_BACKUP_REAP_MARKER}%`}
     AND coalesce(${job}.seed_result->>'seedStopReason', '') NOT IN ('disk_full', 'base_unavailable')

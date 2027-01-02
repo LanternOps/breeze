@@ -9,6 +9,7 @@ import {
   requireScope, withAuthDbAccessContext, type AuthContext,
 } from '../middleware/auth';
 import { getRedis } from '../services/redis';
+import { openServerSealedGrant, sealServerSealedGrant } from '../services/serverSealedGrant';
 import { rateLimiter } from '../services/rate-limit';
 import {
   buildAuthorizationUrl, exchangeCodeForTokens, generateNonce, generatePKCEChallenge,
@@ -69,6 +70,13 @@ const startSchema = z.object({
 }).strict();
 const randomHandle = () => randomBytes(32).toString('hex');
 const resultKey = (id: string) => `sso:device-move:result:${id}`;
+/** The stored attempt, sealed by the API and bound to its key: a value written by anything else reads as expired. */
+const sealAttempt = (attempt: Attempt) =>
+  sealServerSealedGrant('sso-device-move-attempt', resultKey(attempt.requestId), { ...attempt }, { ttlSeconds: TTL + 1 });
+function openAttempt(requestId: string, raw: string): Attempt | null {
+  const opened = openServerSealedGrant('sso-device-move-attempt', resultKey(requestId), raw);
+  return opened.ok ? opened.claims as unknown as Attempt : null;
+}
 const stateKey = (state: string) => `sso:device-move:state:${state}`;
 const cookieName = (state: string) => `breeze_sso_device_move_${state.slice(PREFIX.length)}`;
 const cookiePath = '/api/v1/sso/callback';
@@ -276,7 +284,7 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
         acrValues: attempt.acr,
         claims: { id_token: { acr: { essential: true, value: attempt.acr }, amr: { essential: true } } },
       });
-      await redis.setex(resultKey(attempt.requestId), TTL, JSON.stringify(attempt));
+      await redis.setex(resultKey(attempt.requestId), TTL, sealAttempt(attempt));
       await redis.setex(stateKey(state), TTL, attempt.requestId);
       c.header('Set-Cookie', cookie(state, signature, TTL), { append: true });
       return c.json({ authUrl, requestId: attempt.requestId });
@@ -298,7 +306,8 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       if (!rate.allowed) return failure(c, 'Too many verification requests', 429);
       const raw = await redis.get(resultKey(requestId));
       if (!raw) return failure(c, 'Verification expired or already collected', 410);
-      const attempt = JSON.parse(raw) as Attempt;
+      const attempt = openAttempt(requestId, raw);
+      if (!attempt) return failure(c, 'Verification expired or already collected', 410);
       if (!matchesCaller(attempt, auth)) return failure(c, 'Verification not found', 404);
       if (Date.now() >= attempt.expiresAt) return failure(c, 'Verification expired', 410);
       const provider = await pinnedAuthority(attempt);
@@ -343,7 +352,8 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       if (!requestId) return c.text('Verification expired or already completed.', 410);
       const raw = await redis.get(resultKey(requestId));
       if (!raw) return c.text('Verification expired or already completed.', 410);
-      const attempt = JSON.parse(raw) as Attempt;
+      const attempt = openAttempt(requestId, raw);
+      if (!attempt) return c.text('Verification expired or already completed.', 410);
       if (attempt.state !== state || attempt.result.status !== 'pending' || Date.now() >= attempt.expiresAt) {
         return c.text('Verification expired or already completed.', 410);
       }
@@ -359,12 +369,12 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       recordUnavailable = () => {
         recordAudit(false, 'verification_unavailable');
         return redis.eval(compareReplace, 1, resultKey(requestId), raw,
-          JSON.stringify({ ...attempt, result: { status: 'failed', unavailable: true } }));
+          sealAttempt({ ...attempt, result: { status: 'failed', unavailable: true } }));
       };
       const fail = async (status: 400 | 403 | 410 | 503, reason = 'verification_rejected') => {
         recordAudit(false, reason);
         attempt.result = { status: 'failed', unavailable: status === 503 };
-        await redis.eval(compareReplace, 1, resultKey(requestId), raw, JSON.stringify(attempt));
+        await redis.eval(compareReplace, 1, resultKey(requestId), raw, sealAttempt(attempt));
         return c.text(status === 503 ? 'Verification service unavailable.' : 'Identity provider verification failed.', status);
       };
       const provider = await pinnedAuthority(attempt);
@@ -413,7 +423,7 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       if (!stepUpGrantId) return await fail(503);
       attempt.expiresAt = Math.min(attempt.expiresAt, Date.now() + stepUpGrantTtlSeconds('device_move_org') * 1000);
       attempt.result = { status: 'complete', stepUpGrantId };
-      if (!await redis.eval(compareReplace, 1, resultKey(requestId), raw, JSON.stringify(attempt))) {
+      if (!await redis.eval(compareReplace, 1, resultKey(requestId), raw, sealAttempt(attempt))) {
         recordAudit(false, 'verification_expired');
         return c.text('Verification expired.', 410);
       }

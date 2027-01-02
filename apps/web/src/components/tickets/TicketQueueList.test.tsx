@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -255,6 +255,16 @@ describe('TicketQueueList listbox semantics', () => {
     expect(screen.getByTestId('ticket-row-tk-3')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(box);
     expect(onToggleSelect).toHaveBeenCalledWith('tk-1');
+  });
+
+  it('keeps the row menus out of the listbox, which may own options only, in the order of the rows', () => {
+    render(<TicketQueueList tickets={three} selectedId="tk-2" onSelect={vi.fn()} loading={false} rowActions={() => [{ id: 'open', label: 'Open ticket', onSelect: vi.fn() }]} />);
+    const listbox = screen.getByRole('listbox', { name: 'Ticket queue' });
+    expect(within(listbox).queryAllByRole('button')).toEqual([]);
+    const menus = screen.getAllByRole('button');
+    expect(menus.map((b) => b.dataset.testid)).toEqual(['ticket-row-menu-tk-1', 'ticket-row-menu-tk-2', 'ticket-row-menu-tk-3']);
+    // One tab stop, beside the active row.
+    expect(menus.map((b) => b.tabIndex)).toEqual([-1, 0, -1]);
   });
 
   it('omits aria-checked when the host offers no bulk selection', () => {

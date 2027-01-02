@@ -80,7 +80,7 @@ func TestValidateDesktopStopRequest(t *testing.T) {
 }
 
 func TestNewHelperDesktopManagerPreservesDesktopContext(t *testing.T) {
-	manager := newHelperDesktopManager(ipc.DesktopContextLoginWindow)
+	manager := newHelperDesktopManager(ipc.HelperRoleSystem, ipc.DesktopContextLoginWindow)
 	if got := manager.mgr.CaptureConfig().DesktopContext; got != ipc.DesktopContextLoginWindow {
 		t.Fatalf("expected desktop context %q, got %q", ipc.DesktopContextLoginWindow, got)
 	}

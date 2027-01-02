@@ -5,23 +5,24 @@ import { partnerSenderIdentities, partnerSendingDomains, portalUsers } from '../
 import { hashPassword } from '../../services/password';
 import { createOrganization, createPartner } from './db-utils';
 import { getTestDb } from './setup';
+import { runMailLinkJobs } from './mailLinkJobs';
 
 /**
  * The portal password-reset route, end to end on REAL Postgres (spec §8.2, §14).
  *
- * WHY THIS FILE EXISTS: `routes/portal/auth.ts` resolves the partner for
- * `portal.password_reset` with an inner join on `organizations`, inside the
- * `withSystemDbAccessContext` the lookup already holds. That read MUST stay in a
- * DB context — an unauthenticated request carries none, and `organizations` is
- * org-axis, so OUTSIDE a context forced RLS matches ZERO ROWS **silently**
- * rather than raising. A mocked-DB unit test cannot see that: it would hand back
+ * WHY THIS FILE EXISTS: `services/portalPasswordResetMail.ts` resolves the partner
+ * for `portal.password_reset` from `organizations`. That read MUST be in a system
+ * DB context — the mail job carries none, and `organizations` is org-axis, so
+ * OUTSIDE a context forced RLS matches ZERO ROWS **silently** rather than
+ * raising. A mocked-DB unit test cannot see that: it would hand back
  * the stubbed row either way and stay green while production quietly sent every
  * portal reset from the platform sender.
  *
  * `partnerSendingDomainsRls.integration.test.ts` proves `resolveSender` itself
  * works with no ambient context, but it calls the resolver directly and never
  * touches this route. This file drives the actual HTTP handler, with no auth
- * context, and asserts on the envelope that reaches the transport.
+ * context, runs the mail job it leaves behind, and asserts on the envelope that
+ * reaches the transport.
  *
  * Only the TRANSPORT is mocked. The route, the resolver, the identity lookup,
  * the provider registry and the `static` adapter are all production code.
@@ -106,12 +107,13 @@ describe.runIf(!!process.env.DATABASE_URL_APP)('portal password reset resolves t
     // The route always answers 200 (it must not disclose whether the address
     // exists), so the assertion that matters is the envelope, not the status.
     expect(res.status).toBe(200);
-    // The mail is sent off the request path (the answer time must not depend
-    // on it), so it may land just after the response.
-    await vi.waitFor(() => expect(resendSendMock).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    // The request leaves the mail to a job (the answer time must not depend on it).
+    expect(resendSendMock).not.toHaveBeenCalled();
+    await runMailLinkJobs();
+    expect(resendSendMock).toHaveBeenCalledTimes(1);
 
     const sent = resendSendMock.mock.calls[0]![0] as { from: string; headers?: Record<string, string> };
-    // If the organizations join ever escapes its system context, RLS returns
+    // If the organizations read ever escapes its system context, RLS returns
     // zero rows, partnerId becomes null and this is PLATFORM_FROM instead.
     expect(sent.from).toBe(`"Acme Support" <support@${DOMAIN}>`);
     expect(sent.from).not.toBe(PLATFORM_FROM);

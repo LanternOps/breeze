@@ -525,6 +525,11 @@ export class HuntressClient {
 
     for (let i = 0; i < DEFAULT_MAX_PAGINATION_PAGES; i += 1) {
       const query: Record<string, string> = {};
+      // Huntress defaults to 10 rows per page. At scale (thousands of agents)
+      // that turns one sync into hundreds of sequential requests and trips the
+      // per-minute rate limit (429), so the sync never completes. Ask for a
+      // larger page; the endpoint honours `limit` and keeps cursor pagination.
+      query.limit = '100';
       if (since) {
         query.since = since.toISOString();
       }

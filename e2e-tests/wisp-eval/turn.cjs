@@ -81,6 +81,10 @@ async function installWatchers(p) {
 }
 
 async function fillAndSend(p, text) {
+  // The box stays typable while a reply is on its way; this driver sends one turn at a time.
+  await p.waitForSelector('[data-testid="ai-chat-send"]', { timeout: 30000 }).catch(() => {
+    throw new Error('the previous turn is still running (an undecided approval card?)');
+  });
   for (let i = 0; i < 12; i++) {
     await p.fill('[data-testid="ai-chat-input"]', text);
     await p.waitForTimeout(600);

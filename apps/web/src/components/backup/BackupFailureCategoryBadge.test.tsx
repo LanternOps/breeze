@@ -60,7 +60,7 @@ describe('BackupFailureCategoryBadge (#11027)', () => {
   it.each(['staging_volume_low', 'device_disk_low'] as const)('uses the destructive tone for %s', category => {
     render(<BackupFailureCategoryBadge category={category} />);
     expect([...screen.getByTestId('backup-failure-category').classList]).toEqual(
-      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive']),
+      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive-ink']),
     );
   });
 
@@ -102,6 +102,14 @@ describe('BackupFailureCategoryBadge cause (#11768)', () => {
     expect(hint).not.toContain('failureCause.');
     expect(hint).not.toBe(EN_COPY.storage.hint);
     expect(hint.length).toBeGreaterThan(20);
+  });
+
+  it('names a lost shadow copy instead of unreadable files', () => {
+    render(<BackupFailureCategoryBadge category="source_access" cause="shadow_copy_lost" showHint />);
+
+    expect(screen.getByTestId('backup-failure-category').textContent).toBe('Shadow copy lost');
+    expect(screen.getByText(/Windows removed the shadow copy/)).toBeTruthy();
+    expect(screen.queryByText(EN_COPY.source_access.hint)).toBeNull();
   });
 
   it('replaces the category hint with the cause hint', () => {
@@ -172,6 +180,8 @@ describe('BackupFailureCategoryBadge agent restart (#13804)', () => {
 
   it('keeps the crash presentation for a helper that stopped on its own', () => {
     render(<BackupFailureCategoryBadge category="agent" cause="helper_stopped" />);
+    expect(screen.getByTestId('backup-failure-category').title)
+      .toBe('The session with the backup helper ended early. Check whether the device went to sleep, restarted or shut down. Keep it awake and on during the backup window and run the backup again.');
 
     expect(screen.getByTestId('backup-failure-category').textContent).toBe(EN_COPY.agent.label);
   });

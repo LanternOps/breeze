@@ -1,6 +1,7 @@
 import type { WarrantyProvider } from './types';
 import { dellProvider } from './dellProvider';
 import { lenovoProvider } from './lenovoProvider';
+import { allowCredentialProbe, announceCredentialChanges, readCredentialRejection, type CredentialRejection } from './credentialState';
 
 export type { WarrantyProvider, WarrantyLookupResult, WarrantyEntitlement } from './types';
 
@@ -32,3 +33,23 @@ export function getProviderForManufacturer(manufacturer: string): WarrantyProvid
 export function getConfiguredProviders(): WarrantyProvider[] {
   return providers.filter((p) => p.isConfigured());
 }
+
+/** What a vendor said about this deployment's credentials, by provider name. */
+export async function getCredentialRejections(): Promise<Map<string, CredentialRejection>> {
+  const rejections = new Map<string, CredentialRejection>();
+  for (const { name, credentials } of providers) {
+    if (!credentials?.present()) continue;
+    const rejection = await readCredentialRejection(name);
+    if (rejection) rejections.set(name, rejection);
+  }
+  return rejections;
+}
+
+/** Vendors that cannot answer any lookup, because they reject credentials they need. */
+export async function getVendorsBlockedByCredentials(): Promise<string[]> {
+  const rejections = await getCredentialRejections();
+  return providers.filter((p) => rejections.has(p.name) && p.credentials?.required()).map((p) => p.name);
+}
+
+export const announceWarrantyCredentialChanges = () => announceCredentialChanges(providers);
+export const allowWarrantyCredentialProbe = () => allowCredentialProbe(providers);

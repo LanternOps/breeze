@@ -7,6 +7,7 @@ import { db } from '../../db';
 import { devices, deviceStatusEnum, osTypeEnum, sites } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { targetCountFields, targetOwnerProblem, targetOwnerSchema } from '../../services/targetCount';
 import { UUID_REGEX } from '../../utils/uuid';
 import {
   buildDeviceOptionsFingerprint,
@@ -50,9 +51,11 @@ const optionsQuerySchema = z.object({
   osType: z.enum(osTypeEnum.enumValues).optional(),
   orgId: z.string().guid().optional(),
   includeIds: includeIdsSchema,
+  /** Whose target the number is for: adds `organizationCount` and `partial` to `page`. */
+  owner: targetOwnerSchema.optional(),
 });
 
-type OptionRow = DeviceOption & { normalizedLabel: string };
+type OptionRow = Omit<DeviceOption, 'maintenanceUntil'> & { maintenanceUntil: Date | null; normalizedLabel: string };
 
 const normalizedVisibleLabel = sql<string>`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
 
@@ -62,6 +65,7 @@ const optionSelection = {
   displayName: devices.displayName,
   osType: devices.osType,
   status: devices.status,
+  maintenanceUntil: devices.maintenanceUntil,
   siteId: devices.siteId,
   siteName: sites.name,
   normalizedLabel: normalizedVisibleLabel,
@@ -74,6 +78,7 @@ function publicOption(row: OptionRow): DeviceOption {
     displayName: row.displayName,
     osType: row.osType,
     status: row.status,
+    maintenanceUntil: row.maintenanceUntil?.toISOString() ?? null,
     siteId: row.siteId,
     siteName: row.siteName,
   };
@@ -111,6 +116,9 @@ optionsRoutes.get(
     if (query.orgId && !auth.canAccessOrg(query.orgId)) {
       return c.json({ error: 'Access to this organization denied' }, 403);
     }
+
+    const ownerProblem = targetOwnerProblem(query.owner, query.orgId, auth);
+    if (ownerProblem) return c.json({ error: ownerProblem }, 400);
 
     const allowedSiteIds = permissions.allowedSiteIds;
     if (query.siteId && allowedSiteIds && !allowedSiteIds.includes(query.siteId)) {
@@ -184,7 +192,10 @@ optionsRoutes.get(
     }
 
     const totalRows = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({
+        count: sql<number>`count(*)`,
+        ...(query.owner ? { organizations: sql<number>`count(distinct ${devices.orgId})` } : {}),
+      })
       .from(devices)
       .where(and(...filteredConditions));
     const total = Number(totalRows[0]?.count ?? 0);
@@ -240,6 +251,7 @@ optionsRoutes.get(
         total,
         hasMore,
         observedAt,
+        ...targetCountFields(query.owner, Number(totalRows[0]?.organizations ?? 0), auth, allowedSiteIds),
       },
     };
     return c.json(response);

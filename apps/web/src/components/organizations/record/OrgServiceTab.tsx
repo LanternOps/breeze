@@ -9,6 +9,7 @@ import { listDeliverables, unwrapData, type Deliverable } from '@/lib/api/servic
 import { formatDate } from '@/components/billing/shared/format';
 import { ActionError } from '@/lib/runAction';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
+import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UPCOMING_WINDOW_DAYS = 90;
@@ -31,7 +32,7 @@ type ContractsState = 'loading' | 'failed' | ContractOption[];
 
 /** `listContractsQuerySchema` caps `limit` at 100; the org is appended by the
  *  record's `orgFetch` (`orgIdOverride`, orgRecordFetch.ts). */
-const CONTRACTS_PATH = '/contracts?limit=100';
+const CONTRACTS_PATH = '/contracts?limit=100&includeTotal=true';
 
 function failureFrom(err: unknown, fallback: string): LoadFailure {
   const message = err instanceof ActionError && err.message ? err.message : fallback;
@@ -75,6 +76,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [rows, setRows] = useState<Deliverable[] | LoadFailure | null>(null);
   const [contracts, setContracts] = useState<ContractsState>('loading');
+  const [contractsTotal, setContractsTotal] = useState<number | undefined>(undefined);
   const [adding, setAdding] = useState(false);
   const [applyingTemplate, setApplyingTemplate] = useState(false);
   const [selected, setSelected] = useState<Deliverable | null>(null);
@@ -103,10 +105,16 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
   useEffect(() => {
     let cancelled = false;
     setContracts('loading');
+    setContractsTotal(undefined);
     (async () => {
       try {
-        const list = await unwrapData<Array<{ id: string; name: string; startDate?: string | null }>>(await orgFetch(CONTRACTS_PATH));
-        if (!cancelled) setContracts((Array.isArray(list) ? list : []).map((c) => ({ id: c.id, name: c.name, startDate: c.startDate ?? null })));
+        const res = await orgFetch(CONTRACTS_PATH);
+        // The total stands beside `data`, which is all that unwrapData gives back.
+        const envelope = res.ok ? ((await res.clone().json().catch(() => null)) as { total?: unknown } | null) : null;
+        const list = await unwrapData<Array<{ id: string; name: string; startDate?: string | null }>>(res);
+        if (cancelled) return;
+        setContractsTotal(typeof envelope?.total === 'number' ? envelope.total : undefined);
+        setContracts((Array.isArray(list) ? list : []).map((c) => ({ id: c.id, name: c.name, startDate: c.startDate ?? null })));
       } catch (err) {
         console.error('[OrgServiceTab] failed to load contracts', err);
         if (!cancelled) setContracts('failed');
@@ -122,13 +130,14 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
     [rows],
   );
 
+  const { can } = usePermissions();
   const bump = () => setRefreshKey((k) => k + 1);
 
   return (
     <div data-testid="org-service-tab" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">{t('section.title')}</h2>
-        <div className="flex items-center gap-2">
+        {can('contracts', 'write') && <div className="flex items-center gap-2">
           <button
             type="button"
             data-testid="org-service-apply-template"
@@ -147,7 +156,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
             <Plus className="h-4 w-4" aria-hidden="true" />
             {t('actions.add')}
           </button>
-        </div>
+        </div>}
       </div>
 
       {adding && (
@@ -156,6 +165,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
             fetcher={orgFetch}
             orgId={orgId}
             contractOptions={Array.isArray(contracts) ? contracts : []}
+            contractsTotal={contractsTotal}
             contractsState={Array.isArray(contracts) ? undefined : contracts}
             onSaved={() => {
               setAdding(false);

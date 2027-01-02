@@ -22,7 +22,7 @@ import {
   users,
 } from '../../db/schema';
 import { processResults } from '../../jobs/discoveryWorker';
-import { processExecuteScan, runManualBaselineScan } from '../../jobs/networkBaselineWorker';
+import { processExecuteScan, processScheduleScans, runManualBaselineScan } from '../../jobs/networkBaselineWorker';
 import {
   BASELINE_BLOCKED_REASON,
   computeBaselineAuthorityFingerprint,
@@ -38,6 +38,7 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
+import { jobState, leaveCompletedJob, leaveFailedJob } from './helpers/failedJob';
 import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
@@ -544,4 +545,14 @@ describe('review follow-ups against real PostgreSQL', () => {
       .limit(1);
     expect(must(row, 'baseline after refused payload').scheduleBlockedReason).toBeNull();
   });
+
+  it.each([['failed', leaveFailedJob], ['completed', leaveCompletedJob]] as const)(
+    'a due scan is queued although its last job %s and is still kept',
+    async (_end, leaveJob) => {
+      const jobId = `baseline-scan-${fixture.baseline.id}`;
+      await leaveJob('network-baseline', 'execute-baseline-scan', jobId, { type: 'execute-baseline-scan' });
+      expect(await withSystemDbAccessContext(() => processScheduleScans())).toMatchObject({ enqueued: 1, blocked: 0 });
+      expect(await jobState('network-baseline', jobId)).toBe('waiting');
+    },
+  );
 });

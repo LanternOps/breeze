@@ -2,9 +2,13 @@ import '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) => selector({ currentOrgId: 'org-1', organizations: [] }),
 }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
@@ -17,7 +21,7 @@ import FindingsTab from './FindingsTab';
 import PoliciesTab from './PoliciesTab';
 import ScansTab from './ScansTab';
 import RemediationModal from './RemediationModal';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { humanizeRaw, sortByRisk } from './useSensitiveDataLabels';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -30,7 +34,7 @@ beforeEach(() => {
 });
 
 describe('Sensitive Data labels and icon buttons (#9928)', () => {
-  it('orders the Risk Distribution legend by severity, not alphabetically', async () => {
+  it('orders the legend of the risk chart by severity, not alphabetically', async () => {
     fetchMock.mockResolvedValue(
       jsonRes({
         data: {
@@ -42,7 +46,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
       }),
     );
     render(<DashboardTab />);
-    const heading = await screen.findByText('Risk Distribution');
+    const heading = await screen.findByText('All findings by risk, open and closed');
     const card = heading.parentElement as HTMLElement;
     const labels = ['Critical', 'High', 'Medium', 'Low'].map((l) => within(card).getByText(l));
     for (let i = 1; i < labels.length; i++) {
@@ -73,7 +77,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
       }),
     );
     render(<FindingsTab />);
-    await screen.findByText('/tmp/a');
+    await screen.findAllByText('/tmp/a');
 
     const [, riskSelect, statusSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[];
     const optionPairs = (sel: HTMLSelectElement) =>
@@ -91,7 +95,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
       ['false_positive', 'False Positive'],
     ]);
 
-    const row = screen.getByText('/tmp/a').closest('tr') as HTMLElement;
+    const row = screen.getAllByText('/tmp/a')[0]!.closest('tr') as HTMLElement;
     expect(within(row).getByText('Critical')).toBeInTheDocument();
     expect(within(row).getByText('False Positive')).toBeInTheDocument();
 
@@ -108,7 +112,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
     expect(screen.getByRole('button', { name: 'Next page' })).toBeInTheDocument();
   });
 
-  it('gives the policy row icon buttons and toggle accessible names', async () => {
+  it('names the policy on the controls of its row', async () => {
     fetchMock.mockImplementation(async (rawUrl: string | URL | Request, init?: RequestInit) => {
       if (!init?.method && String(rawUrl) === '/sensitive-data/policies') {
         return jsonRes({
@@ -128,15 +132,14 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
       }
       return jsonRes({});
     });
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'write' }] } } as never);
     render(<PoliciesTab />);
-    await screen.findByText('Find credentials');
+    await screen.findAllByText('Find credentials');
 
-    const edit = screen.getByRole('button', { name: 'Edit policy Find credentials' });
-    expect(edit).toHaveAttribute('title', 'Edit policy Find credentials');
-    const del = screen.getByRole('button', { name: 'Delete policy Find credentials' });
-    expect(del).toHaveAttribute('title', 'Delete policy Find credentials');
-    const toggle = screen.getByRole('switch', { name: 'Active: Find credentials' });
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    const row = within(screen.getByRole('table'));
+    expect(row.getByRole('button', { name: 'Edit policy Find credentials' })).toHaveTextContent('Edit');
+    expect(row.getByRole('button', { name: 'Actions for Find credentials' })).toBeInTheDocument();
+    expect(row.getByRole('switch', { name: 'Active: Find credentials' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('labels scan status badges', async () => {
@@ -159,7 +162,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
       }),
     );
     render(<ScansTab />);
-    const row = (await screen.findByText('host-a')).closest('tr') as HTMLElement;
+    const row = (await screen.findAllByText('host-a'))[0]!.closest('tr') as HTMLElement;
     expect(within(row).getByText('Cancelled')).toBeInTheDocument();
   });
 

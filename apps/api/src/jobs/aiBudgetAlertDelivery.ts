@@ -249,7 +249,7 @@ export async function deliverAiBudgetAlert(eventId: string): Promise<{ recipient
           capCents: ctx.capCents,
           usedCents: ctx.usedCents,
           billingSource: event.billing_source,
-        }, 'ai-budget-alerts');
+        }, 'ai-budget-alerts', { eventId: event.id });
       } catch (publishErr) {
         const publishMsg = publishErr instanceof Error ? publishErr.message : String(publishErr);
         console.error(`[AI] budget alert event-bus publish failed for event ${eventId} (delivery already marked complete):`, publishMsg);

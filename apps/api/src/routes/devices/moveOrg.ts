@@ -486,6 +486,11 @@ moveOrgRoutes.post(
     return c.json({
       success: true,
       device: updated ? await projectPublicDeviceForCaller(updated, auth) : null,
+      // What nothing brings back, for the message to the person who moved the device.
+      lost: {
+        customFieldValues: customFieldRehome.dropped,
+        staticGroupMemberships: moved!.staticGroupMembershipsRemoved,
+      },
     });
   },
 );

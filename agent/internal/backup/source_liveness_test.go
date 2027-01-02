@@ -320,6 +320,43 @@ func TestShadowRootLiveness_InconclusiveStatIsNotGone(t *testing.T) {
 	}
 }
 
+// While anything still holds a file of a lost shadow copy open, and for some
+// seconds after, Windows says of its root that the DEVICE does not exist (433) or
+// is no longer available (55), and not "not found". Seen on Windows Server 2022.
+// A scan that ends in that time must not count as complete.
+func TestShadowRootLiveness_ADeviceThatDoesNotExistIsGone(t *testing.T) {
+	at := func(err error) error { return &fs.PathError{Op: "CreateFile", Path: shadowC, Err: err} }
+	// The first look of each run is the calibration.
+	run := func(t *testing.T, answers ...error) error {
+		script := append([]error{nil}, answers...)
+		t.Cleanup(setSnapshotRootStatForTest(func(string) (os.FileInfo, error) {
+			err := script[0]
+			script = script[1:]
+			return nil, err
+		}))
+		t.Cleanup(setShadowRootConfirmDelayForTest(0))
+		return newShadowRootLiveness(map[string]string{`C:`: shadowC})(fileOnC)
+	}
+	for _, number := range []syscall.Errno{433, 55} {
+		for name, answers := range map[string][]error{
+			"both looks":              {at(number), at(number)},
+			"not found on the second": {at(number), at(syscall.ENOENT)},
+			"not found on the first":  {at(syscall.ENOENT), at(number)},
+		} {
+			t.Run(fmt.Sprintf("%d %s", int(number), name), func(t *testing.T) {
+				if err := run(t, answers...); !errors.Is(err, errSourceSnapshotGone) {
+					t.Fatalf("got %v, want the snapshot reported gone", err)
+				}
+			})
+		}
+		t.Run(fmt.Sprintf("%d back on the second look", int(number)), func(t *testing.T) {
+			if err := run(t, at(number), nil); err != nil {
+				t.Fatalf("one such answer must not end the run, got %v", err)
+			}
+		})
+	}
+}
+
 // Killing a whole backup is drastic enough to require confirmation: a root that
 // is missing once but back on the confirmation look must not abort the run.
 func TestShadowRootLiveness_TransientMissRequiresConfirmation(t *testing.T) {

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { matchContactByEmail } from './contacts/crud';
 import { assistRequests, auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
 import { serviceDeliverableOccurrences } from '../db/schema/serviceDeliverables';
@@ -30,7 +30,7 @@ import { noteAssistStaffActivity } from './assistRequests/activity';
 import { touchTicketForPublicReply } from './ticketReplyActivity';
 import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
-import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
+import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, TICKET_STATUS_TRANSITIONS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
 import { scrubAlertText } from '../utils/endpointDisplay';
 import { LIVE_TICKET_WRITE, isImportWrite, type ImportTicketWriteMode, type TicketWriteMode } from './ticketWriteMode';
@@ -52,15 +52,8 @@ export type { OpenWindow, TicketWriteMode } from './ticketWriteMode';
 export type TicketStatus = (typeof ticketStatusEnum.enumValues)[number];
 export type TicketSource = (typeof ticketSourceEnum.enumValues)[number];
 
-// Lifecycle per spec §2 (docs/superpowers/specs/ticketing/2026-06-09-native-ticketing-design.md). Closed/resolved reopen only to 'open'; any active status can short-circuit to resolved/closed.
-export const TICKET_STATUS_TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
-  new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
-  open: ['pending', 'on_hold', 'resolved', 'closed'],
-  pending: ['open', 'on_hold', 'resolved', 'closed'],
-  on_hold: ['open', 'pending', 'resolved', 'closed'],
-  resolved: ['open', 'closed'],
-  closed: ['open']
-};
+// Moved to @breeze/shared so the web status select offers the same targets; re-exported for existing importers.
+export { TICKET_STATUS_TRANSITIONS };
 
 export type TicketServiceErrorStatus = 400 | 403 | 404 | 409 | 422 | 500;
 
@@ -91,6 +84,8 @@ export type TicketServiceErrorCode =
   | 'STAFF_REPLIED'
   | 'STATUS_NOT_FOUND'
   | 'STATUS_INACTIVE'
+  // A status that the ticket has already, for a caller that asked to be told.
+  | 'UNCHANGED'
   | 'INVALID_INPUT'
   // W08 #3902: one or more attachmentIds were not pending, not this user's,
   // or not on this ticket. The comment transaction is rolled back.
@@ -1704,7 +1699,19 @@ async function writeRoutingNote(ticketId: string, outcome: RoutingOutcome): Prom
 
 export interface ChangeStatusOptions {
   resolutionNote?: string;
+  /**
+   * Keeps the stored note out of the customer portal. For a caller whose
+   * author was not told that the requester sees the note, and whose note does
+   * not reach the requester by e-mail either.
+   */
+  resolutionNoteStaffOnly?: boolean;
   pendingReason?: string;
+  /**
+   * Refuse with `UNCHANGED` when the ticket has this status already and nothing
+   * would be written, for a caller that counts what was changed. Without it
+   * the ticket comes back as it is.
+   */
+  refuseUnchanged?: boolean;
   /**
    * P2-4 (#4191), Task A10 — an active `resolution_note`-kind `ticket_drafts`
    * row to apply as the resolution note (the web resolve modal's "use the AI
@@ -1818,6 +1825,19 @@ function aiDraftOutboxClaim(
 }
 
 /**
+ * tickets.resolution_note_portal_visible for a write that stores `note`: the
+ * portal shows the requester a non-empty note only. An imported note was
+ * written in another desk, not for this portal's requester.
+ */
+function resolutionNoteVisibleInPortal(
+  note: string | undefined,
+  opts: ChangeStatusOptions,
+  importing: boolean,
+): boolean {
+  return !importing && !opts.resolutionNoteStaffOnly && (note?.trim().length ?? 0) > 0;
+}
+
+/**
  * Import mode (#8313 §4.2): the same transition table, but `resolved` may
  * omit the note; resolved/closed times come from the source; no SLA pause
  * bookkeeping (an imported ticket has no targets); the feed row is stamped at
@@ -1890,6 +1910,7 @@ export async function changeTicketStatus(
   // a draft still needing to be applied/consumed is real, explicit intent,
   // never a silent no-op.
   if (toStatus === fromStatus && resolvedStatusId === ticket.statusId && !sameStatusDraft) {
+    if (opts.refuseUnchanged) throw new TicketServiceError('The ticket has this status already', 409, 'UNCHANGED');
     return ticket;
   }
 
@@ -1908,6 +1929,7 @@ export async function changeTicketStatus(
       : undefined;
     if (sameStatusDraft) {
       patch.resolutionNote = appliedResolutionNote;
+      patch.resolutionNotePortalVisible = resolutionNoteVisibleInPortal(appliedResolutionNote, opts, importMode !== null);
     }
     // #8972 W0: after the draft (a pre-ticket child), before the ticket write.
     await lockTicketOrThrow(ticketId);
@@ -2014,6 +2036,7 @@ export async function changeTicketStatus(
   if (toStatus === 'resolved') {
     patch.resolvedAt = current.resolvedAt ?? now;
     patch.resolutionNote = resolutionNote;
+    patch.resolutionNotePortalVisible = resolutionNoteVisibleInPortal(resolutionNote, opts, importMode !== null);
     patch.pendingReason = null;
   } else if (toStatus === 'closed') {
     patch.closedAt = now;
@@ -2022,8 +2045,11 @@ export async function changeTicketStatus(
     patch.pendingReason = null;
   } else if (toStatus === 'open' && (fromStatus === 'resolved' || fromStatus === 'closed')) {
     // Reopen: clear resolution/close stamps (and recompute the resolution
-    // deadline below, #8973)
+    // deadline below, #8973). The note itself stays for staff, but it describes
+    // a resolution that no longer holds: only the next resolve may show one,
+    // so a direct close after this does not bring the old note back.
     patch.resolvedAt = null;
+    patch.resolutionNotePortalVisible = false;
     patch.closedAt = null;
     patch.closedBy = null;
     patch.pendingReason = null;
@@ -2108,14 +2134,15 @@ export async function changeTicketStatus(
     await noteAssistStaffActivity(db, ticketId);
   }
 
-  await fx.emitTicketEvent({
+  // Only for a change that is kept: a job queued here would stay after a rollback.
+  runAfterDbContextCommit('ticket.status_changed event', () => fx.emitTicketEvent({
     type: 'ticket.status_changed',
     ticketId,
     orgId: ticket.orgId,
     partnerId: ticket.partnerId ?? null,
     ...actorEventIdentity(actor),
     payload: { from: fromStatus, to: toStatus }
-  });
+  }));
   await fx.writeTicketOutbox(ticket.orgId, ticketId, 'ticket.status_changed', {
     from: fromStatus,
     to: toStatus,
@@ -2671,14 +2698,15 @@ export async function updateTicketFields(
     ...importRowStamp(mode)
   });
 
-  await fx.emitTicketEvent({
+  // After the commit, as in changeTicketStatus.
+  runAfterDbContextCommit('ticket.updated event', () => fx.emitTicketEvent({
     type: 'ticket.updated',
     ticketId,
     orgId: ticket.orgId,
     partnerId: ticket.partnerId ?? null,
     ...actorEventIdentity(actor),
     payload: { changed: changedForLog }
-  });
+  }));
   // Field NAMES only — never the values.
   await fx.writeTicketOutbox(ticket.orgId, ticketId, 'ticket.updated', { changed: changedForLog });
   await fx.createAuditLogAsync({

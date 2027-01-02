@@ -18,6 +18,7 @@ import {
   holdingAreaRole,
   isParkedByDeployKey,
   wasParkedByDeployKey,
+  readParkProvenance,
   isSelectedOrgTechnician,
   readHoldingAreaTechnicianAccess,
   technicianReachesOrg,
@@ -94,5 +95,30 @@ describe('holding-area access (#8318 §9)', () => {
     expect(await wasParkedByDeployKey(exec([{ eventType: 'assigned', deployKeyId: null }]), 'd1')).toBe(true);
     // Never parked.
     expect(await wasParkedByDeployKey(exec([]), 'd1')).toBe(false);
+  });
+
+  // #14051 follow-up: what the reattach ledger records at confirm.
+  it('park provenance: key-parked and the named key, by the same rules', async () => {
+    type Row = { eventType: string; deployKeyId: string | null };
+    const exec = (ledger: Row[]) => {
+      const q: any = { from: () => q, where: () => q, orderBy: () => Promise.resolve(ledger) };
+      return { select: vi.fn(() => q) } as any;
+    };
+    // The latest enrolled row names the key, whether the device is parked or not.
+    for (const parked of [true, false]) {
+      expect(await readParkProvenance(exec([
+        { eventType: 'assigned', deployKeyId: null },
+        { eventType: 'enrolled', deployKeyId: 'k1' },
+      ]), 'd1', parked)).toEqual({ keyParked: true, deployKeyId: 'k1' });
+      expect(await readParkProvenance(exec([{ eventType: 'enrolled', deployKeyId: null }]), 'd1', parked))
+        .toEqual({ keyParked: false, deployKeyId: null });
+      // History with no enrolled row fails closed, with no key to name.
+      expect(await readParkProvenance(exec([{ eventType: 'assigned', deployKeyId: null }]), 'd1', parked))
+        .toEqual({ keyParked: true, deployKeyId: null });
+    }
+    // No history: a parked device fails closed (isParkedByDeployKey); one that
+    // is not parked was never parked (wasParkedByDeployKey).
+    expect(await readParkProvenance(exec([]), 'd1', true)).toEqual({ keyParked: true, deployKeyId: null });
+    expect(await readParkProvenance(exec([]), 'd1', false)).toEqual({ keyParked: false, deployKeyId: null });
   });
 });

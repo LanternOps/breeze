@@ -131,7 +131,7 @@ describe('ConversionPanel', () => {
     render(<ConversionPanel job={JOB} conversionId={null} canWrite onClose={vi.fn()} onChanged={onChanged} />);
     expect(await screen.findByTestId('conversion-finding-command_becomes_script')).toBeTruthy();
     expect(screen.getByTestId('conversion-fidelity-badge').textContent).toBe('Needs review');
-    expect(screen.getByTestId('flow-step-builtin-a0_run_script').textContent).toMatch(/Run a script on devices/);
+    expect(screen.getByTestId('flow-step-a0_run_script-tool').textContent).toBe('Run a script on devices');
 
     fireEvent.click(screen.getByTestId('conversion-start-shadow'));
     await waitFor(() => expect(api.createConversion).toHaveBeenCalledWith('a-1', 'd'.repeat(64)));
@@ -163,6 +163,16 @@ describe('ConversionPanel', () => {
     fireEvent.click(await screen.findByTestId('conversion-open-switch'));
     expect(await screen.findByTestId('conversion-switch-dialog')).toBeTruthy();
     expect(flowsApi.getFlow).toHaveBeenCalledWith('f-1');
+  });
+
+  it('the switch dialog counts the steps of the draft flow, not of the preview', async () => {
+    const detail = flowDetail();
+    detail.flow.definition = { ...detail.flow.definition, steps: [{ id: 'wait', tool: 'notify', input: {} }, ...detail.flow.definition.steps] } as typeof detail.flow.definition;
+    flowsApi.getFlow.mockResolvedValue(detail);
+    api.getConversion.mockResolvedValue(conversion());
+    render(<ConversionPanel job={JOB} conversionId="c-1" canWrite onClose={vi.fn()} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('conversion-open-switch'));
+    expect(await screen.findByTestId('flow-step-title-a0_run_script')).toHaveTextContent(/^Step 2: /);
   });
 
   it('revert confirms', async () => {
@@ -230,11 +240,36 @@ describe('JobsMigrationBanner', () => {
     expect(onConverted).toHaveBeenCalled();
   });
 
+  it('a job that failed in the middle: the page refreshes and says how many failed', async () => {
+    toast.showToast.mockReset();
+    api.createConversionsBulk.mockResolvedValue({ created: 2, skipped: { managed_row: 1 }, failed: { busy: 1, internal_error: 2 } });
+    const onConverted = vi.fn();
+    render(<JobsMigrationBanner canWrite orgId="o-1" onConverted={onConverted} />);
+    fireEvent.click(screen.getByTestId('jobs-migration-convert-all'));
+    expect((await screen.findByTestId('jobs-migration-failed')).textContent).toMatch(/3 jobs failed/);
+    expect(screen.getByTestId('jobs-migration-summary').textContent).toMatch(/2.*1/);
+    expect(onConverted).toHaveBeenCalledTimes(1);
+    expect(toast.showToast).toHaveBeenCalledTimes(1);
+    expect(toast.showToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringMatching(/3 jobs failed/) });
+  });
+
+  it('jobs left out because the partner stayed busy are named on the page', async () => {
+    toast.showToast.mockReset();
+    api.createConversionsBulk.mockResolvedValue({ created: 1, skipped: {}, failed: { busy: 3 }, notAttempted: 7 });
+    const onConverted = vi.fn();
+    render(<JobsMigrationBanner canWrite orgId="o-1" onConverted={onConverted} />);
+    fireEvent.click(screen.getByTestId('jobs-migration-convert-all'));
+    expect((await screen.findByTestId('jobs-migration-not-attempted')).textContent).toMatch(/7 jobs were not attempted/);
+    expect(screen.getByTestId('jobs-migration-failed').textContent).toMatch(/3 jobs failed/);
+    expect(toast.showToast).toHaveBeenCalledTimes(1);
+    expect(onConverted).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
-    ['a network failure toasts once and re-enables the button', new Error('net'), 1],
-    ['an ActionError (already toasted by runAction) is not toasted again', new ActionError('x', 500), 0],
-    ['a 401 is left to the auth redirect', new ActionError('Unauthorized', 401), 0],
-  ] as const)('bulk: %s', async (_name, failure, toasts) => {
+    ['a network failure toasts once and re-enables the button', new Error('net'), 1, 1],
+    ['an ActionError (already toasted by runAction) is not toasted again', new ActionError('x', 500), 0, 1],
+    ['a 401 is left to the auth redirect', new ActionError('Unauthorized', 401), 0, 0],
+  ] as const)('bulk: %s', async (_name, failure, toasts, refreshes) => {
     toast.showToast.mockReset();
     api.createConversionsBulk.mockRejectedValue(failure);
     const onConverted = vi.fn();
@@ -243,7 +278,8 @@ describe('JobsMigrationBanner', () => {
     fireEvent.click(button);
     await waitFor(() => expect(button.disabled).toBe(false));
     expect(toast.showToast).toHaveBeenCalledTimes(toasts);
-    expect(onConverted).not.toHaveBeenCalled();
+    // Jobs commit one by one, so a request that failed may still have converted some.
+    expect(onConverted).toHaveBeenCalledTimes(refreshes);
     expect(screen.queryByTestId('jobs-migration-summary')).toBeNull();
   });
 

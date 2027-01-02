@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const testSourceTool = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ testSourceTool }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 
 import { ToolTestDrawer, seedInput } from './ToolTestDrawer';
 import { ActionError } from '../../lib/runAction';

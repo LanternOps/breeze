@@ -81,6 +81,7 @@ async function loadFlowTools(): Promise<AgentToolCatalogToolDto[]> {
         const name = `flow__${flow.slug}`;
         return {
           name,
+          label: flow.name,
           capability: 'automations_reports',
           tier: 1,
           readOnly: false,

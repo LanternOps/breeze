@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 )
 
 const directoryLimit = 65536
@@ -23,7 +24,7 @@ type walkOptions struct {
 // walkTree follows filepath.WalkDir's callback and skip rules. leave runs
 // after the last child, including for a pruned directory.
 func walkTree(root string, o walkOptions, visit fs.WalkDirFunc, leave func(string) error) error {
-	info, err := os.Lstat(root)
+	info, err := literalpath.Lstat(root)
 	if err != nil {
 		err = visit(root, nil, err)
 	} else {

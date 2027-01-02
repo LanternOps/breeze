@@ -75,7 +75,7 @@ export const ticketMailboxSource = defineRowSource<TicketMailboxRow>({
     })
     .from(t)
     .where(where),
-  brokenWhere: (now) => sql`(${t.status} IN (${sql.raw(`'reauth_required', 'error'`)}) OR (${t.status} = ${sql.raw(`'connected'`)} AND (${t.consecutiveTransientFailures} >= ${sql.raw(String(MAILBOX_TRANSIENT_FAILURE_THRESHOLD))} OR ${stale(now)})))`,
+  brokenWhere: (now) => sql`(${t.status} IN (${sql.raw(`'reauth_required', 'rebaseline_required', 'error'`)}) OR (${t.status} = ${sql.raw(`'connected'`)} AND (${t.consecutiveTransientFailures} >= ${sql.raw(String(MAILBOX_TRANSIENT_FAILURE_THRESHOLD))} OR ${stale(now)})))`,
   trackedWhere: (ids) => inArray(t.id, ids),
   sourceIdOf: (r) => r.id,
   toObservation: ticketMailboxObservation,

@@ -14,9 +14,11 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
+import { eq } from 'drizzle-orm';
 import { ticketsRoutes } from '../../routes/tickets';
-import { tickets, timeEntries } from '../../db/schema';
-import { createIntegrationTestClient, type IntegrationTestClient } from './db-utils';
+import { timeEntriesRoutes } from '../../routes/timeEntries';
+import { partnerUsers, tickets, timeEntries } from '../../db/schema';
+import { createIntegrationTestClient, createOrganization, type IntegrationTestClient } from './db-utils';
 import { getTestDb } from './setup';
 
 function uid(): string {
@@ -26,6 +28,7 @@ function uid(): string {
 function buildApp(): Hono {
   const app = new Hono();
   app.route('/tickets', ticketsRoutes);
+  app.route('/time-entries', timeEntriesRoutes);
   return app;
 }
 
@@ -98,5 +101,56 @@ describe('per-ticket time data requires time_entries:read', () => {
     expect(listBody.data[0]!.description).toMatch(/^marker /);
     const summaryBody = (await summary.json()) as { data: { time: { totalMinutes: number } } };
     expect(summaryBody.data.time.totalMinutes).toBe(30);
+  });
+});
+
+describe('the timesheet names the ticket and its organization', () => {
+  const PERMS = [
+    { resource: 'tickets', action: 'read' },
+    { resource: 'time_entries', action: 'read' },
+  ];
+
+  /** Monday 00:00 UTC of the week that holds `d`, as the timesheet asks for it. */
+  function weekOf(d: Date): string {
+    const day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+    return day.toISOString().slice(0, 10);
+  }
+
+  async function readSheetAndList(client: IntegrationTestClient, startedAt: Date) {
+    const sheet = await client.get(`/time-entries/timesheet?weekStart=${weekOf(startedAt)}`);
+    const list = await client.get('/time-entries');
+    expect(sheet.status).toBe(200);
+    expect(list.status).toBe(200);
+    return { sheet: await sheet.text(), list: await list.text() };
+  }
+
+  it('answers ticket subject and organization name to a person who may see the ticket', async () => {
+    const { client, ticketId } = await seedCaller(PERMS);
+    const [entry] = await (getTestDb() as any).select().from(timeEntries).where(eq(timeEntries.ticketId, ticketId));
+    const { sheet, list } = await readSheetAndList(client, entry.startedAt);
+
+    const row = (JSON.parse(sheet) as { data: { days: Array<{ entries: Array<Record<string, unknown>> }> } })
+      .data.days.flatMap((d) => d.entries)[0]!;
+    expect(row).toMatchObject({ ticketId, orgName: client.env.organization.name });
+    expect(row.ticketSubject).toMatch(/^time read /);
+    expect((JSON.parse(list) as { data: Array<Record<string, unknown>> }).data[0])
+      .toMatchObject({ ticketId, orgName: client.env.organization.name });
+  });
+
+  it('answers neither the entry, the ticket nor the organization to a person whose access ends at another organization', async () => {
+    const { client, ticketId } = await seedCaller(PERMS);
+    const admin = getTestDb() as any;
+    const [entry] = await admin.select().from(timeEntries).where(eq(timeEntries.ticketId, ticketId));
+    const other = await createOrganization({ partnerId: client.env.partner.id });
+    await admin.update(partnerUsers).set({ orgAccess: 'selected', orgIds: [other.id] })
+      .where(eq(partnerUsers.userId, client.env.user.id));
+
+    const { sheet, list } = await readSheetAndList(client, entry.startedAt);
+    for (const body of [sheet, list]) {
+      expect(body).not.toContain(ticketId);
+      expect(body).not.toContain('time read ');
+      expect(body).not.toContain(client.env.organization.name);
+    }
   });
 });

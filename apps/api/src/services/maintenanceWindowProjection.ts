@@ -17,7 +17,7 @@
  *      (`resolveMaintenanceConfigForDevice`, partner-wide visible), projected;
  *   2. otherwise the earliest legacy standalone `maintenance_windows` row that
  *      targets the device (all / device / site / group — the same predicate
- *      `checkStandaloneMaintenanceWindows` uses, including groups).
+ *      `activeStandaloneWindows` uses, including groups).
  *
  * `windowId` grammar (stable across runs; W05 / Operator P4-3 parse it):
  *   config policy — `<config_policy_maintenance_settings.id>@<startsAt ISO>`
@@ -39,7 +39,7 @@
  *
  * This module reads nothing without an org pin: every statement carries
  * `org_id = $org` (standalone windows: the org's own rows or partner-wide
- * rows of the org's partner, exactly like `checkStandaloneMaintenanceWindows`).
+ * rows of the org's partner, exactly like `activeStandaloneWindows`).
  */
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
@@ -76,7 +76,7 @@ type ProjectableMaintenanceSettings = Pick<
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Minutes east of UTC for `tz` at `instant`, via the same Intl rendering `maintenanceWallClock` uses. */
-function zoneOffsetMs(instant: Date, tz: string): number {
+export function zoneOffsetMs(instant: Date, tz: string): number {
   // `maintenanceWallClock` renders in UTC field space, so its epoch value IS
   // the wall digits read as UTC.
   return maintenanceWallClock(instant, tz).getTime() - instant.getTime();
@@ -85,14 +85,16 @@ function zoneOffsetMs(instant: Date, tz: string): number {
 /**
  * Converts a wall-clock Date (the `maintenanceWallClock` space: UTC fields
  * carry the digits) in `tz` back to a real instant. Two offset iterations
- * settle every regular time; for a DST gap the candidates disagree and the
- * LATER instant wins (shift forward); for an overlap the first candidate
- * already round-trips and wins (first occurrence).
+ * settle every regular time; for a DST gap neither candidate round-trips and
+ * the window opens at the transition; for an overlap the first candidate
+ * already round-trips and wins (first occurrence). That needs the offset from
+ * BEFORE the transition, so the first lookup is a day earlier: the digits read
+ * as UTC are already past it in a zone ahead of UTC (#12676).
  */
 export function wallClockToInstant(wall: Date, timezone: string | null | undefined): Date {
   const tz = timezone || 'UTC';
   const digitsAsUtc = wall.getTime();
-  const first = new Date(digitsAsUtc - zoneOffsetMs(new Date(digitsAsUtc), tz));
+  const first = new Date(digitsAsUtc - zoneOffsetMs(new Date(digitsAsUtc - DAY_MS), tz));
   if (zoneOffsetMs(first, tz) === digitsAsUtc - first.getTime()) return first;
   const second = new Date(digitsAsUtc - zoneOffsetMs(first, tz));
   if (zoneOffsetMs(second, tz) === digitsAsUtc - second.getTime()) return second;
@@ -177,7 +179,7 @@ export interface MaintenanceScheduleDescription {
   summary: string;
 }
 
-function isValidTimeZone(tz: string): boolean {
+export function isValidTimeZone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
     return true;

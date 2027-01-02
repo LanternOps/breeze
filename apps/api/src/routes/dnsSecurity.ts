@@ -19,7 +19,8 @@ import {
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { requireOrgWideIntegrationAccess } from '../middleware/integrationConnectionScope';
-import { scheduleDnsEventSync, schedulePolicySync } from '../jobs/dnsSyncJob';
+import { scheduleDnsEventSync } from '../jobs/dnsSyncJob';
+import { syncDnsPolicyAfterCommit } from '../services/dnsPolicySync';
 import { pendingRemovalsAfterEdit } from '../services/dnsPolicyPendingRemovals';
 import { DNS_INTEGRATION_DELETING_STATUS, enqueueDnsIntegrationDelete } from '../jobs/dnsSecurityRetention';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -115,7 +116,7 @@ function whereOrUndefined(conditions: SQL[]): SQL | undefined {
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted user must not read DNS
 // events (or device hostnames) for devices in other sites within the same org.
-// Mirrors browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// Mirrors sentinelOne.ts `resolveSiteAllowedDeviceIds`.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined
@@ -1399,19 +1400,8 @@ dnsSecurityRoutes.post(
       return c.json({ error: 'Failed to create policy' }, 500);
     }
 
-    let syncScheduled = false;
-    let warning: string | undefined;
-
-    try {
-      await schedulePolicySync(policy.id, {
-        add: normalizedDomains.map((entry) => entry.domain)
-      });
-      syncScheduled = true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      warning = `Policy created but sync scheduling failed: ${message}`;
-      console.error('[dns-security] Policy sync scheduling failed:', error);
-    }
+    syncDnsPolicyAfterCommit(policy.id, normalizedDomains.map((entry) => entry.domain));
+    const syncScheduled = true;
 
     writeRouteAudit(c, {
       orgId: policy.orgId,
@@ -1426,7 +1416,7 @@ dnsSecurityRoutes.post(
       }
     });
 
-    return c.json({ ...policy, syncScheduled, warning }, 201);
+    return c.json({ ...policy, syncScheduled }, 201);
   }
 );
 
@@ -1498,30 +1488,21 @@ dnsSecurityRoutes.patch(
 
     const updatedDomains = Array.from(byDomain.values());
 
-    await db
-      .update(dnsPolicies)
-      .set({
-        domains: updatedDomains,
-        // The sync removes from the provider only what this record lists.
-        pendingRemovals: pendingRemovalsAfterEdit({ removed: removedDomains, added: addedDomains }),
-        syncStatus: 'pending',
-        syncError: null,
-        updatedAt: new Date()
-      })
-      .where(eq(dnsPolicies.id, policy.id));
-
-    let syncScheduled = false;
-    let warning: string | undefined;
-
-    if (addedDomains.length > 0 || removedDomains.length > 0) {
-      try {
-        await schedulePolicySync(policy.id, { add: addedDomains });
-        syncScheduled = true;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        warning = `Domains updated but sync scheduling failed: ${message}`;
-        console.error('[dns-security] Policy domain sync scheduling failed:', error);
-      }
+    // An edit that changes nothing has nothing to send, and leaves the policy as it is.
+    const syncScheduled = addedDomains.length > 0 || removedDomains.length > 0;
+    if (syncScheduled) {
+      await db
+        .update(dnsPolicies)
+        .set({
+          domains: updatedDomains,
+          // The sync removes from the provider only what this record lists.
+          pendingRemovals: pendingRemovalsAfterEdit({ removed: removedDomains, added: addedDomains }),
+          syncStatus: 'pending',
+          syncError: null,
+          updatedAt: new Date()
+        })
+        .where(eq(dnsPolicies.id, policy.id));
+      syncDnsPolicyAfterCommit(policy.id, addedDomains);
     }
 
     writeRouteAudit(c, {
@@ -1543,8 +1524,7 @@ dnsSecurityRoutes.patch(
       domainCount: updatedDomains.length,
       added: addedDomains,
       removed: removedDomains,
-      syncScheduled,
-      warning
+      syncScheduled
     });
   }
 );

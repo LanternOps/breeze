@@ -40,7 +40,7 @@ import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { permissionGrantMatches } from '../permissionMatching';
 import { getRolePermissionGrants } from '../roleInheritance';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
-import { isParkedByDeployKey, readHoldingAreaTechnicianAccess, wasParkedByDeployKey } from '../unassignedPool/holdingAreaAccess';
+import { type ParkProvenance, readHoldingAreaTechnicianAccess, readParkProvenance } from '../unassignedPool/holdingAreaAccess';
 import type { ReattachEvidenceLevel } from './evidence';
 
 /** The org statuses a user can reach (middleware/auth.ts computeAccessibleOrgIds). */
@@ -84,6 +84,12 @@ export interface TechnicianTriageFacts {
   technicianAccess: boolean;
   keyParked: boolean;
   evidenceLevel: ReattachEvidenceLevel;
+  /**
+   * The ledger read behind `keyParked`, when the ledger was read (not for a
+   * parked source while the switch is off). Confirm records it rather than
+   * reading the ledger a second time under the same lock.
+   */
+  provenance?: ParkProvenance;
 }
 
 export type ReattachAccessDenial =
@@ -199,14 +205,14 @@ export async function loadTechnicianTriageFacts(
   input: { partnerId: string; sourceDeviceId: string; sourceParked: boolean; evidenceLevel: ReattachEvidenceLevel },
 ): Promise<TechnicianTriageFacts> {
   const technicianAccess = await readHoldingAreaTechnicianAccess(input.partnerId, exec);
-  let keyParked: boolean;
-  if (input.sourceParked) {
-    // Off: nothing else matters for a parked source, and the ledger is not read.
-    keyParked = technicianAccess ? await isParkedByDeployKey(exec, input.sourceDeviceId) : true;
-  } else {
-    keyParked = await wasParkedByDeployKey(exec, input.sourceDeviceId);
+  // Off: nothing else matters for a parked source, and the ledger is not read.
+  if (input.sourceParked && !technicianAccess) {
+    return { technicianAccess, keyParked: true, evidenceLevel: input.evidenceLevel };
   }
-  return { technicianAccess, keyParked, evidenceLevel: input.evidenceLevel };
+  // The same answers as isParkedByDeployKey (parked) and wasParkedByDeployKey
+  // (not parked), with the key id the ledger names.
+  const provenance = await readParkProvenance(exec, input.sourceDeviceId, input.sourceParked);
+  return { technicianAccess, keyParked: provenance.keyParked, evidenceLevel: input.evidenceLevel, provenance };
 }
 
 /** Whether `actor` needs the §9.3 facts: not a full partner admin, whatever the source. */

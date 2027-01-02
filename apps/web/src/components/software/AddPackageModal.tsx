@@ -36,7 +36,9 @@ import InstallScriptsFields from "./InstallScriptsFields";
 import PackageManagerPicker, {
   type SelectedPackageMethod,
 } from "./PackageManagerPicker";
+import { PACKAGE_CATEGORIES } from "./packageCategories";
 import VariableInput, { type DeviceCustomField } from "./VariableInput";
+import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
 import { useTenantVariables } from "@/lib/tenantVariableTokens";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -60,16 +62,6 @@ interface AddPackageModalProps {
   /** Called once the package AND its first version are persisted. */
   onCreated: (pkg: CreatedPackage) => void;
 }
-const CATEGORIES = [
-  "browser",
-  "utility",
-  "compression",
-  "productivity",
-  "communication",
-  "developer",
-  "media",
-  "security",
-] as const;
 const OS_OPTIONS = ["Windows", "macOS", "Linux"] as const;
 
 /**
@@ -136,6 +128,7 @@ export default function AddPackageModal({
   // available to both scopes.
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const [ownerScope, setOwnerScopeState] = useState<OwnerScope>("organization");
+  const openedWithScope = useRef<OwnerScope>("organization");
   // Ownership is create-only server-side. Once step 1 created the catalog row
   // (retry-after-partial-failure keeps it via createdCatalogId), changing the
   // selector could no longer change anything — lock it so the UI never claims
@@ -157,6 +150,7 @@ export default function AddPackageModal({
   // stop it. A ref, not state: it must survive re-renders without causing one.
   const uploadAbortRef = useRef<AbortController | null>(null);
   const titleId = useId();
+  const sourceName = useId();
   // Closing the modal's owner mid-upload must not leave the chunk loop running.
   useEffect(
     () => () => {
@@ -176,6 +170,7 @@ export default function AddPackageModal({
     if (!open) return;
     setForm(blankForm);
     setOwnerScopeState(defaultOwnerScope);
+    openedWithScope.current = defaultOwnerScope;
     setScopeLocked(false);
     setAdvancedOpen(false);
     createdCatalogId.current = null;
@@ -575,6 +570,10 @@ export default function AddPackageModal({
             createdAt: new Date().toISOString(),
             versionCount: 0,
           });
+          showToast({
+            type: "info",
+            message: i18n.t("policies:software.addPackageModal.addedPackage", { name: form.name.trim() }),
+          });
           return;
         }
       }
@@ -599,7 +598,10 @@ export default function AddPackageModal({
         successMessage: () =>
           wasUserCancelled(controller)
             ? ""
-            : `Added ${form.name.trim()} — v${form.version.trim()}`,
+            : i18n.t("policies:software.addPackageModal.addedPackageVersion", {
+                name: form.name.trim(),
+                version: form.version.trim(),
+              }),
       });
       // A completion that lands after the user cancelled must not resurrect the
       // package they believe they abandoned (handleClose already reported it as
@@ -652,21 +654,34 @@ export default function AddPackageModal({
         createdAt: new Date().toISOString(),
         versionCount: 0,
       });
+      showToast({
+        type: "info",
+        message: i18n.t("policies:software.addPackageModal.addedPackage", { name: form.name.trim() }),
+      });
     }
     onClose();
   };
   const uploadInFlight = saving && form.source === "file" && form.file !== null;
-  // Backdrop/Esc close is live during a chunked upload because handleClose
-  // aborts the transfer; the short metadata-only save stays blocked as before.
-  const dialogCloseHandler =
-    saving && !uploadInFlight ? () => {} : handleClose;
+  // What was typed or chosen is lost by a close, so Escape and a click beside
+  // the dialog close it only while nothing was changed; Cancel always leaves
+  // (and aborts an upload). Every field is compared with the blank form.
+  const changed =
+    ownerScope !== openedWithScope.current ||
+    (Object.keys(blankForm) as (keyof typeof blankForm)[]).some((key) => {
+      const value = form[key];
+      return Array.isArray(value)
+        ? JSON.stringify(value) !== JSON.stringify(blankForm[key])
+        : value !== blankForm[key];
+    });
+  useRegisterDirtyForm(open && changed);
   const labelCls = "text-xs font-semibold uppercase text-muted-foreground";
   const inputCls =
     "mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring";
   return (
     <Dialog
       open={open}
-      onClose={dialogCloseHandler}
+      onClose={() => { if (!changed && !saving) handleClose(); }}
+      dismissOnBackdrop={!changed}
       title={i18n.t("policies:software.addPackageModal.addSoftwarePackage")}
       labelledBy={titleId}
       maxWidth="2xl"
@@ -786,7 +801,7 @@ export default function AddPackageModal({
                 onChange={(e) => update("category", e.target.value)}
                 className={inputCls}
               >
-                {CATEGORIES.map((c) => (
+                {PACKAGE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c.charAt(0).toUpperCase() + c.slice(1)}
                   </option>
@@ -852,7 +867,7 @@ export default function AddPackageModal({
               </span>
               <div
                 className="mt-2 inline-flex rounded-md border bg-muted/40 p-0.5"
-                role="tablist"
+                role="radiogroup"
                 aria-label={i18n.t(
                   "policies:software.addPackageModal.installerSource",
                 )}
@@ -876,28 +891,36 @@ export default function AddPackageModal({
                     ],
                   ] as const
                 ).map(([val, label, Icon]) => (
-                  <button
+                  <label
                     key={val}
-                    type="button"
-                    role="tab"
-                    aria-selected={form.source === val}
-                    disabled={val === "file" && !uploadsEnabled}
                     title={
                       val === "file" && uploadDisabledReason
                         ? uploadDisabledReason
                         : undefined
                     }
-                    onClick={() => update("source", val)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                      "relative inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium transition-colors has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
                       form.source === val
                         ? "bg-background text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
+                    <input
+                      type="radio"
+                      name={sourceName}
+                      value={val}
+                      checked={form.source === val}
+                      disabled={val === "file" && !uploadsEnabled}
+                      onChange={() => update("source", val)}
+                      // Enter on a choice does not send the form around it.
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.preventDefault();
+                      }}
+                      className="sr-only"
+                    />
                     <Icon className="h-4 w-4" />
                     {label}
-                  </button>
+                  </label>
                 ))}
               </div>
               {uploadDisabledReason && (

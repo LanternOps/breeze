@@ -21,6 +21,7 @@ vi.mock('../../db/schema', () => ({
     siteId: 'devices.siteId',
     status: 'devices.status',
     hostname: 'devices.hostname',
+    agentVersion: 'devices.agentVersion',
   },
   securityThreats: {
     id: 'securityThreats.id',
@@ -88,10 +89,11 @@ const THREAT_ID = '33333333-3333-4333-8333-333333333333';
 const SITE_ALLOWED = '44444444-4444-4444-8444-444444444444';
 const SITE_FORBIDDEN = '55555555-5555-4555-8555-555555555555';
 
-function buildApp(): Hono {
+function buildApp({ mfa = true }: { mfa?: boolean } = {}): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('auth', {
+      token: { mfa },
       scope: 'partner',
       orgId: null,
       partnerId: 'partner-1',
@@ -106,7 +108,11 @@ function buildApp(): Hono {
   return app;
 }
 
-function mockThreatSelect(siteId: string | null) {
+const QUARANTINED_TO = 'C:\\ProgramData\\Breeze\\data\\quarantine\\x-1.bqz';
+/** A threat whose file the device put in quarantine, at a place it reported. */
+const IN_QUARANTINE = { status: 'quarantined', details: { ruleName: 'eicar', quarantinedTo: QUARANTINED_TO } };
+
+function mockThreatSelect(siteId: string | null, over: Record<string, unknown> = {}) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
@@ -115,12 +121,16 @@ function mockThreatSelect(siteId: string | null) {
             id: THREAT_ID,
             deviceId: DEVICE_ID,
             deviceSiteId: siteId,
+            agentVersion: '0.134.0',
             provider: 'defender',
             threatName: 'EICAR',
             threatType: 'malware',
             severity: 'high',
             filePath: '/tmp/x',
             status: 'detected',
+            detectedAt: new Date('2026-12-01T00:00:00Z'),
+            details: null,
+            ...over,
           }]),
         }),
       }),
@@ -176,7 +186,7 @@ describe('security threats action routes (site-scope enforcement)', () => {
   // #6685 -- quarantine (and remove/restore) only QUEUE a command; nothing has
   // executed on the device yet, and an offline device may never claim it. The
   // row must not flip to a terminal status until the agent reports a result
-  // via handleSecurityCommandResult -> updateThreatStatusForAction. Writing
+  // via handleSecurityCommandResult -> updateThreatForAction. Writing
   // the terminal status here duplicated (and raced) that single source of
   // truth and lied about offline devices being quarantined instantly.
   it('does not write a terminal status to the DB when queuing a quarantine (status stays pending until the agent reports back)', async () => {
@@ -234,7 +244,7 @@ describe('security threats action routes (site-scope enforcement)', () => {
   });
 
   it('allows restore when the caller has no site restriction', async () => {
-    mockThreatSelect(SITE_FORBIDDEN);
+    mockThreatSelect(SITE_FORBIDDEN, IN_QUARANTINE);
     // No allowedSiteIds → unrestricted; SITE_FORBIDDEN is allowed.
     getUserPermissionsMock.mockResolvedValue({
       permissions: [{ resource: 'devices', action: 'execute' }],
@@ -254,7 +264,7 @@ describe('security threats action routes (site-scope enforcement)', () => {
   // #6685 -- restore shares the same premature-flip bug; assert no DB write
   // and that the response reflects the unchanged (pending) status.
   it('does not write a terminal status to the DB when queuing a restore', async () => {
-    mockThreatSelect(SITE_FORBIDDEN);
+    mockThreatSelect(SITE_FORBIDDEN, IN_QUARANTINE);
     getUserPermissionsMock.mockResolvedValue({
       permissions: [{ resource: 'devices', action: 'execute' }],
       allowedSiteIds: undefined,
@@ -268,8 +278,202 @@ describe('security threats action routes (site-scope enforcement)', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.data.status).toBe('active');
+    expect(body.data.status).toBe('quarantined');
     expect(db.update).not.toHaveBeenCalled();
+  });
+});
+
+// Quarantine, remove and restore change files on a device: they need
+// devices:execute and a session with MFA. The real requirePermission and
+// requireMfa run here.
+describe('security threat actions — devices:execute and MFA', () => {
+  const ACTIONS = ['quarantine', 'remove', 'restore'] as const;
+  const post = (app: Hono, action: string) =>
+    app.request(`/security/threats/${THREAT_ID}/${action}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'execute' }],
+      allowedSiteIds: undefined,
+    });
+  });
+
+  it.each(ACTIONS)('%s answers MFA_REQUIRED for a session without MFA and queues nothing', async (action) => {
+    mockThreatSelect(SITE_ALLOWED);
+
+    const res = await post(buildApp({ mfa: false }), action);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'MFA required', code: 'MFA_REQUIRED' });
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it.each(ACTIONS)('%s is refused without devices:execute, with MFA, and queues nothing', async (action) => {
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'write' }],
+      allowedSiteIds: undefined,
+    });
+
+    const res = await post(buildApp(), action);
+
+    expect(res.status).toBe(403);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it.each(ACTIONS)('%s is queued for devices:execute with MFA', async (action) => {
+    mockThreatSelect(SITE_ALLOWED, action === 'restore' ? IN_QUARANTINE : {});
+
+    const res = await post(buildApp(), action);
+
+    expect(res.status).toBe(200);
+    expect(queueCommandMock).toHaveBeenCalledTimes(1);
+    expect(queueCommandMock).toHaveBeenCalledWith(
+      DEVICE_ID, `security_threat_${action}`, expect.objectContaining({ threatId: THREAT_ID }), 'user-1',
+    );
+  });
+});
+
+// Both act on the file at the place the threat was found at.
+describe.each(['quarantine', 'remove'])('POST /security/threats/:id/%s needs an active threat', (action) => {
+  const send = () => buildApp().request(`/security/threats/${THREAT_ID}/${action}`, {
+    method: 'POST', headers: { Authorization: 'Bearer token' },
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'execute' }], allowedSiteIds: undefined,
+    });
+  });
+
+  it.each(['quarantined', 'removed', 'allowed'])('a threat that is %s is 409 THREAT_NOT_ACTIVE and queues nothing', async (status) => {
+    mockThreatSelect(SITE_ALLOWED, { ...IN_QUARANTINE, status });
+
+    const res = await send();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: expect.stringContaining('not active any more'), code: 'THREAT_NOT_ACTIVE' });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['detected', 'failed'])('a threat that is %s is sent', async (status) => {
+    mockThreatSelect(SITE_ALLOWED, { status });
+    expect((await send()).status).toBe(200);
+    expect(queueCommandMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The agent moves the file back from the place it reported for this threat, to
+// the place the threat was found at (handleSecurityThreatRestore needs both).
+describe('POST /security/threats/:id/restore', () => {
+  const restore = () => buildApp().request(`/security/threats/${THREAT_ID}/restore`, {
+    method: 'POST', headers: { Authorization: 'Bearer token' },
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'execute' }], allowedSiteIds: undefined,
+    });
+  });
+
+  it('sends the place of the quarantined file and the place it was found at', async () => {
+    mockThreatSelect(SITE_ALLOWED, IN_QUARANTINE);
+
+    const res = await restore();
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ id: THREAT_ID, status: 'quarantined' });
+    expect(queueCommandMock).toHaveBeenCalledTimes(1);
+    expect(queueCommandMock).toHaveBeenCalledWith(DEVICE_ID, 'security_threat_restore', {
+      threatId: THREAT_ID,
+      path: '/tmp/x',
+      name: 'EICAR',
+      threatType: 'malware',
+      severity: 'high',
+      quarantinedPath: QUARANTINED_TO,
+      originalPath: '/tmp/x',
+    }, 'user-1');
+    // The threat holds the place itself: nothing else is looked up.
+    expect(db.select).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['0.133.9', '0.129.0', '', 'dev', null])('409 RESTORE_AGENT_UPDATE_REQUIRED and nothing queued for agent version %j', async (agentVersion) => {
+    mockThreatSelect(SITE_ALLOWED, { ...IN_QUARANTINE, agentVersion });
+
+    const res = await restore();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: expect.stringContaining('0.134.0'), code: 'RESTORE_AGENT_UPDATE_REQUIRED', minAgentVersion: '0.134.0',
+    });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['0.134.0', '0.134.0-rc.1', '0.135.2', '1.0.0'])('agent %s can restore', async (agentVersion) => {
+    mockThreatSelect(SITE_ALLOWED, { ...IN_QUARANTINE, agentVersion });
+    expect((await restore()).status).toBe(200);
+  });
+
+  it.each(['quarantine', 'remove'])('%s does not depend on the agent version', async (action) => {
+    mockThreatSelect(SITE_ALLOWED, { agentVersion: '0.120.0' });
+    const res = await buildApp().request(`/security/threats/${THREAT_ID}/${action}`, {
+      method: 'POST', headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it.each(['detected', 'failed', 'removed', 'allowed'])('a threat that is %s is 409 THREAT_NOT_QUARANTINED and queues nothing', async (status) => {
+    mockThreatSelect(SITE_ALLOWED, { ...IN_QUARANTINE, status });
+
+    const res = await restore();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: expect.stringContaining('not in quarantine'), code: 'THREAT_NOT_QUARANTINED' });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  const LONG = `/${'a'.repeat(4096)}`;
+  it.each<[string, Record<string, unknown>]>([
+    ['the threat does not hold it', {}],
+    ['the place is empty', { details: { quarantinedTo: ' ' } }],
+    ['the place is not text', { details: { quarantinedTo: { path: '/q/x' } } }],
+    ['the place is not an absolute local path', { details: { quarantinedTo: 'x-1.bqz' } }],
+    ['the place is on another computer', { details: { quarantinedTo: '\\\\server\\share\\x-1.bqz' } }],
+    ['part of the place was redacted', { details: { quarantinedTo: '/q/password=[REDACTED]' } }],
+    ['a key in the place was redacted', { details: { quarantinedTo: '/q/[AWS_KEY_REDACTED]-1.bqz' } }],
+    ['the place is longer than a path can be', { details: { quarantinedTo: LONG } }],
+    ['the place holds a NUL', { details: { quarantinedTo: '/q/x\u0000.bqz' } }],
+    ['the threat does not say where the file was found', { ...IN_QUARANTINE, filePath: null }],
+  ])('409 QUARANTINED_FILE_LOCATION_UNKNOWN and nothing queued when %s', async (_label, over) => {
+    mockThreatSelect(SITE_ALLOWED, { status: 'quarantined', ...over });
+
+    const res = await restore();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: expect.stringContaining('where'), code: 'QUARANTINED_FILE_LOCATION_UNKNOWN' });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('is refused outside the caller\'s sites, whatever the state of the threat', async () => {
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'execute' }], allowedSiteIds: [SITE_ALLOWED],
+    });
+    mockThreatSelect(SITE_FORBIDDEN, IN_QUARANTINE);
+
+    expect((await restore()).status).toBe(403);
+    expect(queueCommandMock).not.toHaveBeenCalled();
   });
 });
 
@@ -534,6 +738,7 @@ describe('GET /threats/:id/details (#6263 W04-5)', () => {
     sha256: SHA.toUpperCase(),
     quarantinedTo: '/var/lib/breeze/quarantine/abc',
     quarantineFailed: true,
+    quarantineError: `the file is on a mounted volume ${'x'.repeat(1200)}`,
   };
 
   beforeEach(() => {
@@ -561,8 +766,27 @@ describe('GET /threats/:id/details (#6263 W04-5)', () => {
       sha256: SHA,
       quarantinedTo: '/var/lib/breeze/quarantine/abc',
       quarantineFailed: true,
+      quarantineError: `the file is on a mounted volume ${'x'.repeat(1200)}`.slice(0, 1000),
       ruleSetVersion: null,
     });
+  });
+
+  it('says why the device could not do the last action; anything else stored there is null', async () => {
+    const failure = { action: 'restore', error: 'there is already a file at C:\\x', at: '2026-12-01T00:00:00.000Z' };
+    for (const [stored, expected] of [
+      [failure, failure],
+      [{ ...failure, extra: 1 }, failure],
+      [{ ...failure, error: '' }, { ...failure, error: '' }],
+      [{ ...failure, action: 'scan' }, null],
+      [{ ...failure, error: 7 }, null],
+      ['restore', null],
+      [undefined, null],
+    ] as const) {
+      vi.mocked(db.select).mockReset();
+      mockThreat([threatRow({ lastActionFailure: stored })]);
+      const { data } = await (await buildApp().request(`/security/threats/${THREAT_ID}/details`)).json();
+      expect(data.lastActionFailure).toEqual(expected);
+    }
   });
 
   it('ruleSetVersion number or null; junk → null (#6263 W05-9)', async () => {
@@ -600,13 +824,46 @@ describe('GET /threats/:id/details (#6263 W04-5)', () => {
     expect(detail.data.threat).toEqual(list.data[0]);
   });
 
+  // A restore stores `allowed` with the time the device reported it.
+  it('a restored threat says restored and when, and has no removal time', async () => {
+    const at = new Date('2026-12-26T09:00:00Z');
+    const restored = { ...threatRow(yaraDetails), status: 'allowed', resolvedAt: at };
+    mockThreat([restored]);
+    mockSet([]);
+    const { data } = await (await buildApp().request(`/security/threats/${THREAT_ID}/details`)).json();
+    expect(data.threat).toMatchObject({ status: 'restored', restoredAt: at.toISOString(), removedAt: null });
+
+    vi.mocked(db.select).mockReset();
+    mockThreat([{ ...restored, status: 'removed' }]);
+    mockSet([]);
+    const removed = await (await buildApp().request(`/security/threats/${THREAT_ID}/details`)).json();
+    expect(removed.data.threat).toMatchObject({ status: 'removed', removedAt: at.toISOString(), restoredAt: null });
+  });
+
+  it('the list finds restored threats under their own status, not under removed', async () => {
+    const rows = ['detected', 'quarantined', 'removed', 'allowed'].map((status) => ({ ...threatRow(null), id: `id-${status}`, status }));
+    for (const [status, ids] of [['restored', ['id-allowed']], ['removed', ['id-removed']]] as const) {
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          innerJoin: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(rows) }),
+          }),
+        }),
+      } as any);
+      const res = await buildApp().request(`/security/threats?status=${status}`);
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.map((item: { id: string }) => item.id)).toEqual(ids);
+    }
+  });
+
   it('a legacy signature hit is engine legacy with empty fields', async () => {
     mockThreat([threatRow({ name: 'EICAR' })]);
     const res = await buildApp().request(`/security/threats/${THREAT_ID}/details`);
     const { data } = await res.json();
     expect(data.rule).toEqual({
       engine: 'legacy', ruleName: null, ruleId: null, ruleSetId: null, ruleSet: null,
-      tags: [], matchedStrings: [], sha256: null, quarantinedTo: null, quarantineFailed: false, ruleSetVersion: null,
+      tags: [], matchedStrings: [], sha256: null, quarantinedTo: null, quarantineFailed: false, quarantineError: null, ruleSetVersion: null,
     });
     expect(db.select).toHaveBeenCalledTimes(1); // no set lookup without a rule set id
   });
@@ -623,13 +880,13 @@ describe('GET /threats/:id/details (#6263 W04-5)', () => {
     mockThreat([threatRow({
       ruleName: 'r', ruleSetId: 'not-a-uuid', ruleId: 42, tags: 'x',
       matchedStrings: [{ data: 5 }, { id: '$a', offset: -1, data: 'x' }, { id: '$b', offset: 2, data: 'ok' }, 'junk'],
-      sha256: 'nothex', quarantinedTo: { path: '/x' }, quarantineFailed: 'yes',
+      sha256: 'nothex', quarantinedTo: { path: '/x' }, quarantineFailed: 'yes', quarantineError: { text: 'x' },
     })]);
     const { data } = await (await buildApp().request(`/security/threats/${THREAT_ID}/details`)).json();
     expect(data.rule).toEqual({
       engine: 'yara', ruleName: 'r', ruleId: null, ruleSetId: null, ruleSet: null,
       tags: [], matchedStrings: [{ id: '$b', offset: 2, data: 'ok' }], sha256: null, quarantinedTo: null, quarantineFailed: false,
-      ruleSetVersion: null,
+      quarantineError: null, ruleSetVersion: null,
     });
     expect(db.select).toHaveBeenCalledTimes(1);
   });

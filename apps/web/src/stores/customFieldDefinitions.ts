@@ -9,6 +9,7 @@
 import { create } from 'zustand';
 import { fetchWithAuth } from './auth';
 import { registerLogoutHook } from './logoutHooks';
+import { optionsOrgOverride } from '../lib/deviceList/optionsOrg';
 
 export interface CustomFieldDefinition {
   id: string;
@@ -53,7 +54,8 @@ interface CustomFieldDefinitionsState {
   /**
    * Read for one named organization (#14214): a device list pinned to an
    * organization other than the switcher's (an organization record's Devices
-   * tab) offers that organization's fields. Absent = not read yet.
+   * tab) offers that organization's fields. Under `EVERY_ORGANIZATION`: those of a
+   * list over all organizations. Absent = not read yet.
    */
   byOrg: Record<string, OrgCustomFieldDefinitions>;
   fetchCustomFieldDefinitionsForOrg: (orgId: string) => Promise<void>;
@@ -104,7 +106,7 @@ export const useCustomFieldDefinitionsStore = create<CustomFieldDefinitionsState
     };
     setEntry({ definitions: current?.definitions ?? [], status: 'loading' });
     try {
-      const res = await fetchWithAuth('/custom-fields', { orgIdOverride: orgId });
+      const res = await fetchWithAuth('/custom-fields', { orgIdOverride: optionsOrgOverride(orgId) });
       if (!res.ok) {
         if (generation === orgReadsGeneration) {
           console.error(`Failed to fetch custom field definitions for org ${orgId} (HTTP ${res.status})`);

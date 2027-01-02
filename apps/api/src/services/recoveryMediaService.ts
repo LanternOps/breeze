@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
+import { isPrivateCheckpoint } from './backupSeedProtection';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile } from 'node:fs/promises';
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   type S3ClientConfig,
@@ -11,13 +12,14 @@ import {
 import { createGuardedS3Client } from './guardedS3Client';
 import {
   copyApiLocalBackupObjectTo,
+  removeApiLocalBackupObject,
   streamApiLocalBackupObject,
   writeApiLocalBackupObject,
 } from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { coerceS3EndpointUrl } from '@breeze/shared';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { db } from '../db';
+import { and, desc, eq, inArray, isNull, lt, not, or, sql } from 'drizzle-orm';
+import { db, runAfterDbContextCommit, runAfterDbContextExit, withSystemDbAccessContext } from '../db';
 import { backupSnapshots, recoveryMediaArtifacts, recoveryTokens } from '../db/schema';
 import {
   asRecord,
@@ -34,7 +36,7 @@ import {
   getGithubReleaseVersion,
   getPairedBinariesVersion,
 } from './binarySource';
-import { verifyGithubReleaseArtifactBuffer } from './releaseArtifactManifest';
+import { sha256HexOfFile, verifyGithubReleaseArtifactFile } from './releaseArtifactManifest';
 import { getReleaseSourceRepository } from './releaseSource';
 import {
   getCurrentRecoverySigningKey,
@@ -92,10 +94,6 @@ function buildStorageKey(namespace: string, artifactId: string, fileName: string
   return normalizedPrefix ? `${normalizedPrefix}/${base}` : base;
 }
 
-function sha256Hex(buffer: Buffer): string {
-  return createHash('sha256').update(buffer).digest('hex');
-}
-
 /** Largest backup binary the download accepts: about 9× the current ~56 MB binaries. */
 const BACKUP_BINARY_MAX_BYTES = 512 * 1024 * 1024;
 
@@ -148,9 +146,9 @@ export async function resolveBackupBinary(
     const sourceRef = `github-release:v${version}`;
     await downloadFile(getGithubBackupUrl(platform, architecture), destinationPath);
 
-    const verifiedAsset = await verifyGithubReleaseArtifactBuffer({
+    const verifiedAsset = await verifyGithubReleaseArtifactFile({
       assetName: fileName,
-      assetBuffer: await readFile(destinationPath),
+      assetPath: destinationPath,
       manifestUrl: getGithubReleaseArtifactManifestUrl(),
       signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
       expectedRepository: getReleaseSourceRepository(),
@@ -485,6 +483,46 @@ export async function resolveRecoveryArtifactStorage(
   throw new Error(`Recovery bundle storage is not supported for provider ${resolved.providerType}`);
 }
 
+/**
+ * The folders that the builds of a request have used, the newest last; it is
+ * kept in the metadata by the claim. The first build uses the id of the artifact
+ * alone, as v0.134.0 does, so that version finds its files too. Any later one may
+ * run beside the one it took over, whose uploads cannot be called back, so it
+ * writes to a folder of its own. The row names the files of the build that
+ * ended, and downloads go by the row.
+ */
+function buildFolders(artifact: { id: string; metadata: unknown }): string[] {
+  const { buildFolders: folders } = asRecord(artifact.metadata);
+  return Array.isArray(folders) && folders.length > 0 ? folders.map(String) : [artifact.id];
+}
+
+/**
+ * Deletes the files of builds that nothing names any more. A file that stays costs
+ * space only, so a failure is logged. Call it when the transaction of the build has
+ * ended: storage can be slow, and that transaction holds the row of the artifact.
+ */
+async function removeBuildFiles(
+  artifact: { snapshotId: string; platform: string; architecture: string },
+  folders: string[],
+): Promise<void> {
+  const archive = getArchiveFileName(artifact.platform, artifact.architecture);
+  for (const folder of folders) {
+    for (const fileName of [archive, `${archive}.minisig`, getBundleChecksumFileName()]) {
+      try {
+        const storage = await withSystemDbAccessContext(() =>
+          resolveRecoveryArtifactStorage(artifact.snapshotId, 'recovery-media', folder, fileName));
+        if (storage.provider === 'local') await removeApiLocalBackupObject(storage.storageKey, storage.orgId, storage.configId);
+        else await buildS3Client(storage).send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: storage.storageKey }));
+      } catch (error) {
+        console.warn(`[RecoveryMedia] ${folder}/${fileName} of an earlier build could not be deleted:`, error);
+      }
+    }
+  }
+}
+
+const storedAt = (storage: RecoveryMediaStorageConfig, storageKey: string | null): RecoveryMediaStorageConfig =>
+  storageKey ? { ...storage, storageKey } : storage;
+
 export async function resolveRecoveryMediaStorage(snapshotDbId: string, artifactId: string, platform: string, architecture: string): Promise<RecoveryMediaStorageConfig> {
   return resolveRecoveryArtifactStorage(
     snapshotDbId,
@@ -555,6 +593,27 @@ function normalizeRecoveryMediaStatus(row: {
   return row.status;
 }
 
+/**
+ * A build that has not ended by now lost its worker, and another one may take
+ * it over. A build is one download, one archive and a few uploads.
+ */
+export const RECOVERY_MEDIA_BUILD_STALE_MS = 15 * 60 * 1000;
+/** A request older than this is not built any more: the person asks again. */
+export const RECOVERY_MEDIA_REQUEST_MAX_AGE_MS = 24 * 60 * 60_000;
+
+/** The metadata with the folder of the build that this claim begins. Reads the row as it was before the claim. */
+function nextBuildFolder(claimedAt: Date) {
+  const { id, metadata, authorizationCheckedAt } = recoveryMediaArtifacts;
+  const used = sql`coalesce(${metadata}->'buildFolders',
+    CASE WHEN ${authorizationCheckedAt} IS NOT NULL OR ${metadata}->>'restartedAt' IS NOT NULL
+      THEN jsonb_build_array(${id}::text) ELSE '[]'::jsonb END)`;
+  return sql`coalesce(${metadata}, '{}'::jsonb) || jsonb_build_object('buildFolders', ${used} || jsonb_build_array(
+    CASE WHEN ${used} = '[]'::jsonb THEN ${id}::text ELSE ${id}::text || '/' || ${String(claimedAt.getTime())}::text END))`;
+}
+
+/** When the person asked. Asking again for the same token keeps the row and stamps `restartedAt`. */
+export const recoveryMediaRequestedAt = () => sql`coalesce((${recoveryMediaArtifacts.metadata}->>'restartedAt')::timestamptz, ${recoveryMediaArtifacts.createdAt} AT TIME ZONE 'UTC')`;
+
 type RecoveryMediaAuthorizationArtifact = RecoveryAuthorizationSubjectRow & {
   id: string;
   orgId: string;
@@ -608,6 +667,9 @@ const defaultRecoveryMediaAuthorizationDependencies: RecoveryMediaAuthorizationD
     );
   },
   async claim(artifact, checkedAt) {
+    // A build whose worker died leaves the row `building`. `authorization_checked_at`
+    // is stamped only by this claim, so its age is the age of the build.
+    const staleBefore = new Date(checkedAt.getTime() - RECOVERY_MEDIA_BUILD_STALE_MS);
     const [claimed] = await db
       .update(recoveryMediaArtifacts)
       .set({
@@ -615,10 +677,20 @@ const defaultRecoveryMediaAuthorizationDependencies: RecoveryMediaAuthorizationD
         authorizationState: 'authorized',
         authorizationDenialCode: null,
         authorizationCheckedAt: checkedAt,
+        metadata: nextBuildFolder(checkedAt),
       })
       .where(and(
         recoveryMediaSubjectPredicate(artifact),
-        inArray(recoveryMediaArtifacts.status, ['pending', 'failed']),
+        // The sweep ends such a request; an entry that is still queued must not start it
+        // again. The time of this write, also when it had to wait for the sweep.
+        sql`${recoveryMediaRequestedAt()} >= clock_timestamp() - make_interval(secs => ${RECOVERY_MEDIA_REQUEST_MAX_AGE_MS / 1000})`,
+        or(
+          inArray(recoveryMediaArtifacts.status, ['pending', 'failed']),
+          and(
+            eq(recoveryMediaArtifacts.status, 'building'),
+            or(isNull(recoveryMediaArtifacts.authorizationCheckedAt), lt(recoveryMediaArtifacts.authorizationCheckedAt, staleBefore)),
+          ),
+        ),
       ))
       .returning({ id: recoveryMediaArtifacts.id });
     return Boolean(claimed);
@@ -638,13 +710,17 @@ const defaultRecoveryMediaAuthorizationDependencies: RecoveryMediaAuthorizationD
   now: () => new Date(),
 };
 
+/**
+ * Authorizes the request again and claims its build. Returns the instant of the
+ * claim, which the build passes on when it writes its outcome, or null when
+ * another worker has the build or it has ended.
+ */
 export async function authorizeAndClaimRecoveryMediaArtifact(
   artifactId: string,
   deps: RecoveryMediaAuthorizationDependencies = defaultRecoveryMediaAuthorizationDependencies,
-): Promise<boolean> {
+): Promise<Date | null> {
   const artifact = await deps.loadArtifact(artifactId);
   if (!artifact) throw new RecoveryAuthorizationDeniedError('resource_not_found');
-  const checkedAt = deps.now();
 
   try {
     await deps.authorize(artifact);
@@ -660,7 +736,7 @@ export async function authorizeAndClaimRecoveryMediaArtifact(
       const state = code === 'authorization_subject_unknown'
         ? 'quarantined_authorization_unknown'
         : 'denied';
-      const recorded = await deps.recordDenial(artifact, state, code, checkedAt);
+      const recorded = await deps.recordDenial(artifact, state, code, deps.now());
       if (!recorded) {
         throw new Error(`Recovery media authorization subject changed for ${artifact.id}`);
       }
@@ -668,12 +744,36 @@ export async function authorizeAndClaimRecoveryMediaArtifact(
     throw error;
   }
 
-  return deps.claim(artifact, checkedAt);
+  // Not before the authorization, which can take long.
+  const claimedAt = deps.now();
+  return await deps.claim(artifact, claimedAt) ? claimedAt : null;
+}
+
+/** Ends a build. Writes nothing, and returns false, when another worker took it over. */
+export async function finishRecoveryMediaBuild(
+  artifactId: string,
+  claimedAt: Date,
+  outcome: Partial<typeof recoveryMediaArtifacts.$inferInsert>,
+): Promise<boolean> {
+  const finished = await db
+    .update(recoveryMediaArtifacts)
+    .set({ ...outcome, completedAt: new Date() })
+    .where(and(
+      eq(recoveryMediaArtifacts.id, artifactId),
+      eq(recoveryMediaArtifacts.status, 'building'),
+      eq(recoveryMediaArtifacts.authorizationCheckedAt, claimedAt),
+    ))
+    .returning({ id: recoveryMediaArtifacts.id });
+  if (finished.length === 0) {
+    console.warn(`[RecoveryMedia] build of ${artifactId} claimed at ${claimedAt.toISOString()} ended after another worker had taken it over; its outcome is dropped`);
+  }
+  return finished.length > 0;
 }
 
 export async function recordRecoveryMediaBuildFailure(
   artifactId: string,
   error: unknown,
+  claimedAt: Date,
 ): Promise<void> {
   const [artifact] = await db
     .select({ metadata: recoveryMediaArtifacts.metadata })
@@ -681,20 +781,37 @@ export async function recordRecoveryMediaBuildFailure(
     .where(eq(recoveryMediaArtifacts.id, artifactId))
     .limit(1);
   if (!artifact) return;
-  await db
-    .update(recoveryMediaArtifacts)
-    .set({
-      status: 'failed',
-      metadata: {
-        ...asRecord(artifact.metadata),
-        error: error instanceof Error ? error.message : String(error),
-      },
-      completedAt: new Date(),
-    })
-    .where(eq(recoveryMediaArtifacts.id, artifactId));
+  await finishRecoveryMediaBuild(artifactId, claimedAt, {
+    status: 'failed',
+    metadata: {
+      ...asRecord(artifact.metadata),
+      error: error instanceof Error ? error.message : String(error),
+    },
+  });
 }
 
-export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?: string): Promise<void> {
+/** A build that was taken over has no use for its files any more: it stops before the next upload. */
+async function assertBuildStillClaimed(artifactId: string, claimedAt: Date): Promise<void> {
+  const [mine] = await db.select({ id: recoveryMediaArtifacts.id }).from(recoveryMediaArtifacts).where(and(
+    eq(recoveryMediaArtifacts.id, artifactId),
+    eq(recoveryMediaArtifacts.status, 'building'),
+    eq(recoveryMediaArtifacts.authorizationCheckedAt, claimedAt),
+  )).limit(1);
+  if (!mine) throw new Error('Another worker has taken over the build of this recovery media');
+}
+
+/** The build that took over cannot know of a file that arrives after it ended. */
+async function removeFilesOfLostBuild(artifact: typeof recoveryMediaArtifacts.$inferSelect, folder: string): Promise<void> {
+  const [row] = await db.select({ id: recoveryMediaArtifacts.id, metadata: recoveryMediaArtifacts.metadata })
+    .from(recoveryMediaArtifacts).where(eq(recoveryMediaArtifacts.id, artifact.id)).limit(1);
+  // Still the newest folder: a worker of v0.134.0 took over, and it writes to the same one.
+  if (row && buildFolders(row).at(-1) !== folder) {
+    // Also when this transaction rolls back: the caller throws in most cases.
+    runAfterDbContextExit('recoveryMedia.removeLostBuild', () => removeBuildFiles(artifact, [folder]));
+  }
+}
+
+export async function buildRecoveryMediaArtifact(artifactId: string, claimedAt: Date, requestUrl?: string): Promise<void> {
   const [artifact] = await db
     .select()
     .from(recoveryMediaArtifacts)
@@ -731,20 +848,18 @@ export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?
   }
 
   if (token.status === 'revoked' || token.status === 'expired' || token.status === 'used') {
-    await db
-      .update(recoveryMediaArtifacts)
-      .set({
-        status: 'expired',
-        completedAt: new Date(),
-        metadata: {
-          ...asRecord(artifact.metadata),
-          error: `Recovery token is ${token.status}`,
-        },
-      })
-      .where(eq(recoveryMediaArtifacts.id, artifact.id));
+    await finishRecoveryMediaBuild(artifact.id, claimedAt, {
+      status: 'expired',
+      metadata: {
+        ...asRecord(artifact.metadata),
+        error: `Recovery token is ${token.status}`,
+      },
+    });
     return;
   }
 
+  const folders = buildFolders(artifact);
+  const folder = folders[folders.length - 1]!;
   const baseWorkDir = await resolveRecoveryWorkDir();
   const workingDir = await mkdtemp(join(baseWorkDir, 'bmr-bundle-'));
   try {
@@ -795,7 +910,7 @@ export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?
     await writeFile(join(bundleDir, 'README.txt'), readme);
     await writeFile(join(bundleDir, 'bootstrap.json'), JSON.stringify(bootstrapConfig, null, 2));
 
-    const binaryChecksum = sha256Hex(await readFile(binaryTargetPath));
+    const binaryChecksum = await sha256HexOfFile(binaryTargetPath);
     await writeFile(
       join(bundleDir, 'CHECKSUM.txt'),
       `${binaryChecksum}  ${artifact.platform === 'windows' ? 'breeze-backup.exe' : 'breeze-backup'}\n`
@@ -803,8 +918,7 @@ export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?
 
     const archivePath = join(workingDir, getArchiveFileName(artifact.platform, artifact.architecture));
     await createBundleArchive(bundleDir, archivePath);
-    const archiveBuffer = await readFile(archivePath);
-    const archiveChecksum = sha256Hex(archiveBuffer);
+    const archiveChecksum = await sha256HexOfFile(archivePath);
     const checksumPath = join(workingDir, getBundleChecksumFileName());
     await writeFile(
       checksumPath,
@@ -813,10 +927,11 @@ export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?
 
     const storage = await resolveRecoveryMediaStorage(
       artifact.snapshotId,
-      artifact.id,
+      folder,
       artifact.platform,
       artifact.architecture
     );
+    await assertBuildStillClaimed(artifact.id, claimedAt);
     await uploadRecoveryArtifactFile(storage, archivePath, 'application/gzip');
 
     let normalizedStatus: string = 'legacy_unsigned';
@@ -831,9 +946,10 @@ export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?
     const checksumStorage = await resolveRecoveryArtifactStorage(
       artifact.snapshotId,
       'recovery-media',
-      artifact.id,
+      folder,
       getBundleChecksumFileName()
     );
+    await assertBuildStillClaimed(artifact.id, claimedAt);
     await uploadRecoveryArtifactFile(checksumStorage, checksumPath, 'text/plain; charset=utf-8');
 
     if (isRecoverySigningConfigured()) {
@@ -844,9 +960,10 @@ export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?
       const signatureStorage = await resolveRecoveryArtifactStorage(
         artifact.snapshotId,
         'recovery-media',
-        artifact.id,
+        folder,
         `${getArchiveFileName(artifact.platform, artifact.architecture)}.minisig`
       );
+      await assertBuildStillClaimed(artifact.id, claimedAt);
       await uploadRecoveryArtifactFile(signatureStorage, signature.signaturePath, 'application/octet-stream');
       normalizedStatus = 'ready';
       signatureFormat = signature.format;
@@ -886,59 +1003,54 @@ export async function buildRecoveryMediaArtifact(artifactId: string, requestUrl?
     // also re-invoked directly by the BullMQ retry path without going through
     // that route.
     const { error: _staleError, ...metadataWithoutError } = asRecord(artifact.metadata);
-    await db
-      .update(recoveryMediaArtifacts)
-      .set({
-        status: normalizedStatus,
-        storageKey: storage.storageKey,
-        checksumSha256: archiveChecksum,
-        checksumStorageKey: checksumStorage.storageKey,
-        signatureFormat,
-        signatureStorageKey,
-        signingKeyId,
-        signedAt,
-        metadata: {
-          ...metadataWithoutError,
-          storageProvider: storage.provider,
-          downloadFilename: storage.downloadFilename,
-          releaseSource: getBinarySource(),
-          bundleFiles: [
-            launchScript.fileName,
-            'README.txt',
-            'bootstrap.json',
-            'CHECKSUM.txt',
-            artifact.platform === 'windows' ? 'breeze-backup.exe' : 'breeze-backup',
-          ],
-          bundleBinaryChecksum: binaryChecksum,
-          helperBinaryVersion: binary.verified.version,
-          helperBinaryDigestVerified: true,
-          helperBinarySourceType: binary.verified.sourceType,
-          helperBinarySourceRef:
-            binary.verified.sourceType === 'local'
-              ? binary.verified.sourceRef.replace(`${process.cwd()}/`, '')
-              : binary.verified.sourceRef,
-          helperBinaryManifestVersion: binary.verified.manifestVersion,
-          serverUrl,
-          signingConfigured: isRecoverySigningConfigured(),
-          binarySignatureBase64,
-          binarySignatureKeyId,
-          binarySignaturePublicKey,
-        },
-        completedAt: new Date(),
-      })
-      .where(eq(recoveryMediaArtifacts.id, artifact.id));
+    const ended = await finishRecoveryMediaBuild(artifact.id, claimedAt, {
+      status: normalizedStatus,
+      storageKey: storage.storageKey,
+      checksumSha256: archiveChecksum,
+      checksumStorageKey: checksumStorage.storageKey,
+      signatureFormat,
+      signatureStorageKey,
+      signingKeyId,
+      signedAt,
+      metadata: {
+        ...metadataWithoutError,
+        storageProvider: storage.provider,
+        downloadFilename: storage.downloadFilename,
+        releaseSource: getBinarySource(),
+        bundleFiles: [
+          launchScript.fileName,
+          'README.txt',
+          'bootstrap.json',
+          'CHECKSUM.txt',
+          artifact.platform === 'windows' ? 'breeze-backup.exe' : 'breeze-backup',
+        ],
+        bundleBinaryChecksum: binaryChecksum,
+        helperBinaryVersion: binary.verified.version,
+        helperBinaryDigestVerified: true,
+        helperBinarySourceType: binary.verified.sourceType,
+        helperBinarySourceRef:
+          binary.verified.sourceType === 'local'
+            ? binary.verified.sourceRef.replace(`${process.cwd()}/`, '')
+            : binary.verified.sourceRef,
+        helperBinaryManifestVersion: binary.verified.manifestVersion,
+        serverUrl,
+        signingConfigured: isRecoverySigningConfigured(),
+        binarySignatureBase64,
+        binarySignatureKeyId,
+        binarySignaturePublicKey,
+      },
+    });
+    if (ended) runAfterDbContextCommit('recoveryMedia.removeEarlierBuilds', () => removeBuildFiles(artifact, folders.slice(0, -1)));
+    else await removeFilesOfLostBuild(artifact, folder);
   } catch (error) {
-    await db
-      .update(recoveryMediaArtifacts)
-      .set({
-        status: 'failed',
-        metadata: {
-          ...asRecord(artifact.metadata),
-          error: error instanceof Error ? error.message : String(error),
-        },
-        completedAt: new Date(),
-      })
-      .where(eq(recoveryMediaArtifacts.id, artifact.id));
+    const ended = await finishRecoveryMediaBuild(artifact.id, claimedAt, {
+      status: 'failed',
+      metadata: {
+        ...asRecord(artifact.metadata),
+        error: error instanceof Error ? error.message : String(error),
+      },
+    });
+    if (!ended) await removeFilesOfLostBuild(artifact, folder);
     throw error;
   } finally {
     await rm(workingDir, { recursive: true, force: true });
@@ -1020,6 +1132,7 @@ export async function listRecoveryMediaArtifacts(orgId: string, filters: {
     .where(
       and(
         eq(recoveryMediaArtifacts.orgId, orgId),
+        not(isPrivateCheckpoint()),
         filters.tokenId ? eq(recoveryMediaArtifacts.tokenId, filters.tokenId) : undefined,
         filters.snapshotId ? eq(recoveryMediaArtifacts.snapshotId, filters.snapshotId) : undefined,
         filters.status ? eq(recoveryMediaArtifacts.status, filters.status as never) : undefined,
@@ -1050,12 +1163,12 @@ export async function getRecoveryMediaDownloadTarget(orgId: string, artifactId: 
     } as const;
   }
 
-  const storage = await resolveRecoveryMediaStorage(
+  const storage = storedAt(await resolveRecoveryMediaStorage(
     artifact.snapshotId,
     artifact.id,
     artifact.platform,
     artifact.architecture
-  );
+  ), artifact.storageKey);
 
   if (storage.provider === 's3') {
     const client = buildS3Client(storage);
@@ -1095,12 +1208,12 @@ export async function getRecoveryMediaSignatureDownloadTarget(orgId: string, art
     return { artifact, unavailable: true } as const;
   }
 
-  const storage = await resolveRecoveryArtifactStorage(
+  const storage = storedAt(await resolveRecoveryArtifactStorage(
     artifact.snapshotId,
     'recovery-media',
     artifact.id,
     `${getArchiveFileName(artifact.platform, artifact.architecture)}.minisig`
-  );
+  ), artifact.signatureStorageKey);
 
   if (storage.provider === 's3') {
     const client = buildS3Client(storage);

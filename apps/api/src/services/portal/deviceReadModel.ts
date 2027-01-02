@@ -1,3 +1,4 @@
+import { unpromotedPartSql } from '../backupSeedProtection';
 import { csvRow, type EnrichedPortalDevice } from '@breeze/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
@@ -74,6 +75,7 @@ export async function enrichedDevicesForOrg(
           from ${backupJobs}
           where ${backupJobs.orgId} = ${orgId}
             and ${backupJobs.deviceId} = ${devices.id}
+            and not ${unpromotedPartSql()}
             and ${backupJobs.status} in (${sql.join(
               RESTORABLE_BACKUP_JOB_STATUSES.map((status) => sql`${status}`),
               sql`, `,

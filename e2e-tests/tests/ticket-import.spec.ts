@@ -401,8 +401,11 @@ test.describe('ticket import wizard', () => {
     await page.goto(`${tickets.url}#imported=1`);
     await tickets.heading().waitFor();
     await listRequest;
-    await expect(page.getByTestId('ticket-list-imported-only')).toBeChecked();
-    await page.getByTestId('ticket-list-imported-only').uncheck();
-    await expect(page).not.toHaveURL(/imported=1/);
+    // The old key becomes the filter bar's own.
+    await expect(page).toHaveURL(/#filters=/);
+    await expect(tickets.quickFilter('imported')).toHaveAttribute('aria-pressed', 'true');
+    await tickets.quickFilter('imported').click();
+    await expect(tickets.quickFilter('imported')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page).not.toHaveURL(/filters=|imported=/);
   });
 });

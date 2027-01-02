@@ -179,7 +179,7 @@ describe('exportReport — security_compliance_posture PDF', () => {
         timezone: 'UTC',
         branding: noBranding,
       })
-    ).resolves.toBeUndefined();
+    ).resolves.toBe('pdf');
     expect(textCalls.join('\n')).toContain('Security & Compliance Posture'); // display label keeps the ampersand
   });
 });

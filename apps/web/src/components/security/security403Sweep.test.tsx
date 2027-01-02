@@ -23,6 +23,7 @@ vi.mock('../../lib/featureFlags', async (importOriginal) => ({
   ENABLE_EDR_INTEGRATIONS: true,
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
@@ -34,7 +35,8 @@ import HuntressIncidentList from './HuntressIncidentList';
 import PasswordPolicyPage from './PasswordPolicyPage';
 import RecommendationsPage from './RecommendationsPage';
 import RecoveryKeysPanel from './RecoveryKeysPanel';
-import S1ThreatList from './S1ThreatList';
+import S1ThreatListOfPage from './S1ThreatList';
+import { useS1Quarantine } from './edr/useS1Quarantine';
 import SecurityPolicyEditor from './SecurityPolicyEditor';
 import SecurityScanManager from './SecurityScanManager';
 import ThreatDetail from './ThreatDetail';
@@ -43,6 +45,11 @@ import VulnerabilitiesPage from './VulnerabilitiesPage';
 import DetectionRulesPage from './detectionRules/DetectionRulesPage';
 import { summary } from '../devices/list/deviceListTestKit';
 import { securityStatusFixture } from './securityTestFixtures';
+
+/** The list with what the page keeps for it. */
+function S1ThreatList() {
+  return <S1ThreatListOfPage quarantine={useS1Quarantine()} />;
+}
 
 /**
  * A permission denial resolves (does NOT reject) with a non-ok 403 Response.
@@ -210,70 +217,9 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
     expect(tileValues).toEqual([]);
   });
 
-  it('SecurityScanManager: a PARTIAL scan-history failure is surfaced, not hidden behind rows', async () => {
-    // d1's history loads, d2's 403s. The table therefore looks complete and is not.
-    fetchWithAuth.mockImplementation((url: string) => {
-      if (url.startsWith('/security/status')) {
-        return Promise.resolve(
-          okJson({
-            data: [
-              { deviceId: 'd1', deviceName: 'WS-1', os: 'windows', status: 'protected' },
-              { deviceId: 'd2', deviceName: 'WS-2', os: 'windows', status: 'protected' },
-            ],
-          }),
-        );
-      }
-      if (url.startsWith('/security/scans/d2')) return Promise.resolve(forbidden());
-      return Promise.resolve(
-        okJson({
-          data: [
-            {
-              id: 'scan-1',
-              deviceId: 'd1',
-              status: 'completed',
-              scanType: 'quick',
-              startedAt: '2026-07-01T00:00:00Z',
-            },
-          ],
-        }),
-      );
-    });
-
-    await renderSettled(<SecurityScanManager />);
-
-    // Rows we could read are still shown — but the loss is stated, with counts.
-    const warning = screen.getByTestId('scan-history-partial-failure');
-    expect(warning).toBeInTheDocument();
-    expect(warning.textContent).toMatch(/1 of 2/);
-    // The whole panel is NOT replaced by AccessDenied: /security/status succeeded,
-    // so the user can still start scans.
-    expect(screen.queryByTestId('security-scan-manager-denied')).toBeNull();
-  });
-
-  it('SecurityScanManager: a superseded (aborted) load is not reported as a failure', async () => {
-    // Promise.allSettled never rejects, so the outer AbortError guard cannot see
-    // aborted per-device fetches. They must not be counted as real failures.
-    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
-      if (url.startsWith('/security/status')) {
-        return Promise.resolve(
-          okJson({
-            data: [{ deviceId: 'd1', deviceName: 'WS-1', os: 'windows', status: 'protected' }],
-          }),
-        );
-      }
-      // Simulate the caller having aborted this in-flight per-device fetch.
-      const err = new DOMException('Aborted', 'AbortError');
-      void init;
-      return Promise.reject(err);
-    });
-
-    await renderSettled(<SecurityScanManager />);
-
-    // An abort is a superseded request, not unreadable data — no scary warning.
-    expect(screen.queryByTestId('scan-history-partial-failure')).toBeNull();
-  });
-
   it('VulnerabilitiesPage: a failed bulk action stays on screen through the refetch', async () => {
+    // Threats are ticked by people who may run commands on devices.
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }] } } as never);
     // The bug: the catch called setError(), then the unconditional fetchData()
     // opened with setError(undefined) — React batched both and the user saw
     // NOTHING while the threat stayed listed as active.
@@ -301,9 +247,12 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
     await act(async () => {
       checkbox.click();
     });
-    const quarantine = screen.getByRole('button', { name: /quarantine/i });
+    const quarantine = screen.getByRole('button', { name: 'Quarantine' });
     await act(async () => {
       quarantine.click();
+    });
+    await act(async () => {
+      screen.getByTestId('threat-action-confirm').click();
     });
     // Let the POST reject AND the follow-up refetch resolve.
     for (let i = 0; i < 5; i += 1) {

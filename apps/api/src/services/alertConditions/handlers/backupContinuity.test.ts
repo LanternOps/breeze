@@ -66,6 +66,18 @@ describe('backupContinuityHandler', () => {
     expect(backupContinuityHandler.type).toBe('backup_continuity');
   });
 
+  it.each(['no_successful_backup', 'consecutive_failures', 'completed_with_errors'])(
+    'filters parts before limiting history only for the age check (%s)', async check => {
+      setJobs([{status: 'completed', completedAt: hoursAgo(2)}]);
+      await backupContinuityHandler.evaluate({type: 'backup_continuity', check}, DEVICE_ID);
+      const {sql} = new PgDialect().sqlToQuery(whereClause);
+      if (check === 'no_successful_backup') {
+        expect(sql).toContain('seed_promoted_at');
+        expect(sql).toContain('pin.seed_ordinal = 1');
+      } else expect(sql).not.toContain('seed_promoted_at');
+      expect(mockDb.select.mock.calls[0]![0]).not.toHaveProperty('protectedAt');
+    });
+
   describe('no_successful_backup', () => {
     it('passes when the newest successful backup is older than maxAgeHours', async () => {
       setJobs([{ status: 'completed', startedAt: hoursAgo(30), completedAt: hoursAgo(30) }]);

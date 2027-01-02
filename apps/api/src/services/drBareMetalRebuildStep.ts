@@ -70,7 +70,7 @@ export const drBareMetalRebuildConfigSchema = z.object({
   commandType: z.preprocess((value) => normalizeDrStepType(value) ?? value, z.literal(DR_STEP_BARE_METAL_REBUILD)),
   snapshotSelection: z.literal('latest_restorable').default('latest_restorable'),
   /** REQUIRED at dispatch when the execution type is `rehearsal`; ignored for failover/failback. */
-  rebuildHostDeviceId: z.string().guid().optional(),
+  rebuildHostDeviceId: z.string().guid().toLowerCase().optional(),
   outputDir: z
     .string()
     .min(1)

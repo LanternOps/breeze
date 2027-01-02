@@ -101,7 +101,7 @@ export function noteTunnelRewriteOversize(
   return TUNNEL_REWRITE_STATUS_VALUES[result.action];
 }
 
-/** Plain-text 502 body for `refuse`, shown in the viewer frame. */
+/** What `refuse` says, shown in the viewer frame. */
 export function tunnelRewriteRefusalMessage(result: { bytes: number; maxBytes: number }): string {
   return `Device page too large for the network proxy to rewrite (${result.bytes} bytes; limit ${result.maxBytes}). `
     + 'An administrator can raise TUNNEL_REWRITE_MAX_BYTES or set TUNNEL_REWRITE_OVERSIZE=passthrough.';

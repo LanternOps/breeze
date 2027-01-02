@@ -46,6 +46,12 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
+import { useMayChange } from './PermissionFieldset';
+import { OrgName } from './OrgName';
+import { SortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh, type SortableThProps } from '../shared/SortableTh';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -167,6 +173,10 @@ function normalize(payload: unknown): Loaded {
 
 export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: Props) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('ai_agents', 'write');
+  // The server refuses a promotion to a person limited to some sites; it lets them revoke one.
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayPromote = mayChange && !siteLimited;
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
@@ -179,6 +189,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
   const [noBaseline, setNoBaseline] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [pending, setPending] = useState<{ orgId: string; opKey: string } | null>(null);
+  useCloseWhenSiteLimited(siteLimited, pending !== null, () => setPending(null));
   const [promoting, setPromoting] = useState(false);
   const [requested, setRequested] = useState(false);
   // Revoke is the operator-facing mirror of promote and carries the same
@@ -348,6 +359,10 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
 
   const cell = 'px-3 py-2';
   const numeric = `${cell} tabular-nums`;
+  /** A list that the server cut is in no order that a header could promise. */
+  const head = <K extends string>(list: { column: (key: K, label: string) => SortableThProps<K> }, key: K, label: string) => (
+    loaded?.byOrgTruncated ? <th className={cell}>{label}</th> : <SortableTh {...list.column(key, label)} className={cell} />
+  );
 
   return (
     <section
@@ -456,7 +471,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
               data-testid={group.orgId === null ? 'ai-agent-graduation-group' : `ai-agent-graduation-org-${group.orgId}`}
             >
               {group.orgName !== null && (
-                <p className="text-sm font-semibold">{group.orgName}</p>
+                <p className="text-sm font-semibold"><OrgName id={group.orgId} name={group.orgName} /></p>
               )}
 
               {group.rows.length === 0 && group.actOpReliability.length === 0 && (
@@ -474,21 +489,36 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
               )}
 
               {group.rows.length > 0 && (
+                <SortedPages
+                  rows={group.rows}
+                  complete={!loaded.byOrgTruncated}
+                  testId={`graduation-${group.orgId ?? 'self'}`}
+                  inAddress={false}
+                  valueOf={{
+                    opKey: (row) => row.opKey,
+                    state: (row) => t(/* i18n-dynamic */ `aiAgentsPage.graduation.states.${row.state}`),
+                    verified: (row) => row.window.verified,
+                    failed: (row) => row.window.failed,
+                    recurred: (row) => row.window.recurred,
+                    firstVerified: (row) => row.window.firstVerifiedAt,
+                  }}
+                >
+                {(list) => <>
                 <div className="overflow-x-auto rounded-md border">
                   <table className="min-w-full divide-y text-sm">
                     <thead className="bg-muted/20">
                       <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.opKey')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.state')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.verified')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.failed')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.recurred')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.firstVerified')}</th>
+                        {head(list, 'opKey', t('aiAgentsPage.graduation.columns.opKey'))}
+                        {head(list, 'state', t('aiAgentsPage.graduation.columns.state'))}
+                        {head(list, 'verified', t('aiAgentsPage.graduation.columns.verified'))}
+                        {head(list, 'failed', t('aiAgentsPage.graduation.columns.failed'))}
+                        {head(list, 'recurred', t('aiAgentsPage.graduation.columns.recurred'))}
+                        {head(list, 'firstVerified', t('aiAgentsPage.graduation.columns.firstVerified'))}
                         <th className={cell}>{t('aiAgentsPage.graduation.columns.blockedReason')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {group.rows.map((row) => {
+                      {list.pageRows.map((row) => {
                         // Single-org read: the group carries no org id, so the
                         // promote body takes the panel's own. byOrg read: it
                         // MUST take the group's, never the (null) prop — the
@@ -525,7 +555,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                           <td className={cell}>
                             <span className="flex flex-wrap items-center gap-2">
                               <span>{blockedLabel(row)}</span>
-                              {row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
+                              {mayPromote && row.state === 'eligible' && loaded.policyDecideEnabled && promoteOrgId !== null && (
                                 <button
                                   type="button"
                                   className="rounded-md border px-2 py-1 text-xs font-medium"
@@ -540,7 +570,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                                   the flag off must stop new grants without
                                   stranding a live one an operator wants
                                   stopped. */}
-                              {row.state === 'promoted' && promoteOrgId !== null && (
+                              {mayChange && row.state === 'promoted' && promoteOrgId !== null && (
                                 <button
                                   type="button"
                                   className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive"
@@ -588,9 +618,26 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                     </tbody>
                   </table>
                 </div>
+                {list.pager && <ListPager {...list.pager} />}
+                </>}
+                </SortedPages>
               )}
 
               {group.actOpReliability.length > 0 && (
+                <SortedPages
+                  rows={group.actOpReliability}
+                  complete={!loaded.byOrgTruncated}
+                  testId={`reliability-${group.orgId ?? 'self'}`}
+                  inAddress={false}
+                  valueOf={{
+                    opKey: (entry) => entry.opKey,
+                    executed: (entry) => entry.executed,
+                    verified: (entry) => entry.verified,
+                    failed: (entry) => entry.failed,
+                    recurred: (entry) => entry.recurred,
+                  }}
+                >
+                {(list) => <>
                 <div className="overflow-x-auto rounded-md border">
                   <table className="min-w-full divide-y text-sm">
                     <caption className="px-3 py-2 text-left text-xs text-muted-foreground">
@@ -598,15 +645,15 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                     </caption>
                     <thead className="bg-muted/20">
                       <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.opKey')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.executed')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.verified')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.failed')}</th>
-                        <th className={cell}>{t('aiAgentsPage.graduation.columns.recurred')}</th>
+                        {head(list, 'opKey', t('aiAgentsPage.graduation.columns.opKey'))}
+                        {head(list, 'executed', t('aiAgentsPage.graduation.columns.executed'))}
+                        {head(list, 'verified', t('aiAgentsPage.graduation.columns.verified'))}
+                        {head(list, 'failed', t('aiAgentsPage.graduation.columns.failed'))}
+                        {head(list, 'recurred', t('aiAgentsPage.graduation.columns.recurred'))}
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {group.actOpReliability.map((entry) => (
+                      {list.pageRows.map((entry) => (
                         <tr
                           key={entry.opKey}
                           data-testid={`ai-agent-act-reliability-row-${scopedTestId(group, entry.opKey)}`}
@@ -621,6 +668,9 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
                     </tbody>
                   </table>
                 </div>
+                {list.pager && <ListPager {...list.pager} />}
+                </>}
+                </SortedPages>
               )}
             </div>
           ))}

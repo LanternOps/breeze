@@ -13,7 +13,8 @@
     "expired": "Abgelaufen"
   },
   "operatorTaskDetail": {
-    "loading": "Aufgabe wird geladen...",
+    "object": "KI-Aufgabe",
+    "back": "Zurück zu den KI-Aufgaben",
     "agent": "Bearbeitet von {{name}}",
     "requestedBy": "Angefordert von",
     "wispFor": "Wisp für {{name}}",
@@ -35,6 +36,7 @@
       "label": "Status"
     },
     "phase": {
+      "label": "Phase",
       "investigate": "Untersuchen",
       "plan": "Planen",
       "execute": "Ausführen",
@@ -103,15 +105,16 @@
     },
     "runs": {
       "heading": "Verknüpfte Läufe",
-      "empty": "Noch keine verknüpften Läufe."
+      "empty": "Noch keine verknüpften Läufe.",
+      "numbered": "Lauf {{number}}"
     },
     "notFound": {
-      "title": "Aufgabe nicht gefunden",
       "description": "Diese Aufgabe existiert nicht oder Sie haben keinen Zugriff darauf."
     },
     "errors": {
       "load": "Die Aufgabe konnte nicht geladen werden."
-    }
+    },
+    "refreshFailed": "Die Aufgabe konnte nicht aktualisiert werden. Diese Seite zeigt sie mit Stand {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "KI-Aufgaben werden geladen…",
@@ -170,8 +173,13 @@
     "loadFailed": "Aufgaben konnten nicht geladen werden.",
     "empty": "Noch keine KI-Aufgaben.",
     "emptyHint": "Aufgaben, die Sie über die Bibliothek, ein Ticket, einen Kontakt oder eine Warnung starten, erscheinen hier.",
+    "allStates": "Alle Status",
+    "waitingAny": "Wartend oder nicht",
+    "waitingPerson": "Wartet auf eine Person",
+    "search": "Aufgaben nach Auftrag oder Ziel suchen",
     "loadMore": "Mehr laden",
-    "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden."
+    "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
+    "refreshFailed": "Die Aufgaben konnten nicht aktualisiert werden. Die Liste zeigt sie mit Stand {{time}}."
   },
   "recipeLibrary": {
     "loading": "Rezepte werden geladen...",
@@ -218,6 +226,8 @@
       "offboard": "Offboarding für eine Person",
       "notEnabled": "Dieses Rezept ist für diese Bereitstellung nicht aktiviert.",
       "fromDeviceOrAlert": "Starten Sie dieses Rezept über ein Gerät oder eine Warnung.",
+      "openDevices": "Geräte öffnen",
+      "openAlerts": "Warnungen öffnen",
       "onboard": "Onboarding für eine Person"
     },
     "recipe": {
@@ -233,6 +243,8 @@
   "startRecipe": {
     "title": "Offboarding für eine Person",
     "close": "Schließen",
+    "unnamedContact": "Kontakt ohne Namen",
+    "unnamedSite": "Standort ohne Namen",
     "person": {
       "label": "Ausscheidende Person",
       "hintLabel": "Name oder E-Mail-Adresse",
@@ -399,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Aufgabenansichten",
     "tabs": {
       "steps": "Schritte",
       "plan": "Ablaufplan",
@@ -425,6 +436,7 @@
         "effects": "Genehmigen und die Änderungen durchführen",
         "manualWork": "Arbeit aus der Checkliste",
         "verifyOutcome": "Das Ergebnis überprüfen",
+        "observe": "Beobachten",
         "document": "Den Nachweis verfassen",
         "confirmDetails": "Angaben der neuen Person bestätigen",
         "createAccounts": "Konten genehmigen und erstellen",

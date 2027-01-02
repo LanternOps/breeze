@@ -718,10 +718,18 @@ describe('device filesystem routes', () => {
     vi.mocked(getLatestFilesystemSnapshot).mockResolvedValue(null as never);
 
     const missing = await app.request(`/devices/${deviceId}/filesystem`);
-    expect(missing.status).toBe(404);
+    expect(missing.status).toBe(200);
     const missingBody = await missing.json();
-    expect(missingBody.success).toBe(false);
-    expect(missingBody.error).toBe('No filesystem analysis available yet');
+    expect(missingBody.success).toBe(true);
+    expect(missingBody.data).toBeNull();
+    expect(missingBody.scanPath).toBe('/');
+
+    // A device that does not exist is still a 404, never an empty state.
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue(null as never);
+    const noDevice = await app.request(`/devices/${deviceId}/filesystem`);
+    expect(noDevice.status).toBe(404);
+    expect((await noDevice.json()).error).toBe('Device not found');
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: deviceId, orgId: 'org-123', hostname: 'host-1', osType: 'linux', agentVersion: '0.115.0' } as never);
 
     vi.mocked(getLatestFilesystemSnapshot).mockResolvedValue({
       id: 'snap-1', deviceId, capturedAt: new Date('2026-02-09T00:00:00Z'), trigger: 'on_demand',
@@ -1094,7 +1102,7 @@ describe('device filesystem routes', () => {
         headers: { Authorization: 'Bearer token' },
       });
 
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(200);
       expect(getLatestFilesystemSnapshot).toHaveBeenCalledWith(deviceId, '/');
     });
   });
@@ -1208,6 +1216,34 @@ describe('device filesystem routes', () => {
         deviceId, 'filesystem_analysis',
         expect.objectContaining({ scanMode: 'incremental', targetDirectories: ['D:\\media'] }),
         expect.anything(),
+      );
+    });
+
+    it.each([
+      ['a complete scan at 90 %, 94 % now', 90, 94, 'baseline'],
+      ['a complete scan at 90 %, 92 % now', 90, 92, 'incremental'],
+      // Stored by a short scan before #15467; kept until the next complete one.
+      ['a figure of 92 % from a short scan of an earlier release, 94 % now', 92, 94, 'incremental'],
+      ['a figure of 92 % from a short scan of an earlier release, 96 % now', 92, 96, 'baseline'],
+    ])('auto compares with the stored figure: %s', async (_label, stored, now, scanMode) => {
+      vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue(windowsDevice as never);
+      vi.mocked(listFilesystemVolumes).mockResolvedValue(twoWindowsVolumes(now, 5) as never);
+      vi.mocked(getFilesystemScanState).mockResolvedValue({
+        lastRunMode: 'incremental', lastBaselineCompletedAt: new Date('2026-09-18T00:00:00Z'),
+        lastDiskUsedPercent: stored, checkpoint: {}, hotDirectories: ['C:\\Users'],
+      } as never);
+      vi.mocked(readHotDirectories).mockReturnValue(['C:\\Users']);
+      vi.mocked(readCheckpointPendingDirectories).mockReturnValue([]);
+      vi.mocked(queueCommandForExecution).mockResolvedValue({
+        command: { id: 'cmd-auto', status: 'sent', createdAt: new Date() },
+      } as never);
+      await app.request(`/devices/${deviceId}/filesystem/scan`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: 'C:\\', strategy: 'auto' }),
+      });
+      expect(queueCommandForExecution).toHaveBeenCalledWith(
+        deviceId, 'filesystem_analysis', expect.objectContaining({ scanMode }), expect.anything(),
       );
     });
 

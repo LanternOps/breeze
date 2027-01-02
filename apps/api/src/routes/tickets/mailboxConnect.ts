@@ -6,6 +6,7 @@ import { getDomain } from 'tldts';
 import { zValidator } from '../../lib/validation';
 import {
   authMiddleware,
+  dbAccessContextFromAuth,
   requireMfa,
   requirePermission,
   requireScope,
@@ -38,6 +39,7 @@ import {
   MAILBOX_VERIFICATION_FAILED,
   markPendingConsentFailed,
   probeMailbox,
+  rebaselineImapCursor,
   refreshErrorReason,
   restoreVerifiedConnection,
   setConnectedMailboxStatus,
@@ -62,6 +64,11 @@ import {
   getMailboxPlatformConfig,
 } from '../../services/ticketMailbox/mailboxToken';
 import { ERROR_CODES } from '@breeze/shared';
+import { connectImapMailbox } from '../../services/ticketMailbox/imapConnection';
+import { isImapAvailable } from '../../services/ticketMailbox/imapDestination';
+import { ImapProbeError } from '../../services/ticketMailbox/imapMailboxClient';
+import { HostNotAllowedError } from '../../services/urlSafety';
+import { getActiveSecretEncryptionKeyId, isEncryptedSecret } from '../../services/secretCrypto';
 
 const partnerScopes = requireScope('partner', 'system');
 const requireMailboxRead = requirePermission(
@@ -82,6 +89,14 @@ type BrowserBinding = { phase: CallbackPhase; tenantHint: string | null };
 const connectBody = z.object({
   mailboxAddress: z.string().email(),
   displayName: z.string().max(120).optional(),
+});
+
+const imapConnectBody = z.object({
+  mailboxAddress: z.string().trim().email().max(254),
+  host: z.string().trim().min(1).max(254),
+  username: z.string().min(1).max(512),
+  password: z.string().min(1).max(1024).refine((password) => !isEncryptedSecret(password), 'Enter the original IMAP app password.'),
+  folder: z.string().trim().min(1).max(512).default('INBOX'),
 });
 const gmailConnectBody = z.object({
   orgId: z.string().uuid(),
@@ -409,7 +424,53 @@ mailboxRoutes.get(
     // redirectUri: the exact value to register on the Entra app, from the same
     // resolver the consent flow sends to Microsoft (#6936).
     const appId = getMailboxPlatformConfig()?.clientId ?? null;
-    return c.json({ connections: list, appId, redirectUri: getMailboxCallbackUri() });
+    return c.json({
+      connections: list, appId, redirectUri: getMailboxCallbackUri(),
+      ...(isImapAvailable() ? { imapAvailable: true } : {}),
+    });
+  },
+);
+
+mailboxRoutes.post(
+  '/connect/imap',
+  authMiddleware,
+  partnerScopes,
+  requireMailboxAdmin,
+  requireMfa(),
+  zValidator('json', imapConnectBody),
+  async (c) => {
+    const auth = c.get('auth');
+    if (!canManagePartnerWidePolicies(auth)) {
+      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: ERROR_CODES.ACCESS_DENIED }, 403);
+    }
+    const resolved = resolvePartnerId(auth);
+    if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+    if (!isImapAvailable()) return c.json({ error: 'IMAP mailbox setup is not enabled.' }, 400);
+    if (!getActiveSecretEncryptionKeyId()) {
+      return c.json({ error: 'Set an active application encryption key ID before configuring IMAP.' }, 503);
+    }
+
+    const input = c.req.valid('json');
+    let id: string | null;
+    try {
+      id = await connectImapMailbox({
+        ...input, partnerId: resolved.partnerId, createdBy: auth.user.id,
+      }, dbAccessContextFromAuth(auth));
+    } catch (error) {
+      if (error instanceof HostNotAllowedError) return c.json({ error: 'This IMAP hostname is not on the operator allowlist.' }, 400);
+      if (error instanceof ImapProbeError) return c.json({ error: error.message }, 422);
+      throw error;
+    }
+    if (!id) return c.json({ error: 'This mailbox address is in use or the connection changed. Reload and try again.' }, 409);
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'ticket_mailbox.imap_connected',
+      resourceType: 'ticket_mailbox_connection',
+      resourceId: id,
+      resourceName: input.mailboxAddress,
+      details: { provider: 'imap' },
+    });
+    return c.json({ connectionId: id, status: 'connected' });
   },
 );
 
@@ -852,6 +913,58 @@ mailboxRoutes.post(
     });
     if (!changed) return c.json({ error: 'Mailbox connection changed during retest', code: ERROR_CODES.CONFLICT }, 409);
     return c.json({ ok: probe.ok, ...(probe.ok ? {} : { error: failureMessage(probe.reason) }) });
+  },
+);
+
+// Re-baseline a paused IMAP mailbox (#10952): the sweep stopped it at
+// 'rebaseline_required' when the folder's UIDVALIDITY changed under the stored
+// cursor, so every UID it knows about is meaningless. Clearing the cursor makes
+// the next sweep seed below the folder's current highest UID: mail already in
+// the folder stays un-imported, and only mail arriving from that point on is
+// ticketed. Only an IMAP row can ever sit in that status, so the status check
+// is also the provider check.
+mailboxRoutes.post(
+  '/connections/:id/imap/rebaseline',
+  authMiddleware,
+  partnerScopes,
+  requireMailboxAdmin,
+  requireMfa(),
+  zValidator('param', idParam),
+  async (c) => {
+    const auth = c.get('auth');
+    if (!canManagePartnerWidePolicies(auth)) {
+      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: ERROR_CODES.ACCESS_DENIED }, 403);
+    }
+    const resolved = resolvePartnerId(auth);
+    if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+    const { id } = c.req.valid('param');
+    const connection = await getMailboxConnection(id, resolved.partnerId);
+    if (!connection) return c.json({ error: 'Connection not found', code: ERROR_CODES.NOT_FOUND }, 404);
+    if (connection.status !== 'rebaseline_required') {
+      return c.json({ error: 'Mailbox is not paused for re-baseline', code: ERROR_CODES.CONFLICT }, 409);
+    }
+    const changed = await rebaselineImapCursor({
+      id: connection.id,
+      partnerId: connection.partnerId,
+      consentAttemptId: connection.consentAttemptId,
+    });
+    if (!changed) {
+      return c.json({ error: 'Mailbox connection changed during re-baseline', code: ERROR_CODES.CONFLICT }, 409);
+    }
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'ticket_mailbox.imap_rebaselined',
+      resourceType: 'ticket_mailbox_connection',
+      resourceId: id,
+      resourceName: connection.mailboxAddress,
+      details: auditDetails(
+        { partnerId: resolved.partnerId, connectionId: id },
+        connection,
+        'rebaselined',
+        connection.tenantId ?? undefined,
+      ),
+    });
+    return c.json({ ok: true, status: 'connected' });
   },
 );
 

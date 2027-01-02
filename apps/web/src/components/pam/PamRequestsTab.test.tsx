@@ -79,6 +79,8 @@ function listResponse(requests: ElevationRequest[], total = requests.length): Re
 describe('PamRequestsTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The tab keeps its filters in the address.
+    window.location.hash = '';
   });
 
   it('shows the empty state when no requests match', async () => {
@@ -93,7 +95,7 @@ describe('PamRequestsTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
     render(<PamRequestsTab liveTick={0} />);
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('HTTP 500');
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed to load requests');
     });
   });
 
@@ -378,12 +380,40 @@ describe('PamRequestsTab', () => {
     expect(screen.queryByTestId('pam-respond-btn-w-denied')).not.toBeInTheDocument();
   });
 
+  it('says what becomes of an end the device has not confirmed', async () => {
+    const expiredRows = listResponse([
+      { ...pendingRequest, id: 'e-trying', status: 'expired', enforcementStatus: 'failed', cleanupState: 'trying' },
+      { ...pendingRequest, id: 'e-waiting', status: 'expired', enforcementStatus: 'failed', cleanupState: 'waiting' },
+      { ...pendingRequest, id: 'e-stopped', status: 'expired', enforcementStatus: 'failed', cleanupState: 'stopped' },
+      { ...pendingRequest, id: 'e-done', status: 'expired', enforcementStatus: 'cleaned', cleanupState: null },
+      { ...pendingRequest, id: 'e-unsent', status: 'expired', enforcementStatus: 'failed', enforcementReason: 'not_dispatched_in_time', cleanupState: null },
+      { ...pendingRequest, id: 'e-shared', status: 'revoked', cleanupState: 'trying', endedWithAnother: true },
+    ]);
+    fetchWithAuthMock.mockImplementation(async (url) => {
+      const requested = new URLSearchParams(String(url).split('?')[1] ?? '').get('status');
+      return requested === 'expired' ? expiredRows : listResponse([{ ...pendingRequest, id: 'req-ok' }]);
+    });
+    render(<PamRequestsTab liveTick={0} />);
+    await screen.findByTestId('pam-request-row-req-ok');
+    fireEvent.change(screen.getByTestId('pam-filter-status'), { target: { value: 'expired' } });
+
+    expect(await screen.findByTestId('pam-open-cleanup-e-trying')).toHaveTextContent('Not confirmed by the device yet. Breeze keeps trying.');
+    expect(screen.getByTestId('pam-open-cleanup-e-waiting')).toHaveTextContent('Waiting for another elevation on this device to end.');
+    expect(screen.getByTestId('pam-open-cleanup-e-stopped').textContent).toBe('Not confirmed by the device.');
+    expect(screen.queryByTestId('pam-open-cleanup-e-done')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pam-open-cleanup-e-unsent')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pam-enforcement-reason-e-unsent')).toHaveTextContent('Not sent in time. Will not start.');
+    expect(screen.getByTestId('pam-ended-with-another-e-shared')).toHaveTextContent('another elevation on this device had to end');
+    expect(screen.queryByTestId('pam-ended-with-another-e-trying')).not.toBeInTheDocument();
+  });
+
   it('shows the device-side decline line on approved and auto_approved rows', async () => {
     const approvedRows = listResponse([
       { ...pendingRequest, id: 'a-declined', status: 'approved', enforcementReason: 'user_declined' },
       { ...pendingRequest, id: 'a-auto', status: 'auto_approved', enforcementReason: 'user_declined' },
       { ...pendingRequest, id: 'a-pending', status: 'approved', enforcementReason: 'user_decision_pending' },
       { ...pendingRequest, id: 'a-untrusted', status: 'approved', enforcementReason: 'user_decline_record_untrusted' },
+      { ...pendingRequest, id: 'a-late', status: 'approved', enforcementStatus: 'failed', enforcementReason: 'not_dispatched_in_time' },
       { ...pendingRequest, id: 'a-clean', status: 'approved', enforcementReason: null },
     ]);
     fetchWithAuthMock.mockImplementation(async (url) => {
@@ -400,6 +430,7 @@ describe('PamRequestsTab', () => {
     expect(screen.getByTestId('pam-enforcement-reason-a-untrusted')).toHaveTextContent(
       'Refused: device decision record unavailable',
     );
+    expect(screen.getByTestId('pam-enforcement-reason-a-late')).toHaveTextContent('Not sent in time');
     expect(screen.queryByTestId('pam-enforcement-reason-a-clean')).not.toBeInTheDocument();
   });
 
@@ -567,6 +598,8 @@ describe('PamRequestsTab', () => {
 describe('PamRequestsTab device cell', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The tab keeps its filters in the address.
+    window.location.hash = '';
   });
 
   it('links the device by hostname, or by id when the row has no hostname', async () => {
@@ -577,5 +610,20 @@ describe('PamRequestsTab device cell', () => {
 
     expect(await screen.findByRole('link', { name: 'WS-ALPHA' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+
+  it('names the device by its display name, keeping the hostname when there is none (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      listResponse([
+        { ...pendingRequest, deviceDisplayName: 'Front Desk PC' },
+        { ...pendingRequest, id: 'req-2', deviceId: 'dev-2', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+      ]),
+    );
+    render(<PamRequestsTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByText('WS-ALPHA')).toHaveAttribute('title', 'WS-ALPHA');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
   });
 });

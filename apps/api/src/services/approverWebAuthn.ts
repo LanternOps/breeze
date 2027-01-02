@@ -11,6 +11,7 @@ import {
 } from '@simplewebauthn/server';
 import {
   PasskeyChallengeError,
+  assertAttestationWithinBounds,
   passkeyToWebAuthnCredential,
   registrationInfoToPasskeyFields,
   resolveWebAuthnConfig,
@@ -130,6 +131,7 @@ export async function verifyApproverRegistration(input: {
     throw new Error('approver registration challenge expired');
   }
 
+  assertAttestationWithinBounds(input.response);
   const verification = await verifyRegistrationResponse({
     response: input.response,
     expectedChallenge,

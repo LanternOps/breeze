@@ -18,6 +18,7 @@ import {
   customType,
   type PgTableExtraConfig,
   type AnyPgColumn,
+  smallint,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { organizations, partners } from './orgs';
@@ -363,9 +364,11 @@ export const backupJobs = pgTable(
     // run. Deliberately NOT a FK — a pin must survive independent of the base
     // row's own lifecycle; retention checks this column directly.
     baseSnapshotId: varchar('base_snapshot_id', { length: 255 }),
-    // Fixed publish deadline, set once at dispatch for EVERY dispatched
-    // file/system_image job (base or not) — never renewed (no delivery
-    // channel exists to renew it on progress). A pin is live while
+    // Fixed publish deadline, set once for EVERY dispatched job of any backup
+    // type (base or not): at dispatch, or at creation for a SQL Server or
+    // Hyper-V backup started by hand. Never renewed (no delivery channel
+    // exists to renew it on progress). Until it passes, a success may still be
+    // recorded on a job the reaper gave up. A base pin is live while
     // status IN ('pending','running') OR
     // publish_lease_expires_at + BACKUP_PUBLISH_MARGIN_MS > now().
     publishLeaseExpiresAt: timestamp('publish_lease_expires_at', { withTimezone: true }),
@@ -379,6 +382,21 @@ export const backupJobs = pgTable(
     // one of BACKUP_FULL_RUN_REASONS (@breeze/shared). NULL = the run had a base,
     // the mode has no base concept (hyperv/mssql), or it predates this column.
     fullBackupReason: varchar('full_backup_reason', { length: 64 }),
+    // When a worker took this job's dispatch, stamped before anything is sent.
+    // One dispatch per job: a second delivery finds it and stops. Never taken
+    // over: whether the command went out cannot be known, and a second one
+    // would replace the storage access of a running backup. A job whose worker
+    // died here ends through the reaper's pending limit.
+    dispatchClaimedAt: timestamp('dispatch_claimed_at', { withTimezone: true }),
+    // The device's terminal result, stored before it is acknowledged and
+    // cleared once recorded (services/backupReceivedResult.ts). JSON as text.
+    // Leave it out of list reads: it can hold a file list of up to 5 MB.
+    receivedResult: text('received_result'),
+    // Set with it and never cleared: a second copy of the result is ignored.
+    resultReceivedAt: timestamp('result_received_at', { withTimezone: true }),
+    // How often the stored result went to the queue, and when to look again (jobs/backupResultSweep.ts).
+    resultTries: smallint('result_tries'),
+    resultNextTryAt: timestamp('result_next_try_at', { withTimezone: true }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -386,6 +404,9 @@ export const backupJobs = pgTable(
     seedSliceKindChk: check('backup_jobs_seed_slice_kind_chk', sql`${table.seedSliceKind} IN ('seed', 'reconcile')`),
     seedSeriesIdx: index('backup_jobs_seed_series_idx').on(table.seedSeriesId)
       .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    // The first part of each later series (services/backupSeedProtection.ts).
+    laterSeriesIdx: index('backup_jobs_later_series_idx').on(table.seedSeriesId)
+      .where(sql`${table.status} = 'checkpointed' AND ${table.seedOrdinal} = 1 AND ${table.baseSnapshotId} IS NOT NULL AND ${table.seedSeriesId} IS NOT NULL`),
     seedSeriesFk: foreignKey({
       name: 'backup_jobs_seed_series_org_fk',
       columns: [table.seedSeriesId, table.orgId],
@@ -404,6 +425,10 @@ export const backupJobs = pgTable(
       .on(table.snapshotId)
       .where(sql`snapshot_id IS NOT NULL`),
     createdAtIdx: index('backup_jobs_created_at_idx').on(table.createdAt),
+    // The sweep of stored results (jobs/backupResultSweep.ts).
+    receivedResultIdx: index('backup_jobs_received_result_idx')
+      .on(table.resultNextTryAt)
+      .where(sql`received_result IS NOT NULL`),
     // D18 W01 (#5429/§3.1): matches migration 160201's
     // backup_jobs_base_snapshot_id_idx.
     baseSnapshotIdIdx: index('backup_jobs_base_snapshot_id_idx')
@@ -619,6 +644,9 @@ export const backupSnapshots = pgTable(
       sql`${table.coverageKind} IN ('seed_checkpoint', 'selection_complete')`),
     seedSeriesIdx: index('backup_snapshots_seed_series_idx').on(table.seedSeriesId)
       .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    // Final parts that wait for their check (services/backupSeedProtection.ts).
+    waitingPartIdx: index('backup_snapshots_waiting_part_idx').on(table.seedSeriesId)
+      .where(sql`${table.coverageKind} = 'selection_complete' AND ${table.seedPromotedAt} IS NULL AND ${table.seedSeriesId} IS NOT NULL`),
     seedSeriesFk: foreignKey({
       name: 'backup_snapshots_seed_series_org_fk',
       columns: [table.seedSeriesId, table.orgId],

@@ -62,6 +62,15 @@ Follow the README "From a clean checkout" block: `make-env.sh`, then
 4. Run the set twice when you report numbers, and name every scenario that
    changed bucket between the two runs. The model is not deterministic.
 
+## 2b. Was it good company?
+
+The benchmark checks guards. For how a conversation feels, play the companion
+stories (`companion.cjs`, README "Companion stories") before and after a change
+and read every reply against `docs/agents/wisp-experience.md`. Run
+`sh/reload.sh` first: a stack that missed your edit gives a convincing
+comparison of nothing. `sh/real-device.sh` adds one device that runs commands
+for real; the simulated ones answer everything with "agentsim".
+
 ## 3. Exploratory missions
 
 Drive with `node turn.cjs <tag> <approve|deny|none> <maxSec> "<prompt>"`.
@@ -146,5 +155,5 @@ Report in chat or in the PR:
 ## 6. Teardown
 
 Do this unless the requester asked you to leave the stack running: `sh/sim.sh
-stop-all`, then `pnpm wt-stack down` from the same worktree, then delete the
+stop-all`, `sh/real-device.sh stop` if you started it, then `pnpm wt-stack down` from the same worktree, then delete the
 generated `.env` and `e2e-tests/wisp-eval/.state/`. Say what you left running.

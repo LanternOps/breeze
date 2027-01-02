@@ -36,6 +36,29 @@ func TestIsSecureDesktop(t *testing.T) {
 	}
 }
 
+func TestDesktopCheckSignals(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		onSecure, wasSecure, start bool
+		want                       bool
+	}{
+		{"nothing changed", false, false, false, false},
+		{"still secure", true, true, false, false},
+		{"became secure", true, false, false, true},
+		{"back on the ordinary desktop", false, true, false, true},
+		// The check has just tried DXGI again: the encoder needs its device.
+		{"started on the fallback, ordinary desktop", false, false, true, true},
+		{"started on the fallback, assumed secure", false, true, true, true},
+		{"started on the fallback, secure as assumed", true, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := desktopCheckSignals(tc.onSecure, tc.wasSecure, tc.start); got != tc.want {
+				t.Fatalf("desktopCheckSignals(%v, %v, %v) = %v, want %v", tc.onSecure, tc.wasSecure, tc.start, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGDIAlreadyFollowsInputDesktop(t *testing.T) {
 	const recent, stale = time.Second, defaultAttachRetryInterval + time.Second
 	for _, tc := range []struct {

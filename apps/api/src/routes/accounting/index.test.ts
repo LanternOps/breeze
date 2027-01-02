@@ -58,7 +58,7 @@ const { authState, mocks, AccountingConnectionErrorClass } = vi.hoisted(() => {
       deleteConnection: vi.fn(async () => ({
         removed: true,
         connectionId: null as string | null,
-        owedPaymentDeletes: { count: 0, remoteEntityIds: [] as string[] },
+        owedPaymentDeletes: { count: 0, remoteEntityIds: [] as string[] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [] as string[], invoiceIds: [] as string[] },
       })),
       exchangeCode: vi.fn(),
       fetchRealmSettings: vi.fn(),
@@ -67,7 +67,7 @@ const { authState, mocks, AccountingConnectionErrorClass } = vi.hoisted(() => {
       refreshRealmSettings: vi.fn(),
       resetConnectionForRealmChange: vi.fn(async () => ({
         mappingsDeleted: 0,
-        owedPaymentDeletes: { count: 0, remoteEntityIds: [] as string[] },
+        owedPaymentDeletes: { count: 0, remoteEntityIds: [] as string[] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [] as string[], invoiceIds: [] as string[] },
       })),
       captureException: vi.fn(),
       captureMessage: vi.fn(),
@@ -616,7 +616,7 @@ describe('accounting routes', () => {
     mocks.exchangeCode.mockResolvedValueOnce(exchangedTokens('9130000000000002'));
     mocks.resetConnectionForRealmChange.mockResolvedValueOnce({
       mappingsDeleted: 7,
-      owedPaymentDeletes: { count: 0, remoteEntityIds: [] },
+      owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] },
     });
 
     const res = await runCallback(app, '9130000000000002');
@@ -1295,7 +1295,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
       mocks.deleteConnection.mockResolvedValueOnce({
         removed: true,
         connectionId: CONNECTION_ID,
-        owedPaymentDeletes: { count: 2, remoteEntityIds: ['181/145', '182/146'] as string[] },
+        owedPaymentDeletes: { count: 2, remoteEntityIds: ['181/145', '182/146'] as string[] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [] as string[], invoiceIds: [] as string[] },
       });
 
       const res = await app.request('/accounting/quickbooks/disconnect', { method: 'POST' });
@@ -1317,12 +1317,24 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
       });
     });
 
+    it('POST /:provider/disconnect audits owed invoice voids too, on their own (#15344)', async () => {
+      mocks.getPartnerConnectionRef.mockResolvedValue({ id: CONNECTION_ID, provider: 'quickbooks', status: 'connected' });
+      const owedInvoiceVoids = { count: 1, remoteEntityIds: ['145'], invoiceIds: ['inv-1'] };
+      mocks.deleteConnection.mockResolvedValueOnce({
+        removed: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids,
+      });
+      await app.request('/accounting/quickbooks/disconnect', { method: 'POST' });
+      expect(mocks.writeRouteAudit.mock.calls.map((call) => call[1] as Record<string, unknown>)
+        .find((e) => e.action === 'accounting.connection.owed_deletes_discarded'))
+        .toMatchObject({ resourceId: CONNECTION_ID, details: { reason: 'disconnect', count: 0, invoiceVoids: owedInvoiceVoids } });
+    });
+
     it('POST /:provider/disconnect writes no such audit when nothing is owed', async () => {
       mocks.getPartnerConnectionRef.mockResolvedValue({ id: CONNECTION_ID, provider: 'quickbooks', status: 'connected' });
       mocks.deleteConnection.mockResolvedValueOnce({
         removed: true,
         connectionId: CONNECTION_ID,
-        owedPaymentDeletes: { count: 0, remoteEntityIds: [] },
+        owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] },
       });
 
       await app.request('/accounting/quickbooks/disconnect', { method: 'POST' });
@@ -1657,7 +1669,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
       allowXeroConnect();
       mocks.getPartnerConnectionRef.mockResolvedValue({ id: CONNECTION_ID, provider: 'xero', status: 'connected' });
       mocks.getConnection.mockResolvedValue(xeroConnection());
-      mocks.deleteConnection.mockResolvedValue({ removed: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+      mocks.deleteConnection.mockResolvedValue({ removed: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
     });
 
     it('disconnect releases the provider link BEFORE deleting, and never blocks on a release failure', async () => {
@@ -1665,7 +1677,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
       mocks.releaseProviderConnection.mockImplementation(async () => { order.push('release'); return 'failed'; });
       mocks.deleteConnection.mockImplementation(async () => {
         order.push('delete');
-        return { removed: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } };
+        return { removed: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } };
       });
       const res = await disconnect();
       expect(res.status).toBe(200);
@@ -1703,7 +1715,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
 
     it('disconnect of a pending_tenant row is a cancel (no release, no plain delete), audited like any disconnect (F19)', async () => {
       mocks.getPartnerConnectionRef.mockResolvedValue({ id: CONNECTION_ID, provider: 'xero', status: 'pending_tenant' });
-      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
       const res = await disconnect();
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ disconnected: true });
@@ -1733,7 +1745,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
           await input.onDeleted(CONNECTION_ID);
         });
         expect(inTransaction).toBe(false); // provider cleanup follows this transaction
-        return { discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } };
+        return { discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } };
       });
       expect((await disconnect()).status).toBe(200);
       expect(abandonAccountingFees).toHaveBeenCalledWith(expect.anything(), authState.partnerId, CONNECTION_ID);
@@ -1743,7 +1755,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
     it('#7289: disconnect of a re-parked row that owed payment deletes still disconnects and audits the discarded debt', async () => {
       mocks.getPartnerConnectionRef.mockResolvedValue({ id: CONNECTION_ID, provider: 'xero', status: 'pending_tenant' });
       mocks.discardPendingTenantSelection.mockResolvedValue({
-        discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 2, remoteEntityIds: ['P-181/INV-145', 'P-182/INV-146'] },
+        discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 2, remoteEntityIds: ['P-181/INV-145', 'P-182/INV-146'] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] },
       });
       const res = await disconnect();
       expect(res.status).toBe(200);
@@ -1760,7 +1772,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
     it('#7289: the same audit on the re-read path (row re-parked after the first read)', async () => {
       mocks.getConnection.mockResolvedValue(xeroConnection({ status: 'pending_tenant', providerConnectionRef: null }));
       mocks.discardPendingTenantSelection.mockResolvedValue({
-        discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 1, remoteEntityIds: ['P-181/INV-145'] },
+        discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 1, remoteEntityIds: ['P-181/INV-145'] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] },
       });
       const res = await disconnect();
       expect(res.status).toBe(200);
@@ -1771,7 +1783,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
 
     it('#7289: a pending row that owed nothing writes no owed-deletes audit', async () => {
       mocks.getPartnerConnectionRef.mockResolvedValue({ id: CONNECTION_ID, provider: 'xero', status: 'pending_tenant' });
-      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
       await disconnect();
       expect(auditActions().some((e) => e.action === 'accounting.connection.owed_deletes_discarded')).toBe(false);
     });
@@ -1787,7 +1799,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
 
     it('a connected row RE-PARKED to pending_tenant before the full read goes through the held-checked discard, not release + plain delete (review H)', async () => {
       mocks.getConnection.mockResolvedValue(xeroConnection({ status: 'pending_tenant', providerConnectionRef: null }));
-      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
       const res = await disconnect();
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ disconnected: true });
@@ -1905,7 +1917,7 @@ it('denies selected-org callers before reading the fee-error aggregate',async()=
     });
 
     it('cancel is mounted and discards the partner\'s pending row', async () => {
-      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+      mocks.discardPendingTenantSelection.mockResolvedValue({ discarded: true, connectionId: CONNECTION_ID, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
       const res = await app.request('/accounting/xero/tenants/cancel', { method: 'POST' });
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ cancelled: true });

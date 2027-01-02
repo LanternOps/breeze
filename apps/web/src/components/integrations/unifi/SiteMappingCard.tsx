@@ -8,6 +8,12 @@ import type { Dispatch, SetStateAction } from "react";
 import { AlertTriangle, Loader2, Plug, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { scrollWithinNearest } from "@/lib/scrollWithin";
+import { ErrorState } from "../../shared/states/ErrorState";
+import { StateRegion } from "../../shared/states/StateRegion";
+import { ListPager } from "../../shared/list/ListPager";
+import { SortableTh } from "../../shared/SortableTh";
+import { useSortedPages } from "../../settings/useSortedPages";
 import RestrictedKeyNotice from "./RestrictedKeyNotice";
 import { mapKey } from "./unifiTypes";
 import type {
@@ -17,12 +23,21 @@ import type {
   UnifiHostOption,
 } from "./unifiTypes";
 
-type SiteMappingCardProps =
+interface SavedMappingsRead {
+  // Whether the stored mappings were read. Without them every picker would say
+  // "Not mapped", so there is no picker and no Save.
+  mappingsState: "loading" | "ready" | "error";
+  onRetryMappings: () => void;
+}
+
+type SiteMappingCardProps = SavedMappingsRead & (
   | {
       variant: "cloud";
       hosts: UnifiHostOption[] | null;
       hostsLoading: boolean;
       hostsError: string | null;
+      // Labels of the keys UniFi rejected (every key failed to authenticate).
+      hostsRejectedKeys?: string[];
       // False when a key failed during the live read (#11808).
       hostsComplete?: boolean;
       hostKeys?: HostKeyOutcome[];
@@ -42,11 +57,64 @@ type SiteMappingCardProps =
       savingControllerMappings: boolean;
       onRefresh: () => void;
       onSave: () => void;
-    };
+    }
+);
+
+/** One line of either table: a site that UniFi or a controller reported. */
+interface MappingRow {
+  key: string;
+  host: UnifiHostOption | null;
+  site: { name: string | null; id: string; keyIds?: string[] };
+}
+
+function mappingRows(props: SiteMappingCardProps): MappingRow[] {
+  if (props.variant === "self_hosted") {
+    return (props.controllerSites ?? []).map((s) => ({
+      key: mapKey(s.collectorId, s.localSiteId),
+      host: null,
+      site: { name: s.name, id: s.localSiteId },
+    }));
+  }
+  return (props.hosts ?? []).flatMap((h) =>
+    h.sites.map((s) => ({ key: mapKey(h.id, s.id), host: h, site: s })),
+  );
+}
 
 export default function SiteMappingCard(props: SiteMappingCardProps) {
   const { t } = useTranslation("integrations");
-  const { selection, setSelection, sitesByOrg, onRefresh, onSave } = props;
+  // A key that could not be read leaves hosts out: an order would look like an order of all.
+  const complete = props.variant === "self_hosted" || props.hostsComplete !== false;
+  // The chosen Breeze site has no order: a row would move while it is mapped.
+  const list = useSortedPages({
+    rows: mappingRows(props),
+    complete,
+    testId: "unifi-site-mapping",
+    // The address holds the tab of the Integrations page.
+    inAddress: false,
+    valueOf: {
+      host: (row) => row.host?.name,
+      site: (row) => row.site.name ?? row.site.id,
+    },
+  });
+  const head = (key: Parameters<typeof list.column>[0], label: string) =>
+    complete
+      ? <SortableTh {...list.column(key, label)} className="px-3 py-2" />
+      : <th className="px-3 py-2 font-medium">{label}</th>;
+  const { selection, setSelection, sitesByOrg, onRefresh, onSave, mappingsState, onRetryMappings } = props;
+  // What stands in for the table while the stored mappings are not read, or null.
+  const unread = (testId: string) =>
+    mappingsState === "error" ? (
+      <ErrorState
+        size="sm"
+        title={t("unifiIntegration.mappingsLoadFailed")}
+        onRetry={onRetryMappings}
+        testId={testId}
+      />
+    ) : mappingsState === "loading" ? (
+      <p className="py-6 text-sm text-muted-foreground" data-state-loading="">
+        {t("common:states.loading")}
+      </p>
+    ) : null;
 
   if (props.variant === "self_hosted") {
     const { controllerSites, savingControllerMappings } = props;
@@ -73,7 +141,8 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
           {t("unifiIntegration.mapEachAgentDiscoveredControllerSiteToA")}
         </p>
 
-        {!controllerSites || controllerSites.length === 0 ? (
+        <StateRegion label={t("unifiIntegration.siteMapping")}>
+        {mappingsState !== "ready" ? unread("unifi-controller-mapping-load-error") : !controllerSites || controllerSites.length === 0 ? (
           <p
             className="py-6 text-sm text-muted-foreground"
             data-testid="unifi-controller-mapping-empty"
@@ -89,25 +158,22 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
               >
                 <thead>
                   <tr className="text-left text-muted-foreground">
-                    <th className="px-3 py-2 font-medium">
-                      {t("unifiIntegration.controllerSite")}
-                    </th>
+                    <SortableTh {...list.column("site", t("unifiIntegration.controllerSite"))} className="px-3 py-2" />
                     <th className="px-3 py-2 font-medium">
                       {t("unifiIntegration.breezeSite")}
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {controllerSites.map((s) => {
-                    const key = mapKey(s.collectorId, s.localSiteId);
+                  {list.pageRows.map(({ key, site: s }) => {
                     return (
                       <tr key={key} data-testid="unifi-controller-mapping-row">
                         <td className="px-3 py-2">
                           <span className="font-medium">
-                            {s.name ?? s.localSiteId}
+                            {s.name ?? s.id}
                           </span>
                           <span className="ml-1 text-xs text-muted-foreground">
-                            {s.localSiteId}
+                            {s.id}
                           </span>
                         </td>
                         <td className="px-3 py-2">
@@ -142,6 +208,7 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
                 </tbody>
               </table>
             </div>
+            {list.pager && <ListPager {...list.pager} />}
             <div className="mt-4 flex items-center gap-3 border-t pt-4">
               <button
                 type="button"
@@ -160,6 +227,7 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
             </div>
           </>
         )}
+        </StateRegion>
       </div>
     );
   }
@@ -168,6 +236,7 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
     hosts,
     hostsLoading,
     hostsError,
+    hostsRejectedKeys = [],
     savingMappings,
     hostsComplete = true,
     hostKeys = [],
@@ -213,7 +282,8 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
         </div>
       )}
 
-      {hostsLoading ? (
+      <StateRegion label={t("unifiIntegration.siteMapping")}>
+      {mappingsState === "error" ? unread("unifi-mapping-load-error") : hostsLoading ? (
         <div
           className="flex items-center gap-2 py-6 text-sm text-muted-foreground"
           data-testid="unifi-mapping-loading"
@@ -226,9 +296,28 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
           className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
           data-testid="unifi-mapping-error"
         >
-          {hostsError}
+          {hostsRejectedKeys.length > 0 ? (
+            <>
+              {t("unifiIntegration.hostsKeysRejected", {
+                keys: hostsRejectedKeys.join(", "),
+              })}{" "}
+              <button
+                type="button"
+                className="font-medium underline"
+                data-testid="unifi-mapping-error-keys-link"
+                onClick={() => {
+                  const card = document.getElementById("unifi-keys-card");
+                  if (card) scrollWithinNearest(card, { block: "start" });
+                }}
+              >
+                {t("unifiIntegration.hostsKeysRejectedAction")}
+              </button>
+            </>
+          ) : (
+            hostsError
+          )}
         </div>
-      ) : !hosts || hosts.length === 0 ? (
+      ) : mappingsState === "loading" ? unread("unifi-mapping-load-error") : !hosts || hosts.length === 0 ? (
         <p
           className="py-6 text-sm text-muted-foreground"
           data-testid="unifi-mapping-empty"
@@ -244,26 +333,20 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
             >
               <thead>
                 <tr className="text-left text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">
-                    {t("unifiIntegration.unifiHost")}
-                  </th>
-                  <th className="px-3 py-2 font-medium">
-                    {t("unifiIntegration.unifiSite")}
-                  </th>
+                  {head("host", t("unifiIntegration.unifiHost"))}
+                  {head("site", t("unifiIntegration.unifiSite"))}
                   <th className="px-3 py-2 font-medium">
                     {t("unifiIntegration.breezeSite")}
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {hosts.flatMap((h) =>
-                  h.sites.map((s) => {
-                    const key = mapKey(h.id, s.id);
+                {list.pageRows.map(({ key, host: h, site: s }) => {
                     return (
                       <tr key={key} data-testid="unifi-mapping-row">
                         <td className="px-3 py-2">
-                          <span className="font-medium">{h.name}</span>
-                          {h.model && (
+                          <span className="font-medium">{h?.name}</span>
+                          {h?.model && (
                             <span
                               className="ml-2 text-xs text-muted-foreground"
                               data-testid="unifi-mapping-host-model"
@@ -314,11 +397,11 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
                         </td>
                       </tr>
                     );
-                  }),
-                )}
+                })}
               </tbody>
             </table>
           </div>
+          {list.pager && <ListPager {...list.pager} />}
           <div className="mt-4 flex items-center gap-3 border-t pt-4">
             <button
               type="button"
@@ -337,6 +420,7 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
           </div>
         </>
       )}
+      </StateRegion>
     </div>
   );
 }

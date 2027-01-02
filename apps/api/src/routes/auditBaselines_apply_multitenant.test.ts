@@ -63,6 +63,7 @@ vi.mock('../db/schema', () => ({
     id: 'devices.id',
     orgId: 'devices.orgId',
     hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
     osType: 'devices.osType',
     siteId: 'devices.siteId',
     status: 'devices.status',
@@ -186,6 +187,41 @@ describe('auditBaselines routes', () => {
       const body = await res.json();
       expect(body.dryRun).toBe(true);
       expect(body.approvalRequired).toBe(true);
+    });
+
+    // #14589: the skipped list names a device by display name, else hostname.
+    it('dry run reports the display name next to the hostname for a skipped device (#14589)', async () => {
+      const DEVICE_ID_2 = '66666666-6666-6666-6666-666666666666';
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: BASELINE_ID, orgId: ORG_ID, osType: 'windows', settings: {} }]),
+          }),
+        }),
+      } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([
+            { id: DEVICE_ID, osType: 'windows', hostname: 'PC-01', displayName: null, siteId: null },
+            { id: DEVICE_ID_2, osType: 'macos', hostname: 'MAC-02', displayName: 'Front desk Mac', siteId: null },
+          ]),
+        }),
+      } as any);
+
+      const res = await app.request('/baselines/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baselineId: BASELINE_ID, deviceIds: [DEVICE_ID, DEVICE_ID_2], dryRun: true }),
+      });
+
+      expect(res.status).toBe(200);
+      const selected = vi.mocked(db.select).mock.calls[1]![0] as Record<string, unknown>;
+      expect(selected.hostname).toBe('devices.hostname');
+      expect(selected.displayName).toBe('devices.displayName');
+      expect((await res.json()).skipped).toEqual([
+        { deviceId: DEVICE_ID_2, hostname: 'MAC-02', displayName: 'Front desk Mac', reason: 'OS mismatch (macos)' },
+      ]);
     });
 
     it('returns 400 when approvalRequestId is missing for non-dry-run', async () => {

@@ -132,7 +132,16 @@ describe('result handlers propagate persistence failures (#3530)', () => {
     const boom = new Error('persist failed');
     selectReturning([{ id: JOB_ID, orgId: 'org-1', deviceId: 'dev-1' }]);
     persistence.applyBackupCommandResultToJob.mockRejectedValueOnce(boom);
-    await expect(commandResultHandlers[type]!(input(type, { backupJobId: JOB_ID }))).rejects.toBe(boom);
+    await expect(commandResultHandlers[type]!(input(type, { backupJobId: JOB_ID }, { result: { snapshotId: 'new' } }))).rejects.toBe(boom);
+  });
+
+  it('keeps a fit claim on a provider result for the HTTP and WS persistence check', async () => {
+    selectReturning([{ id: JOB_ID, orgId: 'org-1', deviceId: 'dev-1' }]);
+    const result = { seedFit: true, seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, snapshotId: 'new' };
+    await commandResultHandlers.mssql_backup!(input('mssql_backup', { backupJobId: JOB_ID }, { result }));
+    expect(persistence.applyBackupCommandResultToJob).toHaveBeenCalledWith(expect.objectContaining({
+      jobId: JOB_ID, result: expect.objectContaining(result),
+    }));
   });
 
   it('vault_sync', async () => {

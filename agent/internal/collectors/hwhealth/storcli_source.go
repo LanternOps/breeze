@@ -25,8 +25,7 @@ var storcliCommands = [][]string{
 
 func newStorcli(kind Kind, extra []string, run toolRunner) Source {
 	return &source{kind: kind, tier: TierRAID, detect: func(context.Context) Availability {
-		p, ok := lookupTool([]string{string(kind) + "64", string(kind)}, extra)
-		return Availability{Path: p, Available: ok}
+		return lookupTool([]string{string(kind) + "64", string(kind)}, extra)
 	}, collect: func(ctx context.Context, a Availability) (Result, error) {
 		r := Result{Complete: true}
 		progress := [3][]byte{}

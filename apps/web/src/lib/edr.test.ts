@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const fetchWithAuth = vi.fn();
 vi.mock('../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 
-import { fetchS1Threats, fetchHuntressIncidents } from './edr';
+import { fetchS1Threats, fetchHuntressIncidents, sendS1ThreatActions } from './edr';
 
 function ok(body: unknown) {
   return { ok: true, status: 200, json: async () => body } as Response;
@@ -34,5 +34,37 @@ describe('fetchHuntressIncidents', () => {
     expect(url).toContain('/huntress/incidents');
     expect(url).toContain('severity=high');
     expect(url).not.toContain('orgId=');
+  });
+});
+
+it('an answer without a list is a failed read, not "no threats"', async () => {
+  fetchWithAuth.mockResolvedValue(ok({}));
+  await expect(fetchS1Threats()).rejects.toThrow('no list');
+  await expect(fetchHuntressIncidents()).rejects.toThrow('no list');
+});
+
+describe('sendS1ThreatActions', () => {
+  const options = { errorFallback: 'failed', suppressErrorToast: () => true };
+
+  it('sends all ids in one request for the organization, and gives back what was not matched', async () => {
+    fetchWithAuth.mockResolvedValue(ok({ data: { unmatchedThreatIds: ['t2'] }, warnings: ['w', '', 3] }));
+    expect(await sendS1ThreatActions('org-1', ['t1', 't2'], 'rollback', options)).toEqual({ unmatched: ['t2'], warnings: ['w'] });
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    const [path, init] = fetchWithAuth.mock.calls[0]!;
+    expect(path).toBe('/s1/threat-action');
+    expect(init).toMatchObject({ method: 'POST', orgIdOverride: 'org-1' });
+    expect(JSON.parse(init.body)).toEqual({ orgId: 'org-1', action: 'rollback', threatIds: ['t1', 't2'] });
+  });
+
+  it('says when the answer does not tell what was matched', async () => {
+    fetchWithAuth.mockResolvedValue(ok({ data: {} }));
+    expect(await sendS1ThreatActions('org-1', ['t1'], 'kill', options)).toEqual({ unmatched: null, warnings: [] });
+  });
+
+  it('passes on what the caller listens to', async () => {
+    fetchWithAuth.mockResolvedValue(ok({ data: { unmatchedThreatIds: [] } }));
+    const listen = { beforeSend: vi.fn(), onAnswer: vi.fn() };
+    await sendS1ThreatActions('org-1', ['t1'], 'kill', { ...options, ...listen });
+    expect(fetchWithAuth.mock.calls[0]![1]).toMatchObject(listen);
   });
 });
