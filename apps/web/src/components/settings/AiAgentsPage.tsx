@@ -18,6 +18,7 @@ import { Drawer } from '../shared/Drawer';
 import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -110,6 +111,13 @@ export default function AiAgentsPage() {
    *  in place of the list, rather than the drawer. Mutually exclusive with
    *  `editing` (Edit still opens the drawer) — nothing opens both. */
   const [creating, setCreating] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusAfterAction = useFocusAfterAction(rootRef);
+  const closeCreate = () => {
+    // The flow goes, and the button in it that has the focus.
+    focusAfterAction();
+    setCreating(false);
+  };
   useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
   /** The agent `AgentCreateFlow` just created, so its row can be called out
    *  once the list reloads and the flow closes — same "cleared by any
@@ -564,13 +572,14 @@ export default function AiAgentsPage() {
     }
   }, [load, t]);
 
-  /** The Run now control, for an enabled patch agent only. Disabled — with the
-   *  reason in its tooltip — while the page is on "All organizations": a patch
-   *  run belongs to exactly one org, and guessing one is worse than asking.
+  /** The Run now control, for an enabled patch agent only. A patch run belongs
+   *  to exactly one org: the one that owns the agent, or for a partner-wide
+   *  agent the selected one. With none selected that button is disabled, with
+   *  the reason in its tooltip: guessing an org is worse than asking.
    *  A limit to some sites changes no agent, but it may start a run. */
   const runNowButton = (agent: AiAgentDto) => {
     if (agent.kind !== 'patch' || !agent.enabled || !mayWrite) return null;
-    const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
+    const orgId = agent.orgId ?? (orgScope.scope === 'org' ? orgScope.orgId : null);
     return (
       <button
         type="button"
@@ -605,7 +614,7 @@ export default function AiAgentsPage() {
   );
 
   return (
-    <div className="space-y-6" data-testid="ai-agents-page">
+    <div ref={rootRef} className="space-y-6" data-testid="ai-agents-page">
       <PageHeader
         testId="ai-agents-page-header"
         icon={<Bot className="h-5 w-5" />}
@@ -657,9 +666,9 @@ export default function AiAgentsPage() {
           partnerBaselineKinds={partnerBaselineKinds}
           showOwnerScope={isPartnerScope}
           defaultOwnerScope={defaultOwnerScope}
-          onCancel={() => setCreating(false)}
+          onCancel={closeCreate}
           onCreated={(agent) => {
-            setCreating(false);
+            closeCreate();
             setHighlightedAgentId(agent.id);
             void load();
           }}
@@ -852,7 +861,7 @@ export default function AiAgentsPage() {
               }`}
               data-testid={`ai-agent-row-${agent.id}`}
             >
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-64">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{agent.name}</span>
                   {/* One badge idiom per row. This used to be a bespoke
@@ -976,24 +985,27 @@ export default function AiAgentsPage() {
                   </p>
                 )}
               </div>
-              {/* A real navigation, not a fragment on this page — a plain
-                  anchor, so cmd-click and the browser's own affordances work. */}
-              <a
-                href={`/ai-agents/runs#agent=${agent.id}`}
-                className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-                data-testid={`ai-agent-runs-link-${agent.id}`}
-              >
-                {t('aiAgentsPage.actions.runs')}
-              </a>
-              {runNowButton(agent)}
-              <button
-                type="button"
-                onClick={() => openEditor({ agent })}
-                className="rounded-md border px-3 py-1.5 text-sm font-medium"
-                data-testid={`ai-agent-edit-${agent.id}`}
-              >
-                {mayChangeAgent(agent) ? t('aiAgentsPage.actions.edit') : t('common:actions.view')}
-              </button>
+              {/* Together, so that on a phone they go below the text and do not press on it. */}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* A real navigation, not a fragment on this page — a plain
+                    anchor, so cmd-click and the browser's own affordances work. */}
+                <a
+                  href={`/ai-agents/runs#agent=${agent.id}`}
+                  className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+                  data-testid={`ai-agent-runs-link-${agent.id}`}
+                >
+                  {t('aiAgentsPage.actions.runs')}
+                </a>
+                {runNowButton(agent)}
+                <button
+                  type="button"
+                  onClick={() => openEditor({ agent })}
+                  className="rounded-md border px-3 py-1.5 text-sm font-medium"
+                  data-testid={`ai-agent-edit-${agent.id}`}
+                >
+                  {mayChangeAgent(agent) ? t('aiAgentsPage.actions.edit') : t('common:actions.view')}
+                </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -1038,7 +1050,7 @@ export default function AiAgentsPage() {
                 className="flex flex-wrap items-center gap-3 p-3"
                 data-testid={`ai-agent-disabled-row-${agent.id}`}
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-64">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{agent.name}</span>
                     <span
@@ -1071,27 +1083,29 @@ export default function AiAgentsPage() {
                     {nextOccurrenceCell(agent)}
                   </p>
                 </div>
-                <a
-                  href={`/ai-agents/runs#agent=${agent.id}`}
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-                  data-testid={`ai-agent-disabled-runs-link-${agent.id}`}
-                >
-                  {t('aiAgentsPage.actions.runs')}
-                </a>
-                {mayChangeAgent(agent) && <button
-                  type="button"
-                  // The all-disabled empty state's primary CTA focuses THIS
-                  // button on the first row (Finding 4) — only ever the first,
-                  // so re-enabling agents one at a time never leaves the ref
-                  // pointing at a row that has since left the list.
-                  ref={agent === disabledList.pageRows.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
-                  onClick={() => void reenable(agent)}
-                  disabled={enablingId !== null}
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-                  data-testid={`ai-agent-reenable-${agent.id}`}
-                >
-                  {t('aiAgentsPage.actions.reenable')}
-                </button>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/ai-agents/runs#agent=${agent.id}`}
+                    className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+                    data-testid={`ai-agent-disabled-runs-link-${agent.id}`}
+                  >
+                    {t('aiAgentsPage.actions.runs')}
+                  </a>
+                  {mayChangeAgent(agent) && <button
+                    type="button"
+                    // The all-disabled empty state's primary CTA focuses THIS
+                    // button on the first row (Finding 4) — only ever the first,
+                    // so re-enabling agents one at a time never leaves the ref
+                    // pointing at a row that has since left the list.
+                    ref={agent === disabledList.pageRows.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
+                    onClick={() => void reenable(agent)}
+                    disabled={enablingId !== null}
+                    className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                    data-testid={`ai-agent-reenable-${agent.id}`}
+                  >
+                    {t('aiAgentsPage.actions.reenable')}
+                  </button>}
+                </div>
               </li>
             ))}
           </ul>

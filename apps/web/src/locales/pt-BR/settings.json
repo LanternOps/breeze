@@ -3011,7 +3011,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Varreduras agendadas",
+      "title": "Agendamentos",
       "description": "Agendamentos cron que executam a varredura de frota deste agente. Os parceiros definem a linha de base; as organizações só podem restringi-la.",
       "partnerOnly": "Agendamentos de varredura só podem ser vinculados a um agente de todo o parceiro.",
       "loading": "Carregando agendamentos…",
@@ -3301,6 +3301,7 @@
       "severities": "Selecione ao menos uma severidade de alerta.",
       "org": "Selecione uma organização antes de criar um agente pertencente à organização.",
       "allKindsTaken": "Todos os tipos de agente já possuem um agente para este proprietário. Edite um agente existente.",
+      "actAck": "Primeiro confirme a declaração em “O que este agente pode fazer”.",
       "unsavedSchedule": "Você tem um agendamento não salvo. Salve-o ou cancele-o antes de salvar o agente."
     },
     "editor": {
@@ -5494,6 +5495,7 @@
         "read_only": "Somente leitura: sempre disponível para o agente, portanto esta entrada não tem efeito."
       },
       "remove": "Remover",
+      "removeFor": "Remover: {{name}}",
       "operationsCount_one": "{{selected}} de {{total}} operação",
       "operationsCount_other": "{{selected}} de {{total}} operações",
       "capabilityCount_one": "{{count}} capacidade",
@@ -5503,9 +5505,11 @@
       "ungrantedOperations_one": "{{count}} operação não concedida para revisar",
       "ungrantedOperations_other": "{{count}} operações não concedidas para revisar",
       "ungrantedOperationsReview": "Revisar",
+      "ungrantedOperationsReviewFor": "Revisar: {{name}}",
       "ungrantedOperationsHint": "Esta capacidade foi escolhida por completo, mas este agente não tem estas operações. Marque as que ele deve ter e depois salve. “Parar de acompanhar” remove este aviso e não concede nada.",
       "ungrantedOperationTag": "Não concedida",
       "ungrantedOperationsStopTracking": "Parar de acompanhar",
+      "ungrantedOperationsStopTrackingFor": "Parar de acompanhar: {{name}}",
       "highImpactConfirm": {
         "title": "Conceder operações de {{capability}}?",
         "message_one": "{{capability}} é uma capacidade de alto impacto. Isso adiciona {{count}} operação que este agente pode usar.",

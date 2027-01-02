@@ -484,6 +484,7 @@ export default function AiAgentForm({
               fixed kind, Name, the enabled switch, graduation, schedules,
               Instructions and the Save/Cancel/Disable footer. */}
           <div className="md:col-span-2">
+            <h3 className="mb-3 text-base font-semibold">{t('aiAgentsPage.flow.steps.does.label')}</h3>
             <WhatItDoesStep
               mayChange={mayChange}
               draft={draft}
@@ -496,6 +497,7 @@ export default function AiAgentForm({
             />
           </div>
           <div className="md:col-span-2">
+            <h3 className="mb-3 text-base font-semibold">{t('aiAgentsPage.flow.steps.safety.label')}</h3>
             <SafetyStep
               mayChange={mayChange}
               draft={draft}

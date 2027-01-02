@@ -3011,7 +3011,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Balayages planifiés",
+      "title": "Planifications",
       "description": "Planifications cron qui exécutent le balayage de parc de cet agent. Les partenaires définissent la référence ; les organisations peuvent seulement la restreindre.",
       "partnerOnly": "Les planifications de balayage ne peuvent être associées qu'à un agent valable pour tout le partenaire.",
       "loading": "Chargement des planifications…",
@@ -3301,6 +3301,7 @@
       "severities": "Sélectionnez au moins une gravité d’alerte.",
       "org": "Sélectionnez une organisation avant de créer un agent appartenant à l’organisation.",
       "allKindsTaken": "Chaque type d’agent possède déjà un agent pour ce propriétaire. Modifiez plutôt un agent existant.",
+      "actAck": "Confirmez d’abord la déclaration sous « Ce que cet agent peut faire ».",
       "unsavedSchedule": "Vous avez une planification non enregistrée. Enregistrez-la ou annulez-la avant d’enregistrer l’agent."
     },
     "editor": {
@@ -5494,6 +5495,7 @@
         "read_only": "Lecture seule : toujours accessible à l'agent, donc cette entrée n'a aucun effet."
       },
       "remove": "Retirer",
+      "removeFor": "Retirer : {{name}}",
       "operationsCount_one": "{{selected}} opération sur {{total}}",
       "operationsCount_other": "{{selected}} opérations sur {{total}}",
       "capabilityCount_one": "{{count}} capacité",
@@ -5503,9 +5505,11 @@
       "ungrantedOperations_one": "{{count}} opération non accordée à examiner",
       "ungrantedOperations_other": "{{count}} opérations non accordées à examiner",
       "ungrantedOperationsReview": "Examiner",
+      "ungrantedOperationsReviewFor": "Examiner : {{name}}",
       "ungrantedOperationsHint": "Cette capacité a été choisie en entier, mais cet agent n’a pas ces opérations. Cochez celles qu’il doit avoir, puis enregistrez. « Ne plus suivre » retire cette mention et n’accorde rien.",
       "ungrantedOperationTag": "Non accordée",
       "ungrantedOperationsStopTracking": "Ne plus suivre",
+      "ungrantedOperationsStopTrackingFor": "Ne plus suivre : {{name}}",
       "highImpactConfirm": {
         "title": "Accorder les opérations de {{capability}} ?",
         "message_one": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opération que cet agent peut utiliser.",

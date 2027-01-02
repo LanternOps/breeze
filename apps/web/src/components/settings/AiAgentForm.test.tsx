@@ -1030,3 +1030,22 @@ describe('AiAgentForm — toolCapabilitiesChosen in the save body (#13236 W2)', 
     expect(body.toolAllowlist).toEqual(['manage_services:restart']);
   });
 });
+
+describe('AiAgentForm — headings', () => {
+  it('names its two long parts as the steps of the create flow do, above what they hold', async () => {
+    mockEndpoints();
+    renderForm();
+    await screen.findByTestId('capability-picker');
+    for (const [name, step] of [['What it does', 'agent-step-does'], ['Safety and oversight', 'agent-step-safety']]) {
+      const heading = screen.getByRole('heading', { level: 3, name });
+      expect(heading.nextElementSibling).toBe(screen.getByTestId(step!));
+    }
+  });
+
+  // Each of them can have another schedule than a sweep: a weekly report, a fleet design or a patch plan.
+  it.each(['triage', 'designer', 'patch'] as const)('a %s agent has "Schedules", not "Scheduled sweeps"', async (kind) => {
+    mockEndpoints();
+    renderForm({ agent: makeAgent({ kind, ownerScope: 'partner', orgId: null, partnerId: 'p-1', allOrgs: true }) });
+    expect(await screen.findByRole('group', { name: 'Schedules' })).toBe(screen.getByTestId('ai-agent-schedules'));
+  });
+});

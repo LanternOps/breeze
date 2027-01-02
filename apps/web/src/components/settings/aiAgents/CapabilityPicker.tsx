@@ -566,6 +566,7 @@ export default function CapabilityPicker({
               </div>
               <button
                 type="button"
+                aria-label={t('aiAgentsPage.catalog.ungrantedOperationsReviewFor', { name: capabilityLabel(capabilityId) })}
                 onClick={() => review(capabilityId)}
                 className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid={`capability-ungranted-ops-review-${capabilityId}`}
@@ -575,6 +576,7 @@ export default function CapabilityPicker({
               <button
                 type="button"
                 disabled={!mayChange}
+                aria-label={t('aiAgentsPage.catalog.ungrantedOperationsStopTrackingFor', { name: capabilityLabel(capabilityId) })}
                 onClick={() => stopTracking(capabilityId)}
                 className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid={`capability-ungranted-ops-stop-${capabilityId}`}
@@ -745,6 +747,7 @@ export default function CapabilityPicker({
                 <button
                   type="button"
                   disabled={!mayChange}
+                  aria-label={t('aiAgentsPage.catalog.removeFor', { name: entry.entry })}
                   onClick={() => removeUnrecognised(entry.entry)}
                   className="rounded-md border px-2 py-0.5 font-medium disabled:cursor-not-allowed disabled:opacity-60 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   data-testid={`capability-picker-unrecognised-remove-${idSafe(entry.entry)}`}

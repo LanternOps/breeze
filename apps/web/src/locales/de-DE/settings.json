@@ -3011,7 +3011,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Geplante Sweeps",
+      "title": "Zeitpläne",
       "description": "Cron-Zeitpläne, die den Flotten-Sweep dieses Agenten ausführen. Partner legen die Basis fest; Organisationen können sie nur einschränken.",
       "partnerOnly": "Sweep-Zeitpläne können nur an einen partnerweiten Agenten angehängt werden.",
       "loading": "Zeitpläne werden geladen …",
@@ -3301,6 +3301,7 @@
       "severities": "Wählen Sie mindestens einen Schweregrad aus.",
       "org": "Wählen Sie eine Organisation aus, bevor Sie einen organisationseigenen Agenten anlegen.",
       "allKindsTaken": "Für diesen Eigentümer gibt es bereits zu jeder Art einen Agenten. Bearbeiten Sie stattdessen einen vorhandenen Agenten.",
+      "actAck": "Bestätigen Sie zuerst die Aussage unter „Was dieser Agent tun darf“.",
       "unsavedSchedule": "Sie haben einen nicht gespeicherten Zeitplan. Speichern oder verwerfen Sie ihn, bevor Sie den Agenten speichern."
     },
     "editor": {
@@ -5494,6 +5495,7 @@
         "read_only": "Schreibgeschützt: für den Agenten immer verfügbar, daher hat dieser Eintrag keine Wirkung."
       },
       "remove": "Entfernen",
+      "removeFor": "Entfernen: {{name}}",
       "operationsCount_one": "{{selected}} von {{total}} Vorgang",
       "operationsCount_other": "{{selected}} von {{total}} Vorgängen",
       "capabilityCount_one": "{{count}} Fähigkeit",
@@ -5503,9 +5505,11 @@
       "ungrantedOperations_one": "{{count}} nicht gewährter Vorgang zu prüfen",
       "ungrantedOperations_other": "{{count}} nicht gewährte Vorgänge zu prüfen",
       "ungrantedOperationsReview": "Prüfen",
+      "ungrantedOperationsReviewFor": "Prüfen: {{name}}",
       "ungrantedOperationsHint": "Diese Fähigkeit wurde vollständig gewählt, aber dieser Agent hat diese Vorgänge nicht. Haken Sie die an, die er haben soll, und speichern Sie dann. „Nicht mehr verfolgen“ entfernt diesen Hinweis und gewährt nichts.",
       "ungrantedOperationTag": "Nicht gewährt",
       "ungrantedOperationsStopTracking": "Nicht mehr verfolgen",
+      "ungrantedOperationsStopTrackingFor": "Nicht mehr verfolgen: {{name}}",
       "highImpactConfirm": {
         "title": "Vorgänge aus „{{capability}}“ gewähren?",
         "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",

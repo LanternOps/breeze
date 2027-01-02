@@ -3011,7 +3011,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Barridos programados",
+      "title": "Programaciones",
       "description": "Programaciones cron que ejecutan el barrido de flota de este agente. Los partners definen la línea base; las organizaciones solo pueden restringirla.",
       "partnerOnly": "Las programaciones de barrido solo se pueden adjuntar a un agente de todo el partner.",
       "loading": "Cargando programaciones…",
@@ -3301,6 +3301,7 @@
       "severities": "Seleccione al menos una severidad de alerta.",
       "org": "Seleccione una organización antes de crear un agente propio de la organización.",
       "allKindsTaken": "Todos los tipos de agente ya tienen un agente para este propietario. Edite uno existente.",
+      "actAck": "Primero confirme la declaración en «Qué puede hacer este agente».",
       "unsavedSchedule": "Tiene una programación sin guardar. Guárdela o cancélela antes de guardar el agente."
     },
     "editor": {
@@ -5494,6 +5495,7 @@
         "read_only": "Solo lectura: siempre disponible para el agente, por lo que esta entrada no tiene efecto."
       },
       "remove": "Quitar",
+      "removeFor": "Quitar: {{name}}",
       "operationsCount_one": "{{selected}} de {{total}} operación",
       "operationsCount_other": "{{selected}} de {{total}} operaciones",
       "capabilityCount_one": "{{count}} capacidad",
@@ -5503,9 +5505,11 @@
       "ungrantedOperations_one": "{{count}} operación no concedida para revisar",
       "ungrantedOperations_other": "{{count}} operaciones no concedidas para revisar",
       "ungrantedOperationsReview": "Revisar",
+      "ungrantedOperationsReviewFor": "Revisar: {{name}}",
       "ungrantedOperationsHint": "Esta capacidad se eligió completa, pero este agente no tiene estas operaciones. Marca las que debe tener y luego guarda. «Dejar de seguir» quita este aviso y no concede nada.",
       "ungrantedOperationTag": "No concedida",
       "ungrantedOperationsStopTracking": "Dejar de seguir",
+      "ungrantedOperationsStopTrackingFor": "Dejar de seguir: {{name}}",
       "highImpactConfirm": {
         "title": "¿Conceder operaciones de {{capability}}?",
         "message_one": "{{capability}} es una capacidad de alto impacto. Esto agrega {{count}} operación que este agente puede usar.",

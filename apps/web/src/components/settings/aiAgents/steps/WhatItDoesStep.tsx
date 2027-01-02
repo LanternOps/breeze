@@ -23,6 +23,8 @@ export interface WhatItDoesStepProps {
   authorizedScriptCount?: number;
   /** False for a person who may only look: the capabilities can still be opened and searched. */
   mayChange?: boolean;
+  /** "Next" was refused because no severity is chosen. */
+  severitiesMissing?: boolean;
 }
 
 /**
@@ -41,6 +43,7 @@ export default function WhatItDoesStep({
   ceilingState,
   authorizedScriptCount = 0,
   mayChange = true,
+  severitiesMissing,
 }: WhatItDoesStepProps) {
   const { t } = useTranslation('settings');
   const permissionsHeadingId = useId();
@@ -70,6 +73,7 @@ export default function WhatItDoesStep({
               <label key={severity} className="flex items-center gap-1 text-sm">
                 <input
                   type="checkbox"
+                  aria-invalid={severitiesMissing && draft.severities.length === 0 ? true : undefined}
                   checked={draft.severities.includes(severity)}
                   onChange={() => patch({ severities: toggle(draft.severities, severity) })}
                   data-testid={`ai-agent-severity-${severity}`}
