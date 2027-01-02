@@ -11,10 +11,10 @@ import type { jsPDF } from 'jspdf';
 /** The two weights as base64 TrueType files. */
 export interface FallbackFontData { regular: string; bold: string }
 
-// The letters beyond Latin-1 that the font was cut down to. Combining accents count:
-// "S" + cedilla is the same letter as "Ş".
+// The letters beyond Latin-1 that the font was cut down to, and the signs ₴ ₺ ₽ №.
+// Combining accents count: "S" + cedilla is the same letter as "Ş".
 const BUNDLED_LETTER =
-  /[\u0100-\u017f\u018f\u01a0\u01a1\u01af\u01b0\u01cd-\u01dc\u01e6\u01e7\u01ea\u01eb\u0218-\u021b\u0259\u0300-\u0304\u0306-\u030c\u031b\u0323\u0326-\u0328\u0400-\u045f\u0490-\u04ff\u1e80-\u1e85\u1e9e\u1ea0-\u1ef9]/;
+  /[\u0100-\u017f\u018f\u01a0\u01a1\u01af\u01b0\u01cd-\u01dc\u01e6\u01e7\u01ea\u01eb\u0218-\u021b\u0259\u0300-\u0304\u0306-\u030c\u031b\u0323\u0326-\u0328\u0400-\u045f\u0490-\u04ff\u1e80-\u1e85\u1e9e\u1ea0-\u1ef9\u20b4\u20ba\u20bd\u2116]/;
 
 /** The ones of them that the built-in PDF fonts have too (Windows-1252). */
 const BUILT_IN_LETTERS = /[\u0152\u0153\u0160\u0161\u0178\u017d\u017e]/g;
@@ -58,11 +58,24 @@ export async function loadReportFonts(rows: unknown[], printed: Record<string, u
 }
 
 /**
- * A text as the bundled font can write it: composed letters, and no tab or control
- * character, which it has no glyph for (pdfkit draws a box there, jsPDF ends the line).
+ * A text as the bundled font can write it: composed letters, plain spaces, and no
+ * control or zero-width character, which it has no glyph for (pdfkit draws a box
+ * there, jsPDF ends the line).
  */
 export const textForFallbackFont = (text: string): string =>
-  text.normalize('NFC').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[^\P{Cc}\n]/gu, '');
+  text
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\t\u2000-\u200a\u202f\u205f\u3000]/g, ' ')
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(/[^\P{Cc}\n]/gu, '');
+
+/** "?" for a letter that the bundled font has not (Greek, Chinese): jsPDF would leave it out without a word. */
+function withoutUnknown(doc: jsPDF, text: string): string {
+  const { metadata } = doc.getFont() as { metadata?: { characterToGlyph?: (code: number) => number } };
+  if (typeof metadata?.characterToGlyph !== 'function') return text;
+  return [...text].map((ch) => (ch === '\n' || metadata.characterToGlyph!(ch.codePointAt(0)!) ? ch : '?')).join('');
+}
 
 const FAMILY = 'Arimo';
 
@@ -112,7 +125,8 @@ export function useFallbackFont(doc: jsPDF): void {
           return original.apply(doc, args);
         }
         doc.setFont(FAMILY, weight);
-        const composed = Array.isArray(text) ? text.map((line) => (typeof line === 'string' ? textForFallbackFont(line) : line)) : textForFallbackFont(text);
+        const write = (line: unknown) => (typeof line === 'string' ? withoutUnknown(doc, textForFallbackFont(line)) : line);
+        const composed = Array.isArray(text) ? text.map(write) : write(text);
         return original.apply(doc, [composed, ...args.slice(1)]);
       } finally {
         doc.setFont(fontName, fontStyle);

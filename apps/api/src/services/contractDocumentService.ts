@@ -43,6 +43,7 @@ import {
   type QuoteRow,
 } from './contractTemplateRender';
 import { renderRichTextIntoPdf } from './richTextPdf';
+import { useFallbackFont } from './documentThemes';
 import { sanitizeRichTextHtml } from './richTextSanitize';
 import { formatDate } from './quotePdf';
 import type { AuthContext } from '../middleware/auth';
@@ -170,6 +171,7 @@ async function renderAuthoredContractPdf(
   ctx: AgreementRenderContext,
 ): Promise<Buffer> {
   const doc = new PDFDocument({ size: 'A4', margin: 50 });
+  useFallbackFont(doc);
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {
     doc.on('data', (d: Buffer) => chunks.push(d));

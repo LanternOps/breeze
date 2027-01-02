@@ -8,14 +8,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const state = vi.hoisted(() => ({
   calls: [] as Array<Record<string, unknown>>,
+  order: [] as unknown[],
   partner: {} as Record<string, unknown>,
   status: 200,
 }));
 
 vi.mock('@breeze/shared/reportPdf', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@breeze/shared/reportPdf')>()),
+  loadReportFonts: async (rows: unknown[], printed: Record<string, unknown>) => {
+    await Promise.resolve();
+    state.order.push(['fonts', rows, printed]);
+  },
   buildReportPdf: (_rows: unknown[], opts: Record<string, unknown>) => {
     state.calls.push(opts);
+    state.order.push('pdf');
     return { output: () => new Blob(['pdf'], { type: 'application/pdf' }) };
   },
 }));
@@ -29,6 +35,7 @@ import { serverBrandingFrom } from './serverBranding';
 
 beforeEach(() => {
   state.calls.length = 0;
+  state.order.length = 0;
   state.status = 200;
   Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:x', writable: true, configurable: true });
   Object.defineProperty(URL, 'revokeObjectURL', { value: () => undefined, writable: true, configurable: true });
@@ -52,6 +59,14 @@ describe('report export locale (#12048)', () => {
   it('drops values the renderer does not know', async () => {
     state.partner = { name: 'Example MSP', documentPageSize: 'legal', settings: { dateFormat: 'D.M.Y', timeFormat: 'x' } };
     expect(await loadPartnerBranding()).toMatchObject({ pageSize: null, dateFormat: null, timeFormat: null });
+  });
+
+  it('has the letters of every name that the report prints before it makes the PDF', async () => {
+    const rows = [{ hostname: 'Łódź-01' }];
+    const branding = { name: 'Örnek Işık', logoDataUrl: null, logoAspect: null };
+    const deviceGroups = [{ id: 'g1', name: 'Сервери' }];
+    await exportReport(rows, { format: 'pdf', reportType: 'device_inventory', timezone: 'UTC', branding, deviceGroups });
+    expect(state.order).toEqual([['fonts', rows, expect.objectContaining({ branding, deviceGroups })], 'pdf']);
   });
 
   it('hands the renderer the generation instant, not a pre-formatted string', async () => {

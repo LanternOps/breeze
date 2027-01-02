@@ -22,6 +22,9 @@ describe('needsFallbackFont', () => {
     expect(report.needsFallbackFont(text)).toBe(true);
   });
   it('a letter stored as base and accent', () => expect(report.needsFallbackFont('S\u0327irket')).toBe(true));
+  it.each(['500 ₺', '500 ₴', '500 ₽', '№ 5'])('a sign of a country that the font serves: %s', (text) => {
+    expect(report.needsFallbackFont(text)).toBe(true);
+  });
   it.each(today)('not a text of today: %s', (text) => expect(report.needsFallbackFont(text)).toBe(false));
 
   it('the font has every letter it is chosen for', async () => {
@@ -32,7 +35,7 @@ describe('needsFallbackFont', () => {
       doc.addFont('f.ttf', 'F', 'normal');
       doc.setFont('F', 'normal');
       const codeMap = (doc.getFont() as unknown as { metadata: { cmap: { unicode: { codeMap: Record<number, number> } } } }).metadata.cmap.unicode.codeMap;
-      const missing = Array.from({ length: 0x2000 }, (_, code) => code)
+      const missing = Array.from({ length: 0x2200 }, (_, code) => code)
         .filter((code) => report.needsFallbackFont(String.fromCharCode(code)) && !codeMap[code]);
       expect(missing).toEqual([]);
     }
@@ -45,6 +48,14 @@ describe('report PDF with names outside Western Europe', () => {
   it.each(Object.entries(name))('%s: the name is set in the bundled font', async (_language, text) => {
     await report.loadReportFonts(rows(text), {});
     expect(fonts(report.buildReportPdf(rows(text), opts))).toEqual(['Arimo']);
+  });
+
+  it.each([
+    ['a letter that the font has not is a question mark, not a gap', 'Łódź Αθήνα', 'Łódź ?????'],
+    ['thin and zero-width spaces', 'Łódź\u2009\u200bGmbH', 'Łódź GmbH'],
+  ])('%s', async (_what, text, shown) => {
+    await report.loadReportFonts(rows(text), {});
+    expect(bytes(report.buildReportPdf(rows(text), opts))).toBe(bytes(report.buildReportPdf(rows(shown), opts)));
   });
 
   it('a bold name takes the bold weight', async () => {

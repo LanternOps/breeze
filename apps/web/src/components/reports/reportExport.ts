@@ -17,7 +17,7 @@ import { downloadBlob } from '@/lib/downloadBlob';
 import { i18n } from '@/lib/i18n';
 import { sanitizeImageSrc } from '@/lib/safeImageSrc';
 import { fetchWithAuth } from '../../stores/auth';
-import { buildReportPdf, parseHexColor, partnerReportConventions, type BuildOpts, type ReportBranding } from '@breeze/shared/reportPdf';
+import { buildReportPdf, loadReportFonts, parseHexColor, partnerReportConventions, type BuildOpts, type ReportBranding } from '@breeze/shared/reportPdf';
 
 // Re-export the shared CSV + download helpers so existing importers of these
 // names from './reportExport' keep working; the canonical definitions now live
@@ -135,6 +135,7 @@ export async function exportReport(
     branding = await loadPartnerBranding();
     if (!branding.name && opts.serverBranding) branding = opts.serverBranding;
   }
+  await loadReportFonts(rows, { summary, previous, branding, deviceGroups });
   const doc = buildReportPdf(rows, { reportType, generatedAt, timezone, summary, previous, branding, deviceGroups });
   downloadBlob(doc.output('blob'), `${baseFilename}.pdf`);
   return format;

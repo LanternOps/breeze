@@ -336,6 +336,15 @@ describe('contractDocumentService.freezeSignedAgreement (quote source)', () => {
     templateId: 't1', templateVersionId: 'v1', ctx: requestCtx, manualValues: {}, allowUnresolvedFallback: false, evidence: requestEvidence,
   };
 
+  it.each([
+    ['Przykładowa Spółka Łódź', true],
+    ['Acme Co', false],
+  ])('a client name is written with the letters it has: %s', async (clientName, bundled) => {
+    await freezeSignedAgreement({ ...base, render: authored('<p>Client: {{client.name}}</p>'), ctx: { ...ctx, clientName } } as never);
+    const pdf = (insertedValues[0] as { pdfData: Buffer }).pdfData;
+    expect(/\/BaseFont \/[A-Z]{6}\+Arimo/.test(pdf.toString('latin1'))).toBe(bundled);
+  });
+
   // #10294 follow-up: the template name is frozen with the signed agreement, so
   // a later template rename never changes its certificate — on every path.
   it.each([
