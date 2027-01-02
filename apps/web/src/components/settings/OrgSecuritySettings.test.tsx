@@ -338,3 +338,13 @@ describe('OrgSecuritySettings: with a screen reader and the keyboard', () => {
     expect(save).toHaveFocus();
   });
 });
+
+describe('OrgSecuritySettings: the password fields', () => {
+  it('stand beside each other only where each is wide enough to read', () => {
+    render(<OrgSecuritySettings orgId={PAGE_ORG} onSave={vi.fn()} />);
+    const grid = screen.getByLabelText('Complexity').closest('.grid')!;
+    expect(grid).toContainElement(screen.getByLabelText('Expiration (days)'));
+    expect(grid).toHaveClass('grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]');
+    expect(grid).not.toHaveClass('md:grid-cols-3');
+  });
+});
