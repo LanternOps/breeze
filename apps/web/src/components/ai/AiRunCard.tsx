@@ -369,7 +369,8 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
   useEffect(() => {
     const button = fieldWanted.current;
     fieldWanted.current = null;
-    if (!button || (document.activeElement !== button && document.activeElement !== document.body)) return;
+    // Safari gives a pressed button no focus: then it is on what stands around it.
+    if (!button || !document.activeElement?.contains(button)) return;
     button.closest('li')?.querySelector('input')?.focus();
   }, [stepErrors]);
   const askReauth = (id: string, button: HTMLElement) => {

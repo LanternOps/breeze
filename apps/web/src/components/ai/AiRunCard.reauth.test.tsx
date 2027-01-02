@@ -124,6 +124,15 @@ describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
     expect(field).toHaveFocus();
   });
 
+  it('Safari gives the pressed button no focus: the field is reached from what stands around it', async () => {
+    await renderCard();
+    const around = screen.getByTestId('ai-run-card').parentElement!;
+    around.tabIndex = -1;
+    around.focus();
+    await openReauthField();
+    await waitFor(() => expect(screen.getByTestId('approval-reauth-password-a')).toHaveFocus());
+  });
+
   it('a late reauth_required leaves a person who went on where they are', async () => {
     await renderCard();
     let refuse!: (err: unknown) => void;

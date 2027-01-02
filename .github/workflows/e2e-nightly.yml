@@ -26,6 +26,7 @@ permissions:
 jobs:
   browser-tests:
     name: Browser Tests Nightly
+    if: github.repository == 'LanternOps/breeze'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -118,9 +119,11 @@ jobs:
             -f docker-compose.override.yml.topology-ai-e2e "$@"
           EOF
           bash /tmp/compose.sh up -d --no-deps mock-llm
-          bash /tmp/compose.sh up -d --no-deps --wait api
+          bash /tmp/compose.sh up -d --no-deps --force-recreate --wait api
 
+      # A run that hangs ends here, so that the report and the logs are kept.
       - name: Run all browser tests
+        timeout-minutes: 50
         env:
           E2E_MACOS_DEVICE_ID: 42fc7de0-48f5-48f2-846b-6dd95924baf9
         run: ./e2e-tests/node_modules/.bin/tsx scripts/dev/wt-stack/cli.ts test -- --workers=2
@@ -130,7 +133,7 @@ jobs:
         if: failure()
         run: |
           mkdir -p nightly-report
-          cp -r e2e-tests/playwright-report e2e-tests/test-results nightly-report/ || true
+          cp -R e2e-tests/playwright-report e2e-tests/test-results nightly-report/ || true
 
       # Two of its tests arm a measurement. With a second factor on, the server asks the admin for one they do not have.
       - name: Run the topology operations spec without a second factor
@@ -138,6 +141,12 @@ jobs:
         run: |
           ENABLE_2FA=false bash /tmp/compose.sh up -d --no-deps --wait api
           ./e2e-tests/node_modules/.bin/tsx scripts/dev/wt-stack/cli.ts test -- tests/topology-operations.spec.ts --workers=1
+
+      - name: Keep the report of the topology run
+        if: failure()
+        run: |
+          mkdir -p nightly-report/topology-operations
+          cp -R e2e-tests/playwright-report e2e-tests/test-results nightly-report/topology-operations/ || true
 
       # Last, because it starts the API and the proxy again. Without a domain the API refuses the tunnel origin.
       - name: Run the tunnel origin spec
