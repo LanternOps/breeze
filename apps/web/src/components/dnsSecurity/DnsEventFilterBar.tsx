@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useNameWithOrganization } from '../../hooks/useNameWithOrganization';
 import { fetchWithAuth } from '../../stores/auth';
 import ScanDeviceFilter from '../security/ScanDeviceFilter';
 import { readListBody, rowsIn } from '../security/readListBody';
@@ -14,9 +15,10 @@ export default function DnsEventFilterBar({ filters, onChange }: {
   onChange: (patch: Record<string, string | null>) => void;
 }) {
   const { t } = useTranslation('security');
+  const withOrganization = useNameWithOrganization();
   // Without the list the events can still be read, so its failure only leaves the choice away.
   const integrations = useRead('/dns-security/integrations', async (url, signal) =>
-    rowsIn((await readListBody<{ data?: Array<{ id: string; name: string }> }>(await fetchWithAuth(url, { signal }))).data)).data ?? [];
+    rowsIn((await readListBody<{ data?: Array<{ id: string; orgId: string; name: string }> }>(await fetchWithAuth(url, { signal }))).data)).data ?? [];
   const unlisted = filters.integration && !integrations.some(({ id }) => id === filters.integration) ? filters.integration : null;
 
   return (
@@ -58,7 +60,7 @@ export default function DnsEventFilterBar({ filters, onChange }: {
         >
           <option value="">{t('dnsSecurityDnsSecurityEventsTab.filters.allIntegrations')}</option>
           {unlisted && <option value={unlisted}>{t('dnsSecurityDnsSecurityEventsTab.filters.oneIntegration')}</option>}
-          {integrations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          {integrations.map(({ id, orgId, name }) => <option key={id} value={id}>{withOrganization(name, orgId)}</option>)}
         </FilterSelect>
       )}
       <ScanDeviceFilter deviceId={filters.device} onChange={(device) => onChange({ device: device ?? null })} clearLabel={t('securitySecurityScanManager.allDevices')} />

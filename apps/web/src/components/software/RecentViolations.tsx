@@ -7,6 +7,7 @@ import { i18n } from "@/lib/i18n";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { DeviceCell } from "../shared/list";
 import { FilterSelect } from "../shared/FilterSelect";
+import { useOrgStore } from "../../stores/orgStore";
 import { ErrorState, LoadingState, readBody } from "../shared/states";
 import { softwarePolicyDisplayName } from "./softwarePolicyName";
 import { hintLabel, removalHint } from "./removal/removalColumn";
@@ -16,6 +17,8 @@ export type ViolationRow = {
     id: string;
     hostname: string;
     displayName?: string | null;
+    /** Not sent yet by GET /violations; until then only a policy of one organization says whose the device is. */
+    orgId?: string;
   };
   compliance: {
     policyId: string;
@@ -268,7 +271,7 @@ function Applications({ names }: { names: string[] }) {
   );
 }
 
-type NamedPolicy = { name: string };
+type NamedPolicy = { name: string; orgId?: string | null };
 
 function PolicyOfViolation({ policy, read, notShown, opening, onOpen }: {
   policy?: NamedPolicy;
@@ -327,6 +330,12 @@ type Props = {
 export default function RecentViolations({ violations, policyOf, policiesRead, onRetryPolicies, notShown, openingKey, onOpenPolicy, policy, policyChoices, onChoosePolicy, headingRef }: Props) {
   const { rows, limit, loading, failed, complete, read, loadMore } = violations;
   const atLimit = limit >= MAX_VIOLATIONS;
+  const organizations = useOrgStore((s) => s.organizations);
+  // A policy of one organization only reaches that one's devices.
+  const ownerOf = (row: ViolationRow) => {
+    const orgId = row.device.orgId ?? policyOf(row.compliance.policyId)?.orgId;
+    return { orgId, orgName: organizations.find((org) => org.id === orgId)?.name };
+  };
   return (
     <div className="rounded-lg border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
@@ -391,8 +400,7 @@ export default function RecentViolations({ violations, policyOf, policiesRead, o
             >
               <div>
                 <DeviceCell
-                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device.displayName, row.device.hostname), hostname: row.device.hostname }}
-                  showOrg={false}
+                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device.displayName, row.device.hostname), hostname: row.device.hostname, ...ownerOf(row) }}
                 />
                 <p className="text-xs text-muted-foreground">
                   {i18n.t("policies:software.complianceDashboard.violationCount", {

@@ -104,6 +104,11 @@ describe('the drawer of a CIS baseline', () => {
     serve({ results: () => page(RESULTS, 340) });
     render(drawer());
     expect(await screen.findByTestId('cis-failed-checks-partial')).toHaveTextContent('From the 3 results with the lowest scores, of 340 results.');
+    // The number counts these results only, and says so itself.
+    const number = screen.getByTestId('cis-failed-check-1.1');
+    expect(number).toHaveTextContent('2 devices among the 3 lowest results');
+    expect(number).toHaveAccessibleName('1.1: 2 devices among the 3 lowest results');
+    expect(screen.getByTestId('cis-failed-check-2.2')).toHaveTextContent('1 device among the 3 lowest results');
   });
 
   it('says that nothing fails, and tells it from a baseline whose scans gave no score', async () => {

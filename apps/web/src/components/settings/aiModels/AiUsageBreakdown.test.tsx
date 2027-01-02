@@ -140,10 +140,18 @@ describe('AiUsageBreakdown', () => {
   });
 
   it('says that only the most expensive rows are listed when the server cut them, and offers no search', async () => {
-    answer('model', Array.from({ length: 200 }, (_, i) => row(`m${i}`)));
+    // The server sends one more than is shown.
+    answer('model', Array.from({ length: 201 }, (_, i) => row(`m${i}`)));
     render(<AiUsageBreakdown orgId={null} />);
     expect(await screen.findByTestId('ai-usage-breakdown-cut')).toHaveTextContent('Only the 200 most expensive rows are listed. The totals cover all of them.');
     expect(screen.queryByRole('textbox', { name: 'Search by name' })).toBeNull();
+  });
+
+  it('exactly 200 rows are all there are: no "only", and the search stays', async () => {
+    answer('org', Array.from({ length: 200 }, (_, i) => row(`o${i}`)));
+    render(<AiUsageBreakdown orgId={null} />);
+    expect(await screen.findByRole('textbox', { name: 'Search by name' })).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-usage-breakdown-cut')).toBeNull();
   });
 
   it('a failed read can be tried again', async () => {
@@ -182,7 +190,7 @@ describe('AiUsageBreakdown', () => {
   });
 
   it('a list that may be cut by the server is not sorted here', async () => {
-    answer('org', Array.from({ length: 200 }, (_, i) => row(`o${i}`)));
+    answer('org', Array.from({ length: 201 }, (_, i) => row(`o${i}`)));
     render(<AiUsageBreakdown orgId={null} />);
     await screen.findByTestId('ai-usage-breakdown-table');
     expect(screen.queryByTestId('ai-usage-sort-name')).toBeNull();

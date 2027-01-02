@@ -76,9 +76,9 @@ describe('buildUsageQuery', () => {
     const { sql } = render(buildUsageQuery(base({ groupBy })));
     expect(sql).not.toMatch(/connection_disconnected|partner_ai_connections/);
   });
-  it('orders by cost then invocations and caps at 200 rows', () => {
-    const { sql } = render(buildUsageQuery(base({ groupBy: 'user' })));
-    expect(sql).toMatch(/ORDER BY SUM\(i\.cost_cents\) DESC NULLS LAST, COUNT\(\*\) DESC\s+LIMIT 200/);
+  it.each(['user', 'model'] as const)('groupBy=%s orders by cost then invocations and reads one row more than the 200 the page shows', (groupBy) => {
+    const { sql } = render(buildUsageQuery(base({ groupBy })));
+    expect(sql).toMatch(/ORDER BY SUM\(i\.cost_cents\) DESC NULLS LAST, COUNT\(\*\) DESC\s+LIMIT 201\b/);
   });
 });
 

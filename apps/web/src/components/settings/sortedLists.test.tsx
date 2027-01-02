@@ -222,7 +222,7 @@ describe('a table of AI usage that the server cut', () => {
 
   it('of spend says so too', async () => {
     const totals = { invocations: 1, costCents: 1, inputTokens: 1, outputTokens: 1, refusals: 0, fallbacks: 0, failovers: 0 };
-    answers = [['/ai/models/usage', { from: '2026-09-01', to: '2026-09-30', totals, rows: Array.from({ length: 200 }, (_, i) => ({ ...totals, key: `m${i}`, label: `M${i}` })) }]];
+    answers = [['/ai/models/usage', { from: '2026-09-01', to: '2026-09-30', totals, rows: Array.from({ length: 201 }, (_, i) => ({ ...totals, key: `m${i}`, label: `M${i}` })) }]];
     render(<AiUsageBreakdown orgId={null} />);
     expect((await screen.findByTestId('ai-usage-breakdown-cut')).textContent).toMatch(/^Only the 200 most expensive rows are listed\./);
   });

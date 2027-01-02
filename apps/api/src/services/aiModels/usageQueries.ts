@@ -76,8 +76,9 @@ const AGGREGATES = sql`
   COUNT(*) FILTER (WHERE i.fallback_used)::text AS fallbacks,
   COUNT(*) FILTER (WHERE i.failover_hop > 0)::text AS failovers`;
 
+/** One row more than the 200 the page shows, so that it can tell 200 rows from a list that was cut. */
 const ORDER_AND_LIMIT = sql`ORDER BY SUM(i.cost_cents) DESC NULLS LAST, COUNT(*) DESC
-    LIMIT 200`;
+    LIMIT 201`;
 
 /**
  * Non-model groupings: one pass over the ledger. A user the caller cannot see
@@ -120,8 +121,7 @@ function buildModelQuery(input: UsageQueryInput): SQL {
       FROM ai_invocations i
       WHERE ${ledgerWhere(input)}
       GROUP BY i.funding_source, i.connection_id, i.served_model
-      ORDER BY SUM(i.cost_cents) DESC NULLS LAST, COUNT(*) DESC
-      LIMIT 200
+      ${ORDER_AND_LIMIT}
     ) g
     LEFT JOIN LATERAL (
       SELECT COALESCE(m.display_name, m.model_id) AS name

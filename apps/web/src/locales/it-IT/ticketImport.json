@@ -479,7 +479,8 @@
     "runActive": "Non è possibile rimuovere contatti mentre un'esecuzione è in corso.",
     "removeMessage_one": "Rimuovere il {{count}} contatto creato da questa importazione e rimasto come importato? I suoi ticket mantengono nome ed email del richiedente.",
     "removeMessage_other": "Rimuovere i {{count}} contatti creati da questa importazione e rimasti come importati? I loro ticket mantengono nome ed email del richiedente.",
-    "removeMessageMore": "Altri non sono ancora elencati; ogni clic ne rimuove fino a 500."
+    "removeMessageUpTo": "Rimuovere fino a {{max}} contatti creati da questa importazione e rimasti come importati, anche quelli non ancora elencati qui? I loro ticket mantengono nome ed email del richiedente. Quelli oltre {{max}} restano per il clic successivo.",
+    "removeMessageFirst": "Rimuovere {{max}} dei {{total}} contatti creati da questa importazione e rimasti come importati? I loro ticket mantengono nome ed email del richiedente. Restano per il clic successivo: {{rest}}."
   },
   "errors": {
     "TICKET_IMPORT_RUN_ACTIVE": "È in corso un'esecuzione di questa sorgente. Attendi o annullala.",

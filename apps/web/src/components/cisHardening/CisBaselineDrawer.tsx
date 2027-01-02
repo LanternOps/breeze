@@ -163,6 +163,11 @@ function FailedChecks({ baseline, checkId, refreshKey, onCheck, onRequest }: Pic
     </p>
   );
 
+  // Of a part of the results the number says so itself: it is not the number of all devices that fail.
+  const devicesOf = (count: number) => (partial
+    ? t('cisHardeningCisBaselineDrawer.devicesAmongLowest', { count, shown: entries.length })
+    : t('cisHardeningCisBaselineDrawer.devices', { count }));
+
   if (checkId !== null) {
     const check = checks.find((one) => one.id === checkId);
     return (
@@ -212,11 +217,11 @@ function FailedChecks({ baseline, checkId, refreshKey, onCheck, onRequest }: Pic
               <button
                 type="button"
                 onClick={() => onCheck(check.id)}
-                aria-label={`${check.id}: ${t('cisHardeningCisBaselineDrawer.devices', { count: check.entries.length })}`}
+                aria-label={`${check.id}: ${devicesOf(check.entries.length)}`}
                 data-testid={`cis-failed-check-${check.id}`}
-                className={ENTITY_LINK_CLASS}
+                className={cn(ENTITY_LINK_CLASS, 'text-left')}
               >
-                {t('cisHardeningCisBaselineDrawer.devices', { count: check.entries.length })}
+                {devicesOf(check.entries.length)}
               </button>
             </li>
           ))}

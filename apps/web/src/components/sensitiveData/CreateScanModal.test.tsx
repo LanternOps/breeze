@@ -7,7 +7,7 @@ import CreateScanModal from './CreateScanModal';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), handleSessionExpired: vi.fn(), fetchWithAuth: vi.fn() }));
-const pickerState = vi.hoisted(() => ({ canSubmit: true, state: 'ready' as string }));
+const pickerState = vi.hoisted(() => ({ canSubmit: true, state: 'ready' as string, more: 0 }));
 
 vi.mock('../../hooks/useDeviceOptions', () => ({
   useDeviceOptions: () => ({
@@ -21,6 +21,9 @@ vi.mock('../../hooks/useDeviceOptions', () => ({
         siteId: null,
         siteName: null,
       },
+      ...Array.from({ length: pickerState.more }, (_, i) => ({
+        id: `more-${i}`, hostname: `host-${i}`, displayName: null, status: 'online', osType: 'windows', siteId: null, siteName: null,
+      })),
     ],
     page: { hasMore: false },
     state: pickerState.state,
@@ -39,6 +42,7 @@ describe('CreateScanModal device targets (#9683)', () => {
   beforeEach(() => {
     pickerState.canSubmit = true;
     pickerState.state = 'ready';
+    pickerState.more = 0;
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (_url: string | URL | Request, init?: RequestInit) => {
       if (init?.method === 'POST') return res({ data: { scans: [{ id: 's1', deviceId: 'dev-1', orgId: 'o' }] } });
@@ -107,6 +111,34 @@ describe('CreateScanModal device targets (#9683)', () => {
     const body = JSON.parse(String(post[1]?.body));
     expect(body).not.toHaveProperty('policyId');
     expect(body.detectionClasses).toEqual(['credential']);
+  });
+
+  // The route takes 200 devices for one scan.
+  it('says how many devices are chosen and how many a scan takes', async () => {
+    render(<CreateScanModal onClose={() => {}} onCreated={() => {}} />);
+    const chosen = screen.getByTestId('sensitive-scan-chosen');
+    expect(chosen).toHaveAttribute('role', 'status');
+    expect(chosen).toHaveTextContent('Devices chosen: 0 of at most 200');
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Alpha PC/ }));
+    expect(chosen).toHaveTextContent('Devices chosen: 1 of at most 200');
+    expect(screen.getByRole('button', { name: 'Create Scan' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('holds the button with the reason while more are chosen than a scan takes', async () => {
+    pickerState.more = 200;
+    render(<CreateScanModal onClose={() => {}} onCreated={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all' }));
+    const button = screen.getByRole('button', { name: 'Create Scan' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription('Devices chosen: 201. One scan takes at most 200. Remove 1; another scan can take the rest.');
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Alpha PC/ }));
+    expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
   });
 
   it('blocks submit with no device selected', async () => {

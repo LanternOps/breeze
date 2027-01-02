@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useNameWithOrganization } from '../../hooks/useNameWithOrganization';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { usePermissions } from '../../lib/permissions';
 import { useOrgStore } from '../../stores/orgStore';
@@ -16,12 +17,14 @@ import { runFilterFields, runQuickFilters } from './runFilterCatalog';
 import { runFilterValue } from './runFilterQuery';
 
 interface Named { id: string; name: string }
+/** An agent with its owner: null is the partner, for every organization. */
+interface NamedAgent extends Named { orgId?: string | null }
 
 export interface RunFilterBarProps {
   state: FilterBarState;
   /** The page's own rule for what the list can be asked for. */
   supports: FilterSupports;
-  agents: readonly Named[];
+  agents: readonly NamedAgent[];
   /** False while the agents are not known, also when they could not be read. */
   agentsLoaded: boolean;
   /** The agent of the filter by the name its runs carry, when it is not among the agents. */
@@ -32,7 +35,7 @@ export interface RunFilterBarProps {
 
 const TEST_IDS: Record<string, string> = { clear: 'runs-list-clear-filters' };
 
-export function RunFilterBar({ state, supports, agents, agentsLoaded, agentName, presetChip, end }: RunFilterBarProps) {
+export function RunFilterBar({ state, supports, agents: ownedAgents, agentsLoaded, agentName, presetChip, end }: RunFilterBarProps) {
   const { t } = useTranslation('settings');
   const allOrgs = useOrgStore((s) => s.allOrgs && !s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
@@ -41,6 +44,10 @@ export function RunFilterBar({ state, supports, agents, agentsLoaded, agentName,
   const orgId = runFilterValue(state.filter, 'orgId') || undefined;
   const deviceId = runFilterValue(state.filter, 'deviceId');
   const device = useDeviceOptions({ orgId, includeIds: deviceId ? [deviceId] : [], limit: 1, enabled: mayReadDevices && deviceId !== '' });
+
+  // Several customers have an agent of the same name.
+  const withOrganization = useNameWithOrganization();
+  const agents = useMemo<Named[]>(() => ownedAgents.map(({ id, name, orgId: owner }) => ({ id, name: withOrganization(name, owner) })), [ownedAgents, withOrganization]);
 
   const fields = useMemo(() => runFilterFields(t), [t]);
   const quickFilters = useMemo(() => runQuickFilters(t), [t]);

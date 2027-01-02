@@ -6,6 +6,7 @@ import DiscoveryJobList from './DiscoveryJobList';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { DISCOVERY_LEGACY_KEYS } from '../networkAssets/legacyAssetKeys';
 import { networkAssetSupports } from '../networkAssets/networkAssetSource';
+import { useOrgStore } from '../../stores/orgStore';
 import { translateLegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
 import { parseListHash } from '../shared/list/useListHashState';
 import { showToast } from '../shared/Toast';
@@ -300,4 +301,15 @@ describe('DiscoveryJobList: cancelling a scan', () => {
       vi.useRealTimers();
     }
   });
+});
+
+it('two scans of the same name say which site they are of, in the row and before one is cancelled', async () => {
+  useOrgStore.setState({ sites: [{ id: 's-1', name: 'Main office' }, { id: 's-2', name: 'Warehouse' }] as never });
+  jobs = [job('j-1', { siteId: 's-1' }), job('j-2', { siteId: 's-2', status: 'running' })];
+  await show();
+  const [first, second] = tableRows();
+  expect(first).toHaveTextContent('Main office');
+  expect(second).toHaveTextContent('Warehouse');
+  fireEvent.click(within(second!).getByRole('button', { name: /Cancel/ }));
+  expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(/Site: Warehouse$/);
 });
