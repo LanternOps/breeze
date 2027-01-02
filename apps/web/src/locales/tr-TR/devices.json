@@ -2608,7 +2608,7 @@
       "cpu": "İşlemci",
       "disk": "Disk",
       "download": "İndir",
-      "ram": "Ram",
+      "ram": "RAM",
       "readOps": "İşlemleri Oku",
       "upload": "Yükle",
       "writeOps": "Yazma İşlemleri"
@@ -4187,7 +4187,7 @@
       "cpu": "İşlemci",
       "pid": "Pid",
       "process": "Süreç",
-      "ram": "Ram"
+      "ram": "RAM"
     },
     "title": "En iyi işlemler"
   },

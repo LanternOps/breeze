@@ -82,6 +82,15 @@ describe('words taken in the wrong sense', () => {
   });
 });
 
+describe('abbreviations', () => {
+  it.each(LOCALES)('%s writes them in capitals', (locale) => {
+    const found = Object.entries(files)
+      .filter(([path]) => path.startsWith(`./${locale}/`))
+      .flatMap(([path, messages]) => texts(messages).filter(([, text]) => /(?<!\p{L})(?:Cpu|Ram)(?!\p{L})/u.test(text)).map(([key, text]) => `${path} ${key}: ${text}`));
+    expect(found).toEqual([]);
+  });
+});
+
 describe('the reported values of the time section', () => {
   const values = [
     ...TIME_SYNC_AUTO_UPDATE, ...TIME_SYNC_DOMAIN_ROLES, ...TIME_SYNC_JOIN_TYPES,

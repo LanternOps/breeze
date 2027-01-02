@@ -2608,7 +2608,7 @@
       "cpu": "CPU",
       "disk": "Disque",
       "download": "Télécharger",
-      "ram": "Ram",
+      "ram": "RAM",
       "readOps": "Lisez Ops",
       "upload": "Téléverser",
       "writeOps": "Opérations d’écriture"
@@ -4187,7 +4187,7 @@
       "cpu": "CPU",
       "pid": "Pid",
       "process": "Processus",
-      "ram": "Ram"
+      "ram": "RAM"
     },
     "title": "Principaux processus"
   },

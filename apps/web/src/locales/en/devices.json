@@ -2383,7 +2383,7 @@
       "stopped": "Stopped"
     },
     "table": {
-      "cpu": "Cpu",
+      "cpu": "CPU",
       "lastChecked": "Last Checked",
       "memory": "Memory",
       "name": "Name",
@@ -2605,10 +2605,10 @@
     "description": "CPU, RAM, disk usage and network bandwidth over time",
     "diskActivity": "Disk Activity",
     "latest": {
-      "cpu": "Cpu",
+      "cpu": "CPU",
       "disk": "Disk",
       "download": "Download",
-      "ram": "Ram",
+      "ram": "RAM",
       "readOps": "Read Ops",
       "upload": "Upload",
       "writeOps": "Write Ops"
@@ -4184,10 +4184,10 @@
       "noneRecorded": "No process samples recorded for this device yet"
     },
     "table": {
-      "cpu": "Cpu",
+      "cpu": "CPU",
       "pid": "Pid",
       "process": "Process",
-      "ram": "Ram"
+      "ram": "RAM"
     },
     "title": "Top processes"
   },

@@ -2608,7 +2608,7 @@
       "cpu": "CPU",
       "disk": "Festplatte",
       "download": "Herunterladen",
-      "ram": "Ram",
+      "ram": "RAM",
       "readOps": "Lesevorgänge",
       "upload": "Hochladen",
       "writeOps": "Schreibvorgänge"
@@ -4187,7 +4187,7 @@
       "cpu": "CPU",
       "pid": "Pid",
       "process": "Prozess",
-      "ram": "Ram"
+      "ram": "RAM"
     },
     "title": "Top Prozesse"
   },
