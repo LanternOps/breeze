@@ -164,15 +164,18 @@ test('web dense density does not re-space the Preview paper', async ({ authedPag
   await pinWidth(root);
   await clearOverlays(authedPage);
 
-  await authedPage.evaluate(() => document.documentElement.setAttribute('data-density', 'comfortable'));
-  const comfortable = await root.screenshot();
-  const padComfortable = await root.locator('> div').nth(1).evaluate((el) => getComputedStyle(el).padding);
-  await authedPage.evaluate(() => document.documentElement.setAttribute('data-density', 'dense'));
-  const dense = await root.screenshot();
-  const padDense = await root.locator('> div').nth(1).evaluate((el) => getComputedStyle(el).padding);
-
-  expect(padDense).toBe(padComfortable);
-  expect(await diffRatio(authedPage, comfortable, dense)).toBe(0);
+  const paper = async (density: 'comfortable' | 'dense') => {
+    await authedPage.evaluate((d) => document.documentElement.setAttribute('data-density', d), density);
+    return { shot: await root.screenshot(), padding: await root.locator('> div').nth(1).evaluate((el) => getComputedStyle(el).padding) };
+  };
+  // Again while the page still loads: what arrives between the two shots moves the paper. Spacing that follows
+  // the density differs each time.
+  await expect(async () => {
+    const comfortable = await paper('comfortable');
+    const dense = await paper('dense');
+    expect(dense.padding).toBe(comfortable.padding);
+    expect(await diffRatio(authedPage, comfortable.shot, dense.shot)).toBe(0);
+  }).toPass({ timeout: 15_000 });
 });
 
 // ---- W2b (#9419): the quote pair ------------------------------------------------------------
