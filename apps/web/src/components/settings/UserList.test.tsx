@@ -374,7 +374,8 @@ describe('UserList — sorting and pages', () => {
     expect(screen.getByTestId('user-orgs-a')).toHaveTextContent('Acme, Globex');
     expect(within(screen.getByTestId('user-orgs-b')).getByText('Initech').closest('a')).toHaveAttribute('href', '/organizations/o3');
     opens.org = false;
-    rerender(<UserList users={[...users]} organizations={organizations} />);
+    // A kept cell hears of a changed right through the store; this stand-in says nothing, so the rows are new.
+    rerender(<UserList users={users.map((user) => ({ ...user }))} organizations={organizations} />);
     expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
     expect(screen.getByTestId('user-orgs-a')).toHaveTextContent('Acme, Globex');
   });

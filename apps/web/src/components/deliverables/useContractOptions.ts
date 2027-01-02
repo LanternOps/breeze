@@ -60,5 +60,5 @@ export function useContractOptions(
     };
   }, [fetcher, orgId, enabled]);
 
-  return { options, state, limited };
+  return { options, state, limited: state === 'ready' && limited };
 }

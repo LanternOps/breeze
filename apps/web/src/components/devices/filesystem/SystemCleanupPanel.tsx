@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { CHIP_TONE } from "../../shared/chipTones";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { listRowSelection } from "../../shared/list/rowSelection";
 import { SelectPageBox, SelectRowBox } from "../../shared/list/SelectBoxes";
@@ -347,6 +348,8 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
 
   const outcome: RunOutcome | null = run?.cancellation ? run.lateResult ?? null : run;
 
+  const checkBlocked = busy !== null || minAgentVersion !== null;
+
   const estimateLabel = (action: { estimateKnown: boolean; estimateBytes?: number; estimateDetail?: string }) =>
     action.estimateKnown
       ? action.estimateDetail?.startsWith("heuristic:")
@@ -360,46 +363,47 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   };
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+    <section className="rounded-lg border bg-card p-4">
       <header className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
             <Wrench className="h-4 w-4" aria-hidden="true" />
             {t("systemCleanupPanel.title")}
           </h3>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t("systemCleanupPanel.description")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("systemCleanupPanel.description")}</p>
         </div>
         <button
           type="button"
           data-testid="system-cleanup-check"
-          onClick={() => void checkActions()}
-          disabled={busy !== null || minAgentVersion !== null}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium disabled:opacity-50 dark:border-slate-600"
+          onClick={() => { if (!checkBlocked) void checkActions(); }}
+          // Not `disabled`, which would drop the focus while the button is at work.
+          aria-disabled={checkBlocked || undefined}
+          className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {busy === "list" ? t("systemCleanupPanel.checking") : t("systemCleanupPanel.checkActions")}
         </button>
       </header>
 
       {minAgentVersion !== null && (
-        <div data-testid="system-cleanup-agent-update" role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+        <div data-testid="system-cleanup-agent-update" role="alert" className={`mb-3 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
           {t("systemCleanupPanel.agentUpdateRequired", { version: minAgentVersion })}
         </div>
       )}
 
       {error && (
-        <div data-testid="system-cleanup-error" role="alert" className="mb-3 flex items-start gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-900 dark:border-red-700 dark:bg-red-950 dark:text-red-200">
+        <div data-testid="system-cleanup-error" role="alert" className={`mb-3 flex items-start gap-2 rounded-md border p-3 text-xs ${CHIP_TONE.danger}`}>
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
 
       {catalog && catalog.actions.length === 0 && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{t("systemCleanupPanel.noActions")}</p>
+        <p className="text-xs text-muted-foreground">{t("systemCleanupPanel.noActions")}</p>
       )}
 
       {catalog && catalog.actions.length > 0 && (
         <>
-        <div className="border-b border-slate-100 pb-2 dark:border-slate-800">
+        <div className="border-b pb-2">
           <SelectPageBox
             selection={shownTicks}
             testId="system-cleanup-select-all"
@@ -408,28 +412,28 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
           />
           <span role="status" className="sr-only">{selection.announcement}</span>
         </div>
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <ul className="divide-y">
           {catalog.actions.map((action) => (
             <li key={action.id} data-testid={`system-cleanup-row-${action.id}`} className="flex items-start gap-3 py-2">
               {!action.subActions?.length && rowBox(action.id)}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={`text-xs font-medium ${action.available ? "text-slate-900 dark:text-slate-100" : "text-slate-400 dark:text-slate-500"}`}>
+                  <span className={`text-xs font-medium ${action.available ? "" : "text-muted-foreground"}`}>
                     {action.label}
                   </span>
                   {action.riskFlags.map((flag) => (
                     <span
                       key={flag}
                       data-testid={`system-cleanup-risk-${action.id}-${flag}`}
-                      className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+                      className={`rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.warning}`}
                     >
                       {t(/* i18n-dynamic */ `systemCleanupPanel.risk.${flag}`)}
                     </span>
                   ))}
                 </div>
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{action.description}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{action.description}</p>
                 {action.estimateDetail && (
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{action.estimateDetail}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{action.estimateDetail}</p>
                 )}
                 {Boolean(action.subActions?.length) && (
                   <ul aria-label={action.label} className="mt-2 space-y-2">
@@ -439,12 +443,12 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
                         <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
                           <span className="text-xs">{sub.label}</span>
                           {sub.riskFlags.map((flag) => (
-                            <span key={flag} data-testid={`system-cleanup-risk-${sub.id}-${flag}`} className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+                            <span key={flag} data-testid={`system-cleanup-risk-${sub.id}-${flag}`} className={`rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.warning}`}>
                               {t(/* i18n-dynamic */ `systemCleanupPanel.risk.${flag}`)}
                             </span>
                           ))}
                         </div>
-                        <span data-testid={`system-cleanup-estimate-${sub.id}`} className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span data-testid={`system-cleanup-estimate-${sub.id}`} className="shrink-0 text-xs text-muted-foreground">
                           {estimateLabel(sub)}
                         </span>
                       </li>
@@ -452,10 +456,10 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
                   </ul>
                 )}
                 {!action.available && action.unavailableReason && (
-                  <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">{action.unavailableReason}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{action.unavailableReason}</p>
                 )}
               </div>
-              <span data-testid={`system-cleanup-estimate-${action.id}`} className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+              <span data-testid={`system-cleanup-estimate-${action.id}`} className="shrink-0 text-xs text-muted-foreground">
                 {estimateLabel(action)}
               </span>
             </li>
@@ -471,7 +475,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
             data-testid="system-cleanup-run"
             onClick={() => { setAcknowledged(false); setConfirmOpen(true); }}
             disabled={busy !== null || selectedActions.length === 0 || minAgentVersion !== null}
-            className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+            className="rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
           >
             {t("systemCleanupPanel.run")}
           </button>
@@ -480,7 +484,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
 
       {runIsShown && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p ref={runningRef} tabIndex={-1} data-testid="system-cleanup-running" className="flex min-w-0 items-center gap-2 rounded-sm text-xs text-slate-600 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-slate-300" role="status">
+          <p ref={runningRef} tabIndex={-1} data-testid="system-cleanup-running" className="flex min-w-0 items-center gap-2 rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" role="status">
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
             {beingCancelled
               ? t("systemCleanupPanel.cancel.waiting")
@@ -491,7 +495,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
               type="button"
               data-testid="system-cleanup-cancel"
               onClick={() => void cancelRun()}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-muted dark:border-slate-600"
+              className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
             >
               {t("systemCleanupPanel.cancel.action")}
             </button>
@@ -500,13 +504,13 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
       )}
 
       {run && runIsOver && (
-        <div ref={resultRef} tabIndex={-1} data-testid="system-cleanup-result" className="mt-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring border border-slate-200 p-3 text-xs dark:border-slate-700">
+        <div ref={resultRef} tabIndex={-1} data-testid="system-cleanup-result" className="mt-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring border p-3 text-xs">
           {run.cancellation && (
             <p role="status" className="font-medium">{t(/* i18n-dynamic */ `systemCleanupPanel.cancel.${run.cancellation}`)}</p>
           )}
           {outcome && <>
           <p className="font-medium">{t("systemCleanupPanel.freed", { size: formatBytes(outcome.freedBytes) })}</p>
-          <ul className="mt-1 space-y-0.5 text-slate-600 dark:text-slate-300">
+          <ul className="mt-1 space-y-0.5 text-muted-foreground">
             {outcome.volumes.map((volume) => (
               <li key={volume.mount} data-testid={`system-cleanup-volume-${volume.mount}`}>
                 {t("systemCleanupPanel.volumeFreed", { mount: volume.mount.replace(/:$/, ""), size: formatBytes(Math.max(0, volume.freeAfter - volume.freeBefore)) })}
@@ -515,7 +519,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
           </ul>
           <ul className="mt-2 space-y-0.5">
             {outcome.actions.map((action) => (
-              <li key={action.id} data-testid={`system-cleanup-result-${action.id}`} className={action.status === "completed" ? "text-slate-600 dark:text-slate-300" : "text-amber-700 dark:text-amber-300"}>
+              <li key={action.id} data-testid={`system-cleanup-result-${action.id}`} className={action.status === "completed" ? "text-muted-foreground" : "text-warning-ink"}>
                 {`${nameOf(action.id)}: ${t(/* i18n-dynamic */ `systemCleanupPanel.status.${action.status}`)}`}
                 {action.error ? ` — ${action.error}` : ""}
               </li>

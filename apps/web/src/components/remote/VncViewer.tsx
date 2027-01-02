@@ -55,11 +55,11 @@ interface VncViewerProps {
 }
 
 const statusConfig: Record<ConnectionStatus, { labelKey: string; color: string }> = {
-  connecting: { labelKey: 'vncViewer.status.connecting', color: 'text-amber-500' },
-  connected: { labelKey: 'vncViewer.status.connected', color: 'text-green-500' },
-  disconnected: { labelKey: 'vncViewer.status.disconnected', color: 'text-gray-500' },
-  error: { labelKey: 'vncViewer.status.error', color: 'text-red-500' },
-  password_required: { labelKey: 'vncViewer.status.passwordRequired', color: 'text-amber-500' },
+  connecting: { labelKey: 'vncViewer.status.connecting', color: 'text-warning-ink' },
+  connected: { labelKey: 'vncViewer.status.connected', color: 'text-success-ink' },
+  disconnected: { labelKey: 'vncViewer.status.disconnected', color: 'text-muted-foreground' },
+  error: { labelKey: 'vncViewer.status.error', color: 'text-destructive-ink' },
+  password_required: { labelKey: 'vncViewer.status.passwordRequired', color: 'text-warning-ink' },
 };
 
 export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: VncViewerProps) {
@@ -442,7 +442,7 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
             type="button"
             onClick={handleDisconnect}
             disabled={status === 'disconnected'}
-            className="flex h-8 items-center gap-1.5 rounded-md bg-red-500/10 px-3 text-sm font-medium text-red-600 hover:bg-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex h-8 items-center gap-1.5 rounded-md bg-destructive/10 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/20 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <MonitorOff className="h-4 w-4" />
             {t('vncViewer.disconnect')}
@@ -520,7 +520,7 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
 
       {/* Error banner */}
       {status === 'error' && errorMessage && (
-        <div className="border-t border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-400">
+        <div className="border-t border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {errorMessage}
         </div>
       )}

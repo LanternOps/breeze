@@ -124,7 +124,7 @@ export function StaticGroupMembers({
     ? [...deviceIds.flatMap((id) => answer.get(id) ?? []), ...[...answer.values()].filter(({ id }) => !ids.has(id))]
     : deviceIds.slice(0, wanted).flatMap((id) => memberOf(id) ?? []);
   const members = inOrder.slice(0, wanted);
-  // The group's number also counts devices this person may not see; the answer holds all that can be shown.
+  // After an answer the rest is counted from the members it holds.
   const rest = (answer ? inOrder.length : total) - limit;
   const counts = { shown: formatNumber(members.length), formatted: formatNumber(total) };
 

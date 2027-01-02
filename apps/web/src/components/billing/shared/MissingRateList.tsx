@@ -118,7 +118,7 @@ export function LeftOutWorkList({ work, testIdPrefix, onTicketId }: {
 
 /** Billable time entries that an invoice left out because they have no hourly rate, each with the way to set one. */
 export function MissingRateList({ entries, testIdPrefix, onTicketId }: {
-  /** An older API does not name the number of the ticket. */
+  /** The number of its ticket, where the answer has it. */
   entries: readonly (MissingRateEntry & { ticketNumber?: string | null })[];
   testIdPrefix: string;
   /** The ticket on screen: no link leads to where the person is. */

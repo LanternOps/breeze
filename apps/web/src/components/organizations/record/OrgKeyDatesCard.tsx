@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarClock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CreateKeyDateInput } from '@breeze/shared';
@@ -13,11 +13,13 @@ import {
 import { formatDate } from '@/components/billing/shared/format';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { useListFocus } from '@/components/shared/list/useListFocus';
-import { ActionError, handleActionError } from '@/lib/runAction';
+import { LoadErrorState, StateRegion, useRead } from '@/components/shared/states';
+import ReadFailed from '@/components/shared/ReadFailed';
+import { handleActionError } from '@/lib/runAction';
 import { runClientAction } from '@/lib/runClientAction';
 import { usePermissions } from '@/lib/permissions';
-import { useLatest, type OrgFetch } from './orgRecordFetch';
-import { useStableT } from '@/lib/i18n/useStableT';
+import type { OrgFetch } from './orgRecordFetch';
+import { readFailure } from './readFailure';
 
 const KINDS: readonly KeyDateKind[] = [
   'insurance_renewal',
@@ -26,12 +28,6 @@ const KINDS: readonly KeyDateKind[] = [
   'audit',
   'other',
 ];
-
-/** A failed load keeps the server's message so the card can say WHY. */
-interface LoadFailure {
-  failed: true;
-  message: string;
-}
 
 interface FormState {
   label: string;
@@ -100,8 +96,21 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
   const { t } = useTranslation('deliverables');
   // UX gate; adding, changing and deleting a key date require contracts.write.
   const canWrite = usePermissions().can('contracts', 'write');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [rows, setRows] = useState<KeyDate[] | LoadFailure | null>(null);
+  const read = useRead<KeyDate[]>(orgId, async (id, signal) => {
+    const pinned = ((path, init) => orgFetch(path, { ...init, signal })) as OrgFetch;
+    try {
+      const list = await listKeyDates(pinned, id);
+      if (!Array.isArray(list)) throw new Error('key dates: the answer has no list');
+      return [...list].sort(byDate);
+    } catch (err) {
+      console.error('[OrgKeyDatesCard] failed to load key dates', err);
+      throw readFailure(err);
+    }
+  }, { keepOnFailure: (kept) => kept.length > 0 });
+  const { reload } = read;
+  // Out at once: until the list is read again the row would offer to delete it a second time.
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
+  const rows = read.data?.filter((row) => !deleted.has(row.id)) ?? null;
   // `'new'` = the add form; a row id = editing that row; null = closed.
   const [editing, setEditing] = useState<'new' | string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -109,34 +118,11 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
   /** The date the open question names. */
   const [asked, setAsked] = useState<KeyDate | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const latest = useLatest<KeyDate[] | LoadFailure>();
   const formId = useId();
   const cardRef = useRef<HTMLElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const firstFieldRef = useRef<HTMLInputElement>(null);
   useListFocus(cardRef, t('keyDates.title'));
-
-  const load = useCallback(async () => {
-    const fallback = stableT('keyDates.errors.loadFailed');
-    const result = await latest.run(
-      listKeyDates(orgFetch, orgId)
-        .then((list): KeyDate[] | LoadFailure => {
-          if (Array.isArray(list)) return [...list].sort(byDate);
-          console.error('[OrgKeyDatesCard] key dates response is not a list', list);
-          return { failed: true, message: fallback };
-        })
-        .catch((err: unknown): LoadFailure => {
-          console.error('[OrgKeyDatesCard] failed to load key dates', err);
-          return { failed: true, message: err instanceof ActionError && err.message ? err.message : fallback };
-        }),
-    );
-    if (result === undefined) return;
-    setRows(result);
-  }, [latest, orgFetch, orgId, stableT]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   // The form stands apart from the button that opened it.
   useEffect(() => {
@@ -183,7 +169,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
       setSaving(false);
     }
     close(target);
-    await load();
+    reload();
   };
 
   const remove = async ({ id }: KeyDate) => {
@@ -200,15 +186,13 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
       setDeleting(false);
     }
     setAsked(null);
-    // At once: until the list is read again the row would offer to delete it a second time.
-    setRows((shown) => (Array.isArray(shown) ? shown.filter((row) => row.id !== id) : shown));
-    await load();
+    setDeleted((gone) => new Set([...gone, id]));
+    reload();
   };
 
   const canSave = form.label.trim() !== '' && /^\d{4}-\d{2}-\d{2}$/.test(form.date);
 
-  const failure = rows !== null && !Array.isArray(rows) ? rows : null;
-  const editedRow = Array.isArray(rows) ? rows.find((row) => row.id === editing) : undefined;
+  const editedRow = rows?.find((row) => row.id === editing);
 
   const renderForm = () => (
     <form
@@ -349,17 +333,35 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
 
       {editing === 'new' && <div data-new-key-date>{renderForm()}</div>}
 
-      {/* There before its text, so that the error is read out. */}
-      <div role="alert">
-        {failure && <p className="px-4 py-4 text-sm text-destructive" data-testid="org-key-dates-error">{failure.message}</p>}
-      </div>
+      <StateRegion label={t('keyDates.title')}>
+      {read.error && (read.data ? (
+        <div className="px-4 pt-3">
+          <ReadFailed
+            variant="warning"
+            message={t('common:stateParts.error.refreshFailed')}
+            onRetry={reload}
+            retrying={read.loading}
+            testId="org-key-dates-stale"
+          />
+        </div>
+      ) : (
+        <div className="p-4">
+          <LoadErrorState
+            error={read.error}
+            title={t('keyDates.errors.loadFailed')}
+            onRetry={reload}
+            size="sm"
+            testId={read.error.kind === 'forbidden' ? 'org-key-dates-denied' : 'org-key-dates-error'}
+          />
+        </div>
+      ))}
 
-      {rows === null ? (
-        <div className="space-y-2 px-4 py-3">
+      {rows === null ? !read.error && (
+        <div className="space-y-2 px-4 py-3" data-state-loading="">
           <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
           <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
         </div>
-      ) : !Array.isArray(rows) ? null : rows.length === 0 ? (
+      ) : rows.length === 0 ? (
         <p className="px-4 py-4 text-sm text-muted-foreground">{t('keyDates.empty')}</p>
       ) : (
         <ul className="divide-y">
@@ -433,6 +435,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
         </ul>
       )}
 
+      </StateRegion>
       {asked && (
         <ConfirmDialog
           open

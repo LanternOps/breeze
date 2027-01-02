@@ -17,6 +17,14 @@ it('gives every summary an accessible name that reads title, roles and agent pre
   expect(screen.getByRole('button', { name: /^10\.1\.9\.0\/24\. Other devices 3\. No Breeze agents\./ })).toBeInTheDocument();
 });
 
+it('does not say that a network has no agents when the map holds only a part of its devices', () => {
+  const part = { ...cards[1]!, partial: true };
+  render(<CardSummaryOverlay cards={[part, { ...cards[0]!, partial: true }]} visible onZoom={() => {}} />);
+  expect(screen.queryByText('No Breeze agents')).toBeNull();
+  expect(screen.getByText('No agents among the 3 shown')).toBeInTheDocument();
+  expect(screen.getByText('12 agents online · 20 offline')).toBeInTheDocument();
+});
+
 it('zooms into the card a summary stands for', async () => {
   const onZoom = vi.fn();
   render(<CardSummaryOverlay cards={cards} visible onZoom={onZoom} />);

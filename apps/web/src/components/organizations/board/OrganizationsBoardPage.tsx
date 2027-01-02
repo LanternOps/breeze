@@ -15,6 +15,8 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { showToast } from '@/components/shared/Toast';
 import { AccessDenied, ErrorState, LoadingState } from '@/components/shared/states';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
@@ -99,7 +101,9 @@ export default function OrganizationsBoardPage() {
 
   const [organizations, setOrganizations] = useState<BoardOrganization[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('orgBoard.errors.fetchOrganizations'));
   const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
@@ -153,14 +157,14 @@ export default function OrganizationsBoardPage() {
               handleSessionExpired();
               return null;
             }
-            throw new Error(stableT('orgBoard.errors.fetchOrganizations'));
+            throw new HttpError(response.status, response.statusText);
           }
           return response.json();
         }, { order: 'server' });
         if (list !== null) setOrganizations(list);
         return list;
       } catch (err) {
-        setError(err instanceof Error ? err.message : stableT('orgBoard.errors.generic'));
+        setError(err);
         return null;
       } finally {
         if (!silent) setLoading(false);

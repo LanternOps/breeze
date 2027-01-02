@@ -679,9 +679,12 @@
     "openFullPage": "Abrir página completa",
     "priorityLabel": "Prioridade",
     "categoryLabel": "Categoria",
+    "categoriesNotRead": "Não foi possível ler as categorias; por isso, a categoria não pode ser alterada agora.",
+    "categoryNameNotRead": "Não foi possível ler as categorias.",
     "noCategory": "Sem categoria",
     "currentCategory": "Categoria atual",
     "assignee": "Responsável",
+    "assigneesNotRead": "Não foi possível ler a lista de pessoas; por isso, ninguém mais pode ser escolhido agora.",
     "unassigned": "Não atribuído",
     "mspStaff": "Equipe MSP",
     "assigneeValue": "Responsável: {{assignee}}",
@@ -689,6 +692,7 @@
     "source": "Origem",
     "dueDate": "Data de vencimento",
     "dueDateRefused": "Insira uma data completa com um ano entre 2000 e 9999.",
+    "dueDateNotSaved": "Esta data ainda não foi salva.",
     "waitingOn": "Aguardando",
     "resolution": "Resolução",
     "linkedAlerts": "Alertas vinculados",
@@ -724,7 +728,7 @@
       "partialLeftOut": "Um rascunho de fatura foi criado, mas parte do trabalho faturável deste ticket ficou de fora e continua não faturada.",
       "openDraft": "Abrir o rascunho",
       "allMissingRate": "Nada pôde ser faturado: todos os lançamentos de tempo faturáveis deste ticket estão sem valor por hora.",
-      "missingRateHeading": "Lançamentos de tempo sem valor por hora (não faturados — defina um valor e crie a fatura novamente):",
+      "missingRateHeading": "Estes lançamentos não foram faturados. Defina um valor e depois crie a fatura novamente.",
       "missingRateDraftExists": "Os lançamentos de tempo abaixo não têm valor por hora, por isso não estão no rascunho. Primeiro defina um valor. Depois exclua o rascunho e crie a fatura novamente, ou emita o rascunho e crie uma segunda fatura para o restante.",
       "heldForHourBlock_one": "{{count}} lançamento de tempo ({{hours}} horas) está retido para o banco de horas desta organização e será cobrado quando o período do banco for encerrado.",
       "heldForHourBlock_other": "{{count}} lançamentos de tempo ({{hours}} horas) estão retidos para o banco de horas desta organização e serão cobrados quando o período do banco for encerrado."
@@ -1015,6 +1019,10 @@
         "ticket_continued": "Você não está mais ao vivo porque a conversa foi movida para outro chamado.",
         "presence_taken": "{{name}} entrou ao vivo. Você não está mais ao vivo."
       }
+    },
+    "aiCards": {
+      "title": "Sugestões da IA",
+      "notRead": "Não foi possível ler se a IA tem uma triagem sugerida ou um rascunho para este chamado."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1345,7 @@
   },
   "ticketWork": {
     "title": "Diagnóstico com IA",
+    "notRead": "Não foi possível ler o diagnóstico com IA deste chamado.",
     "diagnose": "Diagnosticar",
     "tryAgain": "Tentar novamente",
     "limitReached": "Este chamado já usou suas 3 execuções de diagnóstico.",

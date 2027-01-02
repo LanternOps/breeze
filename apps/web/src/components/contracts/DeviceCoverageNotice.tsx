@@ -45,7 +45,7 @@ export default function DeviceCoverageNotice({
   const separator = t('common:lists.separator');
   return (
     <p
-      className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+      className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-ink"
       data-testid="contract-coverage-warning"
     >
       {t('contracts.shared.coverage.uncoveredLead', { count: uncovered.total })}{' '}

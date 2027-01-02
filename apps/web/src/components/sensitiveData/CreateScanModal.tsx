@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
@@ -10,14 +10,21 @@ import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatNumber } from '@/lib/i18n/format';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useNameWithOrganization } from '../../hooks/useNameWithOrganization';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, readBody, useRead } from '../shared/states';
 import { DETECTION_CLASSES } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 
+/** The route takes at most this many devices for one scan. */
+const SCAN_MAX = 200;
+
 type Policy = {
   id: string;
+  /** Null: for every organization. */
+  orgId: string | null;
   name: string;
   detectionClasses: unknown;
   isActive: boolean;
@@ -37,11 +44,15 @@ type CreateScanModalProps = {
 export default function CreateScanModal({ onClose, onCreated }: CreateScanModalProps) {
   const { t } = useTranslation('security');
   const { dataTypeLabel } = useSensitiveDataLabels();
+  const allOrgs = useOrgScope().scope === 'all';
+  const withOrganization = useNameWithOrganization();
   const [policyId, setPolicyId] = useState('');
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [deviceSearch, setDeviceSearch] = useState('');
   const deviceOptions = useDeviceOptions({ search: deviceSearch, includeIds: deviceIds });
   const [detectionClasses, setDetectionClasses] = useState<string[]>(['credential']);
+  const chosenId = useId();
+  const over = deviceIds.length - SCAN_MAX;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -65,6 +76,8 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   };
 
   const handleSubmit = async () => {
+    // The line under the devices says why.
+    if (over > 0) return;
     const ids = deviceIds;
 
     if (ids.length === 0) {
@@ -156,7 +169,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
                   defaultValue: 'No policy (manual config)',
                 })}
               </option>
-              {policies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {policies.map((p) => <option key={p.id} value={p.id}>{withOrganization(p.name, p.orgId)}</option>)}
             </select>
             {policyRead.error?.kind === 'forbidden' && (
               <p role="alert" className="mt-1 text-xs text-destructive" data-testid="sensitive-scan-policies-denied">
@@ -194,8 +207,20 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
                 search={deviceSearch}
                 onSearchChange={setDeviceSearch}
                 showSelectAll
+                // Devices of several customers have the same name.
+                showSite={allOrgs}
               />
             </div>
+            <p
+              id={chosenId}
+              role="status"
+              data-testid="sensitive-scan-chosen"
+              className={`mt-1 text-xs ${over > 0 ? 'text-destructive-ink' : 'text-muted-foreground'}`}
+            >
+              {over > 0
+                ? t('sensitiveDataCreateScanModal.form.devicesTooMany', { chosen: formatNumber(deviceIds.length), max: formatNumber(SCAN_MAX), over: formatNumber(over) })
+                : t('sensitiveDataCreateScanModal.form.devicesChosen', { chosen: formatNumber(deviceIds.length), max: formatNumber(SCAN_MAX) })}
+            </p>
           </div>
 
           {/* Detection Classes */}
@@ -211,6 +236,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
                   <button
                     key={cls.value}
                     type="button"
+                    data-print={detectionClasses.includes(cls.value) ? 'keep' : undefined}
                     onClick={() => toggleClass(cls.value)}
                     className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                       detectionClasses.includes(cls.value)
@@ -237,7 +263,10 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
               type="button"
               onClick={handleSubmit}
               disabled={submitting}
-              className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              // Not `disabled`: it stays in reach of the keyboard, which reads the reason with it.
+              aria-disabled={over > 0 || undefined}
+              aria-describedby={over > 0 ? chosenId : undefined}
+              className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {submitting
                 ? t('sensitiveDataCreateScanModal.actions.creating', {

@@ -3,6 +3,7 @@ import { X, Search, Play, Loader2, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../../services/deviceActions';
 import { usePermissions } from '../../lib/permissions';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from '../scripts/ScriptFormSchema';
@@ -213,6 +214,8 @@ export default function ScriptPickerModal({
   const [view, setView] = useState<'list' | 'params'>('list');
   const [selectedScript, setSelectedScript] = useState<Script | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
+  /** What the step was filled with. */
+  const [paramDefaults, setParamDefaults] = useState<Record<string, unknown>>({});
   const [paramError, setParamError] = useState<string | undefined>();
 
   // Whichever control is on screen decides whether a session can be chosen.
@@ -327,6 +330,15 @@ export default function ScriptPickerModal({
   // Nothing else starts while the host works on a press of Schedule….
   const scheduling = schedulePressed && (schedule?.busy ?? false);
   const runDisabled = Boolean(runBlocked) || scheduling;
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    // Not while the host works on Schedule…: it goes to the flow, which takes the values along.
+    // It only reads until then, and Cancel takes the press back.
+    dirty: isOpen && view === 'params' && !scheduling
+      && Object.keys(paramValues).some((name) => paramValues[name] !== paramDefaults[name]),
+    onClose,
+    // The pages of the devices draw it beside their tabs and lists, where it stays. Elsewhere it goes with its row.
+    closesOnHash: () => !/^\/devices(?:\/|$)/.test(window.location.pathname),
+  });
 
   const systemsFor = (script: Script) =>
     systemCheck(script.osTypes, schedule?.chosen?.devices, Array.isArray(deviceOs) ? deviceOs : undefined);
@@ -334,6 +346,7 @@ export default function ScriptPickerModal({
   const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, leaveOut?: string[]) => {
     setSystemQuestion(null);
     setSchedulePressed(true);
+    release();
     if (leaveOut) schedule?.chosen?.onScheduleWithout(leaveOut, script, runAs, parameters);
     else schedule?.onSchedule(script, runAs, parameters);
   };
@@ -386,6 +399,7 @@ export default function ScriptPickerModal({
       }
     }
     setParamValues(defaults);
+    setParamDefaults(defaults);
     if (scriptRunAs?.scriptId !== script.id) {
       setScriptRunAs({ scriptId: script.id, value: runAs, sessionId: sessionFor(runAs, targetSessionId) });
     }
@@ -516,7 +530,8 @@ export default function ScriptPickerModal({
   );
 
   return (
-    <Dialog open={isOpen} onClose={onClose} title={t('scriptPickerModal.title')} maxWidth="2xl" className="max-h-[80vh] overflow-hidden flex flex-col">
+    <>
+    <Dialog open={isOpen} onClose={requestClose} title={t('scriptPickerModal.title')} maxWidth="2xl" className="max-h-[80vh] overflow-hidden flex flex-col">
       {view === 'list' ? (
         <>
           {/* Header */}
@@ -533,7 +548,7 @@ export default function ScriptPickerModal({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             >
               <X className="h-5 w-5" />
@@ -734,7 +749,7 @@ export default function ScriptPickerModal({
             </p>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               {t('common:actions.cancel')}
@@ -764,7 +779,7 @@ export default function ScriptPickerModal({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             >
               <X className="h-5 w-5" />
@@ -819,7 +834,7 @@ export default function ScriptPickerModal({
           <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               {t('common:actions.cancel')}
@@ -848,5 +863,7 @@ export default function ScriptPickerModal({
       )}
       {systemDialog}
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

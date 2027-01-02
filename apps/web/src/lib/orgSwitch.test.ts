@@ -22,6 +22,7 @@ import {
   getOrgSwitchRedirect,
   applyOrgSwitch,
   keepHashAcrossOrgSwitch,
+  orgSwitchKeptHash,
 } from './orgSwitch';
 import { guardUnsavedWork } from './unsavedWork';
 
@@ -343,6 +344,22 @@ describe('applyOrgSwitch — a page can keep its tab hash across the switch (#99
     releaseOld();
     await applyOrgSwitch('org-b', 'x');
     expect(replaceStateSpy).toHaveBeenCalledWith(window.history.state, '', '/integrations#m365');
+  });
+
+  it('gives the claim back to the page when one that was made over it ends', () => {
+    release = keepHashAcrossOrgSwitch(() => 'page');
+    const releaseBorrowed = keepHashAcrossOrgSwitch(() => 'borrowed');
+    expect(orgSwitchKeptHash()).toBe('borrowed');
+    releaseBorrowed();
+    expect(orgSwitchKeptHash()).toBe('page');
+  });
+
+  it('never gives it back to a page that has gone in the meantime', () => {
+    const releasePage = keepHashAcrossOrgSwitch(() => 'page');
+    const releaseBorrowed = keepHashAcrossOrgSwitch(() => 'borrowed');
+    releasePage();
+    releaseBorrowed();
+    expect(orgSwitchKeptHash()).toBeNull();
   });
 
   it('never carries the hash to a redirect or an explicit destination (a different page)', async () => {

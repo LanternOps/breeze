@@ -562,7 +562,7 @@ export default function CapabilityPicker({
                 <p className="text-xs font-medium text-warning-ink" data-testid={`capability-ungranted-ops-${capabilityId}`}>
                   {t('aiAgentsPage.catalog.ungrantedOperations', { count: ungranted.length })}
                 </p>
-                <p className="text-xs text-muted-foreground">{t('aiAgentsPage.catalog.ungrantedOperationsHint')}</p>
+                <p className="text-xs text-foreground/80">{t('aiAgentsPage.catalog.ungrantedOperationsHint')}</p>
               </div>
               <button
                 type="button"
@@ -692,7 +692,7 @@ export default function CapabilityPicker({
             aria-labelledby={showNamesLabelId}
             onClick={() => setShowNames((v) => !v)}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
-              showNames ? 'bg-emerald-500/80' : 'bg-muted'
+              showNames ? 'bg-primary' : 'bg-muted'
             }`}
             data-testid="capability-picker-show-names"
           >

@@ -65,7 +65,8 @@ export const QUALITY_STATEMENT_TIMEOUT_MS = 15_000;
 /** Every run status except the in-flight ones (queued, running, awaiting_approval). */
 const IN_FLIGHT_RUN_STATUSES: readonly string[] = ['queued', 'running', 'awaiting_approval'];
 const TERMINAL_RUN_STATUSES = AI_AGENT_RUN_STATUSES.filter((st) => !IN_FLIGHT_RUN_STATUSES.includes(st));
-const MAX_GROUPS = 200;
+/** One row more than the 200 the page shows, so that it can tell 200 rows from a list that was cut. */
+const MAX_GROUPS = 201;
 
 export type QualityGroupKey = AiQualityGroupBy | 'prompt_variant' | 'total';
 

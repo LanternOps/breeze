@@ -146,7 +146,7 @@ export default function SystemProtectionTab({
                 aria-label={label()}
                 data-testid={testId}
                 onClick={() => setSettings((prev) => ({ ...prev, [key]: !prev[key] }))}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings[key] ? "bg-emerald-500/80" : "bg-muted"}`}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings[key] ? "bg-primary" : "bg-muted"}`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings[key] ? "translate-x-5" : "translate-x-1"}`}
@@ -159,9 +159,9 @@ export default function SystemProtectionTab({
         {!settings.beforePatching && (
           <div
             data-testid="system-protection-legacy-agent-warning"
-            className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+            className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning-strong" />
             <p>{i18n.t("policies:configurationPolicies.featureTabs.systemProtectionTab.legacyAgentWarning")}</p>
           </div>
         )}

@@ -17,6 +17,7 @@ import { readId, useHashParams } from "../../lib/useHashParams";
 import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { oneValuePerField, valueOfField } from "../patches/oneValueFilter";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { QuestionOrganization } from "../shared/QuestionOrganization";
 import { FilterBar, useListFilterHash } from "../shared/filter";
 import { ObjectList, type ListQueryState, type ListSource, type ObjectAction } from "../shared/list";
 import OpenPolicy, { readStoredPolicy, storedPolicyUrl } from "./OpenPolicy";
@@ -301,14 +302,18 @@ export default function PeripheralPoliciesList() {
           onConfirm={() => void switchPolicy()}
           isLoading={busy}
           title={t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${switching.isActive ? "offTitle" : "onTitle"}`, { name: switching.name })}
-          message={[
-            t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${switching.isActive ? "offMessage" : "onMessage"}`, {
-              name: switching.name,
-              deviceClass: deviceClassLabel(t, switching.deviceClass),
-              action: policyActionLabel(t, switching.action),
-            }),
-            switching.orgId === null ? t("peripheralPoliciesList.switch.everyOrganization") : "",
-          ].filter(Boolean).join(" ")}
+          message={(
+            <>
+              {t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${switching.isActive ? "offMessage" : "onMessage"}`, {
+                name: switching.name,
+                deviceClass: deviceClassLabel(t, switching.deviceClass),
+                action: policyActionLabel(t, switching.action),
+              })}
+              {switching.orgId === null
+                ? ` ${t("peripheralPoliciesList.switch.everyOrganization")}`
+                : <QuestionOrganization orgId={switching.orgId} />}
+            </>
+          )}
           confirmLabel={t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${switching.isActive ? "off" : "on"}`)}
           confirmTestId="peripheral-policy-switch-confirm"
         />

@@ -4,6 +4,8 @@ import { BULK_ID_LIMIT } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
+import { organizationName } from '../../lib/organizationName';
+import { i18n } from '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import '@/lib/i18n';
 import { runAction, handleActionError } from '../../lib/runAction';
@@ -38,7 +40,6 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
 import { PageHeader } from '../shared/PageHeader';
 import { ActionMenu } from '../shared/ActionMenu';
-import { useStableT } from '@/lib/i18n/useStableT';
 import HashLink from '@/components/shared/HashLink';
 
 interface ContractTotals extends BillingTotalsBase {
@@ -88,9 +89,9 @@ interface Props {
 
 export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsSettled, setOrgsSettled] = useState(false);
   // The host that knows its organization spares the read of them all.
   const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
@@ -134,8 +135,8 @@ export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const orgName = useCallback(
-    (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
-    [orgs],
+    (id: string) => organizationName(orgs, id, orgsSettled),
+    [orgs, orgsSettled],
   );
 
   const loadOrgs = useCallback(async () => {
@@ -143,9 +144,11 @@ export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
       setOrgs(await fetchAllOrganizationsFrom<Organization>('/orgs/organizations'));
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('contracts.contractsList.errors.loadOrganizations'));
+      const messageNow = () => i18n.t('billing:contracts.contractsList.errors.loadOrganizations');
+      showToast({ type: 'error', message: messageNow(), messageNow });
     }
-  }, [stableT]);
+    setOrgsSettled(true);
+  }, []);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 

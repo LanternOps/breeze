@@ -25,6 +25,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import SlaChip from './SlaChip';
 import { STATUS_ORDER } from './ticketFilterQuery';
 import { ticketDisplayNumber, type TicketSummary } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 import { TicketMarks, TicketOwner, TicketPriorityChip, TicketStatusChip } from './ticketRowCells';
 import { useTicketRowActions } from './ticketRowActions';
 import { assignTicketToMe, deleteTicket } from './ticketRowRequests';
@@ -120,8 +121,6 @@ function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
     reload();
   };
 
-  const statusName = (core: (typeof STATUS_ORDER)[number]) =>
-    config?.statuses.find((s) => s.coreStatus === core && s.isSystem)?.name ?? t(/* i18n-dynamic */ `ticketQueueList.status.${core}`);
   const clearFilters = () => {
     setFilters({ ticketStatus: '', ticketSearch: '', ticketRows: '' });
   };
@@ -155,7 +154,7 @@ function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
             <option value="">{t('deviceTicketsTab.statusFilter.any')}</option>
             <option value="group-open">{t('deviceTicketsTab.statusFilter.allOpen')}</option>
             <option value="group-closed">{t('deviceTicketsTab.statusFilter.allClosed')}</option>
-            {STATUS_ORDER.map((core) => <option key={core} value={core}>{statusName(core)}</option>)}
+            {STATUS_ORDER.map((core) => <option key={core} value={core}>{ticketStatusName(t, core, null, config)}</option>)}
           </FilterSelect>
         </div>
       </div>

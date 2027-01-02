@@ -95,7 +95,7 @@ export function GroupEvaluationStatus({
     <div
       data-testid={`group-evaluation-${groupId}`}
       className={evaluation.state === "partial" && !refreshing
-        ? "mt-2 text-xs text-amber-700 dark:text-amber-400"
+        ? "mt-2 text-xs text-warning-ink"
         : "mt-2 text-xs text-muted-foreground"}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -117,7 +117,7 @@ export function GroupEvaluationStatus({
         <p className="mt-1">{t("partnerGroups.retryHint")}</p>
       )}
       {evaluation.failedAt && !refreshing && (
-        <p data-testid={`group-evaluation-failed-${groupId}`} className="mt-1 text-amber-700 dark:text-amber-400">
+        <p data-testid={`group-evaluation-failed-${groupId}`} className="mt-1 text-warning-ink">
           {t("groupEvaluation.failed", { time: formatDateTime(evaluation.failedAt) })}
         </p>
       )}

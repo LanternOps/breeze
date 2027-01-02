@@ -4,6 +4,7 @@ import { fetchWithAuth } from '@/stores/auth';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 /**
  * System → Connections: are the connection-health background jobs alive?
@@ -37,10 +38,10 @@ const JOB_STATES: readonly string[] = ['ok', 'stale', 'missing'];
 const KIND_STATES: readonly string[] = ['ok', 'stale', 'missing', 'failing'];
 
 const STATE_CLASSES: Record<KindState, string> = {
-  ok: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200',
-  stale: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
-  failing: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
-  missing: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+  ok: CHIP_TONE.success,
+  stale: CHIP_TONE.warning,
+  failing: CHIP_TONE.danger,
+  missing: CHIP_TONE.danger,
 };
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -176,7 +177,7 @@ export default function ConnectionHealthJobsCard() {
 
       {error && (
         <div data-testid="connection-health-jobs-error" className="flex items-center justify-between gap-3 text-sm">
-          <span className="text-red-800 dark:text-red-200">{error}</span>
+          <span className="text-destructive-ink">{error}</span>
           <button
             type="button"
             onClick={() => void load()}
@@ -188,7 +189,7 @@ export default function ConnectionHealthJobsCard() {
       )}
 
       {report?.redis === 'unavailable' && (
-        <p data-testid="connection-health-jobs-redis-unavailable" className="text-sm text-amber-900 dark:text-amber-200">
+        <p data-testid="connection-health-jobs-redis-unavailable" className="text-sm text-warning-ink">
           {t('admin.systemPage.connectionHealthJobs.redisUnavailable')}
         </p>
       )}
@@ -212,7 +213,7 @@ export default function ConnectionHealthJobsCard() {
                     <code className="font-mono text-xs break-all">{k.kind}</code>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       {k.state === 'failing' && (
-                        <span className="text-xs text-red-800 dark:text-red-200">
+                        <span className="text-xs text-destructive-ink">
                           {t('admin.systemPage.connectionHealthJobs.failureStreak', { count: k.failureStreak })}
                         </span>
                       )}

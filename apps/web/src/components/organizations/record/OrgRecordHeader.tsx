@@ -17,6 +17,8 @@ export interface OrgHeaderOptions {
   summary: OrgSummary | null;
   /** Read-only: the whole archive lifecycle, not just `status === 'archived'`. */
   archived: boolean;
+  /** The summary could not be read: what stands on it says so, and does not go away. */
+  summaryFailed?: boolean;
   /** Name of the org the OrgSwitcher points at, when that is NOT this record. */
   mismatchedScopeOrgName: string | null;
   /** The OrgSwitcher already points at this record's org. */
@@ -142,6 +144,8 @@ function ContactName({ name }: { name: string }) {
 function OrgLines({
   org,
   summary,
+  summaryFailed = false,
+  archived,
   mismatchedScopeOrgName,
   workingHere = false,
   partnerCountry = null,
@@ -155,6 +159,8 @@ function OrgLines({
   const sitePrimaries = summary?.contacts?.sitePrimaries ?? [];
   const sitePrimary = sitePrimaries[0];
   const siteCount = summary?.sites.count;
+  // An archived organization has no summary to read.
+  const notLoaded = summaryFailed && !summary && !archived;
   const billingAddress = formatAddress({
     line1: org.billingAddressLine1,
     line2: org.billingAddressLine2,
@@ -181,8 +187,14 @@ function OrgLines({
             {t('orgRecord.header.sites', { count: siteCount })}
           </HashLink>
         )}
+        {notLoaded && <span data-testid="org-record-sites-failed">{t('orgRecord.tabs.sites')}: {t('orgRecord.header.notLoaded')}</span>}
       </div>
 
+      {notLoaded && (
+        <p data-testid="org-record-primary-contact-failed" className="mt-1 text-sm text-muted-foreground">
+          {t('orgRecord.header.primaryContact')}: {t('orgRecord.header.notLoaded')}
+        </p>
+      )}
       {primary ? (
         <div
           data-testid="org-record-primary-contact"

@@ -32,7 +32,7 @@ components/configurationPolicies/featureTabs/BackupTab.tsx 1
 components/configurationPolicies/page/precedenceApi.ts 1
 components/configurationPolicies/page/useDraftParent.ts 1
 components/contracts/ContractDetail.tsx 1
-components/contracts/ContractEditor.tsx 6
+components/contracts/ContractEditor.tsx 5
 components/contracts/ContractPax8Drawer.tsx 1
 components/contracts/ContractWorkspace.tsx 1
 components/contracts/ContractsList.tsx 1
@@ -77,9 +77,8 @@ components/patches/PatchesPage.tsx 2
 components/patches/patchBulkRequests.ts 1
 components/psa/PsaAlertTicketingCard.tsx 1
 components/psa/PsaConnectionsPage.tsx 1
-components/remote/ConnectDesktopButton.tsx 1
 components/remote/FileManager.tsx 1
-components/remote/QuickSupportPage.tsx 2
+components/remote/QuickSupportPage.tsx 1
 components/remote/SessionHistory.tsx 1
 components/remote/VncViewerPage.tsx 1
 components/remote/fileOperations.ts 1

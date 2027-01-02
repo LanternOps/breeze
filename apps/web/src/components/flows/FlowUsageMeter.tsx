@@ -15,7 +15,7 @@ function levelOf(used: number, cap: number): Level {
 
 const BAR: Record<Level, string> = {
   ok: 'bg-primary',
-  high: 'bg-amber-500',
+  high: 'bg-warning-strong',
   full: 'bg-destructive',
 };
 
@@ -76,7 +76,7 @@ export function FlowRefusalBanner({ refusal }: { refusal: { at: string; code: Fl
   const { t } = useTranslation('flows');
   if (!refusal) return null;
   return (
-    <div role="status" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="flow-refusal-banner">
+    <div role="status" className="rounded border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink" data-testid="flow-refusal-banner">
       {t('usage.refusedBanner', {
         reason: t(/* i18n-dynamic */ `usage.refused.${refusal.code}`),
         time: formatRelativeTime(refusal.at, { fallback: formatDateTime(refusal.at) }),

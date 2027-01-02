@@ -31,7 +31,7 @@ import { matchesPrinterRow, toPrinterRows } from '../../networkAssets/printerRow
 import { PrinterSummaryCards, RUNS_OUT_SOON } from './PrinterSummaryCards';
 import { PrinterUsageTable } from './PrinterUsageTable';
 import { DEFAULT_PRINTER_FILTERS, filterUsage, matchesUsageSearch } from './printerFilters';
-import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash, PRINTERS_TABS, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
+import { parsePrintersHash, parsePrintersSite, parseUsagePage, printersWithoutSite, writePrintersHash, writeUsagePage, PRINTERS_TABS, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
 import { resolveUsageRange } from './usagePeriods';
 import { suppliesCsv, usageCsv } from './printersCsv';
 
@@ -98,6 +98,11 @@ function ClearFilters({ label, onClear }: { label: string; onClear(): void }) {
   );
 }
 
+const writeUsagePageOf = (page: number) => {
+  const next = writeUsagePage(window.location.hash, page);
+  if (next !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+};
+
 /**
  * Printer supplies and page counts across the fleet (#13018). The rows link to
  * each printer's network device page and carry the row menu of a network asset.
@@ -110,7 +115,15 @@ export default function PrintersPage() {
   const [hashState, setHashState] = useHashState<PrintersHashState>(DEFAULT_HASH_STATE, parsePrintersHash);
   const { tab, period } = hashState;
   // One filter for both tabs. It is applied here, to the printers of the answer.
-  const filterState = useListFilterHash({ knownTabs: PRINTERS_TABS, legacyKeys: PRINTER_LEGACY_KEYS, supports: printerSupports });
+  const filterBar = useListFilterHash({ knownTabs: PRINTERS_TABS, legacyKeys: PRINTER_LEGACY_KEYS, supports: printerSupports });
+  // The bar takes the supplies back to their first page; the usage table, which has its own, goes with them.
+  const filterState: typeof filterBar = {
+    ...filterBar,
+    setFilter: (next, opts) => { writeUsagePageOf(1); filterBar.setFilter(next, opts); },
+    setSearch: (next) => { writeUsagePageOf(1); filterBar.setSearch(next); },
+    clearFilters: () => { writeUsagePageOf(1); filterBar.clearFilters(); },
+    replace: (next) => { writeUsagePageOf(1); filterBar.replace(next); },
+  };
   const { filter, search, held } = filterState;
   // Only `none` and `resolved` let the page read; the site is sent to both requests.
   const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
@@ -517,7 +530,21 @@ export default function PrintersPage() {
     if (!usageData || !fleetData) return <PrinterUsageTable orgs={[]} days={0} loading />;
     if (usageData.orgs.every((org) => org.printers.length === 0)) return <EmptyState size="sm" title={t('printers.usage.empty')} testId="printers-usage-empty" />;
     if (usageOrgs.length === 0) return noMatch('printers-usage-no-match');
-    return <PrinterUsageTable orgs={usageOrgs} siteIds={siteIds} days={usageData.range.days} truncated={usageData.truncated} />;
+    return (
+      <PrinterUsageTable
+        orgs={usageOrgs}
+        siteIds={siteIds}
+        days={usageData.range.days}
+        truncated={usageData.truncated}
+        // From the address, where each change of the list drops it before the page draws again.
+        // Only rows that were read come this far, so the server never draws this.
+        page={parseUsagePage(window.location.hash)}
+        onPageChange={(page) => {
+          writeUsagePageOf(page);
+          setHashState(parsePrintersHash(window.location.hash));
+        }}
+      />
+    );
   };
 
   const fleetFailed = scope.status !== 'error' && fleet.status === 'error';

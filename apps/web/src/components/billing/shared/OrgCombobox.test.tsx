@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { Dialog } from '../../shared/Dialog';
 import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { OrgCombobox, orgComboboxOptions, type OrgComboboxOption } from './OrgCombobox';
 
@@ -265,6 +266,28 @@ describe('OrgCombobox, leaving and opening again', () => {
     expect(screen.getByTestId('orgbox-popover')).toBeInTheDocument();
     act(() => screen.getByRole('button', { name: 'Next field' }).focus());
     expect(screen.queryByTestId('orgbox-popover')).not.toBeInTheDocument();
+  });
+
+  it.each(['orgbox-more', 'orgbox-retry', 'orgbox-list'])('closes only itself with Escape on %s, and not the window around it', (testId) => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} title="New quote">
+        <OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="orgbox" onQueryChange={vi.fn()} note="Failed" onRetry={vi.fn()} onMore={vi.fn()} />
+      </Dialog>,
+    );
+    fireEvent.click(screen.getByTestId('orgbox-trigger'));
+    act(() => screen.getByTestId(testId).focus());
+    expect(screen.getByTestId(testId)).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId(testId), { key: 'Escape' });
+    expect(screen.queryByTestId('orgbox-popover')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('orgbox-trigger')).toHaveFocus();
+  });
+
+  it('makes no stop for Tab of the list itself', () => {
+    setup();
+    fireEvent.click(screen.getByTestId('orgbox-trigger'));
+    expect(screen.getByTestId('orgbox-list')).toHaveAttribute('tabindex', '-1');
   });
 
   it('starts with the text that the parent kept', () => {

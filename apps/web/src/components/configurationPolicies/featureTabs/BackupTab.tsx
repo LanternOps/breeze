@@ -1694,7 +1694,7 @@ export default function BackupTab({
                 }}
                 className={`rounded-md border px-3 py-2 text-sm transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                   sourceMode === opt.value
-                    ? "border-primary bg-primary/10 text-primary"
+                    ? "border-primary bg-primary/10 text-primary-ink"
                     : "border-muted text-muted-foreground hover:border-muted-foreground/30"
                 }`}
               >
@@ -1724,12 +1724,12 @@ export default function BackupTab({
                   className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm"
                   data-testid="backup-profiles-load-error"
                 >
-                  <p className="font-medium text-destructive">
+                  <p className="font-medium text-destructive-ink">
                     {i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.profilesLoadFailed",
                     )}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 text-xs text-foreground/80">
                     {i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.profilesLoadFailedHint",
                     )}
@@ -1786,12 +1786,12 @@ export default function BackupTab({
                         <span className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium">{profile.name}</span>
                           {profile.partnerId && (
-                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary-ink">
                               {i18n.t("backup:profiles.allOrgs")}
                             </span>
                           )}
                           {!profile.isActive && (
-                            <span className="rounded-full bg-yellow-500/15 px-2 py-0.5 text-[10px] font-semibold text-yellow-700">
+                            <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning-ink">
                               {i18n.t(
                                 "policies:configurationPolicies.featureTabs.backupTab.profileInactive",
                               )}
@@ -1802,7 +1802,7 @@ export default function BackupTab({
                           {profileSourceChips(profile.selections).map((chip) => (
                             <span
                               key={chip}
-                              className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                              className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground/70 dark:text-muted-foreground"
                             >
                               {chip}
                             </span>
@@ -1842,7 +1842,7 @@ export default function BackupTab({
                 onClick={() => requestModeSwitch(opt.value)}
                 className={`rounded-md border px-3 py-2 text-sm transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                   backupMode === opt.value
-                    ? "border-primary bg-primary/10 text-primary"
+                    ? "border-primary bg-primary/10 text-primary-ink"
                     : "border-muted text-muted-foreground hover:border-muted-foreground/30"
                 }`}
               >
@@ -1852,13 +1852,13 @@ export default function BackupTab({
           </div>
 
           {pendingMode && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-sm text-amber-800">
+            <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-3 text-sm text-warning-ink">
               <p className="font-medium">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.switchTypeTitle",
                 )}
               </p>
-              <p className="mt-0.5 text-xs text-amber-900/80">
+              <p className="mt-0.5 text-xs text-warning-ink">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.switchTypeBody",
                 )}
@@ -1867,7 +1867,7 @@ export default function BackupTab({
                 <button
                   type="button"
                   onClick={confirmModeSwitch}
-                  className="rounded-md border border-amber-600/40 bg-amber-600/10 px-3 py-1.5 text-xs font-medium text-amber-900"
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning-ink"
                 >
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.switchTypeConfirm",
@@ -1876,7 +1876,7 @@ export default function BackupTab({
                 <button
                   type="button"
                   onClick={() => setPendingMode(null)}
-                  className="rounded-md border border-amber-600/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-900"
+                  className="rounded-md border border-warning/40 bg-background px-3 py-1.5 text-xs font-medium text-warning-ink"
                 >
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.switchTypeCancel",
@@ -2047,7 +2047,7 @@ export default function BackupTab({
                                 {p}
                               </span>
                             ))}
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground/70 dark:text-muted-foreground">
                               {i18n.t(
                                 "policies:configurationPolicies.featureTabs.backupTab.presetExclusionCount",
                                 { count: preset.excludes.length },
@@ -2239,7 +2239,7 @@ export default function BackupTab({
               className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm"
               data-testid="backup-destinations-load-error"
             >
-              <p className="font-medium text-destructive">
+              <p className="font-medium text-destructive-ink">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.destinationsLoadFailed",
                 )}
@@ -2248,7 +2248,7 @@ export default function BackupTab({
                 type="button"
                 onClick={() => void fetchConfigs()}
                 data-feature-dirty-ignore
-                className="mt-2 text-xs text-primary hover:underline"
+                className="mt-2 text-xs text-primary-ink hover:underline"
               >
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.destinationsLoadRetry",
@@ -2419,7 +2419,7 @@ export default function BackupTab({
                   key={preset.value}
                   className={`flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition has-focus-visible:ring-2 has-focus-visible:ring-ring ${
                     settings.retentionPreset === preset.value
-                      ? "border-primary/40 bg-primary/10 text-primary"
+                      ? "border-primary/40 bg-primary/10 text-primary-ink"
                       : "border-muted text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -2620,7 +2620,7 @@ export default function BackupTab({
                     </div>
                   </div>
                   {gfsDailyBelowRetentionFloor && (
-                    <div className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800">
+                    <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink">
                       {i18n.t(
                         "policies:configurationPolicies.featureTabs.backupTab.dailyRetentionBelowFloor",
                         {
@@ -2711,13 +2711,13 @@ export default function BackupTab({
           )}
         >
           {invalidSavedProviderMode && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-sm text-amber-800">
+            <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-3 text-sm text-warning-ink">
               <p>
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.providerImmutabilityIsConfiguredButTheSelected",
                 )}
               </p>
-              <p className="mt-1 text-xs text-amber-900/80">
+              <p className="mt-1 text-xs text-warning-ink">
                 {capabilitySummary(selectedConfig)}
               </p>
               {!readOnly && (
@@ -2727,7 +2727,7 @@ export default function BackupTab({
                   onClick={handleTestConnection}
                   data-feature-dirty-ignore
                   disabled={!selectedConfigId || testStatus === "testing"}
-                  className="rounded-md border border-amber-600/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-900 disabled:opacity-50"
+                  className="rounded-md border border-warning/40 bg-background px-3 py-1.5 text-xs font-medium text-warning-ink disabled:opacity-50"
                 >
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.retestConfig",
@@ -2739,7 +2739,7 @@ export default function BackupTab({
                     void handleSave({ downgradeInvalidProvider: true })
                   }
                   disabled={isSaving}
-                  className="rounded-md border border-amber-600/40 bg-amber-600/10 px-3 py-1.5 text-xs font-medium text-amber-900 disabled:opacity-50"
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning-ink disabled:opacity-50"
                 >
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.saveWithApplicationProtection",

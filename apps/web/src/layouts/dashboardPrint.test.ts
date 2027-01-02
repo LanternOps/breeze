@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile } from '@tailwindcss/node';
 import { describe, expect, it } from 'vitest';
+import { printCss as css, printedStyle } from './printRules.testUtil';
 
 /*
  * On paper the page stands without its frame. The layout marks each part of the
@@ -9,7 +10,6 @@ import { describe, expect, it } from 'vitest';
  */
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), 'utf8');
 const body = read('DashboardLayout.astro').split('\n---\n')[1]!.replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '');
-const css = read('../styles/print.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
 
 /** The declarations of every rule that names this part alone. */
 const rulesFor = (part: string) =>
@@ -65,14 +65,9 @@ describe('the frame of a page on paper', () => {
 });
 
 describe('the content of a page on paper', () => {
-  /** What the print rules say about one element of a page: the last rule that meets it wins here. */
   const printed = (html: string, property: string) => {
     document.body.innerHTML = html.includes('<main') ? html : `<main data-frame="page">${html}</main>`;
-    const target = document.querySelector('[data-target]')!;
-    return [...css.replace(/^\s*@media print \{/, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter(([, selector]) => target.matches(selector!.trim()))
-      .map(([, , declarations]) => new RegExp(`(?:^|;|\\s)${property}: ([^;]+);`).exec(declarations!)?.[1])
-      .filter(Boolean).at(-1);
+    return printedStyle(document.querySelector('[data-target]')!, property);
   };
   const row = (cell: string) => `<table><tbody><tr><td>a</td>${cell}</tr></tbody></table>`;
 
@@ -130,6 +125,8 @@ describe('the content of a page on paper', () => {
     ['a line of text', '<button class="w-full text-left" data-target>Disk is full</button>', undefined],
     ['what says so itself', '<button data-print="keep" data-target>10</button>', undefined],
     ['a switch', '<button role="switch" data-target></button>', undefined],
+    ['a choice that is made', '<button aria-pressed="true" data-target>30d</button>', undefined],
+    ['a choice that is not made', '<button aria-pressed="false" data-target>7d</button>', 'none'],
     ['a document', '<div data-document-root><button data-target>Terms</button></div>', undefined],
     ['the open tab', '<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', undefined],
     ['another tab', '<nav role="tablist"><button role="tab" aria-selected="false" data-target>Preview</button></nav>', 'none'],
@@ -143,6 +140,27 @@ describe('the content of a page on paper', () => {
 
   it('the buttons of a window go too', () => {
     expect(printed('<main></main><div class="dialog-backdrop"><button data-target>Done</button></div>', 'display')).toBe('none');
+  });
+
+  it('a table in a window follows the rules of a table on a page', () => {
+    const open = (table: string) => printed(`<main></main><div class="dialog-backdrop"><div class="overflow-x-auto" id="box">${table}</div></div>`, 'display');
+    expect(open('<table><thead><tr><th><button data-target>Name</button></th></tr></thead></table>')).toBe('contents');
+    expect(open(row('<td class="sticky right-0" data-target><button>Edit</button></td>'))).toBe('none');
+    const wide = (property: string, mark: string, cell = '') => printed(`<main></main><div class="dialog-backdrop"><div class="overflow-x-auto" ${mark}><table class="min-w-[40rem]" ${cell}><tbody><tr><td>a</td></tr></tbody></table></div></div>`, property);
+    expect(wide('overflow', 'data-target')).toBe('visible');
+    expect(wide('min-width', '', 'data-target')).toBe('0');
+    expect(printed('<main></main><div class="dialog-backdrop"><table><tbody><tr><td class="whitespace-nowrap" data-target>a</td></tr></tbody></table></div>', 'white-space')).toBe('normal');
+    expect(printed('<main></main><div class="dialog-backdrop"><div inert><div class="overflow-hidden" data-target><table></table></div></div></div>', 'overflow')).toBeUndefined();
+  });
+
+  it.each([
+    ['a menu', '<div role="menu" data-target>Edit</div>', 'none'],
+    ['a hint', '<span role="tooltip" data-target>Why</span>', 'none'],
+    ['a list of choices', '<ul role="listbox" data-target></ul>', 'none'],
+    ['a small window of its own', '<div class="bg-popover" data-target>12 devices</div>', 'none'],
+    ['a window', '<div class="dialog-backdrop" data-target></div>', 'block'],
+  ])('%s that hangs at the end of the body', (_what, html, display) => {
+    expect(printed(`<div data-frame="window"><main data-frame="page">a</main></div>${html}`, 'display')).toBe(display);
   });
 
   it('the open tab is a heading', () => {

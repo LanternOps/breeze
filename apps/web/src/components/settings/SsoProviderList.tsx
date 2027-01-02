@@ -7,6 +7,7 @@ import { ListPager } from '../shared/list/ListPager';
 import { SortableTh } from '../shared/SortableTh';
 import { useSortedPages } from './useSortedPages';
 import { STICKY_HEAD_SHADE } from '../shared/list/parts';
+import { CHIP_TONE } from '../shared/chipTones';
 
 export type SsoProvider = {
   id: string;
@@ -49,15 +50,15 @@ const typeLabels: Record<SsoProvider['type'], string> = {
 const statusConfig: Record<SsoProvider['status'], { labelKey: string; className: string }> = {
   active: {
     labelKey: 'ssoProviderList.active',
-    className: 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-400'
+    className: CHIP_TONE.success
   },
   inactive: {
     labelKey: 'ssoProviderList.inactive',
-    className: 'border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400'
+    className: CHIP_TONE.neutral
   },
   testing: {
     labelKey: 'ssoProviderList.testing',
-    className: 'border-yellow-200 bg-yellow-50 text-yellow-700 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-400'
+    className: CHIP_TONE.warning
   }
 };
 
@@ -204,7 +205,7 @@ export default function SsoProviderList({
                         <span>{provider.name}</span>
                         {provider.partnerId && (
                           <span
-                            className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                            className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink"
                             title={t('ssoProviderList.partnerWideProviderUsedForTechnicianLoginAcrossAllOrgani')}
                             data-testid="sso-provider-partner-badge"
                           >
@@ -212,7 +213,7 @@ export default function SsoProviderList({
                         )}
                         {provider.redirectUriMode === 'shared' && (
                           <span
-                            className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            className="inline-flex items-center rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
                             data-testid="sso-provider-shared-callback-badge"
                           >
                             {t('ssoCallbackAddress.sharedBadge')}</span>
@@ -231,7 +232,7 @@ export default function SsoProviderList({
                     </td>
                     <td className="px-4 py-3 text-sm">
                       {provider.enforceSSO ? (
-                        <span className="inline-flex items-center text-amber-600 dark:text-amber-400">
+                        <span className="inline-flex items-center text-warning-ink">
                           <svg className="mr-1 h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
                             <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
                           </svg>
@@ -275,7 +276,7 @@ export default function SsoProviderList({
                           type="button"
                           onClick={() => onDelete?.(provider)}
                           aria-label={`${t('ssoProviderList.delete')}: ${provider.name}`}
-                          className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
+                          className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive-ink hover:bg-destructive/10"
                         >
                           {t('ssoProviderList.delete')}</button>
                         </>}

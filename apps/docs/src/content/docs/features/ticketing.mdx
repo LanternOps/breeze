@@ -62,9 +62,9 @@ An open ticket has the status, priority and assignee at the top. The details col
 
 - **Status** -- move the ticket between New, Open, Pending, On hold, Resolved, and Closed. The list offers only the statuses the ticket can go to next. Resolving always asks for a **Resolution note**, which is visible to the requester, so the customer sees what was done; click **Resolve ticket** to finish. Pending and On hold ask what you are waiting on, which you can leave empty.
 - **Priority** -- change between Low, Normal, High, and Urgent.
-- **Assignee** -- assign or unassign the ticket. Press `a` to grab the selected ticket for yourself. If your role cannot read the list of users, **Assign to me** stands beside the assignee in place of the list.
+- **Assignee** -- assign or unassign the ticket. Press `a` to grab the selected ticket for yourself. If your role cannot read the list of users, **Assign to me** stands beside the assignee in place of the list. If the list could not be read, the assignee stays as text, with a line that says so and **Retry**.
 - **Subject and description** -- click the pencil (**Edit subject**) beside the subject to rename the ticket; the description has an **Edit** (or **Add description**) control. Changes save instantly and are recorded in the ticket's activity.
-- **Category, due date, and tags** -- under **Properties**, set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. A due date is saved when you leave the field or press Enter; Escape takes the old one back. Every change is logged in the activity feed.
+- **Category, due date, and tags** -- under **Properties**, set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. A due date is saved when you leave the field or press Enter; Escape takes the old one back. If a due date can't be saved, it stays in the field with **Retry** until you save it or press Escape. Every change is logged in the activity feed.
 - **Requester** -- use **Edit** beside the requester to select or change who the ticket is for, so a ticket that came in under the wrong contact (or with none) can be corrected without recreating it. See [Choosing the requester](#choosing-the-requester).
 - **Device** -- links straight to the device's page. Use **Link device** to attach one to an existing ticket, **Change device** to swap it, or **Unlink** to remove it (v0.124.0+). Linking and changing need permission to view devices.
 - **Linked alerts** -- each opens the alert itself.
@@ -589,7 +589,7 @@ Go to **Settings → Ticketing** to configure statuses, priority labels, and SLA
 
 Every ticket status maps to one of six core states: **New**, **Open**, **Pending**, **On Hold**, **Resolved**, and **Closed**. Within each core state you can create as many custom statuses as your workflow needs -- for example "Waiting on vendor" under Pending, or "Needs review" under Resolved. Custom statuses appear in the status list of the open ticket, grouped by their core state. Tickets that pre-date custom statuses show the core state label directly.
 
-Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on a row to reorder the statuses of the same group, which sets the order they appear in the picker.
+Statuses are partner-wide and apply across all your customer organizations. A built-in status that still has its original name is shown in each person's language. Once you rename it, everyone sees your name. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on a row to reorder the statuses of the same group, which sets the order they appear in the picker.
 
 ### Priority labels and partner-wide SLA defaults
 

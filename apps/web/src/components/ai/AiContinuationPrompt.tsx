@@ -58,9 +58,9 @@ export default function AiContinuationPrompt() {
   };
 
   return (
-    <div className="mx-3 mb-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs dark:bg-amber-950/30" data-testid="ai-continuation-prompt" role="alert">
+    <div className="mx-3 mb-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs" data-testid="ai-continuation-prompt" role="alert">
       <p>{t(/* i18n-dynamic */ `aiContinuation.reason.${required.reason}`, { model: required.target.displayName })}</p>
-      <p className="mt-1 text-muted-foreground">{t('aiContinuation.messageKept')}</p>
+      <p className="mt-1 text-foreground/70 dark:text-muted-foreground">{t('aiContinuation.messageKept')}</p>
       <div className="mt-2 flex gap-2">
         <button type="button" disabled={busy} onClick={onContinue} data-testid="ai-continuation-continue"
           className="rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-50">

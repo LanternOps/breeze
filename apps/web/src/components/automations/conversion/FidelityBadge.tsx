@@ -2,11 +2,12 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowConversionFidelity, FlowConversionFinding } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 const TONE: Record<FlowConversionFidelity, string> = {
-  exact: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  needs_review: 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200',
-  unconvertible: 'border-destructive/40 bg-destructive/10 text-destructive',
+  exact: CHIP_TONE.success,
+  needs_review: CHIP_TONE.warning,
+  unconvertible: CHIP_TONE.danger,
 };
 
 /**

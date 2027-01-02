@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useListFocus } from "../shared/list/useListFocus";
 import { useUnsavedForm } from "../settings/unsavedForms";
 import { useTranslation } from "react-i18next";
+import { CHIP_TONE } from "../shared/chipTones";
 import "@/lib/i18n";
 
 const UNAUTHORIZED = () => void navigateTo("/login", { replace: true });
@@ -192,7 +193,7 @@ export default function StripePaymentsIntegration() {
         }}
         aria-disabled={busy || undefined}
         data-testid="stripe-disconnect-button"
-        className="inline-flex items-center justify-center rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className="inline-flex items-center justify-center rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive-ink hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         {busy
           ? t("stripePaymentsIntegration.working")
@@ -239,7 +240,7 @@ export default function StripePaymentsIntegration() {
         <p
           id="stripe-connect-reconnect-required"
           role="alert"
-          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           data-testid="stripe-connect-reconnect-required"
         >
           {t("stripePaymentsIntegration.reconnectRequired", {
@@ -252,7 +253,7 @@ export default function StripePaymentsIntegration() {
       {!loading && !loadError && state.status === "connected" && state.reconciliation?.state === "error" ? (
         <p
           role="alert"
-          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           data-testid="stripe-reconciliation-error"
         >
           {t("stripePaymentsIntegration.reconciliationError", {
@@ -264,7 +265,7 @@ export default function StripePaymentsIntegration() {
       {!loading && !loadError && (state.sessionRevocation?.credentialUnavailable ?? 0) > 0 ? (
         <p
           role="alert"
-          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           data-testid="stripe-revocation-credential-unavailable"
         >
           {t("stripePaymentsIntegration.revocationCredentialUnavailable", {
@@ -277,7 +278,7 @@ export default function StripePaymentsIntegration() {
         && (state.sessionRevocation?.blocked ?? 0) > (state.sessionRevocation?.credentialUnavailable ?? 0) ? (
         <p
           role="alert"
-          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           data-testid="stripe-revocation-blocked"
         >
           {t("stripePaymentsIntegration.revocationBlocked", {
@@ -289,7 +290,7 @@ export default function StripePaymentsIntegration() {
       {!loading && !loadError && (state.sessionRevocation?.chargedRepair ?? 0) > 0 ? (
         <p
           role="alert"
-          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           data-testid="stripe-revocation-charged-repair"
         >
           {t("stripePaymentsIntegration.revocationChargedRepair", {
@@ -305,7 +306,7 @@ export default function StripePaymentsIntegration() {
           </p>
         ) : loadError ? (
           <p
-            className="text-sm text-destructive"
+            className="text-sm text-destructive-ink"
             data-testid="stripe-connect-load-error"
           >
             {t("stripePaymentsIntegration.couldNotLoadStripeConnection")}{" "}
@@ -342,8 +343,8 @@ export default function StripePaymentsIntegration() {
                 data-testid="stripe-connect-mode"
                 className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
                   state.livemode
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                    : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                    ? CHIP_TONE.success
+                    : CHIP_TONE.warning
                 }`}
               >
                 {state.livemode
@@ -381,7 +382,7 @@ export default function StripePaymentsIntegration() {
               </span>
               {state.cacheState === "stale" ? (
                 <span
-                  className="text-amber-700 dark:text-amber-400"
+                  className="text-warning-ink"
                   data-testid="stripe-connect-stale"
                 >
                   {t("stripePaymentsIntegration.staleCache")}

@@ -171,7 +171,7 @@ export default function SecurityAgentsTab({
       {partnerWide && (
         <span
           data-testid="security-agents-partner-wide-badge"
-          className="mb-4 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+          className="mb-4 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink"
         >
           <Layers className="h-3 w-3" />
           {k('partnerWideBadge')}
@@ -182,7 +182,7 @@ export default function SecurityAgentsTab({
         <div
           role="alert"
           data-testid="security-agents-catalog-missing"
-          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
@@ -206,7 +206,7 @@ export default function SecurityAgentsTab({
         <div
           role="alert"
           data-testid="security-agents-binary-missing"
-          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
@@ -225,7 +225,7 @@ export default function SecurityAgentsTab({
         <div
           role="alert"
           data-testid="security-agents-execute-required"
-          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{k('executeRequired')}</p>
@@ -246,7 +246,7 @@ export default function SecurityAgentsTab({
               />
               {k('deployVendor', { vendor: name })}
               {!enableable && (
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-foreground/70 dark:text-muted-foreground">
                   {k('comingSoon')}
                 </span>
               )}
@@ -318,7 +318,7 @@ export default function SecurityAgentsTab({
       </div>
       <div
         data-testid="security-agents-closer-warning"
-        className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300"
+        className="mt-3 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink"
       >
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
         <p>{k('closerWarning')}</p>

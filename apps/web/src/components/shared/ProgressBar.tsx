@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
+import { CHIP_TONE } from './chipTones';
 
 export type ProgressBarVariant = 'default' | 'success' | 'warning' | 'error';
 
@@ -61,10 +62,10 @@ export default function ProgressBar({
 export type ItemStatus = 'pending' | 'running' | 'success' | 'failed';
 
 const itemStatusStyles: Record<ItemStatus, string> = {
-  pending: 'bg-muted text-muted-foreground',
-  running: 'bg-blue-500/15 text-blue-700',
-  success: 'bg-success/15 text-success',
-  failed: 'bg-destructive/15 text-destructive',
+  pending: CHIP_TONE.neutral,
+  running: CHIP_TONE.info,
+  success: CHIP_TONE.success,
+  failed: CHIP_TONE.danger,
 };
 
 export interface ProgressItem {

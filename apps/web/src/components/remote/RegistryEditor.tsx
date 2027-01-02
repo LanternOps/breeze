@@ -1183,6 +1183,7 @@ export default function RegistryEditor({
               {index > 0 && <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
               <button
                 type="button"
+                data-print="keep"
                 onClick={() => handleBreadcrumbClick(index)}
                 className={cn(
                   'px-2 py-1 text-sm rounded hover:bg-muted whitespace-nowrap',
@@ -1311,7 +1312,7 @@ export default function RegistryEditor({
           )}
 
           {/* Values Table */}
-          <div className="flex-1 overflow-auto">
+          <div className="flex-1 overflow-auto max-sm:order-2">
             <table className="min-w-full divide-y" aria-busy={loading || undefined}>
               <thead className={STICKY_TABLE_HEAD_ON_PAGE}>
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1413,8 +1414,8 @@ export default function RegistryEditor({
             </table>
           </div>
 
-          {/* Status Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 border-t bg-muted/10 text-xs text-muted-foreground">
+          {/* Status Bar. Above the values on a phone, where the page grows with them and nobody gets below. */}
+          <div data-testid="registry-status-bar" className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 border-t bg-muted/10 text-xs text-muted-foreground max-sm:order-1 max-sm:border-b max-sm:border-t-0">
             {/* No number before they are read, nor beside a failed read. The space keeps the height of the bar. */}
             <span>{isRead ? t('registryEditor.valueCount', { count: filteredValues.length }) : '\u00a0'}</span>
           </div>

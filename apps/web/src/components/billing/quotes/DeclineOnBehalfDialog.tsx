@@ -47,6 +47,7 @@ export default function DeclineOnBehalfDialog({ open, onClose, quote, onDeclined
   const { requestClose, discardDialog, release } = useDiscardGuard({
     dirty: open && (method !== 'verbal' || reference !== '' || reason !== ''),
     busy: submitting,
+    closesOnHash: false,
     onClose,
   });
 

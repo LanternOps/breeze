@@ -1,7 +1,10 @@
 import "@/lib/i18n";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import RebootScheduledBadge from "./RebootScheduledBadge";
+import { DeviceTimezoneProvider } from "./deviceTimezone";
+
+vi.mock("@/lib/defaultTimezone", () => ({ browserTimezone: () => "America/New_York" }));
 
 // #3207 W5 — console visibility for a scheduled end-user restart.
 
@@ -117,5 +120,25 @@ describe("RebootScheduledBadge", () => {
     expect(screen.getByTestId("device-reboot-scheduled").title).toContain(
       "Must restart by",
     );
+  });
+
+  const inZone = (zone: string | undefined) =>
+    render(
+      <DeviceTimezoneProvider value={zone}>
+        <RebootScheduledBadge {...scheduled} now={NOW} />
+      </DeviceTimezoneProvider>,
+    );
+
+  it.each(["Asia/Kolkata", "Asia/Calcutta"])("names the zone of its times where it is not the browser's, for the mouse and for a screen reader (%s)", (zone) => {
+    inZone(zone);
+    const badge = screen.getByTestId("device-reboot-scheduled");
+    expect(badge.title).toContain("6:30");
+    expect(badge.title).toContain("time zone of the device: Asia/Kolkata");
+    expect(badge).toHaveTextContent(badge.title);
+  });
+
+  it.each([undefined, "America/New_York"])("names no zone when the times are in the browser's (%s)", (zone) => {
+    inZone(zone);
+    expect(screen.getByTestId("device-reboot-scheduled").title).not.toContain("time zone");
   });
 });

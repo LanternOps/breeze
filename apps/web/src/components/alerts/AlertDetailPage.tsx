@@ -287,39 +287,39 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
       />
 
       {isDeviceAlert(alert) && alert.anomalyContext && (
-        <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-6 shadow-xs">
-          <h3 className="text-sm font-semibold text-muted-foreground mb-4">{t('alertDetailPage.mlAnomalyEvidence')}</h3>
+        <div className="rounded-lg border border-primary/30 bg-primary/10 p-6 shadow-xs">
+          <h3 className="text-sm font-semibold text-foreground/80 mb-4">{t('alertDetailPage.mlAnomalyEvidence')}</h3>
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
-              <p className="text-xs text-muted-foreground">{t('alertDetailPage.metric')}</p>
+              <p className="text-xs text-foreground/80">{t('alertDetailPage.metric')}</p>
               <p className="[overflow-wrap:anywhere] text-sm font-medium">{alert.anomalyContext.metricName ?? t('alertDetailPage.unknownMetric')}</p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">{t('alertDetailPage.type')}</p>
+              <p className="text-xs text-foreground/80">{t('alertDetailPage.type')}</p>
               <p className="text-sm font-medium capitalize">{formatAnomalyType(alert.anomalyContext.anomalyType)}</p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">{t('alertDetailPage.confidence')}</p>
+              <p className="text-xs text-foreground/80">{t('alertDetailPage.confidence')}</p>
               <p className="text-sm font-medium tabular-nums">{formatAnomalyConfidence(alert.anomalyContext.confidence)}</p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">{t('alertDetailPage.observed')}</p>
+              <p className="text-xs text-foreground/80">{t('alertDetailPage.observed')}</p>
               <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue, alert.anomalyContext.metricName)}</p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">{t('alertDetailPage.baseline')}</p>
+              <p className="text-xs text-foreground/80">{t('alertDetailPage.baseline')}</p>
               <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue, alert.anomalyContext.metricName)}</p>
             </div>
             {alert.anomalyContext.modelVersion && (
               <div>
-                <p className="text-xs text-muted-foreground">{t('alertDetailPage.model')}</p>
+                <p className="text-xs text-foreground/80">{t('alertDetailPage.model')}</p>
                 <p className="text-sm font-medium">{alert.anomalyContext.modelVersion}</p>
               </div>
             )}
           </div>
           <a
             href={`/devices/${alert.deviceId}#${anomalyDeepLinkHash(alert.anomalyContext)}`}
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-sky-700 hover:underline"
+            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary-ink hover:underline"
           >
             {t('alertDetailPage.openDeviceAnomalies')}
             <ExternalLink className="h-3 w-3" />
@@ -431,7 +431,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
             </div>
             {alert.acknowledgedAt && (
               <div className="flex items-start gap-3">
-                <CheckCircle className="h-4 w-4 text-yellow-600 mt-0.5" />
+                <CheckCircle className="h-4 w-4 text-warning-strong mt-0.5" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetailPage.acknowledged')}</p>
                   <p className="text-sm">
@@ -451,7 +451,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
             )}
             {alert.resolvedAt && (
               <div className="flex items-start gap-3">
-                <XCircle className="h-4 w-4 text-green-600 mt-0.5" />
+                <XCircle className="h-4 w-4 text-success mt-0.5" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetailPage.resolved')}</p>
                   <p className="text-sm">

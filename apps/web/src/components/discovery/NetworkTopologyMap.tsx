@@ -4,9 +4,10 @@ import fcose from 'cytoscape-fcose';
 import { LayoutGrid, Pencil, Check, ArrowRight, X, Network, Maximize2, Minimize2, Frame } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '@/lib/runAction';
-import { cn } from '@/lib/utils';
+import { cn, friendlyFetchError } from '@/lib/utils';
 import {
   groupNodesBySubnet,
   parseProfileSubnets,
@@ -140,9 +141,9 @@ type NetworkTopologyMapProps = {
 };
 
 const statusDotClass: Record<TopologyNodeStatus, string> = {
-  online: 'bg-green-500',
-  offline: 'bg-red-500',
-  warning: 'bg-yellow-500'
+  online: 'bg-success',
+  offline: 'bg-destructive',
+  warning: 'bg-warning-strong'
 };
 
 const statusLabelKey: Record<TopologyNodeStatus, string> = {
@@ -615,7 +616,9 @@ export default function NetworkTopologyMap({
   const [layout, setLayout] = useState<TopologyLayoutRow[]>([]);
   const [profileSubnets, setProfileSubnets] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('networkTopologyMap.errors.fetch'));
   const [denied, setDenied] = useState(false);
 
   const localizedNodeLabel = useCallback(
@@ -690,9 +693,7 @@ export default function NetworkTopologyMap({
       if (!isCurrent()) return;
       setDenied(response.status === 403);
       if (response.status === 403) return;
-      if (!response.ok) {
-        throw new Error(stableT('networkTopologyMap.errors.fetch'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       if (!isCurrent()) return;
       const rawNodes = data.nodes ?? data.data?.nodes ?? [];
@@ -722,7 +723,7 @@ export default function NetworkTopologyMap({
       );
       setProfileSubnets(rawSubnets);
     } catch (err) {
-      if (isCurrent()) setError(err instanceof Error ? err.message : stableT('networkTopologyMap.errors.generic'));
+      if (isCurrent()) setError(err);
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -1477,9 +1478,9 @@ export default function NetworkTopologyMap({
       {editMode && connectSource && (
         <div
           data-testid="topology-connect-hint"
-          className="animate-in pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-400/60 bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md"
+          className="animate-in pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-warning/40 bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md"
         >
-          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500 motion-safe:animate-pulse" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-warning-strong motion-safe:animate-pulse" />
           {t('networkTopologyMap.connectHint')}
           <span className="text-muted-foreground">{t('networkTopologyMap.escToCancel')}</span>
         </div>
@@ -1537,7 +1538,7 @@ export default function NetworkTopologyMap({
                     </span>
                   )}
                   {selected.kind === 'manual' && (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground/70 dark:text-muted-foreground">
                       {t('networkTopologyMap.manualBadge')}
                     </span>
                   )}
@@ -1741,7 +1742,7 @@ export default function NetworkTopologyMap({
       )}
 
       {error && nodes.length > 0 && (
-        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}

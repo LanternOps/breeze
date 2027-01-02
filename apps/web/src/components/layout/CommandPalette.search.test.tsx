@@ -320,6 +320,19 @@ describe('CommandPalette — tickets as results (#12752)', () => {
     expect(within(section).getByTestId('palette-section-heading')).toHaveTextContent('Chamados');
   });
 
+  it('says a status that the product named in the user\'s language, and leaves a name of the partner', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    respondWith([{ ...TICKET, description: 'On hold' }, { ...TICKET, id: 'ticket-2' }]);
+    open();
+    search('printer');
+
+    const section = await screen.findByTestId('palette-section-tickets');
+    expect(section).not.toHaveTextContent('On hold');
+    expect(section).toHaveTextContent('In der Warteschleife');
+    expect(section).toHaveTextContent('Waiting on vendor');
+  });
+
   it('says a bare status code in the user\'s language, as the ticket list does', async () => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');

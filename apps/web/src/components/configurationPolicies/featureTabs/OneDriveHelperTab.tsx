@@ -367,7 +367,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
               data-testid="onedrive-add-library-btn"
               onClick={() => setShowPicker(true)}
               aria-haspopup="dialog"
-              className="inline-flex items-center gap-2 rounded-md border border-primary/40 px-3 py-2 text-sm font-medium text-primary transition hover:bg-primary/10"
+              className="inline-flex items-center gap-2 rounded-md border border-primary/40 px-3 py-2 text-sm font-medium text-primary-ink transition hover:bg-primary/10"
             >
               <Plus className="h-4 w-4" />
               {t('configurationPolicies.featureTabs.oneDriveHelperTab.addLibrary')}
@@ -417,7 +417,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
                         type="button"
                         data-testid={`onedrive-lib-remove-${idx}`}
                         onClick={() => removeLibrary(idx)}
-                        className="inline-flex items-center justify-center rounded-md border border-destructive/40 p-2 text-destructive transition hover:bg-destructive/10"
+                        className="inline-flex items-center justify-center rounded-md border border-destructive/40 p-2 text-destructive-ink transition hover:bg-destructive/10"
                         aria-label={t('configurationPolicies.featureTabs.oneDriveHelperTab.removeLibrary')}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -484,7 +484,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
                     )}
                   </div>
 
-                  {rowError && <p id={problem} className="text-xs text-destructive">{rowError}</p>}
+                  {rowError && <p id={problem} className="text-xs text-destructive-ink">{rowError}</p>}
                   {!rowError && lib.storedWithoutEffect && (
                     <p id={problem} data-testid={`onedrive-lib-no-effect-${idx}`} className="text-xs text-warning-ink">
                       {t('configurationPolicies.featureTabs.oneDriveHelperTab.graphGroupNoEffect')}
@@ -524,7 +524,7 @@ function ToggleRow({
         data-testid={testId}
         aria-pressed={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${checked ? 'bg-emerald-500/80' : 'bg-muted'}`}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${checked ? 'bg-primary' : 'bg-muted'}`}
       >
         <span className={`inline-block h-5 w-5 rounded-full bg-white transition ${checked ? 'translate-x-5' : 'translate-x-1'}`} />
       </button>

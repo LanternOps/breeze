@@ -143,6 +143,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
         type="button"
         onClick={toggle}
         aria-expanded={open}
+        data-print="keep"
         data-testid={`invoice-line-devices-toggle-${line.id}`}
         className="text-xs text-primary hover:underline"
       >
@@ -171,7 +172,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
               </table>
               {flagged.length > 0 && (
                 <div className="mt-3" data-testid={`invoice-line-devices-flagged-${line.id}`}>
-                  <p className="px-2 pb-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  <p className="px-2 pb-1 text-xs font-semibold text-warning-ink">
                     {t('invoiceDetail.devices.flaggedHeading')}
                   </p>
                   <table className="w-full text-xs">

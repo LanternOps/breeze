@@ -45,6 +45,8 @@ export interface MaintenanceModeDialogProps {
   mfaMethod?: string | null;
   /** Whether an authenticator app is enrolled (`GET /users/me`), as primary or backup. */
   totpEnrolled?: boolean;
+  /** False where the dialog stays over another tab of its page: Back then does not ask about its text. */
+  closesOnHash?: false;
   onClose: () => void;
   onCompleted: (result: unknown) => void;
   /** Closed before it was known whether maintenance was started: read the devices again. The dialog says it. */
@@ -95,6 +97,7 @@ export default function MaintenanceModeDialog({
   passkeyCount,
   mfaMethod,
   totpEnrolled,
+  closesOnHash,
   onClose,
   onCompleted,
   onUnknown,
@@ -150,7 +153,7 @@ export default function MaintenanceModeDialog({
     trimmedReason.length >= MAINTENANCE_REASON_MIN &&
     trimmedReason.length <= MAINTENANCE_REASON_MAX;
   const isBulk = devices.length > 1;
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && trimmedReason !== '', busy: submitting, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && trimmedReason !== '', busy: submitting, onClose, closesOnHash });
 
   const submit = useCallback(async () => {
     // ONE canonical object for both the mint and the body: the server digests

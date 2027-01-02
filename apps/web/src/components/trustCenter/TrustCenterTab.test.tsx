@@ -8,6 +8,7 @@ const perms = vi.hoisted(() => ({ canWrite: true }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => perms.canWrite }) }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p1' } }) }));
 vi.mock('@/lib/api/orgDocuments', () => ({ listOrgDocuments: vi.fn(async () => []) }));
+import { HttpError } from '@/lib/httpError';
 import TrustCenterTab from './TrustCenterTab';
 
 const state = (over: Record<string, unknown> = {}) => ({
@@ -245,5 +246,49 @@ describe('TrustCenterTab: the focus after "Try again"', () => {
     await act(async () => { answer(state({ showPercentages: true, publicationRevision: 4 })); });
     await waitFor(() => expect(screen.queryByTestId('trust-reread-error')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('heading')[0]));
+  });
+});
+
+describe('TrustCenterTab: the control results alone cannot be read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks(); perms.canWrite = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.getTrustPage.mockResolvedValue(state());
+  });
+
+  it('Retry reads only them, and gives one message when it fails again', async () => {
+    api.getTrustControls.mockRejectedValueOnce(new Error('500')).mockRejectedValueOnce(new Error('500')).mockResolvedValue(controls);
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    const retry = await screen.findByTestId('trust-controls-retry');
+    // A page that could not be read now would be a second message.
+    api.getTrustPage.mockRejectedValue(new Error('500'));
+    fireEvent.click(retry);
+    await waitFor(() => expect(api.getTrustControls).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('trust-controls-retry')).not.toHaveAttribute('aria-disabled'));
+    expect(screen.queryByTestId('trust-reread-error')).toBeNull();
+    fireEvent.click(screen.getByTestId('trust-controls-retry'));
+    await waitFor(() => expect(screen.queryByTestId('trust-controls-unavailable')).toBeNull());
+    expect(api.getTrustPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a late answer for the organization before does not land on this one', async () => {
+    let late: (value: unknown) => void = () => {};
+    api.getTrustControls.mockRejectedValueOnce(new Error('500'))
+      .mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }))
+      .mockRejectedValue(new Error('500'));
+    const view = render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    fireEvent.click(await screen.findByTestId('trust-controls-retry'));
+    view.rerender(<TrustCenterTab orgId="o2" orgFetch={orgFetch} />);
+    await waitFor(() => expect(api.getTrustPage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('trust-controls-unavailable')).toBeInTheDocument();
+    await act(async () => { late(controls); });
+    expect(screen.getByTestId('trust-controls-unavailable')).toBeInTheDocument();
+  });
+
+  it('says nothing when the session ended', async () => {
+    api.getTrustControls.mockRejectedValue(new HttpError(401));
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    expect(await screen.findByTestId('trust-controls-section')).toBeInTheDocument();
+    expect(screen.queryByTestId('trust-controls-unavailable')).toBeNull();
   });
 });

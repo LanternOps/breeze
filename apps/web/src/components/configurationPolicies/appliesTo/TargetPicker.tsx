@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, ChevronLeft, Lock, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
-import { extractApiError } from '@/lib/apiError';
+import { cn, friendlyFetchError } from '@/lib/utils';
+import { throwIfNotOk } from '@/lib/httpError';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
 import { GroupExecutionNotice } from '../../filters/GroupExecutionNotice';
@@ -82,10 +82,10 @@ function toOption(row: Record<string, unknown>, withSite: boolean): Option | nul
   };
 }
 
-async function load(url: string, init: { skipOrgIdInjection?: boolean } | undefined, withSite: boolean, fallback: string) {
+async function load(url: string, init: { skipOrgIdInjection?: boolean } | undefined, withSite: boolean) {
   const response = init ? await fetchWithAuth(url, init) : await fetchWithAuth(url);
+  throwIfNotOk(response);
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(extractApiError(body, fallback));
   const options = rows(body).map((r) => toOption(r, withSite)).filter((o): o is Option => o !== null);
   // Without a total, a full page is taken to be one of more.
   const total = (body as { pagination?: { total?: unknown } } | null)?.pagination?.total;
@@ -117,7 +117,9 @@ export default function TargetPicker({
   const [options, setOptions] = useState<Option[]>([]);
   const [mspGroups, setMspGroups] = useState<Option[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('configurationPolicies.targetPicker.loadFailed'));
   // The server has more than the page that is listed.
   const [more, setMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -142,16 +144,15 @@ export default function TargetPicker({
 
   useEffect(() => {
     const req = ++reqRef.current;
-    const fallback = t('configurationPolicies.targetPicker.loadFailed');
     const search = debounced ? `&search=${encodeURIComponent(debounced).replace(/%20/g, '+')}` : '';
     let pending: Promise<[{ options: Option[]; more: boolean }, { options: Option[] }]>;
     if (owner.kind === 'org' && level === 'organization') {
       pending = Promise.resolve([{ options: [{ id: owner.orgId, name: owner.orgName ?? owner.orgId }], more: false }, NONE]);
     } else if (choosingOrg) {
       // Never the switcher's org: the MSP picks among all of its organizations.
-      const orgs = load(`/orgs/organizations?limit=${PAGE}${search}`, { skipOrgIdInjection: true }, false, fallback);
+      const orgs = load(`/orgs/organizations?limit=${PAGE}${search}`, { skipOrgIdInjection: true }, false);
       const groups = level === 'device_group'
-        ? load(`/device-groups?ownerScope=partner${search}`, { skipOrgIdInjection: true }, false, fallback)
+        ? load(`/device-groups?ownerScope=partner${search}`, { skipOrgIdInjection: true }, false)
         : Promise.resolve(NONE);
       pending = Promise.all([orgs, groups]);
     } else {
@@ -161,9 +162,9 @@ export default function TargetPicker({
         : level === 'device_group' ? `/device-groups?orgId=${orgId}${search}`
         : `/devices?orgId=${orgId}&limit=${PAGE}${search}`;
       const groups = owner.kind === 'msp' && level === 'device_group'
-        ? load(`/device-groups?ownerScope=partner${search}`, { skipOrgIdInjection: true }, false, fallback)
+        ? load(`/device-groups?ownerScope=partner${search}`, { skipOrgIdInjection: true }, false)
         : Promise.resolve(NONE);
-      pending = Promise.all([load(url, undefined, level === 'device', fallback), groups]);
+      pending = Promise.all([load(url, undefined, level === 'device'), groups]);
     }
     setLoading(true);
     setError(undefined);
@@ -179,13 +180,13 @@ export default function TargetPicker({
         setOptions([]);
         setMore(false);
         setMspGroups([]);
-        setError(err instanceof Error ? err.message : fallback);
+        setError(err);
       })
       .finally(() => {
         if (req === reqRef.current) setLoading(false);
       });
     // `org` is derived from owner and mspOrg, both listed.
-  }, [owner.kind, owner.kind === 'org' ? owner.orgId : null, mspOrg?.id, level, debounced, choosingOrg, attempt, t]);
+  }, [owner.kind, owner.kind === 'org' ? owner.orgId : null, mspOrg?.id, level, debounced, choosingOrg, attempt]);
 
   // The switcher's organization first, when the list is organizations to choose from.
   const shownOptions = choosingOrg ? withSuggestedFirst(options, suggestedOrg, debounced !== '') : options;

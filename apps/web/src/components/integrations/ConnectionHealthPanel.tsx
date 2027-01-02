@@ -6,6 +6,7 @@ import { formatTimeAgo } from "../../lib/formatTime";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { useConnectionHealth, type ConnectionHealth } from "./useConnectionHealth";
 import { OrgName } from "../settings/OrgName";
+import { CHIP_TONE } from "../shared/chipTones";
 
 export const KNOWN_CONDITIONS = [
   "sync_failed",
@@ -89,7 +90,7 @@ export default function ConnectionHealthPanel({
       {state.kind === "error" ? (
         <div
           data-testid="connection-health-error"
-          className="mt-3 flex items-center gap-3 text-sm text-red-700 dark:text-red-400"
+          className="mt-3 flex items-center gap-3 text-sm text-destructive-ink"
         >
           <span>{t("connectionHealthPanel.loadError")}</span>
           <button
@@ -109,7 +110,7 @@ export default function ConnectionHealthPanel({
                 data-testid="connection-health-empty"
                 className="flex items-center gap-2 text-sm text-foreground"
               >
-                <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
                 {t("connectionHealthPanel.allHealthy")}
               </p>
               <p
@@ -135,8 +136,8 @@ export default function ConnectionHealthPanel({
                     <AlertTriangle
                       className={`mt-0.5 h-4 w-4 shrink-0 ${
                         permanent
-                          ? "text-red-600 dark:text-red-400"
-                          : "text-amber-600 dark:text-amber-400"
+                          ? "text-destructive-ink"
+                          : "text-warning-ink"
                       }`}
                     />
                     <div className="min-w-0 flex-1">
@@ -153,8 +154,8 @@ export default function ConnectionHealthPanel({
                         <span
                           className={`rounded-full border px-2 py-0.5 text-xs ${
                             permanent
-                              ? "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
-                              : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                              ? CHIP_TONE.danger
+                              : CHIP_TONE.warning
                           }`}
                         >
                           {conditionLabel(inc.condition)}
@@ -207,6 +208,7 @@ export default function ConnectionHealthPanel({
             <div className="mt-3 border-t pt-3">
               <button
                 type="button"
+                data-print="keep"
                 data-testid="connection-health-recent-toggle"
                 aria-expanded={showRecent}
                 onClick={() => setShowRecent((v) => !v)}

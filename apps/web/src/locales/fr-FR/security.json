@@ -1730,7 +1730,9 @@
       "noPolicy": "Pas de politique (configuration manuelle)",
       "detectionClasses": "Classes de détection",
       "devices": "Appareils",
-      "devicesHelp": "Choisissez les appareils à analyser."
+      "devicesHelp": "Choisissez les appareils à analyser.",
+      "devicesChosen": "Appareils choisis : {{chosen}} sur {{max}} au maximum",
+      "devicesTooMany": "Appareils choisis : {{chosen}}. Une analyse en accepte {{max}} au maximum. Retirez-en {{over}} ; une autre analyse peut prendre le reste."
     },
     "actions": {
       "creating": "Création…",
@@ -2303,6 +2305,16 @@
       "reason": "Raison : {{reason}}"
     }
   },
+  "dnsSecurityListFilter": {
+    "byName": "Rechercher par nom",
+    "byNameOrOrganization": "Rechercher par nom ou organisation",
+    "failedOnly": "Seulement si la synchronisation a échoué",
+    "shown": "{{shown}} sur {{total}} affichées",
+    "objects": {
+      "integrations": "intégrations",
+      "policies": "politiques"
+    }
+  },
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS événements de requête",
     "messages": {
@@ -2603,7 +2615,9 @@
     "request": "Demande",
     "devices_one": "{{count}} appareil",
     "devices_other": "{{count}} appareils",
-    "noScored": "Aucun résultat avec un score pour cette référence."
+    "noScored": "Aucun résultat avec un score pour cette référence.",
+    "devicesAmongLowest_one": "{{count}} appareil parmi les {{shown}} résultats les plus bas",
+    "devicesAmongLowest_other": "{{count}} appareils parmi les {{shown}} résultats les plus bas"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Demander la correction",

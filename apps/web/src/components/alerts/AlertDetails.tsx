@@ -190,39 +190,39 @@ export default function AlertDetails({
       />
 
           {isDeviceAlert(alert) && alert.anomalyContext && (
-            <div className="rounded-md border border-sky-500/30 bg-sky-500/10 p-4">
+            <div className="rounded-md border border-primary/30 bg-primary/10 p-4">
               <h3 className="text-sm font-semibold mb-3">{t('alertDetails.mlAnomalyEvidence')}</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <p className="text-xs text-muted-foreground">{t('alertDetails.metric')}</p>
+                  <p className="text-xs text-foreground/80">{t('alertDetails.metric')}</p>
                   <p className="text-sm font-medium">{alert.anomalyContext.metricName ?? t('alertDetails.unknownMetric')}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">{t('alertDetails.type')}</p>
+                  <p className="text-xs text-foreground/80">{t('alertDetails.type')}</p>
                   <p className="text-sm font-medium capitalize">{formatAnomalyType(alert.anomalyContext.anomalyType)}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">{t('alertDetails.observed')}</p>
+                  <p className="text-xs text-foreground/80">{t('alertDetails.observed')}</p>
                   <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue, alert.anomalyContext.metricName)}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">{t('alertDetails.baseline')}</p>
+                  <p className="text-xs text-foreground/80">{t('alertDetails.baseline')}</p>
                   <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue, alert.anomalyContext.metricName)}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">{t('alertDetails.confidence')}</p>
+                  <p className="text-xs text-foreground/80">{t('alertDetails.confidence')}</p>
                   <p className="text-sm font-medium tabular-nums">{formatAnomalyConfidence(alert.anomalyContext.confidence)}</p>
                 </div>
                 {alert.anomalyContext.modelVersion && (
                   <div>
-                    <p className="text-xs text-muted-foreground">{t('alertDetails.model')}</p>
+                    <p className="text-xs text-foreground/80">{t('alertDetails.model')}</p>
                     <p className="text-sm font-medium">{alert.anomalyContext.modelVersion}</p>
                   </div>
                 )}
               </div>
               <a
                 href={`/devices/${alert.deviceId}#${anomalyDeepLinkHash(alert.anomalyContext)}`}
-                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
               >
                 {t('alertDetails.openDeviceAnomalies')}
                 <ExternalLink className="h-3 w-3" />
@@ -391,7 +391,7 @@ export default function AlertDetails({
               title={t('alertDetails.markAsSeenStopsEscalationButKeeps')}
               className={cn(
                 'h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium disabled:opacity-50',
-                'border-warning/40 bg-warning/10 text-warning hover:bg-warning/20'
+                'border-warning/40 bg-warning/10 text-warning-ink hover:bg-warning/20'
               )}
             >
               {submitting ? (

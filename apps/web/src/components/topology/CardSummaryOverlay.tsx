@@ -1,12 +1,15 @@
 import { forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CardSummary, TopologySection } from './cardSections';
+import { formatNumber } from '@/lib/i18n/format';
 import { glyphTileUri, type TopologyGlyph } from './topologyGlyphs';
 
 /** The tile glyph each section's chip carries, so a summary reads in the same visual language as the tiles it replaces. */
 const SECTION_GLYPH: Record<TopologySection, TopologyGlyph> = { network: 'switch', servers: 'server', computers: 'workstation', phones: 'phone', printers: 'printer', other: 'device' };
 
-export type SummaryCard = { id: string; title: string; detail: string | null; summary: CardSummary };
+export type SummaryCard = { id: string; title: string; detail: string | null; summary: CardSummary;
+  /** The map holds only some of its devices, so "no agents" is known of those alone. */
+  partial?: boolean };
 
 /**
  * Zoomed-out card summaries (semantic zoom, 2026-10-03). HTML over the canvas, not canvas text:
@@ -21,7 +24,7 @@ const CardSummaryOverlay = forwardRef<HTMLDivElement, { cards: SummaryCard[]; vi
     {cards.map((card) => {
       const { summary } = card;
       const agents = summary.agentsOnline + summary.agentsOffline;
-      const presence = agents === 0 ? t('grouped.summary.noAgents')
+      const presence = agents === 0 ? (card.partial ? t('grouped.summary.noAgentsShown', { shown: formatNumber(summary.total) }) : t('grouped.summary.noAgents'))
         : [t('grouped.summary.agentsOnline', { count: summary.agentsOnline }),
           summary.agentsOffline ? t('grouped.summary.agentsOffline', { count: summary.agentsOffline }) : null].filter(Boolean).join(' · ');
       const chips = summary.sections.map(({ section, count }) => `${t(/* i18n-dynamic */ `grouped.section.${section}`)} ${count}`).join(', ');

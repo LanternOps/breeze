@@ -95,7 +95,7 @@ export function Pax8ProvisioningForm({
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50"
               />
             ) : (
-              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+              <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
                 {t('pax8.provisioning.unsupported')}
               </p>
             )}

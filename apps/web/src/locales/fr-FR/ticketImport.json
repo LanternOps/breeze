@@ -200,7 +200,10 @@
     "loadStored": "Abandonner mes choix et charger les correspondances enregistrées",
     "goneOrg": "n'est plus dans la source",
     "goneOrgsHelp": "Correspondances enregistrées d'organisations que la source ne liste plus. Elles sont conservées sauf si vous les retirez.",
-    "removeMap": "Retirer cette correspondance"
+    "removeMap": "Retirer cette correspondance",
+    "onlyUnmapped": "Seulement les non associées",
+    "allMapped": "Toutes les organisations sont associées.",
+    "unknownOrg": "Organisation inconnue"
   },
   "run": {
     "title": {
@@ -479,7 +482,8 @@
     "runActive": "Impossible de retirer des contacts pendant une exécution.",
     "removeMessage_one": "Retirer le {{count}} contact créé par cet import et resté tel qu'importé ? Ses tickets gardent le nom et l'e-mail du demandeur.",
     "removeMessage_other": "Retirer les {{count}} contacts créés par cet import et restés tels qu'importés ? Leurs tickets gardent le nom et l'e-mail du demandeur.",
-    "removeMessageMore": "D'autres ne sont pas encore listés ; chaque clic en retire jusqu'à 500."
+    "removeMessageUpTo": "Retirer jusqu'à {{max}} contacts créés par cet import et restés tels qu'importés, y compris ceux qui ne sont pas encore listés ici ? Leurs tickets gardent le nom et l'e-mail du demandeur. Au-delà de {{max}}, les contacts restent pour le prochain clic.",
+    "removeMessageFirst": "Retirer {{max}} des {{total}} contacts créés par cet import et restés tels qu'importés ? Leurs tickets gardent le nom et l'e-mail du demandeur. Restent pour le prochain clic : {{rest}}."
   },
   "errors": {
     "TICKET_IMPORT_RUN_ACTIVE": "Une exécution de cette source est en cours. Attendez-la ou annulez-la.",

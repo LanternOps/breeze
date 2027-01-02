@@ -5,6 +5,7 @@ import { i18n } from '../../../lib/i18n';
 import { handleActionError } from '../../../lib/runAction';
 import { formatNumber } from '../../../lib/i18n/format';
 import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
+import { bulkMenuNote, overCapText, type OffLine } from './bulkMenuNote';
 import type { MatchingCount, ObjectAction } from './types';
 import type { TickedRow } from './useListSelection';
 
@@ -28,7 +29,7 @@ export type BulkGateInput<Row> =
 function capReason<Row, Q>(action: ObjectAction<Row, Q>, eligible: number): string | null {
   if (action.maxTargets !== undefined && eligible > action.maxTargets) {
     if (action.overCapReason) return action.overCapReason;
-    return i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets), eligible: formatNumber(eligible) });
+    return overCapText(action, eligible);
   }
   if (action.minTargets !== undefined && eligible < action.minTargets) {
     return i18n.t('common:list.bulk.belowMin', { action: action.label, min: formatNumber(action.minTargets) });
@@ -91,7 +92,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     return {
       eligible,
       selected,
-      reason: action.overCapReason ?? i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets ?? eligible), eligible: formatNumber(eligible) }),
+      reason: action.overCapReason ?? overCapText(action, eligible),
     };
   }
   return { eligible, selected, reason: capReason(action, eligible) };
@@ -141,12 +142,15 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
   const reasonIdBase = useId();
 
   const stateOf = (action: ObjectAction<Row, Q>) => {
-    if (unavailable) return { disabled: true, hint: unavailable };
+    if (unavailable) return { disabled: true, hint: unavailable, cap: undefined };
     const gate = gateFor(action);
-    if (gate.reason !== null) return { disabled: true, hint: gate.reason };
+    if (gate.reason !== null) {
+      const cap = gate.reason === overCapText(action, gate.eligible) ? { max: action.maxTargets ?? gate.eligible, eligible: gate.eligible } : undefined;
+      return { disabled: true, hint: gate.reason, cap };
+    }
     const skipped = gate.selected - gate.eligible;
     const hint = skipped > 0 ? t('list.bulk.skipped', { skipped: formatNumber(skipped), selected: formatNumber(gate.selected) }) : null;
-    return { disabled: false, hint };
+    return { disabled: false, hint, cap: undefined };
   };
 
   /** Runs the action, then puts focus back on `trigger` if the action's dialog left it nowhere. */
@@ -168,12 +172,15 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
   const overflow = actions.slice(inlineCount);
   const moreTrigger = () => barRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}-more"]`) ?? null;
 
-  const items: ActionMenuItem[] = overflow.map((action) => {
-    const { disabled, hint } = stateOf(action);
+  const overflowStates = overflow.map((action) => ({ action, ...stateOf(action) }));
+  const menuNote = bulkMenuNote(overflowStates.flatMap(({ action, disabled, hint, cap }): OffLine[] => (disabled && hint ? [{ id: action.id, reason: hint, cap }] : [])), overflow.length);
+  const items: ActionMenuItem[] = overflowStates.map(({ action, disabled, hint }) => {
+    const byNote = menuNote?.ids.has(action.id) ?? false;
     return {
       id: action.id,
       label: action.label,
-      description: hint ?? undefined,
+      description: byNote ? undefined : hint ?? undefined,
+      describedByNote: byNote,
       disabled,
       tone: action.confirm === 'destructive' ? 'destructive' : 'default',
       testId: `${testId}-action-${action.id}`,
@@ -249,7 +256,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
           </button>
         );
       })}
-      {items.length > 0 && <ActionMenu label={t('list.bulk.more')} items={items} testId={`${testId}-more`} />}
+      {items.length > 0 && <ActionMenu label={t('list.bulk.more')} items={items} note={menuNote?.text} testId={`${testId}-more`} />}
       <button
         type="button"
         className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"

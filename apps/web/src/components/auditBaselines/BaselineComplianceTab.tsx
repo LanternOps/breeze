@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { cn } from '@/lib/utils';
+import { cn, friendlyFetchError } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import type { Baseline } from './BaselineFormModal';
 
 type ComplianceSummary = {
@@ -35,7 +36,9 @@ export default function BaselineComplianceTab({ baseline }: Props) {
   const { t } = useTranslation('security');
   const [summary, setSummary] = useState<ComplianceSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('auditBaselinesBaselineComplianceTab.messages.fetchFailed'));
 
   const fetchResults = useCallback(async () => {
     try {
@@ -45,11 +48,11 @@ export default function BaselineComplianceTab({ baseline }: Props) {
       params.set('baselineId', baseline.id);
       params.set('orgId', baseline.orgId);
       const response = await fetchWithAuth(`/audit-baselines/compliance?${params.toString()}`);
-      if (!response.ok) throw new Error(t('auditBaselinesBaselineComplianceTab.messages.fetchFailed'));
+      throwIfNotOk(response);
       const data: ComplianceSummary = await response.json();
       setSummary(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesBaselineComplianceTab.messages.genericError'));
+      setError(err);
     } finally {
       setLoading(false);
     }

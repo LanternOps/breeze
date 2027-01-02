@@ -539,6 +539,7 @@
       "selectedGroups": "{{count}} groupes sélectionnés",
       "noGroups": "Aucun groupe d’appareils disponible",
       "deviceCount": "{{count}} appareils",
+      "groupOverLimit": "Plus que les {{max}} appareils qu'une demande peut atteindre",
       "dynamic": "Dynamique",
       "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
       "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",
@@ -822,6 +823,7 @@
       "switching": "Changement en cours…",
       "organizations": "Organisations",
       "noneAvailable": "Aucune organisation disponible",
+      "notLoaded": "Impossible de charger les organisations.",
       "status": {
         "active": "Active",
         "trial": "Procès",
@@ -839,6 +841,7 @@
       "noSelection": "Sélectionner une organisation",
       "searchOrganizations": "Rechercher des organisations…",
       "noMatches": "Aucune organisation ne correspond",
+      "unknown": "Organisation inconnue",
       "legacyFilterNotice": "Le filtrage par organisation suit désormais le sélecteur d’en-tête.",
       "recent": "Récents",
       "pane": {
@@ -1028,6 +1031,7 @@
       "pinSaveFailed": "Impossible d’enregistrer vos pages épinglées",
       "containsCurrentPage": "Contient la page actuelle",
       "pinHint": "Pointez sur une page ci-dessous pour l’épingler.",
+      "apiUnavailable": "API non disponible",
       "approvalsUnknown": "Impossible de vérifier les approbations",
       "alertsUnknown": "Impossible de vérifier les alertes",
       "ticketsUnknown": "Impossible de vérifier les tickets"
@@ -3552,6 +3556,9 @@
       "toolbarLabel": "Actions groupées",
       "more": "Plus d’actions groupées",
       "overCap": "{{action}} accepte au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "overCapAll": "Les actions désactivées acceptent au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "overCapRest": "Les actions désactivées sans motif indiqué acceptent au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "offReason": "Actions désactivées : {{reason}}",
       "belowMin": "{{action}} nécessite au moins {{min}} lignes admissibles.",
       "noneEligible": "{{action}} ne s’applique à aucune des lignes sélectionnées.",
       "skipped": "{{skipped}} des {{selected}} lignes sélectionnées seront ignorées.",
@@ -3847,7 +3854,9 @@
     "forbidden": "Vous n’avez pas l’autorisation de consulter ces données.",
     "tooManyRequests": "Trop de requêtes — patientez un instant et réessayez.",
     "server": "Erreur du serveur — veuillez réessayer plus tard.",
-    "invalidResponse": "Le serveur a envoyé une réponse non valide."
+    "invalidResponse": "Le serveur a envoyé une réponse non valide.",
+    "name": "Le nom n’a pas pu être chargé",
+    "timeout": "Aucune réponse n’est arrivée dans le délai imparti. Réessayez."
   },
   "aiToolNames": {
     "operator_plan": "Plan de tâche IA",

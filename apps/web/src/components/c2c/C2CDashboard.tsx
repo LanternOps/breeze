@@ -125,20 +125,20 @@ function C2CDashboardInner({ orgId, switched }: {
       <MaturityBadge feature="c2c_backup" variant="banner" disclaimer={t('longTail.c2c.C2CDashboard.alphaDisclaimer')} />
 
       {consentSuccess && (
-        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-success-ink">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           {consentSuccess}
-          <button type="button" aria-label={t('common:actions.close')} onClick={() => setConsentSuccess(undefined)} className="ml-auto text-emerald-600 hover:text-emerald-800 dark:text-emerald-400">
+          <button type="button" aria-label={t('common:actions.close')} onClick={() => setConsentSuccess(undefined)} className="ml-auto text-success-ink hover:text-foreground">
             &times;
           </button>
         </div>
       )}
 
       {consentError && (
-        <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300">
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {t('longTail.c2c.C2CDashboard.consentFailed', { error: consentError })}
-          <button type="button" aria-label={t('common:actions.close')} onClick={() => setConsentError(undefined)} className="ml-auto text-red-600 hover:text-red-800 dark:text-red-400">
+          <button type="button" aria-label={t('common:actions.close')} onClick={() => setConsentError(undefined)} className="ml-auto text-destructive-ink hover:text-foreground">
             &times;
           </button>
         </div>

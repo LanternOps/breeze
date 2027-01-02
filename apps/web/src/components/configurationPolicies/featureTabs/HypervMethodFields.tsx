@@ -2,7 +2,7 @@ import { i18n } from "@/lib/i18n";
 import { useHypervCheckpointAvailability } from "../../../hooks/useHypervCheckpointAvailability";
 
 const NOTE_CLASS =
-  "rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900";
+  "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink";
 const SELECT_CLASS =
   "mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring";
 

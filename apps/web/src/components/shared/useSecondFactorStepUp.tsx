@@ -356,17 +356,17 @@ export function useSecondFactorStepUp(): {
       data-testid="second-factor-stepup"
       role="group"
       aria-labelledby="second-factor-stepup-heading"
-      className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 focus:outline-none"
+      className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3 focus:outline-none"
     >
       <p id="second-factor-stepup-heading" className="text-sm font-medium">{t('secondFactorStepUp.heading')}</p>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-foreground/70 dark:text-muted-foreground">
         {details.operation === 'recovery_key_reveal'
           ? t('secondFactorStepUp.introRecoveryKeyReveal')
           : t('secondFactorStepUp.introRecoveryCredentialMint')}
       </p>
       {mode === 'enroll' || mode === 'none' ? (
         <>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-foreground/70 dark:text-muted-foreground">
             {mode === 'enroll' ? t('secondFactorStepUp.enrollIntro') : t('secondFactorStepUp.noUsableFactor')}
           </p>
           <a
@@ -380,9 +380,9 @@ export function useSecondFactorStepUp(): {
           </a>
         </>
       ) : (
-        <p className="text-xs text-muted-foreground">{t('secondFactorStepUp.ssoNote')}</p>
+        <p className="text-xs text-foreground/70 dark:text-muted-foreground">{t('secondFactorStepUp.ssoNote')}</p>
       )}
-      {mode === 'passkey' && <p className="text-xs text-muted-foreground">{t('secondFactorStepUp.passkey')}</p>}
+      {mode === 'passkey' && <p className="text-xs text-foreground/70 dark:text-muted-foreground">{t('secondFactorStepUp.passkey')}</p>}
       {mode === 'sms' && !smsSent && (
         <button
           type="button"
@@ -394,7 +394,7 @@ export function useSecondFactorStepUp(): {
           {t('secondFactorStepUp.sendSms')}
         </button>
       )}
-      {mode === 'sms' && smsSent && <p role="status" className="text-xs text-muted-foreground">{t('secondFactorStepUp.smsSent')}</p>}
+      {mode === 'sms' && smsSent && <p role="status" className="text-xs text-foreground/70 dark:text-muted-foreground">{t('secondFactorStepUp.smsSent')}</p>}
       {needsCode && (
         <label className="block text-sm">{mode === 'sms' ? t('secondFactorStepUp.smsCode') : t('secondFactorStepUp.code')}
           <input
@@ -420,7 +420,7 @@ export function useSecondFactorStepUp(): {
                 key={method}
                 type="button"
                 data-testid={`second-factor-stepup-method-${method}`}
-                className="text-sm text-primary underline underline-offset-4 disabled:opacity-50"
+                className="text-sm text-primary-ink underline underline-offset-4 disabled:opacity-50"
                 disabled={busy}
                 onClick={() => chooseMethod(method)}
               >
@@ -436,7 +436,7 @@ export function useSecondFactorStepUp(): {
           <button
             type="button"
             data-testid="second-factor-stepup-other-methods"
-            className="text-sm text-primary underline underline-offset-4 disabled:opacity-50"
+            className="text-sm text-primary-ink underline underline-offset-4 disabled:opacity-50"
             disabled={busy}
             onClick={() => setChoosing(true)}
           >

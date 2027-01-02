@@ -199,12 +199,12 @@ describe('loadDevicePage', () => {
   };
 
   it.each([
-    [403, 'forbidden'], [503, 'timeout'], [400, 'invalid'], [404, 'invalid'],
+    [403, 'forbidden', 'devices:deviceListV2.loadError.forbidden'], [503, 'timeout'], [400, 'invalid'], [404, 'invalid'],
     [401, 'network'], [500, 'network'], [429, 'network'],
-  ])('status %i -> %s, carrying the server message and code', async (status, kind) => {
+  ])('status %i -> %s, carrying the server message and code', async (status, kind, message = 'server says no') => {
     const err = await fail(res({ error: 'server says no', code: 'X_CODE' }, status));
     expect(err).toBeInstanceOf(DeviceListLoadError);
-    expect(err).toMatchObject({ kind, message: 'server says no', status, code: 'X_CODE' });
+    expect(err).toMatchObject({ kind, message, status, code: 'X_CODE' });
   });
 
   it('marks a 400 that names the sort as a refused sort, and only that one', async () => {

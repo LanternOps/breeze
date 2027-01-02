@@ -29,7 +29,7 @@ export function ToggleRow({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${checked ? "bg-emerald-500/80" : "bg-muted"}`}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${checked ? "bg-primary" : "bg-muted"}`}
       >
         <span
           className={`inline-block h-5 w-5 rounded-full bg-white transition ${checked ? "translate-x-5" : "translate-x-1"}`}
@@ -53,7 +53,7 @@ export function FieldError({
     <p
       data-field-error=""
       data-testid={testId}
-      className="mt-1 text-xs text-destructive"
+      className="mt-1 text-xs text-destructive-ink"
     >
       {message}
     </p>

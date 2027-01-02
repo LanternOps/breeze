@@ -9,6 +9,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ReadRegion } from '../shared/states';
@@ -246,6 +247,10 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
   );
 }
 
+/** The signers of the form without the empty rows. */
+const filledSigners = (signers: PamSigner[]) =>
+  signers.map((s) => (typeof s === 'string' ? s.trim() : s)).filter((s) => s !== '');
+
 /** Create/edit modal for a signer group. */
 function PamSignerGroupModal({
   group,
@@ -267,6 +272,11 @@ function PamSignerGroupModal({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const dirty = name !== (group?.name ?? '')
+    || description !== (group?.description ?? '')
+    || JSON.stringify(filledSigners(signers)) !== JSON.stringify(filledSigners(group?.signers ?? []));
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
 
   const nameId = useId();
   const descId = useId();
@@ -298,7 +308,7 @@ function PamSignerGroupModal({
     setError(null);
 
     // The server trims/de-dupes; send the non-blank rows. An object goes back unchanged.
-    const cleaned = signers.map((s) => (typeof s === 'string' ? s.trim() : s)).filter((s) => s !== '');
+    const cleaned = filledSigners(signers);
 
     const payload: Record<string, unknown> = {
       name: name.trim(),
@@ -348,9 +358,10 @@ function PamSignerGroupModal({
   };
 
   return (
+    <>
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={modalTitle}
       labelledBy={titleId}
       maxWidth="lg"
@@ -456,7 +467,7 @@ function PamSignerGroupModal({
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-4">
-          <button type="button" onClick={onClose} className={btnGhostClass}>
+          <button type="button" onClick={requestClose} disabled={submitting} className={btnGhostClass}>
             {t('common:actions.cancel', { defaultValue: 'Cancel' })}
           </button>
           <button
@@ -478,5 +489,7 @@ function PamSignerGroupModal({
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

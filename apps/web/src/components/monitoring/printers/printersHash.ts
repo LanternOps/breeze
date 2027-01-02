@@ -4,7 +4,8 @@
 //   #usage&period=custom&from=2026-11-01&to=2026-11-30
 //
 // `filters` and `q`, and the old `state`, are the filter bar's (`useListFilterHash`);
-// `sort`, `page` and `size` are the supplies list's (`ObjectList`).
+// `sort`, `page` and `size` are the supplies list's (`ObjectList`), and `usage.page` is
+// the page of the usage table: a visit to the other tab keeps the place in both.
 // Built on the shared parser/writer in lib/hashParams.ts. The parser ignores
 // unknown keys and invalid values and falls back to the defaults; the writer
 // drops default values and keeps keys it does not own.
@@ -23,6 +24,8 @@ export type PrintersHashState = {
 
 export const PRINTERS_TABS: readonly PrintersTab[] = ['supplies', 'usage'];
 export const USAGE_PERIODS: readonly UsagePeriod[] = ['last30', 'thisMonth', 'lastMonth', 'last90', 'custom'];
+
+const USAGE_PAGE = 'usage.page';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,8 +72,17 @@ export function parsePrintersSite(hash: string): string | null {
 
 /** The hash (no leading `#`) with the site removed, and the page, a place in that site's printers; everything else kept. */
 export function printersWithoutSite(hash: string): string {
-  return writeHashKeys(hash, { site: null, page: null }, PRINTERS_TABS).replace(/^#/, '');
+  return writeHashKeys(hash, { site: null, page: null, [USAGE_PAGE]: null }, PRINTERS_TABS).replace(/^#/, '');
 }
+
+/** The page of the usage table that the hash names. */
+export function parseUsagePage(hash: string): number {
+  const page = Number(parseHashGrammar(hash, PRINTERS_TABS).params[USAGE_PAGE]?.[0]);
+  return Number.isSafeInteger(page) && page > 1 ? page : 1;
+}
+
+export const writeUsagePage = (hash: string, page: number): string =>
+  writeHashKeys(hash, { [USAGE_PAGE]: page > 1 ? [String(page)] : null }, PRINTERS_TABS);
 
 function withTab(hash: string, tab: PrintersTab): string {
   const parts = hash.replace(/^#/, '').split('&').filter((p) => p !== '');
@@ -84,7 +96,7 @@ function withTab(hash: string, tab: PrintersTab): string {
 /**
  * Rewrite only the printer-owned keys named in `next` (default values are
  * removed) and keep everything else in `current` untouched. Another site is
- * another list, so it starts at page 1.
+ * another list, so it starts at page 1, as the usage table does with another period.
  */
 export function writePrintersHash(current: string, next: Partial<PrintersHashState>): string {
   const owned: Record<string, string[] | null> = {};
@@ -92,6 +104,7 @@ export function writePrintersHash(current: string, next: Partial<PrintersHashSta
     owned.site = next.filters.siteId ? [next.filters.siteId] : null;
     owned.page = null;
   }
+  if (next.filters !== undefined || next.period !== undefined || next.from !== undefined || next.to !== undefined) owned[USAGE_PAGE] = null;
   if (next.period !== undefined) owned.period = next.period === 'last30' ? null : [next.period];
   if (next.from !== undefined) owned.from = next.from ? [next.from] : null;
   if (next.to !== undefined) owned.to = next.to ? [next.to] : null;

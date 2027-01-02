@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { i18n } from '@/lib/i18n';
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
 import { Dialog } from './Dialog';
 import { Drawer } from './Drawer';
@@ -470,10 +471,10 @@ describe('ToastContainer bottom anchor (#2151)', () => {
     expect(container.style.top).toBe('var(--breeze-toast-top, auto)');
     expect(container.style.left).toBe('var(--breeze-toast-left, auto)');
     expect(container.className).not.toContain('right-6');
-    // 280px wide at least, unless the screen is narrower than that beside the
-    // stack's right edge. Not a percentage: the shrink-wrapped stack would
+    // 280px wide at least, unless the screen leaves less with the stack's room
+    // at both sides. Not a percentage: the shrink-wrapped stack would
     // resolve it against itself and let a short toast fall below 280px.
-    expect(screen.getByTestId('toast').style.minWidth).toBe('min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))');
+    expect(screen.getByTestId('toast').style.minWidth).toBe('min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1.5rem))');
   });
 
   it('duration 0 keeps the toast until dismissed and copyValue renders a copyable field (#9603)', () => {
@@ -606,4 +607,15 @@ describe('ToastContainer live regions', () => {
     const warning = screen.getAllByTestId('toast-action').find((button) => button.closest('[role="status"]'))!;
     expect(warning).toHaveClass('text-primary');
   });
+});
+
+it('makes the message again in the language that arrives later', async () => {
+  _resetToastQueueForTests();
+  render(<ToastContainer />);
+  act(() => showToast({ type: 'error', message: 'No answer came within the time limit. Try again.', messageNow: () => i18n.t('common:loadErrors.timeout') }));
+  expect(screen.getByTestId('toast')).toHaveTextContent('No answer came within the time limit. Try again.');
+  i18n.addResourceBundle('de-DE', 'common', { loadErrors: { timeout: 'Keine Antwort' } });
+  await act(async () => { await i18n.changeLanguage('de-DE'); });
+  expect(screen.getByTestId('toast')).toHaveTextContent('Keine Antwort');
+  await act(async () => { await i18n.changeLanguage('en'); });
 });

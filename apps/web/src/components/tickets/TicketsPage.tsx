@@ -42,6 +42,7 @@ import { hasPermission, usePermissions } from '../../lib/permissions';
 import { useReadRights } from '../dashboard/useReadRights';
 import { useQueueKeyboard } from './useQueueKeyboard';
 import { formatRelative, NEUTRAL_CHIP_TEXT, slaState, ticketDisplayNumber, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { onTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { useUiStore } from '../../stores/uiStore';
@@ -51,6 +52,7 @@ import { TICKET_FOCUS_SUBJECT_ID } from './TicketFocusHeader';
 import { useTicketRowActions } from './ticketRowActions';
 import { SortedByDueDate } from './TicketRowSummary';
 import { assignTicketToMe, deleteTicket } from './ticketRowRequests';
+import { useOptionList } from './useOptionList';
 import { UNCHANGED, categoryRefusal, showBulkOutcomeToast, withLeftOut, type BulkResult, type LeftOut } from './ticketBulkOutcome';
 import {
   NO_BULK_CHOICE, bulkQuestionTitle, bulkTargetsNote, chosenBulkChange, hasBulkValue,
@@ -69,6 +71,7 @@ import { formatNumber } from '@/lib/i18n/format';
 const stripHash = (hash: string): string => hash.replace(/^#/, '');
 
 const TICKET_READS = ['tickets'] as const;
+const NO_CATEGORIES: never[] = [];
 // `#site=<id>` (#14528): the queue lists only tickets on that site's devices.
 // The site resolves, and the header switches to its organization, before the
 // queue reads anything (spec 2026-12-19 §4.4).
@@ -104,11 +107,6 @@ function queueAnnouncement(ticket: TicketSummary, config: TicketConfig | null, t
   return slaText
     ? t('ticketsPage.announce.ticketWithSla', { ...parts, sla: slaText })
     : t('ticketsPage.announce.ticket', parts);
-}
-
-function translatedStatusLabel(config: TicketConfig | null, status: TicketStatus, t: TFunction): string {
-  const systemRow = config?.statuses.find((s) => s.coreStatus === status && s.isSystem);
-  return systemRow?.name ?? t(/* i18n-dynamic */ `ticketsPage.status.${status}`);
 }
 
 const isClosedStatus = (status: TicketStatus): boolean => status === 'resolved' || status === 'closed';
@@ -194,7 +192,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const [stats, setStats] = useState<{ open: number; unassigned: number; mine: number; breached: number; atRisk?: number } | null>(null);
   const [loading, setLoading] = useState(true);
   // `title`: what could not be read; under a refused site, that it is the site.
-  const [error, setError] = useState<LoadError & { title: string }>();
+  const [error, setError] = useState<LoadError & { titleKey: 'ticketsPage.loadFailed' | 'common:shared.siteScope.forbidden' | 'common:shared.siteScope.notFound' }>();
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site holds them until the user removes it.
   // The page's own hash naming a site the hook has not taken up yet (Back to a
@@ -230,10 +228,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const siteFilter = siteFromHash.siteId;
   const siteHeld = !siteFromHash.canRead || (queueHash.siteId !== undefined && siteFilter === undefined);
   const siteNamed = siteStatus !== 'none' && siteStatus !== 'reading';
-  const [categories, setCategories] = useState<Array<{ id: string; name: string; isActive?: boolean }>>([]);
+  // Filter options load once reads are allowed (under a site, once the header
+  // shows its organization); a field of the ticket says when its list could not be read.
+  const mayReadOptions = !siteHeld && ticketsRead === 'ask';
+  const categoryList = useOptionList<{ id: string; name: string; isActive?: boolean }>(mayReadOptions ? '/ticket-categories' : null);
+  const categories = categoryList.rows ?? NO_CATEGORIES;
   const activeCategories = useMemo(() => categories.filter((cat) => cat.isActive !== false), [categories]);
   // null = assignee select hidden (e.g. caller lacks USERS_READ); graceful degradation, no error UI.
-  const [assignees, setAssignees] = useState<UserOption[] | null>(null);
+  const { rows: assignees, readAgain: readAssigneesAgain } = useOptionList<UserOption>(mayReadOptions ? '/users' : null);
   // Bulk selection (UI brief §6): checkbox column + slide-up action bar.
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(new Set());
   // The board's active row (roving focus): j/k move it, Enter opens it.
@@ -270,31 +272,6 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const savedScroll = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const fillHeight = useFillAvailableHeight(rootRef);
-
-  // Filter options load once reads are allowed (under a site, once the header
-  // shows its organization); failures degrade per-select (not critical path).
-  useEffect(() => {
-    if (siteHeld || ticketsRead !== 'ask') return;
-    let cancelled = false;
-    const readJson = async (res: Response): Promise<unknown> => (res.ok ? res.json() : null);
-    void (async () => {
-      const [catRes, userRes] = await Promise.allSettled([
-        fetchWithAuth('/ticket-categories').then(readJson),
-        fetchWithAuth('/users').then(readJson)
-      ]);
-      if (cancelled) return;
-      if (catRes.status === 'fulfilled' && catRes.value) {
-        const body = catRes.value as { data?: Array<{ id: string; name: string; isActive?: boolean }> };
-        setCategories(body.data ?? []);
-      }
-      if (userRes.status === 'fulfilled' && userRes.value) {
-        const body = userRes.value as { data?: UserOption[] };
-        const rows = Array.isArray(body) ? body : body.data;
-        if (Array.isArray(rows)) setAssignees(rows.filter((u) => u.id));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [siteHeld, ticketsRead]);
 
   // The /tickets query for the current tab + filters, without the page; null on the
   // review tab, which isn't a ticket query (InboundReviewQueue loads its own data).
@@ -345,7 +322,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         setTickets([]);
         setTotal(null);
         setLoadedQuery(null);
-        setError(ticketsRead === 'refused' ? { kind: 'forbidden', retryable: false, title: stableT('ticketsPage.loadFailed') } : undefined);
+        setError(ticketsRead === 'refused' ? { kind: 'forbidden', retryable: false, titleKey: 'ticketsPage.loadFailed' } : undefined);
         setLoading(ticketsRead === 'wait');
         return;
       }
@@ -384,8 +361,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       const ofSite = refused && new URLSearchParams(ticketQuery).has('siteId');
       setError({
         ...failure,
-        title: stableT(!ofSite ? 'ticketsPage.loadFailed'
-          : failure.kind === 'forbidden' ? 'common:shared.siteScope.forbidden' : 'common:shared.siteScope.notFound'),
+        titleKey: !ofSite ? 'ticketsPage.loadFailed'
+          : failure.kind === 'forbidden' ? 'common:shared.siteScope.forbidden' : 'common:shared.siteScope.notFound',
       });
     } finally {
       if (seq === fetchSeq.current) {
@@ -1104,8 +1081,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     return count > 0 ? ` ${t('ticketsPage.someNotOnPage', { count })}` : '';
   };
   const listError = (testId: string) => error && (error.kind === 'forbidden' && siteFilter
-    ? <AccessDenied message={error.title} testId={testId} />
-    : <LoadErrorState error={error} title={error.title} onRetry={() => void fetchTickets()} testId={testId} />);
+    ? <AccessDenied message={t(/* i18n-dynamic */ error.titleKey)} testId={testId} />
+    : <LoadErrorState error={error} title={t(/* i18n-dynamic */ error.titleKey)} onRetry={() => void fetchTickets()} testId={testId} />);
   const pager = (
     <ListPager
       page={page}
@@ -1120,7 +1097,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   );
 
   return (
-    <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-print={inFocus ? 'whole' : undefined} data-testid="tickets-page">
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-print="whole" data-testid="tickets-page">
       {/* Outside the board, which is hidden in focus: j/k on the board and
           every ticket opened (from the board, j/k in focus, the next-ticket
           offer) are announced here. */}
@@ -1361,7 +1338,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 <p role="status" className="flex items-center gap-2 text-sm" data-testid="tickets-moved-to-closed">
                   <span>
                     {t('ticketsPage.movedToClosed.message', {
-                      status: focused.statusName || translatedStatusLabel(config, focused.status, t),
+                      status: ticketStatusName(t, focused.status, focused.statusName, config),
                       tab: t('ticketsPage.tabs.closed'),
                     })}
                   </span>
@@ -1400,6 +1377,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 refreshToken={paneRefresh}
                 assignees={assignees}
                 categories={activeCategories}
+                readListAgain={{ assignees: readAssigneesAgain, categories: categoryList.readAgain }}
                 onTicketPatched={onWorkbenchPatched}
                 onDeleted={onWorkbenchDeleted}
                 onMerged={onWorkbenchMerged}

@@ -539,6 +539,7 @@
       "selectedGroups": "{{count}} Gruppen ausgewählt",
       "noGroups": "Keine Gerätegruppen verfügbar",
       "deviceCount": "{{count}} Geräte",
+      "groupOverLimit": "Mehr als die {{max}} Geräte, die eine Anfrage erreicht",
       "dynamic": "Dynamisch",
       "savedGroupNotSelected": "„{{name}}“ wurde als Gerätegruppe gespeichert, aber nicht ausgewählt: Das Ziel ist weiterhin dieser Filter.",
       "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen.",
@@ -822,6 +823,7 @@
       "switching": "Wird gewechselt…",
       "organizations": "Organisationen",
       "noneAvailable": "Keine Organisationen verfügbar",
+      "notLoaded": "Die Organisationen konnten nicht geladen werden.",
       "status": {
         "active": "Aktiv",
         "trial": "Testphase",
@@ -839,6 +841,7 @@
       "noSelection": "Organisation auswählen",
       "searchOrganizations": "Organisationen durchsuchen…",
       "noMatches": "Keine passenden Organisationen",
+      "unknown": "Unbekannte Organisation",
       "legacyFilterNotice": "Die Organisationsfilterung folgt jetzt der Kopfzeilen-Auswahl.",
       "recent": "Zuletzt",
       "pane": {
@@ -1028,6 +1031,7 @@
       "pinSaveFailed": "Die angehefteten Seiten konnten nicht gespeichert werden",
       "containsCurrentPage": "Enthält die aktuelle Seite",
       "pinHint": "Zeigen Sie unten auf eine Seite, um sie anzuheften.",
+      "apiUnavailable": "API nicht erreichbar",
       "approvalsUnknown": "Genehmigungen konnten nicht geprüft werden",
       "alertsUnknown": "Warnungen konnten nicht geprüft werden",
       "ticketsUnknown": "Tickets konnten nicht geprüft werden"
@@ -3552,6 +3556,9 @@
       "toolbarLabel": "Sammelaktionen",
       "more": "Weitere Sammelaktionen",
       "overCap": "{{action}} ist auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
+      "overCapAll": "Deaktivierte Aktionen sind auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
+      "overCapRest": "Deaktivierte Aktionen ohne eigene Begründung sind auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
+      "offReason": "Deaktivierte Aktionen: {{reason}}",
       "belowMin": "{{action}} erfordert mindestens {{min}} infrage kommende Zeilen.",
       "noneEligible": "{{action}} ist auf keine der ausgewählten Zeilen anwendbar.",
       "skipped": "{{skipped}} von {{selected}} ausgewählten Zeilen werden übersprungen.",
@@ -3847,7 +3854,9 @@
     "forbidden": "Sie sind nicht berechtigt, diese Daten anzuzeigen.",
     "tooManyRequests": "Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "server": "Serverfehler – bitte versuchen Sie es später erneut.",
-    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten."
+    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten.",
+    "name": "Name konnte nicht geladen werden",
+    "timeout": "Innerhalb der Zeitgrenze kam keine Antwort. Versuchen Sie es erneut."
   },
   "aiToolNames": {
     "operator_plan": "KI-Aufgabenplan",

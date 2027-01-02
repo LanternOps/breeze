@@ -136,7 +136,7 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
             {onToggleSelect && (
               // With no pointer to hover with the box always shows, and the whole
               // gutter takes the tap: beside a 16px box it would open the ticket.
-              <label className="pointer-events-none absolute inset-y-0 left-0 z-10 flex w-9 items-center pl-3 [@media(hover:none)]:pointer-events-auto">
+              <label className="print:hidden pointer-events-none absolute inset-y-0 left-0 z-10 flex w-9 items-center pl-3 [@media(hover:none)]:pointer-events-auto">
                 <input
                   type="checkbox"
                   tabIndex={-1}

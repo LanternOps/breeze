@@ -1,3 +1,4 @@
+import { hashAsks, expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -442,4 +443,67 @@ it('stays open on Escape while its request is under way', async () => {
   expect(fetchMock).toHaveBeenCalled();
   await userEvent.keyboard('{Escape}');
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('PatchApprovalModal asks before it closes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'partner-1', orgId: null });
+  });
+  const setUp = () => {
+    const onClose = vi.fn();
+    const view = render(<PatchApprovalModal open patch={PATCH} onClose={onClose} />);
+    return { ...view, window: { named: 'Review Patch', onClose, cancel: () => screen.getByRole('button', { name: 'Cancel' }) } };
+  };
+  const notes = () => screen.getByLabelText(/Notes/i);
+
+  it('with typed notes or another date, and not for a choice or the suggested date', async () => {
+    const { window } = setUp();
+    fireEvent.click(screen.getByTestId('patch-approval-action-defer'));
+    expectClosesFreely(window);
+    const until = screen.getByLabelText<HTMLInputElement>(/Defer Until/i);
+    const suggested = until.value;
+    fireEvent.change(until, { target: { value: '2099-04-08T09:00' } });
+    await expectAsks(window);
+    fireEvent.change(until, { target: { value: suggested } });
+    expectClosesFreely(window);
+    fireEvent.change(notes(), { target: { value: 'Breaks printing' } });
+    await expectAsks(window);
+  });
+
+  it('asks nothing while it is closed or opened again', () => {
+    const { window, rerender } = setUp();
+    fireEvent.change(notes(), { target: { value: 'Breaks printing' } });
+    rerender(<PatchApprovalModal open={false} patch={PATCH} onClose={window.onClose} />);
+    expect(pageAsks()).toBe(false);
+    rerender(<PatchApprovalModal open patch={PATCH} onClose={window.onClose} />);
+    expectClosesFreely(window);
+  });
+
+  it('stays while it is sent, and keeps the notes after a refusal', async () => {
+    const { window } = setUp();
+    let answer = (_: Response) => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    fireEvent.change(notes(), { target: { value: 'Breaks printing' } });
+    fireEvent.click(screen.getByTestId('patch-approval-action-decline'));
+    fireEvent.click(screen.getByTestId('patch-approval-submit'));
+    expectStays(window);
+    answer(makeJsonResponse({ error: 'No' }, false));
+    await waitFor(() => expect(notes()).toBeEnabled());
+    expect(notes()).toHaveValue('Breaks printing');
+    await expectAsks(window);
+  });
+});
+
+it('Back asks on a device, and on the Patches page only for another ring', async () => {
+  const RING = '11111111-1111-4111-8111-111111111111';
+  getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'partner-1', orgId: null });
+  render(<PatchApprovalModal open patch={PATCH} onClose={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText(/Notes/i), { target: { value: 'Breaks printing' } });
+  window.history.replaceState({}, '', '/devices/d-1');
+  expect(await hashAsks('patches', 'overview')).toBe(true);
+  window.history.replaceState({}, '', '/patches');
+  expect(await hashAsks('patches/p-1', 'patches')).toBe(false);
+  expect(await hashAsks(`patches&ring=${RING}`, 'patches')).toBe(true);
+  window.history.replaceState({}, '', '/');
 });

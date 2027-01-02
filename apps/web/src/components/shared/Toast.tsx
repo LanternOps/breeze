@@ -13,6 +13,8 @@ import { useToastPhonePlace } from './useToastPhonePlace';
 interface ToastData {
   id: string;
   message: string;
+  /** `message` made again at each drawing. For a read that fails while the page comes up, before the person's language is there. */
+  messageNow?: () => string;
   detail?: string;
   type: 'success' | 'error' | 'undo' | 'warning' | 'info';
   onUndo?: () => void;
@@ -181,6 +183,8 @@ interface ToastItemProps {
   onLeaveWithFocus: () => void;
 }
 
+const ROOM = 'calc(100vw - var(--breeze-toast-right, 1.5rem) - 1.5rem)';
+
 function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: ToastItemProps) {
   const { t } = useTranslation('common');
   const isError = toast.type === 'error';
@@ -237,7 +241,8 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
   );
   // Beside a detail or a long message the button would leave the text a narrow column.
   const labelChars = (toast.action?.label.length ?? 0) + (undoButton ? t('shared.toast.undo').length : 0);
-  const buttonUnderText = Boolean(toast.detail) || toast.message.length + labelChars > ONE_ROW_CHARS;
+  const message = toast.messageNow?.() ?? toast.message;
+  const buttonUnderText = Boolean(toast.detail) || message.length + labelChars > ONE_ROW_CHARS;
 
   return (
     <div
@@ -262,10 +267,9 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
             ? 'bg-card border-warning/50'
             : 'bg-card'
       }`}
-      // 280px, or what the screen leaves beside the stack's right edge (a
-      // phone-width dock moves that edge in). Not a percentage: the
-      // shrink-wrapped stack would resolve it against itself.
-      style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400, order }}
+      // At most what the screen leaves with the stack's usual room on the left as
+      // well. Not a percentage: the shrink-wrapped stack would resolve it against itself.
+      style={{ minWidth: `min(280px, ${ROOM})`, maxWidth: `min(400px, ${ROOM})`, order }}
     >
       {isError ? (
         <XCircle className="h-4 w-4 shrink-0" />
@@ -278,7 +282,7 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
       )}
       <span className={`min-w-0 flex-1 text-sm [overflow-wrap:anywhere] ${isError ? '' : 'text-foreground'}`}>
         <span id={messageId}>
-          {toast.message}
+          {message}
           {toast.detail && (
             <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
           )}

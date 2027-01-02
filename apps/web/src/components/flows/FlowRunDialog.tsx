@@ -33,6 +33,7 @@ export function FlowRunDialog({
   flow,
   earlierOrgId,
   onClose,
+  closesOnHash,
   onSendingChange,
 }: {
   open: boolean;
@@ -40,6 +41,8 @@ export function FlowRunDialog({
   /** For a run that is started again: the organization it was for, proposed in place of the one in the header. */
   earlierOrgId?: string;
   onClose: () => void;
+  /** False where the dialog stays over another tab of its page: Back then does not ask about its text. */
+  closesOnHash?: false;
   /** True from Start until a refusal, or until the page of the new run is there. */
   onSendingChange?: (sending: boolean) => void;
 }) {
@@ -72,6 +75,7 @@ export function FlowRunDialog({
     dirty: open && (chosenOrgId !== proposedOrgId || Object.values(values).some((v) => (typeof v === 'string' ? v.trim() !== '' : v))),
     busy: submitting,
     onClose,
+    closesOnHash,
   });
   const ownOrg = partnerWide ? undefined : organizations.find((o) => o.id === flow.orgId)?.name;
 

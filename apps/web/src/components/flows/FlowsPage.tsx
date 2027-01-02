@@ -122,9 +122,9 @@ export default function FlowsPage() {
           if (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError') throw err;
           // The error takes the old rows away as well.
           if (!wasReplaced(signal)) showStatus(q.status);
-          // A failed LIST is not "you have no flows", and a refusal is not a fault: say which.
+          // A failed LIST is not "you have no flows", and a refusal is not a fault: the list says which, in its own words.
           const failure = loadErrorFromThrown(err);
-          throw failure && failure.kind !== 'forbidden' ? { ...failure, message: t('errors.loadFailed') } : failure;
+          throw failure && { ...failure, message: undefined };
         }
       },
     }),
@@ -164,7 +164,7 @@ export default function FlowsPage() {
             {/* W05 (#5220): a monthly cap refuses runs without pausing the flow, so the list says so. */}
             {flow.lastAdmissionRefusal && (
               <span
-                className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-warning-ink"
                 title={t(/* i18n-dynamic */ `usage.refused.${flow.lastAdmissionRefusal.code}`)}
                 data-testid={`flow-refused-${flow.id}`}
               >

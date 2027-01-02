@@ -65,6 +65,11 @@ describe('InvoiceEditor — autosave hint + last-saved indicator', () => {
     // …but nothing has saved yet this session — the indicator renders nothing at
     // all (never an empty "Saved" line) rather than blocking anything.
     expect(screen.queryByTestId('invoice-editor-last-saved')).not.toBeInTheDocument();
+    // Its room is there all the same, unseen and unsaid, so that the first save moves nothing below it.
+    const room = screen.getByTestId('invoice-editor-last-saved-room');
+    expect(room).toHaveClass('invisible');
+    expect(room).toHaveAttribute('aria-hidden', 'true');
+    expect(room).toHaveTextContent(/^Saved .*\d/);
 
     const textarea = screen.getByTestId('invoice-notes');
     fireEvent.change(textarea, { target: { value: 'Thanks for your business' } });
@@ -75,6 +80,7 @@ describe('InvoiceEditor — autosave hint + last-saved indicator', () => {
     resolvePatch(json({ data: {} }));
 
     await waitFor(() => expect(screen.getByTestId('invoice-editor-last-saved')).toHaveTextContent(/Saved/));
+    expect(screen.getByTestId('invoice-editor-last-saved').parentElement).toBe(room.parentElement);
     expect(screen.getByTestId('invoice-editor-last-saved')).not.toHaveTextContent('Saving');
   });
 

@@ -100,9 +100,9 @@ const STATUS_CLASS = 'flex items-center gap-2 rounded-full border bg-card px-4 p
 
 function SaveStatus({ unsaved, label, onOpenDetails }: { unsaved: boolean; label: string; onOpenDetails?: () => void }): ReactNode {
   const icon = unsaved ? (
-    <AlertTriangle aria-hidden="true" className="h-4 w-4 text-amber-500" />
+    <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warning-ink" />
   ) : (
-    <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-emerald-500" />
+    <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-success-ink" />
   );
   return unsaved && onOpenDetails ? (
     <button

@@ -268,7 +268,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
               onClick={() => (compact ? setCompactRange(range) : setFilters({ perfRange: range }))}
               className={`rounded-md border px-3 py-1.5 text-sm font-medium transition ${
                 timeRange === range
-                  ? 'border-primary bg-primary/10 text-primary'
+                  ? 'border-primary bg-primary/10 text-primary-ink'
                   : 'border-muted text-muted-foreground hover:border-muted-foreground hover:text-foreground'
               }`}
             >

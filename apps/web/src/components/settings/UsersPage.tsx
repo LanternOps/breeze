@@ -10,6 +10,8 @@ import { useCanMoveToOrg } from './moveToOrg';
 import OrgAccessFields, { type OrgAccessLevel } from './OrgAccessFields';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { isLostAnswer } from '@/lib/useLostAnswer';
 import { useOrgStore } from '../../stores/orgStore';
@@ -73,7 +75,8 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('usersPage.errors.fetchUsers'));
   // Distinct from `error`: a 403 is a permission denial, not a transient load
   // failure, so it renders the access-denied state (no misleading retry button).
   const [forbidden, setForbidden] = useState(false);
@@ -129,7 +132,7 @@ export default function UsersPage() {
           setForbidden(true);
           return null;
         }
-        throw new Error(t('usersPage.errors.fetchUsers'));
+        throw new HttpError(response.status, response.statusText);
       }
       const data = await response.json();
       if (read !== readRef.current) return null;
@@ -139,7 +142,7 @@ export default function UsersPage() {
       setUsers(rows);
       return rows;
     } catch (err) {
-      if (read === readRef.current && !quiet) setError(err instanceof Error ? err.message : t('usersPage.errors.generic'));
+      if (read === readRef.current && !quiet) setError(err);
       return null;
     } finally {
       if (read === readRef.current) setLoading(false);

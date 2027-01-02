@@ -206,7 +206,7 @@ describe('ConsentForm', () => {
 
     const executeScope = await screen.findByText(/Run high-risk actions on devices/);
     expect(executeScope).toBeTruthy();
-    expect(executeScope.className).toContain('text-red-700');
+    expect(executeScope.className).toContain('text-destructive-ink');
   });
 
   it('shows the tenant picker only when more than one partner is available', async () => {

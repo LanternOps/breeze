@@ -289,7 +289,7 @@ describe('Cloud Backup: typed text is not lost without a question', () => {
     expect(question()).toBeNull();
   });
 
-  it('does not close another form, or its place in the address, when a save ends after Back', async () => {
+  it('does not close another form, or its place in the address, when a save ends after the tab was left', async () => {
     lists['/c2c/configs'] = [CONFIG, { ...CONFIG, id: 'cfg-2', name: 'Files' }];
     const save = deferred<Response>();
     const read = fetchMock.getMockImplementation()!;
@@ -298,7 +298,13 @@ describe('Cloud Backup: typed text is not lost without a question', () => {
     render(<C2CDashboard />);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Mail' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // The window stays while it is sent, and nothing is asked.
     await goTo('#jobs');
+    expect(screen.queryByTestId('settings-discard-confirm')).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(window.location.hash).toContain('config=cfg-1');
+    fireEvent.click(screen.getByTestId('c2c-tab-more'));
+    fireEvent.click(screen.getByTestId('c2c-tab-jobs'));
     await act(async () => void fireEvent.click(screen.getByTestId('settings-discard-confirm')));
     await screen.findByTestId('c2c-jobs-list');
     await goTo('#configs&config=cfg-2');

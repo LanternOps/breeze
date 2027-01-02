@@ -72,4 +72,21 @@ describe('AiQualityTable', () => {
     expect(cells).toEqual(['0', no, '0%', '0%', no, no, no, no, no]);
     expect(screen.getByTestId('ai-quality-flag-total').textContent).toBe('0%');
   });
+  it.each([[200, false], [201, true]])('%i rows from the server: cut is %s, and no more than 200 are shown', async (count, cut) => {
+    const m = {
+      invocations: 1, costCents: 1, refusals: 0, refusalRate: 0, refusedToolBatches: 0, refusedToolBatchRate: 0,
+      failovers: 0, failoverRate: 0, conversations: 1, costPerConversationCents: 1, sessions: 1, flagged: 0, autoFlagged: 0,
+      flagRate: 0, switchedAway: 0, continued: 0, leftRate: 0, resolvedSessions: 0, medianTurnsToResolution: null,
+      agentRuns: 0, agentRunsCompleted: 0, agentCompletionRate: null,
+    };
+    fetchWithAuth.mockResolvedValue(jsonRes({
+      groupBy: 'model', from: '2026-10-01', to: '2026-10-17', orgId: null,
+      rows: Array.from({ length: count }, (_, i) => ({ ...m, key: `m${i}`, label: `Model ${i}`, connectionName: null })),
+      totals: m, sources: { failovers: true, continuations: true },
+    }));
+    render(<AiQualityTable groupBy="model" orgId={null} from="" to="" onRange={vi.fn()} />);
+    await screen.findByTestId('ai-quality-table');
+    expect(screen.queryByTestId('ai-quality-truncated') !== null).toBe(cut);
+    expect(screen.queryByTestId('ai-quality-row-m200')).toBeNull();
+  });
 });

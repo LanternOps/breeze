@@ -539,6 +539,7 @@
       "selectedGroups": "{{count}} grupos seleccionados",
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
+      "groupOverLimit": "Más de los {{max}} dispositivos que alcanza una solicitud",
       "dynamic": "Dinámico",
       "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
       "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo.",
@@ -822,6 +823,7 @@
       "switching": "Cambiando…",
       "organizations": "Organizaciones",
       "noneAvailable": "No hay organizaciones disponibles",
+      "notLoaded": "No se pudieron cargar las organizaciones.",
       "status": {
         "active": "Activo",
         "trial": "Prueba",
@@ -839,6 +841,7 @@
       "noSelection": "Seleccionar organización",
       "searchOrganizations": "Buscar organizaciones…",
       "noMatches": "Ninguna organización coincide",
+      "unknown": "Organización desconocida",
       "legacyFilterNotice": "El filtrado por organización ahora sigue el selector del encabezado.",
       "recent": "Recientes",
       "pane": {
@@ -1028,6 +1031,7 @@
       "pinSaveFailed": "No se pudieron guardar las páginas fijadas",
       "containsCurrentPage": "Contiene la página actual",
       "pinHint": "Apunte a una página de abajo para fijarla.",
+      "apiUnavailable": "API no disponible",
       "approvalsUnknown": "No se pudieron consultar las aprobaciones",
       "alertsUnknown": "No se pudieron consultar las alertas",
       "ticketsUnknown": "No se pudieron consultar los tickets"
@@ -3552,6 +3556,9 @@
       "toolbarLabel": "Acciones masivas",
       "more": "Más acciones masivas",
       "overCap": "{{action}} admite hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
+      "overCapAll": "Las acciones desactivadas admiten hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
+      "overCapRest": "Las acciones desactivadas sin motivo indicado admiten hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
+      "offReason": "Acciones desactivadas: {{reason}}",
       "belowMin": "{{action}} requiere al menos {{min}} aptas.",
       "noneEligible": "{{action}} no se aplica a ninguna de las filas seleccionadas.",
       "skipped": "Se omitirán {{skipped}} de las {{selected}} seleccionadas.",
@@ -3847,7 +3854,9 @@
     "forbidden": "No tiene permiso para ver estos datos.",
     "tooManyRequests": "Demasiadas solicitudes: espere un momento y vuelva a intentarlo.",
     "server": "Error del servidor: vuelva a intentarlo más tarde.",
-    "invalidResponse": "Se recibió una respuesta no válida del servidor."
+    "invalidResponse": "Se recibió una respuesta no válida del servidor.",
+    "name": "No se pudo cargar el nombre",
+    "timeout": "No llegó ninguna respuesta dentro del límite de tiempo. Vuelva a intentarlo."
   },
   "aiToolNames": {
     "operator_plan": "Plan de tarea de IA",

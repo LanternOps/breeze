@@ -11,6 +11,8 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { gotNoAnswer } from './shared/lostDraft';
+import { SECOND_LOOK_MS } from './shared/secondLook';
 import { useReadAgain } from './shared/useReadAgain';
 import { usePdfDownload } from './shared/usePdfDownload';
 import { useAfterRemovals, type SendRemovals } from './shared/pendingRemovals';
@@ -21,6 +23,9 @@ import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendCom
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
 import { invoiceTotalsAtRate } from './invoiceTotals';
 import { useStableT } from '@/lib/i18n/useStableT';
+
+/** "Issue & send": the invoice was issued, and then the mail server said no. */
+const issuedButRefused = (code?: string) => code === 'EMAIL_REFUSED' || code === 'EMAIL_REFUSED_RETRYING';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -123,11 +128,20 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // composer IS the confirmation.
   const [resendOpen, setResendOpen] = useState(false);
   const [resending, setResending] = useState(false);
+  /** The invoice was issued, and the mail server refused the e-mail: the reason, in the window that stays. */
+  const [mailRefused, setMailRefused] = useState<string | null>(null);
+  /** A first e-mail had no answer: a slow mail server may still send it. Said until the invoice shows one. */
+  const [mailLost, setMailLost] = useState(false);
   const [copyingLink, setCopyingLink] = useState(false);
   // Null until read, and when it could not be read: the composer says so.
   const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState<boolean | null>(null);
   const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
   useReadAgain(stale, refresh);
+  /** The server may still be at work when a request ends without an answer: one more read before the button is free. */
+  const lookAgain = useCallback(async () => {
+    await new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); });
+    await refresh();
+  }, [refresh]);
 
   const isDraft = invoice.status === 'draft';
   // An invoice with no customer-visible line can't be issued.
@@ -173,12 +187,16 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       : code === 'SOURCE_NOT_FOUND' ? stableT('invoiceActions.refused.notFound')
       : approval(code));
     // A refusal that names lines opens a dialog with them, so it is not toasted as well.
-    const quiet = (status: number, code?: string, body?: unknown) => isUnknownOutcome(status, code, body) || refusedLines(invoice.id, lines, code, body) !== null;
+    const quiet = (status: number, code?: string, body?: unknown) => isUnknownOutcome(status, code, body) || (alsoSend && issuedButRefused(code)) || refusedLines(invoice.id, lines, code, body) !== null;
     const answer = sourceAnswer.current;
     setIssuing(true);
+    setMailRefused(null);
+    setMailLost(false);
+    setResendOpen(false);
     let done = false;
     let askAgain = false;
     let turnedDown = false;
+    let unknown = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -220,11 +238,17 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         done = true;
       }
     } catch (err) {
-      reportActionError(err, stableT('invoiceActions.issueError'));
+      unknown = reportActionError(err, stableT('invoiceActions.issueError'));
       if (err instanceof ActionError) {
         askAgain = err.code === 'TIME_ENTRY_CHANGED';
         turnedDown = err.status >= 400 && err.status < 500;
         setRefused(refusedLines(invoice.id, lines, err.code, err.body));
+        if (alsoSend && issuedButRefused(err.code)) {
+          // The server issues first. The read below makes this an issued invoice, and the
+          // same window then belongs to "Send": what was typed stays, and nothing is issued again.
+          setMailRefused(`${stableT('invoiceActions.issueSuccess')}. ${err.message}`);
+          setResendOpen(true);
+        }
       }
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
@@ -235,11 +259,13 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
+      if (unknown) await lookAgain();
+      if (unknown && alsoSend) setMailLost(true);
       setIssuing(false);
     }
     // Something changed after the question: it is asked once more, with what is so now.
     if (askAgain) (alsoSend ? askIssueSend : askIssue)(true);
-  }, [issuing, invoice.id, lines, refresh, onDocumentDone, stableT, askIssue, askIssueSend]);
+  }, [issuing, invoice.id, lines, refresh, lookAgain, onDocumentDone, stableT, askIssue, askIssueSend]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
   // wait on a save that isn't coming — name the field instead. Hoisted above
@@ -354,6 +380,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   const resend = useCallback(async (opts: ComposedInvoiceEmail) => {
     if (resending) return;
     setResending(true);
+    setMailRefused(null);
     try {
       // Suppress runAction's success toast: a 200 does NOT mean an email went
       // out. Both routes swallow delivery failures into `reason`, so the
@@ -397,17 +424,22 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     } catch (err) {
       // Leave the composer open on a failure so the typed recipients and note
       // survive for a retry.
-      const unknown = reportActionError(err, t('invoiceDetail.requestPayment.sendError'));
+      // No read shows another copy, so the page is not named as the place to look.
+      const copyLost = !neverEmailed && gotNoAnswer(err);
+      if (copyLost) showToast({ type: 'warning', message: t('invoiceActions.resendNotKnown') });
+      const unknown = copyLost || reportActionError(err, t('invoiceDetail.requestPayment.sendError'));
       // It was emailed in the meantime, or is being emailed: this message is over.
       const elsewhere = err instanceof ActionError && (err.code === 'ALREADY_EMAILED' || err.code === 'EMAIL_IN_PROGRESS');
       if (elsewhere) setResendOpen(false);
       // Read first whether it was sent after all, before the same button is
       // offered again.
       if (elsewhere || unknown || mayHaveHappened(err)) await refresh();
+      // A first e-mail is shown by the invoice; a copy is not.
+      if (unknown && neverEmailed) { await lookAgain(); setMailLost(true); }
     } finally {
       setResending(false);
     }
-  }, [resending, invoice.id, neverEmailed, partiallyPaid, refresh, t, stableT]);
+  }, [resending, invoice.id, neverEmailed, partiallyPaid, refresh, lookAgain, t, stableT]);
 
   // The read after a send without an answer found that it was sent: close the
   // open message, so that the next press is not a second copy.
@@ -646,9 +678,10 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         {canResend && (
           <button
             type="button"
-            onClick={() => { if (!stale) setResendOpen(true); }}
+            onClick={() => { if (!stale && !issuing) setResendOpen(true); }}
             disabled={resending}
-            aria-disabled={stale || undefined}
+            // After "Issue & send" without an answer the invoice is looked at twice first.
+            aria-disabled={stale || issuing || undefined}
             aria-describedby={stale ? heldHintId : undefined}
             title={stale ? t('invoiceActions.staleHint') : undefined}
             data-testid="invoice-resend"
@@ -740,8 +773,9 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       />
 
       <InvoiceSendComposer
-        open={isDraft ? issueSendOpen : resendOpen}
-        onClose={() => isDraft ? setIssueSendOpen(false) : setResendOpen(false)}
+        open={isDraft ? issueSendOpen : resendOpen && canResend}
+        onClose={() => { setMailRefused(null); setIssueSendOpen(false); setResendOpen(false); }}
+        problem={mailRefused ?? (mailLost && !isDraft && neverEmailed ? t('invoiceActions.mailMayBeOnWay') : null)}
         sending={isDraft ? issuing : resending}
         onSend={(opts) => isDraft ? void issue(true, opts) : void resend(opts)}
         orgId={invoice.orgId}

@@ -7,6 +7,7 @@ import { FilterPreview } from './FilterPreview';
 import { useFilterPreview } from '../../hooks/useFilterPreview';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
@@ -68,6 +69,8 @@ export interface DeviceTargetSelectorProps {
    * from the server's verdict, what will happen to each chosen group.
    */
   executionTarget?: boolean;
+  /** The most devices one run takes: a group with more says so. */
+  maxDevices?: number;
   /**
    * Which device groups the picker lists. `'organization'` (default): the
    * organization groups, of `orgId` when given. `'partner'`: the caller's
@@ -140,6 +143,7 @@ export function DeviceTargetSelector({
   excludeStatus,
   osType,
   executionTarget = false,
+  maxDevices,
   groupOwnerScope = 'organization',
   onUnavailableGroupsChange,
   onCanSubmitChange,
@@ -521,6 +525,11 @@ export function DeviceTargetSelector({
                         {typeof group.deviceCount === 'number' && (
                           <span className="ml-2 text-xs text-muted-foreground">
                             ({t('filters.targets.deviceCount', { count: group.deviceCount })})
+                          </span>
+                        )}
+                        {maxDevices !== undefined && (group.deviceCount ?? 0) > maxDevices && (
+                          <span className="mt-1 block text-xs text-destructive-ink" data-testid={`group-over-limit-${group.id}`}>
+                            {t('filters.targets.groupOverLimit', { max: formatNumber(maxDevices) })}
                           </span>
                         )}
                         {checked && <GroupExecutionNotice verdict={verdicts.verdictFor(group.id)} partnerWide={partnerGroups} className="mt-1" />}

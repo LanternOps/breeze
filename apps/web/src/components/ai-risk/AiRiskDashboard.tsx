@@ -446,6 +446,7 @@ export default function AiRiskDashboard() {
               {TIME_RANGES.map((r) => (
                 <button
                   key={r.value}
+                  data-print={timeRange === r.value ? "keep" : undefined}
                   onClick={() => setTimeRange(r.value)}
                   className={`px-3 py-1.5 text-sm font-medium transition-colors ${
                     timeRange === r.value

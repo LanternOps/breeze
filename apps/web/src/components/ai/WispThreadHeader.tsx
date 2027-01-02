@@ -84,7 +84,7 @@ export function WispGrantDetails({ wisp, wideningAvailable, controls }: WispGran
   return (
     <div className="space-y-2 text-xs" data-testid="wisp-grant-details">
       {wideningAvailable && (
-        <p className="text-amber-600 dark:text-amber-400" data-testid="wisp-widening">{t('wisp.header.widening')}</p>
+        <p className="text-warning-ink" data-testid="wisp-widening">{t('wisp.header.widening')}</p>
       )}
 
       {showRefreshHint && (
@@ -94,7 +94,7 @@ export function WispGrantDetails({ wisp, wideningAvailable, controls }: WispGran
             type="button"
             data-testid="wisp-refresh-new-conversation"
             onClick={() => void startNewConversation()}
-            className="shrink-0 font-medium text-primary hover:underline"
+            className="shrink-0 font-medium text-primary-ink hover:underline"
           >
             {t('wisp.header.startNewConversation')}
           </button>
@@ -123,7 +123,7 @@ export function WispGrantDetails({ wisp, wideningAvailable, controls }: WispGran
         />
       )}
       {budgetReached && (
-        <p className="text-amber-600 dark:text-amber-400" data-testid="wisp-budget-warning">
+        <p className="text-warning-ink" data-testid="wisp-budget-warning">
           {(() => {
             const time = utcClockTime(wisp.budgetResetsAt);
             return time === null ? t('wisp.paused.system.budgetExhaustedNoTime') : t('wisp.paused.system.budgetExhausted', { time });

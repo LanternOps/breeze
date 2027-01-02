@@ -299,10 +299,13 @@ describe('a read that fails under a filter', () => {
     ['a query over its time', () => json({ code: 'LIST_QUERY_TIMEOUT' }, 503), 'flow-state-timeout'],
     ['a server fault', () => json({ error: 'boom' }, 500), 'flow-state-error'],
     ['an outage', () => json({}, 503), 'flow-state-error'],
-  ])('%s says that the flows could not be read, and Retry reads the same filter', async (_name, fail, state) => {
+  ])('%s says so in the words of the list, and Retry reads the same filter', async (_name, fail, state) => {
     answer = fail;
     open(link(is('paused')));
-    expect(await screen.findByTestId(state)).toHaveTextContent('Could not load flows.');
+    const failed = await screen.findByTestId(state);
+    expect(failed).toHaveTextContent(state === 'flow-state-timeout' ? 'The list took too long to load' : 'The list could not be loaded');
+    // Not the server's words, nor a sentence that was made in the language of the failure.
+    expect(failed).not.toHaveTextContent(/boom|timed out|Could not load flows/);
     expect(part('chip-status')).toBeInTheDocument();
     answer = null;
     fireEvent.click(screen.getByTestId('flow-state-retry'));

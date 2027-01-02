@@ -174,3 +174,27 @@ describe('another organization', () => {
     expect(names()).toEqual(['Theirs']);
   });
 });
+
+describe('the question before a policy is switched', () => {
+  const ask = async (name: string) => {
+    render(<PeripheralPoliciesList />);
+    fireEvent.click((await screen.findAllByRole('button', { name }))[0]!);
+    return screen.findByRole('dialog');
+  };
+  beforeEach(() => { rows = [policy(1, 'Sticks', { orgId: 'org-2' }), policy(2, 'Docks', { orgId: null })]; });
+
+  it('names the customer with all organizations in view', async () => {
+    scope(null);
+    expect(await ask('Switch off Sticks')).toHaveAccessibleDescription(/Organization: Contoso$/);
+  });
+
+  it('says once that a policy is for every organization', async () => {
+    scope(null);
+    expect(await ask('Switch off Docks')).not.toHaveAccessibleDescription(/Organization:/);
+  });
+
+  it('stays as it is with one organization', async () => {
+    scope('org-2');
+    expect(await ask('Switch off Sticks')).not.toHaveAccessibleDescription(/Organization:/);
+  });
+});

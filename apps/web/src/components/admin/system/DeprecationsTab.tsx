@@ -2,10 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, History, Lock, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../../lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 /**
  * System → Deprecations tab (#6605 wave 2; moved from Settings by the
@@ -49,10 +52,10 @@ interface DeprecationsReport {
 }
 
 const STATUS_CLASSES: Record<EntryStatus, string> = {
-  crossed: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
-  possibly_crossed: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
+  crossed: CHIP_TONE.danger,
+  possibly_crossed: CHIP_TONE.warning,
   in_effect: 'bg-muted text-foreground',
-  upcoming: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
+  upcoming: CHIP_TONE.info,
 };
 
 export default function DeprecationsTab() {
@@ -61,7 +64,9 @@ export default function DeprecationsTab() {
   const [report, setReport] = useState<DeprecationsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('systemDeprecations.errors.load'));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,13 +78,13 @@ export default function DeprecationsTab() {
         setReport(null);
         return;
       }
-      if (!response.ok) throw new Error(stableT('systemDeprecations.errors.load'));
+      throwIfNotOk(response);
       const body = await response.json();
       setForbidden(false);
       setReport(body.data as DeprecationsReport);
     } catch (err) {
       setReport(null);
-      setError(err instanceof Error ? err.message : stableT('systemDeprecations.errors.load'));
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -128,13 +133,13 @@ export default function DeprecationsTab() {
       ) : loading ? (
         <div className="text-center py-12 text-muted-foreground">{t('systemDeprecations.loading')}</div>
       ) : error ? (
-        <div data-testid="deprecations-error" role="alert" className="bg-red-50 text-red-800 dark:bg-red-900/30 dark:text-red-200 px-4 py-3 rounded-md">
+        <div data-testid="deprecations-error" role="alert" className="bg-destructive/10 text-destructive-ink px-4 py-3 rounded-md">
           {error}
         </div>
       ) : report ? (
         <>
           {report.manifestError && (
-            <div role="alert" data-testid="deprecations-manifest-error" className="border border-red-300 bg-red-50 text-red-900 dark:bg-red-900/30 dark:text-red-100 px-4 py-3 rounded-md text-sm">
+            <div role="alert" data-testid="deprecations-manifest-error" className="border border-destructive/40 bg-destructive/10 text-destructive-ink px-4 py-3 rounded-md text-sm">
               {t('systemDeprecations.manifestError', { error: report.manifestError })}
             </div>
           )}
@@ -143,7 +148,7 @@ export default function DeprecationsTab() {
             <div
               role="status"
               data-testid="deprecations-history-missing"
-              className="border border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100 px-4 py-3 rounded-md text-sm flex gap-3"
+              className="border border-warning/40 bg-warning/10 text-warning-ink px-4 py-3 rounded-md text-sm flex gap-3"
             >
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
               <div>

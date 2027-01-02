@@ -679,9 +679,12 @@
     "openFullPage": "Ouvrir la page entière",
     "priorityLabel": "Priorité",
     "categoryLabel": "Catégorie",
+    "categoriesNotRead": "Impossible de lire les catégories. La catégorie ne peut donc pas être changée pour le moment.",
+    "categoryNameNotRead": "Impossible de lire les catégories.",
     "noCategory": "Aucune catégorie",
     "currentCategory": "Catégorie actuelle",
     "assignee": "Assigné",
+    "assigneesNotRead": "Impossible de lire la liste des personnes. Personne d’autre ne peut donc être choisi pour le moment.",
     "unassigned": "Non attribué",
     "mspStaff": "MSP personnel",
     "assigneeValue": "Responsable : {{assignee}}",
@@ -689,6 +692,7 @@
     "source": "Source",
     "dueDate": "Date d’échéance",
     "dueDateRefused": "Saisissez une date complète avec une année comprise entre 2000 et 9999.",
+    "dueDateNotSaved": "Cette date n’est pas encore enregistrée.",
     "waitingOn": "En attente",
     "resolution": "Résolution",
     "linkedAlerts": "Alertes liées",
@@ -724,7 +728,7 @@
       "partialLeftOut": "Un brouillon de facture a été créé, mais une partie du travail facturable de ce ticket en a été exclue et reste non facturée.",
       "openDraft": "Ouvrir le brouillon",
       "allMissingRate": "Rien n’a pu être facturé : chaque entrée de temps facturable de ce ticket n’a pas de taux horaire.",
-      "missingRateHeading": "Entrées de temps sans taux horaire (non facturées — définissez un taux puis recréez la facture) :",
+      "missingRateHeading": "Ces saisies n’ont pas été facturées. Définissez un taux, puis créez de nouveau la facture.",
       "missingRateDraftExists": "Les entrées de temps ci-dessous n'ont pas de taux horaire et ne figurent donc pas dans le brouillon. Définissez d'abord un taux. Supprimez ensuite le brouillon et recréez la facture, ou émettez le brouillon et créez une deuxième facture pour le reste.",
       "heldForHourBlock_one": "{{count}} saisie de temps ({{hours}} heures) est retenue pour le forfait d'heures de cette organisation et sera facturée à la clôture de la période du forfait.",
       "heldForHourBlock_other": "{{count}} saisies de temps ({{hours}} heures) sont retenues pour le forfait d'heures de cette organisation et seront facturées à la clôture de la période du forfait."
@@ -1015,6 +1019,10 @@
         "ticket_continued": "Vous n’êtes plus en direct, car la conversation a été déplacée vers un autre ticket.",
         "presence_taken": "{{name}} a rejoint la demande en direct. Vous n'êtes plus en direct."
       }
+    },
+    "aiCards": {
+      "title": "Suggestions de l’IA",
+      "notRead": "Impossible de lire si l’IA a un triage suggéré ou un brouillon pour ce ticket."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1345,7 @@
   },
   "ticketWork": {
     "title": "Diagnostic par IA",
+    "notRead": "Impossible de lire le diagnostic par IA de ce ticket.",
     "diagnose": "Diagnostiquer",
     "tryAgain": "Réessayer",
     "limitReached": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",

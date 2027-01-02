@@ -17,6 +17,7 @@ import type {
   UnifiKeySummary,
 } from "./unifiTypes";
 import { useUnifiKeys } from "./useUnifiKeys";
+import { CHIP_TONE } from "../../shared/chipTones";
 
 interface ApiKeysCardProps {
   keys: UnifiKeySummary[];
@@ -31,13 +32,13 @@ interface ApiKeysCardProps {
 function statusClasses(status: UnifiKeyStatus): string {
   switch (status) {
     case "connected":
-      return "border-emerald-200 bg-emerald-50 text-emerald-700";
+      return CHIP_TONE.success;
     case "reauth_required":
-      return "border-amber-200 bg-amber-50 text-amber-700";
+      return CHIP_TONE.warning;
     case "error":
-      return "border-red-200 bg-red-50 text-red-700";
+      return CHIP_TONE.danger;
     default:
-      return "border-slate-200 bg-slate-50 text-slate-600";
+      return CHIP_TONE.neutral;
   }
 }
 
@@ -224,7 +225,7 @@ export default function ApiKeysCard({
                       </span>
                       {!hostsComplete && (
                         <span
-                          className="ml-1 text-amber-700"
+                          className="ml-1 text-warning-ink"
                           data-testid={`unifi-key-unique-incomplete-${key.id}`}
                         >
                           {t("unifiIntegration.keyUniqueIncomplete")}
@@ -317,7 +318,7 @@ export default function ApiKeysCard({
                     type="button"
                     disabled={rowBusy}
                     onClick={() => setPending({ kind: "remove", key })}
-                    className="h-8 rounded-md border border-red-200 px-2.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    className="h-8 rounded-md border border-destructive/40 px-2.5 text-xs font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
                     data-testid={`unifi-key-remove-${key.id}`}
                   >
                     {t("unifiIntegration.keyRemove")}
@@ -406,7 +407,7 @@ export default function ApiKeysCard({
               <p>{t("unifiIntegration.keyConfirmNoneAffected")}</p>
             )}
             {!hostsComplete && (
-              <p className="text-amber-700">
+              <p className="text-warning-ink">
                 {t("unifiIntegration.keyConfirmIncomplete")}
               </p>
             )}

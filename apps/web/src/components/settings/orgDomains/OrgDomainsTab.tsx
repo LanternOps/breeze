@@ -325,7 +325,7 @@ export default function OrgDomainsTab({ orgId }: Props) {
       )}
 
       {stale && (
-        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" data-testid="org-domains-stale">
+        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink" data-testid="org-domains-stale">
           {t('orgDomains.stale')}{' '}
           <button type="button" onClick={() => void loadRows({ silent: true })} className="underline" data-testid="org-domains-stale-retry">
             {t('common:actions.retry')}
@@ -436,7 +436,7 @@ export default function OrgDomainsTab({ orgId }: Props) {
         <div className="mt-3 space-y-1">
           <label htmlFor="org-domains-move-target" className="text-xs font-medium">{t('orgDomains.move.targetLabel')}</label>
           {moveOrgsFailed ? (
-            <p className="text-xs text-destructive" data-testid="org-domains-move-orgs-error">{t('orgDomains.move.orgsFailed')}</p>
+            <p className="text-xs text-destructive-ink" data-testid="org-domains-move-orgs-error">{t('orgDomains.move.orgsFailed')}</p>
           ) : (
             <select
               id="org-domains-move-target"

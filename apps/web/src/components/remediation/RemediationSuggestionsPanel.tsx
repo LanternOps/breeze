@@ -5,6 +5,8 @@ import { RefreshCw, Sparkles } from 'lucide-react';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { useAuthStore } from '../../stores/auth';
+import { isSessionEnded, throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
 import { readJsonBody } from '@/lib/readJsonBody';
 import ReadFailed from '../shared/ReadFailed';
@@ -49,7 +51,8 @@ type RemediationSuggestionsPanelProps = {
  */
 export default function RemediationSuggestionsPanel(props: RemediationSuggestionsPanelProps) {
   const { can } = usePermissions();
-  return can('devices', 'read') ? <SuggestionsPanel {...props} /> : null;
+  // One panel for one source: what was asked for the source before, and its fixes, go with it.
+  return can('devices', 'read') ? <SuggestionsPanel key={`${props.sourceType}:${props.sourceId}`} {...props} /> : null;
 }
 
 function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourceTitle }: RemediationSuggestionsPanelProps) {
@@ -65,7 +68,9 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
   const [approvalStatuses, setApprovalStatuses] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
   const [votingId, setVotingId] = useState<string | null>(null);
   const [markingDoneId, setMarkingDoneId] = useState<string | null>(null);
   const [memory, setMemory] = useState<{ proven: TrackRecordLite[]; similar: TrackRecordLite[] }>({ proven: [], similar: [] });
@@ -84,9 +89,11 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
 
   // A late answer must not replace the list of a newer read, of a Generate since then or of another source.
   const listRead = useRef(0);
+  const memoryRead = useRef(0);
   const fetchSuggestions = useCallback(async (silent = false, includeList = true) => {
     if (!silent) setLoading(true);
     const query = sourceQueryRef.current;
+    const thisMemoryRead = ++memoryRead.current;
     // Memory and research are best-effort: a failure of either must never blank the list.
     const loadMemory = fetchWithAuth(`/remediation-suggestions/memory?${query}`)
       .then(async (r) => (r.ok ? (await r.json())?.data : null))
@@ -99,7 +106,7 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
       if (!includeList) return;
       const params = new URLSearchParams({ sourceType, sourceId, limit: '5' });
       const response = await fetchWithAuth(`/remediation-suggestions?${params.toString()}`);
-      if (!response.ok) throw new Error(t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
+      throwIfNotOk(response);
       const json = await readJsonBody<{ data?: RemediationSuggestion[] }>(response);
       if (read !== listRead.current) return;
       setSuggestions(Array.isArray(json.data) ? json.data : []);
@@ -107,13 +114,16 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
       setError(undefined);
     } catch (err) {
       if (read !== listRead.current) return;
-      setError(err instanceof Error ? err.message : t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
+      setError(err);
     } finally {
       const [mem, researchLoaded] = await Promise.all([loadMemory, loadResearch]);
-      setMemory({
-        proven: Array.isArray(mem?.proven) ? mem.proven : [],
-        similar: Array.isArray(mem?.similar) ? mem.similar : [],
-      });
+      // A late answer does not replace the groups of a newer read either.
+      if (thisMemoryRead === memoryRead.current) {
+        setMemory({
+          proven: Array.isArray(mem?.proven) ? mem.proven : [],
+          similar: Array.isArray(mem?.similar) ? mem.similar : [],
+        });
+      }
       // Only a non-null read overwrites the research state: a failed read never erases what is on screen.
       research.applyLoaded(researchLoaded as ResearchStatusDto | null, query);
       setLoading(false);
@@ -547,7 +557,7 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
       </div>
 
       <StateRegion label={t('longTail.remediation.RemediationSuggestionsPanel.title')}>
-      {error && (
+      {error && !isSessionEnded(failure) && (
         <div className="mt-3">
           <ReadFailed
             message={error}

@@ -818,7 +818,7 @@
     "avgBootTime": "Ort. Önyükleme Süresi",
     "fastestBoot": "En Hızlı Önyükleme",
     "slowestBoot": "En Yavaş Önyükleme",
-    "bootsTracked": "Paletli Botlar",
+    "bootsTracked": "Kaydedilen önyüklemeler",
     "bootTimeTrend": "Önyükleme Süresi Trendi",
     "startupItemsLatestBoot": "Başlangıç Öğeleri (En Son Önyükleme)",
     "name": "Ad",
@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Temizleme Önizlemesi",
     "refresh": "Yenile",
     "openFileManager": "Dosya Yöneticisini Aç",
-    "scanRunning": "Tarama çalışıyor ({{status}})",
+    "scanState": {
+      "waiting": "Tarama cihazı bekliyor.",
+      "running": "Tarama cihazda çalışıyor.",
+      "completed": "Tarama bitti. Sonuç yükleniyor…",
+      "failed": "Tarama başarısız oldu.",
+      "cancelled": "Tarama iptal edildi.",
+      "timeout": "Tarama zaman aşımına uğradı."
+    },
     "partialScanResult": "Kısmi tarama sonucu",
     "noFilesystemSnapshotYetRunAnalyze": "Bu birim için henüz anlık görüntü yok. Taramak için Şimdi Analiz Edin'i çalıştırın.",
     "lastScan": "Son Tarama",
@@ -2349,7 +2356,8 @@
     "endDate": "Bitiş Tarihi",
     "timeZoneOfDevice": "Saatler cihazın saat diliminde: {{zone}}",
     "deviceLogs": "Cihaz Günlükleri",
-    "s": "s",
+    "logCount_one": "{{formatted}} günlük",
+    "logCount_other": "{{formatted}} günlük",
     "loadingDeviceLogs": "Cihaz günlükleri yükleniyor...",
     "noLogsMatchTheSelectedFilters": "Seçilen filtrelerle eşleşen günlük yok.",
     "noDeviceLogsRecordedYet": "Henüz kayıtlı cihaz kaydı yok.",
@@ -2480,10 +2488,10 @@
       },
       "macos": {
         "installedNativeEmpty": "Apple güncelleme bildirilmedi.",
-        "installedNativePrimaryColumn": "Güncelle",
+        "installedNativePrimaryColumn": "Güncelleme",
         "installedNativeTitle": "Yüklendi Apple Güncellemeler",
         "pendingNativeEmpty": "Bekleyen Apple güncelleme yok.",
-        "pendingNativePrimaryColumn": "Güncelle",
+        "pendingNativePrimaryColumn": "Güncelleme",
         "pendingNativeTitle": "Bekleyen Apple Güncellemeler",
         "pendingThirdPartyEmpty": "Bekleyen paket güncellemesi yok.",
         "pendingThirdPartyPrimaryColumn": "Paket",
@@ -2499,10 +2507,10 @@
       },
       "windows": {
         "installedNativeEmpty": "Windows güncelleme bildirilmedi.",
-        "installedNativePrimaryColumn": "Güncelle",
+        "installedNativePrimaryColumn": "Güncelleme",
         "installedNativeTitle": "Yüklendi Windows Güncellemeler",
         "pendingNativeEmpty": "Bekleyen Windows güncelleme yok.",
-        "pendingNativePrimaryColumn": "Güncelle",
+        "pendingNativePrimaryColumn": "Güncelleme",
         "pendingNativeTitle": "Bekleyen Windows Güncellemeler"
       }
     },
@@ -2510,6 +2518,7 @@
     "installPatchUserScopeTitle": "{{name}}, oturum açmış kullanıcının profilinde yüklü. Kullanıcı başına uygulamalar henüz sistem bağlamından yamalanamaz.",
     "installPatchTitle": "{{name}} yükleyin",
     "loading": "Yama durumu yükleniyor...",
+    "loadFailed": "Yama durumu yüklenemedi.",
     "notDownloadedTitle": "Henüz indirilmedi; yükleme işlemi daha uzun sürecektir",
     "notices": {
       "installCommandEnded": "Yükleme komutu, cihaz bir sonuç bildirmeden önce sona erdi ({{status}}). Ayrıntılar için cihazın komut geçmişine bakın.",
@@ -3304,6 +3313,10 @@
       "bulkLockQueued_other": "{{action}}, {{count}} cihaz için kuyruğa alındı{{skippedTail}}. {{minutes}} dakika içinde bağlanmayan her cihaz için süresi dolar.",
       "bulkCommandFailed_one": "{{count}} başarısız oldu: {{failureSummary}}",
       "bulkCommandFailed_other": "{{count}} başarısız oldu: {{failureSummary}}",
+      "refusedStillSelected_one": "Başarısız olan cihaz hâlâ seçili.",
+      "refusedStillSelected_other": "Başarısız olan {{count}} cihaz hâlâ seçili.",
+      "someRefusedStillSelected_one": "Başarısız olan {{failed}} cihazdan {{count}} tanesi hâlâ seçili.",
+      "someRefusedStillSelected_other": "Başarısız olan {{failed}} cihazdan {{count}} tanesi hâlâ seçili.",
       "bulkDecommissionAllFailed_one": "Tüm {{count}} cihaz çıkarılamadı: {{devices}}",
       "bulkDecommissionAllFailed_other": "Tüm {{count}} cihaz çıkarılamadı: {{devices}}",
       "bulkDecommissionFailed_one": "{{count}} cihaz çıkarıldı; {{failed}} başarısız: {{devices}}",
@@ -3551,6 +3564,7 @@
     "searchNamed": "Ara {{label}}…",
     "searchSoftware": "Arama yazılımı…",
     "sites": "Siteler",
+    "softwareFailed": "Programlar yüklenemedi. Yeniden denemek için adı değiştirin.",
     "softwareLimit": "En fazla {{limit}} program listelenir. Diğerlerini bulmak için adın daha fazlasını yazın.",
     "value": "Değer"
   },
@@ -3874,6 +3888,7 @@
       "navLabel": "Varlık ayarları bölümleri",
       "unsavedChanges": "Kaydedilmemiş değişiklikler",
       "discardMessage": "Bu bölümde girdikleriniz kaydedilmedi. Devam ederseniz kaybolur.",
+      "saveOrDiscardFirst": "Önce değişikliklerinizi kaydedin veya iptal edin.",
       "refreshFailed": "Kaydedildi, ancak sayfa yenilenemedi. Değişikliği görmek için sayfayı yeniden yükleyin.",
       "sections": {
         "identity": "Kimlik",
@@ -4381,7 +4396,12 @@
     "scanListEmpty": "Şu anda bu kümede cihaz yok.",
     "presetStale_one": "Son tarama {{count}} günden eski",
     "presetStale_other": "Son tarama {{count}} günden eski",
-    "neverScannedNeutralHint": "Breeze bu cihazlarda ne çalıştığını henüz bilmiyor. Kayıtlı ve çevrimiçi olduklarını kontrol edin."
+    "neverScannedNeutralHint": "Breeze bu cihazlarda ne çalıştığını henüz bilmiyor. Kayıtlı ve çevrimiçi olduklarını kontrol edin.",
+    "orgCount_one": "{{count}} kuruluş",
+    "orgCount_other": "{{count}} kuruluş",
+    "searchOrgs": "Kuruluş ara",
+    "orgsFound": "{{shown}} / {{total}} kuruluş",
+    "orgProducts": "{{name}} ürünleri"
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",

@@ -103,7 +103,7 @@ function OutstandingFiles({ series }: Pick<Props, 'series'>) {
 
   return (
     <div>
-      <button type="button" className={buttonClass} data-testid="seed-outstanding"
+      <button type="button" className={buttonClass} data-print="keep" data-testid="seed-outstanding"
         aria-controls={panel} aria-expanded={open} onClick={() => { setResult(null); setOpen(!open); }}>
         {t('seedSeries.outstanding')}{series.outstandingFiles != null && ` (${formatNumber(series.outstandingFiles)})`}
       </button>

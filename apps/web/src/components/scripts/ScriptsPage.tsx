@@ -33,6 +33,7 @@ import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { cloneScript } from '@/lib/api/scripts';
+import { CHIP_TONE } from '../shared/chipTones';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -675,10 +676,7 @@ export default function ScriptsPage() {
                       >
                         <div className={cn(
                           'flex h-8 w-8 shrink-0 items-center justify-center rounded text-xs font-bold',
-                          script.language === 'powershell' ? 'bg-blue-500/20 text-blue-700' :
-                          script.language === 'bash' ? 'bg-green-500/20 text-green-700' :
-                          script.language === 'python' ? 'bg-yellow-500/20 text-yellow-700' :
-                          'bg-gray-500/20 text-gray-700'
+                          CHIP_TONE.neutral
                         )}>
                           {script.language === 'powershell' ? 'PS' : script.language === 'bash' ? '$' : script.language === 'python' ? 'Py' : '>'}
                         </div>

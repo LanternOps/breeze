@@ -6,6 +6,7 @@ import MaturityBadge from '@/components/shared/MaturityBadge';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
+import ReadFailedLine from '../shared/ReadFailedLine';
 import { useKeptFocus } from '../backup/useKeptFocus';
 import OutcomeNotice from '../shared/OutcomeNotice';
 import { borrow } from '../shared/states/StateRegion';
@@ -170,6 +171,13 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
 
   return (
     <>
+    <ReadFailedLine
+      label={t('ticketWorkbench.aiCards.title')}
+      message={t('ticketWorkbench.aiCards.notRead')}
+      onReadAgain={ai.readFailedAgain}
+      className="max-w-[78ch] px-4 [&:not(:empty)]:pb-4"
+      testId="ticket-ai-read-failed"
+    />
     <div ref={cards} onClickCapture={keepFocus} className="max-w-[78ch] space-y-2 px-4 pb-4 [overflow-wrap:anywhere] empty:hidden" data-testid="ticket-ai-cards">
       {(triageSuggestion || checking) && (
         <div className={PANEL} data-ai-card="" role="group" aria-labelledby={`${headId}-triage`} tabIndex={-1} data-testid="ticket-triage-suggestion">

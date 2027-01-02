@@ -369,6 +369,10 @@ Authorization: Bearer <token>
 
 The API validates that the device is not decommissioned, matches one of the script's `osTypes`, and is not suppressed by an active maintenance window. An offline device is accepted: its command waits until it comes back online. If the device's agent is connected via WebSocket, the command is pushed immediately and the execution status transitions to `running`.
 
+### When some devices refuse a run
+
+The **Execute Script** dialog lists the refused devices first, each with its reason, and the queued ones as one line that you can open. **Run on the N refused devices again** goes back to the choice with those devices ticked. Devices that can no longer be chosen, such as removed ones, are left out.
+
 ### When the server does not answer
 
 If no answer comes back after you start a script from the script library, a script's list of runs, the script editor, the Devices page or a device's page, Breeze says that it is **not known** whether the script was queued, and links to the script's list of runs. Look there before you start it again. For a run on several devices the message names their number; how many of them started is only in the list of runs. A run on device groups says the same, without the number. The Run dialog closes, and in the script editor's **Test run** panel the **Test Run** button stays inactive until you choose another device or run context, or edit the script.

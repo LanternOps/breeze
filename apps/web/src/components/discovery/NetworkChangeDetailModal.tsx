@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { parseDiscoveryHash } from './discoveryHash';
 import { eventTypeConfig, formatDateTime, type NetworkChangeEvent } from './networkTypes';
 import { CHIP_TONE } from '../shared/chipTones';
 import { Dialog } from '../shared/Dialog';
@@ -87,6 +88,11 @@ export default function NetworkChangeDetailModal({
     dirty: open && canAcknowledgeThisEvent && ackNotes.trim() !== '',
     busy: unanswered,
     onClose,
+    // The list closes it for another tab or site. Another filter leaves it open.
+    closesOnHash: (next, current) => {
+      const [to, from] = [parseDiscoveryHash(next), parseDiscoveryHash(current)];
+      return to.tab !== from.tab || to.siteId !== from.siteId;
+    },
   });
 
   if (!event) return null;

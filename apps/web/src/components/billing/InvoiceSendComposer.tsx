@@ -84,6 +84,8 @@ interface Props {
   title: string;
   /** One-line summary above the envelope fields (who / how much). */
   intro: string;
+  /** Why the last attempt did not send it. */
+  problem?: string | null;
   confirmLabel: string;
   /** Label while `sending` — e.g. "Re-sending…". */
   sendingLabel: string;
@@ -129,7 +131,7 @@ interface Props {
  * grammar and recipient cap (shared/addressList.ts) and the server schema.
  */
 export default function InvoiceSendComposer({
-  open, onClose, sending, onSend, orgId, invoiceNumber, title, intro, confirmLabel, sendingLabel,
+  open, onClose, sending, onSend, orgId, invoiceNumber, title, intro, problem = null, confirmLabel, sendingLabel,
   isDraft = invoiceNumber === null, defaultDeviceAppendix = false, onRetryDeviceAppendix, confirmTestId = 'invoice-send-confirm',
   dueDate = null, currencyCode = 'USD', amountPaid = '0', balance, depositDue = null, documentLocale = null,
   stale = false, onRetryStale, onlinePayment = null, canConnectPayments = false,
@@ -256,6 +258,7 @@ export default function InvoiceSendComposer({
     dirty: open && (to !== prefilledTo || cc !== '' || subject !== '' || message !== '' || !includePdf
       || (appendixChoice !== null && appendixChoice !== (defaultDeviceAppendix ?? false))),
     busy: sending,
+    closesOnHash: false,
     onClose,
   });
 
@@ -296,6 +299,11 @@ export default function InvoiceSendComposer({
     >
       <h3 id="invoice-send-dialog-title" className="text-base font-semibold text-foreground">{title}</h3>
       <p className="mt-1 text-sm text-muted-foreground">{intro}</p>
+      {problem && (
+        <p role="alert" data-testid="invoice-send-problem" className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning">
+          {problem}
+        </p>
+      )}
 
       {/* Envelope fields: label-left rows in one bordered box, like a mail client. */}
       <div className="mt-4 divide-y rounded-md border">

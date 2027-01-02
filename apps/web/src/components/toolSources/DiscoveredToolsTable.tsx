@@ -230,7 +230,7 @@ export function DiscoveredToolsTable({
       {tool.lastError === 'name_not_addressable' && (
         <span
           data-testid={`tool-${surface}-${tool.id}-flag-not-addressable`}
-          className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive"
+          className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive-ink"
         >
           {t('tools.notAddressable')}
         </span>
@@ -238,7 +238,7 @@ export function DiscoveredToolsTable({
       {tool.reviewNeeded && (
         <span
           data-testid={`tool-${surface}-${tool.id}-flag-review`}
-          className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400"
+          className="rounded-full bg-warning/10 px-2 py-0.5 text-xs text-warning-ink"
         >
           {t('tools.reviewNeeded')}
         </span>

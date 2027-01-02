@@ -7,8 +7,8 @@ import { useAiStore, type WispState } from '@/stores/aiStore';
 
 /** Same dots as the identity card's state line. */
 const STATUS_DOT: Record<string, string> = {
-  active: 'bg-emerald-500',
-  paused: 'bg-amber-500',
+  active: 'bg-success',
+  paused: 'bg-warning-strong',
 };
 
 /**
@@ -95,7 +95,7 @@ export default function WispRailStrip({
           ) : (
             <>
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${(currentUnread ? undefined : STATUS_DOT[wisp.status]) ?? 'bg-muted-foreground'}`}
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${(currentUnread ? undefined : STATUS_DOT[wisp.status]) ?? 'bg-chart-neutral'}`}
                 aria-hidden="true"
               />
               {/* One short line: the unread note stands alone here, beside the status in the card. */}
@@ -108,7 +108,7 @@ export default function WispRailStrip({
         {needsYouCount > 0 && (
           <span
             data-testid="wisp-rail-strip-needs-you"
-            className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+            className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink"
           >
             {t('wisp.home.needsYouCount', { count: needsYouCount })}
           </span>

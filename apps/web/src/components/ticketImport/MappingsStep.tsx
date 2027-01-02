@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { OrgCombobox, type OrgComboboxOption } from '../billing/shared/OrgCombobox';
+import { FilterToggle } from '../shared/FilterToggle';
 import { showToast } from '../shared/Toast';
 import { PARTNER_WIDE, readImport, type ImportSourceDetail, type Preflight } from './ticketImportApi';
 import { lastPreflightFailed, runPreflight } from './PreflightStep';
@@ -162,7 +164,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const isOwner = userId !== null && source.ownerUserId === userId;
   const locked = source.activeRunId !== null;
-  const { orgs } = usePartnerOrgs();
+  const { orgs, nameOf: orgNameOf } = usePartnerOrgs();
   /** Null until they were read: without them no group can be mapped. */
   const [categories, setCategories] = useState<Array<{ id: string; name: string }> | null>(null);
   const [categoriesError, setCategoriesError] = useState<LoadError | null>(null);
@@ -174,6 +176,8 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   useUnsavedForm(dirty);
   /** The search as typed, and the source organizations it found when it was typed: choosing one does not move its row. */
   const [orgSearch, setOrgSearch] = useState('');
+  const [onlyUnmapped, setOnlyUnmapped] = useState(false);
+  // The rows of the search and the switch as they were asked for: one whose organization is being chosen stays.
   const [foundOrgs, setFoundOrgs] = useState<ReadonlySet<string> | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -200,6 +204,19 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
+  /** Which organizations are listed: for a new search, the switch or other stored mappings, not for a choice, so a row stays while it is chosen. */
+  const narrowOrgs = (text: string, unmapped: boolean, { catalog }: Preflight, { orgs: mappedTo }: Form) => {
+    setOrgSearch(text);
+    setOnlyUnmapped(unmapped);
+    const wanted = text.trim().toLowerCase();
+    const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
+    const matches = (name: string | undefined) => name?.toLowerCase().includes(wanted) ?? false;
+    setFoundOrgs(wanted === '' && !unmapped ? null : new Set(catalog.orgs
+      .filter((entry) => !(unmapped && mappedTo[entry.key]))
+      .filter((entry) => wanted === '' || matches(entry.name) || matches(nameOf.get(mappedTo[entry.key] ?? '')))
+      .map((entry) => entry.key)));
+  };
+
   useEffect(() => {
     if (!preflight) return;
     // Choices that are not saved outlive a source, organizations or a catalog that are read again.
@@ -209,8 +226,10 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     if (keep && seededFor.current?.preflight === preflight) return;
     seededFor.current = { sourceId: source.id, preflight };
     const next = initialForm(source, preflight, orgs);
-    setForm((current) => (keep && current ? withChoices(next, current) : next));
+    const shown = keep && form ? withChoices(next, form) : next;
+    setForm(shown);
     setSaved(next);
+    narrowOrgs(orgSearch, onlyUnmapped, preflight, shown);
     // Re-seed only when the source or its catalog changes, not on every org-store refresh.
   }, [source.id, source.updatedAt, stored, preflight, orgs.length]);
 
@@ -260,6 +279,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     setReplaced(false);
     setForm(next);
     setSaved(next);
+    narrowOrgs(orgSearch, onlyUnmapped, preflight, next);
     // The button that was pressed is gone.
     saveButton.current?.focus();
   };
@@ -292,16 +312,22 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     }
   };
 
-  const searchOrgs = (text: string) => {
-    setOrgSearch(text);
-    const wanted = text.trim().toLowerCase();
-    const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
-    const matches = (name: string | undefined) => name?.toLowerCase().includes(wanted) ?? false;
-    setFoundOrgs(wanted === '' ? null : new Set(preflight.catalog.orgs
-      .filter((entry) => matches(entry.name) || matches(nameOf.get(form.orgs[entry.key] ?? '')))
-      .map((entry) => entry.key)));
-  };
   const shownOrgs = foundOrgs ? preflight.catalog.orgs.filter((entry) => foundOrgs.has(entry.key)) : preflight.catalog.orgs;
+
+  /** One source organization: its name, whole, and the organization it goes to. `none` is the choice of no organization. */
+  const orgRow = (key: string, name: string, none: string) => {
+    const value = form.orgs[key] ?? '';
+    const options: OrgComboboxOption[] = [{ id: '', name: none }, ...orgs];
+    // A saved one that may not be chosen (any more): an inactive one still has its name.
+    if (!options.some((o) => o.id === value)) options.push({ id: value, name: orgNameOf(value) === value ? t('mappings.unknownOrg') : orgNameOf(value) });
+    return (
+      <div key={key} className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2">
+        <span className="min-w-0 wrap-anywhere">{name}</span>
+        <OrgCombobox wraps options={options} value={value} onSelect={(id) => setIn('orgs', key, id)}
+          label={`${name}: ${options.find((o) => o.id === value)!.name}`} testId={`ticket-import-mappings-org-${key}`} />
+      </div>
+    );
+  };
 
   const orgOptions = (
     <>
@@ -320,35 +346,24 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
           <h3 className="mb-1 text-sm font-semibold">{t('mappings.orgsTitle')}</h3>
           <p className="mb-2 text-xs text-muted-foreground">{t('mappings.orgsHelp', { mapped: mappedCount, total: preflight.catalog.orgs.length })}</p>
           {/* Outside the fieldset: a person who may not change the mappings can still look one up. */}
-          <input type="search" className={`${inputClass} mb-2 sm:w-80`} value={orgSearch} onChange={(e) => searchOrgs(e.target.value)}
-            placeholder={t('mappings.searchOrgs')} aria-label={t('mappings.searchOrgs')} data-testid="ticket-import-mappings-org-search" />
-          <fieldset disabled={!editable || saving}>
-          {shownOrgs.length === 0 && orgSearch.trim() !== '' && <p role="status" className="text-sm text-muted-foreground">{t('mappings.noOrgMatch')}</p>}
-          <div className="max-h-96 space-y-1 overflow-y-auto pr-1" data-testid="ticket-import-mappings-org-rows">
-            {shownOrgs.map((entry) => (
-              <label key={entry.key} className="grid items-center gap-2 text-sm sm:grid-cols-2">
-                <span className="truncate" title={entry.name}>{entry.name}{entry.active === false ? ` (${t('mappings.inactive')})` : ''}</span>
-                <select className={inputClass} value={form.orgs[entry.key] ?? ''} onChange={(e) => setIn('orgs', entry.key, e.target.value)}
-                  data-testid={`ticket-import-mappings-org-${entry.key}`}>
-                  <option value="">{t('mappings.skip')}</option>
-                  {orgOptions}
-                </select>
-              </label>
-            ))}
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <input type="search" className={`${inputClass} sm:w-80`} value={orgSearch} onChange={(e) => narrowOrgs(e.target.value, onlyUnmapped, preflight, form)}
+              placeholder={t('mappings.searchOrgs')} aria-label={t('mappings.searchOrgs')} data-testid="ticket-import-mappings-org-search" />
+            <FilterToggle label={t('mappings.onlyUnmapped')} checked={onlyUnmapped} onChange={(next) => narrowOrgs(orgSearch, next, preflight, form)}
+              data-testid="ticket-import-mappings-only-unmapped" />
+          </div>
+          {/* min-w-0: a fieldset is else as wide as its longest name, past the edge of a phone. */}
+          <fieldset disabled={!editable || saving} className="min-w-0">
+          {shownOrgs.length === 0 && foundOrgs !== null && (
+            <p role="status" className="text-sm text-muted-foreground">{orgSearch.trim() === '' ? t('mappings.allMapped') : t('mappings.noOrgMatch')}</p>
+          )}
+          <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1" data-testid="ticket-import-mappings-org-rows">
+            {shownOrgs.map((entry) => orgRow(entry.key, `${entry.name}${entry.active === false ? ` (${t('mappings.inactive')})` : ''}`, t('mappings.skip')))}
           </div>
           {Object.keys(form.goneOrgs).length > 0 && (
             <div className="mt-3 space-y-1" data-testid="ticket-import-mappings-gone-orgs">
               <p className="text-xs text-muted-foreground">{t('mappings.goneOrgsHelp')}</p>
-              {Object.entries(form.goneOrgs).map(([key, name]) => (
-                <label key={key} className="grid items-center gap-2 text-sm sm:grid-cols-2">
-                  <span className="truncate" title={name}>{name} ({t('mappings.goneOrg')})</span>
-                  <select className={inputClass} value={form.orgs[key] ?? ''} onChange={(e) => setIn('orgs', key, e.target.value)}
-                    data-testid={`ticket-import-mappings-org-${key}`}>
-                    <option value="">{t('mappings.removeMap')}</option>
-                    {orgOptions}
-                  </select>
-                </label>
-              ))}
+              {Object.entries(form.goneOrgs).map(([key, name]) => orgRow(key, `${name} (${t('mappings.goneOrg')})`, t('mappings.removeMap')))}
             </div>
           )}
           <label className={`${labelClass} mt-3`}>

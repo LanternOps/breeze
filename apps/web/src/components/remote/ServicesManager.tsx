@@ -18,6 +18,7 @@ import { useRetrying } from './useRetrying';
 import { keepFocus, useBusyRows, useDeviceQuestion } from './useDeviceQuestion';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { CHIP_TONE } from '../shared/chipTones';
 
 export type ServiceStatus = 'Running' | 'Stopped' | 'Paused' | 'Starting' | 'Stopping' | 'Failed' | 'Unknown';
 export type StartupType = 'Automatic' | 'Manual' | 'Disabled' | 'Automatic (Delayed)' | 'Masked' | 'Unknown';
@@ -60,13 +61,13 @@ type SortField = 'name' | 'displayName' | 'status' | 'startupType' | 'account';
 type SortDirection = 'asc' | 'desc';
 
 const statusColors: Record<ServiceStatus, string> = {
-  Running: 'bg-success/15 text-success border-success/30',
-  Stopped: 'bg-destructive/15 text-destructive border-destructive/30',
-  Paused: 'bg-warning/15 text-warning border-warning/30',
-  Starting: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
-  Stopping: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
-  Failed: 'bg-destructive/15 text-destructive border-destructive/30',
-  Unknown: 'bg-muted text-muted-foreground border-border'
+  Running: CHIP_TONE.success,
+  Stopped: CHIP_TONE.danger,
+  Paused: CHIP_TONE.warning,
+  Starting: CHIP_TONE.info,
+  Stopping: CHIP_TONE.info,
+  Failed: CHIP_TONE.danger,
+  Unknown: CHIP_TONE.neutral
 };
 
 const statusLabelKeys: Record<ServiceStatus, string> = {
@@ -80,12 +81,12 @@ const statusLabelKeys: Record<ServiceStatus, string> = {
 };
 
 const startupTypeColors: Record<StartupType, string> = {
-  Automatic: 'bg-success/15 text-success border-success/30',
-  'Automatic (Delayed)': 'bg-success/15 text-success border-success/30',
-  Manual: 'bg-muted text-muted-foreground border-border',
-  Disabled: 'bg-destructive/15 text-destructive border-destructive/30',
-  Masked: 'bg-destructive/15 text-destructive border-destructive/30',
-  Unknown: 'bg-muted text-muted-foreground border-border'
+  Automatic: CHIP_TONE.success,
+  'Automatic (Delayed)': CHIP_TONE.success,
+  Manual: CHIP_TONE.neutral,
+  Disabled: CHIP_TONE.danger,
+  Masked: CHIP_TONE.danger,
+  Unknown: CHIP_TONE.neutral
 };
 
 const startupTypeLabelKeys: Record<StartupType, string> = {
@@ -395,7 +396,7 @@ export default function ServicesManager({
                       ? t('servicesManager.noServicesAvailable')
                       : t('servicesManager.noServicesFound')}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground/70">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {services.length === 0
                       ? t('servicesManager.refreshHint')
                       : t('servicesManager.adjustHint')}
@@ -480,7 +481,7 @@ export default function ServicesManager({
                         >
                           {busy.has(service.name)
                             ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                            : <Play className="h-4 w-4 text-green-600" />}
+                            : <Play className="h-4 w-4 text-success-ink" />}
                         </button>
 
                         {/* Stop Button */}
@@ -500,7 +501,7 @@ export default function ServicesManager({
                               isStopProtectedWatchdog(service.name, deviceOs),
                           )}
                         >
-                          <Square className="h-4 w-4 text-red-600" />
+                          <Square className="h-4 w-4 text-destructive-ink" />
                         </button>
 
                         {/* Restart Button */}
@@ -514,7 +515,7 @@ export default function ServicesManager({
                             service.status === 'Stopped' || startBlocked(service),
                           )}
                         >
-                          <RefreshCw className="h-4 w-4 text-blue-600" />
+                          <RefreshCw className="h-4 w-4 text-primary-ink" />
                         </button>
                       </div>
                     </td>

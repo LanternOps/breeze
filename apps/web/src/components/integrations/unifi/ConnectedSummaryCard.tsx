@@ -44,7 +44,7 @@ export default function ConnectedSummaryCard({
           operator sees the backend's message instead of silently failing syncs. */}
       {needsReauth && (
         <div
-          className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-3 text-sm text-warning-ink"
           data-testid="unifi-reauth-banner"
         >
           <p className="font-medium">
@@ -52,7 +52,7 @@ export default function ConnectedSummaryCard({
           </p>
           {status.lastSyncError && (
             <p
-              className="mt-1 text-xs text-amber-700"
+              className="mt-1 text-xs text-warning-ink"
               data-testid="unifi-last-error"
             >
               {status.lastSyncError}
@@ -76,7 +76,7 @@ export default function ConnectedSummaryCard({
       )}
       {hasError && status.lastSyncError && (
         <p
-          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           data-testid="unifi-last-error"
         >
           {status.lastSyncError}
@@ -133,7 +133,7 @@ export default function ConnectedSummaryCard({
           type="button"
           onClick={() => setConfirming(true)}
           disabled={disconnecting}
-          className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
           data-testid="unifi-disconnect"
         >
           {disconnecting ? (

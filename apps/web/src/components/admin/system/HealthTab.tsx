@@ -5,6 +5,7 @@ import { fetchWithAuth } from '@/stores/auth';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 /**
  * System → Health: shared background-processing observations (spec
@@ -43,11 +44,11 @@ const DETAIL_CODES: readonly string[] = ['redis_unavailable', 'read_failed', 'ti
 const COUNT_KEYS: readonly QueueCountKey[] = ['waiting', 'prioritized', 'delayed', 'active'];
 
 const STATUS_CLASSES: Record<Status, string> = {
-  operational: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200',
-  degraded: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
-  unavailable: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
-  unknown: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
-  disabled: 'bg-muted text-muted-foreground',
+  operational: CHIP_TONE.success,
+  degraded: CHIP_TONE.danger,
+  unavailable: CHIP_TONE.danger,
+  unknown: CHIP_TONE.warning,
+  disabled: CHIP_TONE.neutral,
 };
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -192,7 +193,7 @@ export default function HealthTab() {
       {loading && !report ? (
         <div className="text-center py-12 text-muted-foreground">{t('admin.systemPage.health.loading')}</div>
       ) : error ? (
-        <div data-testid="health-error" role="alert" className="rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+        <div data-testid="health-error" role="alert" className="rounded border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
           {error}
         </div>
       ) : report ? (

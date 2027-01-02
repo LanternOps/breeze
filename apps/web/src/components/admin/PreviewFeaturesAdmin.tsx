@@ -529,6 +529,7 @@ export default function PreviewFeaturesAdmin() {
                         key={partner.id}
                         type="button"
                         className={PARTNER_LINK_CLASS}
+                        data-print="keep"
                         aria-current={partner.id === partnerId ? 'true' : undefined}
                         data-testid={`preview-where-partner-${row.key}-${partner.id}`}
                         onClick={() => selectPartner(partner)}

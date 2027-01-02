@@ -5,6 +5,7 @@ import { osRootScanPath } from '@breeze/shared';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
+import { CHIP_TONE } from '../shared/chipTones';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { usePermissions } from '../../lib/permissions';
 import '../../lib/i18n';
@@ -215,6 +216,19 @@ export default function DeviceFilesystemTab({
 
   const bannerError = actionError;
 
+  /** In words what the state of the command says (`device_commands.status`). */
+  const scanStateText = (status: string): string => {
+    switch (status) {
+      case 'pending': return t('deviceFilesystemTab.scanState.waiting');
+      case 'completed': return t('deviceFilesystemTab.scanState.completed');
+      case 'failed': return t('deviceFilesystemTab.scanState.failed');
+      case 'cancelled': return t('deviceFilesystemTab.scanState.cancelled');
+      case 'timeout': return t('deviceFilesystemTab.scanState.timeout');
+      // `sent`: the device has it.
+      default: return t('deviceFilesystemTab.scanState.running');
+    }
+  };
+
   return (
     <div className="space-y-6" data-testid="device-filesystem-tab">
       <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -307,7 +321,7 @@ export default function DeviceFilesystemTab({
           <div
             data-testid="filesystem-error-banner"
             role="alert"
-            className="mt-4 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700"
+            className={`mt-4 rounded-md border px-3 py-2 text-sm ${CHIP_TONE.danger}`}
           >
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4" />
@@ -320,13 +334,13 @@ export default function DeviceFilesystemTab({
           <div
             data-testid="filesystem-scan-banner"
             role="status"
-            className="mt-4 rounded-md border border-blue-300 bg-blue-50 px-3 py-2 text-sm text-blue-800"
+            className={`mt-4 rounded-md border px-3 py-2 text-sm ${CHIP_TONE.info}`}
           >
             <div className="flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>
-                {t('deviceFilesystemTab.scanRunning', { status: scanPoll.status })}{' '}
-                {runningScan && <RunningScanText scan={runningScan} volume={volumeName} />}
+                {scanStateText(scanPoll.status)}{' '}
+                {runningScan && scanPoll.status !== 'completed' && <RunningScanText scan={runningScan} volume={volumeName} />}
               </span>
             </div>
           </div>

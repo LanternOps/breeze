@@ -219,13 +219,13 @@ export default function OfferingToolsSection({ offering, draft, onChange, disabl
       )}
 
       {tp.droppedCustomNames.length > 0 && (
-        <p data-testid="ai-offering-dropped-tools" role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+        <p data-testid="ai-offering-dropped-tools" role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
           {t('aiModels.offering.tools.droppedTools', { tools: tp.droppedCustomNames.join(', ') })}
         </p>
       )}
 
       {gaps && gaps.length > 0 && (
-        <div data-testid="ai-offering-tools-error" role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div data-testid="ai-offering-tools-error" role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
           <p>{t('aiModels.offering.tools.underpowered')}</p>
           <ul className="mt-1 list-disc pl-4">
             {gaps.map((g) => (
@@ -273,17 +273,17 @@ export default function OfferingToolsSection({ offering, draft, onChange, disabl
                   {' · '}
                   <span className="text-muted-foreground">{t(/* i18n-dynamic */ REASON_KEYS[s.reason])}</span>
                   {s.missingRequired.length > 0 && (
-                    <span className="block text-destructive">
+                    <span className="block text-destructive-ink">
                       {s.surface === 'ai_agents'
                         // Only device-troubleshooting runs need these; other agent runs keep their outcome tools.
                         ? t('aiModels.offering.tools.missingRequiredTroubleshooting', { tools: s.missingRequired.join(', ') })
                         : t('aiModels.offering.tools.missingRequired', { tools: s.missingRequired.join(', ') })}
                     </span>
                   )}
-                  {s.resolved === 'too_small' && <span className="block text-destructive">{t('aiModels.offering.tools.tooSmallHint')}</span>}
+                  {s.resolved === 'too_small' && <span className="block text-destructive-ink">{t('aiModels.offering.tools.tooSmallHint')}</span>}
                 </div>
                 {tooBig && (
-                  <p data-testid={`ai-offering-tool-fit-${s.surface}`} className="text-amber-700 dark:text-amber-400">
+                  <p data-testid={`ai-offering-tool-fit-${s.surface}`} className="text-warning-ink">
                     {t('aiModels.offering.tools.fitSuggestion', {
                       profile: t(/* i18n-dynamic */ RESOLVED_KEYS[s.autoProfile!]),
                       tokens: formatNumber(w?.effective ?? 0),

@@ -38,7 +38,7 @@ export function FlowWebhookSecretDialog({
   return (
     <Dialog open onClose={onClose} title={t('webhook.secret.dialogTitle')} maxWidth="lg" className="space-y-4 p-6">
       <h2 className="text-lg font-semibold">{t('webhook.secret.dialogTitle')}</h2>
-      <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="flow-webhook-secret-warning">
+      <p className="text-sm text-warning-ink" data-testid="flow-webhook-secret-warning">
         {t('webhook.secret.warning')}
       </p>
       <div className="flex items-center gap-2">
@@ -50,7 +50,7 @@ export function FlowWebhookSecretDialog({
         </button>
       </div>
       {copyFailed && (
-        <p role="status" className="text-xs text-destructive" data-testid="flow-webhook-secret-copy-failed">{t('webhook.copyFailed')}</p>
+        <p role="status" className="text-xs text-destructive-ink" data-testid="flow-webhook-secret-copy-failed">{t('webhook.copyFailed')}</p>
       )}
       <p className="text-xs text-muted-foreground">
         {t('webhook.secret.fingerprint')}: <span className="font-mono">{reveal.fingerprint}</span>

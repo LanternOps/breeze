@@ -157,6 +157,7 @@ function CountToList({ count, rows, list, children }: {
   return (
     <button
       type="button"
+      data-print="keep"
       aria-label={t('backupVerificationOverview.showList', { count })}
       onClick={() => {
         if (!list.current) return;

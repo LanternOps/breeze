@@ -307,17 +307,15 @@ describe('AiChatSidebar Wisp mode (W04)', () => {
 });
 
 describe('AiChatSidebar error banner reads in both themes', () => {
-  it('pairs light reds with dark ones instead of dark-theme reds on a light panel', () => {
+  it('takes its red from the theme, as ink on a tint', () => {
     vi.mocked(useAiStore).mockReturnValue({ ...baseState, isOpen: true, error: 'Rate limit exceeded', errorCode: null });
     render(<AiChatSidebar />);
     const text = screen.getByText('Rate limit exceeded');
-    expect(text.className).toContain('text-red-700');
-    expect(text.className).toContain('dark:text-red-400');
+    expect(text.className).toContain('text-destructive-ink');
     // AiErrorBanner (#9428) stacks the headline and its detail in a column inside the banner.
     const banner = text.parentElement!.parentElement as HTMLElement;
-    expect(banner.className).toContain('bg-red-50');
-    expect(banner.className).toContain('dark:bg-red-900/20');
-    expect(banner.className).not.toMatch(/(^|\s)bg-red-900\/20(\s|$)/);
+    expect(banner.className).toContain('bg-destructive/10');
+    expect(banner.className).not.toMatch(/red-\d/);
   });
 });
 

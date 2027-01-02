@@ -46,7 +46,7 @@ export function FallbackListEditor(props: FallbackListEditorProps) {
                 {o && crosses(o.funding) && (
                   <span
                     data-testid={`${prefix}-fallback-crosses-${props.rowKey}-${i}`}
-                    className="rounded bg-amber-100 px-1.5 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+                    className="rounded bg-warning/15 px-1.5 text-xs text-warning-ink"
                   >
                     {o.funding === 'platform' ? t('aiModels.defaults.fundingPlatform') : t('aiModels.defaults.fundingOwnKey')}
                   </span>

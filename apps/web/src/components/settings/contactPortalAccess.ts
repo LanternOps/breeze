@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createElement, useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
   CONTACT_PORTAL_INVITE_OUTCOMES,
@@ -9,6 +10,7 @@ import {
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction } from '@/lib/runAction';
+import ReadFailedLine from '../shared/ReadFailedLine';
 import { showToast } from '../shared/Toast';
 import type { InviteMail } from './InviteMailChip';
 
@@ -116,12 +118,17 @@ async function fetchPendingEmails(orgId: string): Promise<Set<string>> {
   }
 }
 
-export function useContactPortalAccess(orgId: string): {
+export interface ContactPortalAccess {
   available: boolean;
+  /** The last read failed (`ContactPortalReadFailed` says so). A refusal is no failure: the portal is then not for this person. */
+  failed: boolean;
   statusFor: (c: ContactRef) => Derived;
   reload: () => Promise<void>;
-} {
+}
+
+export function useContactPortalAccess(orgId: string): ContactPortalAccess {
   const [available, setAvailable] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [logins, setLogins] = useState<PortalLogin[]>([]);
   const [pendingEmails, setPendingEmails] = useState<ReadonlySet<string>>(new Set());
   const seq = useRef(0);
@@ -134,12 +141,14 @@ export function useContactPortalAccess(orgId: string): {
       if (res.status === 401) {
         void navigateTo('/login', { replace: true });
         setAvailable(false);
+        setFailed(false);
         return;
       }
       // Organization-scope callers are refused here by design: they simply do
       // not get the portal UI, and there is nothing to report.
       if (res.status === 403 || res.status === 404) {
         setAvailable(false);
+        setFailed(false);
         setLogins([]);
         setPendingEmails(new Set());
         return;
@@ -150,15 +159,18 @@ export function useContactPortalAccess(orgId: string): {
       setLogins(body.data ?? []);
       setPendingEmails(pending);
       setAvailable(true);
+      setFailed(false);
     } catch (err) {
       if (mine !== seq.current) return;
       console.warn('[useContactPortalAccess] portal users load failed', err);
       setAvailable(false);
+      setFailed(true);
     }
   }, [orgId]);
 
   useEffect(() => {
     setAvailable(false);
+    setFailed(false);
     setLogins([]);
     setPendingEmails(new Set());
     void reload();
@@ -166,7 +178,19 @@ export function useContactPortalAccess(orgId: string): {
   }, [reload]);
 
   const statusFor = useCallback((c: ContactRef) => derivePortalStatus(c, logins, pendingEmails), [logins, pendingEmails]);
-  return { available, statusFor, reload };
+  return { available, failed, statusFor, reload };
+}
+
+/** Above the contacts: why the column "Portal" and "Give portal access" are not there, with a Retry. */
+export function ContactPortalReadFailed({ portal }: { portal: Pick<ContactPortalAccess, 'failed' | 'reload'> }) {
+  const { t } = useTranslation('settings');
+  return createElement(ReadFailedLine, {
+    label: t('contactsCard.portal.column'),
+    message: t('contactsCard.portal.notRead'),
+    onReadAgain: portal.failed ? portal.reload : undefined,
+    variant: 'warning',
+    testId: 'org-contacts-portal-error',
+  });
 }
 
 const unauthorized = () => { void navigateTo('/login', { replace: true }); };

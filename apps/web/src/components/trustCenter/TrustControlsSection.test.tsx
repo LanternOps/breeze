@@ -39,9 +39,10 @@ const controls = {
 };
 const ok = () => new Response(JSON.stringify({ data: {} }), { status: 200 });
 const orgFetch = vi.fn() as never;
+const onReloadControls = vi.fn(async () => {});
 const mount = (over: { canWrite?: boolean; pageOver?: Record<string, unknown>; effectiveOver?: Record<string, unknown> } = {}) => {
   const onReload = vi.fn(async () => {});
-  render(<TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state(over.pageOver, over.effectiveOver) as never} controls={controls as never} canWrite={over.canWrite ?? true} onReload={onReload} />);
+  render(<TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state(over.pageOver, over.effectiveOver) as never} controls={controls as never} canWrite={over.canWrite ?? true} onReload={onReload} onReloadControls={onReloadControls} />);
   return onReload;
 };
 
@@ -116,7 +117,7 @@ describe('TrustControlsSection', () => {
       const onReload = vi.fn(async () => {});
       const s = state(pageOver);
       s.effective = { ...s.effective, sources: { ...s.effective.sources, ...sources } };
-      render(<TrustControlsSection orgId="o1" orgFetch={orgFetch} state={s as never} controls={controls as never} canWrite={canWrite} onReload={onReload} />);
+      render(<TrustControlsSection orgId="o1" orgFetch={orgFetch} state={s as never} controls={controls as never} canWrite={canWrite} onReload={onReload} onReloadControls={onReloadControls} />);
       return onReload;
     };
 
@@ -163,7 +164,7 @@ describe('TrustControlsSection: a change made elsewhere is not written over', ()
   const stale = () => new Response(JSON.stringify({ error: 'stale', code: 'REVISION_MISMATCH' }), { status: 409 });
   const answer = (over: Record<string, unknown>) => new Response(JSON.stringify({ data: { page: page(over) } }), { status: 200 });
   const el = (over: Record<string, unknown>, onReload: () => Promise<void> = async () => {}) => (
-    <TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state(over) as never} controls={controls as never} canWrite onReload={onReload} />
+    <TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state(over) as never} controls={controls as never} canWrite onReload={onReload} onReloadControls={onReloadControls} />
   );
   beforeEach(() => { vi.clearAllMocks(); });
 
@@ -236,18 +237,24 @@ describe('TrustControlsSection: a change made elsewhere is not written over', ()
 });
 
 it('offers Retry when the control results could not be read, and keeps the focus with them', async () => {
-  const section = (shown: unknown, onReload: () => Promise<void>) =>
-    <TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state() as never} controls={shown as never} canWrite={false} onReload={onReload} />;
+  const section = (shown: unknown, onReloadControls: () => Promise<void>) =>
+    <TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state() as never} controls={shown as never} canWrite={false} onReload={async () => {}} onReloadControls={onReloadControls} />;
   let done: () => void = () => {};
-  const onReload = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
-  const view = render(section(null, onReload));
+  const reread = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+  const view = render(section(null, reread));
   const retry = screen.getByTestId('trust-controls-retry');
   retry.focus();
   fireEvent.click(retry);
   fireEvent.click(retry);
-  expect(onReload).toHaveBeenCalledTimes(1);
-  view.rerender(section(controls, onReload));
+  expect(reread).toHaveBeenCalledTimes(1);
+  view.rerender(section(controls, reread));
   await act(async () => { done(); });
   expect(screen.queryByTestId('trust-controls-unavailable')).toBeNull();
   await waitFor(() => expect(screen.getByTestId('trust-controls-group-endpoint_protection')).toContainElement(document.activeElement as HTMLElement));
+});
+
+it('says nothing about the control results when the session ended', () => {
+  render(<TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state() as never} controls={undefined} canWrite={false} onReload={async () => {}} onReloadControls={onReloadControls} />);
+  expect(screen.getByTestId('trust-controls-section')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

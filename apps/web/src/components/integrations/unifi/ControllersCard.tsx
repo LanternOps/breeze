@@ -190,7 +190,7 @@ export default function ControllersCard({
             </select>
             {agentsTruncated && (
               <span
-                className="mt-1 block text-xs text-amber-600"
+                className="mt-1 block text-xs text-warning-ink"
                 data-testid="unifi-agents-truncated"
               >
                 {t("unifiIntegration.agentListTruncated")}

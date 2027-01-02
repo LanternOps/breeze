@@ -11,12 +11,14 @@ import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } f
 import { EmptyState } from '../shared/states';
 import { PROFILE_STATUSES, discoveryProfileFilterFields, profileStatusLabels } from './discoveryFilterFields';
 import { anyOne, flatFilterSupports, oldKeyOf, oneOf } from './discoveryListFilter';
+import { RowSite } from './RowSite';
 
 export type DiscoveryProfileStatus = 'active' | 'paused' | 'draft' | 'error';
 
 export type DiscoveryProfile = {
   id: string;
   name: string;
+  siteId?: string;
   subnets: string[];
   methods: string[];
   schedule: string;
@@ -78,6 +80,7 @@ function columnsOf(t: TFunction): ListColumn<DiscoveryProfile>[] {
       cell: (profile) => (
         <>
           <div className="break-words font-medium">{profile.name}</div>
+          <RowSite siteId={profile.siteId} />
           <div className="text-xs font-normal text-muted-foreground">
             {profile.lastRun ? t('discovery:discoveryProfileList.lastRun', { time: profile.lastRun }) : t('discovery:discoveryProfileList.notRunYet')}
           </div>

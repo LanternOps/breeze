@@ -292,6 +292,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
   const { requestClose, discardDialog, release } = useDiscardGuard({
     dirty: dialogOpen && (formName !== '' || formDescription !== '' || formOrgId !== ''),
     busy: submitting,
+    closesOnHash: false,
     onClose: closeCreate,
   });
 

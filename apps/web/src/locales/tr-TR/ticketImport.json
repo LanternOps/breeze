@@ -200,7 +200,10 @@
     "loadStored": "Seçimlerimi sil ve kayıtlı eşlemeleri yükle",
     "goneOrg": "artık kaynakta değil",
     "goneOrgsHelp": "Kaynağın artık listelemediği kuruluşların kayıtlı eşlemeleri. Kaldırmadıkça korunurlar.",
-    "removeMap": "Bu eşlemeyi kaldır"
+    "removeMap": "Bu eşlemeyi kaldır",
+    "onlyUnmapped": "Yalnızca eşlenmemişler",
+    "allMapped": "Tüm kuruluşlar eşlendi.",
+    "unknownOrg": "Bilinmeyen kuruluş"
   },
   "run": {
     "title": {
@@ -479,7 +482,8 @@
     "runActive": "Bir çalıştırma sürerken kişiler kaldırılamaz.",
     "removeMessage_one": "Bu aktarımın oluşturduğu ve aktarıldığı gibi kalan {{count}} kişi kaldırılsın mı? Biletleri talep sahibinin adını ve e-postasını korur.",
     "removeMessage_other": "Bu aktarımın oluşturduğu ve aktarıldığı gibi kalan {{count}} kişi kaldırılsın mı? Biletleri talep sahibinin adını ve e-postasını korur.",
-    "removeMessageMore": "Henüz listelenmeyen başkaları da var; her tıklama en fazla 500 kişiyi kaldırır."
+    "removeMessageUpTo": "Bu aktarımın oluşturduğu ve aktarıldığı gibi kalan en fazla {{max}} kişi, burada henüz listelenmeyenler de dahil, kaldırılsın mı? Biletleri talep sahibinin adını ve e-postasını korur. {{max}} kişiyi aşanlar sonraki tıklamaya kalır.",
+    "removeMessageFirst": "Bu aktarımın oluşturduğu ve aktarıldığı gibi kalan {{total}} kişiden {{max}} tanesi kaldırılsın mı? Biletleri talep sahibinin adını ve e-postasını korur. Sonraki tıklamaya kalan: {{rest}}."
   },
   "errors": {
     "TICKET_IMPORT_RUN_ACTIVE": "Bu kaynağın bir çalıştırması sürüyor. Bitmesini bekleyin veya iptal edin.",

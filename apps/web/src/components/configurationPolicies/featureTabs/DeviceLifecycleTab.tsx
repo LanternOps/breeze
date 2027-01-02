@@ -154,7 +154,7 @@ export default function DeviceLifecycleTab({
             )}
             data-testid="device-lifecycle-tab-enabled-toggle"
             onClick={() => setEnabled((prev) => !prev)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${enabled ? "bg-red-500/80" : "bg-muted"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${enabled ? "bg-destructive" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -193,7 +193,7 @@ export default function DeviceLifecycleTab({
             {invalid && (
               <p
                 data-testid="device-lifecycle-tab-days-error"
-                className="mt-2 text-xs text-red-600"
+                className="mt-2 text-xs text-destructive-ink"
               >
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.deviceLifecycleTab.enterAWholeNumberOfDaysBetween",
@@ -205,14 +205,14 @@ export default function DeviceLifecycleTab({
 
         <div
           data-testid="device-lifecycle-tab-warning"
-          className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-3"
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3"
         >
-          <p className="text-sm font-medium text-red-700">
+          <p className="text-sm font-medium text-destructive-ink">
             {i18n.t(
               "policies:configurationPolicies.featureTabs.deviceLifecycleTab.purgeIsIrreversibleAndDestroysHistory",
             )}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs text-foreground/80">
             {i18n.t(
               "policies:configurationPolicies.featureTabs.deviceLifecycleTab.aDailyJobPermanentlyDeletesTheDevice",
             )}

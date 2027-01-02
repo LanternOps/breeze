@@ -52,6 +52,9 @@ interface OrgOption {
   name: string;
 }
 
+/** What is done with an email; 44 px high for a finger. */
+const ROW_BUTTON = 'inline-flex items-center rounded-md border px-2.5 py-1 text-sm font-medium hover:bg-muted pointer-coarse:min-h-11';
+
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 const PAGE_SIZE = 50;
@@ -243,8 +246,8 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         <table className="min-w-full divide-y text-sm">
           <tbody className="divide-y">
             {rows.map((r) => (
-              <tr key={r.id} data-testid={`inbound-row-${r.id}`}>
-                <td className="px-2 py-2 align-top [overflow-wrap:anywhere]">
+              <tr key={r.id} className="max-sm:block" data-testid={`inbound-row-${r.id}`}>
+                <td className="px-2 py-2 align-top max-sm:block [overflow-wrap:anywhere]">
                   <div className="font-medium">{r.fromAddress ?? t('inboundReviewQueue.unknownSender')}</div>
                   <div className="text-muted-foreground">{r.subject ?? t('inboundReviewQueue.noSubject')}</div>
                   <div className="mt-0.5 text-xs text-muted-foreground">
@@ -310,26 +313,29 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                     </div>
                   )}
                 </td>
-                <td className="px-2 py-2 text-right align-top space-x-2 sm:whitespace-nowrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConvertOpenId(r.id);
-                      setConvertOrgId('');
-                    }}
-                    className="text-muted-foreground hover:text-foreground"
-                    data-testid={`inbound-convert-${r.id}`}
-                  >
-                    {t('inboundReviewQueue.convertToTicket')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDismissing(r)}
-                    className="text-muted-foreground hover:text-foreground"
-                    data-testid={`inbound-dismiss-${r.id}`}
-                  >
-                    {t('inboundReviewQueue.dismiss')}
-                  </button>
+                {/* On a phone below the email, where both have room. */}
+                <td className="px-2 py-2 align-top max-sm:block max-sm:pt-0 sm:whitespace-nowrap">
+                  <div className="flex gap-2 max-sm:flex-wrap sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConvertOpenId(r.id);
+                        setConvertOrgId('');
+                      }}
+                      className={ROW_BUTTON}
+                      data-testid={`inbound-convert-${r.id}`}
+                    >
+                      {t('inboundReviewQueue.convertToTicket')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissing(r)}
+                      className={ROW_BUTTON}
+                      data-testid={`inbound-dismiss-${r.id}`}
+                    >
+                      {t('inboundReviewQueue.dismiss')}
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

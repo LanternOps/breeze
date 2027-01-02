@@ -42,6 +42,8 @@ export interface SendMessageDialogProps {
    * the API then answers 409 `confirmation_required` with the resolved count.
    */
   devices?: MessageTargetDevice[];
+  /** False where the dialog stays over another tab of its page: Back then does not ask about its text. */
+  closesOnHash?: false;
 }
 
 type Step = 'compose' | 'confirm' | 'result';
@@ -81,7 +83,7 @@ function newMessageId(): string {
   return randomUuid();
 }
 
-export default function SendMessageDialog({ open, onClose, targets, devices }: SendMessageDialogProps) {
+export default function SendMessageDialog({ open, onClose, targets, devices, closesOnHash }: SendMessageDialogProps) {
   const { t } = useTranslation('devices');
   const errorText = useMessageErrorText();
   const { can } = usePermissions();
@@ -167,6 +169,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
     ),
     busy: submitting,
     onClose,
+    closesOnHash,
   });
 
   const send = async (confirmedCount?: number) => {
@@ -240,7 +243,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
             <div
               data-testid="send-message-unavailable"
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
             >
               {t('endpointMessages.errors.feature_disabled')}
             </div>
@@ -278,7 +281,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
                   </span>
                 </label>
                 {issues.length > 0 && (
-                  <ul data-testid="send-message-issues" className="list-disc pl-5 text-xs text-destructive">
+                  <ul data-testid="send-message-issues" className="list-disc pl-5 text-xs text-destructive-ink">
                     {[...new Set(issues.map(endpointMessageIssueKey))].map((key) => (
                       // i18n-dynamic: key is a closed union from endpointMessageIssueKey
                       <li key={key}>{t(/* i18n-dynamic */ `endpointMessages.issues.${key}`)}</li>
@@ -389,7 +392,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
                     className="flex items-center justify-between gap-3 px-3 py-1.5"
                   >
                     <span className="truncate">{nameFor(r.deviceId)}</span>
-                    <span className={r.status === 'queued' ? 'text-emerald-600' : 'text-destructive'}>
+                    <span className={r.status === 'queued' ? 'text-success-ink' : 'text-destructive-ink'}>
                       {r.status === 'queued'
                         ? t('endpointMessages.result.queued')
                         : r.errorCode
@@ -406,7 +409,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
             <div
               data-testid="send-message-error"
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
             >
               {errorLabel(errorCode)}
             </div>

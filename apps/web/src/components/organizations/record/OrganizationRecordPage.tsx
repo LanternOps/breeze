@@ -334,7 +334,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
             orgFetch={orgFetch}
             summary={summary}
             summaryFailed={summaryFailed}
-            onReadSummaryAgain={() => void refreshSummary()}
+            onReadSummaryAgain={refreshSummary}
             mode={mode}
             tabs={tabs}
             archived={archived}
@@ -403,6 +403,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
         header={(record, { can }) =>
           orgHeader(t, { ...record, status: shownStatus(record.status) }, {
             summary,
+            summaryFailed,
             archived,
             mismatchedScopeOrgName: scopeOrgName,
             workingHere: scopeOrgId === orgId,
@@ -432,7 +433,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
           </>
         )}
       />
-      {org && <SendMessageDialog open={sendMessageOpen} onClose={() => setSendMessageOpen(false)} targets={{ orgId }} />}
+      {org && <SendMessageDialog open={sendMessageOpen} closesOnHash={false} onClose={() => setSendMessageOpen(false)} targets={{ orgId }} />}
       {modal?.kind === 'archive' && (
         <ArchiveOrgModal
           org={modal.org}

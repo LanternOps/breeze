@@ -537,7 +537,7 @@ export default function WispHomeThread({
           />
           <div className={COLUMN}>
             {error && (
-              <div className="mx-3 flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-xs text-destructive" data-testid="wisp-home-thread-error">
+              <div className="mx-3 flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-xs text-destructive-ink" data-testid="wisp-home-thread-error">
                 <span>{error}</span>
                 {errorCode === 'credits_exhausted' && <BuyCreditsLink className="shrink-0 font-medium underline underline-offset-2" />}
                 <button type="button" onClick={clearError} className="shrink-0 hover:underline">{t('wisp.home.threadDismissError')}</button>
@@ -589,7 +589,7 @@ export default function WispHomeThread({
                         if (flagAccess === 'open') void (isFlagged ? unflagSession() : flagSession());
                       }}
                       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-muted aria-disabled:cursor-not-allowed ${
-                        isFlagged ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground hover:text-foreground'
+                        isFlagged ? 'text-warning-ink' : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       <Flag className="h-4 w-4" fill={isFlagged ? 'currentColor' : 'none'} aria-hidden="true" />

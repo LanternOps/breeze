@@ -45,9 +45,9 @@ export default function DeviceAiActivitySignal({ deviceId }: { deviceId: string 
     <div
       data-testid="device-ai-activity-signal"
       title={t('aiActivity.tooltip')}
-      className="mb-4 flex items-center gap-2 rounded-md border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-sm"
+      className="mb-4 flex items-center gap-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm"
     >
-      <Sparkles className="h-4 w-4 shrink-0 text-violet-600" />
+      <Sparkles className="h-4 w-4 shrink-0 text-primary-ink" />
       <span>
         <span className="font-medium">{t('aiActivity.title')}</span>{' '}
         {t('aiActivity.count', { count: activity.dispatchedActions, days: activity.windowDays })}

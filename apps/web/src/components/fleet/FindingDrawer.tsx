@@ -17,6 +17,7 @@ import { fixWords } from './fixWords';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { FindingEvidence } from './FindingEvidence';
 import { FindingMembersList } from './FindingMembersList';
+import { findingIdFromHash } from './findingFilterQuery';
 import { clearFindingMembersHash } from './findingMembers';
 import ReadFailed from '../shared/ReadFailed';
 import { Drawer } from '../shared/Drawer';
@@ -194,7 +195,13 @@ export default function FindingDrawer({
   const offersAnything = canRemediate || canAcknowledge || canDismiss || canReopen;
   const hasRemediationTargets = (finding?.deviceCount ?? 0) > 0;
   const busy = pendingAction !== null;
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: canDismiss && dismissNotes.trim() !== '', busy, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: canDismiss && dismissNotes.trim() !== '',
+    busy,
+    onClose,
+    // It stays under a run that opens over it, with the note.
+    closesOnHash: (next, current) => findingIdFromHash(next) !== findingIdFromHash(current),
+  });
 
   return (
     <>

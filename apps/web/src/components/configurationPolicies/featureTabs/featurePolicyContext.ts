@@ -10,6 +10,8 @@ import type { ReachContext } from '../page/ReachLine';
 export type FeaturePolicyInfo = {
   /** What a feature save reaches; null = not known. */
   reach: ReachContext | null;
+  /** Given when the count could not be read: Save then says so, with a Retry. */
+  onReadReachAgain?: () => unknown;
   /** The parent policy, for "From <parent> · Open". href null = the caller may not open it. */
   parent: { name: string; href: string | null } | null;
   /**

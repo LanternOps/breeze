@@ -1409,7 +1409,7 @@
           "description": "Bereitschaft der Geräte, die von dieser Richtlinie gesteuert werden.",
           "advisory": "Laptops wachen nur im Netzbetrieb auf, und die Unterstützung von Modern Standby variiert je nach Modell. Ein Laptop, der „bereit“ meldet, kommt daher möglicherweise trotzdem nicht online.",
           "cappedNote": "Es werden die ersten {{scanned}} Geräte angezeigt, die diese Richtlinie erreicht. Die Zahlen beziehen sich nur auf diese Geräte.",
-          "chipAll": "Alle ({{count}})",
+          "chipAll": "Alle ({{formatted}})",
           "loading": "Gerätestatus wird geladen ...",
           "loadFailed": "Der Gerätestatus konnte nicht geladen werden.",
           "loadStale": "Der Gerätestatus konnte nicht erneut gelesen werden. Die folgenden Zeilen sind möglicherweise veraltet.",
@@ -1819,8 +1819,8 @@
       },
       "roleOsOnGroupHint": "Fügen Sie stattdessen Rolle oder Betriebssystem zur Regel der Gruppe hinzu.",
       "preview": {
-        "devices_one": "{{count}} Gerät, das Sie sehen können",
-        "devices_other": "{{count}} Geräte, die Sie sehen können",
+        "devices_one": "{{formatted}} Gerät, das Sie sehen können",
+        "devices_other": "{{formatted}} Geräte, die Sie sehen können",
         "inOrganization": "in {{organization}}",
         "unavailable": "Anzahl nicht verfügbar",
         "evaluating": "Wird ausgewertet",
@@ -1937,7 +1937,8 @@
       "policyCount_one": "{{count}} Richtlinie",
       "policyCount_other": "{{count}} Richtlinien",
       "reaches": "erreicht {{devices}}",
-      "inUseThrough": "in Verwendung über {{policies}} · {{devices}}"
+      "inUseThrough": "in Verwendung über {{policies}} · {{devices}}",
+      "notRead": "Wie viele Geräte dies erreicht, konnte nicht gelesen werden."
     },
     "policyStateActions": {
       "activateAction": "Aktivieren",
@@ -2009,7 +2010,8 @@
       "line_other": "Auf {{count}} Geräten übersteuert",
       "detail": "Dort setzt sich eine spezifischere oder höher priorisierte Richtlinie für diese Funktion durch. Von den Geräten, die Sie sehen können, erreicht diese Richtlinie {{reached}}.",
       "capped": "Zu viele Geräte, um zu zählen, wo sich eine andere Richtlinie für diese Funktion durchsetzt.",
-      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Angewendete Richtlinien“, um zu sehen, welche Richtlinie dort gilt."
+      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Angewendete Richtlinien“, um zu sehen, welche Richtlinie dort gilt.",
+      "notRead": "Ob sich auf manchen Geräten eine andere Richtlinie für diese Funktion durchsetzt, konnte nicht gelesen werden."
     },
     "restricting": {
       "line_one": "Gilt als Einschränkung auf {{count}} Gerät",
@@ -2143,7 +2145,7 @@
       "pkgArch": "pkg-arch",
       "architecture2": "Architektur",
       "url": "URL",
-      "downloadURL": "Laden Sie URL herunter",
+      "downloadURL": "Download-URL",
       "file": "Datei",
       "uploadFile": "Datei hochladen",
       "source2": "Quelle",
@@ -3030,7 +3032,7 @@
       "x64": "x64",
       "arm64": "arm64",
       "x86": "x86",
-      "downloadURL": "Laden Sie URL herunter",
+      "downloadURL": "Download-URL",
       "httpsExampleComPackageV100": "https://example.com/package-v1.0.0.msi",
       "provideADirectDownloadURLOrUpload": "Stellen Sie einen direkten Download URL bereit oder laden Sie unten eine Datei hoch. Variablen wie",
       "resolvePerOrganizationAtDeployTime": "Lösung pro Organisation zum Zeitpunkt der Bereitstellung.",
@@ -3248,6 +3250,8 @@
       "context": "Bereitstellung an partnerweite Gruppen in allen Organisationen",
       "packageNote": "Eine Flottenbereitstellung installiert ein Paket, das zu Ihrem Partnerkonto gehört. Pakete einzelner Organisationen werden hier nicht angezeigt.",
       "targetsNote": "Wählen Sie partnerweite Gerätegruppen. Jede Organisation mit Geräten in diesen Gruppen erhält eine eigene Bereitstellung. Eine Anfrage erreicht höchstens {{max}} Geräte.",
+      "targetsOverLimit_one": "Die gewählten Gruppen enthalten zusammen {{formatted}} Gerät; eine Anfrage erreicht höchstens {{max}}. Wählen Sie weniger oder kleinere Gruppen.",
+      "targetsOverLimit_other": "Die gewählten Gruppen enthalten zusammen {{formatted}} Geräte; eine Anfrage erreicht höchstens {{max}}. Wählen Sie weniger oder kleinere Gruppen.",
       "policyHint": {
         "text": "Soll die Software dauerhaft installiert bleiben, auch auf später hinzukommenden Geräten? Verwenden Sie stattdessen eine Software-Richtlinie.",
         "link": "Software-Richtlinien öffnen"

@@ -70,6 +70,11 @@ export interface ListSelectionApi<Row, Q> {
    * that came or went cannot be told, so neither can its count.
    */
   restore(stored: unknown, now?: { rows: readonly Row[]; total: number | null }): boolean;
+  /**
+   * The page was read again: a ticked row is as it is there now, and "all
+   * matching" counts what matches now. True when something was ticked anew.
+   */
+  renew(rows: readonly Row[], total: number | null): boolean;
   /** Text for the list's polite live region. */
   announcement: string;
 }
@@ -330,6 +335,24 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     return true;
   };
 
+  const renew = (rows: readonly Row[], total: number | null): boolean => {
+    const current = stateRef.current;
+    if (current.mode === 'matching') {
+      if (total === null || total === current.total) return false;
+      commit({ ...current, total });
+      return true;
+    }
+    const read = rows.filter((row) => current.rows.has(getRowId(row)));
+    if (read.length === 0) return false;
+    const next = new Map(current.rows);
+    for (const row of read) {
+      if (selectableReason(row) === null) next.set(getRowId(row), { row, facts: getRowFacts ? getRowFacts(row) : null });
+      else next.delete(getRowId(row));
+    }
+    commit({ mode: 'ids', rows: next });
+    return true;
+  };
+
   const selection = useMemo<Selection<Q>>(() => {
     if (state.mode === 'matching') return state;
     const rows = new Map<string, RowFacts>();
@@ -365,6 +388,7 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     targets,
     snapshot,
     restore,
+    renew,
     announcement,
   };
 }

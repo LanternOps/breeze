@@ -17,8 +17,9 @@ export function AskedRecords({ records, testId }: {
       data-testid={testId}
     >
       {records.map(({ id, name, org, detail }) => (
-        <li key={id} className="flex items-baseline justify-between gap-3">
-          <span className="min-w-0 truncate">
+        <li key={id} className="flex items-baseline justify-between gap-3 max-sm:flex-wrap">
+          {/* Drafts have no number: the whole name of the organization tells them apart. */}
+          <span className="min-w-0 [overflow-wrap:anywhere]">
             <span className="font-medium">{name}</span>
             <span className="text-muted-foreground"> · {org}</span>
           </span>

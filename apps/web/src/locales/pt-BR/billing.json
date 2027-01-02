@@ -1371,6 +1371,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Outra pessoa alterou os termos nesse meio-tempo. Salvar substitui o texto dela.",
         "placeholder": "Condições de pagamento, observações de entrega, etc.",
         "title": "Termos e Condições (texto simples)",
         "helper": "Para termos jurídicos reutilizáveis, adicione uma seção Acordo / termos — o cliente a assina junto com a proposta."
@@ -1468,6 +1469,10 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Não se sabe se a cotação foi enviada.",
+      "cancelNotKnownAway": "Não se sabe se o envio foi cancelado.",
+      "openQuote": "Abrir a cotação",
+      "cancelNotKnown": "Nenhuma resposta chegou, por isso não se sabe se o envio foi cancelado. A cotação está sendo lida novamente.",
       "sendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se isto foi enviado. O envio aguarda até que a cotação seja lida novamente.",
       "sendNotSent": "Nenhuma resposta chegou. A cotação foi lida novamente: ela não foi enviada e não há nenhum envio pendente.",
       "resendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se esta cópia foi enviada, e a cotação não mostra isso. Pergunte ao cliente antes de enviar outra.",
@@ -2219,6 +2224,8 @@
     "removeNamed": "Remover: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Nenhuma resposta chegou. A fatura ainda não mostra um e-mail, mas pode haver um a caminho.",
+    "resendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se esta cópia foi enviada, e a fatura não mostra isso. Pergunte ao cliente antes de enviar outra.",
     "composer": {
       "toLabel": "Para",
       "toPlaceholder": "financeiro@example.com",

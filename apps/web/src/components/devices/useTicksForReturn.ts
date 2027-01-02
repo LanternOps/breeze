@@ -50,7 +50,7 @@ export function useTicksForReturn(enabled: boolean, paths: readonly string[] = D
   const userId = useAuthStore((s) => s.user?.id);
   const { onOwnPage, keyInAddress, writeKey } = useMemo(() => addressOf(paths), [paths]);
   const ref: SelectionStore['ref'] = useRef(null);
-  /** The list mounts again on each refresh: what came back once, or was changed, does not come back then. */
+  /** A refresh reads in place; the list mounts again only after a read that left nothing. What came back once, or was changed, does not come back then. */
   const done = useRef(false);
   /** Whose ticks the list has or waits to have: the entry they are in, and its person. */
   const source = useRef<{ key: string; userId: string } | null>(null);
@@ -78,7 +78,7 @@ export function useTicksForReturn(enabled: boolean, paths: readonly string[] = D
       ref,
       read: () => {
         if (done.current) {
-          // Mounted again by a refresh, which unticks.
+          // Mounted again after a read that left nothing.
           if (keyInAddress()) over();
           return null;
         }

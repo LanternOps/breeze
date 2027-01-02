@@ -13,6 +13,7 @@ import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import { deviceLiveSessionReason, type DeviceAction } from '../devices/list/deviceActions';
 import { QUICK_ADD_CHIPS } from '../devices/QuickAddChips';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
+import { CHIP_TONE } from '../shared/chipTones';
 
 type LauncherMode = 'terminal' | 'files';
 
@@ -269,7 +270,7 @@ function LegacyLauncherBody({ mode }: RemoteDeviceLauncherPageProps) {
           </div>
         ) : deviceOptions.state === 'error' ? (
           <div className="flex u-min-h-px-220 flex-col items-center justify-center gap-3 p-8 text-center">
-            <p className="text-sm text-red-600">{deviceOptions.error?.message ?? t('remoteDeviceLauncherPage.errors.loadDevices')}</p>
+            <p className="text-sm text-destructive-ink">{deviceOptions.error?.message ?? t('remoteDeviceLauncherPage.errors.loadDevices')}</p>
             <button
               type="button"
               onClick={deviceOptions.retry}
@@ -314,7 +315,7 @@ function LegacyLauncherBody({ mode }: RemoteDeviceLauncherPageProps) {
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{formatOs(device.osType)}</td>
                     <td className="px-4 py-3 text-sm">
-                      <span className="inline-flex items-center rounded-full border border-green-500/40 bg-green-500/20 px-2.5 py-1 text-xs font-medium text-green-700">
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${CHIP_TONE.success}`}>
                         {device.status || t('common:states.online')}
                       </span>
                     </td>

@@ -213,6 +213,14 @@ describe('ConnectSsoCard: Retry after a failed read', () => {
     expect(await screen.findByTestId('connect-sso-load-error')).toBeInTheDocument();
   });
 
+  it('says nothing when the session ended, also after Retry', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({}, false, 500)).mockResolvedValue(jsonResponse({}, false, 401));
+    render(<ConnectSsoCard />);
+    fireEvent.click(await screen.findByTestId('connect-sso-load-retry'));
+    await waitFor(() => expect(screen.queryByTestId('connect-sso-card')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('takes the card away when there is nothing to link, and keeps the focus in its place', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({}, false, 500)).mockResolvedValue(jsonResponse({ data: [] }));
     render(<ConnectSsoCard />);

@@ -165,7 +165,7 @@ export default function RuleSetPicker({
         <div
           data-testid="rule-set-picker-load-error"
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive-ink"
         >
           <span>{t("configurationPolicies.featureTabs.securityTab.ruleSets.loadError")}</span>
           <button
@@ -188,12 +188,12 @@ export default function RuleSetPicker({
               data-testid={`rule-set-unavailable-${id}`}
               data-highlighted={highlighted.has(norm(id)) ? "true" : "false"}
               className={`flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm ${
-                highlighted.has(norm(id)) ? "border-destructive bg-destructive/10" : "border-amber-500/40 bg-amber-500/10"
+                highlighted.has(norm(id)) ? "border-destructive bg-destructive/10" : "border-warning/40 bg-warning/10"
               }`}
             >
               <div>
                 <p className="font-medium">{t("configurationPolicies.featureTabs.securityTab.ruleSets.unavailable")}</p>
-                <p className="font-mono text-xs text-muted-foreground">{id.slice(0, 8)}</p>
+                <p className="font-mono text-xs text-foreground/80">{id.slice(0, 8)}</p>
               </div>
               <button
                 type="button"
@@ -213,7 +213,7 @@ export default function RuleSetPicker({
           <p
             data-testid="rule-set-picker-blocking"
             role="alert"
-            className="flex items-start gap-2 text-xs text-amber-800"
+            className="flex items-start gap-2 text-xs text-warning-ink"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             {t("configurationPolicies.featureTabs.securityTab.ruleSets.blocking")}

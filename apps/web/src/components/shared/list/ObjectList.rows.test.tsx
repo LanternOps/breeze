@@ -157,6 +157,18 @@ describe('ObjectList draws only the rows that changed', () => {
 });
 
 describe('ObjectList rows still follow', () => {
+  it('the column of the actions stands only while a row on the page has one', async () => {
+    const onlyHeavy: ObjectAction<Fruit, ListQueryState> = { ...peel, visibleFor: (fruit) => fruit.weight > 1002 };
+    const light = fruits(1);
+    const { again } = await renderList({ actions: [onlyHeavy], source: { kind: 'static', rows: light } });
+    const columns = () => within(screen.getByRole('table')).getAllByRole('columnheader').length;
+    const without = columns();
+    again({ actions: [onlyHeavy], source: { kind: 'static', rows: fruits(5) } });
+    expect(columns()).toBe(without + 1);
+    again({ actions: [onlyHeavy], source: { kind: 'static', rows: light } });
+    expect(columns()).toBe(without);
+  });
+
   it('a shift range counted from the last tick, and the page checkbox', async () => {
     await renderList();
     fireEvent.click(box('f1'));

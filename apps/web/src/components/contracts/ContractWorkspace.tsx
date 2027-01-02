@@ -32,6 +32,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 import { showToast } from '../shared/Toast';
 import { readJsonBody } from '@/lib/readJsonBody';
+import { friendlyFetchError } from '@/lib/utils';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -171,7 +172,7 @@ function ContractRecord({ contractId, onDone }: PageProps) {
       setRefreshFailed(false);
       return true;
     } catch (err) {
-      return await failed(loadErrorFromThrown(err), err instanceof Error ? err.message : undefined);
+      return await failed(loadErrorFromThrown(err), friendlyFetchError(err, stableT('contracts.contractWorkspace.errors.loadContract')));
     }
   }, [contractId, stableT]);
   /** Whether the contract was read. */

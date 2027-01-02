@@ -13,7 +13,7 @@ interface WorkspaceSessionChipsProps {
 }
 
 const chipClass =
-  "inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300";
+  "inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground/70 dark:text-muted-foreground";
 
 /**
  * #9427 W3 (Gate B #13): what a workspace tab's conversation is bound to.

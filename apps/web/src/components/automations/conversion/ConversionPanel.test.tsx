@@ -222,7 +222,7 @@ describe('ConversionPanel', () => {
   it('a load failure is shown, not swallowed', async () => {
     api.previewConversion.mockRejectedValue(new Error('Request failed (500)'));
     render(<ConversionPanel job={JOB} conversionId={null} canWrite onClose={vi.fn()} onChanged={vi.fn()} />);
-    expect((await screen.findByTestId('conversion-panel-error')).textContent).toContain('500');
+    expect((await screen.findByTestId('conversion-panel-error')).textContent).toBe("Couldn't load this job's move.");
   });
 });
 

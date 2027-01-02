@@ -214,7 +214,7 @@ describe('a table of AI usage that the server cut', () => {
   });
 
   it('of quality says that it is not whole, and offers no order of a part', async () => {
-    answers = [['/quality', quality(200)]];
+    answers = [['/quality', quality(201)]];
     render(table);
     expect((await screen.findByTestId('ai-quality-truncated')).textContent).toBe('Only the 200 rows with the highest cost are listed. Choose a shorter range or one organization to see the others.');
     expect(screen.queryByTestId('ai-quality-sort-name')).toBeNull();
@@ -222,7 +222,7 @@ describe('a table of AI usage that the server cut', () => {
 
   it('of spend says so too', async () => {
     const totals = { invocations: 1, costCents: 1, inputTokens: 1, outputTokens: 1, refusals: 0, fallbacks: 0, failovers: 0 };
-    answers = [['/ai/models/usage', { from: '2026-09-01', to: '2026-09-30', totals, rows: Array.from({ length: 200 }, (_, i) => ({ ...totals, key: `m${i}`, label: `M${i}` })) }]];
+    answers = [['/ai/models/usage', { from: '2026-09-01', to: '2026-09-30', totals, rows: Array.from({ length: 201 }, (_, i) => ({ ...totals, key: `m${i}`, label: `M${i}` })) }]];
     render(<AiUsageBreakdown orgId={null} />);
     expect((await screen.findByTestId('ai-usage-breakdown-cut')).textContent).toMatch(/^Only the 200 most expensive rows are listed\./);
   });

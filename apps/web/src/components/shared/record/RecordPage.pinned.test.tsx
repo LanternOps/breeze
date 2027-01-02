@@ -79,7 +79,8 @@ describe('a pinned header', () => {
   it('holds the title, the actions and the tabs in one block that stays in view, and not the content', () => {
     render(page({ pinned: true }));
     const block = screen.getByTestId('doc-pinned');
-    expect(block).toHaveClass('sticky');
+    // On a phone it took half the window: there it scrolls away with the page.
+    expect(block).toHaveClass('sticky', 'max-sm:static');
     expect(block).toContainElement(screen.getByTestId('doc-title'));
     expect(block).toContainElement(screen.getByTestId('doc-tabs'));
     expect(block).not.toContainElement(screen.getByRole('tabpanel'));
@@ -118,11 +119,18 @@ describe('the keyboard under a pinned header', () => {
   /** The browser brings a focused element into view inside the scroll-padding: what the header covers is not view.
    *  8 px more leave room for the focus ring. */
   let height = 0;
+  let position = 'sticky';
   let observers: { callback: () => void; of?: Element }[] = [];
   const resized = (testId: string) => observers.filter((o) => o.of === screen.getByTestId(testId)).forEach((o) => o.callback());
   beforeEach(() => {
     height = 240;
+    position = 'sticky';
     observers = [];
+    // jsdom knows no Tailwind: the style sheet of the page says whether the header stays.
+    const computed = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => (
+      (element as HTMLElement).dataset.testid === 'doc-pinned' ? ({ position } as CSSStyleDeclaration) : computed(element, pseudo)
+    ));
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
       return this.dataset.testid === 'doc-pinned' ? height : 0;
     });
@@ -142,6 +150,19 @@ describe('the keyboard under a pinned header', () => {
     height = 320;
     act(() => resized('doc-pinned'));
     expect(main.style.scrollPaddingTop).toBe('328px');
+  });
+
+  it('keeps no place for a header that scrolls away, as on a phone, also when the window is turned', () => {
+    position = 'static';
+    render(page({ pinned: true }));
+    const main = screen.getByRole('main');
+    expect(main.style.scrollPaddingTop).toBe('');
+    position = 'sticky';
+    act(() => resized('doc-pinned'));
+    expect(main.style.scrollPaddingTop).toBe('248px');
+    position = 'static';
+    act(() => resized('doc-pinned'));
+    expect(main.style.scrollPaddingTop).toBe('');
   });
 
   it('gives the place back when the page goes', () => {

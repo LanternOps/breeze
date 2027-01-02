@@ -138,7 +138,7 @@ export default function CrossOrgBatchPanel({
 
       {error && (
         <div
-          className="border-t bg-destructive/10 px-5 py-2 text-sm text-destructive"
+          className="border-t bg-destructive/10 px-5 py-2 text-sm text-destructive-ink"
           id={errorId}
           data-testid={`cross-org-batch-error-${key}`}
         >
@@ -160,7 +160,7 @@ export default function CrossOrgBatchPanel({
 
           {changed && (
             <div
-              className="mt-3 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100 sm:flex-row sm:items-center sm:justify-between"
+              className="mt-3 flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink sm:flex-row sm:items-center sm:justify-between"
               data-testid={`cross-org-batch-changed-${key}`}
             >
               <span className="flex items-center gap-2">
@@ -253,9 +253,7 @@ export default function CrossOrgBatchPanel({
               aria-busy={deciding}
               aria-label={t('batch.approveAllNamed', { count: snapshot.length, title: toolName })}
               aria-describedby={errorId}
-              // Same contrast note as the inbox's own Approve: emerald-700
-              // clears 4.5:1 against white, emerald-600 does not.
-              className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`cross-org-batch-approve-${key}`}
             >
               {deciding ? (

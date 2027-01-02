@@ -383,7 +383,7 @@ The limits of a fleet deployment:
 - Install only.
 - Partner-wide groups only. Organization groups, single devices and filters are not offered.
 - Immediate or scheduled. A maintenance window is not available.
-- At most 500 devices per request. A request over the limit is refused with the device count, and nothing is deployed.
+- At most 500 devices per request. The wizard says so under the groups as soon as the chosen ones hold more, and a request over the limit is refused with the device count: nothing is deployed.
 
 If some organizations fail, the result shows each organization's outcome and a button to retry only the organizations that were not created. The retry reuses the same request id, so an organization that already has its deployment is not deployed twice. In the **Deployments** list, the **All organizations** view shows one row per fleet request. Open a request to see its deployments grouped by organization, and open one of them to see its devices; **Back** returns to the request. Inside one organization, a deployment that belongs to a fleet request carries a **Fleet request** chip that opens the request.
 

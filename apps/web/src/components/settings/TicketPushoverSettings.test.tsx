@@ -88,3 +88,11 @@ describe('TicketPushoverSettings: a failed read', () => {
     expect(screen.getByTestId('ticket-pushover-remove')).toBeTruthy();
   });
 });
+
+it('says nothing when the session ended, also after Retry', async () => {
+  mocks.fetchWithAuth.mockResolvedValueOnce(new Response('{}', { status: 500 })).mockResolvedValue(new Response('{}', { status: 401 }));
+  render(<TicketPushoverSettings />);
+  await userEvent.click(await screen.findByTestId('ticket-pushover-load-retry'));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2);
+});

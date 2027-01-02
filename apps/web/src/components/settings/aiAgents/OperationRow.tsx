@@ -82,7 +82,7 @@ export default function OperationRow({
           <span
             aria-hidden="true"
             title={policyDecidableTitle}
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-success"
             data-testid={`operation-preauthorizable-${op.key}`}
           />
         )}

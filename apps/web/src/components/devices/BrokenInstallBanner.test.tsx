@@ -22,6 +22,7 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: auth.permissions } }),
 }));
 
+import { HttpError } from '@/lib/httpError';
 import BrokenInstallBanner from './BrokenInstallBanner';
 
 const record = (over: Record<string, unknown> = {}) => ({
@@ -335,4 +336,12 @@ describe('BrokenInstallBanner: Retry', () => {
     await waitFor(() => expect(screen.queryByTestId('broken-install-refresh-failed')).toBeNull());
     expect(screen.getByTestId('broken-install-banner-r1')).toBeTruthy();
   });
+});
+
+it('says nothing when the session ended, also after Retry', async () => {
+  api.list.mockRejectedValueOnce(new Error('boom')).mockRejectedValue(new HttpError(401));
+  render(<BrokenInstallBanner deviceId="d1" />);
+  fireEvent.click(await screen.findByTestId('broken-install-load-retry'));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(api.list).toHaveBeenCalledTimes(2);
 });

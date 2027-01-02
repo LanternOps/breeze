@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { Baseline } from './BaselineFormModal';
+import { CHIP_TONE } from '../shared/chipTones';
 
 type Props = {
   baseline: Baseline;
@@ -56,14 +57,14 @@ export default function BaselineOverviewTab({ baseline, limit }: Props) {
             className={cn(
               'mt-1 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
               baseline.isActive
-                ? 'bg-success/15 text-success-ink border-success/30'
-                : 'bg-muted text-foreground/70 dark:text-muted-foreground border-border'
+                ? CHIP_TONE.success
+                : CHIP_TONE.neutral
             )}
           >
             <span
               className={cn(
                 'h-1.5 w-1.5 rounded-full',
-                baseline.isActive ? 'bg-green-500' : 'bg-gray-400'
+                baseline.isActive ? 'bg-success' : 'bg-muted-foreground'
               )}
             />
             {baseline.isActive

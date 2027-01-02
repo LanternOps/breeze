@@ -462,7 +462,7 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
       {secretCleared.length > 0 && (
         <div
           role="status"
-          className="space-y-1 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+          className="space-y-1 rounded border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
           data-testid="flows-webhook-secret-invalidated"
         >
           <p>{t('bulk.webhookSecretCleared')}</p>

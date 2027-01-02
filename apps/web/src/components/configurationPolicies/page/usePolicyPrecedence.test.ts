@@ -35,7 +35,7 @@ describe('usePolicyPrecedence (#12472)', () => {
     const { result } = renderHook(() => usePolicyPrecedence('pol-1'));
     await waitFor(() => expect(result.current.precedence).toEqual(THREE));
 
-    act(() => result.current.reload());
+    act(() => { void result.current.reload(); });
     expect(result.current.precedence).toBeNull();
 
     await act(async () => second.resolve(respond(200, NONE)));
@@ -47,7 +47,7 @@ describe('usePolicyPrecedence (#12472)', () => {
     fetchMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce(respond(200, NONE));
     const { result } = renderHook(() => usePolicyPrecedence('pol-1'));
 
-    act(() => result.current.reload());
+    act(() => { void result.current.reload(); });
     await waitFor(() => expect(result.current.precedence).toEqual(NONE));
 
     await act(async () => first.resolve(respond(200, THREE)));
@@ -59,7 +59,7 @@ describe('usePolicyPrecedence (#12472)', () => {
     fetchMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce(respond(200, THREE));
     const { result } = renderHook(() => usePolicyPrecedence('pol-1'));
 
-    act(() => result.current.reload());
+    act(() => { void result.current.reload(); });
     await waitFor(() => expect(result.current.precedence).toEqual(THREE));
 
     await act(async () => first.reject(new Error('network')));
@@ -81,11 +81,12 @@ describe('usePolicyPrecedence (#12472)', () => {
     expect(result.current.precedence).toEqual(NONE);
   });
 
-  it('a failed read is unknown (null)', async () => {
+  it('a failed read is unknown (null), and says that it failed', async () => {
     fetchMock.mockResolvedValueOnce(respond(404, { error: 'Configuration policy not found' }));
     const { result } = renderHook(() => usePolicyPrecedence('pol-1'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await act(async () => {});
     expect(result.current.precedence).toBeNull();
+    expect(result.current.failed).toBe(true);
   });
 });

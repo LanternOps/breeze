@@ -47,9 +47,10 @@ import {
 import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode";
 import FleetDeploymentReview, { type FleetPreviewState } from "./fleetDeployment/FleetDeploymentReview";
 import FleetDeploymentOutcome from "./fleetDeployment/FleetDeploymentOutcome";
+import { FleetTargetsLimit } from "./fleetDeployment/FleetTargetsLimit";
 import { fleetErrorMessage, MAX_FLEET_DEPLOYMENT_DEVICES } from "./fleetDeployment/fleetErrorMessage";
 import { ChosenDevices } from "./deploymentWizard/ChosenDevices";
-import { DeploymentDevicePicker, ticksNotAdded, withoutPickerHash } from "./deploymentWizard/DeploymentDevicePicker";
+import { DeploymentDevicePicker, TICKS_NOT_ADDED_ID, TicksNotAdded, ticksNotAdded, withoutPickerHash } from "./deploymentWizard/DeploymentDevicePicker";
 import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
 import { useDeploymentWindows, windowIsOver } from "./deploymentWizard/useDeploymentWindows";
 import { MaintenanceWindowSelect, MaintenanceWindowStatus } from "./deploymentWizard/MaintenanceWindowPicker";
@@ -633,6 +634,7 @@ function DeploymentWizardSteps({
     fetchData();
   }, [fetchData]);
   const activeStep = steps[activeStepIndex]?.id ?? "software";
+  const saysNotAdded = notAddedAsked && notAdded > 0 && activeStep === "targets" && !fleetActive;
   const serverPage = packagePage.read;
   const serverPageItems = serverPage?.data?.items;
   const filteredSoftware = useMemo(() => {
@@ -1737,8 +1739,10 @@ function DeploymentWizardSteps({
             modes={["groups"]}
             groupOwnerScope="partner"
             executionTarget
+            maxDevices={MAX_FLEET_DEPLOYMENT_DEVICES}
             showPreview={false}
           />
+          <FleetTargetsLimit body={fleetBody} />
           <p className="text-xs text-muted-foreground" data-testid="deployment-fleet-policy-hint">
             {i18n.t("policies:software.fleetDeployment.policyHint.text")}{" "}
             <a href="/software-policies" className="underline underline-offset-4">
@@ -1840,18 +1844,6 @@ function DeploymentWizardSteps({
             <p className="text-xs text-muted-foreground">
               {i18n.t("policies:software.deploymentWizard.tipGroupsInAdvanced")}
             </p>
-            {/* Beside Next, which was pressed: above the list it would be out of view. */}
-            {notAddedAsked && notAdded > 0 && (
-              <p
-                role="alert"
-                data-testid="deployment-ticks-not-added"
-                className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-              >
-                {ticked?.mode === "matching"
-                  ? i18n.t("policies:software.deploymentWizard.allMatchingNotAdded")
-                  : i18n.t("policies:software.deploymentWizard.ticksNotAdded", { count: notAdded })}
-              </p>
-            )}
           </div>
         </div>
       );
@@ -2207,7 +2199,8 @@ function DeploymentWizardSteps({
 
       {/* In view under a long list of devices; the offset is the padding of the window. While devices are
           ticked on a phone, the list's selection bar has that place, and the buttons stay above it at the end. */}
-      <div className={cn("sticky -bottom-5 z-10 -mb-5 flex items-center justify-between border-t bg-background py-3", hasTicks && "max-sm:static max-sm:mb-0 max-sm:pb-28")}>
+      <div className={cn("sticky -bottom-5 z-10 -mb-5 flex flex-wrap items-center justify-between gap-y-3 border-t bg-background py-3", hasTicks && "max-sm:static max-sm:mb-0 max-sm:pb-28")}>
+        {saysNotAdded && <TicksNotAdded ticked={ticked} count={notAdded} />}
         <button
           type="button"
           onClick={() => setActiveStepIndex((prev) => Math.max(prev - 1, 0))}
@@ -2221,6 +2214,7 @@ function DeploymentWizardSteps({
             type="button"
             onClick={handleNext}
             disabled={!canProceed}
+            aria-describedby={saysNotAdded ? TICKS_NOT_ADDED_ID : undefined}
             className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {i18n.t("common:actions.next")}

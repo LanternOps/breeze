@@ -220,7 +220,7 @@
     "status": "Durum",
     "type": "Tür",
     "organization": "Organizasyon",
-    "site": "Sitesi",
+    "site": "Site",
     "device": "Cihaz",
     "user": "Kullanıcı",
     "createdAt": "Oluşturuldu",
@@ -539,6 +539,7 @@
       "selectedGroups": "{{count}} grup seçildi",
       "noGroups": "Kullanılabilir cihaz grubu yok",
       "deviceCount": "{{count}} cihazlar",
+      "groupOverLimit": "Bir isteğin ulaştığı {{max}} cihazdan fazla",
       "dynamic": "Dinamik",
       "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
       "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
@@ -822,6 +823,7 @@
       "switching": "Değiştiriliyor…",
       "organizations": "Kuruluşlar",
       "noneAvailable": "Mevcut kuruluş yok",
+      "notLoaded": "Kuruluşlar yüklenemedi.",
       "status": {
         "active": "Aktif",
         "trial": "Deneme",
@@ -839,6 +841,7 @@
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",
+      "unknown": "Bilinmeyen kuruluş",
       "legacyFilterNotice": "Organizasyon filtreleme artık başlık seçiciyi takip ediyor.",
       "recent": "Son kullanılanlar",
       "pane": {
@@ -1028,6 +1031,7 @@
       "pinSaveFailed": "Sabitlenen sayfalar kaydedilemedi",
       "containsCurrentPage": "Geçerli sayfayı içerir",
       "pinHint": "Sabitlemek için aşağıdaki bir sayfanın üzerine gelin.",
+      "apiUnavailable": "API kullanılamıyor",
       "approvalsUnknown": "Onaylar kontrol edilemedi",
       "alertsUnknown": "Uyarılar kontrol edilemedi",
       "ticketsUnknown": "Biletler kontrol edilemedi"
@@ -3552,6 +3556,9 @@
       "toolbarLabel": "Toplu eylemler",
       "more": "Diğer toplu eylemler",
       "overCap": "{{action}} en fazla {{max}} satıra uygulanabilir; {{eligible}} satır uygun. Filtreyi daraltın.",
+      "overCapAll": "Kapalı eylemler en fazla {{max}} satıra uygulanabilir; {{eligible}} satır uygun. Filtreyi daraltın.",
+      "overCapRest": "Yanında neden yazmayan kapalı eylemler en fazla {{max}} satıra uygulanabilir; {{eligible}} satır uygun. Filtreyi daraltın.",
+      "offReason": "Kapalı eylemler: {{reason}}",
       "belowMin": "{{action}} için en az {{min}} uygun satır gerekir.",
       "noneEligible": "{{action}} seçili satırların hiçbirine uygulanamaz.",
       "skipped": "Seçili {{selected}} satırdan {{skipped}} tanesi atlanacak.",
@@ -3847,7 +3854,9 @@
     "forbidden": "Bu verileri görüntüleme izniniz yok.",
     "tooManyRequests": "Çok fazla istek — lütfen biraz bekleyip tekrar deneyin.",
     "server": "Sunucu hatası — lütfen daha sonra tekrar deneyin.",
-    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı."
+    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı.",
+    "name": "Ad yüklenemedi",
+    "timeout": "Süre sınırı içinde yanıt gelmedi. Tekrar deneyin."
   },
   "aiToolNames": {
     "operator_plan": "Yapay Zekâ Görev Planı",

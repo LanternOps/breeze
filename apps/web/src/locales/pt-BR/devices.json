@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Prévia de limpeza",
     "refresh": "Atualizar",
     "openFileManager": "Abrir gerenciador de arquivos",
-    "scanRunning": "Varredura em andamento ({{status}})",
+    "scanState": {
+      "waiting": "A varredura está aguardando o dispositivo.",
+      "running": "A varredura está em andamento no dispositivo.",
+      "completed": "Varredura concluída. Carregando o resultado…",
+      "failed": "A varredura falhou.",
+      "cancelled": "Varredura cancelada.",
+      "timeout": "O tempo da varredura se esgotou."
+    },
     "partialScanResult": "Resultado parcial da varredura",
     "noFilesystemSnapshotYetRunAnalyze": "Ainda não há snapshot deste volume. Use Analisar agora para verificá-lo.",
     "lastScan": "Última varredura",
@@ -2349,7 +2356,8 @@
     "endDate": "Data final",
     "timeZoneOfDevice": "Os horários estão no fuso horário do dispositivo: {{zone}}",
     "deviceLogs": "Logs do dispositivo",
-    "s": "s",
+    "logCount_one": "{{formatted}} log",
+    "logCount_other": "{{formatted}} logs",
     "loadingDeviceLogs": "Carregando logs do dispositivo...",
     "noLogsMatchTheSelectedFilters": "Nenhum log corresponde aos filtros selecionados.",
     "noDeviceLogsRecordedYet": "Nenhum log do dispositivo foi registrado até o momento.",
@@ -2510,6 +2518,7 @@
     "installPatchUserScopeTitle": "{{name}} está instalado no perfil do usuário conectado. Apps por usuário ainda não podem ser corrigidos a partir do contexto do sistema.",
     "installPatchTitle": "Instalar {{name}}",
     "loading": "Carregando o status dos patches...",
+    "loadFailed": "Não foi possível carregar o status dos patches.",
     "notDownloadedTitle": "Ainda não foi baixado — a instalação demorará mais",
     "notices": {
       "installCommandEnded": "O comando de instalação terminou ({{status}}) antes que o dispositivo informasse um resultado. Verifique o histórico de comandos do dispositivo para mais detalhes.",
@@ -3304,6 +3313,10 @@
       "bulkLockQueued_other": "{{action}} na fila para {{count}} dispositivos{{skippedTail}}. O comando expira para cada dispositivo que não se conectar em {{minutes}} minutos.",
       "bulkCommandFailed_one": "{{count}} falhou: {{failureSummary}}",
       "bulkCommandFailed_other": "{{count}} falharam: {{failureSummary}}",
+      "refusedStillSelected_one": "O que falhou continua selecionado.",
+      "refusedStillSelected_other": "Os {{count}} que falharam continuam selecionados.",
+      "someRefusedStillSelected_one": "{{count}} dos {{failed}} que falharam continua selecionado.",
+      "someRefusedStillSelected_other": "{{count}} dos {{failed}} que falharam continuam selecionados.",
       "bulkDecommissionAllFailed_one": "Falha ao remover {{count}} dispositivo: {{devices}}",
       "bulkDecommissionAllFailed_other": "Falha ao remover todos os {{count}} dispositivos: {{devices}}",
       "bulkDecommissionFailed_one": "{{count}} dispositivo removido; {{failed}} com falha: {{devices}}",
@@ -3551,6 +3564,7 @@
     "searchNamed": "Pesquisar {{label}}…",
     "searchSoftware": "Pesquisar software…",
     "sites": "Sites",
+    "softwareFailed": "Não foi possível carregar os programas. Altere o nome para tentar novamente.",
     "softwareLimit": "São listados até {{limit}} programas. Digite mais do nome para encontrar outros.",
     "value": "Valor"
   },
@@ -3874,6 +3888,7 @@
       "navLabel": "Seções de configurações do ativo",
       "unsavedChanges": "Alterações não salvas",
       "discardMessage": "O que você inseriu nesta seção não foi salvo. Se continuar, isso será perdido.",
+      "saveOrDiscardFirst": "Primeiro salve ou descarte suas alterações.",
       "refreshFailed": "Salvo, mas não foi possível atualizar a página. Recarregue-a para ver a alteração.",
       "sections": {
         "identity": "Identidade",
@@ -4381,7 +4396,12 @@
     "scanListEmpty": "Nenhum dispositivo pertence a este conjunto no momento.",
     "presetStale_one": "Última verificação há mais de {{count}} dia",
     "presetStale_other": "Última verificação há mais de {{count}} dias",
-    "neverScannedNeutralHint": "O Breeze ainda não sabe o que esses dispositivos executam. Verifique se estão inscritos e online."
+    "neverScannedNeutralHint": "O Breeze ainda não sabe o que esses dispositivos executam. Verifique se estão inscritos e online.",
+    "orgCount_one": "{{count}} organização",
+    "orgCount_other": "{{count}} organizações",
+    "searchOrgs": "Buscar organizações",
+    "orgsFound": "{{shown}} de {{total}} organizações",
+    "orgProducts": "Produtos de {{name}}"
   },
   "uninstallState": {
     "pending": "Desinstalação do agente na fila — expira {{when}}",

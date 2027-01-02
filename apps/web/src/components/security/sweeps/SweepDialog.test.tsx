@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { hashAsks } from '@/lib/__tests__/windowAsks';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const { fetchWithAuth, showToast, navigateTo } = vi.hoisted(() => ({
@@ -580,4 +581,50 @@ describe('what was entered', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByTestId('sweep-dialog-cancel')).toBeDisabled();
   });
+
+  describe('the sweep that runs already, on the page of the scans', () => {
+    const toLink = async () => {
+      createResponse = json(409, { error: 'running', code: 'SWEEP_ALREADY_RUNNING', detail: { groupIds: ['grp-9'] } });
+      renderDialog();
+      await toPaths();
+      for (let i = 0; i < 3; i += 1) await click('sweep-dialog-next');
+      await click('sweep-dialog-confirm');
+      return screen.getByTestId('sweep-dialog-already-running-link');
+    };
+    beforeEach(() => window.history.replaceState({ index: 0 }, '', '/security/scans#sweeps'));
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('asks first: until it is answered the address stays', async () => {
+      const link = await toLink();
+      expect(fireEvent.click(link)).toBe(false);
+      await settle();
+      expect(question()).toBeInTheDocument();
+      expect(window.location.hash).toBe('#sweeps');
+      fireEvent.keyDown(question()!, { key: 'Escape' });
+      expect(window.location.hash).toBe('#sweeps');
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(link);
+      await click('settings-discard-confirm');
+      expect(window.location.hash).toBe('#sweeps&group=grp-9');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(question()).toBeNull();
+    });
+
+    it('a click for another tab of the browser is left to it', async () => {
+      const link = await toLink();
+      link.addEventListener('click', (event) => { expect(event.defaultPrevented).toBe(false); });
+      fireEvent.click(link, { ctrlKey: true });
+      expect(question()).toBeNull();
+      expect(window.location.hash).toBe('#sweeps');
+    });
+  });
+});
+
+it('Back asks before another tab closes the dialog, and not for another group of the sweeps', async () => {
+  renderDialog({ paths: ['C:\\Temp'] });
+  await click('sweep-dialog-next');
+  fireEvent.change(screen.getByTestId('sweep-dialog-scan-type'), { target: { value: 'custom' } });
+  fireEvent.change(screen.getByTestId('sweep-dialog-paths'), { target: { value: 'C:\\Data' } });
+  expect(await hashAsks('sweeps', 'scans')).toBe(true);
+  expect(await hashAsks('sweeps&group=grp-9', 'sweeps')).toBe(false);
 });

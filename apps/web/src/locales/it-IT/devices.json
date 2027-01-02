@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Anteprima pulizia",
     "refresh": "Aggiorna",
     "openFileManager": "Apri file manager",
-    "scanRunning": "Scansione in corso ({{status}})",
+    "scanState": {
+      "waiting": "La scansione è in attesa del dispositivo.",
+      "running": "La scansione è in corso sul dispositivo.",
+      "completed": "Scansione terminata. Caricamento del risultato…",
+      "failed": "Scansione non riuscita.",
+      "cancelled": "Scansione annullata.",
+      "timeout": "Tempo scaduto per la scansione."
+    },
     "partialScanResult": "Risultato parziale della scansione",
     "noFilesystemSnapshotYetRunAnalyze": "Nessuna istantanea per questo volume. Esegui Analizza ora per scansionarlo.",
     "lastScan": "Ultima scansione",
@@ -2349,7 +2356,8 @@
     "endDate": "Data di fine",
     "timeZoneOfDevice": "Gli orari sono nel fuso orario del dispositivo: {{zone}}",
     "deviceLogs": "Log del dispositivo",
-    "s": "s",
+    "logCount_one": "{{formatted}} log",
+    "logCount_other": "{{formatted}} log",
     "loadingDeviceLogs": "Caricamento dei log del dispositivo...",
     "noLogsMatchTheSelectedFilters": "Nessun log corrisponde ai filtri selezionati.",
     "noDeviceLogsRecordedYet": "Nessun log del dispositivo ancora registrato.",
@@ -2510,6 +2518,7 @@
     "installPatchUserScopeTitle": "{{name}} è installato nel profilo dell'utente connesso. Le app per utente non possono ancora essere aggiornate dal contesto di sistema.",
     "installPatchTitle": "Installa {{name}}",
     "loading": "Caricamento stato patch...",
+    "loadFailed": "Impossibile caricare lo stato delle patch.",
     "notDownloadedTitle": "Non ancora scaricata -- l'installazione richiederà più tempo",
     "notices": {
       "installCommandEnded": "Il comando di installazione è terminato ({{status}}) prima che il dispositivo segnalasse un risultato. Consulta la cronologia dei comandi del dispositivo per i dettagli.",
@@ -3304,6 +3313,10 @@
       "bulkLockQueued_other": "{{action}} in coda per {{count}} dispositivi{{skippedTail}}. Il comando scade per ogni dispositivo che non si collega entro {{minutes}} minuti.",
       "bulkCommandFailed_one": "{{count}} non riuscito: {{failureSummary}}",
       "bulkCommandFailed_other": "{{count}} non riusciti: {{failureSummary}}",
+      "refusedStillSelected_one": "Quello non riuscito è ancora selezionato.",
+      "refusedStillSelected_other": "I {{count}} non riusciti sono ancora selezionati.",
+      "someRefusedStillSelected_one": "{{count}} dei {{failed}} non riusciti è ancora selezionato.",
+      "someRefusedStillSelected_other": "{{count}} dei {{failed}} non riusciti sono ancora selezionati.",
       "bulkDecommissionAllFailed_one": "Rimozione non riuscita per {{count}} dispositivo: {{devices}}",
       "bulkDecommissionAllFailed_other": "Rimozione non riuscita per tutti i {{count}} dispositivi: {{devices}}",
       "bulkDecommissionFailed_one": "{{count}} dispositivo rimosso; {{failed}} non riusciti: {{devices}}",
@@ -3551,6 +3564,7 @@
     "searchNamed": "Cerca {{label}}…",
     "searchSoftware": "Cerca software…",
     "sites": "Siti",
+    "softwareFailed": "Impossibile caricare i programmi. Modifica il nome per riprovare.",
     "softwareLimit": "Sono elencati fino a {{limit}} programmi. Digita una parte più lunga del nome per trovarne altri.",
     "value": "Valore"
   },
@@ -3874,6 +3888,7 @@
       "navLabel": "Sezioni delle impostazioni della risorsa",
       "unsavedChanges": "Modifiche non salvate",
       "discardMessage": "I dati inseriti in questa sezione non sono stati salvati. Se continui, andranno persi.",
+      "saveOrDiscardFirst": "Prima salva o annulla le modifiche.",
       "refreshFailed": "Salvato, ma non è stato possibile aggiornare la pagina. Ricaricala per vedere la modifica.",
       "sections": {
         "identity": "Identità",
@@ -4381,7 +4396,12 @@
     "scanListEmpty": "Nessun dispositivo appartiene ora a questo insieme.",
     "presetStale_one": "Ultima scansione più di {{count}} giorno fa",
     "presetStale_other": "Ultima scansione più di {{count}} giorni fa",
-    "neverScannedNeutralHint": "Breeze non sa ancora cosa è in esecuzione su questi dispositivi. Verifica che siano registrati e online."
+    "neverScannedNeutralHint": "Breeze non sa ancora cosa è in esecuzione su questi dispositivi. Verifica che siano registrati e online.",
+    "orgCount_one": "{{count}} organizzazione",
+    "orgCount_other": "{{count}} organizzazioni",
+    "searchOrgs": "Cerca organizzazioni",
+    "orgsFound": "{{shown}} di {{total}} organizzazioni",
+    "orgProducts": "Prodotti di {{name}}"
   },
   "uninstallState": {
     "pending": "Disinstallazione dell'agent in coda — scade {{when}}",

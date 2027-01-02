@@ -243,6 +243,9 @@ that belongs to this object missing from its record?
   - A window that goes to another page after a save calls `release()` first.
   - A window inside a page that already holds the same text passes
     `holdsPage: false`.
+  - Back to another hash of the same page asks in the window's own dialog. A
+    window that stays open over such a step, or shows its text again, passes
+    `closesOnHash: false`, or a function that says which change closes it.
   - `apps/web/src/components/shared/windowsAskBeforeTheyClose.test.ts` holds
     this rule. A window that needs no question stands there with the reason.
     It reads a `ConfirmDialog` with a text field too. Unless that question is
@@ -431,7 +434,7 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | Rule | Shared part | Using it | Not using it |
 |---|---|---|---|
 | 1 | `ObjectList` (`components/shared/list/`), on `ResponsiveTable`; `HistoryTable` for logs | 112 files, counted in January 2027 | 268 files hand-wrote a table at the count above |
-| 1 | `OrgChoice` (`components/shared/OrgChoice.tsx`) to choose an organization in a form or a filter: a search from the eleventh on, up to ten the browser's own choice; `detail` tells two of one name apart | 16 files, counted in January 2027 | the settings pages and about 20 other places put every organization into a `<select>` |
+| 1 | `OrgChoice` (`components/shared/OrgChoice.tsx`) to choose an organization in a form or a filter: a search from the eleventh on, up to ten the browser's own choice; `detail` tells two of one name apart | 14 files, counted in January 2027 | the settings pages and about 20 other places put every organization into a `<select>` |
 | 2 | `EntityLink` | 12 files | of 74 files that show a host name, about 24 link it (estimate) |
 | 3 | `ActionMenu` | 2 lists | 11 hand-written row menus |
 | 4 | `lib/dateTimeFormat.ts` (240 files), `lib/i18n/format.ts` (114) | | 69 files call `toLocaleDateString` or `toLocaleTimeString`; about 104 local date formatters; 14 local `formatBytes`; two `formatNumber` |
@@ -476,6 +479,15 @@ baseline and fails only on new ones:
   enforced by `no-new-network-asset-tables.test.ts`;
 - no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
   `no-local-missing-value.test.ts`;
+- no new text of a caught error shown to a person (`err instanceof Error ? err.message : …`,
+  rule 15): use `friendlyFetchError` when drawing; enforced by `no-raw-error-text.test.ts`,
+  which holds a number for each file;
+- no answer that cannot be read passes for "nothing there" (rule 15): read the body
+  of a good answer with `readJsonBody` (`apps/web/src/lib/readJsonBody.ts`), not with
+  `.json().catch(() => null)`; the body of a refusal stays as it is, inside
+  `if (!res.ok)`; enforced by `no-unreadable-answer-as-nothing.test.ts`, whose
+  baseline counts the places of each file;
+- no page that loads for ever, stays silent or shows technical text after one of its reads was refused: enforced in a real browser by `e2e-tests/narrow-windows/refused-reads.spec.ts` (`docs/agents/testing.md`);
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the

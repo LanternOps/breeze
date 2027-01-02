@@ -9104,6 +9104,7 @@
     },
     "portal": {
       "column": "Portal",
+      "notRead": "Which contacts have portal access could not be read, so it cannot be given here now.",
       "status": {
         "none": "No access",
         "invited": "Invited",

@@ -156,8 +156,8 @@ describe('CleanupPanel', () => {
     expect(within(result).getByTestId('cleanup-count-rejected')).toHaveTextContent('1');
     expect(within(result).getByTestId('cleanup-count-skipped_budget')).toHaveTextContent('0');
     const failures = within(result).getByTestId('cleanup-failures');
-    expect(failures.className).toContain('amber');
-    expect(failures.className).not.toContain('green');
+    expect(failures.className).toContain('text-warning-ink');
+    expect(failures.className).not.toContain('success');
     expect(within(failures).getByText(/denied/)).toBeInTheDocument();
   });
 

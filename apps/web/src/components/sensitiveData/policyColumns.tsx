@@ -3,7 +3,9 @@ import { Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '../../lib/permissions';
 import { useAuthStore } from '../../stores/auth';
+import { RowOrganization } from '../security/RowOrganization';
 import type { ListColumn } from '../shared/list/types';
+import { MissingValue } from '../shared/states';
 import { Switch } from '../shared/Switch';
 import { DATA_TYPE_COLORS } from './constants';
 
@@ -48,6 +50,7 @@ export function usePolicyAccess() {
 interface PolicyColumnsProps {
   t: TFunction;
   dataTypeLabel: (value: string) => string;
+  orgName: (orgId: string) => string | undefined;
   mayWrite: boolean;
   refusalOf: (policy: Policy) => string | null;
   /** A change of this policy is on its way. */
@@ -56,7 +59,7 @@ interface PolicyColumnsProps {
 }
 
 /** The route answers with every policy, so the columns sort over all of them. */
-export function policyColumns({ t, dataTypeLabel, mayWrite, refusalOf, isSwitching, onToggle }: PolicyColumnsProps): ListColumn<Policy>[] {
+export function policyColumns({ t, dataTypeLabel, orgName, mayWrite, refusalOf, isSwitching, onToggle }: PolicyColumnsProps): ListColumn<Policy>[] {
   const scheduleLabel = ({ schedule }: Policy): string => {
     if (schedule?.type === 'interval') return t('sensitiveDataPoliciesTab.schedule.everyMinutes', { minutes: schedule.intervalMinutes });
     if (schedule?.type !== 'cron') return t('sensitiveDataPoliciesTab.schedule.manual');
@@ -80,6 +83,11 @@ export function policyColumns({ t, dataTypeLabel, mayWrite, refusalOf, isSwitchi
           )}
         </div>
       ),
+    },
+    {
+      id: 'organization', label: t('common:labels.organization'), available: ({ scope }) => scope === 'all',
+      sortKey: 'organization', exportValue: (policy) => (policy.orgId ? orgName(policy.orgId) ?? null : null),
+      cell: (policy) => (policy.orgId === null ? <MissingValue reason="notApplicable" /> : <RowOrganization orgId={policy.orgId} />),
     },
     {
       id: 'detectionClasses', label: t('sensitiveDataPoliciesTab.table.detectionClasses'),

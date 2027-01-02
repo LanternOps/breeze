@@ -66,12 +66,12 @@ function TicketContextRow({ ctx }: { ctx: AiApprovalTicketContext }) {
   return (
     <div
       data-testid="approval-ticket-context"
-      className="mt-2 flex items-center gap-2 rounded-md bg-gray-100/60 px-2.5 py-1.5 text-xs dark:bg-gray-800/60"
+      className="mt-2 flex items-center gap-2 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs"
     >
-      <Ticket className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-      <span className="shrink-0 font-medium text-gray-900 dark:text-gray-200">{ctx.ticketNumber}</span>
-      <span className="text-gray-600">&middot;</span>
-      <span className="truncate text-gray-700 dark:text-gray-300">{ctx.subject}</span>
+      <Ticket className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      <span className="shrink-0 font-medium text-foreground">{ctx.ticketNumber}</span>
+      <span className="text-foreground/70 dark:text-muted-foreground">&middot;</span>
+      <span className="truncate text-foreground">{ctx.subject}</span>
     </div>
   );
 }
@@ -93,8 +93,8 @@ function TicketCommentPreview({
         data-testid="approval-ticket-comment-recipient"
         className={
           isPublic
-            ? "flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300"
-            : "flex items-center gap-1.5 font-medium text-gray-600 dark:text-gray-300"
+            ? "flex items-center gap-1.5 font-medium text-warning-ink"
+            : "flex items-center gap-1.5 font-medium text-foreground/70 dark:text-muted-foreground"
         }
       >
         {isPublic ? <Mail className="h-3.5 w-3.5 shrink-0" /> : <StickyNote className="h-3.5 w-3.5 shrink-0" />}
@@ -111,7 +111,7 @@ function TicketCommentPreview({
       </div>
       <div
         data-testid="approval-ticket-comment-message"
-        className="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100"
+        className="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm text-foreground"
       >
         {content}
       </div>
@@ -130,14 +130,14 @@ function CommentEditPreview({ content }: { content: string }) {
     <div data-testid="approval-comment-edit-preview" className="mt-2 rounded-md border border-border bg-background/60 px-2.5 py-2 text-xs">
       <div
         data-testid="approval-comment-edit-heading"
-        className="flex items-center gap-1.5 font-medium text-gray-700 dark:text-gray-300"
+        className="flex items-center gap-1.5 font-medium text-foreground"
       >
         <Pencil className="h-3.5 w-3.5 shrink-0 opacity-70" />
         <span>{t("aiApprovalDialog.ticketComment.editReplaces")}</span>
       </div>
       <div
         data-testid="approval-comment-edit-text"
-        className="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100"
+        className="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm text-foreground"
       >
         {content}
       </div>
@@ -151,7 +151,7 @@ function CommentDeleteNotice() {
   return (
     <div
       data-testid="approval-comment-delete-preview"
-      className="mt-2 flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-2.5 py-2 text-xs font-medium text-gray-700 dark:text-gray-300"
+      className="mt-2 flex items-center gap-1.5 rounded-md border border-border bg-background/60 px-2.5 py-2 text-xs font-medium text-foreground"
     >
       <Trash2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
       <span>{t("aiApprovalDialog.ticketComment.deleteNotice")}</span>
@@ -168,12 +168,12 @@ function MemoryWritePreview({ input }: { input: Record<string, unknown> }) {
   if (!text && fields.length === 0 && !ownerKind && !blockType && !subjectKey) return null;
   return (
     <div data-testid="approval-memory-preview" className="mt-2 rounded-md border border-border bg-background/60 px-2.5 py-2 text-xs">
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-medium text-gray-700 dark:text-gray-300">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-medium text-foreground">
         <Brain className="h-3.5 w-3.5 shrink-0 opacity-70" />
         <span>{t("aiApprovalDialog.memory.heading")}</span>
         {blockType && (
           <>
-            <span className="text-gray-500">&middot;</span>
+            <span className="text-foreground/70 dark:text-muted-foreground">&middot;</span>
             <span>
               {t(/* i18n-dynamic */ `aiApprovalDialog.memory.types.${blockType}`, { defaultValue: blockType })}
             </span>
@@ -181,7 +181,7 @@ function MemoryWritePreview({ input }: { input: Record<string, unknown> }) {
         )}
         {ownerKind && (
           <>
-            <span className="text-gray-500">&middot;</span>
+            <span className="text-foreground/70 dark:text-muted-foreground">&middot;</span>
             <span>{t(/* i18n-dynamic */ `aiApprovalDialog.memory.scope.${ownerKind}`)}</span>
           </>
         )}
@@ -189,7 +189,7 @@ function MemoryWritePreview({ input }: { input: Record<string, unknown> }) {
       {text && (
         <div
           data-testid="approval-memory-text"
-          className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100"
+          className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-words text-sm text-foreground"
         >
           {text}
         </div>
@@ -197,18 +197,18 @@ function MemoryWritePreview({ input }: { input: Record<string, unknown> }) {
       {fields.length > 0 && (
         <div
           data-testid="approval-memory-fields"
-          className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-gray-700 dark:text-gray-300"
+          className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-foreground"
         >
           {fields.join("\n")}
         </div>
       )}
       {subjectKey && (
-        <div data-testid="approval-memory-key" className="mt-1.5 break-words text-[11px] text-gray-500 dark:text-gray-400">
+        <div data-testid="approval-memory-key" className="mt-1.5 break-words text-[11px] text-foreground/70 dark:text-muted-foreground">
           {t("aiApprovalDialog.memory.subjectKey", { key: subjectKey })}
         </div>
       )}
       {omitted && (
-        <div data-testid="approval-memory-more" className="mt-1 text-[11px] italic text-gray-500 dark:text-gray-400">
+        <div data-testid="approval-memory-more" className="mt-1 text-[11px] italic text-foreground/70 dark:text-muted-foreground">
           {t("aiApprovalDialog.memory.moreInParameters")}
         </div>
       )}

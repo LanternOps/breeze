@@ -6,6 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { parseMonitoringSite } from '../monitoring/monitoringHash';
+import { dialogInHash } from './devicesDialogHash';
 import { usePermissions } from '@/lib/permissions';
 
 // #5213 W02/W03 — hand-enter a network asset. A manual asset IS a
@@ -123,7 +125,14 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
 
   // The site fills itself in, and a type is one choice: only text is asked about.
   const typed = [label, ipAddress, hostname, url, macAddress, manufacturer, model, tags, notes].some((text) => text.trim() !== '');
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: isOpen && !createdAsset && typed, busy: submitting, onClose: handleClose });
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: isOpen && !createdAsset && typed,
+    busy: submitting,
+    onClose: handleClose,
+    // Another hash hides the window, and it shows its text again. Only the Network page makes a new one for another site.
+    // On the Devices page a site in the address belongs to another window.
+    closesOnHash: (next, current) => dialogInHash(next) !== 'add-device' && parseMonitoringSite(next) !== parseMonitoringSite(current),
+  });
 
   const urlRequired = URL_REQUIRED_TYPES.has(assetType);
   const hasIdentity = urlRequired
@@ -172,6 +181,7 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
         // The list has already been refreshed via onCreated above.
         setCreatedAsset({ id: result.id, url: payload.url ?? '' });
       } else {
+        release();
         resetForm();
         onClose();
       }

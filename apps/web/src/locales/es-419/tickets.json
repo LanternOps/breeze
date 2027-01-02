@@ -679,9 +679,12 @@
     "openFullPage": "Abrir página completa",
     "priorityLabel": "Prioridad",
     "categoryLabel": "Categoría",
+    "categoriesNotRead": "No se pudieron leer las categorías, así que ahora no se puede cambiar la categoría.",
+    "categoryNameNotRead": "No se pudieron leer las categorías.",
     "noCategory": "Sin categoría",
     "currentCategory": "Categoría actual",
     "assignee": "Responsable",
+    "assigneesNotRead": "No se pudo leer la lista de personas, así que ahora no se puede elegir a nadie más.",
     "unassigned": "No asignado",
     "mspStaff": "personal del MSP",
     "assigneeValue": "Asignado a: {{assignee}}",
@@ -689,6 +692,7 @@
     "source": "Fuente",
     "dueDate": "Fecha de vencimiento",
     "dueDateRefused": "Ingresa una fecha completa con un año entre 2000 y 9999.",
+    "dueDateNotSaved": "Esta fecha aún no se ha guardado.",
     "waitingOn": "esperando",
     "resolution": "Resolución",
     "linkedAlerts": "Alertas vinculadas",
@@ -724,7 +728,7 @@
       "partialLeftOut": "Se creó un borrador de factura, pero parte del trabajo facturable de este ticket quedó fuera y sigue sin facturar.",
       "openDraft": "Abrir el borrador",
       "allMissingRate": "No se pudo facturar nada: a todas las entradas de tiempo facturables de este ticket les falta la tarifa por hora.",
-      "missingRateHeading": "Entradas de tiempo sin tarifa por hora (no facturadas; defina una tarifa y vuelva a crear la factura):",
+      "missingRateHeading": "Estos registros no se facturaron. Defina una tarifa y luego vuelva a crear la factura.",
       "missingRateDraftExists": "Las siguientes entradas de tiempo no tienen tarifa por hora, por lo que no están en el borrador. Primero defina una tarifa. Luego elimine el borrador y vuelva a crear la factura, o emita el borrador y cree una segunda factura para el resto.",
       "heldForHourBlock_one": "{{count}} registro de tiempo ({{hours}} horas) está retenido para la bolsa de horas de esta organización y se facturará cuando se cierre el período de la bolsa.",
       "heldForHourBlock_other": "{{count}} registros de tiempo ({{hours}} horas) están retenidos para la bolsa de horas de esta organización y se facturarán cuando se cierre el período de la bolsa."
@@ -1015,6 +1019,10 @@
         "ticket_continued": "Ya no está en vivo porque la conversación se trasladó a otro ticket.",
         "presence_taken": "{{name}} se unió en vivo. Ya no está en vivo."
       }
+    },
+    "aiCards": {
+      "title": "Sugerencias de la IA",
+      "notRead": "No se pudo leer si la IA tiene un triaje sugerido o un borrador para este ticket."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1345,7 @@
   },
   "ticketWork": {
     "title": "Diagnóstico con IA",
+    "notRead": "No se pudo leer el diagnóstico con IA de este ticket.",
     "diagnose": "Diagnosticar",
     "tryAgain": "Reintentar",
     "limitReached": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",

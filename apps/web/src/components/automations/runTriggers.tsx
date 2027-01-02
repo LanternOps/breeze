@@ -100,7 +100,7 @@ export function EventRateLimitWarning() {
     <div
       role="status"
       data-testid="event-rate-limit-warning"
-      className="mb-3 flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300"
+      className="mb-3 flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning-ink"
     >
       <AlertTriangle className="h-4 w-4 shrink-0" />
       <span>{t('automationRunHistory.rateLimitWarning')}</span>

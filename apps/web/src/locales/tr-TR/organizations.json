@@ -20,6 +20,7 @@
       "workingHere": "Burada çalışıyorsunuz",
       "workingHereLabel": "{{orgName}} içinde çalışıyorsunuz",
       "scopeLine": "{{currentOrg}} içinde çalışıyorsunuz · bu kayıt {{orgName}}",
+      "notLoaded": "Yüklenemedi",
       "created": "{{date}} tarihinde eklendi"
     },
     "actions": {

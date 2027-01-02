@@ -3,10 +3,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '@/stores/auth';
 import CancelRestartButton from './CancelRestartButton';
+import { DeviceTimezoneProvider } from './deviceTimezone';
 
 const state = vi.hoisted(() => ({ can: true }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => state.can }) }));
+vi.mock('@/lib/defaultTimezone', () => ({ browserTimezone: () => 'America/New_York' }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
@@ -46,5 +48,13 @@ describe('CancelRestartButton (#12848)', () => {
     state.can = false;
     render(<CancelRestartButton device={device()} name="PC-1" />);
     expect(button()).toBeNull();
+  });
+
+  it.each([['Asia/Kolkata', true], ['Asia/Calcutta', true], ['America/New_York', false], [undefined, false]])('the question names the zone of its time where it is not the browser\'s (%s)', async (zone, named) => {
+    render(<DeviceTimezoneProvider value={zone}><CancelRestartButton device={device({ rebootScheduledAt: '2099-03-03T20:59:00Z' })} name="PC-1" /></DeviceTimezoneProvider>);
+    fireEvent.click(button()!);
+    const question = await screen.findByText(/The restart of PC-1 at/);
+    if (named) expect(question).toHaveTextContent(/2:29.*\(Asia\/Kolkata\) will not happen/);
+    else expect(question).not.toHaveTextContent(/\(/);
   });
 });

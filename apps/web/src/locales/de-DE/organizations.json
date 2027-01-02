@@ -20,6 +20,7 @@
       "workingHere": "Hier aktiv",
       "workingHereLabel": "Aktiv in {{orgName}}",
       "scopeLine": "Aktiv in {{currentOrg}} · dieser Datensatz ist {{orgName}}",
+      "notLoaded": "Konnte nicht geladen werden",
       "created": "Hinzugefügt am {{date}}"
     },
     "actions": {

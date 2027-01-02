@@ -1371,6 +1371,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Jemand anderes hat die Bedingungen inzwischen geändert. Beim Speichern wird dieser Text ersetzt.",
         "placeholder": "Zahlungsbedingungen, Lieferhinweise usw.",
         "title": "Allgemeine Geschäftsbedingungen (Klartext)",
         "helper": "Für wiederverwendbare Rechtstexte fügen Sie einen Abschnitt „Vereinbarung / Bedingungen“ hinzu – der Kunde unterzeichnet ihn zusammen mit dem Angebot."
@@ -1468,6 +1469,10 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Es ist nicht bekannt, ob das Angebot gesendet wurde.",
+      "cancelNotKnownAway": "Es ist nicht bekannt, ob der Versand abgebrochen wurde.",
+      "openQuote": "Angebot öffnen",
+      "cancelNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Versand abgebrochen wurde. Das Angebot wird erneut gelesen.",
       "sendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gesendet wurde. Das Senden wartet, bis das Angebot erneut gelesen wurde.",
       "sendNotSent": "Es kam keine Antwort. Das Angebot wurde erneut gelesen: Es wurde nicht gesendet, und es steht kein Versand aus.",
       "resendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob diese Kopie gesendet wurde, und das Angebot zeigt es nicht an. Fragen Sie den Kunden, bevor Sie eine weitere senden.",
@@ -2219,6 +2224,8 @@
     "removeNamed": "Entfernen: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Es kam keine Antwort. Die Rechnung zeigt noch keine E-Mail an, aber es kann noch eine unterwegs sein.",
+    "resendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob diese Kopie gesendet wurde, und die Rechnung zeigt es nicht an. Fragen Sie den Kunden, bevor Sie eine weitere senden.",
     "composer": {
       "toLabel": "An",
       "toPlaceholder": "buchhaltung@example.com",

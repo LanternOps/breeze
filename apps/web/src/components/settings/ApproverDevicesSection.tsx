@@ -410,21 +410,21 @@ export default function ApproverDevicesSection({
                       {isHardwareAttested(device) ? (
                         <span
                           data-testid={`approver-device-platform-badge-${device.id}`}
-                          className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                          className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink"
                         >
                           {t('approverDevicesSection.hardwareAttested')}</span>
                       ) : (
                         <span
                           data-testid={`approver-device-platform-badge-${device.id}`}
                           title={t('approverDevicesSection.notAttestedTooltip')}
-                          className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                          className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground"
                         >
                           {t('approverDevicesSection.notAttested')}</span>
                       )}
                       {device.lastUsedAt === null && (
                         <span
                           data-testid={`approver-device-pending-${device.id}`}
-                          className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600"
+                          className="rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
                         >
                           {t('approverDevicesSection.pendingActivatesOnFirstApproval')}
                         </span>
@@ -478,7 +478,7 @@ export default function ApproverDevicesSection({
                           onClick={() => setConfirm(device)}
                           disabled={!!mutatingId}
                           data-testid={`approver-device-revoke-${device.id}`}
-                          className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {t('approverDevicesSection.revoke')}</button>
                       </>

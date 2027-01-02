@@ -9,6 +9,7 @@ import {
   Search
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import ReadFailedLine from '@/components/shared/ReadFailedLine';
 import { useOrgStore, type Organization } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { applyOrgSwitch, consumeSwitchToast, getOrgSwitchRedirect } from '@/lib/orgSwitch';
@@ -70,6 +71,7 @@ export default function OrgSwitcher() {
     allOrgs,
     organizations,
     isLoading,
+    organizationsFailure,
     fetchOrganizations,
     recentOrgIds,
     serviceManagementMode
@@ -81,6 +83,7 @@ export default function OrgSwitcher() {
     [permissions, serviceManagementMode]
   );
 
+  const unread = organizations.length === 0 && organizationsFailure === 'failed';
   const normalizedQuery = query.trim().toLowerCase();
   const visibleOrgs = normalizedQuery
     ? organizations.filter((org) => org.name.toLowerCase().includes(normalizedQuery))
@@ -443,7 +446,15 @@ export default function OrgSwitcher() {
                 {t('layout.org.organizations')}
               </div>
 
-              {organizations.length === 0 ? (
+              <ReadFailedLine
+                label={t('layout.org.organizations')}
+                message={t('layout.org.notLoaded')}
+                onReadAgain={unread ? () => fetchOrganizations() : undefined}
+                retrying={isLoading}
+                className="px-2 [&:not(:empty)]:py-2"
+                testId="org-switcher-unread"
+              />
+              {unread ? null : organizations.length === 0 ? (
                 <div className="px-2 py-4 text-center text-sm text-muted-foreground">
                   {isLoading ? t('states.loading') : t('layout.org.noneAvailable')}
                 </div>

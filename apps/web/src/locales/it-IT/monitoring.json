@@ -1023,7 +1023,8 @@
       "empty": "Nessuna lettura in questo periodo",
       "truncated": "È mostrata una parte di questo report.",
       "error": "Impossibile caricare il report di utilizzo",
-      "tooLarge": "Questo report è troppo grande. Scegli un periodo più breve (al massimo 366 giorni) o limitalo a un’organizzazione o a una sede."
+      "tooLarge": "Questo report è troppo grande. Scegli un periodo più breve (al massimo 366 giorni) o limitalo a un’organizzazione o a una sede.",
+      "total": "In totale: {{figures}}"
     },
     "csv": {
       "organization": "Organizzazione",

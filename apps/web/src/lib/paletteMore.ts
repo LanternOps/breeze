@@ -5,10 +5,14 @@ import { applyOrgSwitch, keepHashAcrossOrgSwitch } from './orgSwitch';
 
 // The palette shows a few rows of each kind. What ends a kind of which there is more.
 
-/** The lists that can be opened with a search in their address, and what else makes them look at all that the search did. */
-const LISTS: Record<string, { path: string; hash?: string; min?: number }> = {
-  // Removed devices too. The list drops a search of one character (`MIN_SEARCH` in `deviceListClient.ts`).
-  devices: { path: '/devices', hash: 'removed=1', min: 2 },
+/** A list that can be opened with a search in its address, and the filters that go with it. */
+type List = { path: string; hash?: string; min?: number };
+// Removed devices too. The list drops a search of one character (`MIN_SEARCH` in `deviceListClient.ts`).
+const DEVICES: List = { path: '/devices', hash: 'removed=1', min: 2 };
+const LISTS: Record<string, List> = {
+  devices: DEVICES,
+  // Serial numbers and IP addresses; the list does not search MAC addresses.
+  identifiers: DEVICES,
   organizations: { path: '/organizations' },
   sites: { path: '/sites' },
   scripts: { path: '/scripts' },

@@ -2,6 +2,7 @@ import { i18n } from '@/lib/i18n';
 import { useEffect, useState } from 'react';
 import type { TopologyInterfaceHistoryResponse } from '@breeze/shared';
 import { interfaceHistoryParams, topologyApi, type InterfaceHistoryParams } from './topologyApi';
+import { friendlyFetchError } from '@/lib/utils';
 
 /**
  * Minimal passive data hook for one interface's bounded history (M3 Task 6).
@@ -10,7 +11,9 @@ import { interfaceHistoryParams, topologyApi, type InterfaceHistoryParams } from
  */
 export function useTopologyInterfaceHistory(scope: { siteId: string }, interfaceId: string | null, query: InterfaceHistoryParams) {
   const [history, setHistory] = useState<TopologyInterfaceHistoryResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>(null);
+  const error = failure === null ? null : friendlyFetchError(failure, i18n.t('topology:interfaceHistoryFailed'));
   const [loading, setLoading] = useState(false);
   const key = interfaceId ? `${scope.siteId}/${interfaceId}?${interfaceHistoryParams(query)}` : '';
   useEffect(() => {
@@ -20,7 +23,7 @@ export function useTopologyInterfaceHistory(scope: { siteId: string }, interface
     setLoading(true);
     topologyApi.interfaceHistory(scope.siteId, interfaceId, query, controller.signal)
       .then((next) => { if (!controller.signal.aborted) setHistory(next); })
-      .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : i18n.t('topology:interfaceHistoryFailed')); })
+      .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [key]);

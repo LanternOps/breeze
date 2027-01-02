@@ -299,7 +299,7 @@ describe('a large group', () => {
     for (const id of before) expect(screen.getByTestId(id!)).toBeInTheDocument();
   });
 
-  it('a device that the answer leaves out stays out, and the button counts what the person may see', async () => {
+  it('a device that the answer leaves out stays out, and the button counts the members of the answer', async () => {
     const seen = LARGE.slice(1, 71); // not m0, which the page's own read still has
     serve = (url) => url === '/devices' ? json({ data: [LISTED[0], LARGE[0]] })
       : url === '/device-groups/g1/devices' ? json(members(seen)) : undefined;

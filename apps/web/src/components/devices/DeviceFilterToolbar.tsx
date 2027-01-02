@@ -43,6 +43,7 @@ export interface DeviceFilterToolbarProps {
   sites?: NamedRef[];
   groups?: Group[];
   softwareOptions?: string[];
+  softwareFailed?: boolean;
   onSoftwareSearch?: (q: string) => void;
   /** The class the list shows. A group holds agent devices only, so a list without them is not saved as one. */
   deviceClass?: DeviceClassFilter;
@@ -105,6 +106,7 @@ export function DeviceFilterToolbar({
   sites,
   groups: pageGroups,
   softwareOptions,
+  softwareFailed,
   onSoftwareSearch,
   deviceClass,
   hiddenFields,
@@ -192,11 +194,12 @@ export function DeviceFilterToolbar({
           sites={sites ?? []}
           groups={groups}
           softwareOptions={softwareOptions}
+          softwareFailed={softwareFailed}
           onSoftwareSearch={onSoftwareSearch}
         />
       );
     },
-    [orgs, sites, groups, softwareOptions, onSoftwareSearch],
+    [orgs, sites, groups, softwareOptions, softwareFailed, onSoftwareSearch],
   );
   const describe = useCallback<NonNullable<FilterBarProps['describe']>>(
     (field, condition) => {

@@ -18,8 +18,8 @@ import AiQualityTable from './AiQualityTable';
 
 type SpendGroupBy = (typeof AI_USAGE_GROUP_BYS)[number];
 type QualityGroupBy = (typeof AI_QUALITY_GROUP_BYS)[number];
-/** The server sends its most expensive groups, at most this many. A full answer may be cut. */
-const SERVER_MAX = 200;
+/** The most rows that are shown. The server sends its most expensive groups and one more than this, when there are more. */
+const SHOWN_MAX = 200;
 const NO_ROWS: AiUsageRowDto[] = [];
 
 type View = 'spend' | 'quality';
@@ -163,8 +163,9 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
     return labelOf(row);
   };
 
-  const rows = data?.rows ?? NO_ROWS;
-  const complete = rows.length < SERVER_MAX;
+  const answered = data?.rows ?? NO_ROWS;
+  const complete = answered.length <= SHOWN_MAX;
+  const rows = useMemo(() => (complete ? answered : answered.slice(0, SHOWN_MAX)), [answered, complete]);
   const needle = search.trim().toLowerCase();
   const found = useMemo(
     () => (complete && needle ? rows.filter((row) => labelOf(row).toLowerCase().includes(needle)) : rows),

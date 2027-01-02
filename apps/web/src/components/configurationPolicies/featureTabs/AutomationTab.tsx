@@ -500,7 +500,7 @@ export default function AutomationTab({
         <div
           role="alert"
           data-testid="automation-execute-required"
-          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
@@ -519,7 +519,7 @@ export default function AutomationTab({
             )}
           </h3>
           {items.length > 0 && (
-            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary">
+            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary-ink">
               {items.length}
             </span>
           )}
@@ -627,7 +627,7 @@ export default function AutomationTab({
                     ))}
                   </span>
                   {!item.enabled && (
-                    <span className="rounded-full border border-yellow-500/40 bg-yellow-500/10 px-2 py-0.5 text-xs font-medium text-yellow-700">
+                    <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
                       {i18n.t("common:states.disabled")}
                     </span>
                   )}
@@ -657,7 +657,7 @@ export default function AutomationTab({
                       "policies:configurationPolicies.featureTabs.automationTab.untitledAutomation",
                     )
                   }`}
-                  className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive-ink hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -704,7 +704,7 @@ export default function AutomationTab({
                   {item.triggerType && (
                     <p
                       data-testid={`automation-${index}-unknown-trigger`}
-                      className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300"
+                      className="mt-3 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning-ink"
                     >
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>
@@ -969,7 +969,7 @@ export default function AutomationTab({
                                 </div>
                               )}
                               {showValidation && isActionIncomplete(action) && (
-                                <p role="alert" className="text-xs text-destructive">
+                                <p role="alert" className="text-xs text-destructive-ink">
                                   {t("configurationPolicies.featureTabs.automationTab.actionFieldRequired", {
                                     field: t(/* i18n-dynamic */ requiredActionField[action.type].labelKey),
                                   })}
@@ -980,7 +980,7 @@ export default function AutomationTab({
                               type="button"
                               onClick={() => removeAction(index, ai)}
                               disabled={item.actions.length <= 1}
-                              className="mt-4 flex h-8 w-8 items-center justify-center rounded-md text-destructive hover:bg-muted disabled:opacity-50"
+                              className="mt-4 flex h-8 w-8 items-center justify-center rounded-md text-destructive-ink hover:bg-muted disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -988,7 +988,7 @@ export default function AutomationTab({
                         </div>
                       ))}
                       {showValidation && item.actions.length === 0 && (
-                        <p role="alert" className="text-xs text-destructive">
+                        <p role="alert" className="text-xs text-destructive-ink">
                           {t("configurationPolicies.featureTabs.automationTab.actionsRequired")}
                         </p>
                       )}
@@ -1014,7 +1014,7 @@ export default function AutomationTab({
                           key={opt.value}
                           className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
                             item.onFailure === opt.value
-                              ? "border-primary/40 bg-primary/10 text-primary"
+                              ? "border-primary/40 bg-primary/10 text-primary-ink"
                               : "border-muted text-muted-foreground hover:text-foreground"
                           }`}
                         >

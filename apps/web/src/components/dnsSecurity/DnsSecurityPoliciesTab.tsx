@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Trash2, ListChecks } from 'lucide-react';
@@ -12,12 +12,15 @@ import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { writeHashKeys } from '@/lib/hashParams';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { QuestionOrganization } from '../shared/QuestionOrganization';
 import HashLink from '../shared/HashLink';
+import { useListFocus } from '../shared/list/useListFocus';
 import { ReadRegion, useRead } from '../shared/states';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import { readListBody, rowsIn } from '../security/readListBody';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
+import { DnsListFilter, useDnsListFilter } from './DnsListFilter';
 import { DNS_TABS, domainsProblem, parseDomains } from './dnsView';
 
 type PolicyType = 'blocklist' | 'allowlist';
@@ -47,6 +50,8 @@ interface Policy {
   /** Why the latest sync failed, in words the server cleared for the tenant. */
   syncError?: string | null;
 }
+
+const NO_ROWS: Policy[] = [];
 
 /** Whether the policy, as it is now, reached the DNS provider. */
 function PolicySyncState({ policy }: { policy: Policy }) {
@@ -103,7 +108,8 @@ export default function DnsSecurityPoliciesTab() {
   const mayChange = usePermissions().can('organizations', 'write') && !siteLimited;
   const showOrg = useShowRowOrganization();
   // The open policy is in the address: `#policies&policy=<id>`.
-  const [params, setParams] = useHashParams(DNS_TABS);
+  const address = useHashParams(DNS_TABS);
+  const [params, setParams] = address;
   const expandedId = params?.policy?.[0] ?? null;
   // What was typed stays with its policy, also while another one is open.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -112,6 +118,9 @@ export default function DnsSecurityPoliciesTab() {
   const [problem, setProblem] = useState<{ policyId: string; text: string } | null>(null);
   const [removing, setRemoving] = useState<{ policy: Policy; domain: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [changedId, setChangedId] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, t('dnsSecurityDnsSecurityPoliciesTab.title'));
   useCloseWhenSiteLimited(siteLimited, showAddModal || removing !== null || problem !== null || Object.keys(drafts).length > 0, () => {
     setShowAddModal(false);
     setRemoving(null);
@@ -124,6 +133,9 @@ export default function DnsSecurityPoliciesTab() {
     async (url, signal) => rowsIn((await readListBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
     { keepOnFailure: (rows) => rows.length > 0 },
   );
+  const filter = useDnsListFilter(address, read.data ?? NO_ROWS, (policy) => policy.syncStatus === 'error'
+    // A change makes it wait for its sync: it stays until it is closed, with what is typed into it.
+    || (policy.id === changedId && policy.id === expandedId));
 
   /**
    * Apply add/remove changes to a policy's domain list. Both inputs are
@@ -146,6 +158,7 @@ export default function DnsSecurityPoliciesTab() {
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       surfaceSyncWarning(result);
+      setChangedId(policyId);
       read.reload();
       return true;
     } catch (err) {
@@ -179,7 +192,7 @@ export default function DnsSecurityPoliciesTab() {
   };
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-medium">{t('dnsSecurityDnsSecurityPoliciesTab.title')}</h2>
         {mayChange && (
@@ -211,10 +224,11 @@ export default function DnsSecurityPoliciesTab() {
         </div>
       ) : (
         <div className="space-y-3">
-          {policies.map((policy) => {
+          <DnsListFilter filter={filter} list="policies" />
+          {filter.found.map((policy) => {
             const isExpanded = expandedId === policy.id;
             return (
-              <div key={policy.id} className="rounded-md border bg-card">
+              <div key={policy.id} data-focus-row={policy.id} className="rounded-md border bg-card">
                 <div className="px-4 pb-3 hover:bg-muted/30">
                   <button
                     type="button"
@@ -330,6 +344,7 @@ export default function DnsSecurityPoliciesTab() {
             {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPoliciesTab.removeQuestion.${removing.policy.type}`, {
               domain: removing.domain, policy: removing.policy.name, integration: removing.policy.integrationName,
             })}
+            <QuestionOrganization orgId={removing.policy.orgId} />
           </span>
         )}
         confirmLabel={t('dnsSecurityDnsSecurityPoliciesTab.removeQuestion.title')}

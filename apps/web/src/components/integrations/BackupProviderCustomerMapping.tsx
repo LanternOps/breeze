@@ -354,7 +354,7 @@ export default function BackupProviderCustomerMapping({
                         <span
                           data-testid={`backup-mapping-auto-${row.id}`}
                           title={t("backupProviders.autoTitle", { source: row.mappingSource })}
-                          className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs text-sky-700"
+                          className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs text-primary-ink"
                         >
                           {t("backupProviders.auto")}
                         </span>
@@ -365,7 +365,7 @@ export default function BackupProviderCustomerMapping({
                     {saving[row.id] ? (
                       <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                     ) : row.orgId ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      <CheckCircle2 className="h-4 w-4 text-success" />
                     ) : (
                       <span data-testid={`backup-mapping-status-${row.id}`} className="text-xs text-muted-foreground">
                         {row.mappingSource === "manual_unmapped"

@@ -670,7 +670,7 @@ export function ProxyConnectPopover({
 
           {devicesError ? (
             <div className="space-y-1.5">
-              <p className="text-xs text-amber-600 dark:text-amber-400">
+              <p className="text-xs text-warning-ink">
                 {t('networkDeviceDetailPage.proxyErrors.agentListFailed')}
               </p>
               <button
@@ -684,7 +684,7 @@ export function ProxyConnectPopover({
               </button>
             </div>
           ) : onlineDevices.length === 0 ? (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
+            <p className="text-xs text-warning-ink">
               {t('networkDeviceDetailPage.proxyErrors.noOnlineAgent', { ip: assetIp })}
             </p>
           ) : (
@@ -854,7 +854,7 @@ export function ProxyConnectPopover({
           {inlineError && (
             <div
               role="alert"
-              className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
+              className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive-ink"
             >
               {inlineError}
             </div>

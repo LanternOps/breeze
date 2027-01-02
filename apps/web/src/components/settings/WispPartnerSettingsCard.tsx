@@ -75,7 +75,7 @@ export default function WispPartnerSettingsCard() {
           <p className="text-xs text-muted-foreground">{t('wisp.partnerSwitch.description')}</p>
         </div>
         {loadFailed ? (
-          <p className="shrink-0 text-xs text-destructive" data-testid="wisp-partner-switch-load-error">{t('wisp.partnerSwitch.loadFailed')}</p>
+          <p className="shrink-0 text-xs text-destructive-ink" data-testid="wisp-partner-switch-load-error">{t('wisp.partnerSwitch.loadFailed')}</p>
         ) : enabled !== null && (
           <div className="flex shrink-0 items-center gap-2">
             <span id={labelId} className="text-xs font-medium">{t('wisp.partnerSwitch.label')}</span>
@@ -88,7 +88,7 @@ export default function WispPartnerSettingsCard() {
               onClick={() => void toggle()}
               data-testid="wisp-partner-switch"
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 ${
-                enabled ? 'bg-emerald-500/80' : 'bg-muted'
+                enabled ? 'bg-primary' : 'bg-muted'
               }`}
             >
               <span

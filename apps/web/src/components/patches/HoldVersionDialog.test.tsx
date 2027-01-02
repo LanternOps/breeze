@@ -1,3 +1,4 @@
+import { expectAsks, expectClosesFreely, expectStays } from '@/lib/__tests__/windowAsks';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
@@ -55,5 +56,27 @@ describe('HoldVersionDialog', () => {
   it('says what the hold does', () => {
     render(<HoldVersionDialog open busy={false} onClose={vi.fn()} onSubmit={vi.fn()} />);
     expect(screen.getByTestId('hold-version-explain').textContent).toMatch(/every organization/i);
+  });
+});
+
+describe('HoldVersionDialog asks before it closes', () => {
+  const window = (onClose = vi.fn()) => ({ named: 'Hold a version', onClose, cancel: () => screen.getByRole('button', { name: 'Cancel' }) });
+
+  it.each(['package', 'version', 'note'])('with something typed in %s, and not without', async (field) => {
+    const w = window();
+    render(<HoldVersionDialog open busy={false} onClose={w.onClose} onSubmit={vi.fn()} />);
+    expectClosesFreely(w);
+    fireEvent.change(screen.getByTestId(`hold-version-${field}`), { target: { value: 'x' } });
+    await expectAsks(w);
+  });
+
+  it('stays while the hold is saved, and keeps the text after a refusal', () => {
+    const w = window();
+    const { rerender } = render(<HoldVersionDialog open busy={false} onClose={w.onClose} onSubmit={vi.fn()} />);
+    fill('Git.Git', '2.50.0');
+    rerender(<HoldVersionDialog open busy onClose={w.onClose} onSubmit={vi.fn()} />);
+    expectStays(w);
+    rerender(<HoldVersionDialog open busy={false} onClose={w.onClose} onSubmit={vi.fn()} />);
+    expect(screen.getByTestId('hold-version-package')).toHaveValue('Git.Git');
   });
 });

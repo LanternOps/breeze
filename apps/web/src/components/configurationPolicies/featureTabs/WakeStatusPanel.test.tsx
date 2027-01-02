@@ -57,6 +57,13 @@ describe('WakeStatusPanel', () => {
     expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
   });
 
+  it('groups the digits of a large number of devices', async () => {
+    load(page([row()], { counts: { ready: 1283, unknown: 1 }, total: 1284 }));
+    render(<WakeStatusPanel policyId="p1" />);
+    expect(await screen.findByTestId('wake-chip-all')).toHaveTextContent('All (1,284)');
+    expect(screen.getByTestId('wake-chip-ready')).toHaveTextContent('(1,283)');
+  });
+
   it('each device has its menu', async () => {
     load(page([row(), row({ deviceId: 'dev-2', hostname: 'host-2' })]));
     render(<WakeStatusPanel policyId="p1" />);

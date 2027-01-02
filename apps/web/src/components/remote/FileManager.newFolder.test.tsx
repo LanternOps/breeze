@@ -131,6 +131,7 @@ describe('FileManager new folder', () => {
 
     typeName('Reports');
     fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
 
     await waitFor(() => expect(screen.queryByTestId('new-folder-name')).not.toBeInTheDocument());
     expect(mkdirCalls()).toHaveLength(0);
@@ -141,6 +142,7 @@ describe('FileManager new folder', () => {
     await openDialog();
     typeName('Reports');
     fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('new-folder-name')).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('file-manager-new-folder'));

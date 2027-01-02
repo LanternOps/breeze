@@ -58,6 +58,13 @@ function setup(over: Partial<React.ComponentProps<typeof ListCards<Row>>> = {}) 
 }
 
 describe('ListCards placement', () => {
+  it('reads the name of the customer whole, also in a column of the owner', () => {
+    setup({ columns: [col('name', 'Name', { card: 'title' }), col('owner', 'Owner'), col('size', 'Size')] });
+    const wraps = (id: string) => screen.getByTestId(id).closest('[class*="line-clamp-none"]');
+    expect(wraps('cell-owner-a')).not.toBeNull();
+    expect(wraps('cell-size-a')).toBeNull();
+  });
+
   it('puts title, subtitle and fields where the card role says', () => {
     setup();
     const card = screen.getByTestId('lc-card-a');

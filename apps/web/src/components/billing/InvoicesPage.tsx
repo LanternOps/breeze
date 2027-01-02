@@ -4,6 +4,7 @@ import '../../lib/i18n';
 import { formatNumber } from '../../lib/i18n/format';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
+import { organizationName } from '@/lib/organizationName';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -52,7 +53,6 @@ import { useListScope } from './shared/useListScope';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { BULK_ID_LIMIT } from '@breeze/shared';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, useActivePushProvider } from '../../lib/accountingProviders';
 import { useCreateIntent } from '../../lib/keyboard/createIntent';
 import { localDateInputValue } from '../../lib/localDate';
@@ -140,7 +140,6 @@ export interface InvoicesPageProps {
 export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps = {}) {
   usePageHistory();
   const { t, i18n } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   // POST /accounting/:provider/invoices/push-bulk is `requireScope('partner',
   // 'system')`, so an organization-scoped session can only ever get a 403 —
@@ -158,6 +157,7 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
   const canOfferBulkPush = can('invoices', 'write') && can('accounting', 'manage') && !isOrgScoped;
   const pushProvider = useActivePushProvider(canOfferBulkPush);
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsSettled, setOrgsSettled] = useState(false);
   // The host that knows its organization spares the read of them all.
   const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
@@ -251,8 +251,8 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
   const shownRefusal = mode === 'assemble' && refused?.of === assembleWork ? refused : null;
 
   const orgName = useCallback(
-    (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
-    [orgs],
+    (id: string) => organizationName(orgs, id, orgsSettled),
+    [orgs, orgsSettled],
   );
 
   const loadOrgs = useCallback(async () => {
@@ -261,7 +261,9 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
       list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('invoicesPage.errors.loadOrganizations'));
+      const messageNow = () => i18n.t('billing:invoicesPage.errors.loadOrganizations');
+      showToast({ type: 'error', message: messageNow(), messageNow });
+      setOrgsSettled(true);
       return;
     }
     // Now pages through every organization the caller can see, but a
@@ -277,7 +279,8 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
       if (lockedOrg?.id) list.unshift(lockedOrg);
     }
     setOrgs(list);
-  }, [stableT, lockedOrgId]);
+    setOrgsSettled(true);
+  }, [lockedOrgId]);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 

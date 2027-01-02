@@ -51,7 +51,7 @@ describe('RecentApprovals: rows Wisp handled under policy (W03b)', () => {
     expect(line).toHaveAttribute('data-wisp-state', 'in_progress');
     const li = screen.getByTestId('approvals-recent-row-appr-1');
     expect(li.querySelector('[data-outcome]')).toHaveAttribute('data-outcome', 'wisp');
-    expect(li.querySelector('.text-green-600')).toBeNull();
+    expect(li.querySelector('.text-success-ink')).toBeNull();
     expect(screen.queryByTestId('approvals-recent-status-appr-1')).toBeNull();
     expect(li.querySelector('button')).toBeNull();
   });
@@ -60,7 +60,7 @@ describe('RecentApprovals: rows Wisp handled under policy (W03b)', () => {
     const line = await mount(row(handled('ended', 'Wisp restarted the Spooler service on KIOSK-01 and it stayed running.'), 'completed'));
     expect(line).toHaveTextContent('Wisp restarted the Spooler service on KIOSK-01 and it stayed running.');
     expect(line).toHaveAttribute('data-wisp-state', 'ended');
-    expect(screen.getByTestId('approvals-recent-row-appr-1').querySelector('.text-green-600')).toBeNull();
+    expect(screen.getByTestId('approvals-recent-row-appr-1').querySelector('.text-success-ink')).toBeNull();
   });
 
   it('shows the sentence as sent, with no code or id of our own added', async () => {

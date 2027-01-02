@@ -103,7 +103,7 @@ function AutopayList({ orgInView }: { orgInView: string | null }) {
     <EntityLink kind="org" id={row.orgId} name={row.orgName} hash="billing" className="font-medium" /></span>;
   const renderStatus = (row: AutopayRow, variant: Variant) => <>
     <span>{t(/* i18n-dynamic */ `autopay.status.${row.status}`)}</span>
-    {deliveryFailed(row) && <p role="alert" data-testid={id(variant, `autopay-delivery-${row.orgId}`)} className="mt-1 text-amber-800 dark:text-amber-200">{t('autopay.requestDeliveryFailed')}</p>}
+    {deliveryFailed(row) && <p role="alert" data-testid={id(variant, `autopay-delivery-${row.orgId}`)} className="mt-1 text-warning-ink">{t('autopay.requestDeliveryFailed')}</p>}
   </>;
   const renderResend = (row: AutopayRow, variant: Variant) => deliveryFailed(row) &&
     <button type="button" data-testid={id(variant, `autopay-resend-${row.orgId}`)} className={autopayButton.secondary} disabled={sendOff} onClick={() => setConfirming({ rows: [row], label: t('autopay.resend') })}>{t('autopay.resend')}</button>;
@@ -136,9 +136,9 @@ function AutopayList({ orgInView }: { orgInView: string | null }) {
         <button type="button" data-testid="autopay-send-now" className={autopayButton.primary} disabled={sendOff} onClick={() => setConfirming({ rows: unasked, label: t('autopay.sendNow') })}>{t('autopay.sendNow')}</button>
         <button type="button" data-testid="autopay-dismiss" className={autopayButton.secondary} onClick={() => setDismissed(true)}>{t('autopay.dismiss')}</button>
       </div></aside>}
-    {result && <section data-testid="autopay-bulk-result" role={result.skipped.length?'alert':'status'} className={`space-y-1 text-sm ${result.skipped.length?'text-amber-800 dark:text-amber-200':''}`}><p>{t('autopay.requestedCount', { count: result.requested })}</p>
+    {result && <section data-testid="autopay-bulk-result" role={result.skipped.length?'alert':'status'} className={`space-y-1 text-sm ${result.skipped.length?'text-warning-ink':''}`}><p>{t('autopay.requestedCount', { count: result.requested })}</p>
       {result.skipped.map(item => <p key={item.orgId}>{item.name}: {skippedAutopayReason(item.reason)}</p>)}</section>}
-    {unanswered && <p role="alert" data-testid="autopay-send-unknown" className="text-sm text-amber-800 dark:text-amber-200">{t('autopay.sendUnknown', { names: unanswered.names })}</p>}
+    {unanswered && <p role="alert" data-testid="autopay-send-unknown" className="text-sm text-warning-ink">{t('autopay.sendUnknown', { names: unanswered.names })}</p>}
     {stale && <ReadFailed variant="warning" testId="autopay-list-stale" message={t('autopay.listStale')} onRetry={() => retry()} retrying={retrying} />}
     <ConfirmDialog open={confirming !== null} onClose={() => setConfirming(null)}
       onConfirm={() => { const asked = confirming?.rows ?? []; setConfirming(null); void send(asked.map(row => row.orgId), asked.map(row => row.orgName).join(', ')); }}

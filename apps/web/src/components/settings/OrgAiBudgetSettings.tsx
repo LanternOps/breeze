@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Lock, Save, ShieldCheck, Wallet } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -154,7 +156,9 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
   // (silent-failure review, #6004). Block instead.
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>(null);
+  const error = failure === null ? null : friendlyFetchError(failure, t('aiUsagePage.failedToLoadData'));
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AiBudgetField, string>> | null>(null);
 
   /** The organization whose values are in the form. Reading them again keeps the form, and the focus in it. */
@@ -176,13 +180,13 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     }
     try {
       const res = await fetchWithAuth(`/orgs/organizations/${orgId}/effective-settings`);
-      if (!res.ok) throw new Error(stableT('aiUsagePage.failedToLoadData'));
+      throwIfNotOk(res);
       const data = await res.json();
       if (seq !== loadSeq.current) return;
       const budget = data.effective?.aiBudgets ?? data.aiBudgets;
       // No aiBudgets (an organization user without organizations:read gets only
       // its session timeout, #13578) is no budget to edit, not all defaults.
-      if (!budget) throw new Error(stableT('aiUsagePage.failedToLoadData'));
+      if (!budget) throw new TypeError('the answer held no budget');
       const lockedList: string[] = data.locked ?? [];
       const merged = withAiBudgetDefaults(budget);
       setLocked(lockedList);
@@ -220,7 +224,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
         return;
       }
       setLoadFailed(true);
-      setError(err instanceof Error ? err.message : stableT('aiUsagePage.failedToLoadData'));
+      setError(err);
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
@@ -364,7 +368,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     isLocked(field) ? (
       <span
         data-testid={`org-ai-budget-locked-${field}`}
-        className="mt-1 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 italic"
+        className="mt-1 flex items-center gap-1 text-xs text-warning-ink italic"
       >
         <Lock className="h-3 w-3" /> {t('aiUsagePage.managedByPartner')}
         {showPartnerLink && (
@@ -386,7 +390,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     fieldErrors?.[field] ? (
       <p
         data-testid={`org-ai-budget-error-${field}`}
-        className="mt-1 text-xs text-destructive"
+        className="mt-1 text-xs text-destructive-ink"
       >
         {fieldErrors[field]}
       </p>
@@ -412,7 +416,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     return (
       <div
         data-testid="org-ai-budget-unavailable"
-        className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive"
+        className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive-ink"
       >
         {error ?? t('aiUsagePage.failedToLoadData')}
       </div>
@@ -434,7 +438,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
         <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('orgAiApprovalMode.description')}</p>
 
         {error && (
-          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
             {error}
           </div>
         )}
@@ -493,7 +497,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
       <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('orgAiBudgetSettings.description')}</p>
 
       {error && (
-        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -645,7 +649,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
           {t('aiUsagePage.saveBudget')}
         </button>
         {allFieldsLocked && (
-          <span className="text-sm text-amber-600 dark:text-amber-400 italic">
+          <span className="text-sm text-warning-ink italic">
             {t('aiUsagePage.allBudgetSettingsAreManagedByYourPartner')}
           </span>
         )}

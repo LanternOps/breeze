@@ -679,9 +679,12 @@
     "openFullPage": "Ganze Seite öffnen",
     "priorityLabel": "Priorität",
     "categoryLabel": "Kategorie",
+    "categoriesNotRead": "Die Kategorien konnten nicht gelesen werden. Die Kategorie lässt sich deshalb gerade nicht ändern.",
+    "categoryNameNotRead": "Die Kategorien konnten nicht gelesen werden.",
     "noCategory": "Keine Kategorie",
     "currentCategory": "Aktuelle Kategorie",
     "assignee": "Bevollmächtigter",
+    "assigneesNotRead": "Die Liste der Personen konnte nicht gelesen werden. Es lässt sich deshalb gerade niemand anderes auswählen.",
     "unassigned": "Nicht zugewiesen",
     "mspStaff": "MSP Personal",
     "assigneeValue": "Zugewiesen an: {{assignee}}",
@@ -689,6 +692,7 @@
     "source": "Quelle",
     "dueDate": "Fälligkeitsdatum",
     "dueDateRefused": "Geben Sie ein vollständiges Datum mit einem Jahr von 2000 bis 9999 ein.",
+    "dueDateNotSaved": "Dieses Datum ist noch nicht gespeichert.",
     "waitingOn": "Warten weiter",
     "resolution": "Auflösung",
     "linkedAlerts": "Verknüpfte Warnungen",
@@ -724,7 +728,7 @@
       "partialLeftOut": "Ein Rechnungsentwurf wurde erstellt, aber ein Teil der abrechenbaren Arbeit an diesem Ticket wurde ausgelassen und ist weiterhin nicht abgerechnet.",
       "openDraft": "Entwurf öffnen",
       "allMissingRate": "Es konnte nichts abgerechnet werden: Bei jedem abrechenbaren Zeiteintrag dieses Tickets fehlt der Stundensatz.",
-      "missingRateHeading": "Zeiteinträge ohne Stundensatz (nicht abgerechnet — Satz festlegen und Rechnung erneut erstellen):",
+      "missingRateHeading": "Diese Einträge wurden nicht abgerechnet. Legen Sie einen Satz fest und erstellen Sie die Rechnung dann erneut.",
       "missingRateDraftExists": "Für die folgenden Zeiteinträge fehlt der Stundensatz, daher stehen sie nicht im Entwurf. Legen Sie zuerst einen Satz fest. Löschen Sie dann den Entwurf und erstellen Sie die Rechnung erneut, oder stellen Sie den Entwurf als Rechnung aus und erstellen Sie für den Rest eine zweite Rechnung.",
       "heldForHourBlock_one": "{{count}} Zeiteintrag ({{hours}} Stunden) wird für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist.",
       "heldForHourBlock_other": "{{count}} Zeiteinträge ({{hours}} Stunden) werden für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist."
@@ -1015,6 +1019,10 @@
         "ticket_continued": "Sie sind nicht mehr live, weil die Unterhaltung in ein anderes Ticket verschoben wurde.",
         "presence_taken": "{{name}} ist live beigetreten. Sie sind nicht mehr live."
       }
+    },
+    "aiCards": {
+      "title": "KI-Vorschläge",
+      "notRead": "Ob die KI für dieses Ticket eine Triage vorschlägt oder einen Entwurf hat, konnte nicht gelesen werden."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1345,7 @@
   },
   "ticketWork": {
     "title": "KI-Diagnose",
+    "notRead": "Die KI-Diagnose dieses Tickets konnte nicht gelesen werden.",
     "diagnose": "Diagnostizieren",
     "tryAgain": "Erneut versuchen",
     "limitReached": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",

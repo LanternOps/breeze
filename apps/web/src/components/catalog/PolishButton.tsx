@@ -73,7 +73,7 @@ function FieldDiff({
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        {unchanged && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('longTail.catalog.PolishButton.noChange')}</span>}
+        {unchanged && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground/70 dark:text-muted-foreground">{t('longTail.catalog.PolishButton.noChange')}</span>}
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         <div
@@ -224,7 +224,7 @@ export default function PolishButton({
                 <div
                   role="alert"
                   data-testid={`polish-fact-warning-${idSuffix}`}
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-900 dark:text-amber-200"
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm text-warning-ink"
                 >
                   <p className="font-medium">{t('longTail.catalog.PolishButton.preview.warningTitle')}</p>
                   <p className="mt-0.5 text-xs">
@@ -233,8 +233,8 @@ export default function PolishButton({
                   {(preview.factChanges.added.length > 0 || preview.factChanges.removed.length > 0) && (
                     <div className="mt-2 flex flex-col gap-1.5 text-xs">
                       {([
-                        { tokens: preview.factChanges.added, label: t('longTail.catalog.PolishButton.preview.addedLabel'), k: 'a', chip: 'bg-amber-500/20' },
-                        { tokens: preview.factChanges.removed, label: t('longTail.catalog.PolishButton.preview.removedLabel'), k: 'r', chip: 'bg-amber-500/10 line-through opacity-80' },
+                        { tokens: preview.factChanges.added, label: t('longTail.catalog.PolishButton.preview.addedLabel'), k: 'a', chip: 'bg-warning/15' },
+                        { tokens: preview.factChanges.removed, label: t('longTail.catalog.PolishButton.preview.removedLabel'), k: 'r', chip: 'bg-warning/10 line-through' },
                       ] as const).map(({ tokens, label, k, chip }) => tokens.length > 0 && (
                         <div key={k} className="flex flex-wrap items-center gap-1">
                           <span className="font-medium">{label}</span>

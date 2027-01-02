@@ -200,7 +200,10 @@
     "loadStored": "Discard my choices and load the saved mappings",
     "goneOrg": "no longer in the source",
     "goneOrgsHelp": "Saved mappings of organizations the source no longer lists. They are kept unless you remove them.",
-    "removeMap": "Remove this mapping"
+    "removeMap": "Remove this mapping",
+    "onlyUnmapped": "Only not mapped",
+    "allMapped": "Every organization is mapped.",
+    "unknownOrg": "Unknown organization"
   },
   "run": {
     "title": {
@@ -479,7 +482,8 @@
     "runActive": "Contacts cannot be removed while a run is in progress.",
     "removeMessage_one": "Remove the {{count}} contact this import created that is still as imported? Its tickets keep the requester's name and email.",
     "removeMessage_other": "Remove the {{count}} contacts this import created that are still as imported? Their tickets keep the requester's name and email.",
-    "removeMessageMore": "More are not listed yet; each click removes up to 500."
+    "removeMessageUpTo": "Remove up to {{max}} contacts this import created that are still as imported, also ones not listed here yet? Their tickets keep the requester's name and email. Any beyond {{max}} stay for the next click.",
+    "removeMessageFirst": "Remove {{max}} of the {{total}} contacts this import created that are still as imported? Their tickets keep the requester's name and email. Left for the next click: {{rest}}."
   },
   "errors": {
     "TICKET_IMPORT_RUN_ACTIVE": "A run of this source is in progress. Wait for it or cancel it.",

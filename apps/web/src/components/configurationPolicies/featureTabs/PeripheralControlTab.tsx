@@ -12,6 +12,7 @@ import { LinkedPolicyReadFailed, useLinkedPolicySummary } from "./useLinkedPolic
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
+import { CHIP_TONE } from "../../shared/chipTones";
 type PolicySummary = {
   name: string;
   deviceClass: string;
@@ -25,16 +26,16 @@ type PolicySummary = {
   }>;
 };
 const deviceClassBadge: Record<string, string> = {
-  storage: "bg-blue-500/20 text-blue-700 border-blue-500/40",
-  all_usb: "bg-purple-500/20 text-purple-700 border-purple-500/40",
-  bluetooth: "bg-indigo-500/20 text-indigo-700 border-indigo-500/40",
-  thunderbolt: "bg-amber-500/20 text-amber-700 border-amber-500/40",
+  storage: CHIP_TONE.neutral,
+  all_usb: CHIP_TONE.neutral,
+  bluetooth: CHIP_TONE.neutral,
+  thunderbolt: CHIP_TONE.neutral,
 };
 const actionBadge: Record<string, string> = {
-  allow: "bg-success/15 text-success border-success/30",
-  block: "bg-destructive/15 text-destructive border-destructive/30",
-  read_only: "bg-warning/15 text-warning border-warning/30",
-  alert: "bg-warning/15 text-warning border-warning/30",
+  allow: CHIP_TONE.success,
+  block: CHIP_TONE.danger,
+  read_only: CHIP_TONE.warning,
+  alert: CHIP_TONE.warning,
 };
 export default function PeripheralControlTab({
   policyId,
@@ -148,7 +149,7 @@ export default function PeripheralControlTab({
                 </a>
               </h4>
               <span
-                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${linkedPolicySummary.isActive ? "bg-success/15 text-success border-success/30" : "bg-muted text-muted-foreground border-border"}`}
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${linkedPolicySummary.isActive ? CHIP_TONE.success : CHIP_TONE.neutral}`}
               >
                 {linkedPolicySummary.isActive
                   ? i18n.t("common:states.active")
@@ -157,12 +158,12 @@ export default function PeripheralControlTab({
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${deviceClassBadge[linkedPolicySummary.deviceClass] ?? "bg-muted text-muted-foreground"}`}
+                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${deviceClassBadge[linkedPolicySummary.deviceClass] ?? CHIP_TONE.neutral}`}
               >
                 {linkedPolicySummary.deviceClass.replace("_", " ")}
               </span>
               <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${actionBadge[linkedPolicySummary.action] ?? "bg-muted text-muted-foreground"}`}
+                className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${actionBadge[linkedPolicySummary.action] ?? CHIP_TONE.neutral}`}
               >
                 {linkedPolicySummary.action.replace("_", " ")}
               </span>

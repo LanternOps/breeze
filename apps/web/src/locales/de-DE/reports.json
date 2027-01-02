@@ -83,7 +83,10 @@
     },
     "chartWidget": {
       "noData": "Keine Daten verfügbar",
-      "readFailed": "Diese Daten konnten nicht geladen werden"
+      "readFailed": "Diese Daten konnten nicht geladen werden",
+      "linesShown": "{{shown}} von {{total}} gezeigt",
+      "linesAverage": "Die stärksten stehen zuerst. Die Zahl ist der Durchschnitt im Zeitraum.",
+      "linesOf": "Linien von {{title}}"
     },
     "dashboardGrid": {
       "drag": "Ziehen",

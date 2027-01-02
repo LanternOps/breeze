@@ -98,7 +98,8 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     || draft.notes !== baseline.notes
     || draft.tags !== baseline.tags
     || draft.type !== baseline.type;
-  useUnsavedForm(unlocked && dirty && draft !== savedDraft);
+  const unsaved = unlocked && dirty && draft !== savedDraft;
+  useUnsavedForm(unsaved);
 
   const handleSave = async () => {
     const patch: IdentityPatch = {};
@@ -140,13 +141,12 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
   };
 
   const handleResetType = async () => {
+    // The asset is read again after it, which would take what was typed.
+    if (unsaved) return;
     setSaving(true);
     setConflict(false);
     try {
-      // Reset discards any pending type edit too — throwing away manual
-      // overrides is its whole point, so a pending one must not survive it.
       await countRequest(patchIdentity(assetId, { resetTypeToAuto: true }));
-      setDraft((d) => ({ ...d, type: baseline.type }));
       if (await onSaved() === false) {
         showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
       }
@@ -195,10 +195,12 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
                 <span data-testid="network-settings-identity-type-detected" className="text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeDetected', { type: t(/* i18n-dynamic */ typeConfig[asset.detectedType].labelKey) })}</span>
                 {mayChange && (
                   <button type="button" data-testid="network-settings-identity-type-reset" onClick={() => void handleResetType()}
-                    className="rounded-md border px-2 py-1 hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+                    aria-disabled={unsaved || undefined} aria-describedby={unsaved ? 'network-settings-identity-type-reset-off' : undefined}
+                    className="rounded-md border px-2 py-1 hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
                     {t('networkDeviceDetailPage.settings.identity.resetToDetected')}
                   </button>
                 )}
+                {mayChange && unsaved && <span id="network-settings-identity-type-reset-off" className="text-muted-foreground">{t('networkDeviceDetailPage.settings.saveOrDiscardFirst')}</span>}
               </div>
             )}
             {shown.type !== baseline.type && <p data-testid="network-settings-identity-type-consequence" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeConsequence')}</p>}

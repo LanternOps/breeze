@@ -31,6 +31,7 @@ import { ContactVerificationDrawer } from '../callerVerification/ContactVerifica
 import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
 import {
+  ContactPortalReadFailed,
   useContactPortalAccess,
   giveContactPortalAccess,
   giveContactsPortalAccess,
@@ -934,6 +935,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
+      {/* Without contacts there is nobody to give it to. */}
+      <ContactPortalReadFailed portal={contacts.length > 0 ? portal : { failed: false, reload: portal.reload }} />
       {portal.available && selected.size > 0 && (
         <div className="flex items-center gap-3">
           <button

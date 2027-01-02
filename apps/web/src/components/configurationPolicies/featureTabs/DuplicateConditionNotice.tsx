@@ -11,7 +11,7 @@ export function DuplicateConditionNotice({ hits }: { hits: DuplicateHit[] }) {
     <div
       data-testid="duplicate-condition-notice"
       role="status"
-      className="mb-4 flex gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+      className="mb-4 flex gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div>

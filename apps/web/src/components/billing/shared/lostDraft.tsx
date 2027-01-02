@@ -5,6 +5,8 @@ import { ActionError } from '../../../lib/runAction';
 import { isUnknownOutcome } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
 import { showToast } from '../../shared/Toast';
+import { SECOND_LOOK_MS } from './secondLook';
+import { serverAhead } from './serverAhead';
 import { useReadAgain } from './useReadAgain';
 
 interface DraftRow { id: string; createdAt: string; createdBy?: string | null }
@@ -21,6 +23,8 @@ interface Search<Row> {
   onMissing: () => void;
   /** "Not known" was said: not twice. */
   told?: boolean;
+  /** No draft is denied by a read that began before this moment. */
+  lookAgainAt?: number;
 }
 
 /** What a clock that is a little fast may be off by, where the answer does not say the server's time. */
@@ -48,17 +52,18 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     return () => { onPage.current = false; };
   }, []);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (): Promise<void> => {
     const current = search.current;
     if (!current) return;
     setPhase('reading');
     let rows: Row[] | null = null;
-    let serverNow = NaN;
+    let ahead: number | null = null;
+    const beganAt = Date.now();
     try {
       const res = await current.read();
+      ahead = serverAhead(res);
       const body = res.ok ? ((await res.json()) as { data?: Row[] } | null) : null;
       if (Array.isArray(body?.data)) rows = body.data;
-      serverNow = Date.parse(res.headers?.get('date') ?? '');
     } catch { /* not read */ }
     if (search.current !== current) return;
     // The page was left or the window closed, and the notice with it: a message says what is known.
@@ -70,10 +75,17 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
       return;
     }
     // The row has the server's time, so the press is put on that clock too.
-    const since = Number.isNaN(serverNow) ? current.pressedAt - CLOCK_SLACK_MS : serverNow - (Date.now() - current.pressedAt);
+    const since = current.pressedAt + (ahead ?? -CLOCK_SLACK_MS);
     const found = rows.find((row) => Date.parse(row.createdAt) >= since
       && (!userId || !row.createdBy || row.createdBy === userId)
       && current.matches(row));
+    const lookAgainAt = current.lookAgainAt ?? 0;
+    if (!found && beganAt < lookAgainAt) {
+      current.lookAgainAt = 0;
+      const wait = Math.min(Math.max(0, lookAgainAt - Date.now()), SECOND_LOOK_MS);
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
+      return search.current === current ? run() : undefined;
+    }
     search.current = null;
     setPhase(found ? null : 'missing');
     if (found) { current.onFound(found); return; }
@@ -81,7 +93,7 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     current.onMissing();
   }, [userId]);
 
-  const look = useCallback((next: Search<Row>) => { search.current = next; return run(); }, [run]);
+  const look = useCallback((next: Search<Row>) => { search.current = { ...next, lookAgainAt: Date.now() + SECOND_LOOK_MS }; return run(); }, [run]);
   const clear = useCallback(() => { search.current = null; setPhase(null); }, []);
   useReadAgain(phase === 'failed', run);
   return useMemo(() => ({ phase, waiting: phase === 'reading' || phase === 'failed', look, retry: run, clear }), [phase, look, run, clear]);

@@ -1730,7 +1730,9 @@
       "noPolicy": "No policy (manual config)",
       "detectionClasses": "Detection Classes",
       "devices": "Devices",
-      "devicesHelp": "Choose the devices to scan."
+      "devicesHelp": "Choose the devices to scan.",
+      "devicesChosen": "Devices chosen: {{chosen}} of at most {{max}}",
+      "devicesTooMany": "Devices chosen: {{chosen}}. One scan takes at most {{max}}. Remove {{over}}; another scan can take the rest."
     },
     "actions": {
       "creating": "Creating...",
@@ -2303,6 +2305,16 @@
       "reason": "Reason: {{reason}}"
     }
   },
+  "dnsSecurityListFilter": {
+    "byName": "Search by name",
+    "byNameOrOrganization": "Search by name or organization",
+    "failedOnly": "Only with a failed sync",
+    "shown": "{{shown}} of {{total}} shown",
+    "objects": {
+      "integrations": "integrations",
+      "policies": "policies"
+    }
+  },
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS query events",
     "messages": {
@@ -2603,7 +2615,9 @@
     "request": "Request",
     "devices_one": "{{count}} device",
     "devices_other": "{{count}} devices",
-    "noScored": "No scored results for this baseline."
+    "noScored": "No scored results for this baseline.",
+    "devicesAmongLowest_one": "{{count}} device among the {{shown}} lowest results",
+    "devicesAmongLowest_other": "{{count}} devices among the {{shown}} lowest results"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Request remediation",

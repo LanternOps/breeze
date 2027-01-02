@@ -76,7 +76,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
     ?? (orgsRead ? id : orgsFailed ? t('alertFilters.orgsFailed') : t('common:states.loading')), [t, orgs, orgsRead, orgsFailed]);
   const { sites, orgNameOf, failed: sitesFailed, retry: retrySites } = useAlertSites(canReadDevices);
   const groups = menuState.status === 'ready' ? menuState.groups : undefined;
-  const { softwareOptions, onSoftwareSearch } = useSoftwareNameOptions();
+  const { softwareOptions, softwareFailed, onSoftwareSearch } = useSoftwareNameOptions();
   const canCreateGroup = usePermissions().can('devices', 'write');
   // Of one filter: a dialog open when the list goes on to another is gone.
   const [saving, setSaving] = useState<FilterConditionGroup | null>(null);
@@ -148,6 +148,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
           sites={sites}
           groups={groups}
           softwareOptions={softwareOptions}
+          softwareFailed={softwareFailed}
           onSoftwareSearch={onSoftwareSearch}
         />
       );
@@ -158,7 +159,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
         </>
       );
     },
-    [t, canReadDevices, orgId, site?.id, orgNameOf, orgs, sites, sitesFailed, retrySites, groups, softwareOptions, onSoftwareSearch],
+    [t, canReadDevices, orgId, site?.id, orgNameOf, orgs, sites, sitesFailed, retrySites, groups, softwareOptions, softwareFailed, onSoftwareSearch],
   );
 
   // What the list is narrowed by that is no rule about devices.

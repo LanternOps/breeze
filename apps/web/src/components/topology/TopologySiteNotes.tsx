@@ -41,7 +41,7 @@ export default function TopologySiteNotes({ notes }: { notes: ReactNode[] }) {
   const panelId = useId();
   if (!notes.length) return null;
   return <div ref={root} className={STATUS_ANCHOR} onKeyDown={onKeyDown}>
-    <button ref={toggle} type="button" data-testid="topology-site-notes" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)} className={STATUS_TOGGLE}>
+    <button ref={toggle} type="button" data-print="keep" data-testid="topology-site-notes" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)} className={STATUS_TOGGLE}>
       <Info className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />{t('grouped.siteNotes', { count: notes.length })}
     </button>
     <ul id={panelId} data-testid="topology-site-notes-panel" hidden={!open} className={`${STATUS_PANEL} w-[28rem] list-outside list-disc space-y-2 pl-7 text-muted-foreground`}>{notes}</ul>

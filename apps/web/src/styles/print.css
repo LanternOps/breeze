@@ -60,31 +60,31 @@
 
   /* A sheet is narrower than a window and does not scroll sideways, so the cells
      of a table stand closer and their words wrap. A name keeps room for a few
-     words. A document has set its own columns for paper. */
-  [data-frame='page'] table:not([data-document-root] *) {
+     words. A document has set its own columns for paper. An open window is as narrow. */
+  :is([data-frame='page'], .dialog-backdrop) table:not([data-document-root] *) {
     min-width: 0;
   }
-  [data-frame='page'] :is(th, td):not([data-document-root] *) {
+  :is([data-frame='page'], .dialog-backdrop) :is(th, td):not([data-document-root] *) {
     padding-inline: 0.375rem;
   }
-  [data-frame='page'] td:has(a):not([data-document-root] *) {
+  :is([data-frame='page'], .dialog-backdrop) td:has(a):not([data-document-root] *) {
     min-width: 8rem;
   }
-  [data-frame='page'] :is(th, td, th *, td *):not([data-document-root] *, pre, pre *, [class*='whitespace-pre'], [class*='whitespace-pre'] *) {
+  :is([data-frame='page'], .dialog-backdrop) :is(th, td, th *, td *):not([data-document-root] *, pre, pre *, [class*='whitespace-pre'], [class*='whitespace-pre'] *) {
     white-space: normal;
   }
 
   /* The column that is pinned to the right edge holds the buttons of a row. One
      with a switch or a field says something about the row, and stays. */
-  [data-frame='page'] table:not(:has(td[class*='right-0'] :is([role='switch'], input, select))) :is(th, td)[class*='sticky'][class*='right-0'] {
+  :is([data-frame='page'], .dialog-backdrop) table:not(:has(td[class*='right-0'] :is([role='switch'], input, select))) :is(th, td)[class*='sticky'][class*='right-0'] {
     display: none;
   }
 
   /* Chromium repeats the head of a table on every sheet, without the buttons in it. */
-  [data-frame='page'] thead button {
+  :is([data-frame='page'], .dialog-backdrop) thead button {
     display: contents;
   }
-  [data-frame='page'] thead button svg {
+  :is([data-frame='page'], .dialog-backdrop) thead button svg {
     display: none;
   }
 
@@ -95,6 +95,7 @@
 
   /* What is read together stays on one sheet. */
   tr,
+  [role='option'],
   figure,
   [data-document-root] > div > section.justify-end,
   [data-slot='signature'] {
@@ -132,10 +133,10 @@
     border-radius: 0;
   }
 
-  /* A page whose boxes share the height of the window (`data-print="whole"`, the
-     open ticket): on paper each is as high as what it holds, one below the other. */
+  /* A page whose boxes share the height of the window (`data-print="whole"`,
+     the tickets): on paper each is as high as what it holds, one below the other. */
   [data-print='whole'],
-  [data-print='whole'] :is([class*='min-h-0'], [class*='min-h-60'], [class*='basis-'], [class*='h-full'], [class*='overflow-y-auto']):not([hidden], [hidden] *, button, button *, [class*='print:hidden']) {
+  [data-print='whole'] :is([class*='min-h-0'], [class*='min-h-60'], [class*='basis-'], [class*='h-full'], [class*='overflow-y-auto']):not([hidden], [hidden] *, button, button *, [role='option'] *, [class*='print:hidden']) {
     display: block;
     width: auto;
     height: auto !important;
@@ -167,17 +168,30 @@
     border: 0;
     box-shadow: none;
   }
-  .dialog-backdrop :is([class*='overflow-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-y-scroll']) {
+  .dialog-backdrop :is([class*='overflow-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-y-scroll'], [class*='overflow-']:has(table)):not([inert], [inert] *) {
     max-height: none;
     overflow: visible;
   }
 
   /* What can only be pressed is not printed. A button that holds something to
-     read stays: a switch, a tile or a card (it holds a block), a name or a line of
-     text (`text-left`), a word or a figure in the cell of a table, and what says so
-     itself (`data-print="keep"`). A document prints as it is. */
-  :is([data-frame='page'], .dialog-backdrop) button:not(thead *, [data-document-root] *, [data-print='keep'], [role='switch'], [role='tab'], [class*='text-left'], :has([class*='text-left'], div, p, h2, h3, h4, ul, dl, table), td :not(:has(svg))),
-  :is([data-frame='page'], .dialog-backdrop) :is([role='menu'], [role='listbox']) {
+     read stays: a switch, a choice that is made (`aria-pressed`), a tile or a card (it
+     holds a block), a name or a line of text (`text-left`), a word or a figure in the
+     cell of a table, and what says so itself (`data-print="keep"`). A document prints as it is. */
+  :is([data-frame='page'], .dialog-backdrop) button:not(thead *, [data-document-root] *, [data-print='keep'], [role='switch'], [role='tab'], [aria-pressed='true'], [class*='text-left'], :has([class*='text-left'], div, p, h2, h3, h4, ul, dl, table), td :not(:has(svg))),
+  :is([data-frame='page'], .dialog-backdrop) [role='menu'] {
+    display: none;
+  }
+
+  /* A list of choices that a field has open. A list that is the page itself, such as
+     the queue of tickets, is a `listbox` too, and is printed. */
+  :is([data-frame='page'], .dialog-backdrop) :has([role='combobox'][aria-expanded='true']) > [role='listbox'] {
+    display: none;
+  }
+
+  /* What a button or a field has opened over the page hangs at the end of `body`, and
+     would lie on every sheet: a menu, a hint, a list of choices. */
+  body > :is([role='menu'], [role='listbox'], [role='tooltip']),
+  body > [data-frame] ~ :not([data-frame], .dialog-backdrop) {
     display: none;
   }
 

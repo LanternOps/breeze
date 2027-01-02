@@ -5,6 +5,7 @@ import { AlertTriangle, TrendingUp, TrendingDown, Minus, WifiOff } from 'lucide-
 import { cn } from '@/lib/utils';
 import { severityConfig, severityOrder, type AlertSeverity } from './alertConfig';
 import { formatNumber } from '@/lib/i18n/format';
+import { CHIP_TONE } from '../shared/chipTones';
 
 type AlertCount = {
   severity: AlertSeverity;
@@ -83,6 +84,7 @@ export default function AlertsSummary({
           {staleCount !== undefined && (staleCount > 0 || staleActive) && (
             <button
               type="button"
+              data-print="keep"
               data-testid="alerts-summary-stale"
               aria-pressed={staleActive}
               onClick={onFilterStale}
@@ -101,8 +103,8 @@ export default function AlertsSummary({
               className={cn(
                 'flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-medium',
                 totalTrend.direction === 'up'
-                  ? 'bg-red-500/15 text-red-700 dark:text-red-400'
-                  : 'bg-green-500/15 text-green-700 dark:text-green-400'
+                  ? CHIP_TONE.danger
+                  : CHIP_TONE.success
               )}
             >
               {totalTrend.direction === 'up' ? (
@@ -159,7 +161,7 @@ export default function AlertsSummary({
                 <div
                   className={cn(
                     'flex items-center gap-0.5 mt-1 text-[10px] font-medium',
-                    trend.direction === 'up' ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
+                    trend.direction === 'up' ? 'text-destructive-ink' : 'text-success-ink'
                   )}
                 >
                   {trend.direction === 'up' ? (

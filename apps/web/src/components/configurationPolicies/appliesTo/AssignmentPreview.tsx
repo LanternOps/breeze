@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
 import type { RowPreview } from './useAssignmentPreview';
 
 // The count under an applies-to row (#8957): how many devices the row reaches as
@@ -36,7 +37,7 @@ export default function AssignmentPreview({ preview, rowKey }: { preview: RowPre
           title={t('configurationPolicies.appliesToPanel.preview.differsFromReach')}
           className={LINK}
         >
-          {t('configurationPolicies.appliesToPanel.preview.devices', { count: preview.count })}
+          {t('configurationPolicies.appliesToPanel.preview.devices', { count: preview.count, formatted: formatNumber(preview.count) })}
           {preview.inOrganization !== null &&
             ` ${t('configurationPolicies.appliesToPanel.preview.inOrganization', { organization: preview.inOrganization })}`}
         </a>

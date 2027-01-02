@@ -50,28 +50,53 @@ export function formatSafeDate(value: string | null | undefined, fallback = '-')
 }
 
 /**
- * `503`, `503 Service Unavailable`: a status line of a server error. Not a
- * sentence that begins with a number ("500 devices could not be read").
+ * `503`, `503 Service Unavailable`, `HTTP 404`, `Request failed (500)`: the status line of
+ * an answer. Not a sentence that begins with a number ("500 devices could not be read").
  */
-const SERVER_ERROR_LINE = /^5\d\d(?: (?:[A-Z].*|.{0,16}))?$/;
+const STATUS_LINE = /^(?:HTTP )?([45]\d\d)(?: (?:[A-Z].*|.{0,16}))?$|^Request failed \(([45]\d\d)\)$/;
+
+/** What our read helpers write when an answer came with a good status and could not be used. */
+const UNREADABLE = /^(?:Malformed response body|Unexpected response shape)\b/;
+
+/** What browsers say when a request got no answer, or lost it half way. */
+const NO_ANSWER = /^Failed to fetch$|NetworkError|^Load failed$|^fetch failed$|^network error$|connection was lost/i;
+
+/** Errors of the browser and of the code. Their text is for a developer. */
+const TECHNICAL = new Set(['TypeError', 'RangeError', 'ReferenceError', 'AbortError']);
 
 /**
  * The sentence for a failed load, in the language of this moment. A page keeps
  * the error in its state and calls this when it draws: an error can arrive
  * before the language does.
+ *
+ * Only a sentence of the app is passed on as it is (a string, or the text of an
+ * `Error` that the app made). `failed` is the page's own sentence for the
+ * read ("The roles could not be loaded"), for a failure that nothing better is known about.
  */
-export function friendlyFetchError(err: unknown): string {
-  if (!(err instanceof Error)) return i18n.t('common:loadErrors.unexpected');
-  const msg = err.message;
-  const status = err instanceof HttpError ? err.status : null;
-  const is = (code: number) => (status === null ? msg.startsWith(String(code)) : status === code);
-  if (msg === 'Failed to fetch' || msg.includes('NetworkError')) return i18n.t('common:loadErrors.network');
-  if (is(401)) return i18n.t('common:loadErrors.sessionExpired');
-  if (is(403)) return i18n.t('common:loadErrors.forbidden');
-  if (is(429)) return i18n.t('common:loadErrors.tooManyRequests');
-  if (status === null ? SERVER_ERROR_LINE.test(msg) : status >= 500) return i18n.t('common:loadErrors.server');
-  if (msg.includes('Unexpected token') || msg.includes('JSON')) return i18n.t('common:loadErrors.invalidResponse');
-  return msg;
+export function friendlyFetchError(err: unknown, failed?: string): string {
+  if (typeof err === 'string') return err;
+  const unknown = failed ?? i18n.t('common:loadErrors.unexpected');
+  const { name = '', message: msg = '' } = (err ?? {}) as { name?: string; message?: string };
+  if (name === 'TimeoutError') return i18n.t('common:loadErrors.timeout');
+  // By name: this file does not import the auth store, whose own texts are English.
+  if (name === 'AuthSessionExpiredError') return i18n.t('common:loadErrors.sessionExpired');
+  if (name === 'AuthThrottledError') return i18n.t('common:loadErrors.tooManyRequests');
+  if (name === 'AuthRefreshUnavailableError') return i18n.t('common:loadErrors.server');
+  if (NO_ANSWER.test(msg)) return i18n.t('common:loadErrors.network');
+  // Zod's is an answer of the wrong shape.
+  if (name === 'SyntaxError' || name === 'ZodError') return i18n.t('common:loadErrors.invalidResponse');
+  if (!(err instanceof Error) || err instanceof DOMException || TECHNICAL.has(name)) return unknown;
+  // By name as well: `lib/fetchAllPages.ts`, whose text names the address and the status.
+  const ofList = name === 'ListFetchError' ? (err as { status?: number }).status : undefined;
+  if (ofList !== undefined && ofList < 400) return i18n.t('common:loadErrors.invalidResponse');
+  const status = err instanceof HttpError ? err.status : ofList ?? Number(STATUS_LINE.exec(msg)?.slice(1).find(Boolean) ?? 0);
+  if (status === 401) return i18n.t('common:loadErrors.sessionExpired');
+  if (status === 403) return i18n.t('common:loadErrors.forbidden');
+  if (status === 429) return i18n.t('common:loadErrors.tooManyRequests');
+  if (status >= 500) return failed ?? i18n.t('common:loadErrors.server');
+  if (status > 0) return unknown;
+  if (UNREADABLE.test(msg) || msg.includes('Unexpected token') || msg.includes('JSON')) return i18n.t('common:loadErrors.invalidResponse');
+  return msg || unknown;
 }
 
 /**

@@ -279,7 +279,7 @@ export default function VendorUpdatesTab({
       {partnerWide && (
         <span
           data-testid="vendor-updates-partner-wide-badge"
-          className="mb-4 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+          className="mb-4 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink"
         >
           <Layers className="h-3 w-3" />
           {k('partnerWideBadge')}
@@ -287,25 +287,25 @@ export default function VendorUpdatesTab({
       )}
 
       {code === EXECUTE_REQUIRED && (
-        <div role="alert" data-testid="vendor-updates-execute-required" className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div role="alert" data-testid="vendor-updates-execute-required" className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{k('executeRequired')}</p>
         </div>
       )}
       {code === GATE_CLOSED && (
-        <div role="alert" data-testid="vendor-updates-gate-closed" className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div role="alert" data-testid="vendor-updates-gate-closed" className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{k('gateClosedRefusal')}</p>
         </div>
       )}
       {storedInvalid && (
-        <div role="alert" data-testid="vendor-updates-stored-invalid" className="mb-4 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+        <div role="alert" data-testid="vendor-updates-stored-invalid" className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{k('storedInvalid')}</p>
         </div>
       )}
       {attempted && !parsed.success && !change.locked && (
-        <div role="alert" data-testid="vendor-updates-invalid" className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div role="alert" data-testid="vendor-updates-invalid" className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{k('invalid')}</p>
         </div>
@@ -434,7 +434,7 @@ export default function VendorUpdatesTab({
                   />
                   {k('vendorEnabled', { vendor: VENDOR_NAMES[lane] })}
                   {gates && !shipped && (
-                    <span data-testid={`vendor-updates-${lane}-not-shipped`} className="rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                    <span data-testid={`vendor-updates-${lane}-not-shipped`} className="rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-foreground/70 dark:text-muted-foreground">
                       {k('notShipped')}
                     </span>
                   )}
@@ -472,7 +472,7 @@ export default function VendorUpdatesTab({
                       );
                     })}
                     {!blocklistSupported && vendor.blocked !== '' && (
-                      <div role="alert" data-testid={`vendor-updates-${lane}-blocked-stored`} className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
+                      <div role="alert" data-testid={`vendor-updates-${lane}-blocked-stored`} className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning-ink">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <p>{k('blockedStoredUnsupported', { vendor: VENDOR_NAMES[lane], ids: vendor.blocked })}</p>
                       </div>

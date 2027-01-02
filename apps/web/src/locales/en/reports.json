@@ -83,7 +83,10 @@
     },
     "chartWidget": {
       "noData": "No data available",
-      "readFailed": "This data could not be loaded"
+      "readFailed": "This data could not be loaded",
+      "linesShown": "{{shown}} of {{total}} shown",
+      "linesAverage": "The busiest come first. The figure is the average over the period.",
+      "linesOf": "Lines of {{title}}"
     },
     "dashboardGrid": {
       "drag": "Drag",

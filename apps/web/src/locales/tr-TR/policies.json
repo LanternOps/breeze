@@ -1409,7 +1409,7 @@
           "description": "Bu ilkenin yönettiği cihazların hazırlığı.",
           "advisory": "Dizüstü bilgisayarlar yalnızca elektrik şebekesine bağlıyken uyanır ve Modern Standby desteği modele göre değişir; hazır görünen bir dizüstü yine de çevrimiçi olmayabilir.",
           "cappedNote": "Bu ilkenin eriştiği ilk {{scanned}} cihaz gösteriliyor. Sayılar yalnızca bu cihazları kapsar.",
-          "chipAll": "Tümü ({{count}})",
+          "chipAll": "Tümü ({{formatted}})",
           "loading": "Cihaz durumu yükleniyor...",
           "loadFailed": "Cihaz durumu yüklenemedi.",
           "loadStale": "Cihaz durumu yeniden okunamadı. Aşağıdaki satırlar güncel olmayabilir.",
@@ -1819,8 +1819,8 @@
       },
       "roleOsOnGroupHint": "Bunun yerine rolü veya işletim sistemini grubun kuralına ekleyin.",
       "preview": {
-        "devices_one": "Görebildiğiniz {{count}} cihaz",
-        "devices_other": "Görebildiğiniz {{count}} cihaz",
+        "devices_one": "Görebildiğiniz {{formatted}} cihaz",
+        "devices_other": "Görebildiğiniz {{formatted}} cihaz",
         "inOrganization": "{{organization}} içinde",
         "unavailable": "Sayı kullanılamıyor",
         "evaluating": "Değerlendiriliyor",
@@ -1937,7 +1937,8 @@
       "policyCount_one": "{{count}} politika",
       "policyCount_other": "{{count}} politika",
       "reaches": "kapsam: {{devices}}",
-      "inUseThrough": "{{policies}} aracılığıyla kullanımda · {{devices}}"
+      "inUseThrough": "{{policies}} aracılığıyla kullanımda · {{devices}}",
+      "notRead": "Bunun kaç cihazı kapsadığı okunamadı."
     },
     "policyStateActions": {
       "activateAction": "Etkinleştir",
@@ -2009,7 +2010,8 @@
       "line_other": "{{count}} cihazda geçersiz kılındı",
       "detail": "Orada bu özellik için daha özel veya daha yüksek öncelikli bir politika geçerli olur. Görebildiğiniz cihazlardan bu politika {{reached}} cihaza ulaşıyor.",
       "capped": "Bu özellik için başka bir politikanın geçerli olduğu cihazları saymak için çok fazla cihaz var.",
-      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Uygulanan ilkeler sekmesini açın."
+      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Uygulanan ilkeler sekmesini açın.",
+      "notRead": "Bazı cihazlarda bu özellik için başka bir politikanın geçerli olup olmadığı okunamadı."
     },
     "restricting": {
       "line_one": "{{count}} cihazda kısıtlama olarak uygulanır",
@@ -3248,6 +3250,8 @@
       "context": "Tüm kuruluşlarda iş ortağı genelindeki gruplara dağıtım",
       "packageNote": "Filo dağıtımı, iş ortağı hesabınıza ait bir paketi kurar. Yalnızca tek bir kuruluşa ait paketler burada listelenmez.",
       "targetsNote": "İş ortağı genelindeki cihaz gruplarını seçin. Bu gruplarda cihazı olan her kuruluş kendi dağıtımını alır. Bir istek en fazla {{max}} cihaza ulaşır.",
+      "targetsOverLimit_one": "Seçilen gruplarda toplam {{formatted}} cihaz var; bir istek en fazla {{max}} cihaza ulaşır. Daha az veya daha küçük grup seçin.",
+      "targetsOverLimit_other": "Seçilen gruplarda toplam {{formatted}} cihaz var; bir istek en fazla {{max}} cihaza ulaşır. Daha az veya daha küçük grup seçin.",
       "policyHint": {
         "text": "Yazılımın sonradan eklenen cihazlarda da kurulu kalması mı gerekiyor? Bunun yerine bir yazılım ilkesi kullanın.",
         "link": "Yazılım ilkelerini aç"

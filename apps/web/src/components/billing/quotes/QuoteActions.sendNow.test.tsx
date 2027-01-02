@@ -38,6 +38,7 @@ const draft = (sendScheduledAt: string | null = null) => ({
 const UNDO_TEXT = /you can still undo/;
 let cancel: () => Promise<Response> | Response;
 let dispatch: () => Promise<Response> | Response;
+let schedules: () => Promise<Response> | Response;
 const onChanged = vi.fn();
 const calls = (method: string, end: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([u, i]) => i?.method === method && String(u).endsWith(end)).length;
 const toasts = () => screen.queryAllByText(UNDO_TEXT).filter((el) => !el.closest('[data-testid="quote-send-countdown-sr"]'));
@@ -49,9 +50,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   cancel = () => json({ data: { canceled: true } });
   dispatch = () => json({ data: {} });
+  schedules = () => json({ data: {} });
   vi.mocked(fetchWithAuth).mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === 'DELETE') return cancel();
     if (init?.method === 'POST' && url.endsWith('/send')) return dispatch();
+    if (init?.method === 'POST' && url.endsWith('/schedule-send')) return schedules();
     if (url.startsWith('/orgs/organizations/')) return json({ billingContact: { email: 'ap@example.com' } });
     return json({ data: {} });
   });
@@ -67,6 +70,7 @@ const schedule = async (inMs = 30_000) => {
   await waitFor(() => expect(screen.queryByTestId('quote-send-to')).toBeNull());
   view.rerender(page(draft(new Date(Date.now() + inMs).toISOString())));
   await waitFor(() => expect(toasts().length).toBeGreaterThan(0));
+  return view;
 };
 
 describe('the 30 seconds in which a send can be undone', () => {
@@ -107,7 +111,8 @@ describe('"Send now": what each answer does', () => {
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(sends()).toBe(0);
-    expect(shown()).toEqual([expect.stringContaining('the result is not known')]);
+    // The quote, read again, still counts.
+    await waitFor(() => expect(shown()).toEqual([expect.stringContaining('will still send as scheduled')]));
   });
 
   it('no answer to the send: does not say that it failed, and reads the quote', async () => {
@@ -116,7 +121,8 @@ describe('"Send now": what each answer does', () => {
     onChanged.mockClear();
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-    expect(shown()).toEqual([expect.stringContaining('the result is not known')]);
+    await waitFor(() => expect(shown()).toEqual([]));
+    expect(screen.getByTestId('quote-cancel-not-known')).toHaveTextContent('it is not known whether this was sent');
     expect(sends()).toBe(1);
   });
 
@@ -130,5 +136,36 @@ describe('"Send now": what each answer does', () => {
     await act(async () => answer(json({ data: { canceled: true } })));
     await waitFor(() => expect(sends()).toBe(1));
     expect(calls('DELETE', '')).toBe(1);
+  });
+});
+
+describe('a schedule that a colleague made later', () => {
+  const page = (d: QuoteDetail) => <><ToastContainer /><QuoteActions detail={d} variant="header" onChanged={onChanged} /></>;
+  const soon = () => draft(new Date(Date.now() + 30_000).toISOString());
+
+  it.each([
+    ['answered', () => json({ data: { canceled: true } })], ['without an answer', lost],
+  ])('after an Undo %s it has no "Send now", which would send the old message of this page', async (_n, answer) => {
+    cancel = answer;
+    const view = await schedule();
+    fireEvent.click(screen.getByTestId('quote-send-undo'));
+    await act(async () => {});
+    view.rerender(page(draft()));
+    await waitFor(() => expect(shown()).toEqual(['Send canceled — the quote is still a draft.']), { timeout: 4_500 });
+    view.rerender(page(soon()));
+    expect(screen.getByTestId('quote-send-undo')).toBeInTheDocument();
+    expect(screen.queryByTestId('quote-send-now')).toBeNull();
+  });
+
+  it('after a refused send it has none either', async () => {
+    const view = render(page(draft()));
+    fireEvent.click(screen.getByTestId('quote-send'));
+    await waitFor(() => expect(screen.getByTestId('quote-send-to')).toHaveValue('ap@example.com'));
+    schedules = () => json({ error: 'It is scheduled already' }, 409);
+    fireEvent.click(screen.getByTestId('quote-send-confirm'));
+    await waitFor(() => expect(shown()).toEqual(['It is scheduled already']));
+    view.rerender(page(soon()));
+    expect(screen.getByTestId('quote-send-undo')).toBeInTheDocument();
+    expect(screen.queryByTestId('quote-send-now')).toBeNull();
   });
 });

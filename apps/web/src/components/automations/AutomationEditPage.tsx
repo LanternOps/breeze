@@ -16,6 +16,8 @@ import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
 import ListLoadNotice from '../monitoring/ListLoadNotice';
 import JobListNotice from './JobListNotice';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useJwtClaims } from '@/lib/authScope';
 import { nameWithOrg } from '@/lib/nameWithOrg';
 import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
@@ -72,7 +74,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('automationEditPage.errors.fetch'));
   const [defaultValues, setDefaultValues] = useState<Partial<AutomationFormValues>>();
   usePageItemName(isNew ? undefined : defaultValues?.name);
   const [webhookUrl, setWebhookUrl] = useState<string>();
@@ -140,9 +144,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth(`/automations/${automationId}`);
-      if (!response.ok) {
-        throw new Error(stableT('automationEditPage.errors.fetch'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       const automation = data.automation ?? data;
       setManagedByAgentId(asString(automation.managedByAgentId) ?? null);
@@ -214,7 +216,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       setStoredFailureTargets(notificationTargets);
       setStoredTimezone(timezone);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('automationEditPage.errors.generic'));
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -381,7 +383,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   if (error && !defaultValues && !isNew) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-sm text-destructive-ink">{error}</p>
         <button
           type="button"
           onClick={fetchAutomation}
@@ -421,7 +423,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -439,10 +441,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
             <ArrowRightLeft className="h-5 w-5 text-primary" />
             <h2 className="text-sm font-semibold">{t('flows:conversion.state.switched')}</h2>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">{t('flows:conversion.panel.switchedNote')}</p>
+          <p className="mt-2 text-sm text-foreground/80">{t('flows:conversion.panel.switchedNote')}</p>
           <a
             href={`/flows/${movedToFlowId}`}
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary-ink hover:underline"
             data-testid="automation-moved-flow-link"
           >
             {t('flows:conversion.panel.openFlow')}
@@ -450,21 +452,21 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : managedByMonitorId ? (
         <div
-          className="rounded-lg border border-blue-500/40 bg-blue-500/10 p-6"
+          className="rounded-lg border border-primary/40 bg-primary/10 p-6"
           data-testid="automation-managed-notice"
         >
-          <div className="flex items-center gap-2 text-blue-700 dark:text-blue-200">
+          <div className="flex items-center gap-2 text-primary-ink">
             <Link2 className="h-5 w-5" />
             <h2 className="text-sm font-semibold">{t('monitoring:managed.readOnly')}</h2>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-foreground/80">
             {t('monitoring:managed.description')}
           </p>
           {/* Monitor detail page lands in a later wave — the route is reserved
               now so this link lights up without another edit here (#5287). */}
           <a
             href={`/alerts/monitors/${managedByMonitorId}`}
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary-ink hover:underline"
             data-testid="automation-managed-monitor-link"
           >
             {t('monitoring:managed.open')}
@@ -472,14 +474,14 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : managedByAgentId ? (
         <div
-          className="rounded-lg border border-purple-500/40 bg-purple-500/10 p-6"
+          className="rounded-lg border border-border bg-muted p-6"
           data-testid="automation-managed-notice"
         >
-          <div className="flex items-center gap-2 text-purple-700 dark:text-purple-200">
+          <div className="flex items-center gap-2 text-foreground/70 dark:text-muted-foreground">
             <Bot className="h-5 w-5" />
             <h2 className="text-sm font-semibold">{t('automationEditPage.managed.title')}</h2>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-foreground/80">
             {t('automationEditPage.managed.description')}
           </p>
         </div>

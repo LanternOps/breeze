@@ -818,7 +818,7 @@
     "avgBootTime": "Temps moyen de démarrage",
     "fastestBoot": "Botte la plus rapide",
     "slowestBoot": "Botte la plus lente",
-    "bootsTracked": "Bottes sur chenilles",
+    "bootsTracked": "Démarrages enregistrés",
     "bootTimeTrend": "Tendance au temps de démarrage",
     "startupItemsLatestBoot": "Éléments de démarrage (dernier démarrage)",
     "name": "Nom",
@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Aperçu du nettoyage",
     "refresh": "Actualiser",
     "openFileManager": "Gestionnaire de fichiers ouvert",
-    "scanRunning": "Analyse en cours ({{status}})",
+    "scanState": {
+      "waiting": "L’analyse attend l’appareil.",
+      "running": "L’analyse est en cours sur l’appareil.",
+      "completed": "Analyse terminée. Chargement du résultat…",
+      "failed": "L’analyse a échoué.",
+      "cancelled": "Analyse annulée.",
+      "timeout": "Le délai de l’analyse est dépassé."
+    },
     "partialScanResult": "Résultat du balayage partiel",
     "noFilesystemSnapshotYetRunAnalyze": "Aucun instantané pour ce volume. Lancez Analysez maintenant pour l’analyser.",
     "lastScan": "Dernier scan",
@@ -2349,7 +2356,8 @@
     "endDate": "Date de fin",
     "timeZoneOfDevice": "Les heures sont dans le fuseau horaire de l’appareil : {{zone}}",
     "deviceLogs": "Journaux de l’appareil",
-    "s": "s",
+    "logCount_one": "{{formatted}} journal",
+    "logCount_other": "{{formatted}} journaux",
     "loadingDeviceLogs": "Chargement des journaux de l’appareil...",
     "noLogsMatchTheSelectedFilters": "Aucun journal ne correspond aux filtres sélectionnés.",
     "noDeviceLogsRecordedYet": "Aucun journal de l’appareil n’a encore été enregistré.",
@@ -2510,6 +2518,7 @@
     "installPatchUserScopeTitle": "{{name}} est installé dans le profil de l'utilisateur connecté. Les applications par utilisateur ne peuvent pas encore être corrigées depuis le contexte système.",
     "installPatchTitle": "Installer {{name}}",
     "loading": "Chargement de l’état du patch...",
+    "loadFailed": "Impossible de charger l’état des correctifs.",
     "notDownloadedTitle": "Pas encore téléchargé — l’installation prendra plus de temps",
     "notices": {
       "installCommandEnded": "La commande d’installation s’est terminée ({{status}}) avant que l’appareil ne signale un résultat. Consultez l’historique des commandes de l’appareil pour plus de détails.",
@@ -3299,6 +3308,10 @@
       "bulkLockQueued_other": "{{action}} en file d'attente pour {{count}} appareils{{skippedTail}}. La commande expire pour chaque appareil qui ne reprend pas contact dans les {{minutes}} minutes.",
       "bulkCommandFailed_one": "{{count}} en échec : {{failureSummary}}",
       "bulkCommandFailed_other": "{{count}} en échec : {{failureSummary}}",
+      "refusedStillSelected_one": "L’appareil en échec reste sélectionné.",
+      "refusedStillSelected_other": "Les {{count}} appareils en échec restent sélectionnés.",
+      "someRefusedStillSelected_one": "{{count}} des {{failed}} appareils en échec reste sélectionné.",
+      "someRefusedStillSelected_other": "{{count}} des {{failed}} appareils en échec restent sélectionnés.",
       "bulkDecommissionAllFailed_one": "Échec du retrait de {{count}} appareil : {{devices}}",
       "bulkDecommissionAllFailed_other": "Échec du retrait des {{count}} appareils : {{devices}}",
       "bulkDecommissionFailed_one": "{{count}} appareil retiré ; {{failed}} en échec : {{devices}}",
@@ -3551,6 +3564,7 @@
     "searchNamed": "Rechercher {{label}}...",
     "searchSoftware": "Rechercher un logiciel...",
     "sites": "Sites",
+    "softwareFailed": "Impossible de charger les programmes. Modifiez le nom pour réessayer.",
     "softwareLimit": "Jusqu’à {{limit}} programmes sont affichés. Saisissez une plus grande partie du nom pour en trouver d’autres.",
     "value": "Valeur"
   },
@@ -3874,6 +3888,7 @@
       "navLabel": "Sections des paramètres de l’actif",
       "unsavedChanges": "Modifications non enregistrées",
       "discardMessage": "Vos saisies dans cette section ne sont pas enregistrées. Si vous continuez, elles seront perdues.",
+      "saveOrDiscardFirst": "Enregistrez ou annulez d’abord vos modifications.",
       "refreshFailed": "Enregistré, mais la page n’a pas pu être actualisée. Rechargez-la pour voir la modification.",
       "sections": {
         "identity": "Identité",
@@ -4381,7 +4396,12 @@
     "scanListEmpty": "Aucun appareil ne fait partie de cet ensemble actuellement.",
     "presetStale_one": "Dernière analyse il y a plus de {{count}} jour",
     "presetStale_other": "Dernière analyse il y a plus de {{count}} jours",
-    "neverScannedNeutralHint": "Breeze ne sait pas encore ce que ces appareils exécutent. Vérifiez qu’ils sont inscrits et en ligne."
+    "neverScannedNeutralHint": "Breeze ne sait pas encore ce que ces appareils exécutent. Vérifiez qu’ils sont inscrits et en ligne.",
+    "orgCount_one": "{{count}} organisation",
+    "orgCount_other": "{{count}} organisations",
+    "searchOrgs": "Rechercher des organisations",
+    "orgsFound": "{{shown}} sur {{total}} organisations",
+    "orgProducts": "Produits de {{name}}"
   },
   "uninstallState": {
     "pending": "Désinstallation de l'agent en file d'attente — expire {{when}}",

@@ -108,6 +108,19 @@ describe('before the start', () => {
 
 describe('while it runs', () => {
   it.each([
+    ['pending', 'Scan is waiting for the device.'],
+    ['sent', 'Scan is running on the device.'],
+    ['a_later_state', 'Scan is running on the device.'],
+  ])('says in words what the state %s means', async (status, text) => {
+    commandStatus = status;
+    await open();
+    fireEvent.click(screen.getByTestId('filesystem-analyze-button'));
+    const banner = await screen.findByTestId('filesystem-scan-banner');
+    expect(banner).toHaveTextContent(text);
+    expect(banner).not.toHaveTextContent(status);
+  });
+
+  it.each([
     [{ scanMode: 'incremental' }, 'Only the largest folders of C:\\ are read.'],
     [{ scanMode: 'baseline' }, 'The whole of C:\\ is read.'],
     [{ scanMode: undefined, scanPath: 'D:\\', requestedScanPath: 'C:\\', inFlight: true }, 'A scan of D:\\ was running already, so no new one was started.'],

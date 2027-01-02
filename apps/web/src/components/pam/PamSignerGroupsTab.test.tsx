@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { pageAsks } from '@/lib/__tests__/windowAsks';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamSignerGroupsTab from './PamSignerGroupsTab';
@@ -271,5 +272,53 @@ describe('PamSignerGroupsTab', () => {
     expect(screen.getByRole('button', { name: 'Remove signer: Acme Corp' })).toBeInTheDocument();
     // An empty row has no name of its own.
     expect(screen.getByRole('button', { name: 'Remove signer: Signer 3' })).toBeInTheDocument();
+  });
+});
+
+describe('the form of a signer group asks before it closes', () => {
+  const dialog = () => screen.queryByRole('dialog', { name: /signer group/i });
+  const cancel = () => fireEvent.click(within(dialog()!).getByRole('button', { name: 'Cancel' }));
+  const openEdit = async () => {
+    installFetchRoutes({ groups: [trustedGroup] });
+    render(<PamSignerGroupsTab />);
+    fireEvent.click(await screen.findByTestId('pam-signer-group-edit-grp-1'));
+  };
+
+  it.each([
+    ['the name', () => fireEvent.change(screen.getByTestId('pam-signer-group-name'), { target: { value: 'Vendors' } })],
+    ['the description', () => fireEvent.change(screen.getByTestId('pam-signer-group-description'), { target: { value: '' } })],
+    ['a signer', () => fireEvent.change(screen.getByTestId('pam-signer-group-signer-1'), { target: { value: 'Contoso' } })],
+    ['a removed signer', () => fireEvent.click(screen.getByTestId('pam-signer-group-remove-signer-0'))],
+  ])('after a change of %s', async (_what, change) => {
+    await openEdit();
+    change();
+    expect(pageAsks()).toBe(true);
+    cancel();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(dialog()).toBeNull();
+    expect(pageAsks()).toBe(false);
+  });
+
+  it('not for an empty row more', async () => {
+    await openEdit();
+    fireEvent.click(screen.getByTestId('pam-signer-group-add-signer'));
+    expect(pageAsks()).toBe(false);
+    cancel();
+    expect(dialog()).toBeNull();
+  });
+
+  it('stays while it is saved, and is gone without a question after it', async () => {
+    await openEdit();
+    let answer = (_: Response) => {};
+    fetchWithAuthMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    fireEvent.change(screen.getByTestId('pam-signer-group-name'), { target: { value: 'Vendors' } });
+    fireEvent.click(screen.getByTestId('pam-signer-group-save'));
+    cancel();
+    fireEvent.keyDown(dialog()!, { key: 'Escape' });
+    expect(dialog()).not.toBeNull();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    answer(makeJsonResponse({ success: true, signerGroup: trustedGroup }));
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(pageAsks()).toBe(false);
   });
 });

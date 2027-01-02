@@ -686,6 +686,8 @@ export default function AddPackageModal({
           confirmLabel: i18n.t("policies:software.addPackageModal.discardVersion.confirm"),
         }
       : undefined,
+    // Stays over every tab of the library.
+    closesOnHash: false,
   });
   const labelCls = "text-xs font-semibold uppercase text-muted-foreground";
   const inputCls =

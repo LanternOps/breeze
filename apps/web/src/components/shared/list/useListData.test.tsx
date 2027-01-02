@@ -1,5 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@/lib/i18n';
+import de from '@/locales/de-DE/errors.json';
+import en from '@/locales/en/errors.json';
+import { loadErrorFromStatus } from '../states/loadError';
 import type { ListLoadError, ListQueryState, Page } from './types';
 import { LIST_READ_LIMIT_MS, QUERY_DEBOUNCE_MS, useListData } from './useListData';
 
@@ -28,6 +32,7 @@ function start() {
   return {
     calls,
     data: () => hook.result.current,
+    again: () => hook.rerender({ refreshToken: token, state: STATE, dataKey }),
     readAgain: () => hook.rerender({ refreshToken: (token += 1), state: STATE, dataKey }),
     turnTo: (page: number) => hook.rerender({ refreshToken: token, state: { ...STATE, page }, dataKey }),
     switchTo: (next: string) => { dataKey = next; hook.rerender({ refreshToken: token, state: STATE, dataKey }); },
@@ -158,5 +163,34 @@ describe('useListData: a read without an answer', () => {
     await pass(LIST_READ_LIMIT_MS);
     expect(list.data()).toMatchObject({ rows: ['conference'], error: null });
     expect(list.data().stale).not.toBeNull();
+  });
+});
+
+describe('useListData: the words of a failed read', () => {
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(async () => { await act(async () => { await i18n.changeLanguage('en'); }); });
+
+  it.each<[string, unknown]>([
+    ['an answer that is not JSON', new SyntaxError(`Unexpected token '<', "<!doctype "... is not valid JSON`)],
+    ['no connection', new TypeError('Failed to fetch')],
+  ])('leaves out the technical text of %s', async (_name, err) => {
+    const list = start();
+    await fail(list.calls[0]!, err);
+    expect(list.data().error).toEqual({ kind: 'network', message: '' });
+  });
+
+  it("does not pass on the server's English sentence for a refusal", async () => {
+    const list = start();
+    await fail(list.calls[0]!, loadErrorFromStatus(403, { error: 'Insufficient permissions', code: 'NO_SUCH_CODE' }));
+    expect(list.data().error).toEqual({ kind: 'forbidden', message: '' });
+  });
+
+  it("says the app's sentence for the code of a refusal, in the language of the moment", async () => {
+    const list = start();
+    await fail(list.calls[0]!, loadErrorFromStatus(403, { error: 'MFA required', code: 'MFA_REQUIRED' }));
+    expect(list.data().error).toEqual({ kind: 'forbidden', message: en.MFA_REQUIRED });
+    await act(async () => { i18n.addResourceBundle('de-DE', 'errors', de); await i18n.changeLanguage('de-DE'); });
+    list.again();
+    expect(list.data().error).toEqual({ kind: 'forbidden', message: de.MFA_REQUIRED });
   });
 });

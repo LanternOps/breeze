@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryProfileList, { type DiscoveryProfile } from './DiscoveryProfileList';
+import { useOrgStore } from '../../stores/orgStore';
 import { rowAction, tableRows } from './rowActionsTestKit';
 
 // The responsive table renders both a desktop <table> and a mobile card list in
@@ -86,4 +87,13 @@ describe('DiscoveryProfileList', () => {
     expect(shown()).toEqual(['profile-1']);
     expect(screen.getByRole('menuitem', { name: 'Edit profile' })).toBeInTheDocument();
   });
+});
+
+it('two profiles of the same name say which site they scan', () => {
+  useOrgStore.setState({ sites: [{ id: 's-1', name: 'Main office' }, { id: 's-2', name: 'Warehouse' }] as never });
+  render(<DiscoveryProfileList profiles={[{ ...profiles[0]!, siteId: 's-1' }, { ...profiles[0]!, id: 'profile-3', siteId: 's-2' }, { ...profiles[0]!, id: 'profile-4', siteId: 's-gone' }]} />);
+  const [first, second, third] = tableRows();
+  expect(first).toHaveTextContent('Main office');
+  expect(second).toHaveTextContent('Warehouse');
+  expect(third).not.toHaveTextContent(/Main office|Warehouse/);
 });

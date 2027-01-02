@@ -704,7 +704,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                 type="button"
                 onClick={() => setConfirmingDisconnect(true)}
                 disabled={disconnecting || !canManageAccounting}
-                className="inline-flex h-10 items-center gap-2 rounded-md border border-destructive/40 px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-destructive/40 px-4 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
                 data-testid={`${provider}-disconnect`}
               >
                 {disconnecting ? (
@@ -824,6 +824,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                   <button
                     key={mode}
                     type="button"
+                    data-print={active ? "keep" : undefined}
                     onClick={() => void handleSetPushMode(mode)}
                     disabled={savingMode}
                     className={`px-3 py-1.5 text-sm transition disabled:opacity-50 ${
@@ -866,7 +867,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               }
               disabled={savingPullPayments}
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                status.pullPayments === true ? "bg-emerald-500/80" : "bg-muted"
+                status.pullPayments === true ? "bg-primary" : "bg-muted"
               }`}
               data-testid={`${provider}-pullpayments`}
             >
@@ -903,7 +904,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               }
               disabled={savingPushPayments}
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                status.pushPayments === true ? "bg-emerald-500/80" : "bg-muted"
+                status.pushPayments === true ? "bg-primary" : "bg-muted"
               }`}
               data-testid={`${provider}-pushpayments`}
             >
@@ -992,7 +993,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               type="button"
               onClick={() => setConfirmingDisconnect(true)}
               disabled={disconnecting || !canManageAccounting}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
               data-testid={`${provider}-disconnect`}
             >
               {disconnecting ? (
@@ -1010,7 +1011,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         <section className="space-y-3 rounded-lg border bg-card p-5" data-testid={`${provider}-owed-operations`} aria-labelledby={`${provider}-owed-heading`}>
           <h2 id={`${provider}-owed-heading`} className="font-semibold">{t("accountingConnection.owedTitle", { provider: providerName })}{provider === "xero" && <MaturityBadge feature="accounting_xero" className="ml-2 align-middle" />}</h2>
           {owedError ? (
-            <p role="alert" className="text-sm text-destructive" data-testid={`${provider}-owed-error`}>{t("accountingConnection.owedLoadError", { provider: providerName })}</p>
+            <p role="alert" className="text-sm text-destructive-ink" data-testid={`${provider}-owed-error`}>{t("accountingConnection.owedLoadError", { provider: providerName })}</p>
           ) : !owed ? (
             <p className="text-sm text-muted-foreground">{t("common:states.loading")}</p>
           ) : (
@@ -1031,7 +1032,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                         ) : <span className="text-muted-foreground">{t("accountingConnection.owedInvoiceUnavailable", { provider: providerName })}</span>}
                       </div>
                       <p className="text-muted-foreground">{t("accountingConnection.owedAge", { provider: providerName, minutes: new Intl.NumberFormat(i18n.language).format(Math.floor(operation.ageSeconds / 60)) })}</p>
-                      {operation.lastError && <p className="break-words text-destructive">{operation.lastError}</p>}
+                      {operation.lastError && <p className="break-words text-destructive-ink">{operation.lastError}</p>}
                     </li>
                   ))}
                 </ul>

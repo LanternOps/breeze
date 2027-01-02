@@ -24,6 +24,7 @@ import { useDeliveryHashKey } from './delivery/useDeliveryHash';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import type { NotificationChannelType } from '@breeze/shared';
 import { formatRelativeTime } from './alertConfig';
+import { CHIP_TONE } from '../shared/chipTones';
 
 export type { NotificationChannelType };
 
@@ -68,31 +69,31 @@ const channelTypeConfig: Record<
 > = {
   email: {
     icon: Mail,
-    color: 'bg-blue-500/20 text-blue-700 border-blue-500/40'
+    color: CHIP_TONE.neutral
   },
   slack: {
     icon: MessageSquare,
-    color: 'bg-purple-500/20 text-purple-700 border-purple-500/40'
+    color: CHIP_TONE.neutral
   },
   teams: {
     icon: MessageSquare,
-    color: 'bg-indigo-500/20 text-indigo-700 border-indigo-500/40'
+    color: CHIP_TONE.neutral
   },
   pagerduty: {
     icon: Bell,
-    color: 'bg-green-500/20 text-green-700 border-green-500/40'
+    color: CHIP_TONE.neutral
   },
   webhook: {
     icon: Webhook,
-    color: 'bg-orange-500/20 text-orange-700 border-orange-500/40'
+    color: CHIP_TONE.neutral
   },
   sms: {
     icon: Phone,
-    color: 'bg-teal-500/20 text-teal-700 border-teal-500/40'
+    color: CHIP_TONE.neutral
   },
   pushover: {
     icon: Smartphone,
-    color: 'bg-rose-500/20 text-rose-700 border-rose-500/40'
+    color: CHIP_TONE.neutral
   }
 };
 
@@ -364,8 +365,8 @@ export default function NotificationChannelList({
                     className={cn(
                       'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-medium',
                       channel.enabled
-                        ? 'bg-success/15 text-success border-success/30'
-                        : 'bg-muted text-muted-foreground border-border'
+                        ? CHIP_TONE.success
+                        : CHIP_TONE.neutral
                     )}
                   >
                     {channel.enabled ? t('common:states.active') : t('common:states.disabled')}
@@ -402,16 +403,16 @@ export default function NotificationChannelList({
                 <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                   {channel.lastTestStatus === 'success' && (
                     <>
-                      <CheckCircle className="h-3 w-3 text-green-600" />
-                      <span className="font-medium text-green-600">
+                      <CheckCircle className="h-3 w-3 text-success" />
+                      <span className="font-medium text-success-ink">
                         {t('common:shared.progress.status.success')}
                       </span>
                     </>
                   )}
                   {channel.lastTestStatus === 'failed' && (
                     <>
-                      <XCircle className="h-3 w-3 text-red-600" />
-                      <span className="font-medium text-red-600">
+                      <XCircle className="h-3 w-3 text-destructive" />
+                      <span className="font-medium text-destructive-ink">
                         {t('common:shared.progress.status.failed')}
                       </span>
                     </>
@@ -437,7 +438,7 @@ export default function NotificationChannelList({
                     characters of the destination's own response body. */}
                 {channel.lastTestStatus === 'failed' && channel.lastTestError && (
                   <p
-                    className="mt-1 line-clamp-2 text-xs text-red-600"
+                    className="mt-1 line-clamp-2 text-xs text-destructive-ink"
                     title={channel.lastTestError}
                     data-testid="notification-channel-last-test-error"
                   >
@@ -486,7 +487,7 @@ export default function NotificationChannelList({
                   {onDelete && <button
                     type="button"
                     onClick={() => onDelete(channel)}
-                    className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive"
+                    className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive-ink"
                     title={t('notificationChannelList.deleteChannel')}
                     aria-label={t('notificationChannelList.deleteNamed', { name: channel.name })}
                   >

@@ -111,6 +111,23 @@ describe('TicketWorkPanel', () => {
     }
   });
 
+  it('says that the diagnoses could not be read after the first one was started, and starts no second one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let started = false;
+    fetchWithAuth.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { started = true; return json(202, { data: { id: 'R1' } }); }
+      return started ? json(500, { error: 'boom' }) : json(200, { data: [] });
+    });
+    render(<TicketWorkPanel ticketId="T" canEdit canDiagnose />);
+    const button = await screen.findByTestId('ticket-work-diagnose');
+    fireEvent.click(button);
+    expect(await screen.findByRole('button', { name: /^Retry/ })).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-work-diagnose')).toBeDisabled();
+    fetchWithAuth.mockImplementation(async () => json(200, { data: [run('R1', 'completed')] }));
+    fireEvent.click(screen.getByRole('button', { name: /^Retry/ }));
+    expect(await screen.findByTestId('ticket-work-try-again')).toBeEnabled();
+  });
+
   it('enables Try again when the newest run is finished', async () => {
     route({ list: [run('R1', 'completed')] });
     render(<TicketWorkPanel ticketId="T" canEdit canDiagnose />);

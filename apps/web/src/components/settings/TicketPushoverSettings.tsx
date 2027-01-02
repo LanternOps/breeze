@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { isSessionEnded, throwIfNotOk } from '../../lib/httpError';
 import { readJsonBody } from '../../lib/readJsonBody';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -28,15 +29,14 @@ export default function TicketPushoverSettings() {
   const load = useCallback(async () => {
     const read = ++readRef.current;
     try {
-      const res = await fetchWithAuth('/users/me/ticket-pushover');
-      if (!res.ok) throw new Error(String(res.status));
+      const res = throwIfNotOk(await fetchWithAuth('/users/me/ticket-pushover'));
       const body = await readJsonBody<{ userKeySet?: unknown }>(res);
       if (typeof body.userKeySet !== 'boolean') throw new Error('unexpected response');
       if (read !== readRef.current) return;
       setKeySet(body.userKeySet);
       setLoadFailed(false);
-    } catch {
-      if (read === readRef.current) setLoadFailed(true);
+    } catch (err) {
+      if (read === readRef.current) setLoadFailed(!isSessionEnded(err));
     }
   }, []);
   useEffect(() => {

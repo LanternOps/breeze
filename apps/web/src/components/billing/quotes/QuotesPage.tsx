@@ -3,7 +3,9 @@ import { Copy, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
+import { i18n } from '@/lib/i18n';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
+import { organizationName } from '@/lib/organizationName';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { useOrgStore } from '../../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -43,10 +45,10 @@ import { useListScope } from '../shared/useListScope';
 import { gotNoAnswer, LostDraftNotice, useLostDraft } from '../shared/lostDraft';
 import { usePageHistory } from '@/lib/usePageHistory';
 import AccessDenied from '../../shared/AccessDenied';
+import { isDraftOf, readNewestDrafts } from './draftOf';
 import { PageHeader } from '../../shared/PageHeader';
 import { useCreateIntent } from '../../../lib/keyboard/createIntent';
 import { BULK_ID_LIMIT } from '@breeze/shared';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 interface Organization {
   id: string;
@@ -76,15 +78,6 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 interface CreatedQuote { data: { id?: string; quote?: { id?: string } } }
 const createdQuote = (data: unknown) => requireApiAnswer(data) as CreatedQuote;
 
-/** The draft that a request made: the customer and title it was asked with, and the contents of its source. */
-const isDraftOf = (orgId: string, title: string | null | undefined, source: Quote | null, siteId: string | null = null) => (row: Quote) =>
-  row.status === 'draft' && row.orgId === orgId && !row.revisionOfQuoteId
-  && (row.title ?? '').trim() === (title ?? '').trim()
-  && (source
-    ? row.currencyCode === source.currencyCode && (Number(row.subtotal) === 0) === (Number(source.subtotal) === 0)
-    : Number(row.subtotal) === 0 && (row.siteId ?? null) === siteId);
-const readNewestDrafts = (orgId: string) => listQuotes({ orgId, status: 'draft', limit: 50 });
-
 interface QuoteTotals extends BillingTotalsBase {
   awaitingCount: number;
   draftCount: number;
@@ -106,10 +99,10 @@ export interface QuotesPageProps {
 export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {}) {
   usePageHistory();
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canWrite = can('quotes', 'write');
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsSettled, setOrgsSettled] = useState(false);
   // The host that knows its organization spares the read of them all.
   const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
@@ -180,8 +173,8 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
   });
 
   const orgName = useCallback(
-    (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
-    [orgs],
+    (id: string) => organizationName(orgs, id, orgsSettled),
+    [orgs, orgsSettled],
   );
 
   const loadOrgs = useCallback(async () => {
@@ -190,7 +183,9 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('quotes.page.errors.loadOrganizations'));
+      const messageNow = () => i18n.t('billing:quotes.page.errors.loadOrganizations');
+      showToast({ type: 'error', message: messageNow(), messageNow });
+      setOrgsSettled(true);
       return;
     }
     // Now pages through every organization the caller can see, but a
@@ -206,7 +201,8 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       if (lockedOrg?.id) list.unshift(lockedOrg);
     }
     setOrgs(list);
-  }, [stableT, lockedOrgId]);
+    setOrgsSettled(true);
+  }, [lockedOrgId]);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 
@@ -305,6 +301,8 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const lostCopy = useLostDraft<Quote>(userId);
+  const windowOpen = useRef(false);
+  windowOpen.current = createOpen || asked !== null;
   const duplicateQuote = useCallback(async (qt: Quote) => {
     if (duplicatingId || lostCopy.waiting) return;
     const asOf = visit.current;
@@ -315,6 +313,16 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       if (visit.current !== asOf) {
         // The person went elsewhere meanwhile: the draft is there, and they stay where they are.
         showToast({ type: 'success', message: t('quotes.page.create.success') });
+        refreshRef.current();
+        return;
+      }
+      if (newId && windowOpen.current) {
+        // Going there would ask about text that the person did not want to leave: they go when they choose.
+        showToast({
+          type: 'success',
+          message: t('quotes.page.create.success'),
+          action: { label: t('workOnDraft.open'), onClick: () => void navigateTo(`/billing/quotes/${newId}`) },
+        });
         refreshRef.current();
         return;
       }

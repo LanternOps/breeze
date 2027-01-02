@@ -54,6 +54,7 @@ describe('the link from the job history to all jobs', () => {
     signIn([resource, 'read']);
     render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
     expect(await screen.findByTestId('device-backup-jobs-limit')).toBeInTheDocument();
+    await act(async () => {});
     expect(screen.queryByRole('link', { name: /All backup jobs/ }) !== null).toBe(opens);
   });
 });
@@ -86,12 +87,27 @@ describe('the backup tab by permission', () => {
     expect(run()).toBeNull();
   });
 
-  it('offers no run while the permissions are not known', async () => {
+  const backupReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/backup/'));
+
+  it('reads nothing while the permissions are not known', async () => {
+    fetchMock.mockClear();
     useAuthStore.setState({ user: { id: 'u1', email: 'reader@example.com', name: 'Reader', mfaEnabled: true } as never });
     render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
+    await act(async () => {});
+    expect(backupReads()).toHaveLength(0);
+    expect(screen.queryByTestId('device-backup-denied')).toBeNull();
+    act(() => signIn(['backup', 'read'], ['devices', 'execute']));
     expect(await screen.findByTestId('device-backup-last-backup')).toBeInTheDocument();
-    expect(run()).toBeNull();
-    act(() => signIn(['devices', 'execute']));
     expect(run()).toBeEnabled();
+  });
+
+  it('asks for nothing that the role cannot read, and says so once', async () => {
+    fetchMock.mockClear();
+    signIn(['devices', 'read']);
+    render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
+    expect(await screen.findByTestId('device-backup-denied')).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

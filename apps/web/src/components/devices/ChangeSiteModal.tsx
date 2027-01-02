@@ -3,6 +3,7 @@ import { X, Loader2, MapPin } from "lucide-react";
 import type { Device } from "./deviceTypes";
 import { Dialog } from "../shared/Dialog";
 import { fetchWithAuth } from "../../stores/auth";
+import { friendlyFetchError } from "@/lib/utils";
 import { fetchAllSites } from "@/lib/fetchAllSites";
 import { extractApiError } from "@/lib/apiError";
 import { useTranslation } from "react-i18next";
@@ -338,12 +339,16 @@ function BulkChangeSiteDialog(props: BulkChangeSiteProps) {
   const [siteId, setSiteId] = useState(singleSourceSiteId ?? "");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  const [moveError, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [sitesFailure, setSitesFailure] = useState<unknown>();
+  const error = moveError ?? (sitesFailure === undefined ? undefined : friendlyFetchError(sitesFailure, t("changeSiteModal.failedToLoadSites")));
 
   useEffect(() => {
     if (!isOpen || !orgId) return;
     setSiteId(singleSourceSiteId ?? "");
     setError(undefined);
+    setSitesFailure(undefined);
     setLoading(true);
     // Only the selection's org: the API refuses a cross-org target (site_org_mismatch), and
     // GET /orgs/sites already narrows to the sites this viewer may reach (allowedSiteIds).
@@ -351,7 +356,7 @@ function BulkChangeSiteDialog(props: BulkChangeSiteProps) {
       .then((list) => setSites(list))
       .catch((err) => {
         setSites([]);
-        setError(err instanceof Error ? err.message : t("changeSiteModal.failedToLoadSites"));
+        setSitesFailure(err);
       })
       .finally(() => setLoading(false));
   }, [isOpen, orgId, singleSourceSiteId]);

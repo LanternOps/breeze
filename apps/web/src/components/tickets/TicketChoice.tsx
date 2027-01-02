@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import type { TicketStatus } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 
 export interface ChosenTicket {
   id: string;
@@ -20,7 +21,7 @@ const RESULT_LIMIT = 10;
 function ClosedMark({ ticket }: { ticket: ChosenTicket }) {
   const { t } = useTranslation('tickets');
   if (ticket.status !== 'closed' && ticket.status !== 'resolved') return null;
-  return <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground">{ticket.statusName || t(/* i18n-dynamic */ `ticketQueueList.status.${ticket.status}`)}</span>;
+  return <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground">{ticketStatusName(t, ticket.status, ticket.statusName)}</span>;
 }
 
 /** Find one ticket by number or subject: in one organization, or across those the person can reach. */

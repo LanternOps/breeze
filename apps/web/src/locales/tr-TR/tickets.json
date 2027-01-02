@@ -679,9 +679,12 @@
     "openFullPage": "Tam sayfayı aç",
     "priorityLabel": "Öncelik",
     "categoryLabel": "Kategori",
+    "categoriesNotRead": "Kategoriler okunamadı, bu yüzden kategori şu anda değiştirilemiyor.",
+    "categoryNameNotRead": "Kategoriler okunamadı.",
     "noCategory": "Kategori yok",
     "currentCategory": "Mevcut kategori",
     "assignee": "Vekil",
+    "assigneesNotRead": "Kişi listesi okunamadı, bu yüzden şu anda başka biri seçilemiyor.",
     "unassigned": "Atanmamış",
     "mspStaff": "MSP personel",
     "assigneeValue": "Atanan: {{assignee}}",
@@ -689,6 +692,7 @@
     "source": "Kaynak",
     "dueDate": "Son tarih",
     "dueDateRefused": "2000 ile 9999 arasında bir yıl içeren tam bir tarih girin.",
+    "dueDateNotSaved": "Bu tarih henüz kaydedilmedi.",
     "waitingOn": "Bekliyoruz",
     "resolution": "Çözüm",
     "linkedAlerts": "Bağlantılı uyarılar",
@@ -724,7 +728,7 @@
       "partialLeftOut": "Bir taslak fatura oluşturuldu, ancak bu biletteki faturalanabilir işin bir kısmı dışarıda bırakıldı ve hâlâ faturalanmadı.",
       "openDraft": "Taslağı aç",
       "allMissingRate": "Hiçbir şey faturalanamadı: bu biletteki her faturalanabilir zaman kaydının saatlik ücreti eksik.",
-      "missingRateHeading": "Saatlik ücreti olmayan zaman kayıtları (faturalanmadı — bir ücret belirleyip faturayı yeniden oluşturun):",
+      "missingRateHeading": "Bu kayıtlar faturalanmadı. Bir ücret belirleyin, ardından faturayı yeniden oluşturun.",
       "missingRateDraftExists": "Aşağıdaki zaman kayıtlarının saatlik ücreti olmadığı için taslakta yer almıyorlar. Önce bir ücret belirleyin. Ardından taslağı silip faturayı yeniden oluşturun veya taslağı faturaya dönüştürüp kalanı için ikinci bir fatura oluşturun.",
       "heldForHourBlock_one": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak.",
       "heldForHourBlock_other": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak."
@@ -1015,6 +1019,10 @@
         "ticket_continued": "Görüşme başka bir bilete taşındığı için artık canlı bağlantıda değilsiniz.",
         "presence_taken": "{{name}} canlı bağlantıya katıldı. Artık canlı bağlantıda değilsiniz."
       }
+    },
+    "aiCards": {
+      "title": "Yapay zeka önerileri",
+      "notRead": "Yapay zekanın bu bilet için bir önceliklendirme önerisi veya taslağı olup olmadığı okunamadı."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1345,7 @@
   },
   "ticketWork": {
     "title": "Yapay zekâ tanılaması",
+    "notRead": "Bu biletin yapay zekâ tanılaması okunamadı.",
     "diagnose": "Tanıla",
     "tryAgain": "Yeniden dene",
     "limitReached": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",

@@ -175,7 +175,7 @@ function ActionLine({ row, t }: { row: PortalDirectoryActionRow; t: TFunction })
           {row.keepsPassword && (
             <span
               data-testid={`portal-directory-tag-keeps-password-${row.identityId}`}
-              className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
+              className="inline-flex rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
             >
               {t('portalDirectory.tags.keepsPassword')}
             </span>
@@ -183,7 +183,7 @@ function ActionLine({ row, t }: { row: PortalDirectoryActionRow; t: TFunction })
           {row.rearmed && (
             <span
               data-testid={`portal-directory-tag-rearmed-${row.identityId}`}
-              className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+              className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground"
             >
               {t('portalDirectory.tags.rearmed')}
             </span>
@@ -315,13 +315,13 @@ export function DirectoryDeprovisioningPanel({ orgId, canEdit, providers }: Dire
           <div
             key={s.source}
             data-testid={`portal-directory-held-${s.source}`}
-            className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3"
+            className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3"
           >
             <p className="font-medium">
               {t('portalDirectory.held.summary', { count: run.affectedCount, source: t(/* i18n-dynamic */ SOURCE_KEYS[s.source]) })}
             </p>
             {run.holdReason && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-foreground/80">
                 {t('portalDirectory.held.because', { reason: t(/* i18n-dynamic */ HOLD_REASON_KEYS[run.holdReason]) })}
               </p>
             )}

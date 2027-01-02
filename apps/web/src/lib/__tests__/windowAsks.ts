@@ -4,6 +4,7 @@
  */
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, vi, type Mock } from 'vitest';
+import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import { confirmLeave } from '@/lib/unsavedWork';
 
 const QUESTION = 'settings-discard-dialog';
@@ -26,6 +27,21 @@ export function pageAsks(): boolean {
   confirm.mockRestore();
   expect(asked).toBe(goes ? 0 : 1);
   return !goes;
+}
+
+/** Whether the open window asks before the address goes from `#from` to `#to`, as Back does. The person stays. */
+export async function hashAsks(from: string, to: string): Promise<boolean> {
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  window.history.replaceState({ index: 0 }, '');
+  act(() => { replaceUrl(`#${to}`); pushUrl(`#${from}`); });
+  act(() => window.history.back());
+  await settle();
+  const question = screen.queryByTestId(QUESTION);
+  expect(window.location.hash).toBe(`#${question ? from : to}`);
+  if (!question) return false;
+  fireEvent.keyDown(question, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByTestId(QUESTION)).toBeNull());
+  return true;
 }
 
 /** Each way out asks and closes nothing, the page asks too; Discard then closes once. */

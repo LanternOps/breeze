@@ -1,11 +1,13 @@
 import { useState, useMemo, useEffect } from "react";
 import { X, Search, FileCode, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, friendlyFetchError } from "@/lib/utils";
 import { Dialog } from "@/components/shared/Dialog";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
 import { fetchAllScripts } from '@/lib/scriptsFetch';
+import { HttpError } from '@/lib/httpError';
+import { CHIP_TONE } from "../../shared/chipTones";
 export type ScriptLanguage = "powershell" | "bash" | "python" | "cmd";
 export type OSType = "windows" | "macos" | "linux";
 export type SelectedScript = {
@@ -32,19 +34,19 @@ const languageConfig: Record<
   }
 > = {
   powershell: {
-    color: "bg-blue-500/20 text-blue-700",
+    color: CHIP_TONE.neutral,
     icon: "PS",
   },
   bash: {
-    color: "bg-green-500/20 text-green-700",
+    color: CHIP_TONE.neutral,
     icon: "$",
   },
   python: {
-    color: "bg-yellow-500/20 text-yellow-700",
+    color: CHIP_TONE.neutral,
     icon: "Py",
   },
   cmd: {
-    color: "bg-gray-500/20 text-gray-700",
+    color: CHIP_TONE.neutral,
     icon: ">",
   },
 };
@@ -60,7 +62,9 @@ export default function RemediationScriptPicker({
   const [loading, setLoading] = useState(true);
   // How many were read, when there are more than the walk goes through.
   const [readOnlyFirst, setReadOnlyFirst] = useState<number | null>(null);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, i18n.t("policies:configurationPolicies.featureTabs.remediationScriptPicker.failedToFetchScripts"));
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   useEffect(() => {
@@ -93,15 +97,7 @@ export default function RemediationScriptPicker({
       setScripts(transformedScripts);
     } catch (err) {
       // fetchAllScripts throws the failed Response, not an Error.
-      if (err instanceof Response) {
-        setError(
-          i18n.t(
-            "policies:configurationPolicies.featureTabs.remediationScriptPicker.failedToFetchScripts",
-          ),
-        );
-        return;
-      }
-      setError(err instanceof Error ? err.message : i18n.t("policies:configurationPolicies.featureTabs.remediationScriptPicker.failedToFetchScripts"));
+      setError(err instanceof Response ? new HttpError(err.status, err.statusText) : err);
     } finally {
       setLoading(false);
     }
@@ -212,7 +208,7 @@ export default function RemediationScriptPicker({
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : error ? (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
               {error}
             </div>
           ) : filteredScripts.length === 0 ? (

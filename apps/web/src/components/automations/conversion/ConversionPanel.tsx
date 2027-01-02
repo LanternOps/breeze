@@ -18,6 +18,7 @@ import { FlowStepList } from '../../flows/FlowStepList';
 import { getFlow } from '../../flows/api';
 import { FidelityBadge } from './FidelityBadge';
 import { SwitchDialog } from './SwitchDialog';
+import { friendlyFetchError } from '@/lib/utils';
 import {
   createConversion,
   getConversion,
@@ -49,7 +50,7 @@ export interface ConversionPanelJob {
 const SEVERITY_ORDER: FlowConversionFindingSeverity[] = ['blocker', 'review', 'info'];
 const SEVERITY_TONE: Record<FlowConversionFindingSeverity, string> = {
   blocker: 'border-destructive/40',
-  review: 'border-amber-500/40',
+  review: 'border-warning/40',
   info: 'border-border',
 };
 
@@ -146,7 +147,9 @@ export function ConversionPanel({
   const [conversion, setConversion] = useState<FlowConversionDto | null>(null);
   const [flow, setFlow] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [loadFailure, setLoadError] = useState<unknown>(null);
+  const loadError = loadFailure === null ? null : friendlyFetchError(loadFailure, t('conversion.errors.loadFailed'));
   // The flow is secondary: if it fails to load, findings and Revert stay usable.
   const [flowUnavailable, setFlowUnavailable] = useState(false);
   // Overlapping loads (an explicit reload plus the effect on a new conversionId):
@@ -183,11 +186,11 @@ export function ConversionPanel({
       setFlow(f);
       setFlowUnavailable(unavailable);
     } catch (err) {
-      if (current()) setLoadError(err instanceof Error ? err.message : t('conversion.errors.loadFailed'));
+      if (current()) setLoadError(err);
     } finally {
       if (current()) setLoading(false);
     }
-  }, [job.id, t]);
+  }, [job.id]);
 
   useEffect(() => {
     void load(conversionId);
@@ -280,7 +283,7 @@ export function ConversionPanel({
             </div>
 
             {flowUnavailable && (
-              <p role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="conversion-flow-unavailable">
+              <p role="status" className="rounded border border-warning/40 bg-warning/10 p-2 text-sm" data-testid="conversion-flow-unavailable">
                 {t('conversion.panel.flowUnavailable')}
               </p>
             )}

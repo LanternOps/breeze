@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey, excludeBlockedReason, STEP_UP_UNAVAILABLE } from './autopayReason';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -45,7 +46,6 @@ import { computeChargeNow } from '@breeze/shared';
 import InvoiceLineDevices from './InvoiceLineDevices';
 import { DocumentLineDescription } from '@breeze/document-ui';
 import { lineDescriptionProps } from '@breeze/shared/documents';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { localDateInputValue } from '@/lib/localDate';
 import {
   ACCOUNTING_PROVIDER_NAMES,
@@ -71,7 +71,6 @@ interface Props {
 
 export default function InvoiceDetail({ detail, onChanged, actionsInHeader = false, stale = false }: Props) {
   const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const { invoice, lines, source } = detail;
   const canPushInvoices = can('invoices', 'write');
@@ -257,9 +256,10 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
       // An operator must NOT read "No payments recorded" when the read actually
       // failed — surface a visible error (with inline retry) and a toast.
       setPaymentsError(true);
-      handleActionError(err, stableT('invoiceDetail.payments.loadFailed'));
+      const messageNow = () => i18n.t('billing:invoiceDetail.payments.loadFailed');
+      showToast({ type: 'error', message: messageNow(), messageNow });
     }
-  }, [invoice.id, stableT]);
+  }, [invoice.id]);
 
   useEffect(() => { void loadPayments(); }, [loadPayments]);
 

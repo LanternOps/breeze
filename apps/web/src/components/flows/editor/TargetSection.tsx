@@ -104,7 +104,7 @@ export function TargetSection({
         <h2 className="text-sm font-semibold">{t('flowEditor.form.target.title')}</h2>
         {modeChoice}
         {!readOnly && (
-          <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive" data-testid="flow-form-target-unset">
+          <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive-ink" data-testid="flow-form-target-unset">
             {t('flowEditor.form.target.unset')}
           </p>
         )}
@@ -134,7 +134,7 @@ export function TargetSection({
       <h2 className="text-sm font-semibold">{t('flowEditor.form.target.title')}</h2>
       {modeChoice}
       {needsChoice && !readOnly && (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="flow-form-target-choose">
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-warning/40 bg-warning/10 p-2 text-sm" data-testid="flow-form-target-choose">
           <span>{t('flowEditor.form.target.choose')}</span>
           <button type="button" className="rounded border px-2 py-0.5 text-xs" data-testid="flow-form-target-confirm" onClick={onConfirm}>
             {t('flowEditor.form.target.keep')}
@@ -157,7 +157,7 @@ export function TargetSection({
         />
       )}
       {unavailableGroupIds.length > 0 && (
-        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive" data-testid="flow-form-target-group-unavailable">
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive-ink" data-testid="flow-form-target-group-unavailable">
           {t('flowEditor.form.target.groupUnavailable')}
         </p>
       )}

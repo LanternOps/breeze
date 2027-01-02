@@ -31,6 +31,8 @@ You can give a contact a portal login straight from the organization's **Contact
 - **Several contacts:** tick the row checkboxes and choose **Give portal access (N)**. A single request covers up to 100 contacts.
 - **When creating a contact:** tick **Give portal access** on the create form. The invite goes to the email address you entered, so the box needs an email.
 
+If a line above the contacts says that portal access could not be read, press **Retry**: the **Portal** column and its actions come back with the answer.
+
 The invite is the same email as above, and the login is tied to that contact. A contact's ticket history comes with the login, so Breeze only creates it for the address the contact already has. If you invite with a different email, the request is refused with `PORTAL_INVITE_EMAIL_MISMATCH`; update the contact's email first.
 
 A login that is already tied to a different contact is never moved. The request fails with `PORTAL_INVITE_CONTACT_CONFLICT`; unlink the login from its current contact first, then invite again.

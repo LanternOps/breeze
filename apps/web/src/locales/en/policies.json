@@ -1409,7 +1409,7 @@
           "description": "Readiness of the devices this policy governs.",
           "advisory": "Laptops wake only on AC power, and Modern Standby support varies by model, so a laptop that reports ready may still not come online.",
           "cappedNote": "Showing the first {{scanned}} devices this policy reaches. Counts cover only those devices.",
-          "chipAll": "All ({{count}})",
+          "chipAll": "All ({{formatted}})",
           "loading": "Loading device status...",
           "loadFailed": "Could not load device status.",
           "loadStale": "The device status could not be read again. The rows below may be out of date.",
@@ -1819,8 +1819,8 @@
       },
       "roleOsOnGroupHint": "Add role or OS to the group's rule instead.",
       "preview": {
-        "devices_one": "{{count}} device you can see",
-        "devices_other": "{{count}} devices you can see",
+        "devices_one": "{{formatted}} device you can see",
+        "devices_other": "{{formatted}} devices you can see",
         "inOrganization": "in {{organization}}",
         "unavailable": "Count unavailable",
         "evaluating": "Evaluating",
@@ -1937,7 +1937,8 @@
       "policyCount_one": "{{count}} policy",
       "policyCount_other": "{{count}} policies",
       "reaches": "reaches {{devices}}",
-      "inUseThrough": "in use through {{policies}} · {{devices}}"
+      "inUseThrough": "in use through {{policies}} · {{devices}}",
+      "notRead": "How many devices this reaches could not be read."
     },
     "policyStateActions": {
       "activateAction": "Activate",
@@ -2009,7 +2010,8 @@
       "line_other": "Outranked on {{count}} devices",
       "detail": "A more specific or higher-priority policy wins this feature there. Of the devices you can see, this policy reaches {{reached}}.",
       "capped": "Too many devices to count where another policy wins this feature.",
-      "openDevice": "Open a device's Applied policies tab to see which policy applies to it."
+      "openDevice": "Open a device's Applied policies tab to see which policy applies to it.",
+      "notRead": "Whether another policy wins this feature on some devices could not be read."
     },
     "restricting": {
       "line_one": "Applies as a restriction on {{count}} device",
@@ -3248,6 +3250,8 @@
       "context": "Deploying to partner-wide groups across all organizations",
       "packageNote": "A fleet deployment installs a package that belongs to your partner account. Packages that belong to one organization are not listed here.",
       "targetsNote": "Choose partner-wide device groups. Each organization with devices in them gets its own deployment. One request reaches at most {{max}} devices.",
+      "targetsOverLimit_one": "The chosen groups hold {{formatted}} device together; one request reaches at most {{max}}. Choose fewer or smaller groups.",
+      "targetsOverLimit_other": "The chosen groups hold {{formatted}} devices together; one request reaches at most {{max}}. Choose fewer or smaller groups.",
       "policyHint": {
         "text": "Need the software to stay installed, including on devices that join later? Use a software policy instead.",
         "link": "Open software policies"

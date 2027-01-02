@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Smartphone, Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { runAction } from '../../lib/runAction';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states';
@@ -39,7 +41,7 @@ interface TargetUser {
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'unauthorized' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; cause: unknown }
   /** `stale`: the last read failed, and these are the phones of the one before. */
   | { kind: 'ready'; user: TargetUser; devices: MobileDevice[]; stale?: boolean };
 
@@ -78,12 +80,12 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
   const load = useCallback(async ({ quiet = false } = {}) => {
     const read = ++latestRead.current;
     const isLatest = () => read === latestRead.current;
-    const failed = (message: string, status?: number) => {
+    const failed = (cause: unknown, status?: number) => {
       // A 404 is an answer: there is nothing to keep.
-      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', message }));
+      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', cause }));
     };
     if (!userId) {
-      setState({ kind: 'error', message: stableT('admin.userDevicesPage.errors.missingUserId') });
+      setState({ kind: 'error', cause: stableT('admin.userDevicesPage.errors.missingUserId') });
       return;
     }
     if (!quiet) setState({ kind: 'loading' });
@@ -101,7 +103,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
 
       if (!devicesRes.ok) {
         const body = (await devicesRes.json().catch(() => ({}))) as { error?: string };
-        if (isLatest()) failed(body.error ?? stableT('admin.userDevicesPage.errors.requestFailed', { status: devicesRes.status }), devicesRes.status);
+        if (isLatest()) failed(body.error ?? new HttpError(devicesRes.status, devicesRes.statusText), devicesRes.status);
         return;
       }
 
@@ -119,7 +121,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
 
       if (isLatest()) setState({ kind: 'ready', user, devices: devicesBody.devices ?? [] });
     } catch (err) {
-      if (isLatest()) failed(err instanceof Error ? err.message : stableT('admin.userDevicesPage.errors.network'));
+      if (isLatest()) failed(err);
     }
   }, [userId, stableT]);
 
@@ -176,9 +178,9 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
     return (
       <div
         role="alert"
-        className="mx-auto max-w-2xl rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
+        className="mx-auto max-w-2xl rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive-ink"
       >
-        <p>{state.message}</p>
+        <p>{friendlyFetchError(state.cause)}</p>
         <button
           type="button"
           onClick={() => void load()}
@@ -213,7 +215,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
       </header>
 
       {isSelf && (
-        <div className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+        <div className="flex gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
           <p>
             {t('admin.userDevicesPage.selfWarning.prefix')} <strong>{t('admin.userDevicesPage.selfWarning.own')}</strong>{' '}
@@ -256,11 +258,11 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
                         <Smartphone className="h-4 w-4 text-muted-foreground" aria-hidden />
                         <span className="font-medium">{title}</span>
                         {isActive ? (
-                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                             {t('admin.userDevicesPage.status.active')}
                           </span>
                         ) : (
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">
                             {t('admin.userDevicesPage.status.blocked')}
                           </span>
                         )}
@@ -302,7 +304,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
                           setBlocking(device);
                         }}
                         aria-label={t('admin.userDevicesPage.blockNamedDevice', { name: sameTitle ? `${title} (${device.deviceId})` : title })}
-                        className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+                        className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink transition hover:bg-destructive/10"
                       >
                         {t('admin.userDevicesPage.blockThisDevice')}
                       </button>

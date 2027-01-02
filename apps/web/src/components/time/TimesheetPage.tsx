@@ -569,7 +569,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   // Log time is the only form below that signs on itself.
   const registerLog = useCallback((id: string, dirty: boolean) => { registerForm(id, dirty); setLogTyped(dirty); }, [registerForm]);
   // Closing it loses nothing of an entry that is being changed, so it asks for itself only.
-  const { requestClose: closeLog, discardDialog: closeLogDialog } = useDiscardGuard({ dirty: logTyped, onClose: () => setLogOpen(false) });
+  const { requestClose: closeLog, discardDialog: closeLogDialog } = useDiscardGuard({ dirty: logTyped, closesOnHash: false, onClose: () => setLogOpen(false) });
   const [saving, setSaving] = useState(false);
   // What the person asked for while the form's own change was being sent. That
   // change is not lost, so nothing is asked; but it may be refused, so the form

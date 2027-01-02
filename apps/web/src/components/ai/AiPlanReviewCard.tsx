@@ -68,14 +68,14 @@ export default function AiPlanReviewCard({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <ListChecks className="h-4 w-4 text-primary" />
-          <span className="text-sm font-medium text-primary">
+          <span className="text-sm font-medium text-primary-ink">
             {t("aiPlanReviewCard.title")}
           </span>
-          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary-ink">
             {t("aiPlanReviewCard.stepCount", { count: steps.length })}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-xs text-foreground/70 dark:text-muted-foreground">
           <Clock className="h-3 w-3" />
           <span>{countdown}</span>
         </div>
@@ -101,29 +101,29 @@ export default function AiPlanReviewCard({
           return (
             <div
               key={stepIdx}
-              className="rounded-md bg-gray-100/40 px-2.5 py-2 dark:bg-gray-800/40"
+              className="rounded-md bg-muted/50 px-2.5 py-2"
             >
               <button
                 onClick={() => setExpandedStep(isExpanded ? null : stepIdx)}
                 className="flex w-full items-center gap-2 text-left"
               >
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-200 text-xs text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs text-foreground">
                   {stepIdx + 1}
                 </span>
                 {isExpanded ? (
-                  <ChevronDown className="h-3 w-3 shrink-0 text-gray-500" />
+                  <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
                 ) : (
-                  <ChevronRight className="h-3 w-3 shrink-0 text-gray-500" />
+                  <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                 )}
-                <span className="text-xs font-medium text-gray-900 truncate dark:text-gray-200">
+                <span className="text-xs font-medium text-foreground truncate">
                   {formatToolName(step.toolName)}
                 </span>
               </button>
               {isExpanded && (
                 <div className="mt-1.5 pl-10 space-y-1">
-                  <p className="text-xs text-gray-400">{step.reasoning}</p>
+                  <p className="text-xs text-foreground/70 dark:text-muted-foreground">{step.reasoning}</p>
                   {hasVisibleInput && (
-                    <pre className="max-h-20 overflow-auto rounded bg-gray-100 px-2 py-1 text-xs text-gray-500 dark:bg-gray-900">
+                    <pre className="max-h-20 overflow-auto rounded bg-muted px-2 py-1 text-xs text-foreground/70 dark:text-muted-foreground">
                       {JSON.stringify(visibleInput, null, 2)}
                     </pre>
                   )}
@@ -138,7 +138,7 @@ export default function AiPlanReviewCard({
         <div
           role="alert"
           data-testid="ai-plan-policy-refused"
-          className="mt-3 rounded-md border border-amber-500/50 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-ink"
         >
           <p>{t("aiPlanReviewCard.policyRefused")}</p>
           <a
@@ -156,14 +156,14 @@ export default function AiPlanReviewCard({
       <div className="mt-3 flex gap-2">
         <button
           onClick={onApprove}
-          className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-green-500"
+          className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
         >
           <Check className="h-3.5 w-3.5" />
           {t("aiPlanReviewCard.approveAll")}
         </button>
         <button
           onClick={onReject}
-          className="flex items-center gap-1.5 rounded-md bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+          className="flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
         >
           <X className="h-3.5 w-3.5" />
           {t("aiPlanReviewCard.reject")}

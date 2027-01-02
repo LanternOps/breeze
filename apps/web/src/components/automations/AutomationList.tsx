@@ -256,7 +256,7 @@ export default function AutomationList({
             )}
             {typeof automation.managedByAgentId === 'string' && (
               <span
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-200"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium bg-muted text-foreground/70 dark:text-muted-foreground"
                 title={t('automationList.managedByAgentHint')}
                 data-testid="automation-managed-by-agent-badge"
               >

@@ -14,7 +14,8 @@ import { FilterBar } from '../shared/filter/FilterBar';
 import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/filter/types';
 import { FilterSelect } from '../shared/FilterSelect';
 import { FilterToggle } from '../shared/FilterToggle';
-import type { TicketPriority } from './ticketConfig';
+import type { TicketPriority, TicketStatus } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 import TicketDeviceFilter from './TicketDeviceFilter';
 import { ticketFilterFields, ticketQuickFilters } from './ticketFilterCatalog';
 import { tabSetsAssignee } from './ticketFilterQuery';
@@ -76,7 +77,7 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
       return { ...field, enumLabels: Object.fromEntries(field.enumValues!.map((v) => [v, own(v)])) };
     }
     if (field.key === 'status') {
-      const own = (v: string) => config?.statuses.find((s) => s.coreStatus === v && s.isSystem)?.name ?? field.enumLabels![v]!;
+      const own = (v: string) => ticketStatusName(t, v as TicketStatus, null, config);
       return { ...field, enumLabels: Object.fromEntries(field.enumValues!.map((v) => [v, own(v)])) };
     }
     const named = names[field.key];

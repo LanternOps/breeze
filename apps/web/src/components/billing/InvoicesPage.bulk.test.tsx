@@ -77,7 +77,7 @@ let hoursAnswer: () => Promise<Response>;
 function wireDefault() {
   fetchWithAuth.mockImplementation((url: string) => {
     if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
-    if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+    if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
     if (String(url).startsWith('/invoices/bulk-time-changes')) return hoursAnswer();
     if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
     return Promise.resolve(json({}, 404));
@@ -102,7 +102,7 @@ function wirePushBulk(body: unknown) {
   fetchWithAuth.mockImplementation((url: string) => {
     if (String(url).includes('/accounting/quickbooks/invoices/push-bulk')) return Promise.resolve(json(body));
     if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
-    if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+    if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
     if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
     return Promise.resolve(json({}, 404));
   });
@@ -123,7 +123,7 @@ describe('InvoicesPage bulk actions', () => {
     const answer = (issue: () => Promise<Response>) => fetchWithAuth.mockImplementation((url: string) => {
       if (String(url).includes('/bulk-issue')) return issue();
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
-      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
       if (String(url).startsWith('/invoices/bulk-time-changes')) return hoursAnswer();
       return Promise.resolve(json({ data: INVOICES }));
     });
@@ -383,7 +383,7 @@ describe('InvoicesPage bulk actions', () => {
     it('names each draft with its organization and its amount: a draft has no number', async () => {
       contractAnswer = () => Promise.resolve(json({ data: [I1, I2] }));
       await ask();
-      await waitFor(() => expect(note()).toHaveTextContent('Draft invoice 11111111 (o1 · $10.00), Draft invoice 22222222 (o1 · $20.00).'));
+      await waitFor(() => expect(note()).toHaveTextContent('Draft invoice 11111111 (Acme Ltd · $10.00), Draft invoice 22222222 (Acme Ltd · $20.00).'));
     });
 
     it('says nothing about contracts when none of the drafts bills one', async () => {
@@ -433,7 +433,7 @@ describe('InvoicesPage bulk actions', () => {
     it('says that the lines of the quote cannot be billed again, with the drafts it is true for', async () => {
       const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: of(I3, { fromQuote: false }) });
       await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
-      expect(note()).toHaveTextContent(/replaced the invoice of an accepted quote: Draft invoice 22222222 \(o1 · \$20\.00\)\. .*the lines of the quote cannot be billed again with "Reissue as a new draft"/);
+      expect(note()).toHaveTextContent(/replaced the invoice of an accepted quote: Draft invoice 22222222 \(Acme Ltd · \$20\.00\)\. .*the lines of the quote cannot be billed again with "Reissue as a new draft"/);
       expect(note()).not.toHaveTextContent(/33333333|could not be checked/);
       // Only a draft that replaced an invoice is asked about.
       expect(reads().sort()).toEqual([`/invoices/${I2}`, `/invoices/${I3}`]);
@@ -463,7 +463,7 @@ describe('InvoicesPage bulk actions', () => {
     ])('says that it could not be checked after %s, names the draft it knows, and still deletes', async (_name, unread) => {
       const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: unread });
       await waitFor(() => expect(note()).toHaveTextContent(/could not be checked whether one of these drafts replaced the invoice of an accepted quote/));
-      expect(note()).toHaveTextContent(/accepted quote: Draft invoice 22222222 \(o1 · \$20\.00\)\./);
+      expect(note()).toHaveTextContent(/accepted quote: Draft invoice 22222222 \(Acme Ltd · \$20\.00\)\./);
       expect(note()).not.toHaveTextContent(/bills a contract/);
       fireEvent.click(confirm);
       await waitFor(() => expect(fetchWithAuth.mock.calls.some((c) => String(c[0]).includes('/bulk-delete'))).toBe(true));
@@ -482,7 +482,7 @@ describe('InvoicesPage bulk actions', () => {
       if (String(url).includes('/bulk-delete'))
         return Promise.resolve(json({ data: { total: 2, succeeded: 2, skipped: 0, failed: 0, skippedReasons: {} } }));
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
-      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
       if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: [] }));
       return Promise.resolve(json({}, 404));
     });
@@ -530,7 +530,7 @@ describe('InvoicesPage bulk actions', () => {
       if (String(url).includes('/bulk-void'))
         return Promise.resolve(json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {} } }));
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
-      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
       if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: [] }));
       return Promise.resolve(json({}, 404));
     });
@@ -600,7 +600,7 @@ describe('InvoicesPage bulk actions', () => {
       if (String(url).includes('/bulk-void'))
         return Promise.resolve(json({ error: 'Billing is turned off', code: 'BILLING_DISABLED' }, 409));
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
-      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
       if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
       return Promise.resolve(json({}, 404));
     });
@@ -661,7 +661,7 @@ describe('InvoicesPage bulk actions', () => {
       if (String(url).includes('/accounting/quickbooks/invoices/push-bulk'))
         return Promise.resolve(json({ enqueued: 1, skipped: 1 }));
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
-      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
       if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
       return Promise.resolve(json({}, 404));
     });
@@ -837,7 +837,7 @@ describe('InvoicesPage bulk actions', () => {
     fetchWithAuth.mockImplementation((url: string) => {
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
       if (String(url).includes('/accounting/xero/invoices/push-bulk')) return Promise.resolve(json({ enqueued: 1, skipped: 0 }));
-      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
       if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
       return Promise.resolve(json({}, 404));
     });
@@ -865,7 +865,7 @@ describe('InvoicesPage bulk actions', () => {
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
       if (String(url).includes('/accounting/quickbooks/invoices/push-bulk'))
         return Promise.resolve(json({ error: serverText, code: 'rate_limited' }, 429));
-      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [{ id: 'o1', name: 'Acme Ltd' }] }));
       if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
       return Promise.resolve(json({}, 404));
     });

@@ -26,7 +26,7 @@ function CountLink({ hash, label, count }: { hash: string; label: string; count:
 export default function CisSummaryCards({ summary, baselinesCount, pendingRemediations }: CisSummaryCardsProps) {
   const { t } = useTranslation('security');
   const score = summary.averageScore;
-  const scoreColor = score === null ? 'text-muted-foreground' : score >= 80 ? 'text-emerald-600' : score >= 60 ? 'text-amber-600' : 'text-red-600';
+  const scoreColor = score === null ? 'text-muted-foreground' : score >= 80 ? 'text-success-ink' : score >= 60 ? 'text-warning-ink' : 'text-destructive-ink';
   const failingDevices = summary.failingDevices;
 
   return (
@@ -52,7 +52,7 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
         {score !== null && (
           <div data-testid="cis-summary-score-bar" className="mt-3 h-1.5 w-full rounded-full bg-muted">
             <div
-              className={cn('h-1.5 rounded-full', score >= 80 ? 'bg-emerald-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500')}
+              className={cn('h-1.5 rounded-full', score >= 80 ? 'bg-success' : score >= 60 ? 'bg-warning-strong' : 'bg-destructive')}
               style={{ width: `${score}%` }}
             />
           </div>
@@ -66,7 +66,7 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
           </div>
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{t('cisHardeningCisSummaryCards.failingDevices')}</p>
-            <p data-testid="cis-summary-failing-devices" className={cn('text-xl font-semibold', failingDevices > 0 ? 'text-red-600' : 'text-foreground')}>
+            <p data-testid="cis-summary-failing-devices" className={cn('text-xl font-semibold', failingDevices > 0 ? 'text-destructive-ink' : 'text-foreground')}>
               {failingDevices}
             </p>
             {(summary.scanFailedDevices ?? 0) > 0 && (
@@ -102,7 +102,7 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
               {t('cisHardeningCisSummaryCards.pendingRemediations')}
               <HelpTooltip text={t('cisHardeningCisSummaryCards.pendingRemediationsTooltip')} />
             </p>
-            <p data-testid="cis-summary-pending-remediations" className={cn('text-xl font-semibold', pendingRemediations > 0 ? 'text-amber-600' : 'text-foreground')}>
+            <p data-testid="cis-summary-pending-remediations" className={cn('text-xl font-semibold', pendingRemediations > 0 ? 'text-warning-ink' : 'text-foreground')}>
               <CountLink
                 hash="remediations&status=pending_approval"
                 label={t('cisHardeningCisSummaryCards.pendingRemediations')}

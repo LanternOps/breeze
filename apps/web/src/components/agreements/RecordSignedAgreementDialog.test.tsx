@@ -87,6 +87,24 @@ describe('RecordSignedAgreementDialog', () => {
     expect(submit).toBeEnabled();
   });
 
+  it('keeps the template when the same organization is chosen again, among many', async () => {
+    fetchWithAuth.mockResolvedValue(resp({ data: Array.from({ length: 20 }, (_, i) => ({ id: `org-${i}`, name: `Customer ${i}` })) }));
+    renderDialog({ lockedOrgId: undefined });
+    await waitFor(() => expect(screen.getByTestId('agreements-record-org').tagName).toBe('DIV'));
+    const field = screen.getByLabelText('Organization');
+    fireEvent.click(field);
+    fireEvent.click(screen.getByTestId('agreements-record-org-option-org-7'));
+    await pickTemplate();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(screen.getByTestId('agreements-record-org-search'), { key: 'Enter' });
+    expect(field).toHaveTextContent('Customer 7');
+    expect(screen.getByTestId('agreements-record-template')).toHaveValue('t-1');
+    // Another one does empty it.
+    fireEvent.click(field);
+    fireEvent.click(screen.getByTestId('agreements-record-org-option-org-8'));
+    expect(screen.getByTestId('agreements-record-template')).toHaveValue('');
+  });
+
   it('names what is still missing while the button is off (F9)', async () => {
     renderDialog();
     const submit = await screen.findByTestId('agreements-record-submit');

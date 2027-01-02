@@ -21,6 +21,7 @@ import {
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { i18n } from "@/lib/i18n";
 import { ToggleRow, FieldError } from "./backupTabPrimitives";
+import { CHIP_TONE } from "../../shared/chipTones";
 
 /** The policy may be read-only, and so may be the destinations: they ask for their own permission. */
 function useDestinationsReadOnly(): boolean {
@@ -251,7 +252,7 @@ function TestResult({ status }: { status: TestStatus }) {
       )}
       {status === "success" && (
         <>
-          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+          <CheckCircle2 className="h-3 w-3 text-success" />
           {i18n.t("policies:configurationPolicies.featureTabs.backupTab.connected")}
         </>
       )}
@@ -332,7 +333,7 @@ function DestinationCard({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {config.isDefault === true && (
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary-ink">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.backupTab.defaultBadge",
               )}
@@ -340,7 +341,7 @@ function DestinationCard({
           )}
           {config.encryption?.enabled === true &&
             config.encryption?.status !== "unsupported" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-foreground/70 dark:text-muted-foreground">
               <Lock className="h-3 w-3" />
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.backupTab.encryptedBadge",
@@ -354,10 +355,10 @@ function DestinationCard({
             }
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
               testFailed
-                ? "bg-destructive/10 text-destructive"
+                ? CHIP_TONE.danger
                 : config.enabled
-                ? "bg-emerald-500/15 text-emerald-700"
-                : "bg-yellow-500/15 text-yellow-700"
+                ? CHIP_TONE.success
+                : CHIP_TONE.warning
             }`}
           >
             {testFailed
@@ -601,9 +602,9 @@ export default function BackupDestinationSection({
         <div
           className={`rounded-md border px-3 py-2 text-xs ${
             testStatus === "failed"
-              ? "border-destructive/40 bg-destructive/10 text-destructive"
+              ? "border-destructive/40 bg-destructive/10 text-destructive-ink"
               : testStatus === "success"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700"
+                ? "border-success/40 bg-success/10 text-success-ink"
                 : "bg-muted/40 text-muted-foreground"
           }`}
         >

@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { formatDateOnly } from '@/lib/dateOnly';
 import type { ListRowSelection } from '../shared/list/parts';
 import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /**
  * Preview table for the device custom-field VALUE importer (#3257 W09).
@@ -114,12 +115,12 @@ export interface AnnotatedValueRow {
 }
 
 const OUTCOME_BADGE_STYLES: Record<ValueRowOutcome, string> = {
-  matched: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  'link-match': 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-400',
-  ambiguous: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  'not-found': 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
-  'org-not-found': 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
-  'identity-conflict': 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
+  matched: CHIP_TONE.success,
+  'link-match': CHIP_TONE.info,
+  ambiguous: CHIP_TONE.warning,
+  'not-found': CHIP_TONE.danger,
+  'org-not-found': CHIP_TONE.danger,
+  'identity-conflict': CHIP_TONE.danger,
 };
 
 const OUTCOME_LABEL_KEYS: Record<ValueRowOutcome, string> = {
@@ -142,13 +143,13 @@ const VALUE_OUTCOME_LABEL_KEYS: Record<ValueOutcome, string> = {
 };
 
 const VALUE_OUTCOME_STYLES: Record<ValueOutcome, string> = {
-  applied: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  'skipped-already-set': 'bg-muted text-muted-foreground',
-  'skipped-provider-owned': 'bg-muted text-muted-foreground',
-  'no-definition': 'bg-red-500/10 text-red-700 dark:text-red-400',
-  'type-error': 'bg-red-500/10 text-red-700 dark:text-red-400',
-  'not-applicable-to-device': 'bg-muted text-muted-foreground',
-  'device-unresolved': 'bg-muted text-muted-foreground',
+  applied: CHIP_TONE.success,
+  'skipped-already-set': CHIP_TONE.neutral,
+  'skipped-provider-owned': CHIP_TONE.neutral,
+  'no-definition': CHIP_TONE.danger,
+  'type-error': CHIP_TONE.danger,
+  'not-applicable-to-device': CHIP_TONE.neutral,
+  'device-unresolved': CHIP_TONE.neutral,
 };
 
 /** Row outcomes that resolved to exactly one device without operator input. */
@@ -251,7 +252,7 @@ export default function CustomFieldImportPreviewTable({
     <div className="mt-2 max-h-[32rem] overflow-y-auto rounded-md border">
       <table className="w-full text-sm" data-testid="cf-import-table">
         <thead>
-          <tr className="border-b bg-muted/50 text-left text-xs text-muted-foreground">
+          <tr className="border-b bg-muted/50 text-left text-xs text-foreground/70 dark:text-muted-foreground">
             <th className="w-8 px-2 py-1.5">
               <SelectPageBox
                 selection={selection}
@@ -334,7 +335,7 @@ export default function CustomFieldImportPreviewTable({
                           {v.warning && (
                             <span
                               data-testid="cf-import-reserved-key-warning"
-                              className="text-amber-700 dark:text-amber-400"
+                              className="text-warning-ink"
                             >
                               {v.warning}
                             </span>
@@ -381,7 +382,7 @@ export default function CustomFieldImportPreviewTable({
                                 data-testid={`cf-import-candidate-${ci}-pick`}
                                 onClick={() => onPick(row.index, c.deviceId)}
                                 className={`ml-auto rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted ${
-                                  pickedId === c.deviceId ? 'border-primary bg-primary/10 text-primary' : ''
+                                  pickedId === c.deviceId ? 'border-primary bg-primary/10 text-primary-ink' : ''
                                 }`}
                               >
                                 {pickedId === c.deviceId

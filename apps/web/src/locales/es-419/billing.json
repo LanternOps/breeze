@@ -1371,6 +1371,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Otra persona cambió los términos mientras tanto. Al guardar se reemplaza su texto.",
         "placeholder": "Condiciones de pago, notas de entrega, etc.",
         "title": "Términos y condiciones (texto sin formato)",
         "helper": "Para términos legales reutilizables, agrega una sección Acuerdo / términos: el cliente la firma junto con la propuesta."
@@ -1468,6 +1469,10 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "No se sabe si se envió la cotización.",
+      "cancelNotKnownAway": "No se sabe si se canceló el envío.",
+      "openQuote": "Abrir la cotización",
+      "cancelNotKnown": "No llegó respuesta, por lo que no se sabe si se canceló el envío. Se está volviendo a leer la cotización.",
       "sendNotKnown": "No llegó respuesta, por lo que no se sabe si esto se envió. El envío espera hasta que se vuelva a leer la cotización.",
       "sendNotSent": "No llegó respuesta. Se volvió a leer la cotización: no se envió y no hay ningún envío pendiente.",
       "resendNotKnown": "No llegó respuesta, por lo que no se sabe si se envió esta copia, y la cotización no lo muestra. Pregunte al cliente antes de enviar otra.",
@@ -2219,6 +2224,8 @@
     "removeNamed": "Eliminar: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "No llegó respuesta. La factura aún no muestra un correo, pero puede que haya uno en camino.",
+    "resendNotKnown": "No llegó respuesta, por lo que no se sabe si se envió esta copia, y la factura no lo muestra. Pregunte al cliente antes de enviar otra.",
     "composer": {
       "toLabel": "Para",
       "toPlaceholder": "facturacion@example.com",

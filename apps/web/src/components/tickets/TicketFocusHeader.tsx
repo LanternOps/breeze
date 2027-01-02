@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { Pencil } from 'lucide-react';
 import { TICKET_STATUS_TRANSITIONS } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import ReadFailedLine from '../shared/ReadFailedLine';
 import type { RecordAction, RecordHeaderSpec } from '../shared/record';
+import { ticketStatusName } from './ticketStatusName';
 import { activeStatusesByCore, type TicketConfig } from '../../lib/ticketConfigApi';
 import SlaChip from './SlaChip';
 import WantsPersonChip from './WantsPersonChip';
@@ -192,6 +194,8 @@ interface ControlsProps {
   ticket: TicketDetail;
   config: TicketConfig | null;
   assignees: UserOption[] | null;
+  /** Given when the people could not be read: a line then says why there is no menu, with a Retry. */
+  onReadAssigneesAgain?: () => unknown;
   merged: boolean;
   /** Without tickets:write the values are text: no menu to pick from. */
   canWrite: boolean;
@@ -207,7 +211,7 @@ interface ControlsProps {
 }
 
 /** Status, SLA, priority and assignee. Each select shows the ticket's own value: one the server refused never stands here. */
-export function TicketTriageControls({ ticket, config, assignees, merged, canWrite, statusValue, statusColor, onStatusChange, onCustomStatusChange, onPriorityChange, onAssign, onAssignToMe }: ControlsProps) {
+export function TicketTriageControls({ ticket, config, assignees, onReadAssigneesAgain, merged, canWrite, statusValue, statusColor, onStatusChange, onCustomStatusChange, onPriorityChange, onAssign, onAssignToMe }: ControlsProps) {
   const { t } = useTranslation('tickets');
   // Offer only moves the server accepts (TICKET_STATUS_TRANSITIONS, else 409):
   // the current core status (same-core custom statuses short-circuit the
@@ -238,7 +242,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
         {!canWrite ? (
           <span className={cn(VALUE, statusConfig[ticket.status].color)} data-testid="ticket-workbench-status-value">
             <span className="sr-only">{t('common:labels.status')}: </span>
-            {ticket.statusName ?? t(/* i18n-dynamic */ `ticketWorkbench.status.${ticket.status}`)}
+            {ticketStatusName(t, ticket.status, ticket.statusName, config)}
           </span>
         ) : config ? (
           // Config path: optgroup per core state with the active custom
@@ -255,7 +259,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
               const statuses = reachable(coreStatus) ? all : all.filter((s) => s.id === statusValue);
               return statuses.length > 0 ? (
                 <optgroup key={coreStatus} label={t(/* i18n-dynamic */ `ticketWorkbench.status.${coreStatus}`)}>
-                  {statuses.map((s) => <option key={s.id} value={s.id} data-core-status={coreStatus}>{s.name}</option>)}
+                  {statuses.map((s) => <option key={s.id} value={s.id} data-core-status={coreStatus}>{ticketStatusName(t, coreStatus, s.name)}</option>)}
                 </optgroup>
               ) : null;
             })}
@@ -340,6 +344,14 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
           {t('ticketQueueList.menu.assignToMe')}
         </button>
       )}
+      <ReadFailedLine
+        label={t('ticketWorkbench.assignee')}
+        message={t('ticketWorkbench.assigneesNotRead')}
+        onReadAgain={canWrite && !merged && assignees === null ? onReadAssigneesAgain : undefined}
+        // Under the row with More, whose width the sentence leaves alone; no row of its own once it is gone.
+        className="order-last contain-inline-size [&:not(:empty)]:basis-full"
+        testId="ticket-workbench-assignees-failed"
+      />
     </>
   );
 }

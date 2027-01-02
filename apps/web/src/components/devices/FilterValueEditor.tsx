@@ -46,6 +46,8 @@ export interface FilterValueEditorProps {
   groups?: NamedRef[];
   // Spec 4.2 — distinct software-name list pulled from API.
   softwareOptions?: string[];
+  // The last read of those names failed.
+  softwareFailed?: boolean;
   // Optional per-name device counts to surface in the picker list.
   softwareOptionCounts?: Record<string, number>;
   // #1459 — called (debounced by the parent) as the user types in the
@@ -63,7 +65,7 @@ function isSiteField(key: string): boolean { return key === 'siteId'; }
 function isGroupField(key: string): boolean { return key === 'groupId'; }
 
 export function FilterValueEditor({
-  field, condition, onChange, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch
+  field, condition, onChange, orgs, sites, groups, softwareOptions, softwareFailed, softwareOptionCounts, onSoftwareSearch
 }: FilterValueEditorProps) {
   const { t } = useTranslation('devices');
   const op = condition.operator;
@@ -133,6 +135,7 @@ export function FilterValueEditor({
         condition={condition}
         onChange={onChange}
         options={softwareOptions}
+        failed={softwareFailed}
         optionCounts={softwareOptionCounts}
         onSearch={onSoftwareSearch}
       />
@@ -284,13 +287,14 @@ interface SoftwareMultiSelectProps {
   condition: FilterCondition;
   onChange: (c: FilterCondition) => void;
   options?: string[];
+  failed?: boolean;
   optionCounts?: Record<string, number>;
   onSearch?: (q: string) => void;
 }
 /** `GET /software-inventory/names` answers with this many names at most. */
 const SOFTWARE_OPTIONS_LIMIT = 50;
 
-function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts, onSearch }: SoftwareMultiSelectProps) {
+function SoftwareMultiSelect({ field, condition, onChange, options, failed, optionCounts, onSearch }: SoftwareMultiSelectProps) {
   const { t } = useTranslation('devices');
   const [q, setQ] = useState('');
   const selected = heldNames(condition.value);
@@ -391,30 +395,34 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
               className="flex-1 bg-transparent text-xs outline-hidden"
             />
           </div>
-          <ul className="max-h-40 overflow-y-auto rounded border">
-            {filtered.length === 0 && (
-              <li className="px-2 py-1 text-xs text-muted-foreground">{t('filterValueEditor.noMatches')}</li>
-            )}
-            {filtered.map(name => {
-              const count = optionCounts?.[name];
-              return (
-                <li key={name}>
-                  <button
-                    type="button"
-                    data-testid={`filter-software-option-${name}`}
-                    onClick={() => toggle(name)}
-                    className={`flex w-full items-center gap-2 px-2 py-1 text-left text-xs hover:bg-muted ${selected.includes(name) ? 'bg-muted/50' : ''}`}
-                  >
-                    <input type="checkbox" readOnly checked={selected.includes(name)} className="pointer-events-none" />
-                    <span className="flex-1 truncate">{name}</span>
-                    {typeof count === 'number' && (
-                      <span className="ml-2 text-[10px] text-muted-foreground">({count})</span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {failed ? (
+            <p role="alert" className="text-xs text-destructive">{t('filterValueEditor.softwareFailed')}</p>
+          ) : (
+            <ul className="max-h-40 overflow-y-auto rounded border">
+              {filtered.length === 0 && (
+                <li className="px-2 py-1 text-xs text-muted-foreground">{t('filterValueEditor.noMatches')}</li>
+              )}
+              {filtered.map(name => {
+                const count = optionCounts?.[name];
+                return (
+                  <li key={name}>
+                    <button
+                      type="button"
+                      data-testid={`filter-software-option-${name}`}
+                      onClick={() => toggle(name)}
+                      className={`flex w-full items-center gap-2 px-2 py-1 text-left text-xs hover:bg-muted ${selected.includes(name) ? 'bg-muted/50' : ''}`}
+                    >
+                      <input type="checkbox" readOnly checked={selected.includes(name)} className="pointer-events-none" />
+                      <span className="flex-1 truncate">{name}</span>
+                      {typeof count === 'number' && (
+                        <span className="ml-2 text-[10px] text-muted-foreground">({count})</span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {isLimited && (
             <p id={limitId} className="text-xs text-muted-foreground">
               {t('filterValueEditor.softwareLimit', { limit: SOFTWARE_OPTIONS_LIMIT })}

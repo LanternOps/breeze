@@ -94,6 +94,8 @@ export type ListToolbarSelection =
 export interface ListSelectionStore<Row, Q = unknown> {
   /** The stored selection, or null. Asked once, when the first rows are shown. */
   read(): unknown;
+  /** A selection that the next refresh ticks in place of the present one, or null. Each is given out once. */
+  takeNext?(): unknown;
   /** The list puts in it what gives the selection now: a `SelectionSnapshot`, or null when nothing is selected. Empty while there is no list. */
   ref: MutableRefObject<(() => unknown) | null>;
   /**
@@ -230,6 +232,8 @@ export interface ObjectListProps<Row, Q = unknown> {
    * whose answer can come after other rows were ticked, or refuse some rows.
    */
   settledRows?: SettledRows<Q> | null;
+  /** A selection that takes the place of the present one, each time a new object comes: the rows an action left undone. */
+  nextSelection?: { snapshot: unknown } | null;
   /**
    * The page's own narrowing of the list, kept outside its filter (a review
    * state). A change acts on the page and the selection as one of `sourceKey` does.
@@ -392,6 +396,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     narrowKey = '',
     refreshToken = 0,
     settledRows,
+    nextSelection,
     selectionKey = '',
     onMatchingPreflight,
     renderBody,
@@ -662,6 +667,26 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     selectionStore.onRestored?.(snapshot());
   }, [selectionStore, rowSelection, hashReady, data.loaded, rowsCurrent, resetKey]);
 
+  // Before paint: no frame shows every row ticked that the action was run on.
+  useIsomorphicLayoutEffect(() => {
+    if (!nextSelection) return;
+    // Under another filter than they were made in: then nothing of the old selection stays either.
+    if (!selection.restore(nextSelection.snapshot, { rows: pageRows, total: data.total })) return selection.clear();
+    comeback.current = { step: 'stored', as: null };
+    untickRows(leftOut);
+    selectionStore?.onRestored?.(snapshot());
+  }, [nextSelection]);
+
+  // Read again: the ticked rows are as they are now. That is no change by the person, so stored ticks stay stored.
+  const renewedFor = useRef(data.rows);
+  useIsomorphicLayoutEffect(() => {
+    if (renewedFor.current === data.rows) return;
+    renewedFor.current = data.rows;
+    if (source.kind !== 'server' || !data.loaded || !rowsCurrent) return;
+    const wasStored = comeback.current.step === 'stored';
+    if (selection.renew(pageRows, data.total) && wasStored) comeback.current = { step: 'stored', as: null };
+  }, [data.rows]);
+
   const bulkActions = useMemo(
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
     [actions, can],
@@ -686,13 +711,19 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onSortedRowsRef.current?.(next);
   }, [everyRow, reportsRows]);
 
-  const hasRowActions = useMemo(() => rowSurfaceActions(actions, can).length > 0, [actions, can]);
+  // Without rows yet, the column stands as soon as the person may do something, so that it does not jump in.
+  const hasRowActions = useMemo(
+    () =>
+      rowSurfaceActions(actions, can).length > 0 &&
+      (pageRows.length === 0 || pageRows.some((row) => visibleRowActions(actions, row, can).length > 0)),
+    [actions, can, pageRows],
+  );
 
   // An all-matching selection asks the server how many rows each bulk action would take.
   const [preflight, setPreflight] = useState<Record<string, MatchingCount> | 'pending' | 'failed' | null>(null);
   const matchingKey =
     selection.selection.mode === 'matching'
-      ? JSON.stringify([selection.selection.query, [...selection.selection.excluded]])
+      ? JSON.stringify([selection.selection.query, [...selection.selection.excluded], selection.selection.total])
       : null;
   const preflightSeq = useRef(0);
   const preflightInputs = useRef({ onMatchingPreflight, matchingActions });

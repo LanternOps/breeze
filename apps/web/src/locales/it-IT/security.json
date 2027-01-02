@@ -1730,7 +1730,9 @@
       "noPolicy": "Nessun criterio (configurazione manuale)",
       "detectionClasses": "Classi di rilevamento",
       "devices": "Dispositivi",
-      "devicesHelp": "Scegli i dispositivi da analizzare."
+      "devicesHelp": "Scegli i dispositivi da analizzare.",
+      "devicesChosen": "Dispositivi scelti: {{chosen}} su un massimo di {{max}}",
+      "devicesTooMany": "Dispositivi scelti: {{chosen}}. Una scansione ne accetta al massimo {{max}}. Togline {{over}}; un'altra scansione può includere il resto."
     },
     "actions": {
       "creating": "Creazione...",
@@ -2303,6 +2305,16 @@
       "reason": "Motivo: {{reason}}"
     }
   },
+  "dnsSecurityListFilter": {
+    "byName": "Cerca per nome",
+    "byNameOrOrganization": "Cerca per nome o organizzazione",
+    "failedOnly": "Solo con sincronizzazione non riuscita",
+    "shown": "Visualizzazione di {{shown}} su {{total}}",
+    "objects": {
+      "integrations": "integrazioni",
+      "policies": "criteri"
+    }
+  },
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "Eventi query DNS",
     "messages": {
@@ -2603,7 +2615,9 @@
     "request": "Richiesta",
     "devices_one": "{{count}} dispositivo",
     "devices_other": "{{count}} dispositivi",
-    "noScored": "Nessun risultato con punteggio per questa baseline."
+    "noScored": "Nessun risultato con punteggio per questa baseline.",
+    "devicesAmongLowest_one": "{{count}} dispositivo tra i {{shown}} risultati più bassi",
+    "devicesAmongLowest_other": "{{count}} dispositivi tra i {{shown}} risultati più bassi"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Richiedi correzione",

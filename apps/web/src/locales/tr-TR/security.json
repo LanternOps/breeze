@@ -1730,7 +1730,9 @@
       "noPolicy": "Politika yok (manuel yapılandırma)",
       "detectionClasses": "Algılama Sınıfları",
       "devices": "Cihazlar",
-      "devicesHelp": "Taranacak cihazları seçin."
+      "devicesHelp": "Taranacak cihazları seçin.",
+      "devicesChosen": "Seçilen cihazlar: {{chosen}} (en fazla {{max}})",
+      "devicesTooMany": "Seçilen cihazlar: {{chosen}}. Bir tarama en fazla {{max}} cihaz alır. {{over}} cihazı çıkarın; kalanı başka bir tarama alabilir."
     },
     "actions": {
       "creating": "Oluşturuluyor...",
@@ -2303,6 +2305,16 @@
       "reason": "Neden: {{reason}}"
     }
   },
+  "dnsSecurityListFilter": {
+    "byName": "Ada göre ara",
+    "byNameOrOrganization": "Ada veya organizasyona göre ara",
+    "failedOnly": "Yalnızca eşitlemesi başarısız olanlar",
+    "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
+    "objects": {
+      "integrations": "entegrasyonlar",
+      "policies": "politikalar"
+    }
+  },
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS sorgu etkinlikleri",
     "messages": {
@@ -2603,7 +2615,9 @@
     "request": "İstek",
     "devices_one": "{{count}} cihaz",
     "devices_other": "{{count}} cihaz",
-    "noScored": "Bu temel çizgi için puanlı sonuç yok."
+    "noScored": "Bu temel çizgi için puanlı sonuç yok.",
+    "devicesAmongLowest_one": "En düşük {{shown}} sonuç içinde {{count}} cihaz",
+    "devicesAmongLowest_other": "En düşük {{shown}} sonuç içinde {{count}} cihaz"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Düzeltme iste",

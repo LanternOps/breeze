@@ -1,4 +1,6 @@
 import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
+import '../../lib/i18n';
 import { OrgCombobox, inOneLine, type OrgComboboxOption } from '../billing/shared/OrgCombobox';
 
 /** Up to so many the browser's own choice is better: fewer presses, and a phone has a list of its own for it. */
@@ -19,7 +21,8 @@ export interface OrgChoiceProps {
   unchosen?: string;
   /** An entry above the organizations, e.g. "All organizations", with the value that stands for it. */
   first?: OrgComboboxOption;
-  /** What to show for a chosen one that no list held so far: its name, or that the list is still read. */
+  /** What to show for a chosen one that no list held so far: its name, or that the list is still read.
+   *  Without one, or with its id, the field says "Unknown organization". */
   chosenName?: string;
   /** Id of the field. Also its test id, unless `testId` is given. */
   id?: string;
@@ -49,6 +52,7 @@ export function OrgChoice({
   options, value, onChange, label, labelClassName = 'block text-sm font-medium', unchosen, first, chosenName,
   id, testId, disabled, busy, invalid, describedBy, fieldRef, className = FIELD, oneLine = false, searchPlaceholder, noResultsText,
 }: OrgChoiceProps) {
+  const { t } = useTranslation('common');
   const ownId = useId();
   const fieldId = id ?? ownId;
   const labelId = `${fieldId}-label`;
@@ -65,7 +69,7 @@ export function OrgChoice({
   if (known) lastKnown.current = known;
   const gone: OrgComboboxOption | undefined = known || value === ''
     ? undefined
-    : lastKnown.current?.id === value ? lastKnown.current : { id: value, name: chosenName || value };
+    : lastKnown.current?.id === value ? lastKnown.current : { id: value, name: chosenName && chosenName !== value ? chosenName : t('layout.org.unknown') };
   const entries = [...(first ? [first] : []), ...(gone ? [gone] : []), ...options];
 
   const short = options.length <= SHORT_LIST;
@@ -107,7 +111,8 @@ export function OrgChoice({
         <OrgCombobox
           options={entries}
           value={value}
-          onSelect={onChange}
+          // As with a <select>: the same one chosen again is no change, so no form empties what hangs on it.
+          onSelect={(chosen) => { if (chosen !== value) onChange(chosen); }}
           label={label}
           id={fieldId}
           labelledBy={labelId}

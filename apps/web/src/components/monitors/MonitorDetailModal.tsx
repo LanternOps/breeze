@@ -14,6 +14,8 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { formatDate } from '../../lib/dateTimeFormat';
 import { formatLastSeen } from '../../lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
@@ -84,18 +86,20 @@ export default function MonitorDetailModal({ monitorId, mayCheck, onClose, onUpd
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [monitor, setMonitor] = useState<MonitorDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('longTail.monitors.MonitorDetailModal.errors.loadDetails'));
   const [actionLoading, setActionLoading] = useState(false);
   const fetchDetail = useCallback(async () => {
     try {
       setLoading(true);
       const res = await fetchWithAuth(`/monitors/${monitorId}`);
-      if (!res.ok) throw new Error(stableT('longTail.monitors.MonitorDetailModal.errors.loadDetails'));
+      throwIfNotOk(res);
       const data = await res.json();
       const m = data.data;
       setMonitor(m);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('longTail.monitors.MonitorDetailModal.errors.generic'));
+      setError(err);
     } finally {
       setLoading(false);
     }

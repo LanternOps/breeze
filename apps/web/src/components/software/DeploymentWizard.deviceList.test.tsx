@@ -225,6 +225,26 @@ describe('the wizard picks devices with the device list', () => {
     expect(screen.getByTestId('deployment-ticks-not-added')).toHaveTextContent(/^The matching devices you selected have not been added yet\./);
   });
 
+  it('gives the reason in the bar of Next, and Next is described by it', async () => {
+    total = 80;
+    await onTargets({ initialDeviceIds: [uuid(1)] });
+    await selectAllMatching();
+    const button = screen.getByRole('button', { name: 'Next' });
+    expect(button).not.toHaveAccessibleDescription();
+    next();
+    const reason = screen.getByTestId('deployment-ticks-not-added');
+    expect(button.parentElement).toContainElement(reason);
+    expect(button).toHaveAccessibleDescription(/^The matching devices you selected have not been added yet\./);
+  });
+
+  it('gives the limit, not the advice to add them, when they are too many to add', async () => {
+    total = 640;
+    await onTargets({ initialDeviceIds: [uuid(1)] });
+    await selectAllMatching();
+    next();
+    expect(screen.getByTestId('deployment-ticks-not-added')).toHaveTextContent(/^Add to deployment takes up to 500; 640 are eligible\. Narrow the filter\.$/);
+  });
+
   it('goes back to the targets when the organization changes on a later step', async () => {
     await onTargets({ initialDeviceIds: [uuid(1)] });
     await waitFor(() => expect(chosen()).toHaveTextContent('host-1'));

@@ -55,7 +55,7 @@ function PreviewReasonDialog({
 
   const trimmed = reason.trim();
   const reasonOk = trimmed.length >= PREVIEW_REASON_MIN_LENGTH && trimmed.length <= PREVIEW_REASON_MAX_LENGTH;
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && reason !== '', busy: isLoading, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && reason !== '', busy: isLoading, closesOnHash: false, onClose });
   const vars = { feature: feature.name, partner: partnerName };
 
   return (

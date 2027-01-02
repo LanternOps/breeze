@@ -679,9 +679,12 @@
     "openFullPage": "Apri pagina completa",
     "priorityLabel": "Priorità",
     "categoryLabel": "Categoria",
+    "categoriesNotRead": "Impossibile leggere le categorie, quindi ora la categoria non può essere cambiata.",
+    "categoryNameNotRead": "Impossibile leggere le categorie.",
     "noCategory": "Nessuna categoria",
     "currentCategory": "Categoria corrente",
     "assignee": "Assegnatario",
+    "assigneesNotRead": "Impossibile leggere l’elenco delle persone, quindi ora non si può scegliere nessun altro.",
     "unassigned": "Non assegnato",
     "mspStaff": "Staff MSP",
     "assigneeValue": "Assegnatario: {{assignee}}",
@@ -689,6 +692,7 @@
     "source": "Origine",
     "dueDate": "Data di scadenza",
     "dueDateRefused": "Inserisci una data completa con un anno compreso tra 2000 e 9999.",
+    "dueDateNotSaved": "Questa data non è ancora salvata.",
     "waitingOn": "In attesa di",
     "resolution": "Risoluzione",
     "linkedAlerts": "Avvisi collegati",
@@ -724,7 +728,7 @@
       "partialLeftOut": "È stata creata una bozza di fattura, ma parte del lavoro fatturabile di questo ticket è stata esclusa e risulta ancora non fatturata.",
       "openDraft": "Apri la bozza",
       "allMissingRate": "Non è stato possibile fatturare nulla: a ogni voce di tempo fatturabile di questo ticket manca la tariffa oraria.",
-      "missingRateHeading": "Voci di tempo senza tariffa oraria (non fatturate — imposta una tariffa e crea di nuovo la fattura):",
+      "missingRateHeading": "Queste registrazioni non sono state fatturate. Imposta una tariffa, poi crea di nuovo la fattura.",
       "missingRateDraftExists": "Le voci di tempo seguenti non hanno una tariffa oraria, quindi non compaiono nella bozza. Imposta prima una tariffa. Poi elimina la bozza e crea di nuovo la fattura, oppure emetti la bozza e crea una seconda fattura per il resto.",
       "heldForHourBlock_one": "{{count}} registrazione di tempo ({{hours}} ore) è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore.",
       "heldForHourBlock_other": "{{count}} registrazioni di tempo ({{hours}} ore) sono trattenute per il monte ore di questa organizzazione e verranno fatturate alla chiusura del periodo del monte ore."
@@ -1015,6 +1019,10 @@
         "ticket_continued": "Non sei più in diretta perché la conversazione è stata spostata in un altro ticket.",
         "presence_taken": "{{name}} partecipa ora in diretta. Non sei più in diretta."
       }
+    },
+    "aiCards": {
+      "title": "Suggerimenti dell’IA",
+      "notRead": "Impossibile leggere se l’IA ha un triage suggerito o una bozza per questo ticket."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1345,7 @@
   },
   "ticketWork": {
     "title": "Diagnosi con IA",
+    "notRead": "Impossibile leggere la diagnosi con IA di questo ticket.",
     "diagnose": "Diagnostica",
     "tryAgain": "Riprova",
     "limitReached": "Questo ticket ha usato le sue 3 esecuzioni di diagnosi.",

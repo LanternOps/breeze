@@ -33150,6 +33150,8 @@
 }
 
 @utility chart-tooltip {
+  /* recharts puts the class of `wrapperClassName` on the box itself. */
+  &.recharts-default-tooltip,
   & .recharts-default-tooltip {
     background-color: hsl(var(--card)) !important;
     border: 1px solid hsl(var(--border)) !important;
@@ -33163,6 +33165,22 @@
 
   & .recharts-tooltip-item {
     font-size: 12px;
+  }
+
+  /* recharts writes the words in the colour of the series; a dark one cannot be read on the dark card. */
+  & .recharts-tooltip-item > span {
+    color: hsl(var(--card-foreground));
+  }
+
+  & .recharts-tooltip-item::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border: 1px solid hsl(var(--border));
+    border-radius: 2px;
+    background-color: currentcolor;
   }
 }
 
@@ -33307,7 +33325,9 @@
        label both clear WCAG AA 4.5:1 (~5.6:1 / ~5.7:1). */
     --destructive: 4 76% 44%;
     --destructive-foreground: 0 0% 100%;
-    --success: 152 56% 37%;
+    /* White on this fill clears 4.5:1 (~4.7:1; 37% had 3.85:1), and it is further
+       from --chart-neutral than before (globals.successContrast.test.ts). */
+    --success: 152 56% 33%;
     --success-foreground: 0 0% 100%;
     --warning: 36 88% 50%;
     --warning-foreground: 28 60% 16%;
@@ -33786,17 +33806,16 @@
    and Send sit in the bottom-right corner, where the stack normally lands, so
    the stack moves beside the 400px dock (RIGHT_DOCK_PANEL_CLASS). Below 768px
    there is no room for a 280px toast beside it (the dock spans the screen
-   under 400px), so the stack goes to the top, under the app header and the
-   dock's top edge (top-16), clear of the dock's close button. */
+   under 400px), so the stack goes to the top, under the app header (4rem) and
+   the dock's own bar with its close button (to about 3.1rem below that). */
 html[data-toast-dock] {
   --breeze-toast-right: calc(400px + 1.5rem);
 }
 @media (max-width: 767.98px) {
   html[data-toast-dock] {
-    --breeze-toast-top: 4.5rem;
+    --breeze-toast-top: 7.5rem;
     --breeze-toast-bottom: auto;
-    --breeze-toast-right: 3.5rem;
-    --breeze-toast-left: 1rem;
+    --breeze-toast-right: 1.5rem;
   }
 }
 

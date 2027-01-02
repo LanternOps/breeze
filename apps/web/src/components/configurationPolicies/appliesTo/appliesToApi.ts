@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '../../../stores/auth';
-import { extractApiError } from '@/lib/apiError';
+import { throwIfNotOk } from '@/lib/httpError';
 import { i18n } from '@/lib/i18n';
 import { brokenGroupReason } from '@/lib/groupExecutionVerdicts';
 import { runAction } from '@/lib/runAction';
@@ -209,12 +209,10 @@ async function readJson(response: Response): Promise<unknown> {
 
 /** The policy's assignment rows the caller may list (rows outside their site ceiling are absent). */
 export async function fetchAssignments(policyId: string): Promise<StoredAssignment[]> {
-  const response = await fetchWithAuth(`/configuration-policies/${policyId}/assignments`);
-  const body = await readJson(response);
-  const fallback = i18n.t('policies:configurationPolicies.appliesToPanel.loadFailed');
-  if (!response.ok) throw new Error(extractApiError(body, fallback));
-  const rows = parseStoredAssignments(body);
-  if (!rows) throw new Error(fallback);
+  // `AppliesToPanel` makes the sentence when it draws.
+  const response = throwIfNotOk(await fetchWithAuth(`/configuration-policies/${policyId}/assignments`));
+  const rows = parseStoredAssignments(await readJson(response));
+  if (!rows) throw new Error();
   return rows;
 }
 

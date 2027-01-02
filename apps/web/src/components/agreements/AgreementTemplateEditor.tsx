@@ -7,6 +7,8 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { strippedTagsFrom } from '../../lib/richTextWarnings';
 import { showToast } from '../shared/Toast';
 import { StatusPill } from '../billing/shared/StatusPill';
@@ -91,7 +93,9 @@ function TemplateEditorBody({ templateId }: Props) {
   const [detail, setDetail] = useState<ContractTemplateDetail | null>(null);
   usePageItemName(detail?.name);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('contracts.templateEditor.loadError'));
   const [body, setBody] = useState('');
   // `#preview=1`: the preview in place of the editor. The text being typed stays in `body`.
   const [showPreview, setShowPreview] = useHashState(false, (hash) => parseHashGrammar(hash, []).params.preview?.[0] === '1');
@@ -149,10 +153,10 @@ function TemplateEditorBody({ templateId }: Props) {
       setLoading(true);
       const res = await getContractTemplate(templateId);
       if (res.status === 401) return UNAUTHORIZED();
-      if (!res.ok) throw new Error(stableT('contracts.templateEditor.loadError'));
+      throwIfNotOk(res);
       const payload = (await res.json().catch(() => null)) as { data: ContractTemplateDetail } | null;
       if (seq !== loadSeqRef.current) return;
-      if (!payload) throw new Error(stableT('contracts.templateEditor.loadError'));
+      if (!payload) throw new SyntaxError('the answer held no template');
       setError(undefined);
       setDetail(payload.data);
       // Seed the editing buffer from the newest authored version's body — but only
@@ -172,7 +176,7 @@ function TemplateEditorBody({ templateId }: Props) {
       setBody((cur) => (untouched && cur === previouslyLoaded ? seed : cur));
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
-      setError(err instanceof Error ? err.message : stableT('contracts.templateEditor.loadError'));
+      setError(err);
     } finally {
       if (seq === loadSeqRef.current) {
         readingRef.current = false;
@@ -546,7 +550,7 @@ function TemplateEditorBody({ templateId }: Props) {
       {/* It speaks of restoring; the status beside the name says it to everybody. */}
       {archived && canWrite && (
         <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300"
+          className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
           data-testid="template-archived-notice"
         >
           {t('contracts.templateEditor.archivedNotice')}
@@ -732,7 +736,7 @@ function TemplateEditorBody({ templateId }: Props) {
         confirmTestId="template-new-version-confirm"
         dialogTestId="template-new-version-question"
       >
-        {losesText && <p className="text-sm text-destructive">{t('contracts.templateEditor.newVersionConfirm.unsaved')}</p>}
+        {losesText && <p className="text-sm text-destructive-ink">{t('contracts.templateEditor.newVersionConfirm.unsaved')}</p>}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -771,7 +775,7 @@ function TemplateEditorBody({ templateId }: Props) {
         onClose={() => setArchiveConfirmOpen(false)}
         onConfirm={() => void confirmArchive()}
       >
-        {losesText && <p className="text-sm text-destructive" data-testid="agreement-template-archive-unsaved">{t('contracts.templateEditor.archiveUnsaved')}</p>}
+        {losesText && <p className="text-sm text-destructive-ink" data-testid="agreement-template-archive-unsaved">{t('contracts.templateEditor.archiveUnsaved')}</p>}
       </ArchiveTemplateDialog>
     </div>
   );

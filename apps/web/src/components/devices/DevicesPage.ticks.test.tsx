@@ -142,15 +142,20 @@ describe('Back from the flow editor', () => {
     expect(count()).toBeNull();
   });
 
-  it('a refresh of the list does not bring them back a second time', async () => {
+  it('a refresh of the list keeps them, and ticks nothing that was unticked since', async () => {
     await scheduleThree();
     await back();
     await waitFor(() => expect(count()).toBe('3 selected'));
     fireEvent.click(screen.getByTestId('devices-page-refresh'));
-    await waitFor(() => expect(count()).toBeNull());
     await box(1);
     await act(async () => {});
-    expect(count()).toBeNull();
+    expect(count()).toBe('3 selected');
+    await tick(1);
+    await waitFor(() => expect(count()).toBe('2 selected'));
+    fireEvent.click(screen.getByTestId('devices-page-refresh'));
+    expect(await box(1)).not.toBeChecked();
+    await act(async () => {});
+    expect(count()).toBe('2 selected');
     expect(address()).not.toContain('from=');
   });
 

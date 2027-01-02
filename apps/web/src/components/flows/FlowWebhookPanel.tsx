@@ -96,7 +96,7 @@ export function FlowWebhookPanel({
               {copied ? t('webhook.copied') : t('webhook.copy')}
             </button>
             {copyFailed && (
-              <span role="status" className="basis-full text-xs text-destructive" data-testid="flow-webhook-url-copy-failed">{t('webhook.copyFailed')}</span>
+              <span role="status" className="basis-full text-xs text-destructive-ink" data-testid="flow-webhook-url-copy-failed">{t('webhook.copyFailed')}</span>
             )}
           </dd>
 
@@ -117,7 +117,7 @@ export function FlowWebhookPanel({
                 {info.secretRotatedAt && <> · {t('webhook.secret.rotatedAt')} {formatDateTime(info.secretRotatedAt)}</>}
               </div>
             ) : (
-              <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="flow-webhook-no-secret">{t('webhook.secret.none')}</p>
+              <p className="text-sm text-warning-ink" data-testid="flow-webhook-no-secret">{t('webhook.secret.none')}</p>
             )}
             {canWrite && (hasSecret ? (
               <button type="button" className="rounded border px-3 py-1 text-sm" disabled={busy} onClick={() => setConfirmOpen(true)} data-testid="flow-webhook-rotate">

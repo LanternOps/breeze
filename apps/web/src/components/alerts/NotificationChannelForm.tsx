@@ -467,7 +467,7 @@ export default function NotificationChannelForm({
                     type="button"
                     onClick={(event) => removeRow(event, () => removeEmail(index))}
                     aria-label={t('notificationChannelForm.removeNamed', { name: emails[index]?.trim() || t('notificationChannelForm.recipientNumber', { number: index + 1 }) })}
-                    className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive"
+                    className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -753,7 +753,7 @@ export default function NotificationChannelForm({
                         type="button"
                         onClick={(event) => removeRow(event, () => removeHeader(index))}
                         aria-label={t('notificationChannelForm.removeNamed', { name: headerKeys[index]?.trim() || t('notificationChannelForm.headerNumber', { number: index + 1 }) })}
-                        className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
+                        className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -860,7 +860,7 @@ export default function NotificationChannelForm({
                     type="button"
                     onClick={(event) => removeRow(event, () => removeSms(index))}
                     aria-label={t('notificationChannelForm.removeNamed', { name: phones[index]?.trim() || t('notificationChannelForm.phoneNumber', { number: index + 1 }) })}
-                    className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive"
+                    className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>

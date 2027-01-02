@@ -1730,7 +1730,9 @@
       "noPolicy": "Keine Richtlinie (manuelle Konfiguration)",
       "detectionClasses": "Erkennungsklassen",
       "devices": "Geräte",
-      "devicesHelp": "Wählen Sie die zu scannenden Geräte aus."
+      "devicesHelp": "Wählen Sie die zu scannenden Geräte aus.",
+      "devicesChosen": "Gewählte Geräte: {{chosen}} von höchstens {{max}}",
+      "devicesTooMany": "Gewählte Geräte: {{chosen}}. Ein Scan umfasst höchstens {{max}} Geräte. Entfernen Sie {{over}}; ein weiterer Scan kann den Rest übernehmen."
     },
     "actions": {
       "creating": "Erstellen...",
@@ -2303,6 +2305,16 @@
       "reason": "Grund: {{reason}}"
     }
   },
+  "dnsSecurityListFilter": {
+    "byName": "Nach Name suchen",
+    "byNameOrOrganization": "Nach Name oder Organisation suchen",
+    "failedOnly": "Nur mit fehlgeschlagener Synchronisierung",
+    "shown": "{{shown}} von {{total}} angezeigt",
+    "objects": {
+      "integrations": "Integrationen",
+      "policies": "Richtlinien"
+    }
+  },
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS Abfrageereignisse",
     "messages": {
@@ -2603,7 +2615,9 @@
     "request": "Anforderung",
     "devices_one": "{{count}} Gerät",
     "devices_other": "{{count}} Geräte",
-    "noScored": "Keine bewerteten Ergebnisse für diese Baseline."
+    "noScored": "Keine bewerteten Ergebnisse für diese Baseline.",
+    "devicesAmongLowest_one": "{{count}} Gerät unter den {{shown}} niedrigsten Ergebnissen",
+    "devicesAmongLowest_other": "{{count}} Geräte unter den {{shown}} niedrigsten Ergebnissen"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Behebung anfordern",

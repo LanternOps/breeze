@@ -33,10 +33,10 @@ const STATUS_SUFFIX: Record<SendingDomainDto['status'], string> = {
 const STATUS_CLASS: Record<SendingDomainDto['status'], string> = {
   provisioning: 'border-muted text-muted-foreground',
   pending: 'border-muted text-muted-foreground',
-  verified: 'border-emerald-500/40 text-success-ink',
-  at_risk: 'border-amber-500/40 text-warning-ink',
-  failed: 'border-destructive/40 text-destructive',
-  suspended: 'border-destructive/40 text-destructive',
+  verified: 'border-success/40 text-success-ink',
+  at_risk: 'border-warning/40 text-warning-ink',
+  failed: 'border-destructive/40 text-destructive-ink',
+  suspended: 'border-destructive/40 text-destructive-ink',
   removing: CHIP_TONE.neutral,
 };
 
@@ -120,7 +120,7 @@ export default function DomainStatusPanel({
 
       {domain.status === 'at_risk' && (
         <p
-          className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+          className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
           data-testid={`sending-domain-${domain.id}-at-risk`}
         >
           {t('partnerSendingDomains.atRiskBanner', {
@@ -131,13 +131,13 @@ export default function DomainStatusPanel({
       )}
 
       {domain.status === 'failed' && (
-        <p className="mt-3 text-xs text-destructive" data-testid={`sending-domain-${domain.id}-failed`}>
+        <p className="mt-3 text-xs text-destructive-ink" data-testid={`sending-domain-${domain.id}-failed`}>
           {t(/* i18n-dynamic */ `partnerSendingDomains.${failureCopySuffix(domain)}`)}
         </p>
       )}
 
       {suspended && (
-        <p className="mt-3 text-xs text-destructive" data-testid={`sending-domain-${domain.id}-suspended`}>
+        <p className="mt-3 text-xs text-destructive-ink" data-testid={`sending-domain-${domain.id}-suspended`}>
           {t('partnerSendingDomains.suspendedNotice')}
         </p>
       )}
@@ -179,7 +179,7 @@ export default function DomainStatusPanel({
               type="button"
               {...state}
               onClick={() => press(() => onRemove(domain))}
-              className="rounded-md border px-2.5 py-1.5 text-sm text-destructive disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              className="rounded-md border px-2.5 py-1.5 text-sm text-destructive-ink disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`sending-domain-${domain.id}-remove`}
             >
               {t('common:actions.remove')}

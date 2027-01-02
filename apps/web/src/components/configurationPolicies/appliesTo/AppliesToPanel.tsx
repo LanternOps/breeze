@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { AlertTriangle, Info, Lock, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { cn, friendlyFetchError } from '@/lib/utils';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import type { ConfigPolicyAppliesToSummary } from '../appliesToSummary';
@@ -101,7 +101,9 @@ export default function AppliesToPanel({
   const [rows, dispatch] = useReducer(appliesToDraftReducer, [] as DraftRow[]);
   const [storedCount, setStoredCount] = useState(0);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [loadError, setLoadError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [loadFailure, setLoadError] = useState<unknown>();
+  const loadError = loadFailure === undefined ? undefined : friendlyFetchError(loadFailure, t('configurationPolicies.appliesToPanel.loadFailed'));
   const [delta, setDelta] = useState<DeltaState>({ kind: 'idle' });
   const [applying, setApplying] = useState(false);
   const [conflict, setConflict] = useState<string | null>(null);
@@ -170,7 +172,7 @@ export default function AppliesToPanel({
       setStoredCount(0);
       setConflict(null);
       setRowProblems({});
-      setLoadError(err instanceof Error ? err.message : undefined);
+      setLoadError(err);
       setLoadState('error');
     }
   }, [policyId]);

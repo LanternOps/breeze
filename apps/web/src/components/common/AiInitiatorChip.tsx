@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAiStore } from '@/stores/aiStore';
 import { usePermissions } from '@/lib/permissions';
 import type { AiInitiatorKind, AiOriginSummaryDto } from '@breeze/shared';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /**
  * Who DECIDED a device mutation (#5022 W02, spec OD-9 A / OD-10 A).
@@ -74,13 +75,14 @@ export function AiInitiatorChip({
       data-testid={testId}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
-        // Distinct colour families from RunContextChip's amber/sky/red so the
-        // two chips are never visually confused when shown side by side.
+        // Who started it is no state: the three kinds differ by ink and fill,
+        // not by hue, so they are never confused with RunContextChip's
+        // amber/blue/red beside them.
         kind === 'flow'
-          ? 'border-teal-500/40 bg-teal-500/15 text-teal-700 dark:text-teal-400'
+          ? 'border-border bg-card text-muted-foreground'
           : kind === 'ai_agent'
-            ? 'border-violet-500/40 bg-violet-500/15 text-violet-700 dark:text-violet-400'
-            : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-700 dark:text-indigo-400',
+            ? 'border-foreground/40 bg-card text-foreground'
+            : CHIP_TONE.neutral,
         className,
       )}
     >

@@ -8,6 +8,8 @@ import PsaTicketList from './PsaTicketList';
 import PsaCompanyImport from './PsaCompanyImport';
 import PsaAlertTicketingCard from './PsaAlertTicketingCard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { useOrgStore } from '../../stores/orgStore';
@@ -141,9 +143,9 @@ function ConnectionTestResult({ result }: { result: TestResult }) {
   return (
     <div role="status" data-testid="psa-test-result">
       {result.success ? (
-        <div className="flex items-start gap-3 rounded-md border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
+        <div className="flex items-start gap-3 rounded-md border border-success/40 bg-success/10 p-4">
           <svg
-            className="h-6 w-6 shrink-0 text-green-600 dark:text-green-400"
+            className="h-6 w-6 shrink-0 text-success"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -156,8 +158,8 @@ function ConnectionTestResult({ result }: { result: TestResult }) {
             />
           </svg>
           <div>
-            <h3 className="font-medium text-green-800 dark:text-green-200">{t('longTail.psa.PsaConnectionsPage.test.successTitle')}</h3>
-            <p className="text-sm text-green-700 dark:text-green-300">
+            <h3 className="font-medium text-success-ink">{t('longTail.psa.PsaConnectionsPage.test.successTitle')}</h3>
+            <p className="text-sm text-success-ink">
               {result.message || t('longTail.psa.PsaConnectionsPage.test.successMessage')}
             </p>
             {result.warning && (
@@ -183,11 +185,11 @@ function ConnectionTestResult({ result }: { result: TestResult }) {
             />
           </svg>
           <div>
-            <h3 className="font-medium text-destructive">{t('longTail.psa.PsaConnectionsPage.test.failedTitle')}</h3>
-            <p className="mt-1 text-sm text-destructive/90">
+            <h3 className="font-medium text-destructive-ink">{t('longTail.psa.PsaConnectionsPage.test.failedTitle')}</h3>
+            <p className="mt-1 text-sm text-destructive-ink">
               {result.error || t('longTail.psa.PsaConnectionsPage.test.failedMessage')}
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-foreground/80">
               {t('longTail.psa.PsaConnectionsPage.test.verifyHelp')}
             </p>
           </div>
@@ -214,7 +216,9 @@ function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
   // Goes up after an action: the tickets and the alert ticketing cards are read again.
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('longTail.psa.PsaConnectionsPage.errors.fetchConnections'));
   // The server refused the list: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -275,16 +279,14 @@ function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
         if (request === listRequestRef.current) setDenied(true);
         return;
       }
-      if (!response.ok) {
-        throw new Error(stableT('longTail.psa.PsaConnectionsPage.errors.fetchConnections'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       if (request !== listRequestRef.current) return;
       setConnections(data.data ?? []);
       setConnectionTotal(isCount(data.pagination?.total) ? data.pagination.total : undefined);
     } catch (err) {
       if (request !== listRequestRef.current) return;
-      setError(err instanceof Error ? err.message : stableT('longTail.psa.PsaConnectionsPage.errors.generic'));
+      setError(err);
     } finally {
       if (request === listRequestRef.current) setLoading(false);
     }
@@ -536,7 +538,7 @@ function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
   if (error && connections.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-sm text-destructive-ink">{error}</p>
         <button
           type="button"
           onClick={() => void fetchConnections()}
@@ -578,7 +580,7 @@ function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
       )}
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -699,8 +701,8 @@ function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
           isLoading={submitting}
         >
           {selectedConnection.status === 'active' && (
-            <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950">
-              <p className="text-sm text-amber-700 dark:text-amber-300">
+            <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3">
+              <p className="text-sm text-warning-ink">
                 <strong>{t('longTail.psa.PsaConnectionsPage.delete.warningLabel')}</strong> {t('longTail.psa.PsaConnectionsPage.delete.activeWarning')}
               </p>
             </div>

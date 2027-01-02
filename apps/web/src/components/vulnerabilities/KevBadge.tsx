@@ -17,7 +17,7 @@ export function KevBadge() {
   const { t } = useTranslation('vulnerabilities');
   return (
     <span
-      className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
+      className="inline-flex items-center rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive-ink"
       title={t('kevBadge.title', { defaultValue: kevExplanation() })}
     >
       {t('kevBadge.label')}

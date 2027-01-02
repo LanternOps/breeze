@@ -1,5 +1,9 @@
 import { i18n } from './i18n';
 
+/** By its name `friendlyFetchError` makes the sentence again when it is drawn, in the language of that moment. */
+const unreadable = (cause?: unknown): Error =>
+  Object.assign(new Error(i18n.t('common:loadErrors.invalidResponse'), { cause }), { name: 'SyntaxError' });
+
 /**
  * The parsed body of an answer that came with a good status. Throws when it
  * cannot be read (a proxy's HTML page, an answer that was cut off, a bare
@@ -16,8 +20,8 @@ export async function readJsonBody<T = unknown>(response: Response): Promise<T> 
     // A time limit or a cancelled read keeps its own name: it is told apart from this.
     const name = (cause as { name?: unknown } | null)?.name;
     if (name === 'AbortError' || name === 'TimeoutError') throw cause;
-    throw new Error(i18n.t('common:loadErrors.invalidResponse'), { cause });
+    throw unreadable(cause);
   }
-  if (body === null || body === undefined) throw new Error(i18n.t('common:loadErrors.invalidResponse'));
+  if (body === null || body === undefined) throw unreadable();
   return body as T;
 }

@@ -818,7 +818,7 @@
     "avgBootTime": "Tiempo promedio de arranque",
     "fastestBoot": "Arranque más rápido",
     "slowestBoot": "Arranque más lento",
-    "bootsTracked": "Botas rastreadas",
+    "bootsTracked": "Arranques registrados",
     "bootTimeTrend": "Tendencia del tiempo de arranque",
     "startupItemsLatestBoot": "Elementos de inicio (último arranque)",
     "name": "Nombre",
@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Vista previa de limpieza",
     "refresh": "Actualizar",
     "openFileManager": "Abrir Administrador de archivos",
-    "scanRunning": "Escaneo en curso ({{status}})",
+    "scanState": {
+      "waiting": "El escaneo espera al dispositivo.",
+      "running": "El escaneo se está ejecutando en el dispositivo.",
+      "completed": "Escaneo terminado. Cargando el resultado…",
+      "failed": "El escaneo falló.",
+      "cancelled": "Escaneo cancelado.",
+      "timeout": "Se agotó el tiempo del escaneo."
+    },
     "partialScanResult": "Resultado del escaneo parcial",
     "noFilesystemSnapshotYetRunAnalyze": "Aún no hay una instantánea de este volumen. Ejecute Analizar ahora para escanearlo.",
     "lastScan": "Último escaneo",
@@ -2349,7 +2356,8 @@
     "endDate": "Fecha de finalización",
     "timeZoneOfDevice": "Las horas están en la zona horaria del dispositivo: {{zone}}",
     "deviceLogs": "Registros de dispositivos",
-    "s": "s",
+    "logCount_one": "{{formatted}} registro",
+    "logCount_other": "{{formatted}} registros",
     "loadingDeviceLogs": "Cargando registros del dispositivo...",
     "noLogsMatchTheSelectedFilters": "Ningún registro coincide con los filtros seleccionados.",
     "noDeviceLogsRecordedYet": "Aún no se han registrado registros del dispositivo.",
@@ -2480,10 +2488,10 @@
       },
       "macos": {
         "installedNativeEmpty": "No se informaron actualizaciones de Apple.",
-        "installedNativePrimaryColumn": "Actualizar",
+        "installedNativePrimaryColumn": "Actualización",
         "installedNativeTitle": "Actualizaciones de Apple instaladas",
         "pendingNativeEmpty": "No hay actualizaciones pendientes de Apple.",
-        "pendingNativePrimaryColumn": "Actualizar",
+        "pendingNativePrimaryColumn": "Actualización",
         "pendingNativeTitle": "Actualizaciones pendientes de Apple",
         "pendingThirdPartyEmpty": "No hay actualizaciones de paquetes pendientes.",
         "pendingThirdPartyPrimaryColumn": "Paquete",
@@ -2499,10 +2507,10 @@
       },
       "windows": {
         "installedNativeEmpty": "No se informaron actualizaciones de Windows.",
-        "installedNativePrimaryColumn": "Actualizar",
+        "installedNativePrimaryColumn": "Actualización",
         "installedNativeTitle": "Windows Update instaladas",
         "pendingNativeEmpty": "No hay Windows Update pendientes.",
-        "pendingNativePrimaryColumn": "Actualizar",
+        "pendingNativePrimaryColumn": "Actualización",
         "pendingNativeTitle": "Windows Update pendientes"
       }
     },
@@ -2510,6 +2518,7 @@
     "installPatchUserScopeTitle": "{{name}} está instalado en el perfil del usuario que inició sesión. Las apps por usuario aún no se pueden actualizar desde el contexto del sistema.",
     "installPatchTitle": "Instalar {{name}}",
     "loading": "Cargando estado del parche...",
+    "loadFailed": "No se pudo cargar el estado de los parches.",
     "notDownloadedTitle": "Aún no descargado: la instalación tardará más",
     "notices": {
       "installCommandEnded": "El comando de instalación terminó ({{status}}) antes de que el dispositivo informara un resultado. Consulte el historial de comandos del dispositivo para ver los detalles.",
@@ -3299,6 +3308,10 @@
       "bulkLockQueued_other": "{{action}} en cola para {{count}} dispositivos{{skippedTail}}. Vence en cada dispositivo que no se conecte en {{minutes}} minutos.",
       "bulkCommandFailed_one": "{{count}} falló: {{failureSummary}}",
       "bulkCommandFailed_other": "{{count}} fallaron: {{failureSummary}}",
+      "refusedStillSelected_one": "El que falló sigue seleccionado.",
+      "refusedStillSelected_other": "Los {{count}} que fallaron siguen seleccionados.",
+      "someRefusedStillSelected_one": "{{count}} de los {{failed}} que fallaron sigue seleccionado.",
+      "someRefusedStillSelected_other": "{{count}} de los {{failed}} que fallaron siguen seleccionados.",
       "bulkDecommissionAllFailed_one": "No se pudo quitar {{count}} dispositivo: {{devices}}",
       "bulkDecommissionAllFailed_other": "No se pudo quitar ninguno de los {{count}} dispositivos: {{devices}}",
       "bulkDecommissionFailed_one": "{{count}} dispositivo quitado; {{failed}} con error: {{devices}}",
@@ -3551,6 +3564,7 @@
     "searchNamed": "Buscar {{label}}…",
     "searchSoftware": "Buscar software...",
     "sites": "Sitios",
+    "softwareFailed": "No se pudieron cargar los programas. Cambia el nombre para volver a intentarlo.",
     "softwareLimit": "Se muestran hasta {{limit}} programas. Escribe más del nombre para encontrar otros.",
     "value": "Valor"
   },
@@ -3874,6 +3888,7 @@
       "navLabel": "Secciones de configuración del activo",
       "unsavedChanges": "Cambios sin guardar",
       "discardMessage": "Lo que ingresó en esta sección no se ha guardado. Si continúa, se pierde.",
+      "saveOrDiscardFirst": "Primero guarde o descarte sus cambios.",
       "refreshFailed": "Se guardó, pero no se pudo actualizar la página. Vuelve a cargarla para ver el cambio.",
       "sections": {
         "identity": "Identidad",
@@ -4381,7 +4396,12 @@
     "scanListEmpty": "Ningún dispositivo pertenece ahora a este conjunto.",
     "presetStale_one": "Último escaneo hace más de {{count}} día",
     "presetStale_other": "Último escaneo hace más de {{count}} días",
-    "neverScannedNeutralHint": "Breeze aún no sabe qué ejecutan estos dispositivos. Verifique que estén inscritos y en línea."
+    "neverScannedNeutralHint": "Breeze aún no sabe qué ejecutan estos dispositivos. Verifique que estén inscritos y en línea.",
+    "orgCount_one": "{{count}} organización",
+    "orgCount_other": "{{count}} organizaciones",
+    "searchOrgs": "Buscar organizaciones",
+    "orgsFound": "{{shown}} de {{total}} organizaciones",
+    "orgProducts": "Productos de {{name}}"
   },
   "uninstallState": {
     "pending": "Desinstalación del agente en cola — vence {{when}}",

@@ -539,6 +539,7 @@
       "selectedGroups": "{{count}} groups selected",
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
+      "groupOverLimit": "More than the {{max}} devices one request reaches",
       "dynamic": "Dynamic",
       "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
       "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
@@ -822,6 +823,7 @@
       "switching": "Switching…",
       "organizations": "Organizations",
       "noneAvailable": "No organizations available",
+      "notLoaded": "The organizations could not be loaded.",
       "status": {
         "active": "Active",
         "trial": "Trial",
@@ -839,6 +841,7 @@
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",
+      "unknown": "Unknown organization",
       "legacyFilterNotice": "Organization filtering now follows the header selector.",
       "recent": "Recent",
       "pane": {
@@ -1028,6 +1031,7 @@
       "pinSaveFailed": "Could not save your pinned pages",
       "containsCurrentPage": "Contains the current page",
       "pinHint": "Point to a page below to pin it.",
+      "apiUnavailable": "API unavailable",
       "approvalsUnknown": "Could not check for approvals",
       "alertsUnknown": "Could not check for alerts",
       "ticketsUnknown": "Could not check for tickets"
@@ -3552,6 +3556,9 @@
       "toolbarLabel": "Bulk actions",
       "more": "More bulk actions",
       "overCap": "{{action}} takes up to {{max}}; {{eligible}} are eligible. Narrow the filter.",
+      "overCapAll": "Actions that are off take up to {{max}}; {{eligible}} are eligible. Narrow the filter.",
+      "overCapRest": "Actions that are off without a reason beside them take up to {{max}}; {{eligible}} are eligible. Narrow the filter.",
+      "offReason": "Actions that are off: {{reason}}",
       "belowMin": "{{action}} needs at least {{min}} eligible.",
       "noneEligible": "{{action}} does not apply to any selected row.",
       "skipped": "{{skipped}} of {{selected}} selected will be skipped.",
@@ -3847,7 +3854,9 @@
     "forbidden": "You do not have permission to view this data.",
     "tooManyRequests": "Too many requests — please wait a moment and retry.",
     "server": "Server error — please try again later.",
-    "invalidResponse": "Received an invalid response from the server."
+    "invalidResponse": "Received an invalid response from the server.",
+    "name": "Name could not be loaded",
+    "timeout": "No answer came within the time limit. Try again."
   },
   "aiToolNames": {
     "operator_plan": "AI Task Plan",

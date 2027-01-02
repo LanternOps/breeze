@@ -19,6 +19,7 @@ import { STATUS_ROLES, type QuoteDetail as QuoteDetailData, resolveQuoteOrgName 
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { UnsavedDraft, type DraftState } from '../shared/draftWork';
+import { betterAhead, serverAhead, type ServerAhead } from '../shared/serverAhead';
 import { useStaleRead } from '../shared/useStaleRead';
 import type { DropRemovals, SendRemovals } from '../shared/pendingRemovals';
 import { useHashState } from '@/lib/useHashState';
@@ -102,6 +103,8 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
   // may call setDetail (see useStaleRead).
   const { stale, readingSaved, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
+  // The moment of a scheduled send is the server's; the clock here can be wrong by minutes.
+  const [server, setServer] = useState<ServerAhead>({ ahead: null, doubted: null });
 
   // A `quiet` reload (after an inline edit) refetches without leaving the page,
   // so the editor stays mounted — a loading state would remount the form and
@@ -128,7 +131,11 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
     };
     try {
       if (!quiet) setStatus('loading');
+      const askedAt = performance.now();
       const res = await fetchWithAuth(`/quotes/${id}`);
+      // Now, and not after the body, which has its own way.
+      const ahead = serverAhead(res);
+      const tookMs = performance.now() - askedAt;
       // The redirect to /login IS the feedback for an expired session (same
       // contract runAction follows), so this counts as handled, not as a stale
       // view the caller should warn about on top of a navigation.
@@ -140,6 +147,7 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
       // dropping this payload is the correct outcome, and the view IS fresh — the
       // newer response made it so — so report success rather than a false alarm.
       if (!reads.accept(seq)) return true;
+      setServer((known) => betterAhead(known, ahead, tookMs));
       setDetail(body.data);
       setStatus('ready');
       return true;
@@ -209,7 +217,7 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
           dialog. Drafts open on the Editor tab, so this rides above every tab
           rather than living in QuoteDetail. */}
       {detail.revisionOf && isDraft && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="quote-workspace-revision-banner">
+        <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="quote-workspace-revision-banner">
           {t('quotes.workspace.revisionBanner', { number: detail.revisionOf.quoteNumber ?? '' })}
         </div>
       )}
@@ -258,7 +266,7 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
                   <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
                 )}
                 <WispTalkButton kind="quote" id={quote.id} orgId={quote.orgId} label={quote.quoteNumber ?? (quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-                <QuoteActions detail={d} onChanged={reload} onDocumentDone={documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} sendRemovals={flushEditorPendingDeletes} stale={stale !== null} />
+                <QuoteActions detail={d} onChanged={reload} onDocumentDone={documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} sendRemovals={flushEditorPendingDeletes} stale={stale !== null} serverAheadMs={server.ahead ?? 0} />
               </>
             ),
           };

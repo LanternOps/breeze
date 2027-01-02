@@ -165,19 +165,16 @@ describe('Overview: revoking an active elevation', () => {
     expect(screen.getByTestId('pam-decision-act-1')).toHaveTextContent('Not confirmed by the device yet');
   });
 
-  it('a late answer does not close the question about another elevation', async () => {
-    server.active = [elevation, { ...elevation, id: 'act-2' }];
+  it('the question stays while it is sent, so that a late answer finds no question about another elevation', async () => {
     const late = deferred<Response>();
     revokeAnswer = () => late.promise;
     render(<PamOverviewTab liveTick={0} />);
     await revoke();
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByTestId('pam-active-revoke-act-2'));
-    fireEvent.change(await screen.findByTestId('pam-revoke-reason'), { target: { value: 'Second' } });
+    expect(screen.getByTestId('pam-revoke-reason')).toBeInTheDocument();
     late.resolve(answer({ success: true, id: 'act-1', status: 'revoked', enforcementStatus: 'cleanup_pending' }));
     await settle();
-    expect(screen.getByTestId('pam-revoke-reason')).toHaveValue('Second');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('nothing stays once the page is refused', async () => {

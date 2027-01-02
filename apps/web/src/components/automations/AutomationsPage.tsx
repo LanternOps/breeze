@@ -207,6 +207,7 @@ function JobTabs({ tab, onChange }: { tab: JobTab; onChange: (tab: JobTab) => vo
         <button
           key={key}
           type="button"
+          data-print={tab === key ? 'keep' : undefined}
           onClick={() => onChange(key)}
           aria-current={tab === key ? 'page' : undefined}
           data-testid={`automations-tab-${key}`}

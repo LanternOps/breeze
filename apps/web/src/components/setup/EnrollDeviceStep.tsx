@@ -397,8 +397,8 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
 
           {/* Generated link display */}
           {generatedLink && (
-            <div className="rounded-md border border-green-500/40 bg-green-500/10 p-3 space-y-2">
-              <p className="text-xs font-medium text-green-700 dark:text-green-300">
+            <div className="rounded-md border border-success/40 bg-success/10 p-3 space-y-2">
+              <p className="text-xs font-medium text-success-ink">
                 {t('setup.enroll.shareLinkDescription')}
               </p>
               <div className="flex items-center gap-2">
@@ -418,7 +418,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
                   {linkCopied ? t('setup.common.copied') : t('setup.common.copy')}
                 </button>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-foreground/70 dark:text-muted-foreground">
                 {t('setup.enroll.linkValidity', { count: deviceCount })}{' '}
                 {t('setup.enroll.noLoginRequired')}
               </p>
@@ -428,13 +428,13 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
 
           {/* Errors */}
           {downloadError && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
               {downloadError}
               <button type="button" onClick={handleDownload} className="ml-2 underline hover:no-underline">{t('setup.common.retry')}</button>
             </div>
           )}
           {linkError && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
               {linkError}
               <button type="button" onClick={handleGenerateLink} className="ml-2 underline hover:no-underline">{t('setup.common.retry')}</button>
             </div>
@@ -442,7 +442,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
 
           {/* Success */}
           {downloadSuccess && (
-            <div className="rounded-md border border-green-500/40 bg-green-500/10 p-3 text-sm text-green-700 dark:text-green-300">
+            <div className="rounded-md border border-success/40 bg-success/10 p-3 text-sm text-success-ink">
               {t('setup.enroll.downloadSuccess', { count: deviceCount })}
             </div>
           )}
@@ -476,7 +476,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
                   <span className="text-sm text-muted-foreground">{t('setup.enroll.cli.generatingToken')}</span>
                 </div>
               ) : tokenError ? (
-                <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
                   {tokenError}
                   <button
                     type="button"
@@ -571,10 +571,10 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
       )}
 
       {/* Token expiration notice */}
-      <div className="rounded-md border border-blue-500/40 bg-blue-500/10 px-4 py-3 text-sm">
+      <div className="rounded-md border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
         <div className="flex gap-2">
-          <Info className="h-4 w-4 mt-0.5 shrink-0 text-blue-600" />
-          <p className="text-blue-700 dark:text-blue-300 text-xs">
+          <Info className="h-4 w-4 mt-0.5 shrink-0 text-primary-ink" />
+          <p className="text-primary-ink text-xs">
             {t('setup.enroll.expirationNotice')}{' '}
             <span className="font-medium">{t('setup.enroll.enrollmentKeysPath')}</span>{' '}
             {t('setup.enroll.afterSetup')}

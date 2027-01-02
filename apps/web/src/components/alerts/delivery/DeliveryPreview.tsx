@@ -59,10 +59,12 @@ export default function DeliveryPreview({ orgId, severity, kind, siteId, monitor
     : answer.source === 'default_row'
       ? (answer.description.owner === 'partner' ? 'partnerDefault' : 'orgDefault')
       : answer.source === 'none' ? 'everythingElse' : 'monitorOverride';
+  // The default row is stored under an English name: it has the word of the row in the list.
+  const ruleName = answer.source === 'default_row' ? t('editor.deliveryPreview.everythingElse') : answer.routingRuleName ?? '';
   const escalation = escalationOverride ?? answer.description.escalationPolicy;
   return <div className="space-y-1 [overflow-wrap:anywhere] rounded-md border bg-muted/20 p-3 text-sm" data-testid="delivery-preview-result" aria-live="polite">
     <p>{t('editor.deliveryPreview.destination', { severity: t(/* i18n-dynamic */ `severities.${severity}`), channels })}</p>
-    <p className="text-muted-foreground">{t(/* i18n-dynamic */ `editor.deliveryPreview.${sourceKey}`, { name: answer.routingRuleName ?? '' })}</p>
+    <p className="text-muted-foreground">{t(/* i18n-dynamic */ `editor.deliveryPreview.${sourceKey}`, { name: ruleName })}</p>
     {escalation && <p>{t('editor.deliveryPreview.escalation', { name: escalation.name })}</p>}
     <ul data-testid="delivery-preview-skipped">{answer.skippedChannelIds.map(channel => {
       const name = [...knownChannels, ...answer.description.channels].find(known => known.id === channel.id)?.name;
