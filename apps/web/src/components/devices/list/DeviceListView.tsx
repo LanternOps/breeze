@@ -281,7 +281,7 @@ export interface DeviceListViewProps {
    */
   onSelectionChange?: (selection: ListToolbarSelection | null) => void;
   /** Value pickers and the software search of the filter toolbar. */
-  toolbarOptions?: Pick<DeviceFilterToolbarProps, 'orgs' | 'sites' | 'groups' | 'softwareOptions' | 'onSoftwareSearch'>;
+  toolbarOptions?: Pick<DeviceFilterToolbarProps, 'orgs' | 'sites' | 'groups' | 'softwareOptions' | 'softwareFailed' | 'onSoftwareSearch'>;
   /** Review a reviewed device group the list is filtered to (the Devices page). */
   groupReview?: boolean;
   /** Drawn at the end of the toolbar row (the Devices page's list and grid toggle). */

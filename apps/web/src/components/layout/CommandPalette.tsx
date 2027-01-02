@@ -422,6 +422,9 @@ const NO_ANSWER: SearchAnswer = {
   key: '', loading: false, error: null, results: [], lateDevices: [], lookup: 'idle', flowsFailed: false, more: []
 };
 
+/** The row that opens a kind's list (`lib/paletteMore`): no result itself. */
+const isMoreRow = (item: CommandItem) => item.key.startsWith('more:');
+
 const answerKey = (text: string, orgId: string | null, narrowed: boolean) => JSON.stringify([text, orgId, narrowed]);
 
 const pathnameOf = (path: string) => path.split('?')[0]!;
@@ -958,15 +961,21 @@ export default function CommandPalette() {
       }
     });
 
+    const late = lateDevices.map(toItem);
+    const foundByMac = [...results, ...lateDevices].some((result) => result.match?.field === 'macAddress');
     // The last row of a kind of which there is more: its list, with this search.
     more.forEach((kind) => {
       const href = listWithSearch(kind, trimmedQuery);
       if (!href || (kind === 'tickets' && !showTickets)) return;
+      // Found later, they have a section of their own; found with the names, one row is for both.
+      const byIdentifier = kind === 'identifiers';
+      if (byIdentifier && (foundByMac || (late.length === 0 && more.includes('devices')))) return;
+      const rows = !byIdentifier ? grouped[kind as SearchCategory] : late.length > 0 ? late : grouped.devices;
       // A list shows the header's customer; this search covered all of them.
       const inAll = canNarrow && !narrowed && kind !== 'organizations';
-      grouped[kind as SearchCategory].push({
+      rows.push({
         key: `more:${kind}`,
-        title: t(/* i18n-dynamic */ `layout.search.more.${kind}`, { text: trimmedQuery }),
+        title: t(/* i18n-dynamic */ `layout.search.more.${byIdentifier ? 'devices' : kind}`, { text: trimmedQuery }),
         description: inAll ? t('layout.org.allOrganizations') : undefined,
         href,
         onSelect: inAll ? () => void openInAllOrganizations(href, t('layout.org.toast.showingAll')) : undefined,
@@ -977,7 +986,7 @@ export default function CommandPalette() {
 
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
-    return { resultItemsByCategory: grouped, lateDeviceItems: lateDevices.map(toItem) };
+    return { resultItemsByCategory: grouped, lateDeviceItems: late };
   }, [results, lateDevices, more, trimmedQuery, canNarrow, offersFlows, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
@@ -1042,7 +1051,9 @@ export default function CommandPalette() {
           labelKey: SECTION_LABEL_KEYS[category],
           icon: CATEGORY_CONFIG[category].icon,
           items,
-          cut: more.includes(category === 'devices' && lateDeviceItems.length === 0 ? 'identifiers' : category) && !items.some((item) => item.key === `more:${category}`)
+          // The row of the tickets opens only the open ones.
+          cut: (category === 'tickets' || !items.some(isMoreRow))
+            && (more.includes(category) || (category === 'devices' && lateDeviceItems.length === 0 && more.includes('identifiers')))
         });
       });
       // Last, because it arrives last: nothing the user reads or has marked moves.
@@ -1051,7 +1062,7 @@ export default function CommandPalette() {
         label: 'Devices by address or serial number',
         icon: Monitor,
         items: lateDeviceItems,
-        cut: more.includes('identifiers')
+        cut: more.includes('identifiers') && !lateDeviceItems.some(isMoreRow)
       });
     }
 
@@ -1338,7 +1349,7 @@ export default function CommandPalette() {
                     </div>
                     {section.cut && (
                       <div id={`${listId}-cut-${section.id}`} role="presentation" className="px-5 pb-3 text-xs text-muted-foreground">
-                        {t('layout.search.more.first', { shown: section.items.filter((item) => !item.subResult).length })}
+                        {t('layout.search.more.first', { shown: section.items.filter((item) => !item.subResult && !isMoreRow(item)).length })}
                       </div>
                     )}
                   </div>
@@ -1351,8 +1362,8 @@ export default function CommandPalette() {
                 <div role="status" data-testid="palette-lookup-status" className="sr-only">
                   {lookupState === 'pending'
                     ? t('layout.search.searchingIdentifiers')
-                    : lateDeviceItems.length > 0
-                      ? `${t('layout.search.sections.devices-by-identifier')}: ${lateDeviceItems.length}`
+                    : lateDevices.length > 0
+                      ? `${t('layout.search.sections.devices-by-identifier')}: ${lateDevices.length}`
                       : null}
                 </div>
               )}

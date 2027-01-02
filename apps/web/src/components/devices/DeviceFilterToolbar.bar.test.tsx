@@ -182,6 +182,13 @@ describe('the device pickers', () => {
     fireEvent.click(screen.getByTestId('filter-chip-apply'));
     expect(screen.getByTestId('filter-chip-software.installed')).toHaveTextContent('Software installed: any of 7-Zip');
   });
+
+  it('says when the software on the server could not be read', () => {
+    render(<Host softwareOptions={[]} softwareFailed onSoftwareSearch={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId('filter-add-field-software.installed'));
+    expect(screen.getByText(/The programs could not be loaded/)).toBeInTheDocument();
+  });
 });
 
 describe('the count of matching devices', () => {

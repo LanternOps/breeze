@@ -9,7 +9,8 @@ const { applyOrgSwitch } = vi.hoisted(() => ({ applyOrgSwitch: vi.fn(async (..._
 vi.mock('./orgSwitch', async (importOriginal) => ({ ...(await importOriginal<typeof import('./orgSwitch')>()), applyOrgSwitch }));
 
 import { listWithSearch, openInAllOrganizations, pickMore } from './paletteMore';
-import { orgSwitchKeptHash } from './orgSwitch';
+import { keepHashAcrossOrgSwitch, orgSwitchKeptHash } from './orgSwitch';
+import { guardUnsavedWork } from './unsavedWork';
 
 const TEXT = '#Ä & b, 100%=x';
 const hashOf = (href: string) => href.slice(href.indexOf('#'));
@@ -18,6 +19,7 @@ describe('listWithSearch', () => {
   // Read back with the parser of the page itself, so that the two cannot drift.
   it.each([
     ['devices', '/devices'],
+    ['identifiers', '/devices'],
     ['scripts', '/scripts'],
     ['sites', '/sites'],
     ['organizations', '/organizations'],
@@ -54,7 +56,7 @@ describe('listWithSearch', () => {
     expect(parseQueueHash(hashOf(href))).toMatchObject({ queue: 'open', search: TEXT, selection: null });
   });
 
-  it.each(['flows', 'identifiers', 'something-new'])('has no such list for %s', (kind) => {
+  it.each(['flows', 'something-new'])('has no such list for %s', (kind) => {
     expect(listWithSearch(kind, TEXT)).toBeNull();
   });
 });
@@ -84,5 +86,24 @@ describe('openInAllOrganizations', () => {
     expect(applyOrgSwitch).toHaveBeenCalledExactlyOnceWith(null, 'Showing all');
     expect(kept).toBe('q=a%20b');
     expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('leaves the page its own kept address when the person stays with unsaved work', async () => {
+    window.history.replaceState(null, '', '/tickets#q=old');
+    const { applyOrgSwitch: realSwitch } = await vi.importActual<typeof import('./orgSwitch')>('./orgSwitch');
+    applyOrgSwitch.mockImplementationOnce((orgId, message) => realSwitch(orgId as null, message as string));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const releasePage = keepHashAcrossOrgSwitch(() => window.location.hash);
+    const saved = guardUnsavedWork({ dirty: () => true, question: () => 'Leave?' });
+    try {
+      await openInAllOrganizations('/tickets#queue=open&q=new', 'Showing all');
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(window.location.hash).toBe('#q=old');
+      expect(orgSwitchKeptHash()).toBe('q=old');
+    } finally {
+      saved();
+      releasePage();
+      confirm.mockRestore();
+    }
   });
 });
