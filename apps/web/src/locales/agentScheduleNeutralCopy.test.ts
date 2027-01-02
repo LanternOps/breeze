@@ -19,5 +19,6 @@ it.each(Object.entries(SWEEP))('%s: the sentences on schedules name no kind of s
   const { schedules } = JSON.parse(readFileSync(join(process.cwd(), 'src/locales', locale, 'settings.json'), 'utf8')).aiAgentsPage;
   // The pattern is the word this language uses for a sweep.
   expect(JSON.stringify(schedules)).toMatch(sweep);
-  for (const key of ['description', 'partnerOnly', 'loadFailed', 'empty']) expect(schedules[key], key).not.toMatch(sweep);
+  for (const key of ['description', 'partnerOnly', 'loadFailed', 'empty', 'tightenOnly', 'lastRun']) expect(schedules[key], key).not.toMatch(sweep);
+  expect(schedules.errors.agentNotPartnerWide).not.toMatch(sweep);
 });
