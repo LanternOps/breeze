@@ -1409,6 +1409,21 @@ describe('POST /:id/viewer/end — the viewer hang-up records operator_ended (#1
     );
   });
 
+  it('asks for the authority to end, which an offline device does not take away (#14991)', async () => {
+    const res = await endRequest();
+    expect(res.status).toBe(200);
+    expect(authorizeLiveRemoteSessionAccessMock).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: SESSION_ID, sessionType: 'desktop' }), 'end',
+    );
+  });
+
+  it('refuses when the session has been closed for viewers', async () => {
+    vi.mocked(isViewerSessionRevoked).mockResolvedValueOnce(true);
+    const res = await endRequest();
+    expect(res.status).toBe(401);
+    expect(endRemoteSessionAsOperatorMock).not.toHaveBeenCalled();
+  });
+
   it('refuses a request with no viewer token', async () => {
     const res = await endRequest({});
     expect(res.status).toBe(401);
@@ -1455,7 +1470,7 @@ describe('POST /:id/viewer/end — the viewer hang-up records operator_ended (#1
     ['session_not_owned', 403],
     ['user_inactive', 403],
     ['policy_denied', 403],
-    ['device_offline', 503],
+    ['authorization_unavailable', 503],
   ] as const)('refuses when live authorization denies with %s', async (reason, status) => {
     authorizeLiveRemoteSessionAccessMock.mockResolvedValue({ ok: false, status, reason });
     const res = await endRequest();
