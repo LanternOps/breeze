@@ -1464,6 +1464,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a eu lieu. L'envoi attend que le devis ait été relu.",
+      "sendNotSent": "Aucune réponse n'est revenue. Le devis a été relu : il n'a pas été envoyé et aucun envoi n'est en attente.",
+      "resendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si cette copie a été envoyée, et le devis ne l'indique pas. Demandez au client avant d'en envoyer une autre.",
       "cloneDialog": {
         "companyLabel": "Entreprise",
         "confirm": "Créer la copie",

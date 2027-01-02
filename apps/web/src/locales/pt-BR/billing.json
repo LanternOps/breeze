@@ -1464,6 +1464,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se isto foi enviado. O envio aguarda até que a cotação seja lida novamente.",
+      "sendNotSent": "Nenhuma resposta chegou. A cotação foi lida novamente: ela não foi enviada e não há nenhum envio pendente.",
+      "resendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se esta cópia foi enviada, e a cotação não mostra isso. Pergunte ao cliente antes de enviar outra.",
       "cloneDialog": {
         "companyLabel": "Empresa",
         "confirm": "Criar cópia",

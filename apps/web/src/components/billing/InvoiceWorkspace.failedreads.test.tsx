@@ -264,8 +264,8 @@ describe('InvoiceWorkspace — an invoice that may be old is not issued or sent'
     const notice = await screen.findByTestId('invoice-stale');
     await waitFor(() => expect(screen.getByTestId('invoice-issue-send')).not.toHaveTextContent('Issuing'));
     const send = screen.getByTestId('invoice-issue-send');
-    expect(send).toBeDisabled();
-    expect(screen.getByTestId('invoice-issue')).toBeDisabled();
+    expect(send).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('invoice-issue')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('invoice-actions-stale-hint')).toHaveTextContent('may already have been issued or sent');
     expect(send).toHaveAccessibleDescription(/may already have been issued or sent/);
     expect(posts('/invoices/inv-1/send')).toHaveLength(1);
@@ -289,7 +289,25 @@ describe('InvoiceWorkspace — an invoice that may be old is not issued or sent'
     expect(screen.getByTestId('invoice-resend')).toBeDisabled();
     await act(async () => answer(json(null, 500)));
     expect(await screen.findByTestId('invoice-actions-stale-hint')).toBeInTheDocument();
-    expect(screen.getByTestId('invoice-resend')).toBeDisabled();
+    expect(screen.getByTestId('invoice-resend')).toHaveAttribute('aria-disabled', 'true');
+    expect(posts('/invoices/inv-1/send')).toHaveLength(1);
+  });
+
+  it.each(['online', 'focus'])('reads the invoice again by itself (%s), and never says that a lost send failed', async (event) => {
+    server.detail = invoice({ sentAt: null });
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-resend');
+    server.mutation = async () => { server.detailRead = async () => json(null, 500); throw new TypeError('network'); };
+    await compose('invoice-resend', 'invoice-send-confirm');
+    expect(await screen.findByTestId('invoice-stale')).toBeInTheDocument();
+    const said = vi.mocked(showToast).mock.calls.map(([x]) => x.message);
+    expect(said).toHaveLength(1);
+    expect(said[0]).not.toMatch(/could not|failed/i);
+
+    server.detail = invoice();
+    server.detailRead = async () => json({ data: server.detail });
+    await act(async () => { window.dispatchEvent(new Event(event)); });
+    await waitFor(() => expect(screen.queryByTestId('invoice-stale')).toBeNull());
     expect(posts('/invoices/inv-1/send')).toHaveLength(1);
   });
 

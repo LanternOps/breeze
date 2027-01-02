@@ -152,7 +152,7 @@ describe('QuoteWorkspace when the quote cannot be read again', () => {
   it('holds Send after a customer change whose re-read failed, and fills in the new customer after Retry', async () => {
     const state = await changeCustomer(() => json({ data: {} }), async () => json({}, false));
     const notice = await screen.findByTestId('quote-stale');
-    await waitFor(() => expect(screen.getByTestId('quote-send')).toBeDisabled());
+    await waitFor(() => expect(screen.getByTestId('quote-send')).toHaveAttribute('aria-disabled', 'true'));
     expect(screen.getByTestId('quote-actions-stale-hint')).toHaveTextContent('may have changed');
     expect(screen.getByTestId('quote-send')).toHaveAccessibleDescription(/may have changed/);
     expect(screen.getByTestId('quote-accept-on-behalf')).toBeDisabled();
@@ -160,7 +160,7 @@ describe('QuoteWorkspace when the quote cannot be read again', () => {
 
     state.read = async () => json({ data: draftOf('org-2') });
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByTestId('quote-send')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('quote-send')).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(screen.getByTestId('quote-send'));
     await waitFor(() => expect(screen.getByTestId('quote-send-to')).toHaveValue('new@customer.example'));
     orgs.list = [];
@@ -208,10 +208,10 @@ describe('QuoteWorkspace when the quote cannot be read again', () => {
   it('holds an open message whose quote could not be read again, with Retry in the dialog', async () => {
     const state = await loseSend(async () => json({}, false));
     const held = await screen.findByTestId('quote-send-stale');
-    expect(screen.getByTestId('quote-send-confirm')).toBeDisabled();
+    expect(screen.getByTestId('quote-send-confirm')).toHaveAttribute('aria-disabled', 'true');
     state.read = async () => json({ data: draftOf('org-1') });
     fireEvent.click(within(held).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByTestId('quote-send-confirm')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('quote-send-confirm')).not.toHaveAttribute('aria-disabled'));
     expect(screen.getByTestId('quote-send-to')).toHaveValue('ap@customer.example');
     expect(state.posts).toBe(1);
   });
@@ -232,7 +232,7 @@ describe('QuoteWorkspace when the quote cannot be read again', () => {
     await resend();
     await screen.findByTestId('quote-stale');
     await waitFor(() => expect(screen.getByTestId('quote-actions-stale-hint')).toBeInTheDocument());
-    expect(screen.getByTestId('quote-resend')).toBeDisabled();
+    expect(screen.getByTestId('quote-resend')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('takes back "went through" when a later change is refused', async () => {

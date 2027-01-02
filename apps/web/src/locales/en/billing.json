@@ -1464,6 +1464,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "No answer came back, so it is not known whether this was sent. Sending waits until the quote has been read again.",
+      "sendNotSent": "No answer came back. The quote was read again: it was not sent, and no send is waiting.",
+      "resendNotKnown": "No answer came back, so it is not known whether this copy was sent, and the quote does not show it. Ask the customer before you send another one.",
       "cloneDialog": {
         "companyLabel": "Company",
         "confirm": "Create clone",

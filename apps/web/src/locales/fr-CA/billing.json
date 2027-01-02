@@ -1464,6 +1464,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a eu lieu. L'envoi attend que la soumission ait été relue.",
+      "sendNotSent": "Aucune réponse n'est revenue. La soumission a été relue : elle n'a pas été envoyée et aucun envoi n'est en attente.",
+      "resendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si cette copie a été envoyée, et la soumission ne l'indique pas. Demandez au client avant d'en envoyer une autre.",
       "cloneDialog": {
         "companyLabel": "Entreprise",
         "confirm": "Créer la copie",

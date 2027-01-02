@@ -1464,6 +1464,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gesendet wurde. Das Senden wartet, bis das Angebot erneut gelesen wurde.",
+      "sendNotSent": "Es kam keine Antwort. Das Angebot wurde erneut gelesen: Es wurde nicht gesendet, und es steht kein Versand aus.",
+      "resendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob diese Kopie gesendet wurde, und das Angebot zeigt es nicht an. Fragen Sie den Kunden, bevor Sie eine weitere senden.",
       "cloneDialog": {
         "companyLabel": "Unternehmen",
         "confirm": "Kopie erstellen",

@@ -1464,6 +1464,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Yanıt gelmediği için bunun gönderilip gönderilmediği bilinmiyor. Teklif yeniden okunana kadar gönderme bekletilir.",
+      "sendNotSent": "Yanıt gelmedi. Teklif yeniden okundu: gönderilmedi ve bekleyen bir gönderim yok.",
+      "resendNotKnown": "Yanıt gelmediği için bu kopyanın gönderilip gönderilmediği bilinmiyor ve teklif bunu göstermiyor. Başka bir kopya göndermeden önce müşteriye sorun.",
       "cloneDialog": {
         "companyLabel": "Şirket",
         "confirm": "Klon oluştur",
