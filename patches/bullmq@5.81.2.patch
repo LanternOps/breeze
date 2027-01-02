@@ -11,6 +11,19 @@ index bfc0d5a3e661a29c1a29044b2872839fe1ea9495..a3eec20a1bad803c902f121e4a64ab0f
      try {
          if (opts.immediately) {
              return new Date().getTime();
+diff --git a/dist/cjs/classes/queue.js b/dist/cjs/classes/queue.js
+index 64dbf94732d49cf1f2a1a80535fd16aed56b5aaa..33fd34e7d5ec5dab83d874d5461ceeb8957b548f 100644
+--- a/dist/cjs/classes/queue.js
++++ b/dist/cjs/classes/queue.js
+@@ -76,7 +76,7 @@ class Queue extends queue_getters_1.QueueGetters {
+     get metaValues() {
+         var _a, _b, _c, _d;
+         return {
+-            'opts.maxLenEvents': (_d = (_c = (_b = (_a = this.opts) === null || _a === void 0 ? void 0 : _a.streams) === null || _b === void 0 ? void 0 : _b.events) === null || _c === void 0 ? void 0 : _c.maxLen) !== null && _d !== void 0 ? _d : 10000,
++            'opts.maxLenEvents': (_d = (_c = (_b = (_a = this.opts) === null || _a === void 0 ? void 0 : _a.streams) === null || _b === void 0 ? void 0 : _b.events) === null || _c === void 0 ? void 0 : _c.maxLen) !== null && _d !== void 0 ? _d : 1000,
+             version: `${this.libName}:${version_1.version}`,
+         };
+     }
 diff --git a/dist/cjs/classes/redis-connection.js b/dist/cjs/classes/redis-connection.js
 index c666e2befd693a6f322b1cc1db9682084f99967f..5db342a8c38f203c648c775e0a861db563eed4d2 100644
 --- a/dist/cjs/classes/redis-connection.js
@@ -63,6 +76,19 @@ index 1b377879fdfc15d33132a1e25e1aa7e93429c16b..07feb1b20764ac00be91fbe19d1fdeef
      try {
          if (opts.immediately) {
              return new Date().getTime();
+diff --git a/dist/esm/classes/queue.js b/dist/esm/classes/queue.js
+index 51d88c4004cb178dd3ffc0da5967a66c51bef1d3..edc393483564e5884973ca4ea1a31384a1020525 100644
+--- a/dist/esm/classes/queue.js
++++ b/dist/esm/classes/queue.js
+@@ -73,7 +73,7 @@ export class Queue extends QueueGetters {
+     get metaValues() {
+         var _a, _b, _c, _d;
+         return {
+-            'opts.maxLenEvents': (_d = (_c = (_b = (_a = this.opts) === null || _a === void 0 ? void 0 : _a.streams) === null || _b === void 0 ? void 0 : _b.events) === null || _c === void 0 ? void 0 : _c.maxLen) !== null && _d !== void 0 ? _d : 10000,
++            'opts.maxLenEvents': (_d = (_c = (_b = (_a = this.opts) === null || _a === void 0 ? void 0 : _a.streams) === null || _b === void 0 ? void 0 : _b.events) === null || _c === void 0 ? void 0 : _c.maxLen) !== null && _d !== void 0 ? _d : 1000,
+             version: `${this.libName}:${version}`,
+         };
+     }
 diff --git a/dist/esm/classes/redis-connection.js b/dist/esm/classes/redis-connection.js
 index 41968a4d7aee8ae558711c9568c803c3620b555a..e61c35a090228a2fb8d15e121bf4813b6d32528d 100644
 --- a/dist/esm/classes/redis-connection.js
