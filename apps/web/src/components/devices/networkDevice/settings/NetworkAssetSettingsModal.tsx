@@ -5,7 +5,7 @@
 // a deep link from Discovery, and browser back/forward all agree.
 
 import { useTranslation } from 'react-i18next';
-import { Info, Link2, Radio, ShieldAlert } from 'lucide-react';
+import { Info, Link2, Radio, ShieldAlert, X } from 'lucide-react';
 
 import { useMayChange } from '@/components/settings/PermissionFieldset';
 import { Dialog } from '@/components/shared/Dialog';
@@ -70,9 +70,20 @@ export function NetworkAssetSettingsModal({
     >
       <div className="flex min-h-0 flex-1 flex-col" data-testid="network-asset-settings-modal">
         <div className="border-b px-5 py-4">
-          <h2 className="text-base font-semibold">
-            {t('networkDeviceDetailPage.settings.title', { name: displayName })}
-          </h2>
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="min-w-0 text-base font-semibold wrap-break-word">
+              {t('networkDeviceDetailPage.settings.title', { name: displayName })}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('common:actions.close')}
+              title={t('common:actions.close')}
+              className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
           {mayChange && (
             <p className="mt-0.5 text-xs text-muted-foreground">
               {t('networkDeviceDetailPage.settings.subtitle')}
