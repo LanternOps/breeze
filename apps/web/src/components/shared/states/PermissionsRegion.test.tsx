@@ -1,5 +1,5 @@
 /** The four places that wait for the permissions of the person: loading, a failed read, and what comes after. */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { JSX } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
@@ -99,6 +99,17 @@ describe.each(PLACES)('%s, while the permissions of the person are not known', (
     expect(account.reads).toBe(0);
     expect(screen.getByTestId(allowed)).toBeInTheDocument();
   });
+});
+
+it('the page that comes after a Retry keeps the keyboard too', async () => {
+  render(<QuickSupportPage />);
+  await answer();
+  const retry = screen.getByTestId('quick-support-error-retry');
+  retry.focus();
+  fireEvent.click(retry);
+  await answer(['*:*']);
+  expect(screen.getByTestId('quick-support-new')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Quick Support' })).toHaveFocus());
 });
 
 it('the remote page waits for the partner of the person too, but shows the devices at once', async () => {

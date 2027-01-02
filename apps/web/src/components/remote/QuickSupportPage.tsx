@@ -1102,12 +1102,12 @@ function QuickSupportSessions() {
 export default function QuickSupportPage() {
   const { t } = useTranslation('remote');
   const may = useMayQuickSupport();
-  if (may) return <QuickSupportSessions />;
   return (
-    <div className="space-y-6">
-      <PageHeader title={t('quickSupport.title')} description={t('quickSupport.subtitle')} />
+    <div className={may ? undefined : 'space-y-6'}>
+      {!may && <PageHeader title={t('quickSupport.title')} description={t('quickSupport.subtitle')} />}
+      {/* Around the page as well: after a Retry the keyboard goes on from its heading. */}
       <PermissionsRegion label={t('quickSupport.title')} pending={may === undefined} testId="quick-support">
-        <AccessDenied testId="quick-support-denied" />
+        {may ? <QuickSupportSessions /> : <AccessDenied testId="quick-support-denied" />}
       </PermissionsRegion>
     </div>
   );
