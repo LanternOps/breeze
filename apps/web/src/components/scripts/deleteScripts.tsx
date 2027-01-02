@@ -13,7 +13,7 @@ import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
-import { showBulkResult } from '../shared/list/bulkResultToast';
+import { showBulkResult, type BulkResultTicks } from '../shared/list/bulkResultToast';
 import { sendAfterUndo } from './sendAfterUndo';
 
 /** Said on `window` after a delete, for a list of scripts that is on screen: the page that asked can be gone by then. */
@@ -28,6 +28,9 @@ export const scriptBulkLabels = (t: TFunction<['scripts', 'common']>): Record<Sc
   PARTNER_WIDE_FORBIDDEN: t('scripts:scriptList.bulk.codes.PARTNER_WIDE_FORBIDDEN'),
   ACTIVE_EXECUTIONS: t('scripts:scriptList.bulk.codes.ACTIVE_EXECUTIONS'),
 });
+
+/** Nobody gets further with these by a second try. */
+export const SCRIPT_FINAL_CODES: readonly ScriptBulkCode[] = ['NOT_FOUND', 'SYSTEM_SCRIPT_READ_ONLY', 'PARTNER_WIDE_FORBIDDEN'];
 
 const toLogin = () => void navigateTo('/login', { replace: true });
 /** Who to tell how it ended for a script. */
@@ -44,13 +47,15 @@ interface DeleteOptions {
   t: TFunction<['scripts', 'common']>;
   /** Ticked rows: one request for all, answered for each. */
   bulk?: boolean;
+  /** Ticked rows: what becomes of their ticks when the answer comes. Without an answer they stay. */
+  finishTicks?: BulkResultTicks<ScriptBulkCode>['finish'];
   /** Undo was in time, or the request did not succeed: the scripts are still there. */
   onKept?: () => void;
   onDeleted?: () => void;
 }
 
 /** After the question was answered with yes. */
-export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, bulk = false, onKept, onDeleted }: DeleteOptions): void {
+export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, bulk = false, finishTicks, onKept, onDeleted }: DeleteOptions): void {
   const mine: ScriptToDelete[] = [];
   for (const script of scripts) {
     const waiting = underway.get(script.id);
@@ -76,8 +81,10 @@ export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, 
           errorFallback: t('scripts:scriptList.bulk.failed'),
           onUnauthorized: toLogin,
         });
-        gone = new Set(result.results.filter(({ outcome }) => outcome === 'succeeded').map(({ id }) => id));
-        showBulkResult(result, scriptBulkLabels(t), { action: 'deleted', nameOf: (id) => mine.find((script) => script.id === id)?.name });
+        gone = new Set(result.results.filter(({ outcome }) => outcome === 'succeeded' || outcome === 'unchanged').map(({ id }) => id));
+        showBulkResult(result, scriptBulkLabels(t), {
+          action: 'deleted', nameOf: (id) => mine.find((script) => script.id === id)?.name, final: SCRIPT_FINAL_CODES, finish: finishTicks,
+        });
       } else {
         await runAction({
           request: () => fetchWithAuth(`/scripts/${mine[0]!.id}`, { method: 'DELETE', keepalive: leaving }),

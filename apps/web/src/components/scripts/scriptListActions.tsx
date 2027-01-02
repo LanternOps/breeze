@@ -8,11 +8,11 @@ import { formatNumber } from '../../lib/i18n/format';
 import { Dialog } from '../shared/Dialog';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
-import { showBulkResult } from '../shared/list/bulkResultToast';
+import { finishIds, showBulkResult } from '../shared/list/bulkResultToast';
 import { opensPage } from '../shared/list/opensPage';
-import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import type { ActionTargets, ObjectAction, RowTicks } from '../shared/list/types';
 import { useListSetChange } from '../shared/list/useListSetChange';
-import { deleteScriptsAfterUndo, scriptBulkLabels, ScriptDeleteDialog } from './deleteScripts';
+import { deleteScriptsAfterUndo, SCRIPT_FINAL_CODES, scriptBulkLabels, ScriptDeleteDialog } from './deleteScripts';
 import { SCRIPT_LEGACY_KEYS } from './scriptFilterQuery';
 import type { Script } from './ScriptList';
 import { scriptLockText, useScriptOwnerLock } from './useScriptLock';
@@ -54,7 +54,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
 } {
   const { t } = useTranslation(['scripts', 'common']);
   const { scripts, categories, onRun, onDuplicate, onDelete, onChanged, onQuestion } = opts;
-  const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
+  const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[]; ticks?: RowTicks<unknown> } | null>(null);
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -96,6 +96,8 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       showBulkResult(result, scriptBulkLabels(t), {
         action: 'moved',
         nameOf: (id) => byId.get(id)?.name,
+        final: SCRIPT_FINAL_CODES,
+        finish: finishIds(asked?.ticks),
       });
       onChanged();
     } catch (err) {
@@ -110,18 +112,20 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
 
   const confirmDelete = () => {
     if (pending?.kind !== 'delete') return;
-    deleteScriptsAfterUndo(pending.ids.map((id) => ({ id, name: byId.get(id)?.name ?? '' })), { t, bulk: true });
+    deleteScriptsAfterUndo(pending.ids.map((id) => ({ id, name: byId.get(id)?.name ?? '' })), {
+      t, bulk: true, finishTicks: finishIds(pending.ticks),
+    });
     close();
   };
 
-  const ask = (kind: 'delete' | 'category', targets: Targets) => {
+  const ask = (kind: 'delete' | 'category', targets: Targets, ticks?: RowTicks<unknown>) => {
     setCategory('');
     // The bar counted only these, and hands over every ticked row.
     const ids = tickedIds(targets).filter((id) => {
       const script = byId.get(id);
       return !script || !ownerLock(script);
     });
-    setPending({ kind, ids });
+    setPending({ kind, ids, ticks });
   };
 
   const actions = useMemo<ObjectAction<Script, unknown>[]>(() => {
@@ -156,7 +160,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       maxTargets: SCRIPT_BULK_MAX,
       matching: false,
       surfaces: ['bulk'],
-      run: async (targets) => ask('category', targets),
+      run: async (targets, _rows, ticks) => ask('category', targets, ticks),
     });
     list.push({
       id: 'bulkDelete',
@@ -167,7 +171,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       matching: false,
       confirm: 'destructive',
       surfaces: ['bulk'],
-      run: async (targets) => ask('delete', targets),
+      run: async (targets, _rows, ticks) => ask('delete', targets, ticks),
     });
     return list;
   }, [t, byId, ofOwner, ownerLock, onRun, onDuplicate, onDelete]);

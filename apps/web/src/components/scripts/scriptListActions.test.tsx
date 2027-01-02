@@ -191,6 +191,53 @@ describe('useScriptListActions', () => {
     expect(showToastMock.mock.calls.map((c) => c[0]).some((t) => t.type === 'success' && t.message === '2 moved to the category')).toBe(true);
   });
 
+  describe('the ticks', () => {
+    const answer = bulkResult({
+      total: 4, succeeded: 1, unchanged: 1, skipped: 2, skippedReasons: { ACTIVE_EXECUTIONS: 1, NOT_FOUND: 1 },
+      results: [
+        { id: 's1', outcome: 'succeeded' }, { id: 's4', outcome: 'unchanged' },
+        { id: 's2', outcome: 'skipped', code: 'ACTIVE_EXECUTIONS' }, { id: 's3', outcome: 'skipped', code: 'NOT_FOUND' },
+      ],
+    });
+    const ids = ['s1', 's2', 's3', 's4'];
+    const lastToast = () => showToastMock.mock.lastCall![0];
+
+    it('after a delete only a script that can be tried again stays ticked, and the message says so', async () => {
+      fetchMock.mockResolvedValue(json(answer));
+      const finish = vi.fn(() => 1);
+      const { action, rerenderDialogs } = setup();
+      await act(async () => { await action('bulkDelete').run({ mode: 'ids', ids, facts: [] }, undefined, { finish }); });
+      rerenderDialogs();
+      await confirmDelete();
+      expect(finish).toHaveBeenCalledExactlyOnceWith({ rowIds: ['s1', 's4', 's3'] }, ['s2']);
+      expect(lastToast().detail).toMatch(/\(Other\).*1 of the 2 not done is still selected\.$/);
+    });
+
+    it('after a change of category too', async () => {
+      fetchMock.mockResolvedValue(json(answer));
+      const finish = vi.fn(() => 1);
+      const { action, rerenderDialogs } = setup();
+      await act(async () => { await action('changeCategory').run({ mode: 'ids', ids, facts: [] }, undefined, { finish }); });
+      rerenderDialogs();
+      fireEvent.change(screen.getByTestId('script-bulk-category-input'), { target: { value: 'security' } });
+      rerenderDialogs();
+      await act(async () => { fireEvent.click(screen.getByTestId('script-bulk-category-confirm')); });
+      expect(finish).toHaveBeenCalledExactlyOnceWith({ rowIds: ['s1', 's4', 's3'] }, ['s2']);
+      expect(lastToast().detail).toContain('1 of the 2 not done is still selected.');
+    });
+
+    it('a refused request and Undo take none', async () => {
+      fetchMock.mockResolvedValue(json({ error: 'Nope' }, 500));
+      const finish = vi.fn(() => 0);
+      const { action, rerenderDialogs } = setup();
+      await act(async () => { await action('bulkDelete').run({ mode: 'ids', ids, facts: [] }, undefined, { finish }); });
+      rerenderDialogs();
+      await confirmDelete();
+      expect(fetchMock).toHaveBeenCalled();
+      expect(finish).not.toHaveBeenCalled();
+    });
+  });
+
   it('keeps Change category disabled until a category is typed', async () => {
     const { action, rerenderDialogs } = setup();
     await act(async () => {

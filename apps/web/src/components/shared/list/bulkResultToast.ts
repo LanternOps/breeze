@@ -9,6 +9,7 @@ import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../Toast';
 import { namedLines, stillSelected } from './refusedRows';
+import type { RowTicks } from './types';
 
 /**
  * The counts of a bulk result, as contract C1 of the multi-select plan defines
@@ -130,6 +131,10 @@ export function bulkResultMessage<Code extends string, Id = string>(
     details,
   };
 }
+
+/** `finish` for the ticked rows an action was run on, whose ids are the items' ids. */
+export const finishIds = (ticks: Pick<RowTicks<unknown>, 'finish'> | undefined): BulkResultTicks<string>['finish'] =>
+  ticks && ((settled, refused) => ticks.finish({ rowIds: settled }, refused));
 
 /** Lets the done items go from the selection. Says how many of the refused are ticked still, or null for nothing to say. */
 export function finishTicks<Code extends string, Id = string>(
