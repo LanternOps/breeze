@@ -119,6 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Escolha uma organização para ver esta aba",
     "chooseOrgToAdd": "Escolha uma organização para adicionar um ativo de rede",
+    "addNeedsPermission": "Adicionar um ativo de rede exige permissão para editar dispositivos.",
     "chooseOrgToScan": "Escolha uma organização para iniciar uma varredura",
     "chooseOrgForUse": "Escolha uma organização para ver isto",
     "useUnknown": "Escolha uma organização para ver quem usa este modelo antes de excluí-lo",

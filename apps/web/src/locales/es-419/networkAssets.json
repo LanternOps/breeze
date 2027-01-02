@@ -119,6 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Elija una organización para ver esta pestaña",
     "chooseOrgToAdd": "Elija una organización para agregar un activo de red",
+    "addNeedsPermission": "Agregar un activo de red requiere permiso para editar dispositivos.",
     "chooseOrgToScan": "Elija una organización para iniciar una exploración",
     "chooseOrgForUse": "Elija una organización para verlo",
     "useUnknown": "Elija una organización para ver quién usa esta plantilla antes de eliminarla",

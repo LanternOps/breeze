@@ -8,6 +8,7 @@
 import { useTranslation } from 'react-i18next';
 import EmptyState from '../../shared/EmptyState';
 import { formatLastSeen } from '@/lib/formatTime';
+import { usePermissions } from '@/lib/permissions';
 import { formatPing } from '../../discovery/pingFormat';
 import { Section } from './primitives';
 import {
@@ -113,6 +114,8 @@ export function ReachabilityCard({
 }: ReachabilityCardProps) {
   const { t } = useTranslation('devices');
   const tf = t as unknown as TFn;
+  const mayCheck = usePermissions().can('devices', 'write'); // POST …/assets/:id/probe
+  const checking = probeState.checking || probeState.pending;
   const lines = detailLines(reachability, tf, timezone);
   const collectionSummary = formatCollectionSummary(collection, tf);
   const snmpFailing = reachability?.detail.snmp?.state === 'failing';
@@ -198,17 +201,17 @@ export function ReachabilityCard({
         )}
       </div>
 
-      <div className="mt-3 border-t pt-3">
-        <button
+      {(mayCheck || checking || probeState.errorCode) && <div className="mt-3 border-t pt-3">
+        {mayCheck && <button
           type="button"
           data-testid="network-detail-card-check-now"
-          disabled={probeState.checking || probeState.pending}
+          disabled={checking}
           onClick={() => void probeState.checkNow()}
           className="text-xs text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t('networkDeviceDetailPage.probe.checkNow')}
-        </button>
-        {(probeState.checking || probeState.pending) && (
+        </button>}
+        {checking && (
           <p className="mt-1 text-xs text-muted-foreground" role="status" data-testid="network-detail-card-probe-status">
             {t('networkDeviceDetailPage.probe.checking')}
           </p>
@@ -218,7 +221,7 @@ export function ReachabilityCard({
             {t(/* i18n-dynamic */ `networkDeviceDetailPage.probe.errors.${PROBE_ERROR_KEYS[probeState.errorCode]}`)}
           </p>
         )}
-      </div>
+      </div>}
     </Section>
   );
 }

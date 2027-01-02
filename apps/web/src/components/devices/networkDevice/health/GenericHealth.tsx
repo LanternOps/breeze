@@ -47,14 +47,14 @@ export function GenericHealth({
         <p className="text-sm text-muted-foreground" data-testid="network-detail-health-no-template">
           {t('networkDeviceDetailPage.health.noTemplate')}
         </p>
-        <button
+        {onSetUpMonitoring && <button
           type="button"
           data-testid="network-detail-health-pick-template"
           onClick={onSetUpMonitoring}
           className="mt-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t('networkDeviceDetailPage.health.pickTemplate')}
-        </button>
+        </button>}
       </Section>
     );
   }

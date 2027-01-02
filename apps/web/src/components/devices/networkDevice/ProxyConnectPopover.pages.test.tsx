@@ -9,7 +9,10 @@ import type { WebPage } from '@breeze/shared';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
 import { fetchWithAuth } from '../../../stores/auth';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

@@ -119,6 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Choisissez une organisation pour voir cet onglet",
     "chooseOrgToAdd": "Choisissez une organisation pour ajouter un actif réseau",
+    "addNeedsPermission": "Ajouter un actif réseau nécessite l’autorisation de modifier des appareils.",
     "chooseOrgToScan": "Choisissez une organisation pour lancer une analyse",
     "chooseOrgForUse": "Choisissez une organisation pour le voir",
     "useUnknown": "Choisissez une organisation pour voir qui utilise ce modèle avant de le supprimer",

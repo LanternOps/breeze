@@ -3839,6 +3839,7 @@
     "settings": {
       "title": "Einstellungen für {{name}}",
       "subtitle": "Verwalten Sie jeden Bereich unabhängig.",
+      "readOnly": "Sie können diese Einstellungen ansehen. Zum Ändern brauchen Sie die Berechtigung, Geräte zu bearbeiten.",
       "navLabel": "Bereiche der Asset-Einstellungen",
       "unsavedChanges": "Ungespeicherte Änderungen",
       "refreshFailed": "Gespeichert, aber die Seite konnte nicht aktualisiert werden. Laden Sie die Seite neu, um die Änderung zu sehen.",
@@ -3885,6 +3886,7 @@
         "addCheck": "Prüfung hinzufügen",
         "never": "nie",
         "leaveBlankToKeep": "Gespeichert — leer lassen, um den aktuellen Wert beizubehalten",
+        "stored": "Gespeichert",
         "snmpVersion": "SNMP-Version",
         "pollingInterval": "Abfrageintervall (Sekunden)",
         "community": "Community-String",
@@ -4065,6 +4067,7 @@
       "empty": {
         "title": "Es wird noch nichts überwacht",
         "titleWithCheck": "Keine SNMP-Integritätsdaten",
+        "checkActive": "Für dieses Asset ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst.",
         "descriptionWithCheck": "Für dieses Asset ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst. Aktivieren Sie SNMP, um zusätzlich Integritätsdaten zu erfassen.",
         "action": "Überwachung einrichten",
         "benefit": {

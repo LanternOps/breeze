@@ -3839,6 +3839,7 @@
     "settings": {
       "title": "{{name}} ayarları",
       "subtitle": "Her bölümü ayrı ayrı yönetin.",
+      "readOnly": "Bu ayarları görebilirsiniz. Değiştirmek için cihazları düzenleme izni gerekir.",
       "navLabel": "Varlık ayarları bölümleri",
       "unsavedChanges": "Kaydedilmemiş değişiklikler",
       "refreshFailed": "Kaydedildi, ancak sayfa yenilenemedi. Değişikliği görmek için sayfayı yeniden yükleyin.",
@@ -3885,6 +3886,7 @@
         "addCheck": "Kontrol ekle",
         "never": "hiçbir zaman",
         "leaveBlankToKeep": "Kayıtlı — mevcut değeri korumak için boş bırakın",
+        "stored": "Kayıtlı",
         "snmpVersion": "SNMP sürümü",
         "pollingInterval": "Yoklama aralığı (saniye)",
         "community": "Topluluk dizesi",
@@ -4065,6 +4067,7 @@
       "empty": {
         "title": "Henüz hiçbir şey izlenmiyor",
         "titleWithCheck": "SNMP sağlık verisi yok",
+        "checkActive": "Bu varlık için etkin bir ağ denetimi var, bu nedenle erişilebilirlik izlenmeye devam ediyor.",
         "descriptionWithCheck": "Bu varlık için etkin bir ağ denetimi var, bu nedenle erişilebilirlik izlenmeye devam ediyor. Ayrıca sağlık verisi toplamak için SNMP'yi açın.",
         "action": "İzlemeyi ayarla",
         "benefit": {

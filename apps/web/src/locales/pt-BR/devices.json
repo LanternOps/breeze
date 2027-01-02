@@ -3839,6 +3839,7 @@
     "settings": {
       "title": "Configurações de {{name}}",
       "subtitle": "Gerencie cada seção separadamente.",
+      "readOnly": "Você pode ver estas configurações. Alterá-las exige permissão para editar dispositivos.",
       "navLabel": "Seções de configurações do ativo",
       "unsavedChanges": "Alterações não salvas",
       "refreshFailed": "Salvo, mas não foi possível atualizar a página. Recarregue-a para ver a alteração.",
@@ -3885,6 +3886,7 @@
         "addCheck": "Adicionar verificação",
         "never": "nunca",
         "leaveBlankToKeep": "Armazenado — deixe em branco para manter o valor atual",
+        "stored": "Armazenado",
         "snmpVersion": "Versão SNMP",
         "pollingInterval": "Intervalo de consulta (segundos)",
         "community": "String de comunidade",
@@ -4065,6 +4067,7 @@
       "empty": {
         "title": "Nada está sendo monitorado ainda",
         "titleWithCheck": "Sem dados de integridade SNMP",
+        "checkActive": "Há uma verificação de rede ativa para este ativo, então a acessibilidade continua sendo monitorada.",
         "descriptionWithCheck": "Há uma verificação de rede ativa para este ativo, então a acessibilidade continua sendo monitorada. Ative o SNMP para coletar também dados de integridade.",
         "action": "Configurar monitoramento",
         "benefit": {

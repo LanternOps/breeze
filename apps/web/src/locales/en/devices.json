@@ -3760,6 +3760,7 @@
       },
       "title": "{{name}} settings",
       "subtitle": "Manage each section independently.",
+      "readOnly": "You can view these settings. Changing them needs the permission to edit devices.",
       "navLabel": "Asset settings sections",
       "unsavedChanges": "Unsaved changes",
       "refreshFailed": "Saved, but the page could not refresh. Reload to see the change.",
@@ -3806,6 +3807,7 @@
         "addCheck": "Add check",
         "never": "never",
         "leaveBlankToKeep": "Stored — leave blank to keep the current value",
+        "stored": "Stored",
         "snmpVersion": "SNMP version",
         "pollingInterval": "Polling interval (seconds)",
         "community": "Community string",
@@ -4065,6 +4067,7 @@
       "empty": {
         "title": "Nothing is being monitored yet",
         "titleWithCheck": "No SNMP health data",
+        "checkActive": "A network check is active for this asset, so reachability is still tracked.",
         "descriptionWithCheck": "A network check is active for this asset, so reachability is still tracked. Turn on SNMP to also collect health data.",
         "action": "Set up monitoring",
         "benefit": {

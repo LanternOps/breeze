@@ -119,6 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Bu sekmeyi görmek için bir kuruluş seçin",
     "chooseOrgToAdd": "Ağ varlığı eklemek için bir kuruluş seçin",
+    "addNeedsPermission": "Ağ varlığı eklemek için cihazları düzenleme izni gerekir.",
     "chooseOrgToScan": "Tarama başlatmak için bir kuruluş seçin",
     "chooseOrgForUse": "Görmek için bir kuruluş seçin",
     "useUnknown": "Silmeden önce bu şablonu kimin kullandığını görmek için bir kuruluş seçin",

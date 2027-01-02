@@ -7,6 +7,7 @@ import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TopologyEntry from '../topology/TopologyEntry';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ApprovalBanner } from './networkDevice/ApprovalBanner';
@@ -52,6 +53,9 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
   usePageHistory();
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
+  // As every route behind the settings asks. "Settings" itself is there for everybody, to read.
+  const { can } = usePermissions();
+  const mayChange = can('devices', 'write');
   const [approvalBusy, setApprovalBusy] = useState(false);
   const {
     asset,
@@ -82,11 +86,13 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
   // post-mount (#2421). `parse` returning null is honoured by useHashState —
   // only `undefined` falls back to the default — so a tab-only hash is what
   // CLOSES the modal, which is what makes browser Back close it too.
-  const [activeTab, setActiveTab] = useHashState<Tab>('overview', (h) => parseDetailHash(h).tab);
+  const [hashTab, setActiveTab] = useHashState<Tab>('overview', (h) => parseDetailHash(h).tab);
   const [settingsSection, setSettingsSection] = useHashState<SettingsSection | null>(
     null,
     (h) => parseDetailHash(h).settings,
   );
+  // The tab that the record shows: an address of the map, without the right to it, shows the overview.
+  const activeTab: Tab = hashTab === 'topology' && !can('topology', 'read') ? 'overview' : hashTab;
 
   // What the history charts keep behind `&` goes along to every address of this
   // page. The map's tab has an address form of its own, so there it waits here.
@@ -197,7 +203,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
                     snmpEnabled={!!extras.snmpMonitoringEnabled}
                     hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
                     timezone={timezone}
-                    onSetUpMonitoring={() => openSettings('monitoring')}
+                    onSetUpMonitoring={mayChange ? () => openSettings('monitoring') : undefined}
                     onViewMonitoring={handleViewMonitoring}
                   />
                 ) : (
@@ -239,7 +245,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
               extras={extras}
               timezone={timezone}
               onAnnounce={announce}
-              onEditIdentity={() => openSettings('identity')}
+              onEditIdentity={mayChange ? () => openSettings('identity') : undefined}
             />
 
             <PhysicalPlacementCard
@@ -255,14 +261,14 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
                 {t('networkDeviceDetailPage.autoLinkSuppressed')}
               </p>
             )}
-            <button
+            {mayChange && <button
               type="button"
               data-testid="network-detail-edit-link"
               onClick={() => openSettings('link')}
               className="text-xs text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t('networkDeviceDetailPage.settings.openLinkSettings')}
-            </button>
+            </button>}
             <SnmpSection snmpData={snmpData} />
           </div>
 
@@ -306,7 +312,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
             assetId={asset.id}
             monitoring={monitoring}
             timezone={timezone}
-            onOpenMonitoringSettings={() => openSettings('monitoring')}
+            onOpenMonitoringSettings={mayChange ? () => openSettings('monitoring') : undefined}
           />
         </div>
       ),
@@ -317,12 +323,13 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
           id: 'topology',
           label: t('topology:title'),
           icon: <Network aria-hidden="true" className="h-4 w-4" />,
+          permission: [{ resource: 'topology', action: 'read' }],
           render: () => (
             <div data-testid="network-detail-topology">
               <TopologyEntry siteId={extras.siteId!} assetId={asset.id} />
             </div>
           ),
-        }]
+        } satisfies RecordTab<DiscoveredAsset>]
       : []),
   ];
 

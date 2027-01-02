@@ -7,7 +7,9 @@
 import { useTranslation } from 'react-i18next';
 import { Info, Link2, Radio, ShieldAlert } from 'lucide-react';
 
+import { useMayChange } from '@/components/settings/PermissionFieldset';
 import { Dialog } from '@/components/shared/Dialog';
+import { usePermissions } from '@/lib/permissions';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import type { NetworkAssetExtras } from '../types';
 import { SETTINGS_SECTIONS, type SettingsSection } from './settingsHash';
@@ -48,6 +50,9 @@ export function NetworkAssetSettingsModal({
   onAnnounce,
 }: NetworkAssetSettingsModalProps) {
   const { t } = useTranslation('devices');
+  // As the routes of every section ask. One line here says it for all of them.
+  const readOnly = !useMayChange('devices', 'write');
+  const mayChange = usePermissions().can('devices', 'write');
   // `section === null` is the closed state in the hash grammar; rendering the
   // Dialog with no section would show an empty shell on a plain `#overview`.
   if (!open || section === null) return null;
@@ -68,9 +73,16 @@ export function NetworkAssetSettingsModal({
           <h2 className="text-base font-semibold">
             {t('networkDeviceDetailPage.settings.title', { name: displayName })}
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {t('networkDeviceDetailPage.settings.subtitle')}
-          </p>
+          {mayChange && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t('networkDeviceDetailPage.settings.subtitle')}
+            </p>
+          )}
+          {readOnly && (
+            <p className="mt-2 rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground" data-testid="network-settings-read-only">
+              {t('networkDeviceDetailPage.settings.readOnly')}
+            </p>
+          )}
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">

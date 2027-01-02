@@ -3839,6 +3839,7 @@
     "settings": {
       "title": "Impostazioni di {{name}}",
       "subtitle": "Gestisci ogni sezione separatamente.",
+      "readOnly": "Puoi visualizzare queste impostazioni. Per modificarle serve l’autorizzazione a modificare i dispositivi.",
       "navLabel": "Sezioni delle impostazioni della risorsa",
       "unsavedChanges": "Modifiche non salvate",
       "refreshFailed": "Salvato, ma non è stato possibile aggiornare la pagina. Ricaricala per vedere la modifica.",
@@ -3885,6 +3886,7 @@
         "addCheck": "Aggiungi controllo",
         "never": "mai",
         "leaveBlankToKeep": "Memorizzato — lascia vuoto per mantenere il valore attuale",
+        "stored": "Memorizzato",
         "snmpVersion": "Versione SNMP",
         "pollingInterval": "Intervallo di polling (secondi)",
         "community": "Stringa di comunità",
@@ -4065,6 +4067,7 @@
       "empty": {
         "title": "Non è ancora attivo alcun monitoraggio",
         "titleWithCheck": "Nessun dato di integrità SNMP",
+        "checkActive": "Per questo asset è attivo un controllo di rete, quindi la raggiungibilità è comunque monitorata.",
         "descriptionWithCheck": "Per questo asset è attivo un controllo di rete, quindi la raggiungibilità è comunque monitorata. Attiva SNMP per raccogliere anche i dati di integrità.",
         "action": "Configura il monitoraggio",
         "benefit": {

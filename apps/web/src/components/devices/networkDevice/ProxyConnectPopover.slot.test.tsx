@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
 vi.mock('../../shared/Toast', () => ({
