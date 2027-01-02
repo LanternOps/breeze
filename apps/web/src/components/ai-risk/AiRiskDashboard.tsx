@@ -32,6 +32,7 @@ import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 import { usePermissions } from "@/lib/permissions";
 import { permittedTabs } from "../shared/record/recordTabHash";
 import type { RecordTab } from "../shared/record/types";
+import { OverflowTabs, overflowPanelId, overflowTabId } from "../shared/OverflowTabs";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
   total: number;
@@ -170,6 +171,7 @@ const TABS: Array<{
 ];
 const TAB_IDS: readonly Tab[] = TABS.map((tab) => tab.id);
 const FIRST_TAB: Tab = "guardrails";
+const TAB_PREFIX = "ai-risk-tab-";
 const TIME_RANGES: {
   labelKey: string;
   value: TimeRange;
@@ -478,31 +480,18 @@ export default function AiRiskDashboard() {
       </div>
 
       {/* Tabs */}
-      <div className="border-b">
-        <nav
-          className="-mb-px flex gap-1 overflow-x-auto"
-          aria-label={t("aiRiskAiRiskDashboard.tabs")}
-        >
-          {visibleTabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => selectTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                  isActive
-                    ? "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:border-muted-foreground/30 hover:text-foreground"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {t(/* i18n-dynamic */ tab.labelKey)}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+      <OverflowTabs
+        tabs={visibleTabs.map(({ id, labelKey, icon: Icon }) => ({
+          id,
+          label: t(/* i18n-dynamic */ labelKey),
+          icon: <Icon className="h-4 w-4" aria-hidden="true" />,
+        }))}
+        activeTab={activeTab}
+        onTabChange={(id) => selectTab(id as Tab)}
+        testIdPrefix={TAB_PREFIX}
+        ariaLabel={t("aiRiskAiRiskDashboard.tabs")}
+        mobileMode="scroll"
+      />
 
       {/* In the page before its text, so that a screen reader reads the line. */}
       <div role="status" className={refusedTab ? undefined : "sr-only"} data-testid="ai-risk-tab-refused-live">
@@ -515,6 +504,7 @@ export default function AiRiskDashboard() {
         )}
       </div>
 
+      <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}>
       {/* Static reference data, for anyone who can open the page. */}
       {activeTab === "guardrails" && <TierOverviewMatrix />}
 
@@ -587,6 +577,7 @@ export default function AiRiskDashboard() {
         ))}
 
       {activeTab === "discovery" && <ToolDiscoveryPanel since={since} />}
+      </div>
       {drawer}
     </div>
   );

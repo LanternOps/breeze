@@ -11,6 +11,9 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: ({ testId }: { testId: string }) => <div data-testid={testId} /> }));
 
 import AiRiskDashboard from './AiRiskDashboard';
+
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 const res = (status: number, body: unknown = {}) =>
@@ -190,7 +193,7 @@ describe('AiRiskDashboard says what was read', () => {
     fetchWithAuthMock.mockResolvedValue(res(200, { ...executions([]), data: [] }));
     const { unmount } = render(<AiRiskDashboard />);
     expect(orgSwitchKeptHash()).toBe('approvals');
-    fireEvent.click(screen.getByRole('button', { name: 'Denials' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Denials' }));
     expect(orgSwitchKeptHash()).toBe('denials');
     unmount();
     expect(orgSwitchKeptHash()).toBeNull();

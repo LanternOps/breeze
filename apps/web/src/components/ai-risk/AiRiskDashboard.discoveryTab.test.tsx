@@ -24,6 +24,9 @@ vi.mock('./ToolDiscoveryPanel', () => ({
 
 import AiRiskDashboard from './AiRiskDashboard';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
 const res = (status: number, body: unknown = {}) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 const OK_BODY = { summary: { total: 0, byStatus: {}, byTool: [] }, timeSeries: [], executions: [], data: [] };
@@ -37,7 +40,7 @@ describe('AiRiskDashboard - Tool discovery tab and hash tab state', () => {
 
   it('registers the Tool discovery tab', () => {
     render(<AiRiskDashboard />);
-    expect(screen.getByRole('button', { name: /tool discovery/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /tool discovery/i })).toBeInTheDocument();
   });
 
   it('selects the discovery tab from #discovery on load', async () => {
@@ -59,11 +62,11 @@ describe('AiRiskDashboard - Tool discovery tab and hash tab state', () => {
   it('writes the selected tab to the hash, for every tab', async () => {
     render(<AiRiskDashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: /tool discovery/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /tool discovery/i }));
     expect(window.location.hash).toBe('#discovery');
     expect(await screen.findByTestId('discovery-panel')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
     expect(window.location.hash).toBe('#analytics');
     expect(await screen.findByTestId('analytics-panel')).toBeInTheDocument();
   });
@@ -100,7 +103,7 @@ describe('AiRiskDashboard - Tool discovery tab and hash tab state', () => {
     expect(fetchWithAuthMock).not.toHaveBeenCalled();
     expect(screen.queryByText(/updated/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
     await screen.findByTestId('analytics-panel');
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/updated/i)).toBeInTheDocument();
