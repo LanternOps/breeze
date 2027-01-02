@@ -63,11 +63,19 @@ test.describe('manual network asset — website target', () => {
     const row = authedPage.getByTestId(`devices-list-v2-table-row-network:${created.id}`);
     await expect(row).toContainText(label, { timeout: 15_000 });
 
-    // The Source column is not shown until it is chosen.
-    await authedPage.getByTestId('devices-list-v2-columns-trigger').click();
-    await authedPage.getByTestId('devices-list-v2-columns-option-source').click();
+    // The Source column is not shown until it is chosen. The choice is kept for the person, so an earlier run
+    // may have left it on, and it goes off again at the end. Its box has no test id of its own.
+    const chooser = authedPage.getByTestId('devices-list-v2-columns-trigger');
+    const sourceShown = authedPage.getByTestId('devices-list-v2-columns-option-source').locator('input[type="checkbox"]');
+    await chooser.click();
+    if (!(await sourceShown.isChecked())) await sourceShown.click();
+    await expect(sourceShown).toBeChecked();
     await authedPage.keyboard.press('Escape');
     // The cell has no test id of its own, so its text is looked up in the row.
     await expect(row.getByText(/^manual$/i)).toBeVisible();
+
+    await chooser.click();
+    await sourceShown.click();
+    await expect(sourceShown).not.toBeChecked();
   });
 });

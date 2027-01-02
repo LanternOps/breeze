@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
 import { skipOnboardingTour } from '../helpers/onboardingTour';
-import { claimPlatformAdmin } from '../helpers/platformAdmin';
+import { PLATFORM_ADMIN_HOOK_MS, claimPlatformAdmin } from '../helpers/platformAdmin';
 import { advisoryRow, seedPatchAdvisories, type PatchAdvisoriesFixture } from '../helpers/patchAdvisoriesSeed';
 
 /**
@@ -26,6 +26,7 @@ test.describe('Patch advisories (platform admin)', () => {
   const state = (id: string) => row(id).getByTestId(`patch-advisory-state-${id}`);
 
   test.beforeAll(async ({ browser, workerStorageState }) => {
+    test.setTimeout(PLATFORM_ADMIN_HOOK_MS);
     releasePlatformAdmin = await claimPlatformAdmin();
     fx = seedPatchAdvisories();
     ctx = await browser.newContext({ storageState: workerStorageState });

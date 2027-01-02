@@ -238,8 +238,9 @@ test.describe('Software Inventory: remove an application from its devices', () =
 
   test('stop a run', async ({ authedPage: page }) => {
     test.setTimeout(120_000);
+    await expect.poll(() => latestRun().byStatus, { message: 'test 1 left a run with every target queued', timeout: 20_000 })
+      .toBe(`queued:${DEVICE_COUNT}`);
     const before = latestRun();
-    expect(before.byStatus, 'test 1 left a run with every target queued').toBe(`queued:${DEVICE_COUNT}`);
 
     await openDrawer(page, orgName);
     await expect.poll(() => removalCellsWithState(page), { timeout: 20_000 }).toBe(DEVICE_COUNT);
@@ -327,8 +328,8 @@ test.describe('Software Inventory: remove an application from its devices', () =
 
   test('remove from a row', async ({ authedPage: page }) => {
     test.setTimeout(120_000);
-    const retry = latestRun();
-    expect(retry.byStatus, 'test 3 left a run of three queued devices').toBe('queued:3');
+    await expect.poll(() => latestRun().byStatus, { message: 'test 3 left a run of three queued devices', timeout: 20_000 })
+      .toBe('queued:3');
 
     await openInventory(page, orgName, '#inventory');
     await page.getByTestId('software-titles-search').fill(TITLE);

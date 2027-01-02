@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures';
 import { skipOnboardingTour } from '../helpers/onboardingTour';
-import { claimPlatformAdmin } from '../helpers/platformAdmin';
+import { PLATFORM_ADMIN_HOOK_MS, claimPlatformAdmin } from '../helpers/platformAdmin';
 import { clearRefreshState } from '../test-helpers';
 import { ThirdPartyCatalogPage } from '../pages/ThirdPartyCatalogPage';
 
@@ -14,7 +14,9 @@ test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Third-Party Package Catalog', () => {
   let releasePlatformAdmin: (() => void) | undefined;
-  test.beforeAll(async () => {
+  // The login of the worker comes first, so that the flag is not held for it.
+  test.beforeAll(async ({ workerStorageState: _ }) => {
+    test.setTimeout(PLATFORM_ADMIN_HOOK_MS);
     releasePlatformAdmin = await claimPlatformAdmin();
   });
   test.afterAll(() => releasePlatformAdmin?.());
