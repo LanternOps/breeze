@@ -54,7 +54,7 @@ import {
   findRecentCompletedSnapshotForDevice,
   resolveVaultForResult,
 } from '../services/vaultSyncPersistence';
-import { claimConsumeOnce } from '../services/agentWorkExpectation';
+import { claimConsumeOnce, releaseConsumeOnce } from '../services/agentWorkExpectation';
 import {
   applyBackupCommandAck,
   applyBackupProgress,
@@ -1798,6 +1798,11 @@ function storedBackupResultDelivery(jobId: string): CommandResultAfterCommit {
  * Handle command results for commands dispatched directly via WebSocket
  * (without a deviceCommands DB record). This covers discovery scans
  * and SNMP polls which use their own job tracking tables.
+ *
+ * @returns 'processing_failed' when the result could not be recorded now but may
+ *   be later (#14835): the caller must not acknowledge it, because the agent
+ *   deletes its copy on the acknowledgement. A throw means the same. Nothing is
+ *   returned for a result that was recorded, repeated, invalid or not expected.
  */
 export async function processOrphanedCommandResult(
   agentId: string,
@@ -1812,7 +1817,7 @@ export async function processOrphanedCommandResult(
      */
     afterCommit?: (work: CommandResultAfterCommit) => void;
   } = {},
-): Promise<void> {
+): Promise<'processing_failed' | void> {
   // #2434 chokepoint: redact agent-supplied error/stderr ONCE at ingest so
   // every persistence branch below (discovery job errors, tunnel session
   // errorMessage, backup job errorLog, restore metadata, vault sync state)
@@ -2063,39 +2068,48 @@ export async function processOrphanedCommandResult(
       }
 
       // Consume-once on the derived tuple: the same snapshot can't drive repeated
-      // or overwriting vault-state updates. Fail-closed (Redis down ⇒ dropped).
-      const claim = await claimConsumeOnce('vault_sync', authenticatedDeviceId, `${snapshotId}:${vault.id}`);
+      // or overwriting vault-state updates. Fail-closed (Redis down ⇒ not accepted,
+      // and the agent is asked for it again).
+      const claimKey = `${snapshotId}:${vault.id}`;
+      const claim = await claimConsumeOnce('vault_sync', authenticatedDeviceId, claimKey);
+      if (claim.unavailable) return 'processing_failed';
       if (!claim.ok) {
         console.warn(
           `[AgentWs] Dropping vault auto-sync result for snapshot ${snapshotId} (vault ${vault.id}) from agent ${agentId}: ` +
-          `already consumed or Redis unavailable. reason=consume-once-rejected`
+          `already consumed. reason=consume-once-rejected`
         );
         return;
       }
 
-      if (validationError) {
-        console.warn(`[AgentWs] ${validationError} for orphaned auto-sync ${result.commandId}`);
-        // Snapshot-correlated + consumed: a malformed payload from an otherwise
-        // legitimate sync is surfaced to operators as a failure on the resolved vault.
+      try {
+        if (validationError) {
+          console.warn(`[AgentWs] ${validationError} for orphaned auto-sync ${result.commandId}`);
+          // Snapshot-correlated + consumed: a malformed payload from an otherwise
+          // legitimate sync is surfaced to operators as a failure on the resolved vault.
+          await applyVaultSyncCommandResult({
+            deviceId: authenticatedDeviceId,
+            resultStatus: 'failed',
+            error: validationError,
+            allowSingleVaultFallback: false,
+          });
+          return;
+        }
         await applyVaultSyncCommandResult({
           deviceId: authenticatedDeviceId,
-          resultStatus: 'failed',
-          error: validationError,
+          resultStatus: normalizedResult.status,
+          stdout,
+          stderr: normalizedResult.stderr,
+          error: normalizedResult.error,
           allowSingleVaultFallback: false,
         });
-        return;
+      } catch (err) {
+        await releaseConsumeOnce('vault_sync', authenticatedDeviceId, claimKey);
+        throw err;
       }
-      await applyVaultSyncCommandResult({
-        deviceId: authenticatedDeviceId,
-        resultStatus: normalizedResult.status,
-        stdout,
-        stderr: normalizedResult.stderr,
-        error: normalizedResult.error,
-        allowSingleVaultFallback: false,
-      });
     } catch (err) {
-      console.error(`[AgentWs] Failed to process vault auto-sync result for ${agentId}:`, err);
-      captureException(err);
+      // Not recorded: the throw rolls the transaction back, and the caller reports it and does not acknowledge.
+      console.error(`[AgentWs] Failed to process vault auto-sync result for ${agentId}`);
+      throw err;
     }
     return;
   }
@@ -2560,8 +2574,9 @@ export async function processOrphanedCommandResult(
       }
       await updateRestoreJobFromResult(restoreJob, commandType, normalizedResult);
     } catch (err) {
-      console.error(`[AgentWs] Failed to process restore results for ${agentId}:`, err);
-      captureException(err);
+      // Not recorded: the caller reports the error and does not acknowledge.
+      console.error(`[AgentWs] Failed to process restore results for ${agentId}`);
+      throw err;
     }
     return;
   }
@@ -2667,7 +2682,8 @@ async function runWithAgentOrgDbAccess<T>(
  *
  * @returns 'processing_failed' when the result could not be recorded — a
  *   persistence failure (row parked reopenable) or an unexpected error before
- *   the finalize transaction settled (logged + captured, row untouched);
+ *   the finalize transaction settled (logged + captured, row untouched),
+ *   or a result without a command row that could not be recorded now (#14835);
  *   'handled' for everything else (recorded, duplicate, orphaned, ignored, or
  *   an error in a post-commit follow-up).
  */
@@ -2785,12 +2801,13 @@ async function processCommandResult(
     // (an accepted discovery result's enqueue, #12502) runs only after that
     // wrap has committed, and before the agent is acknowledged; a rollback
     // propagates and delivers nothing. The work never throws.
-    const processOrphanedResultThenDeliver = async (): Promise<void> => {
+    const processOrphanedResultThenDeliver = async (): Promise<CommandResultIngestOutcome> => {
       let owed: CommandResultAfterCommit | undefined;
-      await runWithAgentOrgDbAccess('agentWs.commandResult.orphaned', orgId, partnerId, () =>
+      const outcome = await runWithAgentOrgDbAccess('agentWs.commandResult.orphaned', orgId, partnerId, () =>
         processOrphanedCommandResult(agentId, deviceId ?? '', result, { afterCommit: (work) => { owed = work; } })
       );
       if (owed) await owed.run();
+      return outcome ?? 'handled';
     };
 
     // Non-UUID command IDs (for example mon-* and snmp-*) are dispatched directly
@@ -2800,8 +2817,7 @@ async function processCommandResult(
     // the ambient db, so they need the tenant context the removed
     // message-level wrap used to provide.
     if (!UUID_REGEX.test(result.commandId)) {
-      await processOrphanedResultThenDeliver();
-      return 'handled';
+      return await processOrphanedResultThenDeliver();
     }
 
     // Look up command by ID + deviceId directly (device_commands has no RLS).
@@ -2913,8 +2929,7 @@ async function processCommandResult(
       // Discovery and SNMP commands are dispatched directly via WebSocket
       // without creating a deviceCommands record. Handle them here (short org
       // wrap for the same reason as the non-UUID branch above, #3021).
-      await processOrphanedResultThenDeliver();
-      return 'handled';
+      return await processOrphanedResultThenDeliver();
     }
 
     if (command.targetRole && command.targetRole !== 'agent') {

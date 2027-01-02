@@ -20,8 +20,8 @@
  */
 import './setup';
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import { withDbAccessContext } from '../../db';
 import { createPartner, createOrganization, createSite } from './db-utils';
@@ -33,6 +33,7 @@ import {
   localVaults,
 } from '../../db/schema';
 import { processOrphanedCommandResult } from '../../routes/agentWs';
+import { getRedis } from '../../services/redis';
 import { getBackupQueue } from '../../jobs/backupEnqueue';
 
 type OrphanResult = Parameters<typeof processOrphanedCommandResult>[2];
@@ -369,5 +370,32 @@ describe('F6 — backup completion forgery integrity', () => {
     await runHandler(a.orgId, a.agentId, a.deviceId, backupResult(jobB));
 
     expect(await resultJobExists(jobB)).toBe(false);
+  });
+});
+
+/** An `ack` makes the agent delete its copy, so a result that was not recorded must be refused and accepted again later. */
+describe('#14835 — a result that could not be recorded can be sent again', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('vault: the claim cannot be made, or the write fails; the same result is applied later', async () => {
+    const s = await seedDeviceWithBackup();
+    const vaultId = await insertVault(s);
+    await insertCompletedSnapshot(s, 'snap-retry', new Date(), await insertBackupJob(s, 'completed'));
+    const send = () => runHandler(s.orgId, s.agentId, s.deviceId, vaultSyncResult('snap-retry', vaultId));
+
+    const set = vi.spyOn(getRedis()!, 'set').mockRejectedValueOnce(new Error('Command timed out'));
+    expect(await send()).toBe('processing_failed');
+    set.mockRestore();
+
+    const db = getTestDb();
+    await db.execute(sql`ALTER TABLE local_vaults ADD CONSTRAINT refuse_sync_14835 CHECK (last_sync_status IS NULL)`);
+    try {
+      await expect(send()).rejects.toThrow();
+    } finally {
+      await db.execute(sql`ALTER TABLE local_vaults DROP CONSTRAINT refuse_sync_14835`);
+    }
+    expect((await getVault(vaultId)).lastSyncStatus).toBeNull();
+    expect(await send()).toBeUndefined();
+    expect((await getVault(vaultId)).lastSyncStatus).toBe('completed');
   });
 });

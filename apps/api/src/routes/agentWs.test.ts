@@ -462,6 +462,7 @@ vi.mock('../services/commandDispatch', () => ({
 vi.mock('../services/agentWorkExpectation', () => ({
   claimConsumeOnce: vi.fn(),
   refreshDispatchedExpectation: vi.fn(),
+  releaseConsumeOnce: vi.fn(),
 }));
 
 // #3000: the Redis-available branch of the backup-result handler enqueues
@@ -4967,6 +4968,21 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     expect(await sendResult({ status: 'completed', result: JSON.stringify({ snapshotId: 'snap-1' }) }))
       .toEqual([expect.objectContaining({ type: 'error', code: 'RESULT_PROCESSING_FAILED', commandId: jobId })]);
     expect(queueStoredBackupResult).not.toHaveBeenCalled();
+  });
+
+  it('does not acknowledge a restore result that could not be written (#14835)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const restore = { id: 'restore-1', orgId: 'org-123', agentId: 'agent-123', status: 'running', restoreType: 'selective', targetConfig: null };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
+      .mockReturnValueOnce(selectAgentDevice([]) as any)
+      .mockReturnValueOnce(selectWithInnerJoin([]) as any)
+      .mockReturnValueOnce(selectWithInnerJoin([restore]) as any);
+    vi.mocked(updateRestoreJobFromResult).mockRejectedValueOnce(new Error('connection lost'));
+    await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId: jobId, status: 'completed', stdout: '{}' }) } as any, ws as any);
+    expect(updateRestoreJobFromResult).toHaveBeenCalledTimes(1);
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"RESULT_PROCESSING_FAILED"'));
   });
 
   // #5413 lesson (a). The strict queue schema (jobs/queueSchemas.ts) validates

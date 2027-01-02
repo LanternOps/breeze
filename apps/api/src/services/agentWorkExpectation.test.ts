@@ -6,6 +6,7 @@ const redisState: {
     set: ReturnType<typeof vi.fn>;
     eval: ReturnType<typeof vi.fn>;
     pexpire: ReturnType<typeof vi.fn>;
+    del: ReturnType<typeof vi.fn>;
   } | null;
 } = { store: new Map(), client: null };
 
@@ -18,6 +19,7 @@ import {
   consumeDispatchedExpectation,
   recordDispatchedExpectation,
   refreshDispatchedExpectation,
+  releaseConsumeOnce,
 } from './agentWorkExpectation';
 
 function buildRedisClient() {
@@ -45,6 +47,7 @@ function buildRedisClient() {
     pexpire: vi.fn(async (key: string, _ms: number) => {
       return redisState.store.has(key) ? 1 : 0;
     }),
+    del: vi.fn(async (key: string) => (redisState.store.delete(key) ? 1 : 0)),
   };
 }
 
@@ -165,5 +168,23 @@ describe('refreshDispatchedExpectation (non-terminal TTL refresh — progress pi
     await recordDispatchedExpectation('backup', 'device-1', 'job-1');
     redisState.client!.pexpire.mockRejectedValueOnce(new Error('connection reset'));
     await expect(refreshDispatchedExpectation('backup', 'device-1', 'job-1')).resolves.toBe(false);
+  });
+});
+
+describe('a claim that could not be made, or was given back (#14835)', () => {
+  it('says so when Redis is gone or fails', async () => {
+    redisState.client!.set.mockRejectedValueOnce(new Error('Command timed out'));
+    expect(await claimConsumeOnce('vault_sync', 'device-1', 'snap:vault')).toEqual({ ok: false, unavailable: true });
+    redisState.client = null;
+    expect(await claimConsumeOnce('vault_sync', 'device-1', 'snap:vault')).toEqual({ ok: false, unavailable: true });
+  });
+
+  it('accepts a released claim again, and a failing release does not throw', async () => {
+    await claimConsumeOnce('vault_sync', 'device-1', 'snap:vault');
+    expect(await claimConsumeOnce('vault_sync', 'device-1', 'snap:vault')).toEqual({ ok: false });
+    await releaseConsumeOnce('vault_sync', 'device-1', 'snap:vault');
+    expect(await claimConsumeOnce('vault_sync', 'device-1', 'snap:vault')).toEqual({ ok: true });
+    redisState.client!.del.mockRejectedValueOnce(new Error('Command timed out'));
+    await expect(releaseConsumeOnce('vault_sync', 'device-1', 'snap:vault')).resolves.toBeUndefined();
   });
 });

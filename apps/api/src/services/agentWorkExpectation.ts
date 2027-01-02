@@ -173,22 +173,23 @@ export async function refreshDispatchedExpectation(
 /**
  * Claim a derived (non-dispatched) unit of work consume-once. Returns
  * `{ ok: true }` only on the first claim for this (kind, device, key); replays
- * return `{ ok: false }`. Fail-closed on Redis unavailable/error. Uses
- * `SET ... NX` so the claim is atomic.
+ * return `{ ok: false }`. Fail-closed on Redis unavailable/error, marked
+ * `unavailable` because that is not a replay (#14835). Uses `SET ... NX` so the
+ * claim is atomic.
  */
 export async function claimConsumeOnce(
   kind: AgentWorkExpectationKind,
   deviceId: string,
   key: string,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; unavailable?: true }> {
   try {
     const redis = getRedis();
     if (!redis) {
       console.warn(
         `[AgentWorkExpectation] Redis unavailable claiming ${kind} consume-once ` +
-        `(device=${deviceId}, key=${key}); dropping result (fail-closed)`,
+        `(device=${deviceId}, key=${key}); not accepting the result (fail-closed)`,
       );
-      return { ok: false };
+      return { ok: false, unavailable: true };
     }
     const result = await redis.set(
       consumeOnceKey(kind, deviceId, key),
@@ -201,9 +202,18 @@ export async function claimConsumeOnce(
   } catch (err) {
     console.error(
       `[AgentWorkExpectation] Failed to claim ${kind} consume-once (device=${deviceId}, key=${key}); ` +
-      `dropping result (fail-closed):`,
+      `not accepting the result (fail-closed):`,
       err,
     );
-    return { ok: false };
+    return { ok: false, unavailable: true };
+  }
+}
+
+/** Give a claim back when the work it stands for was not recorded, so the same result is accepted again. Best-effort. */
+export async function releaseConsumeOnce(kind: AgentWorkExpectationKind, deviceId: string, key: string): Promise<void> {
+  try {
+    await getRedis()?.del(consumeOnceKey(kind, deviceId, key));
+  } catch (err) {
+    console.error(`[AgentWorkExpectation] Failed to release ${kind} consume-once (device=${deviceId}, key=${key}):`, err);
   }
 }
