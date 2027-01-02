@@ -489,7 +489,9 @@
       "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
       "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}.",
       "declineStopped": "Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu.",
-      "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}."
+      "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}.",
+      "stillSelected_one": "{{count}} yama hâlâ seçili.",
+      "stillSelected_other": "{{count}} yama hâlâ seçili."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",

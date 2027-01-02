@@ -489,7 +489,9 @@
       "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted",
       "declineResult": "Declined: {{declined}}. Failed: {{failed}}.",
       "declineStopped": "Not sent: {{notSent}}. Stopped because the server did not answer several times in a row.",
-      "declineNotKnown": "No answer, so not known: {{unknown}}."
+      "declineNotKnown": "No answer, so not known: {{unknown}}.",
+      "stillSelected_one": "{{count}} patch is still selected.",
+      "stillSelected_other": "{{count}} patches are still selected."
     },
     "toast": {
       "ringSaved": "Update ring saved",

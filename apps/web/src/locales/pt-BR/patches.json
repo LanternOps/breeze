@@ -489,7 +489,9 @@
       "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído",
       "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}.",
       "declineStopped": "Não enviados: {{notSent}}. Interrompido porque o servidor não respondeu várias vezes seguidas.",
-      "declineNotKnown": "Sem resposta, portanto resultado desconhecido: {{unknown}}."
+      "declineNotKnown": "Sem resposta, portanto resultado desconhecido: {{unknown}}.",
+      "stillSelected_one": "{{count}} patch continua selecionado.",
+      "stillSelected_other": "{{count}} patches continuam selecionados."
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",

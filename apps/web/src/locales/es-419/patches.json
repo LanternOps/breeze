@@ -489,7 +489,9 @@
       "checkRingLinks": "No se pudo comprobar qué políticas usan este anillo; no se eliminó nada",
       "declineResult": "Rechazados: {{declined}}. Con error: {{failed}}.",
       "declineStopped": "Sin enviar: {{notSent}}. Se detuvo porque el servidor no respondió varias veces seguidas.",
-      "declineNotKnown": "Sin respuesta, por lo que no se sabe: {{unknown}}."
+      "declineNotKnown": "Sin respuesta, por lo que no se sabe: {{unknown}}.",
+      "stillSelected_one": "{{count}} parche sigue seleccionado.",
+      "stillSelected_other": "{{count}} parches siguen seleccionados."
     },
     "toast": {
       "ringSaved": "Anillo de actualización guardado",

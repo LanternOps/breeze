@@ -489,7 +489,9 @@
       "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau; rien n’a été supprimé",
       "declineResult": "Refusés : {{declined}}. Échecs : {{failed}}.",
       "declineStopped": "Non envoyés : {{notSent}}. Arrêt, car le serveur n’a pas répondu plusieurs fois de suite.",
-      "declineNotKnown": "Sans réponse, donc résultat inconnu : {{unknown}}."
+      "declineNotKnown": "Sans réponse, donc résultat inconnu : {{unknown}}.",
+      "stillSelected_one": "{{count}} correctif reste sélectionné.",
+      "stillSelected_other": "{{count}} correctifs restent sélectionnés."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",

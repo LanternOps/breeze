@@ -189,7 +189,7 @@ describe('PatchesPage', () => {
       );
     });
 
-    await screen.findByText('Failed to approve 1 patch');
+    await screen.findByText(/Failed to approve 1 patch \(.+\)\. 1 patch is still selected\.$/);
     expect(await desktop().findAllByRole('button', { name: 'Choose devices to patch' })).toHaveLength(1);
     expect(desktop().getAllByRole('button', { name: 'Review' })).toHaveLength(1);
   });
@@ -289,7 +289,7 @@ describe('PatchesPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Decline 1' }));
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
-    expect(await screen.findByText(`Declined: 0. Failed: 1. ${deniedMessage}`)).toBeInTheDocument();
+    expect(await screen.findByText(`Declined: 0. Failed: 1 (Critical Security Update). ${deniedMessage}${deniedMessage.endsWith('.') ? '' : '.'} 1 patch is still selected.`)).toBeInTheDocument();
   });
 
   it('reads the patches of the ring when a ring is selected', async () => {

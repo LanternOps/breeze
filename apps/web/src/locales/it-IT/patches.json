@@ -489,7 +489,9 @@
       "checkRingLinks": "Impossibile verificare quali criteri usano questo anello; non è stato eliminato nulla",
       "declineResult": "Rifiutate: {{declined}}. Non riuscite: {{failed}}.",
       "declineStopped": "Non inviate: {{notSent}}. Operazione interrotta perché il server non ha risposto più volte di seguito.",
-      "declineNotKnown": "Senza risposta, quindi esito non noto: {{unknown}}."
+      "declineNotKnown": "Senza risposta, quindi esito non noto: {{unknown}}.",
+      "stillSelected_one": "{{count}} patch è ancora selezionata.",
+      "stillSelected_other": "{{count}} patch sono ancora selezionate."
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",

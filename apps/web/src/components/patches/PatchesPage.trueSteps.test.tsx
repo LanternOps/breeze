@@ -220,7 +220,7 @@ describe('Decline for ticked patches', () => {
     tick('Alpha Update');
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
-    expect(await screen.findByText('Declined: 0. Failed: 1.')).toBeInTheDocument();
+    expect(await screen.findByText('Declined: 0. Failed: 1 (Alpha Update). 1 patch is still selected.')).toBeInTheDocument();
   });
 
   it.each<[string, () => Response | Promise<Response>]>([
@@ -239,7 +239,7 @@ describe('Decline for ticked patches', () => {
     patches = [row('p-a', 'Alpha Update', 'declined'), row('p-b', 'Beta Update', 'declined'), row('p-c', 'Gamma Update', 'approved')];
     fireEvent.click(confirm);
 
-    expect(await screen.findByText('Declined: 2. Failed: 0. No answer, so not known: 1.')).toBeInTheDocument();
+    expect(await screen.findByText('Declined: 2. Failed: 0. No answer, so not known: 1 (Alpha Update). 1 patch is still selected.')).toBeInTheDocument();
     expect(declines().map(([id]) => id)).toEqual(['p-a', 'p-b', 'p-c']);
     // Each row shows what the server has now, not what the run assumes.
     expect(await desktop().findByTestId('patch-row-p-c-deploy')).toBeInTheDocument();
@@ -285,7 +285,7 @@ describe('Decline for ticked patches', () => {
     tick('Beta Update');
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
-    expect(await screen.findByText('Declined: 1. Failed: 1. Not your ring')).toBeInTheDocument();
+    expect(await screen.findByText('Declined: 1. Failed: 1 (Alpha Update). Not your ring. 1 patch is still selected.')).toBeInTheDocument();
   });
 
   it('forgets the selected ring once it is deleted', async () => {
@@ -351,14 +351,14 @@ describe('Decline for ticked patches', () => {
     ['a gateway that answers 524', () => json({}, 524)],
   ])('stops after three requests in a row without an answer (%s), and counts the ones that were not sent', async (_name, noAnswer) => {
     await declineMany((id) => (id === 'p-1' ? json({ id, status: 'declined' }) : noAnswer()));
-    expect(await screen.findByText(/^Declined: 1\. Failed: 0\. No answer, so not known: 3\. Not sent: 2\. Stopped because/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Declined: 1\. Failed: 0\. No answer, so not known: 3 \(Update p-2, Update p-3, Update p-4\)\. Not sent: 2\. Stopped because.* 5 patches are still selected\.$/)).toBeInTheDocument();
     expect(declines().map(([id]) => id)).toEqual(['p-1', 'p-2', 'p-3', 'p-4']);
     expect(showToast).not.toHaveBeenCalled();
   });
 
   it('does not stop for refusals, nor for lost requests that are not in a row', async () => {
     await declineMany((id) => (id === 'p-3' ? json({}, 500) : id === 'p-6' ? json({ error: 'No' }, 403) : lost()));
-    expect(await screen.findByText('Declined: 0. Failed: 2. No answer, so not known: 4. No')).toBeInTheDocument();
+    expect(await screen.findByText('Declined: 0. Failed: 2 (Update p-3, Update p-6). No answer, so not known: 4 (Update p-1, Update p-2, Update p-4 and 1 more). No. 6 patches are still selected.')).toBeInTheDocument();
     expect(declines()).toHaveLength(6);
   });
 
@@ -425,8 +425,10 @@ describe('Approve for ticked patches', () => {
   it('counts only what the server approved, next to what failed', async () => {
     const dialog = await askApproval(() => json({ approved: ['p-c'], failed: ['p-d'] }));
     fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
-    expect(await screen.findByText('Failed to approve 1 patch')).toBeInTheDocument();
-    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '1 patch approved' });
+    // One message, and the refused one is still ticked.
+    expect(await screen.findByText('1 patch approved. Failed to approve 1 patch (Delta Update). 1 patch is still selected.')).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
   });
 
   it('does not call it a failure when a gateway answers in place of the server', async () => {
@@ -460,7 +462,8 @@ describe('Approve for ticked patches', () => {
     await screen.findByText('201 selected');
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
-    expect(await screen.findByText(/Approval status unknown/)).toBeInTheDocument();
-    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '200 patches approved' });
+    expect(await screen.findByText(/^200 patches approved\. Approval status unknown.* 1 patch is still selected\.$/)).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
   });
 });

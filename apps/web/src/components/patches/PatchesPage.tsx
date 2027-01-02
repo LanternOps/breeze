@@ -29,6 +29,7 @@ import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '../../lib/authScope';
 import { normalizeRing } from './patchHelpers';
+import { namedLines } from '../shared/list/refusedRows';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
@@ -524,16 +525,22 @@ export default function PatchesPage() {
     applyDecision({ ids: new Set([patchId]), change: { approvalStatus: nextStatus, deferUntil: deferUntil ?? null, approvedByRing: false } });
   };
 
-  /** Shows the given ids as approved, and says how many were. */
-  const reportApproved = useCallback((ids: string[]) => {
-    if (ids.length === 0) return;
-    applyDecision({ ids: new Set(ids), change: { approvalStatus: 'approved' } });
-    showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
-  }, [t, applyDecision]);
+  const showApproved = (ids: string[]) => {
+    if (ids.length > 0) applyDecision({ ids: new Set(ids), change: { approvalStatus: 'approved' } });
+  };
+  /** `line`, which says how many, with their names: those of the page on screen are known. */
+  const named = (line: string, ids: string[]) => namedLines([{
+    line: line.replace(/\.$/, ''), names: patches.filter(({ id }) => ids.includes(id)).map(({ title }) => title), total: ids.length,
+  }])[0]!;
+  /** What the list says of a bulk decision that did not work for `left` patches, as one message. They stay ticked unless the list was left. */
+  const partlyDone = (said: (string | undefined)[], left: number): Error => {
+    const ticked = listTurn.current === turn ? t('patchesPage.errors.stillSelected', { count: left }) : undefined;
+    return new Error([...said, ticked].flatMap((text) => (text ? [text.replace(/\.?$/, '.')] : [])).join(' '));
+  };
 
   // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
-  // runAction's per-call toast; what worked is reported once, with its count. This is a deliberate, valid feedback pattern — not a silent failure.
+  // runAction's per-call toast; what worked is reported once, in the same message as what did not. This is a deliberate, valid feedback pattern — not a silent failure.
   // See spec 2026-05-15-ws-a-action-feedback-design.md (targeted scope; sweeping migration is a non-goal).
   const handleBulkApprove = async (patchIds: string[]) => {
     // Partner/system users can approve partner-wide (the API derives the partner
@@ -559,15 +566,12 @@ export default function PatchesPage() {
     const abortError = (message: string): Error => {
       // Without an answer it can still have been done: the rows are read again.
       if (approvedIds.length === 0) reloadPatches();
-      reportApproved(approvedIds);
-      return new Error(
-        failedIds.length > 0
-          ? t('patchesPage.errors.approveAbortedWithFailures', {
-              message,
-              count: failedIds.length,
-            })
-          : message
-      );
+      showApproved(approvedIds);
+      const why = failedIds.length > 0
+        ? t('patchesPage.errors.approveAbortedWithFailures', { message, count: failedIds.length })
+        : message;
+      if (approvedIds.length === 0) return new Error(why);
+      return partlyDone([t('patchesPage.toast.bulkApproved', { count: approvedIds.length }), why], patchIds.length - approvedIds.length);
     };
     for (let i = 0; i < patchIds.length; i += BULK_APPROVE_BATCH_SIZE) {
       const batch = patchIds.slice(i, i + BULK_APPROVE_BATCH_SIZE);
@@ -620,17 +624,18 @@ export default function PatchesPage() {
     if (approvedIds.length === 0 && failedIds.length === 0) {
       throw new Error(t('patchesPage.errors.approveUnknown'));
     }
-    reportApproved(approvedIds);
+    showApproved(approvedIds);
+    const approved = approvedIds.length > 0 ? t('patchesPage.toast.bulkApproved', { count: approvedIds.length }) : undefined;
     if (failedIds.length > 0) {
-      throw new Error(
-        t(
-          /* i18n-dynamic */ failedIds.length === 1
-            ? 'patchesPage.errors.approveCountOne'
-            : 'patchesPage.errors.approveCountMany',
-          { count: failedIds.length }
-        )
+      const failed = t(
+        /* i18n-dynamic */ failedIds.length === 1
+          ? 'patchesPage.errors.approveCountOne'
+          : 'patchesPage.errors.approveCountMany',
+        { count: failedIds.length }
       );
+      throw partlyDone([approved, named(failed, failedIds)], failedIds.length);
     }
+    if (approved) showToast({ type: 'success', message: approved });
   };
 
   // #8728: hostnames behind a row's outstanding device count, one page at a
@@ -714,11 +719,11 @@ export default function PatchesPage() {
     // An unanswered decline may have worked: its row shows what the server has now.
     applyDecision({ ids: new Set(done), change: { approvalStatus: 'declined', deferUntil: null, approvedByRing: false } });
     if (failed.length > 0 || unknown.length > 0) {
-      const parts = [t('patchesPage.errors.declineResult', { declined, failed: failed.length })];
-      if (unknown.length > 0) parts.push(t('patchesPage.errors.declineNotKnown', { unknown: unknown.length }));
+      const parts = [named(t('patchesPage.errors.declineResult', { declined, failed: failed.length }), failed)];
+      if (unknown.length > 0) parts.push(named(t('patchesPage.errors.declineNotKnown', { unknown: unknown.length }), unknown));
       if (notSent > 0) parts.push(t('patchesPage.errors.declineStopped', { notSent }));
       if (deniedReason !== undefined) parts.push(deniedReason);
-      throw new Error(parts.join(' '));
+      throw partlyDone(parts, patchIds.length - declined);
     }
     showToast({ type: 'success', message: t('patchesPage.toast.bulkDeclined', { count: declined }) });
   };
