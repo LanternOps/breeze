@@ -143,7 +143,8 @@ export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
       setOrgs(await fetchAllOrganizationsFrom<Organization>('/orgs/organizations'));
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('contracts.contractsList.errors.loadOrganizations'));
+      const messageNow = () => stableT('contracts.contractsList.errors.loadOrganizations');
+      showToast({ type: 'error', message: messageNow(), messageNow });
     }
   }, [stableT]);
 

@@ -261,7 +261,8 @@ export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps =
       list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('invoicesPage.errors.loadOrganizations'));
+      const messageNow = () => stableT('invoicesPage.errors.loadOrganizations');
+      showToast({ type: 'error', message: messageNow(), messageNow });
       return;
     }
     // Now pages through every organization the caller can see, but a

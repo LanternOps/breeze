@@ -257,7 +257,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
       // An operator must NOT read "No payments recorded" when the read actually
       // failed — surface a visible error (with inline retry) and a toast.
       setPaymentsError(true);
-      handleActionError(err, stableT('invoiceDetail.payments.loadFailed'));
+      const messageNow = () => stableT('invoiceDetail.payments.loadFailed');
+      showToast({ type: 'error', message: messageNow(), messageNow });
     }
   }, [invoice.id, stableT]);
 

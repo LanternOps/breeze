@@ -173,7 +173,7 @@ export default function ApiKeyList({
     }
     const body = await response.json().catch(() => null);
     if (!response.ok || !body) {
-      throw loadErrorFromStatus(response.ok ? 500 : response.status, body ?? { error: t('apiKeysPage.failedToFetchAPIKeys') });
+      throw loadErrorFromStatus(response.ok ? 500 : response.status, body);
     }
     // A page for an earlier question says nothing about this one.
     if (!signal.aborted) onAnswer?.({ isAdmin: body.isAdmin ?? false, mcpToolListDefault: body.mcpToolListDefault ?? 'full' }, before);

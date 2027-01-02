@@ -190,7 +190,8 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('quotes.page.errors.loadOrganizations'));
+      const messageNow = () => stableT('quotes.page.errors.loadOrganizations');
+      showToast({ type: 'error', message: messageNow(), messageNow });
       return;
     }
     // Now pages through every organization the caller can see, but a

@@ -122,9 +122,9 @@ export default function FlowsPage() {
           if (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError') throw err;
           // The error takes the old rows away as well.
           if (!wasReplaced(signal)) showStatus(q.status);
-          // A failed LIST is not "you have no flows", and a refusal is not a fault: say which.
+          // A failed LIST is not "you have no flows", and a refusal is not a fault: the list says which, in its own words.
           const failure = loadErrorFromThrown(err);
-          throw failure && failure.kind !== 'forbidden' ? { ...failure, message: t('errors.loadFailed') } : failure;
+          throw failure && { ...failure, message: undefined };
         }
       },
     }),
