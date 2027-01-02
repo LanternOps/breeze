@@ -1,5 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { eq, desc, and, ilike, inArray, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
+import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
 import { categoryOfAction, resolveEventCategory, startsToRead } from './deviceEventCategories';
@@ -768,7 +768,7 @@ const QUEUED_COMMAND = /^\s*queued\s+command\b/i;
 function namedActionConditions(search: string): SQL[] {
   const conditions: SQL[] = [];
   const actions = actionsNamed(search);
-  if (actions.length > 0) conditions.push(matchesAction((action) => inArray(action, actions)));
+  if (actions.length > 0) conditions.push(matchesAction((action) => sql`${action} in ${actions}`));
   if (QUEUED_COMMAND.test(search)) {
     const types = wordsOf(search.replace(QUEUED_COMMAND, ''));
     conditions.push(matchesAction((action) => and(
