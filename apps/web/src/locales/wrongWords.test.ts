@@ -14,7 +14,7 @@ import {
  * Words that a translation took in the wrong sense: the job history became a
  * career, an outstanding amount an excellent one, a balance an equilibrium,
  * the due date of a ticket the date of a birth, all caught up all trapped,
- * resolving something determination or a screen resolution.
+ * resolving something determination or a screen resolution, a ticket a fine for parking.
  */
 type Messages = { [key: string]: string | Messages };
 const files = import.meta.glob<Messages>('./*/*.json', { eager: true, import: 'default' });
@@ -31,8 +31,8 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 const WRONG: Record<string, RegExp> = {
   'de-DE': /Schauspieler|Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
   'es-419': /Historial de Trabajo\b|todos atrapados/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|contravention/i,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|contravention/i,
   'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük/,
 };
 
