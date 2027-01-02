@@ -85,15 +85,19 @@ describe('while the fields are filled in', () => {
 });
 
 it.each([
+  ['en', 'Back to sign in'],
   ['de-DE', 'Zurück zur Anmeldung'],
-  ['fr-FR', 'Retour à la page de connexion'],
-  ['fr-CA', 'Retour à la page de connexion'],
-  ['it-IT', 'Torna alla pagina di accesso'],
-  ['tr-TR', 'Oturum açma sayfasına dön'],
-] as const)('the way back reads as one sentence in %s', async (locale, sentence) => {
+  ['es-419', 'Volver para iniciar sesión'],
+  ['fr-FR', 'Retour à la connexion'],
+  ['fr-CA', 'Retour à l’ouverture de session'],
+  ['it-IT', "Torna all'accesso"],
+  ['pt-BR', 'Voltar para entrar'],
+  ['tr-TR', 'Oturum açmaya geri dön'],
+] as const)('the link back is one whole sentence in %s', async (locale, sentence) => {
   await loadLocale(locale);
   await i18n.changeLanguage(locale);
   render(<ResetPasswordForm />);
+  expect(screen.getByRole('link').textContent).toBe(sentence);
   expect(screen.getByRole('link').parentElement?.textContent).toBe(sentence);
 });
 

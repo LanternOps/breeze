@@ -140,10 +140,9 @@ export default function ResetPasswordForm({
       </button>
 
       <p className="text-center text-sm text-muted-foreground">
-        {t('resetPassword.form.backTo', { defaultValue: 'Back to' })}{' '}
         {/* The field keeps the focus: its message would push the link from under the pointer, and the click would be lost. */}
         <a href="/login" onMouseDown={(event) => event.preventDefault()} className="font-medium text-primary hover:underline">
-          {t('common.signInLower', { defaultValue: 'sign in' })}
+          {t('common.backToSignIn', { defaultValue: 'Back to sign in' })}
         </a>
       </p>
     </form>
