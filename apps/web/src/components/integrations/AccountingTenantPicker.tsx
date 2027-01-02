@@ -156,7 +156,7 @@ export default function AccountingTenantPicker({ provider, onUnauthorized, onDon
         </div>
       )}
       {state.kind === "expired" && (
-        <p role="alert" className="text-sm text-amber-700" data-testid={`${provider}-tenant-expired`}>
+        <p role="alert" className="text-sm text-warning-ink" data-testid={`${provider}-tenant-expired`}>
           {t("accountingConnection.tenantPicker.expired", { provider: providerName })}
         </p>
       )}
@@ -164,7 +164,7 @@ export default function AccountingTenantPicker({ provider, onUnauthorized, onDon
         <>
           <p className="text-sm text-muted-foreground">{t("accountingConnection.tenantPicker.description")}</p>
           {state.expiresAt && (
-            <p className="text-xs text-amber-700" data-testid={`${provider}-tenant-deadline`}>
+            <p className="text-xs text-warning-ink" data-testid={`${provider}-tenant-deadline`}>
               {t("accountingConnection.tenantPicker.deadline", {
                 time: new Intl.DateTimeFormat(i18n.language, { timeStyle: "short" }).format(new Date(state.expiresAt)),
               })}
