@@ -1120,7 +1120,7 @@
       "judgeAgain": "Risk o zamandan beri başka bir düzeye geçti. Şimdiki puanı değerlendirin."
     },
     "selectAUserToInspectRiskEvidence": "Risk kanıtlarını incelemek için bir kullanıcı seçin.",
-    "topDrivers": "En iyi sürücüler",
+    "topDrivers": "Başlıca nedenler",
     "trainingCompletion": "Eğitimin tamamlanması",
     "truePositive": "Gerçek pozitif",
     "truePositiveLabelSaved": "{{name}} için gerçek pozitif etiketi kaydedildi",
@@ -1593,7 +1593,7 @@
       "disabled": "devre dışı bırakıldı",
       "enabled": "etkin"
     },
-    "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk maç belirler.",
+    "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk eşleşme belirler.",
     "actions": {
       "addRule": "Kural ekle",
       "reapprove": "Yeniden onayla"
@@ -2693,7 +2693,7 @@
       "rollback": "geri alma"
     },
     "table": {
-      "checkId": "Kimliği Kontrol Et",
+      "checkId": "Denetim kimliği",
       "device": "Cihaz",
       "baseline": "Temel",
       "action": "Eylem",

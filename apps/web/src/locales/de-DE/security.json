@@ -570,7 +570,7 @@
     "completeDone": "„{{title}}“ für {{org}} als erledigt markiert. Sie wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt.",
     "criticalHigh": "Offen: kritisch + hoch",
     "devices": "Geräte: {{value}}",
-    "dismiss": "Schließen",
+    "dismiss": "Verwerfen",
     "dismissDone": "„{{title}}“ für {{org}} verworfen.",
     "dismissed": "Verworfen",
     "effort": "Aufwand: {{value}}",
@@ -1099,7 +1099,7 @@
     "repeatSignalUsers": "Wiederholen Sie Signalbenutzer",
     "retry": "Versuchen Sie es noch einmal",
     "reviewUserRiskScoresEvidenceAnd": "Überprüfen Sie die Risikobewertungen der Benutzer, die zugrunde liegenden Nachweise und Ihre Bewertungsbezeichnungen.",
-    "scoreImpact": "{{value}} Schlag",
+    "scoreImpact": "{{value}} Auswirkung",
     "scoreBand": "Wert {{from}} bis {{to}}",
     "scoreFilterLabel": "Wert",
     "searchUsers": "Benutzer suchen",
@@ -1120,7 +1120,7 @@
       "judgeAgain": "Das Risiko hat seitdem eine andere Stufe. Beurteilen Sie die jetzige Punktzahl."
     },
     "selectAUserToInspectRiskEvidence": "Wählen Sie einen Benutzer aus, um Risikonachweise zu prüfen.",
-    "topDrivers": "Top-Fahrer",
+    "topDrivers": "Wichtigste Ursachen",
     "trainingCompletion": "Abschluss der Ausbildung",
     "truePositive": "Wirklich positiv",
     "truePositiveLabelSaved": "Label „Wirklich positiv“ für {{name}} gespeichert",
@@ -1289,13 +1289,13 @@
       "step3": "Genehmigen oder lehnen Sie jede Anfrage ab – oder erstellen Sie daraus eine Regel, damit die Entscheidung beim nächsten Mal automatisch getroffen wird."
     },
     "stats": {
-      "activeElevations": "Aktive Erhebungen",
+      "activeElevations": "Aktive Rechteerhöhungen",
       "pendingRequests": "Ausstehende Anfragen",
       "recentDecisions": "Aktuelle Entscheidungen"
     },
     "active": {
-      "title": "Aktive Erhebungen",
-      "emptyTitle": "Keine aktiven Erhebungen",
+      "title": "Aktive Rechteerhöhungen",
+      "emptyTitle": "Keine aktiven Rechteerhöhungen",
       "emptyDescription": "Genehmigte Zeitfenster für Rechteerhöhungen werden hier angezeigt, bis sie ablaufen oder widerrufen werden."
     },
     "table": {
@@ -1593,7 +1593,7 @@
       "disabled": "deaktiviert",
       "enabled": "aktiviert"
     },
-    "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Das erste Spiel entscheidet.",
+    "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Der erste Treffer entscheidet.",
     "actions": {
       "addRule": "Regel hinzufügen",
       "reapprove": "Erneut genehmigen"
@@ -2693,7 +2693,7 @@
       "rollback": "Rollback"
     },
     "table": {
-      "checkId": "Ausweis prüfen",
+      "checkId": "Prüfungs-ID",
       "device": "Gerät",
       "baseline": "Baseline",
       "action": "Aktion",

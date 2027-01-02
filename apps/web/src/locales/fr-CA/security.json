@@ -1120,7 +1120,7 @@
       "judgeAgain": "Le risque a changé de niveau depuis. Évaluez le score actuel."
     },
     "selectAUserToInspectRiskEvidence": "Sélectionnez un utilisateur pour inspecter les preuves de risque.",
-    "topDrivers": "Meilleurs pilotes",
+    "topDrivers": "Principales causes",
     "trainingCompletion": "Fin de formation",
     "truePositive": "Vrai positif",
     "truePositiveLabelSaved": "Étiquette « vrai positif » enregistrée pour {{name}}",
@@ -1289,13 +1289,13 @@
       "step3": "Approuvez ou refusez chaque demande — ou créez une règle à partir de celle-ci pour que la décision soit automatique la prochaine fois."
     },
     "stats": {
-      "activeElevations": "Altitudes actives",
+      "activeElevations": "Élévations actives",
       "pendingRequests": "Demandes en attente",
       "recentDecisions": "Décisions récentes"
     },
     "active": {
-      "title": "Altitudes actives",
-      "emptyTitle": "Aucune altitude active",
+      "title": "Élévations actives",
+      "emptyTitle": "Aucune élévation active",
       "emptyDescription": "Les fenêtres d’élévation approuvées apparaîtront ici jusqu’à leur expiration ou leur révocation."
     },
     "table": {
@@ -1593,7 +1593,7 @@
       "disabled": "désactivé",
       "enabled": "activé"
     },
-    "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; Le premier match décide.",
+    "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; la première correspondance décide.",
     "actions": {
       "addRule": "Ajouter une règle",
       "reapprove": "Réapprouver"

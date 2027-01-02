@@ -1212,7 +1212,7 @@
     "rpoTargetMinutes": "RPO Ziel (Minuten)",
     "rtoTargetMinutes": "RTO Ziel (Minuten)",
     "minutesError": "Geben Sie eine ganze Zahl von Minuten ein, mindestens 1.",
-    "targetScope": "Zielfernrohr",
+    "targetScope": "Zielbereich",
     "devices": "Geräte",
     "deviceGroups": "Gerätegruppen",
     "noDevicesAvailable": "Keine Geräte verfügbar.",

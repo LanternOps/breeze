@@ -29,11 +29,11 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung|\(gefälscht\)|\(imitiert\)|^Passt$|\{\{status\}\} kostet|Nachbestellung|Unbekannte Standort|^Laden Sie PDF|^Bill zu$|^SLA Compliance$|^Anerkennung\.\.\.|Entdeckungs(?:profil|methode)|^Suchereignis-ID$/,
-  'es-419': /Historial de Trabajo\b|estilo de copia|\(suplantado\)|el ticket es \{\{|\b[Bb]otas\b/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance/,
-  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|^haydut$|^Sahtekar$|^Çevre$|kopyalama stili|\bBotlar\b|Ödev/,
+  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung|\(gefälscht\)|\(imitiert\)|^Passt$|\{\{status\}\} kostet|Nachbestellung|Unbekannte Standort|^Laden Sie PDF|^Bill zu$|^SLA Compliance$|^Anerkennung\.\.\.|Entdeckungs(?:profil|methode)|^Suchereignis-ID$|Ausweis prüfen|Zielfernrohr|Top-Fahrer|\}\} Schlag$|erste Spiel|[Aa]ktiven? Erhebung/,
+  'es-419': /Historial de Trabajo\b|estilo de copia|\(suplantado\)|el ticket es \{\{|\b[Bb]otas\b|^Mejores conductores$|^Comprobar ID$|primer partido/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance|^Meilleurs pilotes$|premier match|[Aa]ltitudes? active/,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance|^Meilleurs pilotes$|premier match|[Aa]ltitudes? active/,
+  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|^haydut$|^Sahtekar$|^Çevre$|kopyalama stili|\bBotlar\b|Ödev|^En iyi sürücüler$|^Kimliği Kontrol Et$|ilk maç/,
 };
 
 describe('words taken in the wrong sense', () => {
@@ -77,6 +77,8 @@ describe('words taken in the wrong sense', () => {
     ['de-DE', 'Baseline erstellen', ['discovery:networkBaselinesPanel.actions.create', 'discovery:networkBaselinesPanel.form.createTitle']],
     ['en', 'Blocked', ['security:dnsSecurityDnsSecurityEventsTab.actions.blocked', 'security:dnsSecurityDnsSecurityEventsTab.filters.actions.blocked']],
     ['en', 'Last 24 hours', ['remote:eventViewer.ranges.last24Hours']],
+    ['de-DE', 'Verwerfen', ['security:securityRecommendationsPage.dismiss']],
+    ['de-DE', 'einem Benutzer', ['devices:queuedActions.aUser']],
   ])('%s says "%s" where it is meant', (locale, text, keys) => {
     expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
   });

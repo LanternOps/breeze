@@ -1120,7 +1120,7 @@
       "judgeAgain": "Desde entonces, el riesgo pasó a otro nivel. Evalúe la puntuación actual."
     },
     "selectAUserToInspectRiskEvidence": "Seleccione un usuario para inspeccionar la evidencia de riesgo.",
-    "topDrivers": "Mejores conductores",
+    "topDrivers": "Causas principales",
     "trainingCompletion": "Finalización de la formación",
     "truePositive": "Verdadero positivo",
     "truePositiveLabelSaved": "Etiqueta de verdadero positivo guardada para {{name}}",
@@ -1593,7 +1593,7 @@
       "disabled": "desactivado",
       "enabled": "activado"
     },
-    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); el primer partido decide.",
+    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); la primera coincidencia decide.",
     "actions": {
       "addRule": "Agregar regla",
       "reapprove": "Volver a aprobar"
@@ -2693,7 +2693,7 @@
       "rollback": "revertir"
     },
     "table": {
-      "checkId": "Comprobar ID",
+      "checkId": "ID de la comprobación",
       "device": "Dispositivo",
       "baseline": "Base",
       "action": "Acción",
