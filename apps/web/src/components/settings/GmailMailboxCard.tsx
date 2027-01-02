@@ -366,14 +366,15 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
         setConnections((shown) => shown.map((connection) => (
           connection.id === saved?.connectionId ? { ...connection, status: 'connected', verificationError: null } : connection)));
         showToast({ type: 'success', message: t('gmailMailbox.connected') });
-        void refresh(true);
+        // Without a row to keep, the card loads: it would say that no mailbox is connected.
+        void refresh(connections.some((c) => c.status !== 'disabled' || c.id === saved?.connectionId));
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.connectFailed'));
       } finally {
         setBusy(false);
       }
     },
-    [onUnauthorized, refresh, t],
+    [connections, onUnauthorized, refresh, t],
   );
 
   const handleConnect = useCallback(async () => {
