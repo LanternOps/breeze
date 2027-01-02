@@ -165,6 +165,7 @@ export interface OfferingDrawerProps {
   /** The offering's connection is managed by the MCP_LLM_* environment: its name and price are read-only (the API refuses them with 409 managed_by_env). */
   envManaged?: boolean;
   onClose: () => void;
+  /** Reads the list again. Called when the window is closed; says itself on the page that it failed. */
   onSaved: () => void | Promise<void>;
   /** #12456: Verify answered 202 and finishes in a background job; the card owns the re-read (it outlives this drawer). */
   onJobQueued?: () => void;
@@ -246,21 +247,21 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
     try {
       await runAction({
         request: () => fetchWithAuth(`/ai/models/offerings/${offering.id}`, { method: 'DELETE' }),
-        successMessage: t('aiModels.offering.removed'),
         errorFallback: t('aiModels.offering.removeFailed'),
         friendly,
         onUnauthorized,
       });
       setConfirmRemove(false);
-      await onSaved();
       onClose();
+      showToast({ type: 'success', message: t('aiModels.offering.removed') });
+      void onSaved();
     } catch (err) {
       setConfirmRemove(false);
       if (err instanceof ActionError && err.status === 401) return;
       if (err instanceof ActionError && err.code === 'not_found') {
-        // Already toasted: removed elsewhere. Reload so the list drops the stale row, and close.
-        await onSaved();
+        // Already toasted: removed elsewhere. Close, and reload so the list drops the stale row.
         onClose();
+        void onSaved();
         return;
       }
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.offering.removeFailed') });
@@ -290,19 +291,19 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
     try {
       await runAction({
         request: () => fetchWithAuth(`/ai/models/offerings/${offering.id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-        successMessage: t('aiModels.offering.saved'),
         errorFallback: t('aiModels.offering.saveFailed'),
         friendly,
         onUnauthorized,
       });
-      await onSaved();
       onClose();
+      showToast({ type: 'success', message: t('aiModels.offering.saved') });
+      void onSaved();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (err instanceof ActionError && err.code === 'stale_write') {
-        // Already toasted by runAction: reload the fresh row and close so the next open starts from it.
-        await onSaved();
+        // Already toasted by runAction: close and reload the fresh row, so the next open starts from it.
         onClose();
+        void onSaved();
         return;
       }
       if (err instanceof ActionError && err.code === 'tool_profile_underpowered') {

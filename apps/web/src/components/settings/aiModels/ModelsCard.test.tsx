@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { jsonRes, CONN, GW, GATEWAY_CONNECTION } from './testFixtures';
 import { NO_SURFACE_TURNS, OFF, PM, RATES, offeringRow as row, synthRow, snapWith as snap } from './offeringFixtures';
 
@@ -221,5 +221,44 @@ describe('ModelsCard', () => {
       render(<ModelsCard snapshot={gwSnap([gw()], 'env')} onChanged={vi.fn()} />);
       expect(screen.queryByTestId(`ai-models-add-manual-${GW}`)).toBeNull();
     });
+  });
+});
+
+describe('a saved model, before the list was read again', () => {
+  const gateway = (over = {}) => row({ id: OFF, connectionId: GW, funding: 'partner_key', updatedAt: '2026-10-01T00:00:00.000Z', ...over });
+  const snapshot = (over = {}) => ({ ...snap([gateway(over)]), connections: [GATEWAY_CONNECTION] });
+  const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+
+  it('opened again, its drawer waits for the read and shows what was saved', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ id: OFF }));
+    let finish!: () => void;
+    const onChanged = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const view = render(<ModelsCard snapshot={snapshot()} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-offering-edit-${OFF}`));
+    type('ai-offering-display-name', 'New name');
+    fireEvent.click(screen.getByTestId('ai-offering-save'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByTestId('ai-offering-drawer')).toBeNull();
+
+    fireEvent.click(screen.getByTestId(`ai-offering-edit-${OFF}`));
+    await act(async () => {});
+    expect(screen.queryByTestId('ai-offering-drawer')).toBeNull();
+    view.rerender(<ModelsCard snapshot={snapshot({ displayNameOverride: 'New name', updatedAt: '2026-10-02T00:00:00.000Z' })} onChanged={onChanged} />);
+    await act(async () => finish());
+    expect(screen.getByTestId('ai-offering-display-name')).toHaveValue('New name');
+    expect(screen.getByTestId('ai-offering-save')).toBeDisabled();
+  });
+
+  it('a second model can be added while the list is still being read', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ id: OFF }, 201));
+    const onChanged = vi.fn(() => new Promise<void>(() => {}));
+    render(<ModelsCard snapshot={snapshot()} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-models-add-manual-${GW}`));
+    type('ai-manual-model-id', 'm1');
+    fireEvent.click(screen.getByTestId('ai-manual-model-save'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByTestId('ai-manual-model-drawer')).toBeNull();
+    fireEvent.click(screen.getByTestId(`ai-models-add-manual-${GW}`));
+    expect(screen.getByTestId('ai-manual-model-id')).toHaveValue('');
   });
 });

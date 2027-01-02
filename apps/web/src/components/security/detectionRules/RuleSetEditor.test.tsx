@@ -11,6 +11,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 vi.mock('../../shared/Toast', () => ({ showToast }));
 
 import { useAuthStore } from '@/stores/auth';
+import { confirmLeave } from '@/lib/unsavedWork';
 import RuleSetEditor, { type EditorTab } from './RuleSetEditor';
 import { giveTabsRoom } from '../../../testUtils/tabWidths';
 
@@ -539,5 +540,119 @@ describe('The tab strip of a rule set', () => {
     expect(screen.getByTestId('rule-set-tab-import')).toHaveFocus();
     fireEvent.keyDown(screen.getByTestId('rule-set-tab-import'), { key: 'End' });
     expect(onTabChange).toHaveBeenLastCalledWith('test');
+  });
+});
+
+describe('A saved change, before the set was read again', () => {
+  const PUBLISHED = { published: true, version: 3, currentVersion: 3, stale: false, errors: [] };
+  const SAVED = 'rule bad_rule { condition: false }';
+  const OTHER = { ...RULE, id: 'r2', name: 'other_rule' };
+  const source = () => screen.queryByTestId('rule-editor-source');
+  let reads: ((r: Response) => void)[] = [];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    current = setDetail({ rules: [RULE, OTHER] });
+    mutationResponse = json(200, { data: { id: 'r1' }, publish: PUBLISHED });
+    routeFetch();
+    reads = [];
+  });
+
+  /** From here on a change is answered and a read is held. */
+  const holdReads = () => fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+    !init?.method || init.method === 'GET' ? new Promise<Response>((r) => { reads.push(r); }) : Promise.resolve(mutationResponse));
+  const answerRead = async (answer: Response) => {
+    await act(async () => reads.at(-1)!(answer));
+    await settle();
+  };
+  const saveRule = async () => {
+    renderEditor();
+    await settle();
+    holdReads();
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    fireEvent.change(source()!, { target: { value: SAVED } });
+    fireEvent.click(screen.getByTestId('rule-editor-save'));
+    await settle();
+    expect(reads).toHaveLength(1);
+  };
+  const withSaved = () => json(200, { data: setDetail({ rules: [{ ...RULE, source: SAVED }, OTHER] }) });
+
+  it('the window of the rule is gone, the change is said, and a link asks nothing', async () => {
+    await saveRule();
+    expect(source()).toBeNull();
+    expect(successToasts()).toHaveLength(1);
+    const ask = vi.spyOn(window, 'confirm');
+    expect(confirmLeave()).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('a read that fails says so on the page, and the window stays closed', async () => {
+    await saveRule();
+    expect(source()).toBeNull();
+    // Also when it waited to be opened again: the list still has the old text.
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    await answerRead(json(500, { error: 'boom' }));
+    expect(screen.getByTestId('rule-set-refresh-error')).toBeInTheDocument();
+    expect(source()).toBeNull();
+    // Retry brings the saved text, and the window waits for that too.
+    fireEvent.click(screen.getByTestId('rule-set-refresh-retry'));
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    expect(source()).toBeNull();
+    await answerRead(withSaved());
+    expect(source()).toHaveValue(SAVED);
+  });
+
+  it('the same rule, opened again, waits for the read and shows what was saved', async () => {
+    await saveRule();
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    await settle();
+    expect(source()).toBeNull();
+    await answerRead(withSaved());
+    expect(source()).toHaveValue(SAVED);
+  });
+
+  it('a sweep that is started meanwhile is not covered by the window that waited', async () => {
+    await saveRule();
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    fireEvent.click(screen.getByTestId('rule-set-sweep-now'));
+    await answerRead(withSaved());
+    expect(source()).toBeNull();
+  });
+
+  it('another rule opens at once and keeps its window when the read comes', async () => {
+    await saveRule();
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    fireEvent.click(screen.getByTestId('rule-edit-r2'));
+    expect(screen.getByTestId('rule-editor-name')).toHaveValue('other_rule');
+    await answerRead(withSaved());
+    expect(screen.getByTestId('rule-editor-name')).toHaveValue('other_rule');
+  });
+
+  it('a change that the server refuses keeps the window and its text', async () => {
+    mutationResponse = json(500, { error: 'boom' });
+    renderEditor();
+    await settle();
+    await editAndSave();
+    expect(source()).toHaveValue('rule bad_rule { condition: tru }');
+    expect(screen.getByTestId('rule-editor-save')).toBeEnabled();
+  });
+
+  it('the form of the name closes too, and opens again with what was saved', async () => {
+    mutationResponse = json(200, { data: setDetail({ name: 'New name' }) });
+    renderEditor();
+    await settle();
+    holdReads();
+    fireEvent.click(screen.getByTestId('rule-set-edit-details'));
+    fireEvent.change(screen.getByTestId('rule-set-name-input'), { target: { value: 'New name' } });
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(screen.queryByTestId('rule-set-name-input')).toBeNull();
+    expect(successToasts()).toHaveLength(1);
+    expect(screen.getByTestId('rule-set-toggle-enabled')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('rule-set-edit-details'));
+    await settle();
+    expect(screen.queryByTestId('rule-set-name-input')).toBeNull();
+    await answerRead(json(200, { data: setDetail({ name: 'New name' }) }));
+    expect(screen.getByTestId('rule-set-name-input')).toHaveValue('New name');
   });
 });

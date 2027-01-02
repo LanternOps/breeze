@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import OfferingDrawer from './OfferingDrawer';
 import { jobFingerprint, useJobPoll } from './useJobPoll';
+import { useOpenAfterRead } from '../useOpenAfterRead';
 import OrgNameList from './OrgNameList';
 import { SortedList } from '../SortedList';
 import ManualModelForm from './ManualModelForm';
@@ -92,16 +93,19 @@ export default function ModelsCard({
   onPoll,
 }: {
   snapshot: AiModelsSnapshotDto;
-  onChanged: () => void | Promise<void>;
+  /** Reads the snapshot again. `false`: it failed, which the page says. */
+  onChanged: () => void | Promise<void | boolean>;
   /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
   onPoll?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation('settings');
-  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? onChanged);
+  const readAgain = async () => { await onChanged(); };
+  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? readAgain);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ offering: AiOfferingDto; inUse: DefaultFor } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addingManualTo, setAddingManualTo] = useState<string | null>(null);
+  const { savedThenRead, openAfterRead } = useOpenAfterRead();
   const editing = editingId ? snapshot.offerings.find((o) => o.id === editingId) ?? null : null;
   const baseFriendly = registryFriendly(t);
 
@@ -123,7 +127,7 @@ export default function ModelsCard({
         onUnauthorized,
       });
       setConfirm(null);
-      await onChanged();
+      await savedThenRead(o.id, onChanged());
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (err instanceof ActionError && err.code === 'offering_in_use') {
@@ -142,6 +146,7 @@ export default function ModelsCard({
   };
 
   const onToggle = (o: AiOfferingDto, next: boolean) => {
+    openAfterRead(null, () => {}); // a drawer that waits to open gives way to this
     if (!next && o.defaultFor.length > 0) { setConfirm({ offering: o, inUse: o.defaultFor }); return; }
     void sendEnable(o, next, false);
   };
@@ -164,7 +169,7 @@ export default function ModelsCard({
             <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.name}</h4>
             {g.manualConnectionId !== null && (
               <button type="button" data-testid={`ai-models-add-manual-${g.manualConnectionId}`}
-                onClick={() => setAddingManualTo(g.manualConnectionId)}
+                onClick={() => openAfterRead(null, () => setAddingManualTo(g.manualConnectionId))}
                 className="rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted">
                 {t('aiModels.models.manual.add')}
               </button>
@@ -222,7 +227,7 @@ export default function ModelsCard({
                       data-testid={`ai-offering-edit-${key}`}
                       disabled={o.id === null}
                       title={o.id === null ? t('aiModels.models.enableFirst') : undefined}
-                      onClick={() => setEditingId(o.id)}
+                      onClick={() => openAfterRead(o.id, () => setEditingId(o.id))}
                       className="rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50"
                     >
                       {t('aiModels.models.details')}
@@ -250,11 +255,11 @@ export default function ModelsCard({
       {editing && (
         <OfferingDrawer key={editing.id} offering={editing} offerings={snapshot.offerings}
           envManaged={snapshot.connections.some((c) => c.id !== null && c.id === editing.connectionId && c.managedBy === 'env')}
-          onClose={() => setEditingId(null)} onSaved={onChanged} onJobQueued={pollForJob} />
+          onClose={() => setEditingId(null)} onSaved={() => savedThenRead(editing.id, onChanged())} onJobQueued={pollForJob} />
       )}
 
       {addingManualTo !== null && (
-        <ManualModelForm connectionId={addingManualTo} onClose={() => setAddingManualTo(null)} onSaved={onChanged} />
+        <ManualModelForm connectionId={addingManualTo} onClose={() => setAddingManualTo(null)} onSaved={() => savedThenRead(null, onChanged())} />
       )}
 
       <ConfirmDialog

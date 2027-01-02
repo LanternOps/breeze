@@ -236,6 +236,13 @@ that belongs to this object missing from its record?
   A docked part of a record links to its record and yields to it when that
   record is open. The dock never owns a work queue, a second editor for
   something already on screen, or an action available only there.
+- A window that can hold typed text takes its `onClose` from `useDiscardGuard`
+  (`apps/web/src/components/settings/useDiscardGuard.tsx`). While there is typed
+  text, it also holds the page by itself: a link, Back and a switch of the
+  organization ask the same question, and a reload brings the browser's own.
+  - A window that goes to another page after a save calls `release()` first.
+  - A window inside a page that already holds the same text passes
+    `holdsPage: false`.
 - Never `window.confirm`, `window.prompt` or `window.alert`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?
