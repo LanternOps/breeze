@@ -605,6 +605,15 @@ describe('exports', () => {
     }
   });
 
+  it('give the window of the PDF the language of the page and a title with the day', async () => {
+    open('a,b');
+    await settled();
+    await exported();
+    const doc = new DOMParser().parseFromString(await text(blobs[1]!), 'text/html');
+    expect(doc.documentElement.lang).toBe('en');
+    expect(doc.title).toMatch(/^Device Comparison Report - \d{4}-\d{2}-\d{2}$/);
+  });
+
   it('follow the organization view of the page', async () => {
     scope.current = 'org';
     open('a,b');

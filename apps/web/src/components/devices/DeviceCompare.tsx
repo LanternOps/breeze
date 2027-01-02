@@ -186,7 +186,7 @@ export default function DeviceCompare(props: DeviceCompareProps = {}) {
 }
 
 function DeviceCompareContent({ timezone }: DeviceCompareProps) {
-  const { t } = useTranslation("devices");
+  const { t, i18n } = useTranslation("devices");
   const chartWidth = useChartWidth();
   const osLabels: Record<OSType, string> = {
     windows: t("deviceCompare.operatingSystems.windows"),
@@ -567,7 +567,8 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     if (!canExport) return;
     const html = buildPdfHtml(
       {
-        title: t("deviceCompare.deviceComparison"),
+        lang: i18n.language,
+        title: [comparedOrgName, t("deviceCompare.report.title"), fileDay(new Date(), effectiveTimezone)].filter(Boolean).join(" - "),
         reportTitle: t("deviceCompare.report.title"),
         generated: `${t("deviceCompare.report.generated")} ${formatDateTime(Date.now(), effectiveTimezone)}`,
       },

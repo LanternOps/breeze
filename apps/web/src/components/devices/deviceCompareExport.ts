@@ -31,18 +31,36 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/** Ink only: the browser prints no backgrounds unless it is told to. */
+const PDF_STYLE = `
+      body { font: 12px/1.4 system-ui, sans-serif; color: #111; margin: 24px; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      h2 { font-size: 14px; margin: 20px 0 6px; break-after: avoid; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid #999; padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+      thead th { border-bottom-width: 2px; }`;
+
 export function buildPdfHtml(
-  labels: { title: string; reportTitle: string; generated: string },
+  labels: {
+    /** The language of the page the report is made from. */
+    lang: string;
+    /** Title of the window, and the name the browser offers for the PDF. */
+    title: string;
+    reportTitle: string;
+    generated: string;
+  },
   sections: ReportSection[],
 ): string {
-  const cells = (tag: "td" | "th", values: string[]) =>
-    `<tr>${values.map((value) => `<${tag}>${escapeHtml(value)}</${tag}>`).join("")}</tr>`;
+  const head = (columns: string[]) =>
+    `<thead><tr><td></td>${columns.map((name) => `<th scope="col">${escapeHtml(name)}</th>`).join("")}</tr></thead>`;
+  const line = ([name = "", ...values]: string[]) =>
+    `<tr><th scope="row">${escapeHtml(name)}</th>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`;
   const body = sections
     .map(({ title, rows, columns, notes = [] }) =>
       [
         `<h2>${escapeHtml(title)}</h2>`,
         rows.length > 0
-          ? `<table>${columns ? `<thead>${cells("th", ["", ...columns])}</thead>` : ""}<tbody>${rows.map((row) => cells("td", row)).join("")}</tbody></table>`
+          ? `<table>${columns ? head(columns) : ""}<tbody>${rows.map(line).join("")}</tbody></table>`
           : "",
         ...notes.map((note) => `<p>${escapeHtml(note)}</p>`),
       ].join("\n"),
@@ -50,9 +68,12 @@ export function buildPdfHtml(
     .join("\n");
 
   return `<!DOCTYPE html>
-<html>
+<html lang="${escapeHtml(labels.lang)}">
   <head>
+    <meta charset="utf-8">
     <title>${escapeHtml(labels.title)}</title>
+    <style>${PDF_STYLE}
+    </style>
   </head>
   <body>
     <h1>${escapeHtml(labels.reportTitle)}</h1>
