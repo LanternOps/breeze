@@ -849,6 +849,8 @@
     "channelTypeLocked": "O tipo de um canal não pode ser alterado. Crie um novo canal.",
     "emailConfiguration": "Configuração de e-mail",
     "addRecipient": "Adicionar destinatário",
+    "recipientNumber": "Destinatário {{number}}",
+    "phoneNumber": "Número de telefone {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Configuração do Slack",
     "webhookUrl": "URL do webhook",

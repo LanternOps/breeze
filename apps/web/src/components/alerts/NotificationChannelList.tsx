@@ -256,6 +256,7 @@ export default function NotificationChannelList({
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
+              aria-label={t('notificationChannelList.searchChannels')}
               placeholder={t('notificationChannelList.searchChannels')}
               value={query}
               onChange={event => {

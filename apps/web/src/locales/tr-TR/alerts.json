@@ -849,6 +849,8 @@
     "channelTypeLocked": "Bir kanalın türü değiştirilemez. Bunun yerine yeni bir kanal oluşturun.",
     "emailConfiguration": "E-posta Yapılandırması",
     "addRecipient": "Alıcı Ekle",
+    "recipientNumber": "Alıcı {{number}}",
+    "phoneNumber": "Telefon numarası {{number}}",
     "emailExampleCom": "e-posta@example.com",
     "slackConfiguration": "Slack Yapılandırma",
     "webhookUrl": "Web kancası URL'si",

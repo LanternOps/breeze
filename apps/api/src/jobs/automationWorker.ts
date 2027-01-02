@@ -52,6 +52,7 @@ import {
   scanScheduledAutomations,
   resolveAutomationsForDevice,
   resolveAutomationsForDeviceWithPolicy,
+  resolveAutomationsForDevicesWithPolicy,
   resolveMaintenanceConfigForDevice,
   isInMaintenanceWindow,
   type ScheduledAutomationWithTarget,
@@ -1544,24 +1545,15 @@ async function devicesWonByPolicyAutomation(
   let unresolved = 0;
   // The resolver judges each device's candidate groups whole, as the group
   // assignment's own run does; with one scan each group is read once for the set.
-  const scan = createExecutionTargetScan();
-  const WINNER_BATCH_SIZE = 50;
-  for (let i = 0; i < deviceIds.length; i += WINNER_BATCH_SIZE) {
-    const batch = deviceIds.slice(i, i + WINNER_BATCH_SIZE);
-    const resolvedBatch = await Promise.all(
-      batch.map(async (deviceId) => ({
-        deviceId,
-        // A device whose automations cannot be resolved is skipped, not assumed
-        // to win: an unresolvable device is a denial, not an absence of
-        // constraint.
-        resolved: await resolveAutomationsForDeviceWithPolicy(deviceId, db, { scan }),
-      })),
-    );
-    for (const { deviceId, resolved } of resolvedBatch) {
-      if (!resolved) unresolved++;
-      if (!resolved || resolved.configPolicyId !== policyId) continue;
-      if (resolved.automations.some((a) => a.id === cpAutomationId)) winners.push(deviceId);
-    }
+  const resolvedByDevice = await resolveAutomationsForDevicesWithPolicy(deviceIds, { scan: createExecutionTargetScan() });
+  for (const deviceId of deviceIds) {
+    // A device whose automations cannot be resolved is skipped, not assumed
+    // to win: an unresolvable device is a denial, not an absence of
+    // constraint.
+    const resolved = resolvedByDevice.get(deviceId);
+    if (!resolved) unresolved++;
+    if (!resolved || resolved.configPolicyId !== policyId) continue;
+    if (resolved.automations.some((a) => a.id === cpAutomationId)) winners.push(deviceId);
   }
   return { winners, unresolved };
 }
@@ -1972,11 +1964,8 @@ async function processTriggerConfigPolicySchedule(
   // WINNING automation assignment — by the same hierarchy resolution the rest of
   // the product uses — is this dispatch's policy, so exactly one of them runs it.
   //
-  // Batched rather than a bare sequential `for await`: a partner-wide
-  // automation can point this path at a whole MSP fleet, every minute. Same
-  // shape as
-  // `resolveAllVulnerabilityEnabledDevices`, which solves the same
-  // "verify each candidate through a full hierarchy resolution" problem.
+  // Resolved in bulk: a partner-wide automation can point this path at a whole
+  // MSP fleet, every minute.
   const { winners, unresolved: unresolvedDevices } = await devicesWonByPolicyAutomation(
     eligibleDeviceIds,
     assignedPolicyId,
