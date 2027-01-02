@@ -68,7 +68,7 @@ function emptyGraph(ctx: TopologyRequestContext, query: GraphQuery, authority: A
   return { schemaVersion: 1, siteId: ctx.scope.siteId, view: query.view, asOf: new Date().toISOString(),
     revisions: { graph: '0', health: '0', layout: '0' }, nodes: [], relationships: [], presentation: { nodes: [], edges: [] },
     layout: { algorithm: 'none', version: 0, positions: [] },
-    counts: { totalNodes: 0, totalRelationships: 0, visibleNodes: 0, visibleRelationships: 0, omittedNodes: 0, omittedRelationships: 0 },
+    counts: { totalNodes: 0, totalDevices: 0, totalRelationships: 0, visibleNodes: 0, visibleRelationships: 0, omittedNodes: 0, omittedRelationships: 0 },
     coverage: { state: 'unknown', reasons: [{ code: 'topology_preparing', message: 'No topology snapshot has been published.' }] },
     frontier: [], permissions: { canEdit: authority.canEdit, canDiagnose: false, canConfigureMonitoring: false, canMoveDevices: authority.canMoveDevices } };
 }
@@ -120,7 +120,8 @@ async function project(tx: ReadTx, ctx: TopologyRequestContext, query: GraphQuer
   const nodeOrder = query.focusNodeId
     ? sql`CASE WHEN n.id = ${query.focusNodeId}::uuid THEN 0 ELSE 1 END, n.id`
     : sql`n.id`;
-  const [count] = await tx.execute<{ count: string; remaining: string }>(sql`SELECT count(*)::text AS count,
+  const [count] = await tx.execute<{ count: string; devices: string; remaining: string }>(sql`SELECT count(*)::text AS count,
+    count(*) FILTER (WHERE n.kind IN ('endpoint', 'manual'))::text AS devices,
     count(*) FILTER (WHERE ${after})::text AS remaining FROM topology_nodes n WHERE ${filter}`);
   const relationshipScope = sql`${relationshipFilter(ctx.scope, query.view, 'r', exposure)}
     AND EXISTS (SELECT 1 FROM topology_nodes ns WHERE ns.id = r.source_node_id AND ${pageFilter('ns')})
@@ -161,7 +162,7 @@ async function project(tx: ReadTx, ctx: TopologyRequestContext, query: GraphQuer
   graph.revisions = { graph: state.graph, health: state.health, layout: layout?.revision ?? '0' };
   const version = Number(layout?.version ?? 0);
   graph.layout = { algorithm: layout?.algorithm ?? 'none', version: Number.isSafeInteger(version) && version >= 0 ? version : 0, positions: [...positions] };
-  graph.counts = { totalNodes: safeCount(count?.count), totalRelationships: safeCount(relationshipCount?.count),
+  graph.counts = { totalNodes: safeCount(count?.count), totalDevices: safeCount(count?.devices), totalRelationships: safeCount(relationshipCount?.count),
     visibleNodes: graph.nodes.length, visibleRelationships: graph.relationships.length,
     omittedNodes: safeCount(count?.count) - graph.nodes.length,
     omittedRelationships: safeCount(relationshipCount?.count) - graph.relationships.length };

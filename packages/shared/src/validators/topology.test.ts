@@ -296,6 +296,13 @@ describe('graphResponseSchema', () => {
     expect(graphResponseSchema.safeParse({ ...graphResponse, asOf: '2026-09-15T06:00:00-06:00' }).success).toBe(false);
   });
 
+  it('takes the number of devices, and an answer from before it was sent', () => {
+    const counts = { ...graphResponse.counts, totalDevices: 3 };
+    expect(graphResponseSchema.parse({ ...graphResponse, counts }).counts.totalDevices).toBe(3);
+    expect(graphResponseSchema.parse(graphResponse).counts).not.toHaveProperty('totalDevices');
+    expect(graphResponseSchema.safeParse({ ...graphResponse, counts: { ...counts, totalDevices: '3' } }).success).toBe(false);
+  });
+
   it('rejects missing envelope sections and string-valued bounded counts', () => {
     const { permissions: _permissions, ...missingPermissions } = graphResponse;
     expect(graphResponseSchema.safeParse(missingPermissions).success).toBe(false);

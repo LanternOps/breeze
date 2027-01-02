@@ -421,7 +421,8 @@ describe('physical enrichment vertical (M2 Task 10)', () => {
     expect(view.relationships.every(r => shown.has(r.sourceNodeId) && shown.has(r.targetNodeId))).toBe(true);
     // Omitted counts are exact, not estimates: totals equal the fixture's own physical sub-graph.
     expect(view.counts).toEqual({
-      totalNodes: physicalNodes.size, visibleNodes: 1_000, omittedNodes: physicalNodes.size - 1_000,
+      totalNodes: physicalNodes.size, totalDevices: g.nodes.filter(n => physicalNodes.has(n.id) && (n.kind === 'endpoint' || n.kind === 'manual')).length,
+      visibleNodes: 1_000, omittedNodes: physicalNodes.size - 1_000,
       totalRelationships: physicalEdges.length, visibleRelationships: view.relationships.length, omittedRelationships: physicalEdges.length - view.relationships.length,
     });
     expect(view.frontier.length).toBeGreaterThan(0);

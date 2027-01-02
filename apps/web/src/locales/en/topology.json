@@ -28,6 +28,7 @@
   "showMoreOthers": "Show more of the other {{others}}",
   "backToFirstPart": "Back to the first part",
   "searchMore": "{{shown}} of {{total}} results. Type more to find the others.",
+  "searchNone": "Nothing found.",
   "diagnose": "Diagnose",
   "diagnosticsUnavailable": "Diagnostics are unavailable for this site or your current permissions.",
   "pin": "Pin",

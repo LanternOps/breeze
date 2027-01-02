@@ -44,20 +44,23 @@ beforeEach(() => {
 
 it('starts with a nonempty bounded graph and reports omitted entities and boundary provenance', async () => {
   mocks.execute.mockResolvedValueOnce(state).mockResolvedValueOnce([])
-    .mockResolvedValueOnce([{ count: '2' }]).mockResolvedValueOnce([{ count: '1' }])
+    .mockResolvedValueOnce([{ count: '2', devices: '1' }]).mockResolvedValueOnce([{ count: '1' }])
     .mockResolvedValueOnce([node]).mockResolvedValueOnce([])
     .mockResolvedValueOnce([{ id: REL, sourceNodeId: NODE, targetNodeId: OTHER }])
     .mockResolvedValueOnce([]);
   const graph = await getTopologyGraph(ctx, query);
   expect(graphResponseSchema.safeParse(graph).success).toBe(true);
   expect(graph.nodes).toHaveLength(1);
-  expect(graph.counts).toEqual({ totalNodes: 2, visibleNodes: 1, omittedNodes: 1, totalRelationships: 1, visibleRelationships: 0, omittedRelationships: 1 });
+  expect(graph.counts).toEqual({ totalNodes: 2, totalDevices: 1, visibleNodes: 1, omittedNodes: 1, totalRelationships: 1, visibleRelationships: 0, omittedRelationships: 1 });
   expect(graph.presentation.edges).toHaveLength(1);
   expect(graph.presentation.edges[0]).toMatchObject({ presentationOnly: true, relationshipKind: null, contributingRelationshipIds: [REL] });
   expect(graph.revisions.graph).toBe('9007199254740993');
   for (const call of mocks.execute.mock.calls) expect(sqlText(call).sql).not.toMatch(/\b(insert|update|delete)\b/i);
   const nodeQuery = mocks.execute.mock.calls.map(sqlText).find((q) => q.sql.includes('as "bindings"'))!;
   expect(nodeQuery.params).toContain(ORG); expect(nodeQuery.params).toContain(SITE);
+  // Devices are counted by the query that counts the nodes, so both are of the same rows.
+  const countQuery = mocks.execute.mock.calls.map(sqlText).find((q) => q.sql.includes('AS remaining FROM topology_nodes'))!;
+  expect(countQuery.sql).toContain("count(*) FILTER (WHERE n.kind IN ('endpoint', 'manual'))::text AS devices");
   expect(nodeQuery.sql).toMatch(/limit/i); expect(nodeQuery.params).toContain(1);
 });
 

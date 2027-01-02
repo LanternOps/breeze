@@ -28,6 +28,7 @@
   "showMoreOthers": "Diğer {{others}} taneden bir kısmını göster",
   "backToFirstPart": "İlk bölüme dön",
   "searchMore": "{{total}} sonuçtan {{shown}} tanesi. Diğerlerini bulmak için daha fazla yazın.",
+  "searchNone": "Hiçbir şey bulunamadı.",
   "diagnose": "Tanı koy",
   "diagnosticsUnavailable": "Tanılama, bu site veya mevcut izinleriniz için kullanılamaz.",
   "pin": "Sabitle",

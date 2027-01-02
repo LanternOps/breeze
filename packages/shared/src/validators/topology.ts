@@ -449,6 +449,8 @@ export const layoutWriteResultSchema = z.object({
 
 const graphCountsSchema = z.object({
   totalNodes: boundedCountSchema,
+  /** The nodes of `totalNodes` that are devices: no network, gateway or internet. Absent from older servers. */
+  totalDevices: boundedCountSchema.optional(),
   totalRelationships: boundedCountSchema,
   visibleNodes: boundedCountSchema,
   visibleRelationships: boundedCountSchema,

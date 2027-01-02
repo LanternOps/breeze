@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Activity, Maximize2, Minimize2, RefreshCw, Settings2 } from 'lucide-react';
-import type { GraphNode, PresenceVisitor, TopologyView } from '@breeze/shared';
+import type { GraphNode, GraphResponse, PresenceVisitor, TopologyView } from '@breeze/shared';
 import { useHashState } from '../../lib/useHashState';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { TopologyLayoutController } from './layoutController';
@@ -36,9 +36,12 @@ const sameBoxes = (a: LayoutBox[], b: LayoutBox[]) => a.length === b.length && a
   return box.id === other.id && box.role === other.role && box.width === other.width && box.height === other.height && box.groupId === other.groupId
     && box.section === other.section && box.rank === other.rank && box.address === other.address && box.name === other.name;
 });
-const NOTHING_FOUND: { nodes: GraphNode[]; total: number } = { nodes: [], total: 0 };
+/** `of` names the search these rows answer. */
+type Found = { nodes: GraphNode[]; total: number; of?: string };
+const NOTHING_FOUND: Found = { nodes: [], total: 0 };
 /** The server's name for the devices that did not fit in this read (graph.ts). The other ways on keep the name it gives them. */
 const MORE_DEVICES = 'More devices';
+type GraphCounts = GraphResponse['counts'];
 const isCard = (node: RenderNode) => node.kind === 'group' || node.kind === 'unidentified';
 /** Tiles drawn inside a card: always packed by the card grid, whatever their saved pin says (revised Q3, #7880). */
 const cardMemberIds = (boxes: LayoutBox[]) => {
@@ -63,26 +66,31 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const [navigation, setNavigation] = useHashState<TopologyNavigation>({ siteId, view: 'overview', search: '' }, (hash) => {
     const value = parseTopologyHash(hash); return value && (!value.siteId || value.siteId === siteId) ? value : undefined;
   });
-  const [searchFocus, setSearchFocus] = useState<string>(), [found, setFound] = useState<{ nodes: GraphNode[]; total: number }>(NOTHING_FOUND), [searchFailure, setSearchFailure] = useState<unknown>();
+  const [searchFocus, setSearchFocus] = useState<string>(), [found, setFound] = useState<Found>(NOTHING_FOUND), [searchFailure, setSearchFailure] = useState<unknown>();
   const searchError = searchFailure === undefined ? undefined : friendlyFetchError(searchFailure, t('loadFailed'));
   const [showAllNetworks, setShowAllNetworks] = useState(false);
   const [fullSite, setFullSite] = useState(false), [list, setList] = useState(false), [diagnostic, setDiagnostic] = useState<TopologySelection>(), [configuration, setConfiguration] = useState(false);
   const view = navigation.view === 'physical' && !settings.capabilities.physical.available ? 'overview' : navigation.view;
-  const { graph, loading, error, refreshGraph, expand, collapse, expanded, expansion } = useTopologyGraph({ siteId }, { view, focusNodeId: searchFocus ?? (fullSite ? undefined : focusNodeId) }, settings.capabilities.ui.available);
+  const { graph, loading, error, refreshGraph, expand, collapse, expansion } = useTopologyGraph({ siteId }, { view, focusNodeId: searchFocus ?? (fullSite ? undefined : focusNodeId) }, settings.capabilities.ui.available);
   // Every read of a further part counts only what itself leaves out, so the total of the first part goes along with its token.
   // `wayBack`: the first part is the site's, which is where the way back leads; the parts of one group have none to their own first.
-  const parts = useRef(new Map<string, { total: number; wayBack: boolean }>());
-  const part = expansion !== null ? parts.current.get(expansion) : undefined;
+  const parts = useRef(new Map<string, { total: number | undefined; wayBack: boolean }>());
+  // The part that is drawn. On the way back to the first one that is the old part until the first is read, and stays so
+  // when its read fails. A change of health keeps the counts, so they tell one read from the next.
+  const drawn = useRef<{ counts: GraphCounts; expansion: string | null } | undefined>(undefined);
+  if (drawn.current?.counts !== graph?.counts) drawn.current = graph ? { counts: graph.counts, expansion } : undefined;
+  const drawnPart = drawn.current?.expansion ?? null;
+  const part = drawnPart !== null ? parts.current.get(drawnPart) : undefined;
   // The button that was pressed goes with the part it stood for: the focus stays in the bar, unless the person has gone on.
   // It names the part that is awaited (null: the first), so a read that failed moves no focus later.
   const refocus = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const awaited = refocus.current;
     refocus.current = undefined;
-    if (awaited !== expansion || !graph) return;
+    if (awaited !== drawnPart || !graph) return;
     const focused = document.activeElement;
     if (!focused || focused === document.body || layoutBar.current?.contains(focused)) layoutBar.current?.querySelector('button')?.focus();
-  }, [expansion]);
+  }, [drawnPart]);
   // Cross-site presence is optional enrichment (site location W2): the map renders without it, and only ever with the site it describes.
   const [presenceReload, setPresenceReload] = useState(0);
   const reloadPresence = useCallback(() => setPresenceReload((n) => n + 1), []);
@@ -148,7 +156,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
     const timer = setTimeout(() => {
       const query = new URLSearchParams({ q: navigation.search, limit: '200' });
       void topologyRead(`/topology/sites/${siteId}/nodes?${query}`, topologyNodeListSchema, abort.signal).then((result) => {
-        if (!abort.signal.aborted) setFound({ nodes: result.nodes, total: result.total });
+        if (!abort.signal.aborted) setFound({ nodes: result.nodes, total: result.total, of: navigation.search });
       }).catch((cause) => { if (!abort.signal.aborted) { setFound(NOTHING_FOUND); setSearchFailure(cause); } });
     }, 200);
     return () => { abort.abort(); clearTimeout(timer); };
@@ -252,10 +260,13 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const rest = graph?.frontier.find((frontier) => frontier.label === MORE_DEVICES)?.memberCount ?? 0;
   // All devices that were read, also those a switch keeps off the map: the size of the site does not change with it.
   const devicesRead = graph?.nodes.filter((node) => node.kind === 'endpoint' || node.kind === 'manual').length ?? 0;
-  const totalDevices = part?.total ?? (rest ? devicesRead + rest : undefined);
+  // An older server does not count the devices: then the number of everything left out is added, networks and gateways too.
+  const counted = graph?.counts.totalDevices;
+  const totalDevices = counted === undefined ? part?.total ?? (rest ? devicesRead + rest : undefined)
+    : part || counted > devicesRead ? counted : undefined;
   const expandFrontier = (frontier: { token: string; label: string }) => {
     // The further connections of a part are still that part.
-    if (totalDevices !== undefined && (part || frontier.label === MORE_DEVICES)) parts.current.set(frontier.token, { total: totalDevices, wayBack: part?.wayBack ?? expansion === null });
+    if (part || frontier.label === MORE_DEVICES) parts.current.set(frontier.token, { total: totalDevices, wayBack: part?.wayBack ?? drawnPart === null });
     refocus.current = frontier.token;
     void expand(frontier.token);
   };
@@ -328,7 +339,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         {/* Layout actions float over the map's top-left on wide screens (a row above it on narrow ones), so the map starts higher. */}
         <div ref={layoutBar} data-testid="topology-layout-actions" role="toolbar" aria-label={t('layoutActions')}
           className={`flex flex-wrap items-center gap-1.5 border-b bg-card/95 p-2 ${list || navigation.search ? '' : 'lg:absolute lg:left-2 lg:top-2 lg:z-10 lg:max-w-[calc(100%-12rem)] lg:rounded-lg lg:border lg:shadow-sm'}`}>
-        {expanded && <button data-testid="topology-collapse" className={LAYOUT_BUTTON} onClick={() => { refocus.current = null; collapse(); }}>{part?.wayBack ? t('backToFirstPart') : t('collapse')}</button>}
+        {drawnPart !== null && <button data-testid="topology-collapse" className={LAYOUT_BUTTON} onClick={() => { refocus.current = null; collapse(); }}>{part?.wayBack ? t('backToFirstPart') : t('collapse')}</button>}
         {graph.frontier.map((frontier) => <button key={frontier.label} data-print="keep" data-testid="topology-frontier" className={LAYOUT_BUTTON} onClick={() => expandFrontier(frontier)}>{frontierLabel(frontier)}</button>)}
         <button data-testid="topology-fit" className={LAYOUT_BUTTON} onClick={() => fitRef.current?.()}>{t('fit')}</button>
         <button data-testid="topology-arrange" className={LAYOUT_BUTTON} onClick={() => void arrange('incremental', true)}>{t('arrange')}</button>
@@ -341,7 +352,8 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         {draft.dirty && <span data-testid="topology-unsaved-layout" className="px-1 text-xs text-muted-foreground">{graph.permissions.canEdit ? t('unsaved') : t('localLayout')}</span>}
         </div>
         {navigation.search && <p role="status" data-testid="topology-search-count" className="px-3 py-2 text-sm text-muted-foreground empty:hidden">
-          {found.total > found.nodes.length && t('searchMore', { shown: formatNumber(found.nodes.length), total: formatNumber(found.total) })}</p>}
+          {found.total > found.nodes.length ? t('searchMore', { shown: formatNumber(found.nodes.length), total: formatNumber(found.total) })
+            : found.total === 0 && found.of === navigation.search && !searchError && t('searchNone')}</p>}
         {list || navigation.search ? <TopologyList graph={navigation.search ? { ...graph, nodes: found.nodes, relationships: [], presentation: { nodes: [], edges: [] } } : graph} onSelect={select}
           visitors={navigation.search ? undefined : presence?.visitors}
           hidden={navigation.search ? undefined : { items: hidden, canEdit: graph.permissions.canEdit, onRestore: (item) => void restore(item), ...(hiddenError ? { error: hiddenError } : {}) }} /> : <>

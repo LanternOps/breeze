@@ -28,6 +28,7 @@
   "showMoreOthers": "Mostra una parte degli altri {{others}}",
   "backToFirstPart": "Torna alla prima parte",
   "searchMore": "{{shown}} di {{total}} risultati. Scrivi altro per trovare gli altri.",
+  "searchNone": "Nessun risultato.",
   "diagnose": "Diagnostica",
   "diagnosticsUnavailable": "La diagnostica non è disponibile per questo sito o per le tue autorizzazioni attuali.",
   "pin": "Blocca",

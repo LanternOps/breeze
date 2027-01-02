@@ -115,3 +115,80 @@ it('leaves the focus where the person has gone while the other devices were read
   await waitFor(() => expect(header()).toHaveTextContent('3 of 8 devices'));
   expect(screen.getByTestId('topology-search')).toHaveFocus();
 });
+
+/** The same read from a server that also says how many devices the site has. */
+const counted = (graph: GraphResponse, totalDevices: number) => ({ ...graph, counts: { ...graph.counts, totalDevices } }) as GraphResponse;
+
+it('counts only devices when the server says how many there are: networks and gateways are left out too', async () => {
+  parts = { base: counted(part(5, 4, 4), 6), 'after-4': counted(part(1, 0, 8), 6) };
+  await open();
+  expect(header()).toHaveTextContent('5 of 6 devices');
+  fireEvent.click(screen.getByRole('button', { name: 'Show the other 4' }));
+  await waitFor(() => expect(header()).toHaveTextContent('1 of 6 devices'));
+});
+
+it('a read that leaves out only networks holds every device, and the way back from the next part is still named', async () => {
+  parts = { base: counted(part(5, 2, 2), 5), 'after-2': counted(part(1, 0, 5), 5) };
+  await open();
+  expect(header()).toHaveTextContent('5 devices');
+  expect(header()).not.toHaveTextContent(' of ');
+  fireEvent.click(screen.getByRole('button', { name: 'Show the other 2' }));
+  expect(await screen.findByRole('button', { name: 'Back to the first part' })).toBeInTheDocument();
+});
+
+it('the switch for other networks does not change the number of all devices', async () => {
+  const graph = groupedGraphFixture([{ prefix: '10.1.2.0/24', members: 5, declaration: 'declared' }, { prefix: '10.9.9.0/24', members: 4, declaration: 'undeclared' }]);
+  parts = { base: counted({ ...graph, frontier: [{ token: 'after-3', label: 'More devices', memberCount: 3 }], counts: { ...graph.counts, omittedNodes: 3 } } as GraphResponse, 11) };
+  await open();
+  expect(header()).toHaveTextContent('5 of 11 devices');
+  fireEvent.click(screen.getByTestId('topology-show-other-networks'));
+  await waitFor(() => expect(header()).toHaveTextContent('9 of 11 devices'));
+});
+
+it('keeps the number of all devices and the way back until the first part is there, also when its read fails', async () => {
+  parts = { base: part(5, 3, 3), 'after-3': part(3, 0, 6) };
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Show the other 3' }));
+  const back = await screen.findByRole('button', { name: 'Back to the first part' });
+  const answers = vi.mocked(fetchWithAuth).getMockImplementation()!;
+  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => /\/graph\?/.test(String(url)) ? new Response('{}', { status: 500 }) : answers(url, init));
+  back.focus(); fireEvent.click(back);
+  expect(header()).toHaveTextContent('3 of 8 devices');
+  await screen.findByRole('alert');
+  expect(header()).toHaveTextContent('3 of 8 devices');
+  expect(screen.getByRole('button', { name: 'Back to the first part' })).toHaveFocus();
+
+  vi.mocked(fetchWithAuth).mockImplementation(answers);
+  fireEvent.click(screen.getByRole('button', { name: 'Back to the first part' }));
+  await waitFor(() => expect(header()).toHaveTextContent('5 of 8 devices'));
+  expect(screen.queryByRole('button', { name: 'Back to the first part' })).toBeNull();
+  // The button that was pressed is gone: the focus stays in its bar.
+  expect(screen.getByRole('button', { name: 'Show the other 3' })).toHaveFocus();
+});
+
+it('says that a search found nothing, and only when its read has ended well', async () => {
+  parts = { base: part(5, 0, 0) };
+  search = { total: 0, nodes: [] };
+  await open();
+  const answers = vi.mocked(fetchWithAuth).getMockImplementation()!;
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => { if (/\/nodes\?/.test(String(url))) await held; return answers(url, init); });
+  const type = (value: string) => fireEvent.change(screen.getByTestId('topology-search'), { target: { value } });
+  const asked = (q: string) => vi.mocked(fetchWithAuth).mock.calls.some(([url]) => String(url).includes(`q=${q}&`));
+  type('nobody');
+  const line = screen.getByTestId('topology-search-count');
+  expect(line).toHaveAttribute('role', 'status');
+  await waitFor(() => expect(asked('nobody')).toBe(true));
+  expect(line).toBeEmptyDOMElement();
+  answer();
+  await waitFor(() => expect(line).toHaveTextContent('Nothing found.'));
+  // The next words are not searched for yet, so nothing is known about them.
+  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => /\/nodes\?/.test(String(url)) ? new Response('{}', { status: 500 }) : answers(url, init));
+  type('nobody-2');
+  expect(line).toBeEmptyDOMElement();
+  await screen.findByRole('alert');
+  expect(line).toBeEmptyDOMElement();
+  type('  ');
+  expect(screen.getByTestId('topology-search-count')).toBeEmptyDOMElement();
+});

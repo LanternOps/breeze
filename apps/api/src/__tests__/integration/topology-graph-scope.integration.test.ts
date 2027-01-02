@@ -108,6 +108,8 @@ describe('passive topology graph — real request RLS and scope', () => {
     const env = await setupTestEnvironment({ rolePermissions: READ }); const fixture = await seed(env.organization.id, env.site.id);
     const before = await snapshot(env.site.id);
     const body = await graph(env, env.site.id, '?limit=2');
+    // Five nodes: one network and four devices.
+    expect(body.counts.totalDevices).toBe(4);
     expect(body.nodes).toHaveLength(2); expect(body.counts.totalNodes).toBe(5); expect(body.counts.omittedNodes).toBe(3);
     expect(body.counts.totalRelationships).toBe(4); expect(body.counts.visibleRelationships).toBe(body.relationships.length);
     expect(body.revisions).toEqual({ graph: '9007199254740993', health: '2', layout: '7' });
