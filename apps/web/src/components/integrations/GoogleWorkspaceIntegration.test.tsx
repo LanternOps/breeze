@@ -279,6 +279,18 @@ describe("GoogleWorkspaceIntegration in another language", () => {
     expect(screen.getByText(/Zum Speichern ist eine MFA-Bestätigung erforderlich\.$/)).toBeInTheDocument();
   });
 
+  it.each([
+    ["de-DE", "E-Mail des Superadministrators (in dessen Namen gehandelt wird)"],
+    ["fr-FR", "Email super-admin (au nom duquel Breeze agit)"],
+    ["fr-CA", "Courriel super-admin (au nom duquel Breeze agit)"],
+  ])("%s asks for the super-admin Breeze acts for, not for a forged address", async (locale, label) => {
+    await loadLocale(locale as "de-DE");
+    await i18n.changeLanguage(locale);
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
   it("says that a key is stored", async () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
     render(<GoogleWorkspaceIntegration />);

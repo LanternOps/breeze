@@ -387,7 +387,7 @@
     "pasteTheServiceAccountsClientIDAndIn": ". Collez le Client ID du compte de service, et dans OAuth Scopes, collez la liste séparée par des virgules ci-dessous, puis Authorise. ",
     "oauthScopesToAuthorize": "OAuth permet d’autoriser :",
     "primaryDomain": "Domaine principal",
-    "superAdminEmailImpersonated": "Courriel super-admin (usurpé d’identité)",
+    "superAdminEmailImpersonated": "Courriel super-admin (au nom duquel Breeze agit)",
     "adminExampleCom": "admin@example.com",
     "serviceAccountJSONKey": "Clé JSON compte de service ",
     "storedKeyPlaceholder": "•••••••••• (enregistrée, chiffrée)",
