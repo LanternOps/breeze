@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
@@ -7,6 +8,10 @@ import { zodJitlessAlias } from '../../packages/shared/zodJitlessAlias.mjs';
 import { browserModuleLimit } from '../../packages/shared/browserModuleLimit.mjs';
 import { sharedTreeShaking } from '../../packages/shared/sharedTreeShaking.mjs';
 import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
+import { frameScripts } from './src/layouts/frameScripts.mjs';
+import { namedScripts } from './src/layouts/namedScripts.mjs';
+
+const root = fileURLToPath(new URL('.', import.meta.url));
 
 const sentryDsn = process.env.PUBLIC_SENTRY_DSN_WEB ?? process.env.SENTRY_DSN_WEB;
 const sentryIntegration = sentryDsn
@@ -98,7 +103,8 @@ export default defineConfig({
   },
   integrations: [
     ...sentryIntegration,
-    react()
+    react(),
+    namedScripts({ root })
   ],
   server: {
     port: 4321,
@@ -106,7 +112,10 @@ export default defineConfig({
     allowedHosts: ['2breeze.app']
   },
   vite: {
-    plugins: [tailwindcss(), browserModuleLimit(), sharedTreeShaking()],
+    plugins: [
+      tailwindcss(), browserModuleLimit(), sharedTreeShaking(),
+      frameScripts({ src: `${root}src/`, frame: 'layouts/DashboardLayout.astro', entrance: ['layouts/AuthShellBranded.astro', 'pages/login.astro'] })
+    ],
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: [

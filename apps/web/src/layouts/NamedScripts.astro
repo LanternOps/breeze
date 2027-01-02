@@ -1,0 +1,8 @@
+---
+// The scripts of this page, all at once (layouts/namedScripts.mjs). Stands in the head of every layout that has islands.
+import list from 'virtual:breeze-named-scripts';
+
+const names = (list.routes[Astro.routePattern] ?? []).map((index) => list.scripts[index]!);
+---
+
+{names.map((name) => <link rel="modulepreload" href={name} />)}
