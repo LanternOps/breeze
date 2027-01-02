@@ -23,7 +23,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     '/alerts/delivery': 222,
     '/backup': 119,
     '/integrations': 98,
-    '/security/scans': 225,
     '/software-inventory': 146,
   }),
   ...at(1280, {

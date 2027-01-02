@@ -339,7 +339,6 @@
     "iocScansLink": "Vous cherchez les analyses IOC de Breeze ? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Autre EDR",
     "statusError": "Impossible de vérifier la présence d'autres fournisseurs EDR.",
     "title": "Détections des autres EDR",
     "loadFailed": "Impossible de charger les détections",
@@ -770,7 +769,8 @@
       "expired": "Expiré"
     },
     "activeScans": "Scans actifs",
-    "allScanRequestsFailed": "Les {{count}} demandes d’analyse ont échoué",
+    "allScanRequestsFailed_one": "La demande d’analyse a échoué",
+    "allScanRequestsFailed_other": "Les {{count}} demandes d’analyse ont échoué",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Annuler l'analyse sur {{device}} ?",
     "cancelMessage": "1 appareil : l'analyse n'a pas encore commencé et ne sera pas exécutée. Si l'appareil la commence avant, il la termine, et Breeze vous le signale.",
@@ -1550,7 +1550,7 @@
       "disabled": "désactivé",
       "enabled": "activé"
     },
-    "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; Le premier match décide.",
+    "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; la première correspondance décide.",
     "requiresManagePolicy": "Seuls les utilisateurs disposant de l’autorisation pam.manage_policy peuvent modifier les règles et le verdict par défaut.",
     "actions": {
       "addRule": "Ajouter une règle",

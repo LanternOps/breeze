@@ -339,7 +339,6 @@
     "iocScansLink": "Suchen Sie die IOC-Scans von Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Weitere EDR",
     "statusError": "Andere EDR-Anbieter konnten nicht geprüft werden.",
     "title": "Erkennungen weiterer EDR-Anbieter",
     "loadFailed": "Die Erkennungen konnten nicht geladen werden",
@@ -770,7 +769,8 @@
       "expired": "Abgelaufen"
     },
     "activeScans": "Aktive Scans",
-    "allScanRequestsFailed": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
+    "allScanRequestsFailed_one": "Die Scan-Anfrage ist fehlgeschlagen",
+    "allScanRequestsFailed_other": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Scan auf {{device}} abbrechen?",
     "cancelMessage": "1 Gerät: Der Scan hat noch nicht begonnen und wird nicht ausgeführt. Beginnt ihn das Gerät vorher, führt es ihn zu Ende, und Breeze weist Sie darauf hin.",
@@ -1520,7 +1520,7 @@
     "preview": {
       "title": "Vorschau auf aktuelle Anfragen",
       "previewing": "Vorschau...",
-      "action": "Vorschau der Spiele",
+      "action": "Treffer ansehen",
       "matchedPrefix": "Hätte gepasst",
       "matchedSuffix": "von {{totalScanned}} Anfragen in den letzten {{windowDays}} Tagen",
       "truncated": "(neueste 5000 gescannte)",
@@ -1550,7 +1550,7 @@
       "disabled": "deaktiviert",
       "enabled": "aktiviert"
     },
-    "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Das erste Spiel entscheidet.",
+    "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); der erste Treffer entscheidet.",
     "requiresManagePolicy": "Nur Benutzer mit der Berechtigung pam.manage_policy können die Regeln und das Standardurteil ändern.",
     "actions": {
       "addRule": "Regel hinzufügen",

@@ -339,7 +339,6 @@
     "iocScansLink": "Procurando as varreduras de IOC do Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Outro EDR",
     "statusError": "Não foi possível verificar outros provedores de EDR.",
     "title": "Detecções de outros EDR",
     "loadFailed": "Não foi possível carregar as detecções",
@@ -770,7 +769,8 @@
       "expired": "Expirada"
     },
     "activeScans": "Varreduras ativas",
-    "allScanRequestsFailed": "Todas as {{count}} solicitações de varredura falharam",
+    "allScanRequestsFailed_one": "A solicitação de varredura falhou",
+    "allScanRequestsFailed_other": "Todas as {{count}} solicitações de varredura falharam",
     "cData": "C:\\\\Dados\\\\",
     "cancelTitle": "Cancelar a verificação em {{device}}?",
     "cancelMessage": "1 dispositivo: a verificação ainda não começou e não será executada. Se o dispositivo a iniciar antes, ele a conclui, e o Breeze avisa você.",

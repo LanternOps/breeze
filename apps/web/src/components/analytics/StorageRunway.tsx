@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,6 +13,7 @@ import { createCancellableRequest, type CancellableRequest } from '../../lib/can
 import { throwIfNotOk } from '../../lib/httpError';
 import { orgScopeStamp } from '../../lib/orgScopeStamp';
 import { formatNumber } from '../../lib/i18n/format';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { formatStorage } from '../devices/storage/storageSize';
 import { EntityLink } from '../shared/EntityLink';
 import { EmptyState } from '../shared/EmptyState';
@@ -110,6 +111,14 @@ export function parseStorageRunwayResponse(json: unknown): StorageRunwayResponse
   return json as unknown as StorageRunwayResponse;
 }
 
+/** Whether `el` is inside what its page shows at this moment: all of it, or any `part`. */
+function isInView(el: HTMLElement, part = false): boolean {
+  const { top, bottom } = el.getBoundingClientRect();
+  const main = el.closest('main')?.getBoundingClientRect();
+  const [from, to] = [main?.top ?? 0, main?.bottom ?? window.innerHeight];
+  return part ? bottom > from && top < to : top >= from && bottom <= to;
+}
+
 // --- Component -----------------------------------------------------------
 
 /**
@@ -132,6 +141,9 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
   const [failure, setFailure] = useState<{ error: LoadError; within: RunwayWindow; count: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const requestRef = useRef<CancellableRequest | null>(null);
+  // The pager button that was pressed, and the same once its page is there: fewer rows can leave it above the window.
+  const pressedRef = useRef<HTMLElement | null>(null);
+  const bringBackRef = useRef<HTMLElement | null>(null);
 
   const load = useCallback(async () => {
     if (!viewRead) return;
@@ -158,11 +170,15 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
         show({ page: 1 });
         return;
       }
+      // Whoever scrolled away from it meanwhile stays there.
+      bringBackRef.current = pressedRef.current && isInView(pressedRef.current, true) ? pressedRef.current : null;
+      pressedRef.current = null;
       setShown({ response: parsed, within: windowDays, scope });
       setFailure(null);
       setLoading(false);
     } catch (err) {
       if (request.cancelled) return;
+      pressedRef.current = null;
       console.error('[StorageRunway] failed to load the storage runway', err);
       const error: LoadError = loadErrorFromThrown(err) ?? { kind: 'error', retryable: true };
       const gone = error.kind === 'forbidden' || error.kind === 'notFound';
@@ -180,14 +196,24 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     return () => requestRef.current?.cancel();
   }, [load]);
 
+  useLayoutEffect(() => {
+    const button = bringBackRef.current;
+    bringBackRef.current = null;
+    if (!button?.isConnected || isInView(button)) return;
+    // Not for who went on to another control. A click in Safari focuses what holds the button, not the button.
+    const active = document.activeElement;
+    if (!active || active.contains(button)) scrollWithinNearest(button);
+  }, [shown]);
+
   const chooseWindow = (option: RunwayWindow) => show({ within: option, page: 1 });
 
   // Rows of another window would pass for the chosen one's.
   const kept = shown?.within === windowDays ? shown.response : null;
   const error = failure && failure.within === windowDays ? failure.error : null;
 
-  const turnTo = (target: number) => {
+  const turnTo = (target: number, button: HTMLElement) => {
     if (loading) return;
+    pressedRef.current = button;
     // The address names it already: it was asked for and failed.
     if (target === page) void load();
     else show({ page: target });
@@ -359,7 +385,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
                 data-testid="storage-runway-prev"
                 // Not `disabled`, which would drop the focus while the page is read and on the last one.
                 aria-disabled={!hasPrevious || loading}
-                onClick={() => { if (hasPrevious) turnTo(pagination.page - 1); }}
+                onClick={(event) => { if (hasPrevious) turnTo(pagination.page - 1, event.currentTarget); }}
                 className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {t('analytics.storageRunway.previous')}
@@ -368,7 +394,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
                 type="button"
                 data-testid="storage-runway-next"
                 aria-disabled={!hasNext || loading}
-                onClick={() => { if (hasNext) turnTo(pagination.page + 1); }}
+                onClick={(event) => { if (hasNext) turnTo(pagination.page + 1, event.currentTarget); }}
                 className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {t('analytics.storageRunway.next')}

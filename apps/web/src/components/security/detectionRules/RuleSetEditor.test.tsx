@@ -656,3 +656,76 @@ describe('A saved change, before the set was read again', () => {
     expect(screen.getByTestId('rule-set-name-input')).toHaveValue('New name');
   });
 });
+
+describe('The rules on a small screen', () => {
+  it('stand in a part that scrolls sideways, has a name and takes the focus', async () => {
+    vi.clearAllMocks();
+    current = setDetail();
+    routeFetch();
+    renderEditor();
+    await settle();
+    const part = screen.getByRole('region', { name: 'Rules' });
+    expect(part).toContainElement(screen.getByTestId('rule-delete-r1'));
+    expect(part).toHaveAttribute('tabindex', '0');
+    expect(part).toHaveClass('overflow-x-auto');
+  });
+});
+
+describe('The focus after the form of the name', () => {
+  const pencil = () => screen.getByTestId('rule-set-edit-details');
+  const openForm = async () => {
+    renderEditor();
+    await settle();
+    fireEvent.click(pencil());
+    screen.getByTestId('rule-set-name-input').focus();
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    current = setDetail();
+    mutationResponse = json(200, { data: setDetail({ name: 'New name' }) });
+    routeFetch();
+  });
+
+  it('is on the pencil after Cancel, and after Save with nothing changed', async () => {
+    await openForm();
+    fireEvent.click(screen.getByTestId('rule-set-details-cancel'));
+    expect(pencil()).toHaveFocus();
+    fireEvent.click(pencil());
+    screen.getByTestId('rule-set-details-save').focus();
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    expect(pencil()).toHaveFocus();
+  });
+
+  it('is on the pencil after Save, and stays there when the set was read again', async () => {
+    await openForm();
+    fireEvent.change(screen.getByTestId('rule-set-name-input'), { target: { value: 'New name' } });
+    current = setDetail({ name: 'New name' });
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(screen.getByRole('heading', { name: 'New name' })).toBeInTheDocument();
+    expect(pencil()).toHaveFocus();
+  });
+
+  it('stays in the form when the save is refused, and where the person went while it ran', async () => {
+    mutationResponse = json(500, { error: 'boom' });
+    await openForm();
+    fireEvent.change(screen.getByTestId('rule-set-name-input'), { target: { value: 'New name' } });
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(screen.getByTestId('rule-set-name-input')).toHaveFocus();
+
+    mutationResponse = json(200, { data: setDetail({ name: 'New name' }) });
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    screen.getByTestId('rule-view-r1').focus();
+    await settle();
+    expect(screen.queryByTestId('rule-set-name-input')).toBeNull();
+    expect(screen.getByTestId('rule-view-r1')).toHaveFocus();
+  });
+
+  it('is not taken by the pencil when the page opens', async () => {
+    renderEditor();
+    await settle();
+    expect(pencil()).not.toHaveFocus();
+  });
+});

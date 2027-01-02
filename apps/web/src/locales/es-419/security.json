@@ -339,7 +339,6 @@
     "iocScansLink": "¿Busca los escaneos de IOC de Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Otro EDR",
     "statusError": "No se pudo comprobar si hay otros proveedores de EDR.",
     "title": "Detecciones de otros EDR",
     "loadFailed": "No se pudieron cargar las detecciones",
@@ -770,7 +769,8 @@
       "expired": "Vencido"
     },
     "activeScans": "Escaneos activos",
-    "allScanRequestsFailed": "Todas las solicitudes de escaneo {{count}} fallaron",
+    "allScanRequestsFailed_one": "La solicitud de escaneo falló",
+    "allScanRequestsFailed_other": "Fallaron las {{count}} solicitudes de escaneo",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "¿Cancelar el análisis en {{device}}?",
     "cancelMessage": "1 dispositivo: el análisis aún no ha empezado y no se ejecutará. Si el dispositivo lo inicia antes, lo termina, y Breeze se lo indica.",
@@ -1520,7 +1520,7 @@
     "preview": {
       "title": "Vista previa de solicitudes recientes",
       "previewing": "Generando vista previa…",
-      "action": "Vista previa de partidos",
+      "action": "Ver coincidencias",
       "matchedPrefix": "habría coincidido",
       "matchedSuffix": "de solicitudes {{totalScanned}} en los últimos días {{windowDays}}",
       "truncated": "(5000 más recientes escaneados)",
@@ -1550,7 +1550,7 @@
       "disabled": "desactivado",
       "enabled": "activado"
     },
-    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); el primer partido decide.",
+    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); la primera coincidencia decide.",
     "requiresManagePolicy": "Solo los usuarios con el permiso pam.manage_policy pueden cambiar las reglas y el veredicto predeterminado.",
     "actions": {
       "addRule": "Agregar regla",

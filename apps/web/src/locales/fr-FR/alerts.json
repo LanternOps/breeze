@@ -1061,7 +1061,7 @@
     "name": "Nom",
     "eGCriticalToPagerduty": "par exemple : Critique à PagerDuty",
     "priorityLowerHigher": "Priorité (plus bas = plus haut)",
-    "matchSeverities": "Sévérités des matchs",
+    "matchSeverities": "Sévérités correspondantes",
     "leaveEmptyToMatchAllSeverities": "Laissez vide pour correspondre à toutes les sévérités.",
     "routeToChannels": "Itinéraire vers les canaux",
     "noChannelsConfiguredYet": "Aucun canal configuré pour l’instant.",

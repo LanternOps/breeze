@@ -74,6 +74,15 @@ describe('Start scan', () => {
     expect(seen[0]).toBe('');
   });
 
+  it('speaks of one failed request in the singular', async () => {
+    const { start, user } = await ready(() => answer({ error: 'x' }, 500));
+    fireEvent.click(screen.getByRole('checkbox', { name: /pc-2/ }));
+    start.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('scan-start-error')).toHaveTextContent('The scan request failed'));
+    expect(posts()).toBe(1);
+  });
+
   it('says under the button that the scans failed, once, with the reason of the server', async () => {
     const { start, user } = await ready(() => answer({ error: 'The device is being moved' }, 409));
     const region = screen.getByTestId('scan-start-error');

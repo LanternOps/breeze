@@ -14,7 +14,8 @@ import {
  * Words that a translation took in the wrong sense: the job history became a
  * career, an outstanding amount an excellent one, a balance an equilibrium,
  * the due date of a ticket the date of a birth, all caught up all trapped,
- * resolving something determination or a screen resolution.
+ * resolving something determination or a screen resolution, what a rule or a
+ * search finds a game of sport or a match to light a fire.
  */
 type Messages = { [key: string]: string | Messages };
 const files = import.meta.glob<Messages>('./*/*.json', { eager: true, import: 'default' });
@@ -29,11 +30,11 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Schauspieler|Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
-  'es-419': /Historial de Trabajo\b|todos atrapados/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel/,
-  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük/,
+  'de-DE': /Schauspieler|Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|erste Spiel|der Spiele\b/,
+  'es-419': /Historial de Trabajo\b|todos atrapados|\b[Pp]artidos?\b/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette/,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette/,
+  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|\b[Mm]aç(lar|(?!\p{L}))/u,
 };
 
 describe('words taken in the wrong sense', () => {

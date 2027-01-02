@@ -358,7 +358,7 @@
     "alreadyEnded": "{{name}} (PID {{pid}}) était déjà terminé.",
     "loadingDetails": "Détails de chargement",
     "noData": "Aucune donnée",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucune correspondance",
     "processMemory": "Mémoire de processus",
     "processes": "Processus",
     "searchPlaceholder": "Rechercher par nom ou PID...",

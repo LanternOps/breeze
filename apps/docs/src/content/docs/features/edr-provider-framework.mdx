@@ -92,7 +92,7 @@ The Emsisoft connection reads from the cloud Emsisoft Management Console (EMC). 
 
 | Location | What you see |
 |----------|--------------|
-| **Security → EDR → Other EDR** tab | Detections from framework providers. The tab carries the provider name when only one provider is connected. **Promote to incident** opens a Breeze incident from a detection, after a confirmation; it needs the `alerts:write` permission. |
+| **Security → EDR → Other EDR detections** tab | Detections from framework providers. **Promote to incident** opens a Breeze incident from a detection, after a confirmation; it needs the `alerts:write` permission. |
 | **Security → Security Response** | Framework detections among the **Findings**, next to tracked incidents. **Promote from the EDR view** leads to the EDR page. |
 | **Device page → Security** tab, **Other EDR providers** | Endpoint health, isolation state and detections for the linked device. With **Allow response actions** on for the connection, **Isolate device**, **Release isolation** and **Run scan** buttons (isolating and releasing confirm first, with an optional reason; every response action needs the Execute permission on devices and a sign-in verified with MFA), plus a **Recent response actions** history showing each request as Queued, In progress, Succeeded or Failed, who asked for it, and why a failed request failed (the vendor's own reason when the vendor rejected it). An isolate or release the vendor accepted shows **Accepted, waiting for the device to confirm** until Breeze reads the device from the vendor and sees it isolated (or released); Breeze checks every 5 minutes. If the device does not confirm it within 24 hours the request is marked failed: the vendor's task may still apply when the device reconnects, so check the vendor console. One request per action runs at a time: while one is in progress, or its outcome is still being checked, that button is disabled with the reason. Actions are paused for a company the vendor no longer lists. The older SentinelOne **Isolate device** buttons at the top of the panel appear only on a device covered by an active SentinelOne integration; if Breeze cannot check that, the panel says so instead. |
 | **Alerts** | Alerts raised from framework detections. A detection the vendor sent without a time raises an alert only while the vendor calls it open or in progress and Breeze first saw it in the last 24 hours. One without a time whose status the vendor does not report raises nothing while it stays that way, and alerts once if the vendor later calls it open or in progress, however long ago Breeze first saw it. |
@@ -106,7 +106,7 @@ The security posture report and the customer portal count an EDR endpoint as pro
 
 ### Reading coverage correctly
 
-The **Other EDR** tab reports coverage above its detections. An empty list with incomplete coverage (a tenant not yet mapped, a sync that failed, or a sync that has not run) does not mean there are no threats, and Breeze says so instead of showing an all-clear. Sync health is visible to partner users only; organization-scoped users see a note saying so rather than the sync details.
+The **Other EDR detections** tab reports coverage above its detections. An empty list with incomplete coverage (a tenant not yet mapped, a sync that failed, or a sync that has not run) does not mean there are no threats, and Breeze says so instead of showing an all-clear. Sync health is visible to partner users only; organization-scoped users see a note saying so rather than the sync details.
 
 ## Customer portal
 

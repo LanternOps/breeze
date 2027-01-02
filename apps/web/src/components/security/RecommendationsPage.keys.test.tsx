@@ -101,6 +101,57 @@ describe('RecommendationsPage by keyboard', () => {
     expect(button('Next page')).toHaveFocus();
   });
 
+  it('the rows stay, marked busy, while another page is read, and not while another organization is', async () => {
+    const slow = held<Response>();
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (!isList(url)) return Promise.resolve(answer({ data: [] }));
+      return pageAsked(url) === 2 ? slow.promise : Promise.resolve(pageOf(pageAsked(url)));
+    });
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    const list = () => screen.queryByTestId('recommendations-list');
+    await screen.findByText('Recommendation 1');
+    button('Next page').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(reads(2)).toBe(1));
+    expect(screen.getByText('Recommendation 1')).toBeInTheDocument();
+    expect(screen.queryByTestId('recommendations-loading')).toBeNull();
+    expect(list()).toHaveAttribute('aria-busy', 'true');
+    expectWaiting(button('Next page'));
+    await act(async () => slow.answer(pageOf(2)));
+    await screen.findByText('Recommendation 51');
+    expect(screen.queryByText('Recommendation 1')).toBeNull();
+    expect(list()).not.toHaveAttribute('aria-busy');
+    expectReady(button('Next page'));
+
+    // Those are the rows of another question.
+    fetchWithAuth.mockImplementation((url: string) => (isList(url) ? new Promise(() => {}) : Promise.resolve(answer({ data: [] }))));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-a' } as never));
+    await screen.findByTestId('recommendations-loading');
+    expect(list()).toBeNull();
+  });
+
+  it('reading the present page once more leaves the pager free and an empty list in its place', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<RecommendationsPage />);
+    await screen.findByText('Recommendation 1');
+    fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+    await user.click(button('Refresh'));
+    await waitFor(() => expect(reads(1)).toBe(2));
+    expect(screen.getByTestId('recommendations-list')).not.toHaveAttribute('aria-busy');
+    expectReady(button('Next page'));
+    unmount();
+
+    fetchWithAuth.mockImplementation(async () => answer({ data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 1 }, summary: null }));
+    render(<RecommendationsPage />);
+    const nothing = await screen.findByTestId('recommendations-none');
+    fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+    await user.click(button('Refresh'));
+    await waitFor(() => expect(reads(1)).toBe(4));
+    expect(nothing).toBeInTheDocument();
+    expect(screen.queryByTestId('recommendations-loading')).toBeNull();
+  });
+
   it('a page that cannot be read leaves the focus and the way back, and claims no range', async () => {
     fetchWithAuth.mockImplementation(async (url: string) =>
       (!isList(url) ? answer({ data: [] }) : pageAsked(url) === 2 ? answer({}, 500) : pageOf(pageAsked(url))));

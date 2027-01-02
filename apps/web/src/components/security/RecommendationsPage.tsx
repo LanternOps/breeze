@@ -42,6 +42,7 @@ import SecurityStatCard from "./SecurityStatCard";
 import { usePermissions } from "../../lib/permissions";
 import { recommendationStatusLabel, severityLabel } from "./securityLabels";
 import { useListPaging } from "./useListPaging";
+import { useListRead } from "./useListRead";
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
 type Recommendation = {
@@ -102,7 +103,7 @@ const ADDRESS_KEYS = ["page"] as const;
 const PAGE_SIZE = 50;
 const PAGE_SIZES = [PAGE_SIZE] as const;
 const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
-type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
+type RecommendationsAnswer = { listKey: string; page: number; recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
   usePageHistory();
   const { t } = useTranslation("security");
@@ -161,7 +162,7 @@ export default function RecommendationsPage() {
   // The summary counts the organization's whole list, so it stays while another filter is read.
   const lastSummary = useRef<{ orgId: string | null; summary: Summary | null }>({ orgId: null, summary: null });
   // Nothing is asked for before the address is read, nor for a filter that cannot be sent.
-  const answer = useRead(ready && !held ? `${listKey}|${page}` : null, async (_key, signal) => {
+  const latest = useListRead(ready && !held ? `${listKey}|${page}` : null, async (_key, signal) => {
     const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
     filters.forEach((value, name) => params.set(name, value));
     const json = await readBody<{ data?: Recommendation[]; pagination?: Pagination; summary?: Summary }>(
@@ -170,8 +171,13 @@ export default function RecommendationsPage() {
     if (!Array.isArray(json.data))
       throw new Error("[RecommendationsPage] the answer holds no list");
     if (!signal.aborted) lastSummary.current = { orgId: currentOrgId, summary: json.summary ?? null };
-    return { recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
+    return { listKey, page, recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
   }, { keepOnFailure: (data) => data.recs.length > 0 });
+  // The rows of another page stay until the answer, so that the page keeps its height. Those of another filter or organization do not.
+  // Reading the present page once more is no wait for other rows: the list and its pager stay as they are.
+  const answer = latest.data !== null && (held || latest.data.listKey !== listKey)
+    ? { ...latest, data: null, busy: false }
+    : { ...latest, busy: latest.busy && latest.data?.page !== page };
   const { read, totalPages, known } = useListPaging(answer, {
     listKey,
     page,
@@ -408,7 +414,11 @@ export default function RecommendationsPage() {
             testId="recommendations-none"
           />
         ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div
+            className={cn("grid gap-4 transition-opacity lg:grid-cols-2", read.busy && "opacity-60")}
+            data-testid="recommendations-list"
+            aria-busy={read.busy || undefined}
+          >
         {
           recs.map((rec) => {
             const isExpanded = expandedIds.has(rec.id);
@@ -605,7 +615,7 @@ export default function RecommendationsPage() {
           onPageChange={goToPage}
           onPageSizeChange={() => {}}
           pageSizes={PAGE_SIZES}
-          busy={data === null && loading}
+          busy={read.busy || (data === null && loading)}
           testId="recommendations-pager"
         />
         </div>

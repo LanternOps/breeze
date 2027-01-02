@@ -131,7 +131,7 @@ describe('AwaitingApprovalChip', () => {
   it.each([
     ['denied', 'Not approved'],
     ['expired', 'Approval expired'],
-    ['cancelled', 'Request withdrawn'],
+    ['cancelled', 'Request cancelled'],
   ])('says in a neutral colour that the request is %s', async (status, words) => {
     fetchWithAuth.mockResolvedValue(summaryOf(['rq-other', 'pending'], ['rq-1', status]));
     render(<AwaitingApprovalChip entry={entry()} />);

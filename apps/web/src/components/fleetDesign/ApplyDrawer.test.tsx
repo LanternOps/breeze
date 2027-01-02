@@ -450,7 +450,7 @@ describe('ApplyDrawer', () => {
     it('a whole design: what was applied, without an alert, and the focus on Close', async () => {
       const { user, slow, status, alert, onClose } = await confirmByKey();
       await act(async () => slow.answer(jsonResponse({ applied: ['functions:workstation'], skipped: [], partial: null, rollbackAvailable: false })));
-      expect(status).toHaveTextContent('Applied 1 item(s).');
+      expect(status).toHaveTextContent('Applied 1 item.');
       expect(alert).toBeEmptyDOMElement();
       const close = within(screen.getByTestId('fleet-design-apply-drawer')).getAllByRole('button', { name: 'Close' }).at(-1)!;
       expect(close).toHaveFocus();
@@ -461,8 +461,8 @@ describe('ApplyDrawer', () => {
     it('a part of it: what was applied, and what was not as an alert', async () => {
       const { user, slow, status, alert } = await confirmByKey();
       await act(async () => slow.answer(jsonResponse(PARTIAL)));
-      expect(status).toHaveTextContent('Applied 2 item(s).');
-      expect(status).toHaveTextContent('Skipped 1 item(s) already applied.');
+      expect(status).toHaveTextContent('Applied 2 items.');
+      expect(status).toHaveTextContent('Skipped 1 item that was already applied.');
       expect(alert).toHaveTextContent('Only part of the design was applied. It stopped at the monitoring policies');
       expect(alert.querySelector('button')).toBeNull();
       await user.tab({ shift: true });

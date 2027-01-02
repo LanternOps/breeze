@@ -1113,7 +1113,7 @@
       "chip": "Awaiting customer approval",
       "declined": "Not approved",
       "expired": "Approval expired",
-      "withdrawn": "Request withdrawn",
+      "withdrawn": "Request cancelled",
       "writeOff": "Write off",
       "writeOffTitle": "Write off held time?",
       "writeOffMessage": "This time is held because the customer did not approve it. Writing it off marks it no charge, so it will not be invoiced.",

@@ -339,7 +339,6 @@
     "iocScansLink": "Cerchi le scansioni IOC di Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Altri EDR",
     "statusError": "Impossibile verificare la presenza di altri provider EDR.",
     "title": "Rilevamenti di altri EDR",
     "loadFailed": "Impossibile caricare i rilevamenti",
@@ -770,7 +769,8 @@
       "expired": "Scaduta"
     },
     "activeScans": "Scansioni attive",
-    "allScanRequestsFailed": "Tutte le {{count}} richieste di scansione sono fallite",
+    "allScanRequestsFailed_one": "La richiesta di scansione è fallita",
+    "allScanRequestsFailed_other": "Tutte le {{count}} richieste di scansione sono fallite",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Annullare la scansione su {{device}}?",
     "cancelMessage": "1 dispositivo: la scansione non è ancora iniziata e non verrà eseguita. Se il dispositivo la avvia prima, la porta a termine e Breeze te lo segnala.",

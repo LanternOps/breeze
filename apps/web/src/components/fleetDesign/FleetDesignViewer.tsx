@@ -75,7 +75,7 @@ function SelectableRow({
         ) : (
           <input
             type="checkbox"
-            className="mt-0.5 h-4 w-4 rounded border-muted"
+            className="mt-0.5 h-4 w-4 rounded border-input"
             checked={selection.isSelected(itemRef)}
             onChange={() => selection.toggle(itemRef)}
             data-testid={`fleet-design-item-${itemRef}-checkbox`}

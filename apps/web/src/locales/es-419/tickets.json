@@ -1113,7 +1113,7 @@
       "chip": "Esperando aprobación del cliente",
       "declined": "No aprobado",
       "expired": "Aprobación vencida",
-      "withdrawn": "Solicitud retirada",
+      "withdrawn": "Solicitud cancelada",
       "writeOff": "Dar de baja",
       "writeOffTitle": "¿Dar de baja el tiempo retenido?",
       "writeOffMessage": "Este tiempo está retenido porque el cliente no lo aprobó. Al darlo de baja se marca sin cargo y no se facturará.",

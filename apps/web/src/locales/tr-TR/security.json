@@ -339,7 +339,6 @@
     "iocScansLink": "Breeze IOC taramalarını mı arıyorsunuz? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Diğer EDR",
     "statusError": "Diğer EDR sağlayıcıları denetlenemedi.",
     "title": "Diğer EDR algılamaları",
     "loadFailed": "Algılamalar yüklenemedi",
@@ -770,7 +769,8 @@
       "expired": "Süresi doldu"
     },
     "activeScans": "Aktif taramalar",
-    "allScanRequestsFailed": "Tüm {{count}} tarama istekleri başarısız oldu",
+    "allScanRequestsFailed_one": "Tarama isteği başarısız oldu",
+    "allScanRequestsFailed_other": "{{count}} tarama isteğinin tümü başarısız oldu",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "{{device}} üzerindeki tarama iptal edilsin mi?",
     "cancelMessage": "1 cihaz: tarama henüz başlamadı ve çalıştırılmayacak. Cihaz taramayı daha önce başlatırsa tamamlar ve Breeze bunu size bildirir.",
@@ -1520,7 +1520,7 @@
     "preview": {
       "title": "Son isteklerin önizlemesi",
       "previewing": "Önizleme yapılıyor…",
-      "action": "Maçları önizleyin",
+      "action": "Eşleşmeleri önizleyin",
       "matchedPrefix": "Eşleşirdi\nSon __BREEZE_TOKEN_1__ gün içindeki __BREEZE_TOKEN_0__ istekten ",
       "matchedSuffix": "son {{windowDays}} gündeki {{totalScanned}} isteğin",
       "truncated": "(en yeni 5000 tarandı)",
@@ -1550,7 +1550,7 @@
       "disabled": "devre dışı bırakıldı",
       "enabled": "etkin"
     },
-    "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk maç belirler.",
+    "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk eşleşme belirler.",
     "requiresManagePolicy": "Kuralları ve varsayılan kararı yalnızca pam.manage_policy iznine sahip kullanıcılar değiştirebilir.",
     "actions": {
       "addRule": "Kural ekle",

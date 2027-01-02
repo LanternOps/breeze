@@ -266,7 +266,7 @@ describe('The devices of a role', () => {
 
   it('opens for a role the design is not sure of too', async () => {
     render(<Harness outcome={outcome} />);
-    fireEvent.click(screen.getByText('1 devices · 40% confidence'));
+    fireEvent.click(screen.getByText('1 device · 40% confidence'));
     const list = await screen.findByTestId('fleet-design-devices-custom:kiosk');
     expect(await within(list).findByRole('link', { name: 'ws-02' })).toHaveAttribute('href', `/devices/${B}`);
   });

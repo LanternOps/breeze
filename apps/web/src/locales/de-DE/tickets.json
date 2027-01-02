@@ -1113,7 +1113,7 @@
       "chip": "Wartet auf Kundenfreigabe",
       "declined": "Nicht freigegeben",
       "expired": "Freigabe abgelaufen",
-      "withdrawn": "Anfrage zurückgezogen",
+      "withdrawn": "Anfrage storniert",
       "writeOff": "Abschreiben",
       "writeOffTitle": "Zurückgehaltene Zeit abschreiben?",
       "writeOffMessage": "Diese Zeit wird zurückgehalten, weil der Kunde sie nicht freigegeben hat. Beim Abschreiben wird sie als nicht berechenbar markiert und nicht in Rechnung gestellt.",

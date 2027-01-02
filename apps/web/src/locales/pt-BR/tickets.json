@@ -1113,7 +1113,7 @@
       "chip": "Aguardando aprovação do cliente",
       "declined": "Não aprovado",
       "expired": "Aprovação expirada",
-      "withdrawn": "Solicitação retirada",
+      "withdrawn": "Solicitação cancelada",
       "writeOff": "Dar baixa",
       "writeOffTitle": "Dar baixa no tempo retido?",
       "writeOffMessage": "Este tempo está retido porque o cliente não o aprovou. Ao dar baixa, ele é marcado como sem cobrança e não será faturado.",
