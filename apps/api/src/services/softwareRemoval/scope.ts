@@ -20,6 +20,7 @@ import { canAccessSite, type UserPermissions } from '../permissions';
 import { canMutateOrgWideGovernance } from '../siteCeilingAccess';
 import type { SoftwareInventoryRow } from '../softwarePolicyService';
 import { notParkedDeviceCondition } from '../unassignedPool/selectorPredicate';
+import { machineWideSoftware } from '../softwareInventoryScope';
 
 export interface RemovalTitle {
   name: string;
@@ -148,6 +149,7 @@ export async function loadRemovalCandidates(
     sql`lower(${softwareInventory.name}) = lower(${title.name})`,
     eq(devices.isEphemeral, false),
     notParkedDeviceCondition(),
+    machineWideSoftware(),
   ];
   if (scope.orgCondition) conditions.push(scope.orgCondition);
   if (scope.allowedSiteIds) conditions.push(inArray(devices.siteId, scope.allowedSiteIds));

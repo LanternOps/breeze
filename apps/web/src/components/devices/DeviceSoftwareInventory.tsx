@@ -64,6 +64,8 @@ type SoftwareItem = {
   availableVersion?: string | null;
   updatePackageId?: string | null;
   updateSource?: string | null;
+  // 'user': installed for one user of the device, observed only (#15396).
+  scope?: 'machine' | 'user' | null;
 };
 
 type DeviceSoftwareInventoryProps = {
@@ -90,8 +92,10 @@ type SoftwareAction = 'update' | 'uninstall';
 function actionsAreSupported(
   osType: string | undefined,
   isApple: boolean,
+  isPerUser: boolean,
   updateAvailable: boolean,
   labels: {
+    perUserReason: string;
     noUpdateReason: string;
     appleReason: string;
     unsupportedOsReason: (os: string) => string;
@@ -102,6 +106,12 @@ function actionsAreSupported(
 } {
   const os = (osType || '').toLowerCase();
   const noUpdateReason = labels.noUpdateReason;
+
+  // The agent runs as SYSTEM and cannot change a user's own installation.
+  if (isPerUser) {
+    const reason = labels.perUserReason;
+    return { update: { allowed: false, reason }, uninstall: { allowed: false, reason } };
+  }
 
   if (os === 'macos' || os === 'darwin') {
     if (isApple) {
@@ -380,7 +390,8 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
     return software.map((item, index) => {
       const publisher = item.publisher ?? item.vendor ?? '-';
       const isApple = isApplePublisher(publisher);
-      const updateAvailable = item.updateAvailable === true;
+      const isPerUser = item.scope === 'user';
+      const updateAvailable = !isPerUser && item.updateAvailable === true;
       return {
         id: item.id ?? `${item.name ?? item.title ?? 'software'}-${index}`,
         name: item.name ?? item.title ?? t('deviceSoftwareInventory.unknownSoftware'),
@@ -388,11 +399,13 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
         rawVersion: item.version || '',
         publisher,
         isApple,
+        isPerUser,
         updateAvailable,
         availableVersion: item.availableVersion ?? null,
         updatePackageId: item.updatePackageId ?? null,
         installDate: formatDate(item.installDate ?? item.installedAt ?? item.install_date, effectiveTimezone),
-        capabilities: actionsAreSupported(osType, isApple, updateAvailable, {
+        capabilities: actionsAreSupported(osType, isApple, isPerUser, updateAvailable, {
+          perUserReason: t('deviceSoftwareInventory.reasons.perUser'),
           noUpdateReason: t('deviceSoftwareInventory.reasons.noUpdate'),
           appleReason: t('deviceSoftwareInventory.reasons.appleManaged'),
           unsupportedOsReason: (os) => t('deviceSoftwareInventory.reasons.unsupportedOs', { os }),
@@ -622,6 +635,15 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
                             <Box className="h-4 w-4 shrink-0 text-muted-foreground" />
                           )}
                           {item.name}
+                          {item.isPerUser && (
+                            <span
+                              data-testid={`software-per-user-${item.id}`}
+                              title={t('deviceSoftwareInventory.reasons.perUser')}
+                              className="shrink-0 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground"
+                            >
+                              {t('deviceSoftwareInventory.perUserBadge')}
+                            </span>
+                          )}
                         </span>
                         {outcome && (
                           <div className="mt-1 text-xs font-normal">

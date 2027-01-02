@@ -294,6 +294,9 @@ filterRoutes.post(
     const auth = c.get('auth');
     const { conditions: sent, limit, idsOnly, owner, forRun, ...body } = c.req.valid('json');
     const excludeDecommissioned = forRun ? true : body.excludeDecommissioned;
+    // The same two callers, the group builder and a target, count what a group or a
+    // run would take: neither looks at a user's own programs (#15396).
+    const machineSoftwareOnly = excludeDecommissioned === true;
 
     // Checked in full as sent, up front, so an unknown field, an over-long
     // `matches` pattern (issue #1044, item 3) or a value its column cannot
@@ -375,7 +378,7 @@ filterRoutes.post(
           }
           const result = await evaluateFilter(
             counted,
-            { orgId, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
+            { orgId, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned, machineSoftwareOnly }
           );
           deviceIds.push(...result.deviceIds);
           if (result.deviceIds.length > 0) organizationCount += 1;
@@ -431,7 +434,7 @@ filterRoutes.post(
         }
         const preview = await evaluateFilterWithPreview(
           counted,
-          { orgId, previewLimit: limit, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
+          { orgId, previewLimit: limit, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned, machineSoftwareOnly }
         );
         totalCount += preview.totalCount;
         if (preview.totalCount > 0) organizationCount += 1;

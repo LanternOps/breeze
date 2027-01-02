@@ -19,6 +19,7 @@ const (
 	SoftwareSourceWindowsHKLM64       = "windows:registry:hklm64"
 	SoftwareSourceWindowsHKLM32       = "windows:registry:hklm32"
 	SoftwareSourceWindowsHKCU         = "windows:registry:hkcu"
+	SoftwareSourceWindowsUsers        = "windows:registry:users"
 
 	SoftwareFailureSourceUnavailable  = "source_unavailable"
 	SoftwareFailureCommandFailed      = "command_failed"
@@ -43,6 +44,8 @@ type SoftwareItem struct {
 	InstallDate     string `json:"installDate,omitempty"`
 	InstallLocation string `json:"installLocation,omitempty"`
 	UninstallString string `json:"uninstallString,omitempty"`
+	// Scope is SoftwareScopeUser for a program installed for one user, empty otherwise.
+	Scope string `json:"scope,omitempty"`
 }
 
 func truncateSoftwareWireString(value string, limit int) string {

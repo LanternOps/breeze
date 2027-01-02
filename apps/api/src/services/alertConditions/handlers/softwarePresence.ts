@@ -14,6 +14,7 @@ import { softwareInventory } from '../../../db/schema';
 import { compareVersions } from '../../softwareVersionCompare';
 import type { ConditionHandler } from '../registry';
 import type { ConditionResult } from '../types';
+import { machineWideSoftware } from '../../softwareInventoryScope';
 
 export interface SoftwarePresenceCondition {
   type: 'software_presence';
@@ -39,6 +40,7 @@ export const softwarePresenceHandler: ConditionHandler = {
       .where(
         and(
           eq(softwareInventory.deviceId, deviceId),
+          machineWideSoftware(),
           sql`lower(${softwareInventory.name}) = lower(${cond.name})`,
           ...(cond.vendor ? [sql`lower(${softwareInventory.vendor}) = lower(${cond.vendor})`] : [])
         )

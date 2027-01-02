@@ -152,7 +152,7 @@ describe('replaceSoftwareInventoryProjection', () => {
             orderBy: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(linkedFindings) }),
           }),
         }),
-        where: vi.fn().mockResolvedValue(replacements),
+        where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(replacements) }),
       }),
     });
     return {
@@ -190,7 +190,9 @@ describe('replaceSoftwareInventoryProjection', () => {
           innerJoin: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({ orderBy: ordered.mockReturnValue({ for: locked }) }),
           }),
-          where: vi.fn().mockResolvedValue([{ id: 'new-row', name: 'Google Chrome', vendor: ' google llc ' }]),
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue([{ id: 'new-row', name: 'Google Chrome', vendor: ' google llc ' }]),
+          }),
         }),
       }),
       delete: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }) }),

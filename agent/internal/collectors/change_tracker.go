@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -419,7 +420,8 @@ func (c *ChangeTrackerCollector) gatherCurrentSnapshot() (*Snapshot, error) {
 	go func() {
 		defer wg.Done()
 		software, softwareErr = collectWithTimeout(ctx, c.collectorTimeout, func(_ context.Context) ([]SoftwareItem, error) {
-			return softwareCollector.Collect()
+			items, err := softwareCollector.Collect()
+			return machineScopeSoftware(items), err
 		})
 	}()
 	go func() {
@@ -1240,6 +1242,13 @@ func parseChangeIgnoreRules(raw string) []changeIgnoreRule {
 		})
 	}
 	return rules
+}
+
+// machineScopeSoftware leaves out programs installed for one user (#15396): the change
+// history covers the device, and an agent that starts to see them must not record each one
+// as newly installed.
+func machineScopeSoftware(items []SoftwareItem) []SoftwareItem {
+	return slices.DeleteFunc(items, func(item SoftwareItem) bool { return item.Scope == SoftwareScopeUser })
 }
 
 func softwareKey(item SoftwareItem) string {
