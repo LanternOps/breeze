@@ -585,6 +585,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                         testId={`pam-rule-toggle-${rule.id}`}
                         ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
                         disabled={!canManage}
+                        ariaDisabled={waiting.has(`toggle:${rule.id}`)}
                         title={whyLocked}
                       />
                       {rule.suspendedVerdict && canManage && (
