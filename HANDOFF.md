@@ -324,3 +324,126 @@ Refs #14905
 - [x] **Settings rule 9:** no setting is added and one is removed. "Biometric" stood in one place before and in none after; its level was this phone. Ticket and Wisp settings keep their home, level and resolver.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+## Round 2
+
+Branch `fix/phone-clean-up`, commits `809bbbd4d0` (point 1) and `7eb342e4e8` (points 2 and 3). Nothing merged, no pull request opened. The two texts at the end of this section replace those further up, as a whole.
+
+| Point | Result |
+|---|---|
+| 1. Leaving the second factor | Done. The two navigators have the keys `second-factor` and `sign-in`. The fix of round 1 indeed had no effect in the running app; its test had strings in the navigator's place and could not show it. |
+| 2. "healthy" with a low alert open | Done. The row of an organization says "4 devices · no issues". The fleet card says "12 devices · all online.", see below. |
+| 3. Spoken names, wrong code | Done. Seven fields had no name, as the review counted. A wrong code is announced once, and again after the next try. |
+| 4. Both texts | Below, whole. |
+
+**The fleet card says "all online", not "no issues".** It gets only devices from the tool, no alerts, so "no issues" could stand above an open critical alert. Its line for a part of the fleet already said "all 20 online".
+
+**The seven names:** "Verification code" or "Recovery code" (second factor), "Server URL" (custom server), "Reason for denying" (approval), "Reason for dismissing" (finding), "What would have been better? Optional" (Wisp feedback), "What did you do?" (time suggestion), and for the message field of Home and Wisp its own hint, such as "Ask Breeze AI". `components/inputNames.test.ts` reads every `<TextInput>` of the app and fails for one without a name.
+
+**The test of point 1** (`navigation/AuthNavigator.test.ts`, which replaces the old one) runs the library's own `createNativeStackNavigator` with its `StackRouter` in a navigation container, drawn by the real React. Only the native view is replaced, by one that draws the page on top. No dependency was added: `react-dom` is the one Expo brings along.
+
+### Seen red
+
+| Test | Before the change |
+|---|---|
+| New phone, server chosen, second factor left | `expected 'ServerSelect' to be 'Login'`, the reported fault. With the keys but without `setInitialRoute('Login')` it is red too, so both are needed. |
+| A phone that knows its server | Green before and after; it guards the ordinary way. |
+| Row of an organization (3) and fleet card (2) | The old words "healthy" and "all healthy" |
+| Name of the code field | `expected undefined to be 'Verification code'` |
+| Wrong code announced once | No announcement at all |
+| Every input field has a name | Listed the seven places |
+
+### Checks
+
+On `7eb342e4e8`, one after the other:
+
+- `npx vitest run` in `apps/mobile`: 237 of 237 files, 3320 passed, 3 skipped, 0 failed
+- `npx tsc --noEmit` in `apps/mobile`: no errors
+- `pnpm pre-pr`: 61 passed, 0 failed, 0 skipped
+
+### Release note, round 2
+
+**The phone app tells you what is really going on**
+
+- **Signing in.** When your session ends, the app opens the sign-in page, says why and fills in your address. After a password change it asks for the new password. A text message code is sent once, and again only when you tap **Resend code**. A phone that was revoked says so.
+- **Home.** A message to Breeze AI that did not go out stays on screen as **Not sent**, with its reason and **Retry**, until you close the app. Retry looks at the conversation first. You can stop an answer while it is written. A reply in an older Wisp thread gets an answer again.
+- **Approvals.** The page names the organization and says how long the request still waits. Another request no longer replaces the one you are deciding, and the screen turns green only after the server has confirmed your approval.
+- **Systems.** **Reboot** and **Shut down** ask first and name the device, and then say whether the command was sent, waits, was cancelled or may not have arrived. Alerts and devices show their current state. You can resolve an alert with a note, and search all your devices by name. Home and Systems now count issues in the same way, and the top of Systems no longer says "all healthy" while a low alert is open.
+- **Tickets.** Text you have not sent stays on the phone until you send it or sign out, for the last 50 tickets. Replies are marked read only after the app has loaded them. The list loads more as you scroll.
+- **Time.** A timer you stopped without a connection is sent by itself, or at once with **Send now**. **Start timer here** moves the timer to another ticket.
+- **Settings.** When something could not be loaded, the app says so and offers **Try again**. The **Biometric** switch is gone because it had no effect: the app lock works as before.
+- **VoiceOver and TalkBack** now say a name for every input field and every switch, and read a failed sign-in and a wrong code aloud.
+
+### Pull request text, round 2
+
+**Title:** fix(mobile): the phone app says what is true, keeps what you typed, and asks before it acts
+
+**Body:**
+
+## Summary
+
+On a bad network, or after a colleague was faster, the phone app showed old states as current, lost typed text and failed without a reason. This is the whole work on it, by tab.
+
+**Signing in**
+- A token refresh that the server refuses with 401 or 403 opens the sign-in page with the reason and the e-mail address. No answer, 409, 429 and 5xx keep the session while the app is open. An address outside the IP allowlist keeps it also when the app starts.
+- A password change leads to the sign-in page at once. A second factor by text message sends one message for each challenge, then only Resend. When the challenge expires, or the person wants another account, the sign-in page opens, also on a phone that has only just chosen its server.
+- A revoked phone says so also when the server gives no reason.
+
+**Home and Wisp**
+- A message that did not reach the server stays as "Not sent", with its reason and its own Retry. It is kept in memory only. Retry reads the stored conversation first and follows an answer that is already there.
+- Stop takes the place of Send while an answer is written. An error with a reason is no longer replaced by "No reply."
+- Wisp failures are visible and can be retried. An expired Wisp conversation goes on in a new one.
+- One rule (`issueRule.ts`) says what an issue is, for the pill, the strip, the cards, the headline and Systems: critical, high or medium, and not acknowledged. High counts as a warning. With a low alert open, the headline of Systems does not say "all healthy"; the row of an organization says "no issues", and the fleet card "all online".
+
+**Approvals**
+- The page names the organization, says "Expires in 12 min" by the server's clock, and shows the date when the request is not from today.
+- No other request takes the page while one is being confirmed or while its decision is on its way. While another request is on screen, a push nobody tapped only offers its request. After a swap the person did not ask for, the buttons ignore presses for 700 ms.
+- A request that has ended is named, with how it ended where the server says so. The green flash plays after the server has confirmed the approval.
+
+**Systems**
+- Reboot and Shut down ask with the web's words, and question and result name the device. They are offered only after the device was read, Shut down only for a connected one. The result follows the server's `delivery`. A request without an answer is "Not clear", not "Failed"; so is a Wake that the server could not confirm.
+- Alert and device pages are read on focus. An alert can be resolved with a note, for people with `alerts:write`. A colleague who was faster is named.
+- Search, status and paging of the device list come from the server. "Offline" means the status `offline`.
+- Alert rows show the severity as a word, the organization and the device.
+
+**Tickets and Time**
+- Unsent text is kept for the last 50 tickets and for a new ticket, for the signed-in account. It is removed when it is sent or when the person signs out, not when the session ends by itself.
+- Replies are marked read only after a fresh read has been drawn on a page that nothing covers.
+- A failed read stands in the place of the list, more pages load while scrolling, and Closed starts with the newest.
+- A stored stop is sent by itself with growing pauses, or with **Send now**. An entry whose start was never confirmed waits until the server has said which timer runs. **Start timer here** stops the old timer and starts the new one.
+
+**Settings**
+- Lists and switches that could not be read say so and offer "Try again", instead of "none" or default values. An older answer no longer replaces a saved setting.
+- The "Biometric" switch is removed; it had no effect. When the app asks for a face, a finger or the passcode is unchanged.
+
+**Everywhere**
+- Every input field and every switch has a spoken name. A failed sign-in and a wrong code of the second factor are announced once. Status bar icons are always light.
+- The documentation page of the app is corrected.
+
+## Linked Issues
+
+Refs #14905
+
+## Merge Danger
+
+**Door:** two-way. Revert the PR; drafts left on a phone are then simply not read.
+
+**Blast radius:** the phone app. No change in the API, the database, native code or the version.
+
+## Type of Change
+
+- [x] Bug fix
+
+## Testing
+
+- [x] Existing tests pass: all 237 test files of `apps/mobile` (3320 passed, 3 skipped), type check, `pnpm pre-pr` (61 passed, 0 failed, 0 skipped)
+- [x] Added new tests
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] **Settings rule 9:** no setting is added and one is removed. "Biometric" stood in one place before and in none after; its level was this phone. Ticket and Wisp settings keep their home, level and resolver.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
