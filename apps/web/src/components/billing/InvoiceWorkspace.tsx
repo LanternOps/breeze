@@ -182,7 +182,7 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
         />
       )}
       {(detail?.unappliedCount ?? 0) > 0 && (
-        <div role="status" data-testid="autopay-unapplied-banner" className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-amber-950">
+        <div role="status" data-testid="autopay-unapplied-banner" className="rounded-lg border border-warning/40 bg-warning/10 p-4 text-warning-foreground dark:text-warning">
           {t('autopay.unapplied', { count: detail?.unappliedCount })}
         </div>
       )}

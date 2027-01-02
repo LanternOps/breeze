@@ -352,9 +352,10 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contrats sont facturés dans une devise différente de celle de leur organisation.",
+        "count_one": "{{count}} contrat est facturé dans une devise différente de celle de son organisation.",
+        "count_other": "{{count}} contrats sont facturés dans une devise différente de celle de leur organisation.",
         "countPlus": "{{count}}+ contrats sont facturés dans une devise différente de celle de leur organisation.",
-        "review": "Les examiner"
+        "review": "Examiner"
       },
       "title": "Contrats",
       "description": "Accords récurrents qui génèrent automatiquement des factures brouillon selon une périodicité.",

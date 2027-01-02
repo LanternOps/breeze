@@ -352,9 +352,10 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contratos se facturan en una moneda distinta a la de su organización.",
+        "count_one": "{{count}} contrato se factura en una moneda distinta a la de su organización.",
+        "count_other": "{{count}} contratos se facturan en una moneda distinta a la de su organización.",
         "countPlus": "{{count}}+ contratos se facturan en una moneda distinta a la de su organización.",
-        "review": "Revisarlos"
+        "review": "Revisar"
       },
       "title": "Contratos",
       "description": "Acuerdos recurrentes que generan automáticamente borradores de facturas según una cadencia.",

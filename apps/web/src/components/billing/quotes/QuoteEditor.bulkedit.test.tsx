@@ -321,3 +321,37 @@ describe('QuoteEditor — bulk edit (Task D)', () => {
     expect(screen.getByTestId('quote-block-select-all-blk-1')).toHaveAttribute('aria-label', 'Select all lines in Hardware');
   });
 });
+
+// A finger cannot hover, so what waits for the pointer is never shown to it.
+describe('QuoteEditor — on a touch screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.permissions = [{ resource: '*', action: '*' }];
+  });
+
+  it('always shows the section menu and "Add section" between two sections', async () => {
+    await renderEditor();
+    const tools = screen.getByTestId('quote-block-actions-blk-1').parentElement;
+    expect(tools).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+    expect(screen.getByTestId('quote-insert-section-0')).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+    // Pulled into the gap as with a mouse, the section below would cover half of it.
+    expect(screen.getByTestId('quote-insert-section-0').parentElement).toHaveClass('-my-2', '[@media(hover:none)]:my-0');
+  });
+
+  it.each(['quote-line-select-line-1', 'quote-block-select-all-blk-1'])('always shows the tick box %s', async (id) => {
+    await renderEditor();
+    expect(screen.getByTestId(id)).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+  });
+
+  it.each(['quote-line-select-line-1', 'quote-block-select-all-blk-1'])('gives %s a label that takes the tap, for a finger only', async (id) => {
+    await renderEditor();
+    const box = screen.getByTestId(id) as HTMLInputElement;
+    const label = box.closest('label')!;
+    expect(label).toHaveClass('pointer-events-none', '[@media(hover:none)]:pointer-events-auto', '[@media(hover:none)]:w-9');
+    expect(box).toHaveClass('pointer-events-auto');
+    fireEvent.click(label);
+    expect(box.checked).toBe(true);
+    fireEvent.click(label);
+    expect(box.checked).toBe(false);
+  });
+});

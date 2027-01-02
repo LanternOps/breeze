@@ -352,9 +352,10 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contracts bill in a currency that differs from their organization's.",
+        "count_one": "{{count}} contract bills in a currency that differs from its organization's.",
+        "count_other": "{{count}} contracts bill in a currency that differs from their organization's.",
         "countPlus": "{{count}}+ contracts bill in a currency that differs from their organization's.",
-        "review": "Review them"
+        "review": "Review"
       },
       "title": "Contracts",
       "description": "Recurring agreements that auto-generate draft invoices on a cadence.",

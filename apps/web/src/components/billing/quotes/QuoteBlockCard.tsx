@@ -531,17 +531,20 @@ export function BlockCard({
                   collapsed, the whole strip is the expand toggle). Indeterminate
                   while a strict subset is selected. */}
               {canWrite && blockExpanded && lines.length > 0 && (
-                <input
-                  ref={selectAllRef}
-                  type="checkbox"
-                  checked={allInBlockSelected}
-                  onChange={(e) => onSetBlockSelection(lines.map((l) => l.id), e.target.checked)}
-                  aria-label={t('quotes.editor.bulk.selectAllAria', { label: tableLabel.trim() || t('quotes.editor.blockTypes.pricingTable') })}
-                  data-testid={`quote-block-select-all-${block.id}`}
-                  className={`h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
-                    selectionActive || selectedInBlock > 0 ? 'opacity-100' : 'opacity-0 group-focus-within/block:opacity-100 group-hover/block:opacity-100'
-                  }`}
-                />
+                // The label takes the tap of a finger, as in the rows (QuoteLineRows.tsx).
+                <label className="pointer-events-none -my-1 -ml-1 flex h-11 shrink-0 items-center pl-1 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:-mr-2 [@media(hover:none)]:w-9">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allInBlockSelected}
+                    onChange={(e) => onSetBlockSelection(lines.map((l) => l.id), e.target.checked)}
+                    aria-label={t('quotes.editor.bulk.selectAllAria', { label: tableLabel.trim() || t('quotes.editor.blockTypes.pricingTable') })}
+                    data-testid={`quote-block-select-all-${block.id}`}
+                    className={`pointer-events-auto h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
+                      selectionActive || selectedInBlock > 0 ? 'opacity-100' : 'opacity-0 group-focus-within/block:opacity-100 group-hover/block:opacity-100 [@media(hover:none)]:opacity-100'
+                    }`}
+                  />
+                </label>
               )}
               <button
                 type="button"

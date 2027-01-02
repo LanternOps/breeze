@@ -352,7 +352,8 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contratos são faturados em uma moeda diferente da moeda da organização.",
+        "count_one": "{{count}} contrato é faturado em uma moeda diferente da moeda da organização.",
+        "count_other": "{{count}} contratos são faturados em uma moeda diferente da moeda da organização.",
         "countPlus": "{{count}}+ contratos são faturados em uma moeda diferente da moeda da organização.",
         "review": "Revisar"
       },

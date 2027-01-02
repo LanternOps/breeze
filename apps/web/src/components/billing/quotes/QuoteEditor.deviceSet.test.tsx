@@ -5,6 +5,7 @@ import { i18n, loadLocale } from '../../../lib/i18n';
 import QuoteEditor from './QuoteEditor';
 import { addManualLine } from '../../../lib/api/quotes';
 import { fetchWithAuth } from '../../../stores/auth';
+import { expectReadable } from '../../../testUtils/themeContrast';
 
 vi.mock('../../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(),
@@ -95,6 +96,9 @@ describe('QuoteEditor device-set lines', () => {
     expect(await screen.findByTestId('quote-line-device-set-drift-l1')).toHaveTextContent('12 → 15');
     expect(screen.getByTestId('quote-line-device-set-orphan-l2')).toHaveTextContent('VIP Laptops');
     expect(screen.queryByTestId('quote-line-qty-l1')).toBeNull();
+    for (const id of ['quote-line-device-set-drift-l1', 'quote-line-device-set-orphan-l2']) {
+      expectReadable(id, screen.getByTestId(id).className, [], ['card']);
+    }
   });
 
   it('uses the same canonical IoT and NAS nouns as customer renderers', async () => {

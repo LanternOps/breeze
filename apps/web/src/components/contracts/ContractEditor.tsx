@@ -1535,7 +1535,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                         <span data-testid={`line-edit-price-source-${idx}`}>{t('contracts.contractEditor.editLine.priceFromCatalog')}</span>
                                       )}
                                       {d.catalogItemId === null && l.catalogItemId !== null && (
-                                        <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.editLine.unlinkNeedsPrice')}</span>
+                                        <span className="text-warning-ink">{t('contracts.contractEditor.editLine.unlinkNeedsPrice')}</span>
                                       )}
                                     </label>
                                     {l.lineType === 'manual' && (
@@ -1699,7 +1699,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                               </label>
                                             )}
                                             {!allowanceFieldsValid(d.includedQuantity, d.overageMode, d.overageUnitPrice) && (
-                                              <span className="text-amber-600 dark:text-amber-500">
+                                              <span className="text-warning-ink">
                                                 {t('contracts.contractEditor.addLine.allowanceRequired')}
                                               </span>
                                             )}
@@ -1719,7 +1719,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                           {deviceGroupsList.map((g) => <option key={g.id} value={g.id} data-testid={`line-edit-group-option-${g.id}`}>{g.name}</option>)}
                                         </select>
                                         {deviceGroupsLoadFailed && <span className="text-destructive" data-testid={`line-edit-group-error-${idx}`}>{t('contracts.contractEditor.addLine.deviceGroupsLoadFailed')}</span>}
-                                        {!d.deviceGroupId && !deviceGroupsLoadFailed && <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
+                                        {!d.deviceGroupId && !deviceGroupsLoadFailed && <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
                                       </label>
                                     )}
                                     {catalogItems.length > 0 && (
@@ -1772,7 +1772,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                         })}
                                       </div>
                                       {d.deviceRoles.length === 0 && (
-                                        <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
+                                        <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
                                       )}
                                     </fieldset>
                                   )}
@@ -2077,7 +2077,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         })}
                       </div>
                       {lineRoles.length === 0 && (
-                        <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
+                        <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
                       )}
                     </fieldset>
                   )}
@@ -2098,7 +2098,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                       </select>
                       {deviceGroupsLoadFailed
                         ? <span className="text-destructive" data-testid="contract-line-groups-load-failed">{t('contracts.contractEditor.addLine.deviceGroupsLoadFailed')}</span>
-                        : !lineGroupId && <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
+                        : !lineGroupId && <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
                     </label>
                   )}
                   {SITE_SCOPED_TYPES.has(lineType) && (
@@ -2122,7 +2122,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                     <fieldset className="flex flex-col gap-2 text-xs text-muted-foreground sm:col-span-2" data-testid="contract-line-block-fields">
                       <span data-testid="contract-line-block-firstperiod">{t('contracts.hourBlock.form.firstPeriod')}</span>
                       {liveBlockOnContract && (
-                        <span className="text-amber-600 dark:text-amber-500" data-testid="contract-line-block-exists">
+                        <span className="text-warning-ink" data-testid="contract-line-block-exists">
                           {t('contracts.hourBlock.form.onlyOne')}
                         </span>
                       )}
@@ -2172,7 +2172,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                           className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring" />
                       </label>
                       {blockIncomplete && (
-                        <span className="text-amber-600 dark:text-amber-500" data-testid="contract-line-block-required">{t('contracts.hourBlock.form.required')}</span>
+                        <span className="text-warning-ink" data-testid="contract-line-block-required">{t('contracts.hourBlock.form.required')}</span>
                       )}
                     </fieldset>
                   )}
@@ -2236,7 +2236,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                             </label>
                           )}
                           {allowanceIncomplete && (
-                            <span className="text-amber-600 dark:text-amber-500">
+                            <span className="text-warning-ink">
                               {t('contracts.contractEditor.addLine.allowanceRequired')}
                             </span>
                           )}
@@ -2348,7 +2348,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                 <DeviceCoverageNotice uncovered={liveEstimate?.uncoveredDevices} orgId={orgId || null} />
                 <OverageNotice overages={liveEstimate?.overages} />
                 {!liveEstimate && estimateFailed && (
-                  <p className="mt-1 text-xs text-amber-600 dark:text-amber-500" data-testid="contract-estimate-stale">
+                  <p className="mt-1 text-xs text-warning-ink" data-testid="contract-estimate-stale">
                     {estimate.hasAuto
                       ? t('contracts.contractEditor.estimate.loadLiveCountsFailedWithAuto')
                       : t('contracts.contractEditor.estimate.loadLiveCountsFailed')}{' '}

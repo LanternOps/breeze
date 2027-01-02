@@ -62,7 +62,7 @@ export default function AllowanceCell(
   return (
     <span
       data-testid={flagged ? 'allowance-over-flagged' : 'allowance-over-billed'}
-      className={flagged ? 'text-amber-600 dark:text-amber-500' : undefined}
+      className={flagged ? 'text-warning-ink' : undefined}
     >
       {t(/* i18n-dynamic */ flagged ? 'contracts.shared.allowance.overFlagged' : 'contracts.shared.allowance.overBilled',
         { included, overage: estimate.overage })}

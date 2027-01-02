@@ -154,6 +154,15 @@ describe('ContractDetail — block hours (#4547 W03)', () => {
     expect(screen.queryByTestId('hour-block-history-more')).toBeNull();
   });
 
+  it('the history scrolls in a box of its own, which the keyboard reaches by name', async () => {
+    (api.listContractHourPeriods as any).mockResolvedValue(resp({ data: { items: [row(3)], nextCursor: null } }));
+    renderDetail([blockLine()], hb());
+    const box = await screen.findByRole('region', { name: 'Closed block periods' });
+    expect(box).toHaveClass('overflow-x-auto');
+    expect(box).toHaveAttribute('tabindex', '0');
+    expect(box).toContainElement(screen.getByTestId('hour-block-history'));
+  });
+
   it('empty history and a failed history fetch are both explicit', async () => {
     renderDetail([blockLine()], hb());
     expect(await screen.findByTestId('hour-block-history-empty')).toBeInTheDocument();
