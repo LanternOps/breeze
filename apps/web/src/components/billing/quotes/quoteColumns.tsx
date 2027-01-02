@@ -39,8 +39,8 @@ export const QUOTE_SORTS: readonly string[] = ['created', 'total'];
 function depositBadge(q: Quote, t: TFunction<'billing'>): { label: string; className: string } | null {
   if (q.status === 'converted' && q.invoiceDepositDue != null) {
     return cents(q.invoiceAmountPaid) >= cents(q.invoiceDepositDue)
-      ? { label: t('billing:quotes.page.deposit.paid'), className: 'bg-success/10 text-success' }
-      : { label: t('billing:quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning' };
+      ? { label: t('billing:quotes.page.deposit.paid'), className: 'bg-success/10 text-success-ink' }
+      : { label: t('billing:quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning-ink' };
   }
   return (q.depositType ?? 'none') === 'none' ? null : { label: t('billing:quotes.page.deposit.deposit'), className: 'bg-muted text-muted-foreground' };
 }
