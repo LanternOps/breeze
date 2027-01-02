@@ -193,6 +193,8 @@ type ScriptFormProps = {
   submitLabel?: string;
   /** Why the last save was refused: shown beside Save. */
   saveError?: string;
+  /** What the server said about the owner; shown at the picker. */
+  ownerError?: string;
   /** Whether the form holds changes that are not saved. */
   onDirtyChange?: (dirty: boolean) => void;
   /** The person gave the changes up in the page's own question: leaving asks no second time. */
@@ -228,6 +230,7 @@ export default function ScriptForm({
   defaultValues,
   submitLabel,
   saveError,
+  ownerError,
   onDirtyChange,
   discarded = false,
   categories,
@@ -476,7 +479,6 @@ export default function ScriptForm({
     const subscription = watch((_values, { name }) => { if (name) callbacks.current.onEdit?.(); });
     return () => subscription.unsubscribe();
   }, [watch]);
-  const savedMoreShown = !saveError && savedWithMore && isDirty;
   const busy = held || (loading ?? isSubmitting);
   const busyRef = useRef(busy);
   busyRef.current = busy;
@@ -553,6 +555,23 @@ export default function ScriptForm({
   const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
   const showAvailabilityPicker = isPartnerScope && organizations.length > 1 && !isSystemScript;
 
+  // Another owner was chosen since: that was the answer.
+  const [ownerSettled, setOwnerSettled] = useState(false);
+  const settleOwner = () => setOwnerSettled(true);
+  const ownerSaid = ownerSettled ? undefined : ownerError;
+  /** Where the focus was when the form was sent. */
+  const sentFrom = useRef<Element | null>(null);
+  useEffect(() => {
+    if (!ownerError) return;
+    setOwnerSettled(false);
+    // Not away from a field that the person went on to while the answer was on its way.
+    const at = document.activeElement;
+    if (!at || at === document.body || at === sentFrom.current) formRef.current?.querySelector<HTMLElement>('#script-org')?.focus();
+  }, [ownerError]);
+  const ownerAtPicker = showAvailabilityPicker && watchAvailability === 'org' ? ownerSaid : undefined;
+  const saidAtSave = saveError ?? (ownerAtPicker ? undefined : ownerSaid);
+  const savedMoreShown = !saidAtSave && !ownerAtPicker && savedWithMore && isDirty;
+
   const monacoLanguage = useMemo(() => {
     return languageOptions.find(l => l.value === watchLanguage)?.monacoLang || 'plaintext';
   }, [watchLanguage]);
@@ -617,6 +636,7 @@ export default function ScriptForm({
   // Resolves false on validation or save failure. Marks the form pristine on
   // success so the unsaved-changes guard doesn't warn about saved work.
   const saveForTestRun = useCallback(() => new Promise<boolean>((resolve) => {
+    sentFrom.current = document.activeElement;
     void handleSubmit(
       async values => {
         try {
@@ -732,6 +752,7 @@ export default function ScriptForm({
         event.preventDefault();
         if (!writable || busyRef.current || sending.current) return;
         sending.current = true;
+        sentFrom.current = document.activeElement;
         void handleSubmit(async values => {
           // The fields as they are saved: a comparison with the parsed `values` would find changes that nobody made.
           const asSaved = structuredClone(getValues()) as ScriptFormValues;
@@ -779,7 +800,7 @@ export default function ScriptForm({
               type="radio"
               value="partner"
               disabled={!canManagePartnerWide}
-              {...register('availability')}
+              {...register('availability', { onChange: settleOwner })}
             />
             {t('scriptForm.availability.partner')}
           </label>
@@ -792,7 +813,7 @@ export default function ScriptForm({
             <input
               type="radio"
               value="org"
-              {...register('availability')}
+              {...register('availability', { onChange: settleOwner })}
             />
             {t('scriptForm.availability.organization')}
           </label>
@@ -803,14 +824,19 @@ export default function ScriptForm({
               </label>
               <select
                 id="script-org"
+                aria-invalid={ownerAtPicker ? true : undefined}
+                aria-describedby={ownerAtPicker ? 'script-org-error' : undefined}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                {...register('orgId')}
+                {...register('orgId', { onChange: settleOwner })}
               >
                 <option value="">{t('scriptForm.availability.selectOrganization')}</option>
                 {organizations.map(org => (
                   <option key={org.id} value={org.id}>{org.name}</option>
                 ))}
               </select>
+              {ownerAtPicker && (
+                <p id="script-org-error" role="alert" className="text-xs text-destructive">{ownerAtPicker}</p>
+              )}
             </div>
           )}
         </fieldset>
@@ -1393,12 +1419,12 @@ export default function ScriptForm({
             {stoppedAt?.hadFocus && !contentStopped && stoppedError && <p key={submitCount}>{stoppedError.message ?? stoppedError.root?.message}</p>}
           </div>
           <div role="alert">
-            {saveError && <p data-testid="script-save-error" className="text-sm text-destructive">{saveError}</p>}
+            {saidAtSave && <p data-testid="script-save-error" className="text-sm text-destructive">{saidAtSave}</p>}
           </div>
           <div role="status">
             {savedMoreShown && <p data-testid="script-saved-with-more" className="text-sm text-muted-foreground">{t('scriptForm.savedWithMore')}</p>}
           </div>
-          {writable && !saveError && !savedMoreShown && (
+          {writable && !saidAtSave && !savedMoreShown && (
             <p className="hidden text-xs text-muted-foreground sm:block">
               {t('scriptForm.keyboardSave', { shortcut: saveShortcut })}
             </p>

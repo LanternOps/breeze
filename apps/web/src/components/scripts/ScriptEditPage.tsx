@@ -73,6 +73,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const [scriptScope, setScriptScope] = useState<ScriptScope | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | LoadError>(openedId ? 'loading' : 'ready');
   const [error, setError] = useState<string>();
+  // That an organization is missing is said at its picker, anything else beside Save.
+  const [ownerError, setOwnerError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
 
@@ -194,7 +196,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const handleSubmit = async (values: ScriptSubmitValues) => {
     setSubmitting(true);
     setError(undefined);
+    setOwnerError(undefined);
     let lacksOwner = false;
+    let ownerMissing = false;
 
     try {
       const url = isNew ? '/scripts' : `/scripts/${scriptId}`;
@@ -241,8 +245,10 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
         errorFallback: t('scriptEditPage.errors.save'),
         // The server says it with the name of a field, and without a code.
-        friendly: (reason) => (lacksOwner && reason.startsWith('orgId is required')
-          ? t('scriptEditPage.errors.noOwner', { picker: t('scriptForm.availability.title') }) : undefined),
+        friendly: (reason) => {
+          ownerMissing = lacksOwner && reason.startsWith('orgId is required');
+          return ownerMissing ? t('scriptEditPage.errors.noOwner', { picker: t('scriptForm.availability.title') }) : undefined;
+        },
         successMessage: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
@@ -258,9 +264,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       }
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.save'));
-      // It stays beside Save, where the form is long and the toast is gone by then.
+      // It stays in the form, which is long, and the toast is gone by then.
       if (!(err instanceof ActionError && err.status === 401)) {
-        setError(err instanceof ActionError ? err.message : t('scriptEditPage.errors.save'));
+        (ownerMissing ? setOwnerError : setError)(err instanceof ActionError ? err.message : t('scriptEditPage.errors.save'));
       }
       throw err; // re-throw so ScriptForm knows the save failed
     } finally {
@@ -514,6 +520,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         } : undefined)}
         submitLabel={isNew ? t('scriptEditPage.actions.create') : t('scriptEditPage.actions.saveChanges')}
         saveError={error}
+        ownerError={ownerError}
         onDirtyChange={setDirty}
         discarded={leaving !== null}
         categories={categories.names}
