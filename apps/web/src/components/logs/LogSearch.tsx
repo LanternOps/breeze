@@ -370,7 +370,7 @@ export default function LogSearch() {
     { id: 'source', label: t('longTail.logs.LogSearch.source'), cell: ({ log }) => log.source || <MissingValue reason="notReported" /> },
     {
       id: 'message', label: t('longTail.logs.LogSearch.table.message'), card: 'title',
-      cell: ({ log }) => <div className="max-w-[640px] text-xs leading-relaxed wrap-break-word">{log.message || <MissingValue reason="notReported" />}</div>,
+      cell: ({ log }) => <div className="max-w-[320px] text-xs 2xl:max-w-[640px] leading-relaxed wrap-break-word">{log.message || <MissingValue reason="notReported" />}</div>,
       cardCell: ({ log }) => log.message || <MissingValue reason="notReported" />,
     },
     {
