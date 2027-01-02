@@ -184,8 +184,9 @@ export default function EdrProvidersIntegration() {
           <button
             type="button"
             data-testid="edr-providers-add"
+            disabled={submitting}
             onClick={openAdd}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             <Plus className="h-4 w-4" /> {t("edrProviders.addConnection")}
           </button>
@@ -309,7 +310,7 @@ export default function EdrProvidersIntegration() {
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t("common:actions.save")}
             </button>
-            <button type="button" data-testid="edr-add-cancel" onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+            <button type="button" data-testid="edr-add-cancel" disabled={submitting} onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {t("common:actions.cancel")}
             </button>
           </div>
