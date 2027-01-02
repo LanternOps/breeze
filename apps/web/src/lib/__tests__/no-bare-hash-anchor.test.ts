@@ -361,7 +361,6 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/organizations/board/RollupBand.tsx': 'the organizations board links to Integrations',
   'components/organizations/record/OrgOverviewTab.tsx': 'tabs of the record are HashLinks; the rest leads to Alerts and to Settings',
   'components/organizations/record/OrgTicketsTab.tsx': 'an organization record links to the new-ticket page',
-  'components/portal/PortalSidebar.tsx': 'the portal pages, each its own path, no fragment',
   'components/quick/QuickLandingPage.tsx': 'a download',
   'components/scripts/ScriptTestRunner.tsx': 'the script editor links to a device record',
   'components/security/EdrListEmpty.tsx': 'a security list links to Integrations',
