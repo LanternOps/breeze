@@ -578,8 +578,9 @@ export interface SystemCleanupRunStatus {
 
 /**
  * `before_start`: the device never got the command. `waiting`: it had taken the
- * command and has not answered. `answered` / `unreadable` / `failed`: it did, in
- * the last case only that the command failed.
+ * command and has not answered, or no command of the run is found yet.
+ * `answered` / `unreadable` / `failed`: it did, in the last case only that the
+ * command failed.
  * `no_answer`: the deadline of the run is over without an answer.
  */
 export type SystemCleanupCancellation = 'before_start' | 'waiting' | 'answered' | 'unreadable' | 'failed' | 'no_answer';
@@ -650,9 +651,12 @@ export async function resolveSystemCleanupRunStatus(args: {
   if (isUnknownCommandTypeError(run.error)) return agentUpdateRequired;
   let commandStatus: string | null = null;
   let neverDelivered = false;
-  if (run.commandId) {
+  // A cancel can come before the id of the command is on the run: then the command is found by the run, as the cancel does.
+  const cancelledEarly = !run.commandId && run.status === 'failed' && run.error === CANCELLED_BY_OPERATOR;
+  if (run.commandId || cancelledEarly) {
     const [command] = await db.select().from(deviceCommands).where(and(
-      eq(deviceCommands.id, run.commandId), eq(deviceCommands.deviceId, device.id),
+      run.commandId ? eq(deviceCommands.id, run.commandId) : sql`${deviceCommands.payload}->>'runId' = ${run.id}`,
+      eq(deviceCommands.deviceId, device.id),
       eq(deviceCommands.type, CommandTypes.SYSTEM_CLEANUP_RUN),
     )).limit(1);
     if (isUnknownCommandTypeError(readCommandResult(command?.result).error)) return agentUpdateRequired;
@@ -695,8 +699,10 @@ export async function resolveSystemCleanupRunStatus(args: {
   if (status === 'failed' && error === CANCELLED_BY_OPERATOR) {
     if (lateResult) cancellation = 'answered';
     else if (late) cancellation = late.commandStatus === 'completed' ? 'unreadable' : 'failed';
-    else if (!run.commandId || commandStatus === 'cancelled' || neverDelivered) cancellation = 'before_start';
-    else cancellation = Number.isFinite(deadlineAt) && Date.now() <= deadlineAt ? 'waiting' : 'no_answer';
+    else if (commandStatus === 'cancelled' || neverDelivered) cancellation = 'before_start';
+    else if (Number.isFinite(deadlineAt) && Date.now() <= deadlineAt) cancellation = 'waiting';
+    // No command although the time is over: it was never queued, so no device had it.
+    else cancellation = cancelledEarly && commandStatus === null ? 'before_start' : 'no_answer';
   }
   return {
     ok: true,

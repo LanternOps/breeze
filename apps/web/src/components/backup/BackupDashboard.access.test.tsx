@@ -22,7 +22,9 @@ const session = vi.hoisted(() => ({ user: {} as Record<string, unknown>, tokens:
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select(session),
+  // The read of the permissions, without an answer yet.
+  fetchAndApplyPreferences: () => new Promise(() => {}),
+  useAuthStore: Object.assign((select: (state: unknown) => unknown) => select(session), { getState: () => session }),
 }));
 
 /** `scope` null before the token is there. */

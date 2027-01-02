@@ -1598,6 +1598,7 @@
       "runningWhole": "Se lee {{volume}} por completo.",
       "runningFolders": "Solo se leen las carpetas más grandes de {{volume}}.",
       "runningOther": "Ya había un escaneo de {{volume}} en curso, así que no se inició otro.",
+      "otherFinished": "Finalizó el escaneo de {{volume}} que ya estaba en curso. {{chosen}} no se escaneó.",
       "pictureWhole": "Escaneado {{when}}: {{volume}} por completo.",
       "pictureIncomplete": "Escaneado {{when}}: {{volume}}, pero no se pudo leer todo.",
       "pictureFolders": "Escaneado {{when}}: solo las carpetas más grandes de {{volume}}, no todo el volumen. La vista previa de limpieza abarca solo estas carpetas.",
@@ -3174,6 +3175,7 @@
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
     "emptyNoAccess": "Todavía no hay dispositivos que pueda ver. Pida a un administrador que agregue uno.",
     "addDeviceNoAccess": "No tiene permiso para agregar un dispositivo. Pida a un administrador que agregue uno.",
+    "addAgentNoAccess": "No tiene permiso para instalar un agente. Pida a un administrador que lo instale. Puede agregar otros activos con “{{add}}”.",
     "filterChoices": {
       "failed": "No se pudieron cargar estas opciones de filtro: {{names}}.",
       "denied": "No tiene permiso para ver estas opciones de filtro: {{names}}.",

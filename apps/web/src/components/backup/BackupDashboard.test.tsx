@@ -32,6 +32,7 @@ const person = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }]
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
+  fetchAndApplyPreferences: () => new Promise(() => {}),
   // The overdue run follows the person; the full job list asks for the permission to stop a job.
   useAuthStore: Object.assign(
     (select: (state: { user: { id: string; permissions?: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: person.permissions } }),

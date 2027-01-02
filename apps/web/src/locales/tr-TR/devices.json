@@ -1598,6 +1598,7 @@
       "runningWhole": "{{volume}} biriminin tamamı okunuyor.",
       "runningFolders": "Yalnızca {{volume}} biriminin en büyük klasörleri okunuyor.",
       "runningOther": "{{volume}} için zaten bir tarama çalışıyordu; yenisi başlatılmadı.",
+      "otherFinished": "Zaten çalışan {{volume}} taraması tamamlandı. {{chosen}} taranmadı.",
       "pictureWhole": "{{when}} tarandı: {{volume}} biriminin tamamı.",
       "pictureIncomplete": "{{when}} tarandı: {{volume}}, ancak her şey okunamadı.",
       "pictureFolders": "{{when}} tarandı: birimin tamamı değil, yalnızca {{volume}} biriminin en büyük klasörleri. Temizleme Önizlemesi de yalnızca bu klasörleri kapsar.",
@@ -3179,6 +3180,7 @@
     "emptyDescription": "İlk cihazınızı ekleyerek başlayın. Yükleyici ve kayıt anahtarı otomatik olarak oluşturulur.",
     "emptyNoAccess": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin.",
     "addDeviceNoAccess": "Cihaz ekleme izniniz yok. Bir yöneticiden cihaz eklemesini isteyin.",
+    "addAgentNoAccess": "Aracı yükleme izniniz yok. Bir yöneticiden aracıyı yüklemesini isteyin. Diğer varlıkları “{{add}}” ile ekleyebilirsiniz.",
     "filterChoices": {
       "failed": "Şu filtre seçenekleri yüklenemedi: {{names}}.",
       "denied": "Şu filtre seçeneklerini görüntüleme izniniz yok: {{names}}.",

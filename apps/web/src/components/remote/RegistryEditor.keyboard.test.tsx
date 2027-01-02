@@ -211,3 +211,18 @@ describe('the focus while the registry saves and reads again', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Registry Editor' })).toHaveFocus());
   });
 });
+
+it('the number of values is said only once they are read', async () => {
+  const answer = Promise.withResolvers<ReturnType<typeof listed<RegistryValue>>>();
+  show({ onGetValues: () => answer.promise });
+  await screen.findByRole('treeitem', { name: /A/ }).catch(() => null);
+  expect(screen.queryByText(/^\d+ values?$/)).toBeNull();
+  await act(async () => { answer.resolve(listed([text('Shell', 'explorer'), text('Theme', 'dark')])); });
+  expect(screen.getByText('2 values')).toBeInTheDocument();
+});
+
+it('no number of values stands beside a failed read', async () => {
+  show({ onGetValues: async () => { throw new Error('The device is offline.'); } });
+  await screen.findByText(/The device is offline\./);
+  expect(screen.queryByText(/^\d+ values?$/)).toBeNull();
+});

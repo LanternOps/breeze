@@ -65,7 +65,7 @@ import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { isBeingRemoved, useDeviceRemoval } from './useDeviceRemoval';
+import { DEVICES_REMOVED_EVENT, isBeingRemoved, useDeviceRemoval } from './useDeviceRemoval';
 import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock } from './bulkActionGating';
 import {
   LOCK_OFFLINE_WAIT_MINUTES,
@@ -734,10 +734,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const withName = <D extends Device>(device: D): D => ({ ...device, displayName: removalName(device) });
   const removal = useDeviceRemoval({
     nameOf: removalName,
-    onRemoved: refreshDevices,
     onUnauthorized: handleSessionExpired,
     confirmTestId: 'permanent-delete-force-confirm',
   });
+  // Also for one that was confirmed on the device's own page, or on this list before it was opened again.
+  useEffect(() => {
+    const onRemoved = () => void refreshDevices();
+    window.addEventListener(DEVICES_REMOVED_EVENT, onRemoved);
+    return () => window.removeEventListener(DEVICES_REMOVED_EVENT, onRemoved);
+  }, [refreshDevices]);
   /** One removal per device: one that waits for Undo goes its own way, and Undo still stops it. */
   const withoutPendingRemoval = (targets: Device[]): Device[] => targets.filter((device) => {
     if (!isBeingRemoved(device.id)) return true;
@@ -2292,7 +2297,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       )}
       {showAddDevice && installDenied && !listV2Denied && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="devices-add-device-denied">
-          {t('devicesPage.addDeviceNoAccess')}
+          {canWriteDevices
+            ? t('devicesPage.addAgentNoAccess', { add: t('devicesPage.addMenu.trigger') })
+            : t('devicesPage.addDeviceNoAccess')}
         </p>
       )}
       <DeviceListView

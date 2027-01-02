@@ -21,6 +21,8 @@ export const nextScanOf = (volume: FilesystemVolume | null): NextScan | null =>
 export interface RunningScan {
   scanMode?: string;
   scanPath?: string;
+  /** The volume that was asked for; sent only with `inFlight`. */
+  requestedScanPath?: string;
   /** A scan that was there already; it can be of another volume. */
   inFlight?: boolean;
 }

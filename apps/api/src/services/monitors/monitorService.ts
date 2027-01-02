@@ -713,6 +713,21 @@ export async function updateMonitorDefinition(
   const named = (...fields: Array<keyof UpdateMonitorDefinitionInput>) => fields.some((field) => input[field] !== undefined);
 
   return executor.transaction(async (tx) => {
+    // The kind and the recovery condition are judged together, but each request
+    // writes only what it names. Another one may have saved the other half since
+    // `existing` was read, so the pair is judged again on the locked row.
+    const savedKind = named('kind', 'condition') ? merged.kind : undefined;
+    if (savedKind !== undefined || input.autoResolveConditions !== undefined) {
+      const [locked] = await tx
+        .select({ kind: monitorDefinitions.kind, autoResolveConditions: monitorDefinitions.autoResolveConditions })
+        .from(monitorDefinitions).where(eq(monitorDefinitions.id, id)).for('update');
+      if (!locked) throw new MonitorNotFoundError(id);
+      const kind = savedKind ?? (locked.kind as MonitorKind);
+      if (input.autoResolveConditions !== undefined || kind !== locked.kind) {
+        assertRecoveryCondition(kind, input.autoResolveConditions !== undefined ? input.autoResolveConditions : locked.autoResolveConditions, { allowLegacy: true });
+      }
+    }
+
     const [updated] = await tx
       .update(monitorDefinitions)
       // A field that the request does not name is not written (undefined): a request

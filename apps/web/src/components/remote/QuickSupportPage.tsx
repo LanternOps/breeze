@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import AccessDenied from '@/components/shared/AccessDenied';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { PermissionsRegion } from '@/components/shared/states/PermissionsRegion';
 import ConnectDesktopButton from './ConnectDesktopButton';
 import { useMayQuickSupport } from './remoteAccess';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -1101,11 +1102,13 @@ function QuickSupportSessions() {
 export default function QuickSupportPage() {
   const { t } = useTranslation('remote');
   const may = useMayQuickSupport();
-  if (may) return <QuickSupportSessions />;
   return (
-    <div className="space-y-6">
-      <PageHeader title={t('quickSupport.title')} description={t('quickSupport.subtitle')} />
-      {may === false && <AccessDenied testId="quick-support-denied" />}
+    <div className={may ? undefined : 'space-y-6'}>
+      {!may && <PageHeader title={t('quickSupport.title')} description={t('quickSupport.subtitle')} />}
+      {/* Around the page as well: after a Retry the keyboard goes on from its heading. */}
+      <PermissionsRegion label={t('quickSupport.title')} pending={may === undefined} testId="quick-support">
+        {may ? <QuickSupportSessions /> : <AccessDenied testId="quick-support-denied" />}
+      </PermissionsRegion>
     </div>
   );
 }

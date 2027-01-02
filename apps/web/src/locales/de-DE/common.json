@@ -3639,7 +3639,8 @@
       "timeoutTitle": "Das Laden hat zu lange gedauert",
       "timeoutHint": "Versuchen Sie es gleich noch einmal.",
       "retry": "Erneut versuchen",
-      "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet."
+      "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet.",
+      "permissions": "Ihre Berechtigungen konnten nicht geladen werden"
     },
     "noMatch": {
       "titleFor": "Keine Treffer: {{object}}",

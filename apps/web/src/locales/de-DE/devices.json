@@ -1598,6 +1598,7 @@
       "runningWhole": "{{volume}} wird ganz gelesen.",
       "runningFolders": "Nur die größten Ordner von {{volume}} werden gelesen.",
       "runningOther": "Es lief schon ein Scan von {{volume}}; es wurde kein neuer gestartet.",
+      "otherFinished": "Der schon laufende Scan von {{volume}} ist abgeschlossen. {{chosen}} wurde nicht gescannt.",
       "pictureWhole": "Gescannt {{when}}: {{volume}} ganz.",
       "pictureIncomplete": "Gescannt {{when}}: {{volume}}, aber nicht alles konnte gelesen werden.",
       "pictureFolders": "Gescannt {{when}}: nur die größten Ordner von {{volume}}, nicht der ganze Datenträger. Auch die Bereinigungsvorschau umfasst nur diese Ordner.",
@@ -3175,6 +3176,7 @@
     "emptyDescription": "Beginnen Sie mit dem Hinzufügen Ihres ersten Geräts. Das Installationsprogramm und der Registrierungsschlüssel werden automatisch generiert.",
     "emptyNoAccess": "Noch keine Geräte, die Sie sehen können. Bitten Sie einen Administrator, eines hinzuzufügen.",
     "addDeviceNoAccess": "Sie haben keine Berechtigung, ein Gerät hinzuzufügen. Bitten Sie einen Administrator, eines hinzuzufügen.",
+    "addAgentNoAccess": "Sie haben keine Berechtigung, einen Agenten zu installieren. Bitten Sie einen Administrator darum. Andere Assets können Sie mit „{{add}}“ hinzufügen.",
     "filterChoices": {
       "failed": "Diese Filterauswahlen konnten nicht geladen werden: {{names}}.",
       "denied": "Sie haben keine Berechtigung, diese Filterauswahlen anzuzeigen: {{names}}.",

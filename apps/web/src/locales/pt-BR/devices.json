@@ -1598,6 +1598,7 @@
       "runningWhole": "{{volume}} é lido por completo.",
       "runningFolders": "Somente as maiores pastas de {{volume}} são lidas.",
       "runningOther": "Uma varredura de {{volume}} já estava em andamento, então nenhuma outra foi iniciada.",
+      "otherFinished": "A varredura de {{volume}} que já estava em andamento foi concluída. {{chosen}} não foi verificado.",
       "pictureWhole": "Verificado {{when}}: {{volume}} por completo.",
       "pictureIncomplete": "Verificado {{when}}: {{volume}}, mas nem tudo pôde ser lido.",
       "pictureFolders": "Verificado {{when}}: somente as maiores pastas de {{volume}}, não o volume inteiro. A prévia de limpeza abrange somente essas pastas.",
@@ -3179,6 +3180,7 @@
     "emptyDescription": "Comece adicionando seu primeiro dispositivo. O instalador e a chave de registro são gerados automaticamente.",
     "emptyNoAccess": "Ainda não há dispositivos que você possa ver. Peça a um administrador que adicione um.",
     "addDeviceNoAccess": "Você não tem permissão para adicionar um dispositivo. Peça a um administrador que adicione um.",
+    "addAgentNoAccess": "Você não tem permissão para instalar um agente. Peça a um administrador que o instale. Você pode adicionar outros ativos com “{{add}}”.",
     "filterChoices": {
       "failed": "Não foi possível carregar estas opções de filtro: {{names}}.",
       "denied": "Você não tem permissão para ver estas opções de filtro: {{names}}.",

@@ -188,7 +188,7 @@ function BackupDashboardInner() {
     scrollWithinNearest(card, { block: 'start' });
   };
   const mayRead = useMayReadTab();
-  const { permissions, can } = usePermissions();
+  const { can } = usePermissions();
   // The overview was refused: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
   const [nothingBackedUp, setNothingBackedUp] = useState<'nothing' | 'firstUnfinished' | null>(null);
@@ -231,7 +231,8 @@ function BackupDashboardInner() {
       const attentionFailed = overview.attentionError === true;
       // An API without `overdueError` reports both lists under one flag.
       const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
-      setAttentionUnknown(attentionFailed);
+      // A read that stopped before it found anything does not say that all is well either.
+      setAttentionUnknown(attentionFailed || (overview.attentionTotalIsMinimum === true && overview.attentionTotal === 0));
       setOverdueUnknown(overdueFailed);
       const nothing = overview.coverage?.nothingBackedUp === true && !overdueFailed;
       setNothingBackedUp(!nothing ? null : overview.coverage.firstBackupUnfinished === true ? 'firstUnfinished' : 'nothing');
@@ -567,8 +568,8 @@ function BackupDashboardInner() {
         <Suspense fallback={<TabFallback />}>
           <div key={orgId} className="space-y-6">
             {/* The machines ask for organizations:read, the restore below for backup:read.
-                Each is there for those who have its permission; with neither there is no tab. */}
-            {!permissions && <TabFallback />}
+                Each is there for those who have its permission; with neither there is no tab.
+                Until the permissions are known, the place of the tabs says so. */}
             {can('organizations', 'read') && <HypervDashboard orgId={orgId} />}
             {can('backup', 'read') && <HypervRestorePanel orgId={orgId} />}
           </div>

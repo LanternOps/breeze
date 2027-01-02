@@ -3639,7 +3639,8 @@
       "timeoutTitle": "Le chargement a pris trop de temps",
       "timeoutHint": "Réessayez dans un instant.",
       "retry": "Réessayer",
-      "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
+      "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes.",
+      "permissions": "Impossible de charger vos autorisations"
     },
     "noMatch": {
       "titleFor": "Aucune correspondance : {{object}}",

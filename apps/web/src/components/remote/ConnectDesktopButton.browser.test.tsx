@@ -461,6 +461,29 @@ describe('Open in browser: the viewer did not open', () => {
       log = [];
     }
 
+    it('the wait for a viewer ends when the button goes to another device, and its card never shows there', async () => {
+      vi.useFakeTimers();
+      fetchMock.mockImplementation(async (path) => {
+        log.push(String(path));
+        if (String(path).startsWith('/devices/')) return res({ desktopAccess: { mode: 'unavailable', reason: 'unsupported_os' } });
+        if (path === '/tunnels') return res({ id: 'tun-1' });
+        if (path === '/tunnels/tun-1') return res({ status: 'pending' });
+        return res({ code: 'c' });
+      });
+      const button = (deviceId: string) => <ConnectDesktopButton deviceId={deviceId} remoteAccessPolicy={policy} />;
+      const { rerender } = render(button('dev-1'));
+      fireEvent.click(main());
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      const polls = () => log.filter((path) => path === '/tunnels/tun-1').length;
+      expect(polls()).toBe(1);
+      rerender(button('dev-2'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(main()).toBeEnabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(screen.queryByText("Viewer didn't open?")).toBeNull();
+      expect(polls()).toBe(1);
+    });
+
     it('Open in browser never ends the earlier live session', async () => {
       await failVncHandOff();
       fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));

@@ -225,3 +225,11 @@ describe('the sign of an entry', () => {
     for (const sign of signs) expect(sign).toHaveClass('h-4', 'w-4', 'shrink-0');
   });
 });
+
+it('the overview does not say that all is well when the server stopped before it found an alert', async () => {
+  entries = [];
+  facts = { attentionTotalIsMinimum: true, attentionError: false };
+  render(<BackupDashboard />);
+  expect(await screen.findByTestId('backup-attention-unknown')).toHaveTextContent('could not check for backup problems');
+  expect(screen.queryByText(/looks good/)).toBeNull();
+});

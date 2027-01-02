@@ -218,12 +218,12 @@ describe('resolveSystemCleanupRunStatus', () => {
 
   describe('what became of a cancelled run', () => {
     const LATE = { receivedAt: '2026-09-19T10:05:00.000Z', commandStatus: 'completed', actions: [{ id: 'a', status: 'completed' }], volumes: [{ mount: '/' }], freedBytes: 7 };
-    const cancelled = async (command: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+    const cancelled = async (command: Record<string, unknown> | null, over: Record<string, unknown> = {}) => {
       seam.runRows = [{
         id: RUN_ID, status: 'failed', error: 'cancelled_by_operator', commandId: COMMAND_ID, requestedAt: new Date(),
         plan: { deadlineAt: new Date(Date.now() + 60_000).toISOString() }, executedActions: null, ...over,
       }];
-      seam.commandRows = [command];
+      seam.commandRows = command ? [command] : [];
       const result = await resolveSystemCleanupRunStatus({ device: DEVICE, cleanupRunId: RUN_ID });
       return result.ok ? result.run : null;
     };
@@ -247,6 +247,23 @@ describe('resolveSystemCleanupRunStatus', () => {
       expect((await cancelled({ status: 'completed' }))?.cancellation).toBe('waiting');
       const past = { plan: { deadlineAt: new Date(Date.now() - 1).toISOString() } };
       expect((await cancelled({ status: 'sent' }, past))?.cancellation).toBe('no_answer');
+    });
+
+    it('looks for the command by the run when the cancel came before its id was on the run', async () => {
+      const early = { commandId: null };
+      const past = { ...early, plan: { deadlineAt: new Date(Date.now() - 1).toISOString() } };
+      expect((await cancelled({ status: 'sent' }, early))?.cancellation).toBe('waiting');
+      expect(eqPairs(seam.whereClauses.at(-1))).toEqual([
+        ['commands.deviceId', DEVICE.id], ['commands.type', 'system_cleanup_run'],
+      ]);
+      expect(seam.whereClauses.at(-1)).toMatchObject({ and: expect.arrayContaining([{ strings: ['', "->>'runId' = ", ''], values: ['commands.payload', RUN_ID] }]) });
+      expect((await cancelled({ status: 'sent' }, past))?.cancellation).toBe('no_answer');
+      expect((await cancelled({ status: 'cancelled' }, early))?.cancellation).toBe('before_start');
+      expect((await cancelled({ status: 'failed', executedAt: null }, early))?.cancellation).toBe('before_start');
+      // Not queued yet: it can still go out, so nothing is known.
+      expect((await cancelled(null, early))?.cancellation).toBe('waiting');
+      // Still none when the time is over: it was never queued, so no device ran anything.
+      expect((await cancelled(null, past))?.cancellation).toBe('before_start');
     });
 
     it('hands over what the device still did, apart from the outcome of the run', async () => {

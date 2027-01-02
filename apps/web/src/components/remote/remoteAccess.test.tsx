@@ -80,7 +80,8 @@ describe('Quick Support for a person who cannot make a code', () => {
     render(<QuickSupportPage />);
     expect(screen.queryByTestId('quick-support-new')).toBeNull();
     expect(denied()).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Only the permissions are asked for, when it is they that are not known.
+    expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => !url.endsWith('/users/me'))).toEqual([]);
     act(() => signIn(['remote:access']));
     expect(screen.getByTestId('quick-support-new')).toBeInTheDocument();
     await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/remote/support-sessions'))).toHaveLength(1));

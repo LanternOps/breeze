@@ -1403,7 +1403,8 @@ export default function RegistryEditor({
 
           {/* Status Bar */}
           <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 border-t bg-muted/10 text-xs text-muted-foreground">
-            <span>{t('registryEditor.valueCount', { count: filteredValues.length })}</span>
+            {/* No number before they are read, nor beside a failed read. The space keeps the height of the bar. */}
+            <span>{isRead ? t('registryEditor.valueCount', { count: filteredValues.length }) : '\u00a0'}</span>
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { usePermissions } from '@/lib/permissions';
 import AccessDenied from '@/components/shared/AccessDenied';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { PermissionsRegion } from '@/components/shared/states/PermissionsRegion';
 import { useMayQuickSupport } from './remoteAccess';
 
 /**
@@ -20,6 +21,7 @@ export default function RemoteAccessPage() {
     <div className="space-y-6">
       <PageHeader title={t('remoteAccessPage.title')} description={t('remoteAccessPage.subtitle')} />
 
+      <PermissionsRegion label={t('remoteAccessPage.title')} pending={!mayOpenDevices && mayQuickSupport === undefined} layout="cards" testId="remote-access">
       {permissions && !mayOpenDevices && mayQuickSupport === false && <AccessDenied testId="remote-access-denied" />}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -83,6 +85,7 @@ export default function RemoteAccessPage() {
           </div>
         </a>}
       </div>
+      </PermissionsRegion>
     </div>
   );
 }
